@@ -37,9 +37,7 @@ impl Ap {
                     return;
                 }
                 // walled in by marks we made: forget them and try again later
-                for f in self.map.flags.iter_mut() {
-                    *f &= !(NOGO | BUMP);
-                }
+                self.forget_marks();
                 self.say("home_unreachable", 0.0);
                 self.push(Step::Back, 0.1);
                 self.push(Step::Turn, 1.6);

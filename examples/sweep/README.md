@@ -148,7 +148,10 @@ of a robot.
 | Commands stop for 100 ms | MCU | motors, brushes and fan off | commands return |
 | Status or acknowledgements stop for 200-300 ms | AP | commands "stand still" | the link returns |
 | Cliff or bumper | MCU | no forward motion | it clears |
-| Floor it knows, more than 1 m² of it, has no way leading to it | AP | says `stuck` and that floor (m²) instead of "done", and heads home | |
+| Four routes in a row fail and it has not moved, or it gets nowhere for a minute | AP | backs out the way it came; from the same place a second time, turns the other way | |
+| Two such escapes do not lead away | AP | says `stuck` and heads home; on the way home, stops | Start |
+| Ten minutes of cleaning add less than a quarter of a square metre of new floor | AP | ends the clean and heads home | |
+| Floor it knows, more than 1 m² of it, has no way leading to it | AP | forgets the obstacles it marked by touch, up to three times a job; if that opens no way, says `stuck` and that floor (m²) instead of "done", and heads home | |
 | No way home, four times over | AP | says `stuck` and stops | Start |
 
 It goes home when nothing is left to clean, on the Dock key, or when the

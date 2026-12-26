@@ -338,3 +338,100 @@ fn a_robot_that_finds_no_way_home_stops_and_says_it_is_stuck() {
     let asked = events.iter().filter(|&&e| e == "home_unreachable").count();
     assert!(events.contains(&"stuck") && asked <= 5, "{asked}: {events:?}");
 }
+
+/// Where a round body is at its widest, something just inside its width is
+/// still far from it: the way on leads past it.
+#[test]
+fn something_beside_the_body_does_not_hold_the_robot() {
+    let mut ap = robot(0.1765, 0.0);
+    floor(&mut ap, -1.0, -1.0, 2.0, 1.0);
+    ap.now = 1_000_000;
+    ap.slam.pose = Pose { x: 0.025, y: 0.025, th: 0.0 };
+    // a thin obstacle 35 to 42 degrees to the right, in the map and in sight
+    for (k, (x, y)) in [(0.192, -0.161), (0.193, -0.147), (0.200, -0.139), (0.214, -0.136)].into_iter().enumerate() {
+        let (x, y) = ap.slam.pose.apply(x, y);
+        ap.map.lo[cell_at(x, y)] = 46;
+        ap.slam.live[k] = (x, y, ap.now);
+    }
+    // the way on bears a little to the left
+    for k in 0..12 {
+        ap.plan.path[k] = cell_at(0.025 + k as f32 * RES, if k < 4 { 0.025 } else { 0.075 }) as u32;
+    }
+    (ap.plan.path_len, ap.goal_deadline) = (12, u64::MAX);
+    assert!(ap.follow() == Follow::Running && ap.cmd_v > 0.0, "v {}", ap.cmd_v);
+}
+
+/// Something in front whichever way the robot looks, that the map never gets to
+/// know, and wheels that take it nowhere.
+#[test]
+fn a_robot_that_cannot_get_anywhere_gives_up_after_a_few_tries() {
+    let mut ap = robot(0.176, 0.0);
+    floor(&mut ap, -1.5, -1.5, 1.5, 1.5);
+    ap.state = State::Select;
+    ap.home = Pose { x: 1.0, y: 0.0, th: 0.0 };
+    ap.home_known = true;
+    let mut events = std::vec::Vec::new();
+    for tick in 1..60_000u64 {
+        ap.now = tick * 10_000;
+        let (x, y) = ap.slam.pose.apply(0.19, 0.0);
+        ap.slam.live[0] = (x, y, ap.now);
+        (ap.cmd_v, ap.cmd_w) = (0.0, 0.0);
+        ap.control();
+        ap.slam.pose.th += ap.cmd_w * 0.01;
+        events.extend(said(&mut ap));
+        if ap.state == State::Fault {
+            break;
+        }
+    }
+    let count = |what| events.iter().filter(|&&e| e == what).count();
+    assert_eq!((ap.state, ap.failure), (State::Fault, Failure::Stuck), "{events:?}");
+    assert!(count("trapped_escape") <= 4 && count("skip_target") <= 10, "{events:?}");
+}
+
+/// Two places at opposite ends, each given up on the way to the other, are
+/// each given up for good all the same.
+#[test]
+fn targets_that_fail_in_turn_are_skipped() {
+    let mut ap = robot(0.176, 0.0);
+    for turn in 0..6 {
+        // the robot gets somewhere between the two
+        ap.slam.pose.x = turn as f32 * 0.5;
+        ap.goal = cell_at(if turn % 2 == 0 { -2.0 } else { 2.0 }, 0.0);
+        ap.blocked();
+        ap.flush();
+    }
+    assert_eq!(said(&mut ap), ["skip_target", "skip_target"]);
+}
+
+#[test]
+fn a_clean_that_gains_no_floor_ends_and_goes_home() {
+    let mut ap = robot(0.176, 0.0);
+    floor(&mut ap, -3.0, -3.0, 3.0, 3.0);
+    ap.state = State::Lanes;
+    let minute = |ap: &mut Ap| (0..6_000).for_each(|_| ap.progress());
+    // half a square metre of new floor every other minute is a clean at work
+    for k in 0..20 {
+        if k % 2 == 0 {
+            ap.map.mark_disc(-2.5 + k as f32 * 0.25, 0.0, 0.4, COVERED);
+        }
+        minute(&mut ap);
+    }
+    assert_eq!(ap.state, State::Lanes);
+    (0..20).for_each(|_| minute(&mut ap));
+    assert_eq!(ap.state, State::Home);
+    assert!(ap.finished);
+}
+
+/// Marks of its own about the robot are not the end of the floor.
+#[test]
+fn a_robot_fenced_in_by_its_own_marks_forgets_them_and_cleans_on() {
+    let mut ap = two_rooms(0.8);
+    for k in 0..90 {
+        let a = k as f32 * 0.07;
+        ap.map.mark_disc(0.3 * cosf(a), 0.3 * sinf(a), 0.04, BUMP);
+    }
+    ap.select();
+    ap.select();
+    let events = said(&mut ap);
+    assert!(events.contains(&"room") && !events.contains(&"stuck"), "{events:?}");
+}

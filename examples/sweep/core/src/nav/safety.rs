@@ -179,7 +179,18 @@ impl Ap {
         }
     }
 
+    /// Back out the way it came; from the same place a second time, turn the
+    /// other way; after that give the place up.
     pub(super) fn escape(&mut self) {
+        let p = self.slam.pose;
+        if self.escapes == 0 || p.dist(self.escape_pose.x, self.escape_pose.y) > SAME_PLACE_M {
+            (self.escapes, self.escape_pose) = (0, p);
+        }
+        self.escapes += 1;
+        if self.escapes > ESCAPE_TRIES {
+            self.give_up();
+            return;
+        }
         self.say("trapped_escape", self.slam.travelled);
         self.flush();
         self.mark_contact(0.0, self.body.radius + 0.065, NOGO);
@@ -188,11 +199,25 @@ impl Ap {
             self.map.mark_disc(x, y, 0.15, SKIP);
         }
         self.push(Step::Retrace, 0.5);
-        self.push(Step::Turn, 1.2);
+        self.push(Step::Turn, if self.escapes == 1 { 1.2 } else { -2.2 });
         self.goal = usize::MAX;
         self.plan.path_len = 0;
         if self.state == State::Wall || self.state == State::ToWall {
             self.go(State::ToLane);
+        }
+    }
+
+    /// No escape led away: stop cleaning and go home, or, on the way home
+    /// already, stop.
+    fn give_up(&mut self) {
+        self.escapes = 0;
+        if matches!(self.state, State::Home | State::HomeSearch) {
+            self.fail(Failure::Stuck);
+        } else {
+            let cut_off = self.cut_off();
+            self.say("stuck", cut_off);
+            self.finished = true;
+            self.start_home();
         }
     }
 
@@ -211,6 +236,9 @@ impl Ap {
         }
         let p = self.slam.pose;
         let moving = self.cmd_v != 0.0 || self.cmd_w != 0.0;
+        if p.dist(self.escape_pose.x, self.escape_pose.y) > SAME_PLACE_M {
+            self.escapes = 0;
+        }
         if !self.state.driving() {
             self.trap_t = self.now;
             self.area_t = self.now;

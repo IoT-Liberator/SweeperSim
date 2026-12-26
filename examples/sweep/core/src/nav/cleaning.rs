@@ -57,6 +57,42 @@ impl Ap {
         left as f32 * RES * RES
     }
 
+    /// Drop what contacts and escapes marked; drops stay.
+    pub(super) fn forget_marks(&mut self) {
+        for f in self.map.flags.iter_mut() {
+            *f &= !(NOGO | BUMP);
+        }
+    }
+
+    /// Say that the job is over, or that floor is out of reach, and go home.
+    pub(super) fn end_clean(&mut self) {
+        let cut_off = self.cut_off();
+        if cut_off > CUT_OFF_M2 {
+            self.say("stuck", cut_off);
+        } else {
+            self.say("cleaning_done", self.slam.travelled);
+        }
+        self.finished = true;
+        self.start_home();
+    }
+
+    /// Every 10 ms: a clean that no longer gains floor is over.
+    pub(super) fn progress(&mut self) {
+        if !(self.state.cleaning() || self.state == State::Select) {
+            return;
+        }
+        self.gain_ms += 10;
+        if self.gain_ms < GAIN_MS {
+            return;
+        }
+        self.gain_ms = 0;
+        let covered = self.count(|m, c| m.flags[c] & COVERED != 0);
+        if covered < self.covered + GAIN_CELLS {
+            self.end_clean();
+        }
+        self.covered = covered;
+    }
+
     /// Pick what to clean next: the room we are in, else the nearest one with
     /// floor left, else unexplored edges, else home.
     pub(super) fn select(&mut self) {
@@ -80,13 +116,15 @@ impl Ap {
                 self.go_keep(State::ToFrontier);
             } else {
                 let cut_off = self.cut_off();
-                if cut_off > CUT_OFF_M2 {
-                    self.say("stuck", cut_off);
-                } else {
-                    self.say("cleaning_done", self.slam.travelled);
+                if cut_off > CUT_OFF_M2 && self.forgets < FORGETS {
+                    self.forgets += 1;
+                    self.forget_marks();
+                    if self.cut_off() < cut_off - CUT_OFF_M2 {
+                        // the marks were in the way: choose again
+                        return;
+                    }
                 }
-                self.finished = true;
-                self.go(State::Home);
+                self.end_clean();
             }
             return;
         }
@@ -200,7 +238,6 @@ impl Ap {
                 let (x, y) = centre(self.goal);
                 self.map.mark_disc(x, y, 0.08, COVERED);
                 self.goal = usize::MAX;
-                self.goal_fails = 0;
             }
             Follow::Blocked => self.blocked(),
         }
