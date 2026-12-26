@@ -24,7 +24,9 @@ A recording is two files:
   (see [File format](#file-format)). It holds no bytes of a serial or SPI bus.
 - `NAME.jsonl` holds the run's events: what `sweepersim run --output` writes
   without `--trace`, among them state changes, console and engine lines, signals,
-  poses, faults and inputs.
+  poses, faults and inputs. It ends with a `summary` record; a file without one
+  was cut off, and is good up to there. The file lacks what `events_skipped`
+  counts there; `losses.recorder` counts events that only left the memory.
 
 What `--trace` adds (bus transfers, and the lidar frames of firmware libraries)
 is in neither file, whether or not an app's window shows it. To keep it, use
