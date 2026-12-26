@@ -53,8 +53,20 @@ git worktree add ../base "$(git merge-base origin/main HEAD)"
 cp crates/engine/examples/same-call.rs ../base/crates/engine/examples/
 (cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call --example duty-replay -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers)
 cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call --example duty-replay -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
+if [ "$(uname -s)" = Darwin ]; then
+  # The recording identifies the loaded library by its file contents.
+  build_reference() {
+    CARGO_PROFILE_RELEASE_DEBUG=0 cargo rustc --release --locked -p sweepersim-reference-firmware \
+      --target-dir "$1" -- -Cstrip=symbols -Cdebuginfo=0 -Clink-arg=-Wl,-S -Clink-arg=-Wl,-reproducible \
+      -Clink-arg=-Wl,-install_name,@rpath/libsweepersim_reference_firmware.dylib
+  }
+  (cd ../base && build_reference "$OLDPWD/target/base")
+  build_reference "$PWD/target"
+fi
 cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release
 ```
+
+On macOS, the linker embeds the build path in the library by default. The Darwin block gives both reference libraries the same install name and leaves out debug data so that identical sources give the same fingerprint.
 
 Both builds are driven by the same caller, `examples/same-call.rs`. Each build loads its own libraries: the reference firmware beside the tool
 (`crates/compare-runs/firmware`), which uses every output unevenly and
