@@ -9,7 +9,8 @@ use sweepersim_engine::view::Mesh;
 const PLACE: f64 = 8.;
 const SIZE: f64 = 1.;
 /// Materials of the drawing that stand for optics and for contact metal.
-const GLASS: u32 = 0x0c0d13;
+const RECEIVER_GLASS: u32 = 0x0c0d13;
+const FLOOR_GLASS: u32 = 0x101117;
 const GOLD: u32 = 0xd6ac74;
 /// Height below which the drawing shows the floor sensors' windows.
 const UNDERSIDE: f64 = 25.;
@@ -183,14 +184,14 @@ fn the_drawing_fits_the_description() {
     let sensors = ["cliff_left", "cliff_front", "cliff_right"]
         .map(|name| (name, millimetres(sdf, name, "pose")));
     for (sensor, p) in &sensors {
-        let (low, high) = bounds(below(GLASS, p[0], p[1], 2. * PLACE));
+        let (low, high) = bounds(below(FLOOR_GLASS, p[0], p[1], 2. * PLACE));
         let off = ((low[0] + high[0]) / 2. - p[0]).hypot((low[1] + high[1]) / 2. - p[1]);
         near(sensor, off, 0., PLACE);
     }
     // And no window of a sensor the robot does not have.
     for v in all
         .iter()
-        .filter(|v| v.bone == "Case" && v.colour == GLASS && v.at[2] < UNDERSIDE)
+        .filter(|v| v.bone == "Case" && v.colour == FLOOR_GLASS && v.at[2] < UNDERSIDE)
     {
         let nearest = sensors
             .iter()
@@ -242,7 +243,7 @@ fn the_drawing_fits_the_description() {
     for receiver in ["front_left", "front_right", "right_side"] {
         let p = millimetres(receivers, receiver, "position");
         let off = bone("Bumper")
-            .filter(|v| v.colour == GLASS)
+            .filter(|v| v.colour == RECEIVER_GLASS)
             .map(|v| (0..3).map(|k| (v.at[k] - p[k]).powi(2)).sum::<f64>().sqrt())
             .fold(f64::INFINITY, f64::min);
         near(receiver, off, 0., PLACE);
