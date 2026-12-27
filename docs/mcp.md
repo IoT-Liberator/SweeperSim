@@ -233,7 +233,7 @@ now). `session_replay` repeats them, batch scenarios take them (`faults`, or
 | `wheel_free` | same | Motor winding open: no torque, no current |
 | `encoder_disconnected` | same | No pulses |
 | `bumper_stuck` | `bumper.left`, `bumper.right` | Reads `closed` (default 1) or 0 |
-| `sensor_dark`, `sensor_blocked` | a floor sensor's name (such as `cliff_front_left`), `wall_follow`, `dock_ir.left`, `dock_ir.top`, `dock_ir.right`, `lidar` | Nothing received, or something at point-blank range (infrared receivers and lidar: nothing either way) |
+| `sensor_dark`, `sensor_blocked` | a floor sensor's name (such as `cliff_front_left`), `wall_follow`, `dock_ir.left`, `dock_ir.top`, `dock_ir.right`, `lidar` | Nothing received, or something at point-blank range (infrared receivers and lidar: nothing either way). On a K10+ `dock_ir.top` is the receiver on the right side |
 | `imu_bias` | `imu` | `gyro_x..z` rad/s, `accel_x..z` m/s^2 added |
 | `imu_noise` | `imu` | White noise `gyro_rms`, `accel_rms` from `seed` |
 | `processor_halt` | `ap`, `mcu` | That library is not called (firmware libraries) |

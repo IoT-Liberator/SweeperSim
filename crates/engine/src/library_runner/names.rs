@@ -115,7 +115,7 @@ const INPUTS: &[Row<Source>] = &[
     row("cap.pressed", "bool", &[Cap], "1: the lidar's cap is pressed"),
     row("bin.removed", "bool", &[Bin], "1: the dust bin is out"),
     row("key.{start,dock,spot}", "bool", &[Key(0), Key(1), Key(2)], "1 while held"),
-    row("dock_ir.{left,top,right}.level", "bool", &[IrLevel(0), IrLevel(1), IrLevel(2)], "receiver pin, timed: **0 while the station's light arrives**, 1 otherwise"),
+    row("dock_ir.{left,top,right}.level", "bool", &[IrLevel(0), IrLevel(1), IrLevel(2)], "receiver pin, timed: **0 while the station's light arrives**, 1 otherwise. On a K10+ `top` is the receiver on the right side"),
     row("dock.pilot", "bool", &[Pilot], "1: on the contacts, the station still sends only its test voltage"),
     row("dock.present", "bool", &[Present], "1: the station gives its full supply"),
     row("adapter.voltage", "V", &[AdapterVoltage], "from the station; 0 away from it"),

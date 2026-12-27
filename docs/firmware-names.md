@@ -25,7 +25,7 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 | `cap.pressed` | bool | 1: the lidar's cap is pressed |
 | `bin.removed` | bool | 1: the dust bin is out |
 | `key.{start,dock,spot}` | bool | 1 while held |
-| `dock_ir.{left,top,right}.level` | bool | receiver pin, timed: **0 while the station's light arrives**, 1 otherwise |
+| `dock_ir.{left,top,right}.level` | bool | receiver pin, timed: **0 while the station's light arrives**, 1 otherwise. On a K10+ `top` is the receiver on the right side |
 | `dock.pilot` | bool | 1: on the contacts, the station still sends only its test voltage |
 | `dock.present` | bool | 1: the station gives its full supply |
 | `adapter.voltage` | V | from the station; 0 away from it |
