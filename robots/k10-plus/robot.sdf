@@ -65,10 +65,13 @@
       <!-- Three receivers, all in the bumper: two behind the front window,
            and one behind a slot on the right, about 66 degrees clockwise from
            forward. That the latter is the one on GPIO2_B5 follows from the
-           other two being at the front. An output is low while light
-           arrives. -->
-      <sim:wire signal="dock_receiver_left" active="low">linux:GPIO1_C1</sim:wire>
-      <sim:wire signal="dock_receiver_right" active="low">linux:GPIO1_C2</sim:wire>
+           other two being at the front. Which front one is on which pin
+           follows from the robot's programs, which count the station's two
+           inner codes apart, one at each front receiver; not traced on a
+           board. The kernel's names for the two pins say the opposite. An
+           output is low while light arrives. -->
+      <sim:wire signal="dock_receiver_left" active="low">linux:GPIO1_C2</sim:wire>
+      <sim:wire signal="dock_receiver_right" active="low">linux:GPIO1_C1</sim:wire>
       <sim:wire signal="dock_receiver_right_side" active="low">linux:GPIO2_B5</sim:wire>
       <sim:wire signal="unidentified_input" active="low">linux:GPIO1_D0</sim:wire>
       <sim:wire signal="scanner_power" active="high">linux:GPIO1_A2</sim:wire>

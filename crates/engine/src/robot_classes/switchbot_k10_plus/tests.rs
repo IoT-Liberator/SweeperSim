@@ -446,7 +446,23 @@ fn the_receivers_that_face_the_station_put_out_its_pulses() {
     let ground = crate::scene::geometry_files::GroundSpec { dock, ..Default::default() };
     let (mut class, script) = open_at([0.55, 1.5, std::f64::consts::PI], Vec::new(), Default::default(), ground);
     run(&mut class, 0.5);
-    let [left, right, side] = ["GPIO1_C1", "GPIO1_C2", "GPIO2_B5"].map(|pin| script.changes(pin));
+    let [left, right, side] = ["GPIO1_C2", "GPIO1_C1", "GPIO2_B5"].map(|pin| script.changes(pin));
     assert!(left >= 60 && right >= 60, "{left} {right}");
     assert!(side <= 1, "{side}");
+}
+
+/// Turned so that only its receiver left of forward faces the station, the robot
+/// gets the pulses at `GPIO1_C2`. The robot's programs count the station's inner
+/// left code there and the inner right code on `GPIO1_C1`; wired the other way
+/// round, a centred robot closer than half a metre counts neither.
+#[test]
+fn the_receiver_left_of_forward_is_the_one_on_gpio1_c2() {
+    let dock = crate::dock::fixture([0.1, 1.5, 0.]).dock;
+    let ground = crate::scene::geometry_files::GroundSpec { dock, ..Default::default() };
+    // The station is 40 degrees to the left of where the robot heads.
+    let (mut class, script) = open_at([0.55, 1.5, std::f64::consts::PI - 0.7], Vec::new(), Default::default(), ground);
+    run(&mut class, 0.5);
+    let [left, right] = ["GPIO1_C2", "GPIO1_C1"].map(|pin| script.changes(pin));
+    assert!(left >= 60, "{left}");
+    assert!(right <= 1, "{right}");
 }
