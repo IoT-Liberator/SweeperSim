@@ -165,10 +165,8 @@ struct RobotMapModel: Equatable, Sendable {
       rooms = divided
       roomsRevision += 1
     }
-    pose = status == RobotMapStatus.none
-      ? nil
-      : RobotMapPose(
-        t: t, valid: head.pose_valid != 0, x: head.x * 1000, y: head.y * 1000, yaw: head.yaw, pathCount: path.count)
+    pose = RobotMapPose(
+      t: t, valid: head.pose_valid != 0, x: head.x * 1000, y: head.y * 1000, yaw: head.yaw, pathCount: path.count)
     pairCount = Int(head.pairs)
     fit = head.fitted == 0
       ? nil

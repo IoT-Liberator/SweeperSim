@@ -259,7 +259,11 @@ extension SessionChecks {
     var none = sweepersim_map_v1()
     none.status = SWEEPERSIM_MAP_NONE
     map.take(block: mapBlock(none))
-    precondition(map.status == RobotMapStatus.none && map.grid == nil && map.pose == nil && map.fit == nil)
+    precondition(map.status == RobotMapStatus.none && map.grid == nil && map.pose?.valid == false && map.fit == nil)
+    // A pose told before any map is the robot's.
+    (none.pose_valid, none.x, none.y) = (1, 1, 2)
+    map.take(block: mapBlock(none))
+    precondition(map.status == RobotMapStatus.none && map.pose?.valid == true && map.pose?.x == 1000)
     let run = RobotRun()
     var told = RunUpdate()
     told.map = map

@@ -4,11 +4,14 @@
 mod answering_image;
 #[path = "common/files.rs"]
 mod files;
+#[allow(dead_code)]
+#[path = "common/mcp_client.rs"]
+mod mcp_client;
 
 use answering_image::answering;
 use files::{built, build_dir, Scratch};
 use std::path::{Path, PathBuf};
-use sweepersim_engine::host::{AppSession, DerivedRow, HostSettings, Taken};
+use sweepersim_engine::host::{AppSession, DerivedRow, HostSettings, MapHead, Taken, MAP_BYTES, MAP_OK, PATH_POINTS};
 use sweepersim_engine::session::*;
 
 fn library_run(library: PathBuf, trace_bytes: u64) -> AppSession {
@@ -222,6 +225,23 @@ fn a_boards_rows_are_in_the_runs_time() {
 fn a_library_runs_rows_are_in_its_time() {
     let library = SlotImage::FirmwareLibrary { path: built(&build_dir(), "minimal_universal") };
     assert_rows_in_the_runs_time(config(&[("all", library)]), HostSettings::default());
+}
+
+/// The map and pose two libraries print on their consoles are the run's.
+#[test]
+fn a_library_runs_map_is_the_one_its_libraries_print() {
+    let temp = Scratch::new();
+    let file = mcp_client::compile_firmware(&temp.0, "fixtures/mcp_drive_firmware.rs", "mapper", Some(r#"kind="mapper""#));
+    let library = || SlotImage::FirmwareLibrary { path: temp.0.join(&file) };
+    let session = AppSession::open(config(&[("ap", library()), ("mcu", library())]), HostSettings::default(), None).unwrap();
+    session.start().unwrap();
+    step(&session, 2_000);
+    let mut block = vec![0; MAP_BYTES];
+    let taken = session.robot_map(0, &mut block).unwrap();
+    let (head, _, _) = MapHead::split(&block[..taken.count]).expect("a block");
+    assert_eq!((head.status, head.width, head.height, head.pose_valid), (MAP_OK, 60, 20, 1));
+    assert!(head.x > 0.0, "{head:?}");
+    assert!(session.robot_path(0, &mut vec![[0.0; 2]; PATH_POINTS]).unwrap().count > 1);
 }
 
 #[test]
