@@ -182,6 +182,9 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private let robotMap = RobotMapLayer()
   private let skins = SoftSkinLayer()
   private weak var brushes: BrushLayer?
+  /// The robot's model, once read, and what a hand has changed of it.
+  private var robotModel: RobotNodes?
+  private var changedParts = [String: Bool]()
   private let layers = (0..<7).map { _ in SCNNode() }
   private var materials: [SCNMaterial]
   private var theme: SceneTheme
@@ -251,7 +254,9 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     root.addChildNode(chassis)
     root.addChildNode(robotMap.root)
     if let robot, let library = ViewRuntime.bundled, let place = chassis.childNodes.first {
-      SceneRobot.show(robot, in: place, lights: root, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] fault in
+      SceneRobot.show(robot, in: place, lights: root, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] model, fault in
+        self?.robotModel = model
+        model.fit(self?.changedParts ?? [:])
         meshFault?(fault)
         self?.needsDisplay = true
       }
@@ -456,6 +461,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     }
     SCNTransaction.begin()
     SCNTransaction.disableActions = true
+    changedParts = view.changedParts
+    robotModel?.fit(changedParts)
     // The camera's place is the frame driver's (it follows the presented
     // robot); only its scale is set here.
     lens.camera?.orthographicScale = cam.span / 2

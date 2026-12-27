@@ -16,7 +16,7 @@ SIZES = {
     "s50": ([(768, 768)], [(768, 192)]),
     "s6-pure": ([(936, 261), (1170, 378)], [(768, 192)]),
     "mjstg1": ([(720, 240)], [(720, 240)]),
-    "k10-plus": ([(720, 240)], [(720, 240)]),
+    "k10-plus": ([(720, 240), (720, 240)], [(720, 240)]),
 }
 # Robot directory and sizes by id, from the registry.
 MODELS = {
@@ -142,7 +142,9 @@ def check_mesh(folder, number, name, sizes):
     seen = set()
     for part in scene["parts"]:
         always = {"bone", "material", "firstIndex", "indexCount"}
-        assert always <= set(part) <= always | {"bristles", "plate"}
+        conditions = {"with", "without"} & set(part)
+        assert always <= set(part) <= always | {"bristles", "plate"} | conditions
+        assert len(conditions) <= 1 and all(part[key] in ("bin", "cloth", "tank") for key in conditions)
         assert part["firstIndex"] == cursor and part["indexCount"] > 0 and part["indexCount"] % 3 == 0
         end = cursor + part["indexCount"]
         used.add(part["material"])

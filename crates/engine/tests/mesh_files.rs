@@ -79,9 +79,23 @@ fn a_sound_mesh_is_drawn_from_its_files() {
 }
 
 #[test]
+fn a_part_of_a_removable_part_is_drawn_only_while_that_is_on_or_off() {
+    for (key, on, off) in [("with", true, false), ("without", false, true)] {
+        let folder = Folder::new(key);
+        folder.replace("robot/scene.json", "\"bone\": \"Bumper\"", &format!("\"bone\": \"Bumper\", \"{key}\": \"bin\""));
+        let model = folder.model();
+        assert_eq!((model.fault, model.fitted_at_start), (None, [true, false, false]));
+        let bumper = model.robot.manifest.parts.iter().find(|p| p.bone == "Bumper").unwrap();
+        assert_eq!([true, false].map(|bin| bumper.drawn([bin, false, false])), [on, off], "{key}");
+        let case = model.robot.manifest.parts.iter().find(|p| p.bone == "Case").unwrap();
+        assert!(case.drawn([false; 3]));
+    }
+}
+
+#[test]
 fn a_broken_robot_mesh_is_replaced_by_the_collision_shapes_and_named() {
     type Break = fn(&Folder);
-    let manifest: [(&str, &str, &str); 17] = [
+    let manifest: [(&str, &str, &str); 20] = [
         ("unknown-key", "\"version\": 1,", "\"version\": 1, \"scale\": 2,"),
         ("version", "\"version\": 1,", "\"version\": 2,"),
         ("other-robot", "\"id\": 1,", "\"id\": 7,"),
@@ -99,6 +113,10 @@ fn a_broken_robot_mesh_is_replaced_by_the_collision_shapes_and_named() {
         ("far-pivot", "\"Case\": [0, 0, 0]", "\"Case\": [1e9, 0, 0]"),
         ("outside", "\"texture\": null", "\"texture\": \"../diffuse-0.png\""),
         ("absent", "\"texture\": null", "\"texture\": \"diffuse-7.png\""),
+        ("no-such-part", "\"bone\": \"Bumper\"", "\"bone\": \"Bumper\", \"with\": \"lid\""),
+        // The S50 has a switch for its dust bin only.
+        ("part-not-had", "\"bone\": \"Bumper\"", "\"bone\": \"Bumper\", \"without\": \"cloth\""),
+        ("with-and-without", "\"bone\": \"Bumper\"", "\"bone\": \"Bumper\", \"with\": \"bin\", \"without\": \"bin\""),
     ];
     let mut cases: Vec<(&str, Box<dyn Fn(&Folder)>)> = manifest
         .into_iter()

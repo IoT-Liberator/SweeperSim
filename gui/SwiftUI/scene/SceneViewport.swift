@@ -21,6 +21,8 @@ struct SceneViewport: NSViewRepresentable {
   var geometry: RobotGeometry?
   /// The description of the robot, whose model stands in the house.
   var robot: URL?
+  /// The removable parts a hand has put on that robot or taken off it.
+  var changedParts: [String: Bool]
   /// Gets why a mesh file of `robot` is not drawn.
   var meshFault: (@MainActor (String?) -> Void)?
   var robotMap: RobotMapLayer.Input?

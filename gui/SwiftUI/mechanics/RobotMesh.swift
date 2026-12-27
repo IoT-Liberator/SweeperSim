@@ -22,6 +22,12 @@ struct RobotMesh: Sendable {
     let bristles: Bool?
     /// The generic rating plate, which the user's own artwork replaces.
     let plate: Bool?
+    /// The id of a removable part: drawn only while that is on, or off.
+    let with, without: String?
+    /// Whether the part is drawn while the parts `fitted` are on the robot.
+    func drawn(_ fitted: Set<String>) -> Bool {
+      with.map(fitted.contains) ?? without.map { !fitted.contains($0) } ?? true
+    }
   }
   struct Plate: Decodable, Sendable {
     let center, size: [Float]
@@ -52,6 +58,8 @@ struct RobotMesh: Sendable {
   let radius, height: Float
   /// Of the main and the side brushes.
   let rpm: [Double]
+  /// The ids of the removable parts that are on when a run starts.
+  let fittedAtStart: Set<String>
   let robot: Half
   let station: Half?
   /// Why a mesh file is not drawn.
@@ -70,6 +78,7 @@ struct RobotMesh: Sendable {
     let profile: UInt32
     let radius, height: Float
     let rpm: [Double]
+    let fitted: Set<String>
     let fault: String?
     let meshes: [Manifest]
   }
@@ -109,6 +118,6 @@ struct RobotMesh: Sendable {
     }
     guard let robot = halves.first, head.rpm.count == 2 else { throw Failure(errorDescription: L.errorModel) }
     return RobotMesh(profile: head.profile, radius: head.radius, height: head.height, rpm: head.rpm,
-      robot: robot, station: halves.dropFirst().first, fault: head.fault)
+      fittedAtStart: head.fitted, robot: robot, station: halves.dropFirst().first, fault: head.fault)
   }
 }

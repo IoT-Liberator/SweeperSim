@@ -804,6 +804,8 @@ counts = { args = { file = "str" }, text = "{file} must name from 1 to 5000000 v
 range = { args = { file = "str", field = "str" }, text = "{file} has a value out of range in {field}." }
 bone = { args = { file = "str", bone = "str" }, text = "{file} names the bone {bone}, which no robot has." }
 pivot = { args = { file = "str", bone = "str" }, text = "{file} has no pivot for the bone {bone}." }
+removable = { args = { file = "str", id = "str" }, text = "{file} names the removable part {id}, which this robot does not have." }
+with_and_without = { args = { file = "str" }, text = "{file} has a part with both with and without." }
 material = { args = { file = "str" }, text = "{file} has a part with a material that is not in its list." }
 span = { args = { file = "str" }, text = "The parts of {file} must cover its indices in order, without gaps, in multiples of three." }
 length = { args = { file = "str", has = "int", wants = "int" }, text = "{file} has {has} bytes; scene.json asks for {wants}." }

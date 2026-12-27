@@ -4,6 +4,7 @@
 //! mesh files themselves.
 use crate::messages::Message;
 use crate::description;
+use crate::session::Removable;
 pub use crate::description::mesh_file::{Image, Manifest, Material, Mesh, Part, Plate, BONES};
 use serde_json::{json, Value};
 use std::ffi::{c_void, CStr};
@@ -22,6 +23,9 @@ pub struct RobotModel {
     pub height: f64,
     /// Of the main and the side brushes.
     pub rpm: [f64; 2],
+    /// Which removable parts are on when a run starts, in the order of
+    /// [`Removable::ALL`].
+    pub fitted_at_start: [bool; 3],
     /// Why a mesh file is not drawn, for the user.
     pub fault: Option<String>,
 }
@@ -33,10 +37,11 @@ pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
     let value = description.to_str().ok_or("the path of the description is not text")?;
     let robot = description::resolve_value(value)?.robot;
     let profile = robot.model.profile;
+    let removable: Vec<Removable> = robot.removable_parts().collect();
     let folder = description.parent().unwrap_or(Path::new(""));
     let described = |name: &str| {
         let mesh = folder.join(name);
-        mesh.join("scene.json").is_file().then(|| Mesh::read(&mesh, profile))
+        mesh.join("scene.json").is_file().then(|| Mesh::read(&mesh, profile, &removable))
     };
     let mut fault = None;
     let files = match described("robot") {
@@ -73,6 +78,7 @@ pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
             geometry.main_brush.map_or(0.0, |b| b.rpm),
             geometry.side_brushes.first().map_or(0.0, |b| b.rpm_normal),
         ],
+        fitted_at_start: Removable::ALL.map(|part| robot.has_removable(part) && robot.fitted_at_start(part)),
         fault,
     })
 }
@@ -80,7 +86,8 @@ pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
 type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 /// Hands over a model: first a JSON text with `profile`, `radius`, `height`,
-/// `rpm`, `fault` (text or null) and `meshes`, the robot's and then, where
+/// `rpm`, `fitted` (the ids of the removable parts on as a run starts),
+/// `fault` (text or null) and `meshes`, the robot's and then, where
 /// there is one, the station's: each the fields of `scene.json` with
 /// `textures`, the file names. Then, for each mesh, its vertices with their
 /// indices and the file of each texture, in the order of the names. Returns 0,
@@ -121,8 +128,13 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
             value
         })
         .collect();
+    let fitted: Vec<&str> = Removable::ALL
+        .into_iter()
+        .filter(|&part| model.fitted_at_start[part as usize])
+        .map(Removable::id)
+        .collect();
     let head = json!({"profile": model.profile, "radius": model.radius, "height": model.height,
-                      "rpm": model.rpm, "fault": model.fault, "meshes": described});
+                      "rpm": model.rpm, "fitted": fitted, "fault": model.fault, "meshes": described});
     give(head.to_string().as_bytes());
     for mesh in meshes {
         give(&mesh.data);

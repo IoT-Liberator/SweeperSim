@@ -57,7 +57,7 @@ final class RobotRun {
   }
   var removableParts: [RemovablePart] { robot.engine?.removable ?? [] }
   /// The parts put on or taken off since the run started, by id.
-  private var changedParts: [String: Bool] = [:]
+  private(set) var changedParts: [String: Bool] = [:]
   func isFitted(_ part: RemovablePart) -> Bool { changedParts[part.id] ?? part.fitted }
   /// The run goes on and its processors are told of the part.
   func canFit(_ part: RemovablePart) -> Bool { running && commandable && (part.libraries || hasLinux) }

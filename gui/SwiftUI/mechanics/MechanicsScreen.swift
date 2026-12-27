@@ -56,6 +56,7 @@ struct MechanicsScreen: View {
       Theme.panel
       if let rig, loaded == shown.value {
         MechanicsScene(rig: rig, camera: $camera, dark: scheme == .dark, subject: subject,
+          changedParts: shown == run.robot ? run.changedParts : [:],
           sample: sample, brushes: run.brushes,
           previewDrive: brushPreview && !camera.label ? spinning : .off, slow: slow,
           reader: subject != .dock && run.running && !run.paused && sample != nil ? run.snapshots : nil,
@@ -225,6 +226,7 @@ private struct MechanicsScene: NSViewRepresentable {
   @Binding var camera: OrbitCamera
   let dark: Bool
   let subject: MechanicsSubject
+  let changedParts: [String: Bool]
   let sample: PhysicsV1?
   let brushes: BrushLayer
   let previewDrive: BrushDrive
@@ -237,7 +239,7 @@ private struct MechanicsScene: NSViewRepresentable {
   }
 
   func updateNSView(_ view: MechanicsRenderer, context: Context) {
-    view.update(camera: camera, subject: subject, sample: sample,
+    view.update(camera: camera, subject: subject, changedParts: changedParts, sample: sample,
       reader: reader, running: running, previewDrive: previewDrive, slow: slow)
   }
 
@@ -338,7 +340,7 @@ private struct MechanicsScene: NSViewRepresentable {
     link = nil
   }
 
-  func update(camera: OrbitCamera, subject: MechanicsSubject, sample: PhysicsV1?,
+  func update(camera: OrbitCamera, subject: MechanicsSubject, changedParts: [String: Bool], sample: PhysicsV1?,
     reader: Snapshots?, running: Bool, previewDrive: BrushDrive, slow: Bool) {
     self.reader = reader
     self.previewDrive = previewDrive
@@ -350,6 +352,7 @@ private struct MechanicsScene: NSViewRepresentable {
       self.subject = subject
       frameCamera()
     }
+    if rig.fit(changedParts) { needsDisplay = true }
     if subject == .dock { return }
     if reader == nil {
       let time = sample.map { brushes.brushTimes(at: $0) } ?? previewSeconds

@@ -110,6 +110,7 @@ impl SceneCanvas {
             key.extend_from_slice(&y.to_le_bytes());
             key.extend_from_slice(&s.motion.latest.sequence.to_le_bytes());
             key.push(u8::from(dark));
+            key.extend(s.fitted().map(u8::from));
             key.extend_from_slice(&overlay);
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
                 match self

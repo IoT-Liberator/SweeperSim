@@ -24,6 +24,7 @@ import simd
   /// The rating plate's centre, metres, for a robot that has one.
   let plate: SIMD3<Float>?
   var hasScanner: Bool { bones["Scanner"] != nil }
+  private let body: RobotNodes
   private(set) var glowing = false
   private let lamps: [(material: SCNMaterial, lit: NSColor, unlit: NSColor)]
   private let presentation: RigPresentation
@@ -44,13 +45,13 @@ import simd
     plate = manifest.plate.map { V($0.center[0], $0.center[1], $0.center[2]) / 1000 }
     let lone = manifest.pivots["SideB"] == nil ? manifest.pivots["SideA"] : nil
     aside = lone.map { $0[1] < 0 ? -0.009 : 0.009 } ?? 0
-    let body = RobotNodes(mesh.robot, accent: accent, artwork: artwork)
+    body = RobotNodes(mesh.robot, fittedAtStart: mesh.fittedAtStart, accent: accent, artwork: artwork)
     bones = body.bones
     root.simdScale = V(repeating: 0.001)
     for node in body.bones.values { root.addChildNode(node) }
     var lamps = body.lamps
     if let half = mesh.station {
-      let nodes = RobotNodes(half, accent: accent, artwork: nil)
+      let nodes = RobotNodes(half, fittedAtStart: mesh.fittedAtStart, accent: accent, artwork: nil)
       let station = SCNNode()
       station.name = "station"
       station.simdScale = V(repeating: 0.001)
@@ -72,6 +73,9 @@ import simd
   func display(_ sample: PhysicsV1?, running: Bool, time: (main: Double, side: Double)) -> Bool {
     presentation.draw(self, sample: sample, running: running, time: time)
   }
+
+  /// As [`RobotNodes.fit`].
+  func fit(_ changed: [String: Bool]) -> Bool { body.fit(changed) }
 
   func illuminate(_ light: Bool) {
     guard light != glowing else { return }

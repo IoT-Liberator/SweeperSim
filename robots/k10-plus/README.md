@@ -2,7 +2,7 @@
 
 [`robot.sdf`](robot.sdf) describes the K10+ for the simulator. This page says how its figures are obtained and what each rests on, so that any owner can repeat the measurements on their own robot and improve them. The purpose is interoperability: running the robot's own software, and other software, against a faithful model of the body. What the simulated robot does differently is in the [known limits](../../docs/known-limits.md#switchbot-k10).
 
-The drawing of the robot in the apps (`robot/`) is an original parametric model made for this project, Apache-2.0, shaped by the figures below and a phone scan of a K10+; no photograph or scan is part of it. The drawing of the station (`dock/`) is estimated from published pictures and manuals, not measured.
+The drawing of the robot in the apps (`robot/`) is an original parametric model made for this project, Apache-2.0, shaped by the figures below and a phone scan of a K10+; no photograph or scan is part of it. The dust bin, and the mop cloth with its plate, are drawn while they are on the robot; under the cloth the main brush is drawn still. The drawing of the station (`dock/`) is estimated from published pictures and manuals, not measured.
 
 ## The station
 

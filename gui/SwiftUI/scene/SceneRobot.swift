@@ -8,25 +8,26 @@ import SceneKit
   private static let lit = 2
 
   /// Reads the model off the thread that draws, and puts it in `place` and its
-  /// lights in `world` once it is there. `then` gets why a mesh file is not drawn.
+  /// lights in `world` once it is there. `then` gets the model, and why a mesh file is not drawn.
   static func show(_ description: URL, in place: SCNNode, lights world: SCNNode, dark: Bool,
-                   library: URL, then redraw: @escaping @MainActor (_ fault: String?) -> Void) {
+                   library: URL, then redraw: @escaping @MainActor (_ model: RobotNodes, _ fault: String?) -> Void) {
     Task {
       let mesh = try? await Task.detached { try RobotMesh.read(description, library: library) }.value
       guard let mesh else { return }
-      stand(mesh, in: place, lights: world, dark: dark)
-      redraw(mesh.fault)
+      redraw(stand(mesh, in: place, lights: world, dark: dark), mesh.fault)
     }
   }
 
-  static func stand(_ mesh: RobotMesh, in place: SCNNode, lights world: SCNNode, dark: Bool) {
+  @discardableResult
+  static func stand(_ mesh: RobotMesh, in place: SCNNode, lights world: SCNNode, dark: Bool) -> RobotNodes {
     var accent = NSColor.controlAccentColor
     NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
       accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? accent
     }
     let model = SCNNode()
     model.simdScale = vec(0.001, 0.001, 0.001)
-    for node in RobotNodes(mesh.robot, accent: accent, artwork: nil).bones.values { model.addChildNode(node) }
+    let nodes = RobotNodes(mesh.robot, fittedAtStart: mesh.fittedAtStart, accent: accent, artwork: nil)
+    for node in nodes.bones.values { model.addChildNode(node) }
     model.enumerateHierarchy { node, _ in
       node.categoryBitMask = lit
       node.renderingOrder = SceneOrder.robot
@@ -44,5 +45,6 @@ import SceneKit
     }
     light(.ambient, 520, SIMD3(0, 0, 1))
     light(.directional, 520, SIMD3(-0.4, 0.5, 0.75))
+    return nodes
   }
 }

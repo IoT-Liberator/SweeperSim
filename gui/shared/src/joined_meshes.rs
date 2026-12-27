@@ -32,6 +32,9 @@ pub struct Figures {
     /// Millimetres, as the mesh.
     pub radius: f32,
     pub height: f32,
+    /// The removable parts on as a run starts, in the order a part's
+    /// [`Part::drawn`] takes them.
+    pub fitted_at_start: [bool; 3],
 }
 impl Model {
     /// The robot's mesh with its station's, if it has one.

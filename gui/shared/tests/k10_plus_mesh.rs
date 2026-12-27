@@ -4,7 +4,7 @@
 //! photographs to the 8 mm that `robots/k10-plus/README.md` gives.
 use roxmltree::{Document, Node};
 use std::{fs, path::Path};
-use sweepersim_engine::view::Mesh;
+use sweepersim_engine::{session::Removable, view::Mesh};
 
 const PLACE: f64 = 8.;
 const SIZE: f64 = 1.;
@@ -12,6 +12,8 @@ const SIZE: f64 = 1.;
 const RECEIVER_GLASS: u32 = 0x0c0d13;
 const FLOOR_GLASS: u32 = 0x101117;
 const GOLD: u32 = 0xd6ac74;
+/// The colour of the mop cloth.
+const CLOTH: u32 = 0xeceeea;
 /// Height below which the drawing shows the floor sensors' windows.
 const UNDERSIDE: f64 = 25.;
 
@@ -24,11 +26,15 @@ struct Vertex {
     bristles: bool,
 }
 
-fn mesh(folder: &Path) -> Vec<Vertex> {
-    let mesh = Mesh::read(folder, 5).unwrap();
+/// The removable parts that are on: bin, cloth, tank.
+type Fitted = [bool; 3];
+
+/// What is drawn of the K10+ with `fitted` on it.
+fn mesh(folder: &Path, fitted: Fitted) -> Vec<Vertex> {
+    let mesh = Mesh::read(folder, 5, &Removable::ALL).unwrap();
     let word = |bytes: &[u8], at: usize| <[u8; 4]>::try_from(&bytes[at..at + 4]).unwrap();
     let mut out = Vec::new();
-    for part in &mesh.manifest.parts {
+    for part in mesh.manifest.parts.iter().filter(|part| part.drawn(fitted)) {
         let colour = mesh.manifest.materials[part.material].color;
         let colour = colour[..3]
             .iter()
@@ -90,7 +96,8 @@ fn the_drawing_fits_the_description() {
     let text = fs::read_to_string(robot.join("robot.sdf")).unwrap();
     let document = Document::parse(&text).unwrap();
     let sdf = document.root_element();
-    let all = mesh(&robot.join("robot"));
+    // As a run starts: the bin on, no cloth.
+    let all = mesh(&robot.join("robot"), [true, false, false]);
     let bone = |name: &'static str| all.iter().filter(move |v| v.bone == name);
 
     // The maker's size.
@@ -247,5 +254,43 @@ fn the_drawing_fits_the_description() {
             .map(|v| (0..3).map(|k| (v.at[k] - p[k]).powi(2)).sum::<f64>().sqrt())
             .fold(f64::INFINITY, f64::min);
         near(receiver, off, 0., PLACE);
+    }
+}
+
+/// The cloth and its plate lie under the body where the description's mop is,
+/// and the dust bin goes with everything of it.
+#[test]
+fn the_drawing_shows_what_is_fitted() {
+    let robot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/k10-plus");
+    let text = fs::read_to_string(robot.join("robot.sdf")).unwrap();
+    let document = Document::parse(&text).unwrap();
+    let sdf = document.root_element();
+    let drawn = |fitted| mesh(&robot.join("robot"), fitted);
+
+    let cloth = |v: &&Vertex| v.colour == CLOTH && v.at[2] < SIZE * 8.;
+    assert!(
+        drawn([true, false, false]).iter().find(cloth).is_none(),
+        "no cloth yet"
+    );
+    let mopping = drawn([true, true, false]);
+    let (low, high) = bounds(mopping.iter().filter(cloth));
+    let mop = millimetres(sdf, "mop_module", "position");
+    near("cloth underside", low[2], mop[2], PLACE);
+    assert!(
+        (low[0]..high[0]).contains(&mop[0]) && (low[1]..high[1]).contains(&mop[1]),
+        "{low:?} {high:?}"
+    );
+    near("cloth centred", (low[1] + high[1]) / 2., mop[1], SIZE);
+    let shell = millimetres(sdf, "shell", "radius")[0];
+    assert!(low[0] > -shell && high[1] < shell, "under the body");
+
+    // The bin is what stands this far back above the floor's height.
+    let bin = |v: &&Vertex| v.at[0] < -120. && v.at[2] > 20.;
+    assert!(drawn([true, false, false]).iter().find(bin).is_some());
+    for cloth_on in [false, true] {
+        assert!(
+            drawn([false, cloth_on, false]).iter().find(bin).is_none(),
+            "the bin is off"
+        );
     }
 }

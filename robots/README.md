@@ -161,7 +161,7 @@ A mesh is a few files, described below, so any 3D tool with a script for them wi
 | `s6-pure/dock` | 25268 | 38942 | 8 | 8 | 1 |
 | `mjstg1/robot` | 182996 | 207252 | 49 | 18 | 1 |
 | `mjstg1/dock` | 26842 | 41746 | 8 | 8 | 1 |
-| `k10-plus/robot` | 173353 | 238400 | 130 | 31 | 1 |
+| `k10-plus/robot` | 194301 | 268168 | 204 | 64 | 2 |
 | `k10-plus/dock` | 63330 | 71688 | 12 | 12 | 1 |
 
 ## File layout
@@ -178,7 +178,7 @@ Each mesh directory numbers its vertices, materials and textures by itself. One 
 
 Size limits: `scene.json` 1 MiB; 5000000 vertices and 15000000 indices, at least one of each; a PNG file 16 MiB and 4096 by 4096 pixels; the textured materials of one mesh together 33554432 pixels, a texture counted once for each material that shows it.
 
-Optional, for the look; a reader may ignore all of it, as the GTK4 and WinUI 3 apps do:
+Optional. A reader must follow `with` and `without`. The others are for the look and may be ignored, as the GTK4 and WinUI 3 apps do:
 
 | Where | Field | Meaning |
 | --- | --- | --- |
@@ -186,6 +186,8 @@ Optional, for the look; a reader may ignore all of it, as the GTK4 and WinUI 3 a
 | material | `reflection` | strength of a reflected photo studio, for glass and polished metal |
 | material | `softbox` | strength of two soft studio lamps reflected in the surface |
 | material | `lamp` | RGB emission while the scanner's lamp is lit, in place of `emission` |
+| part | `with` | the id of a removable part, `bin`, `cloth` or `tank`: drawn only while that is on the robot |
+| part | `without` | the same, drawn only while it is off. A part has one of the two at most, and only for a removable part the robot's description has |
 | part | `bristles` | true for the vanes of the main brush, which are flattened 1.8 mm above the floor as they pass it |
 | part | `plate` | true for a generic rating plate, left out where the user's own artwork is shown |
 | scene | `plate` | `{"center": [x, y, z], "size": [width, height]}` of the rating plate under the robot, mm |

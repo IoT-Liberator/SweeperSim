@@ -169,6 +169,26 @@ extension SessionChecks {
     print("ROBOT_NOBODY_NAMED_OK own description drawn from its shapes, K10+ told apart by colour")
   }
 
+  /// The K10+ is drawn with what is fitted: its bin from the start, its cloth
+  /// once a hand puts it on.
+  @MainActor static func checkRemovableParts(runtime: URL) throws {
+    let record = RobotRecord.all.first { $0.directory == "k10-plus" }!
+    let mesh = try RobotMesh.read(record.description, library: runtime)
+    precondition(mesh.fittedAtStart == ["bin"], "\(mesh.fittedAtStart)")
+    let rig = try MechanicsRig(mesh: mesh, dark: false, library: runtime)
+    let parts = mesh.robot.manifest.parts
+    let bin = parts.filter { $0.with == "bin" }.count, cloth = parts.filter { $0.with == "cloth" }.count
+    let bare = parts.filter { $0.without == "cloth" }.count
+    precondition(bin > 0 && cloth > 0 && bare > 0)
+    func hidden() -> Int { rig.root.childNodes { node, _ in node.geometry != nil && node.isHidden }.count }
+    precondition(hidden() == cloth, "as a run starts: \(hidden())")
+    precondition(!rig.fit([:]), "nothing changed, yet redrawn")
+    precondition(rig.fit(["cloth": true, "bin": false]))
+    precondition(hidden() == bin + bare, "cloth on, bin off: \(hidden())")
+    precondition(rig.fit([:]) && hidden() == cloth, "as a run starts again")
+    print("REMOVABLE_PARTS_OK bin and cloth drawn while fitted")
+  }
+
   /// A mesh of the user's own that breaks a rule costs its files, not the
   /// robot: it is drawn from its collision shapes, and the app is told why.
   @MainActor static func checkBrokenMesh(runtime: URL) throws {

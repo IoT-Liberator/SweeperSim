@@ -5,6 +5,7 @@
 //! allocated, and what the apps receive needs no further checks.
 
 use crate::messages::Message;
+use crate::session::Removable;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -61,9 +62,26 @@ pub struct Part {
     /// The generic rating plate.
     #[serde(default)]
     pub plate: bool,
+    /// The id of a removable part: drawn only while that is on the robot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
+    /// The id of a removable part: drawn only while that is off the robot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without: Option<String>,
+    /// What `with` or `without` asks: the part, and whether it is on.
+    #[serde(skip)]
+    pub condition: Option<(Removable, bool)>,
     /// The place of `bone` in [`BONES`].
     #[serde(skip)]
     pub joint: usize,
+}
+
+impl Part {
+    /// Whether the part is drawn while the removable parts are on the robot as
+    /// `fitted` says, in the order of [`Removable::ALL`].
+    pub fn drawn(&self, fitted: [bool; 3]) -> bool {
+        self.condition.is_none_or(|(part, on)| fitted[part as usize] == on)
+    }
 }
 
 /// Where a robot's rating plate is and how large, millimetres.
@@ -184,10 +202,11 @@ fn out_of_range(manifest: &Manifest) -> Option<&'static str> {
 }
 
 impl Mesh {
-    /// The mesh in `folder`, of the robot with the number `robot`.
-    pub fn read(folder: &Path, robot: u32) -> Result<Self, String> {
+    /// The mesh in `folder`, of the robot with the number `robot` and the
+    /// removable parts `removable`.
+    pub fn read(folder: &Path, robot: u32, removable: &[Removable]) -> Result<Self, String> {
         let manifest_file = folder.join("scene.json");
-        let manifest = Self::manifest(&manifest_file, &bytes(&manifest_file, MANIFEST_BYTES)?, robot)?;
+        let manifest = Self::manifest(&manifest_file, &bytes(&manifest_file, MANIFEST_BYTES)?, robot, removable)?;
         let data_file = folder.join("mesh.bin");
         let wants = 32 * manifest.vertex_count as u64 + 4 * manifest.index_count as u64;
         let data = bytes(&data_file, wants)?;
@@ -198,11 +217,11 @@ impl Mesh {
     /// one would hold.
     pub(crate) fn made(manifest: &[u8], data: Vec<u8>, robot: u32) -> Result<Self, String> {
         let name = Path::new("");
-        Self::checked(Self::manifest(name, manifest, robot)?, data, name, name)
+        Self::checked(Self::manifest(name, manifest, robot, &[])?, data, name, name)
     }
 
     /// The manifest, with everything checked that does not need the data.
-    fn manifest(path: &Path, text: &[u8], robot: u32) -> Result<Manifest, String> {
+    fn manifest(path: &Path, text: &[u8], robot: u32, removable: &[Removable]) -> Result<Manifest, String> {
         let file = path.display().to_string();
         let file = file.as_str();
         let mut manifest: Manifest = serde_json::from_slice(text)
@@ -227,6 +246,15 @@ impl Mesh {
             part.joint = BONES.iter().position(|b| *b == bone).ok_or_else(|| Message::MeshBone { file, bone }.text())?;
             if !manifest.pivots.contains_key(bone) {
                 return Err(Message::MeshPivot { file, bone }.text());
+            }
+            let condition = match (&part.with, &part.without) {
+                (Some(_), Some(_)) => return Err(Message::MeshWithAndWithout { file }.text()),
+                (with, without) => with.as_ref().map(|id| (id, true)).or(without.as_ref().map(|id| (id, false))),
+            };
+            if let Some((id, on)) = condition {
+                let found = removable.iter().find(|r| r.id() == id);
+                let &found = found.ok_or_else(|| Message::MeshRemovable { file, id }.text())?;
+                part.condition = Some((found, on));
             }
             if part.material >= manifest.materials.len() {
                 return Err(Message::MeshMaterial { file }.text());

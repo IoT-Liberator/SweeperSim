@@ -11,8 +11,13 @@ private typealias V = SIMD3<Float>
   private(set) var bones = [String: SCNNode]()
   /// Materials that change while the scanner's lamp is lit, with both emissions.
   private(set) var lamps = [(material: SCNMaterial, lit: NSColor, unlit: NSColor)]()
+  /// The removable parts on as a run starts, and the drawn parts that come and
+  /// go with them.
+  private var fittedAtStart = Set<String>()
+  private var removable = [(part: RobotMesh.Part, node: SCNNode)]()
 
-  init(_ half: RobotMesh.Half, accent: NSColor, artwork: NSImage?) {
+  init(_ half: RobotMesh.Half, fittedAtStart: Set<String>, accent: NSColor, artwork: NSImage?) {
+    self.fittedAtStart = fittedAtStart
     let manifest = half.manifest
     let count = manifest.vertexCount
     let vertices = half.data.subdata(in: 0..<32 * count)
@@ -50,11 +55,28 @@ private typealias V = SIMD3<Float>
         primitiveType: .triangles, primitiveCount: part.indexCount / 3, bytesPerIndex: 4)
       let geometry = SCNGeometry(sources: sources, elements: [element])
       geometry.firstMaterial = material
-      bone(part.bone).addChildNode(SCNNode(geometry: geometry))
+      let node = SCNNode(geometry: geometry)
+      bone(part.bone).addChildNode(node)
+      if part.with != nil || part.without != nil { removable.append((part, node)) }
     }
     bones["Beam"]?.isHidden = true
     bones["Indicator"]?.isHidden = true
+    fit([:])
     if let artwork, let plate = manifest.plate { show(artwork, on: plate) }
+  }
+
+  /// Shows the parts that are drawn once a hand has put the removable parts
+  /// `changed` on (true) or taken them off. False when nothing has changed.
+  @discardableResult func fit(_ changed: [String: Bool]) -> Bool {
+    let fitted = changed.reduce(into: fittedAtStart) { fitted, part in
+      if part.value { fitted.insert(part.key) } else { fitted.remove(part.key) }
+    }
+    var moved = false
+    for (part, node) in removable where node.isHidden == part.drawn(fitted) {
+      node.isHidden.toggle()
+      moved = true
+    }
+    return moved
   }
 
   private mutating func bone(_ name: String) -> SCNNode {

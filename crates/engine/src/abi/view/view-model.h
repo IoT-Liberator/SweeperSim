@@ -8,6 +8,7 @@ extern "C" {
 
 /* `description` is the path of a robot.sdf. `output` is called first with a
  * JSON text: {"profile", "radius", "height" (mm), "rpm": [main, side],
+ * "fitted": the ids of the removable parts that are on when a run starts,
  * "fault": text or null, "meshes": [...]}, the robot's mesh first and its
  * station's second. A mesh is the fields of scene.json (robots/README.md),
  * checked, and "textures": the file names. Then for each mesh, in order: its

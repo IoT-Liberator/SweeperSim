@@ -208,7 +208,8 @@ impl Renderer {
             // A robot that cannot be drawn leaves the house as it is.
             let drawn = robot.load(run.config.robot_value()).and_then(|read| {
                 if let Some(model) = robot.model.as_ref().filter(|_| read) {
-                    robot.draw(camera, projection.eye(), &model.in_scene(run)?);
+                    let fitted = model.fitted(Some(run));
+                    robot.draw(camera, projection.eye(), &model.in_scene(run)?, fitted);
                 }
                 Ok(read)
             });
@@ -227,7 +228,9 @@ impl Renderer {
             drawn
         }
     }
-    /// False while the model is still being read.
+    /// False while the model is still being read. `run` is the drawn robot's
+    /// own, where it has one.
+    #[allow(clippy::too_many_arguments)]
     pub fn stage(
         &mut self,
         c: Camera,
@@ -236,13 +239,14 @@ impl Renderer {
         p: &PhysicsRow,
         live: bool,
         time: [f64; 2],
+        run: Option<&Session>,
     ) -> Result<bool> {
         unsafe {
             self.begin();
             let read = self.load(robot)?;
             if let Some(model) = self.model.as_ref().filter(|_| read) {
                 let frame = c.frame(model, aspect, p, live, time, true)?;
-                self.draw(frame.camera, frame.eye, &frame.links);
+                self.draw(frame.camera, frame.eye, &frame.links, model.fitted(run));
             }
             self.end();
             Ok(read)
@@ -303,8 +307,9 @@ impl Renderer {
         self.loaded = value.to_string();
         Ok(true)
     }
-    /// Draws the loaded robot's parts where `links` puts its joints.
-    unsafe fn draw(&self, camera: Mat4, eye: Vec3, links: &[Option<Mat4>; 18]) {
+    /// Draws the loaded robot's parts where `links` puts its joints, with
+    /// the removable parts `fitted` on it.
+    unsafe fn draw(&self, camera: Mat4, eye: Vec3, links: &[Option<Mat4>; 18], fitted: [bool; 3]) {
         let Some(model) = &self.model else { return };
         gl::ActiveTexture(gl::TEXTURE0);
         let u = &self.locations;
@@ -318,7 +323,7 @@ impl Renderer {
         self.matrix("camera", camera);
         gl::Uniform3fv(u["eye"], 1, eye.to_array().as_ptr());
         gl::Uniform1i(u["decal"], 0);
-        for part in &model.parts {
+        for part in model.parts.iter().filter(|part| part.drawn(fitted)) {
             let j = part.joint;
             let Some(transform) = links[j] else {
                 continue;
@@ -399,7 +404,9 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                 .as_ref()
                 .map_or([0.; 2], |e| st.preview.seconds(st.camera, e));
             let value = robot_model::drawn(st.camera, st.run.as_ref()).to_string();
-            match renderer.stage(st.camera, &value, w as f32 / h as f32, &p, live, seconds) {
+            let own = robot_model::run_of_drawn(st.camera, st.run.as_ref());
+            let aspect = w as f32 / h as f32;
+            match renderer.stage(st.camera, &value, aspect, &p, live, seconds, own) {
                 Ok(true) => {
                     st.frames += 1;
                     let model = renderer.model.as_ref().unwrap();

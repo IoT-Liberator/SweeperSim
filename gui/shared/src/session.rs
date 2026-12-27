@@ -322,6 +322,11 @@ impl Session {
         })
     }
 
+    /// Which removable parts are on, in the order of [`Removable::ALL`].
+    pub fn fitted(&self) -> [bool; 3] {
+        self.fitted
+    }
+
     /// Put `part` on the robot or take it off, as a hand would.
     pub fn fit(&mut self, part: Removable, fitted: bool) {
         let settable = self.parts.removable[part as usize].is_some_and(|slot| slot.settable);

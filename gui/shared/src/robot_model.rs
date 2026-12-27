@@ -144,6 +144,15 @@ pub fn drawn<'a>(camera: Camera, run: Option<&'a crate::Session>) -> &'a str {
     }
 }
 
+/// `run`, where the robot that `camera` shows is the one it runs.
+pub fn run_of_drawn(camera: Camera, run: Option<&crate::Session>) -> Option<&crate::Session> {
+    run.filter(|s| {
+        by_id(camera.model).is_none_or(|picked| {
+            built_in(s.config.robot_value()).is_some_and(|own| own.name == picked.name)
+        })
+    })
+}
+
 impl Model {
     pub fn load(value: &str) -> Result<Self> {
         let found = robot_model(&description(value))?;
@@ -151,6 +160,7 @@ impl Model {
             rpm: found.rpm,
             radius: found.radius as f32,
             height: found.height as f32,
+            fitted_at_start: found.fitted_at_start,
         };
         Ok(Self::new(
             found.profile,
@@ -159,6 +169,11 @@ impl Model {
             figures,
             found.fault,
         ))
+    }
+    /// The removable parts on the robot as `run`, a run of it, has them;
+    /// without one, as a run starts.
+    pub fn fitted(&self, run: Option<&crate::Session>) -> [bool; 3] {
+        run.map_or(self.figures.fitted_at_start, crate::Session::fitted)
     }
     pub fn pose(
         &self,

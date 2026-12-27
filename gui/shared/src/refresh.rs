@@ -13,13 +13,14 @@ pub const NUMBERS: Duration = Duration::from_millis(100);
 
 /// What a click changes and a window shows at once, however lately it drew its
 /// numbers: whether the run goes on, waits or is over, where a waiting run has
-/// come, and what went wrong.
+/// come, what a hand has put on the robot, and what went wrong.
 #[derive(Clone, Default, PartialEq)]
 pub struct Stands {
     running: bool,
     paused: bool,
     status: Option<i32>,
     at: u64,
+    fitted: [bool; 3],
     error: String,
 }
 
@@ -30,6 +31,7 @@ impl Stands {
             paused: s.paused,
             status: s.status,
             at: if s.paused { s.ticks() } else { 0 },
+            fitted: s.fitted(),
             error: s.error.clone(),
         }
     }

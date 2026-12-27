@@ -375,19 +375,31 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn draw(&mut self, w: u32, h: u32, scene: &Uniforms, pixels: &mut [u8]) -> Result<()> {
-        self.render(w, h, scene, None, &[], pixels)
+    /// Draw the groups of the main mesh that `shown` names.
+    pub fn draw(
+        &mut self,
+        w: u32,
+        h: u32,
+        scene: &Uniforms,
+        shown: &[bool],
+        pixels: &mut [u8],
+    ) -> Result<()> {
+        self.render(w, h, scene, shown, None, &[], pixels)
     }
 
     /// Draw the main mesh, then the robot with its own joints, then loose
     /// triangles (`overlay`, vertices in the space of `scene`), all sharing one
-    /// depth buffer so that each hides what lies behind it.
+    /// depth buffer so that each hides what lies behind it. `shown` says for
+    /// each group of the main mesh, and `robot` for each of the robot's,
+    /// whether it is drawn.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         w: u32,
         h: u32,
         scene: &Uniforms,
-        robot: Option<&Uniforms>,
+        shown: &[bool],
+        robot: Option<(&Uniforms, &[bool])>,
         overlay: &[u8],
         pixels: &mut [u8],
     ) -> Result<()> {
@@ -429,8 +441,8 @@ impl Renderer {
             c.PSSetConstantBuffers(0, Some(&buffers));
             c.PSSetSamplers(0, Some(&[Some(self.filter.clone())]));
             c.OMSetBlendState(&self.blend, None, u32::MAX);
-            self.pass(mesh);
-            if let Some((joints, mesh)) = robot {
+            self.pass(mesh, shown);
+            if let Some(((joints, shown), mesh)) = robot {
                 c.UpdateSubresource(
                     &self.scene,
                     0,
@@ -439,11 +451,11 @@ impl Renderer {
                     0,
                     0,
                 );
-                self.pass(mesh);
+                self.pass(mesh, shown);
             }
             if let Some(mesh) = &extra {
                 c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
-                self.pass(mesh);
+                self.pass(mesh, &[]);
             }
             if let Some(resolved) = &target.resolved {
                 c.ResolveSubresource(resolved, 0, &target.color, 0, COLOR);
@@ -471,7 +483,7 @@ impl Renderer {
 
     /// # Safety
     /// The pipeline state of `render` must be bound.
-    unsafe fn pass(&self, mesh: &Mesh) {
+    unsafe fn pass(&self, mesh: &Mesh, shown: &[bool]) {
         let c = &self.context;
         c.IASetVertexBuffers(
             0,
@@ -482,7 +494,7 @@ impl Renderer {
         );
         if let Some(index) = &mesh.index {
             c.IASetIndexBuffer(index, DXGI_FORMAT_R32_UINT, 0);
-            for part in &mesh.groups {
+            for (part, _) in mesh.groups.iter().zip(shown).filter(|(_, &shown)| shown) {
                 c.UpdateSubresource(&self.group, 0, None, std::ptr::from_ref(part).cast(), 0, 0);
                 let image = mesh.textures.get(part.texture as usize).cloned();
                 c.PSSetShaderResources(0, Some(&[image]));

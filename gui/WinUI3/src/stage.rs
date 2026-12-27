@@ -86,6 +86,10 @@ fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
         .collect();
     (bytes, groups, images)
 }
+/// Which of the groups [`prepare`] made are drawn with `fitted` on the robot.
+fn shown(model: &Model, fitted: [bool; 3]) -> Vec<bool> {
+    model.parts.iter().map(|p| p.drawn(fitted)).collect()
+}
 impl Stage {
     /// The model to draw `--robot value` from, and whether the buffers lack
     /// it; none while it is being read.
@@ -167,11 +171,13 @@ impl Stage {
                 world.joints[i] = mat.to_cols_array();
             }
         }
+        let fitted = model.fitted(robot_model::run_of_drawn(c, Some(s)));
+        let shown = shown(model, fitted);
         self.pixels.resize((w * h * 4) as usize, 0);
         self.gpu
             .as_mut()
             .unwrap()
-            .draw(w, h, &world, &mut self.pixels)
+            .draw(w, h, &world, &shown, &mut self.pixels)
             .map_err(dx)?;
         let bg = self.pixels[..3].to_vec();
         let mut count = 0;
@@ -191,8 +197,9 @@ impl Stage {
     }
 }
 impl Stage {
-    /// The robot's joints in the scene, once its model is read.
-    fn robot(&mut self, s: &Session) -> Result<Option<[[f32; 16]; 32]>> {
+    /// The robot's joints in the scene and which of its groups are drawn,
+    /// once its model is read.
+    fn robot(&mut self, s: &Session) -> Result<Option<([[f32; 16]; 32], Vec<bool>)>> {
         let value = s.config.robot_value();
         let Some((model, lacks)) = self.wanted(value)? else {
             return Ok(None);
@@ -207,14 +214,15 @@ impl Stage {
             self.model = Some(model);
             self.loaded = value.to_string();
         }
-        let links = self.model.as_ref().unwrap().in_scene(s)?;
+        let model = self.model.as_ref().unwrap();
+        let links = model.in_scene(s)?;
         let mut joints = [[0.; 16]; 32];
         for (joint, link) in joints.iter_mut().zip(links) {
             if let Some(mat) = link {
                 *joint = mat.to_cols_array();
             }
         }
-        Ok(Some(joints))
+        Ok(Some((joints, shown(model, model.fitted(Some(s))))))
     }
     #[allow(clippy::too_many_arguments)]
     pub fn scene(
@@ -262,18 +270,31 @@ impl Stage {
             None => None,
         };
         self.waiting = run.is_some() && joints.is_none() && self.problem.is_none();
-        let robot = joints.map(|joints| Uniforms {
-            joints,
-            projection: world.projection,
-            eye: world.eye,
-            background: world.background,
+        let robot = joints.map(|(joints, shown)| {
+            let uniforms = Uniforms {
+                joints,
+                projection: world.projection,
+                eye: world.eye,
+                background: world.background,
+            };
+            (uniforms, shown)
         });
         world.joints = [Mat4::IDENTITY.to_cols_array(); 32];
         self.pixels.resize((w * h * 4) as usize, 0);
         self.gpu
             .as_mut()
             .unwrap()
-            .render(w, h, &world, robot.as_ref(), overlay, &mut self.pixels)
+            .render(
+                w,
+                h,
+                &world,
+                &[],
+                robot
+                    .as_ref()
+                    .map(|(uniforms, shown)| (uniforms, shown.as_slice())),
+                overlay,
+                &mut self.pixels,
+            )
             .map_err(dx)?;
         for pixel in self.pixels.chunks_exact_mut(4) {
             pixel.swap(0, 2);

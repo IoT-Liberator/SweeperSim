@@ -41,6 +41,7 @@ struct SessionChecks {
       try checkMechanics(runtime: viewLibrary)
       try checkRobotNobodyNamed(runtime: viewLibrary)
       try checkBrokenMesh(runtime: viewLibrary)
+      try checkRemovableParts(runtime: viewLibrary)
     }
     checkMapContrast()
     let args = CommandLine.arguments
