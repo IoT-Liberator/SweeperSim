@@ -67,6 +67,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Gyro bias | about 0.9 on two axes, unit not known, 81 readings | logs | not modelled |
 | Pack voltage | 15.6 V (13.7 to 16.1; highest 19.8), 3059 readings | logs | checks the described pack |
 | Divider in front of the pack's voltage | 11 | estimate | `pack_divider` |
+| Floor sensors | three windows: middle 113 mm ahead of the axle and about 27 mm up; sides 30 mm ahead, 102 mm to each side and 31 mm up, so at 9:30, 12 and 2:30 o'clock seen from above | ruler (tape, 2 mm; the heights within a few mm); its running software claims emitter pads for right, middle and left only | `cliff_left`, `cliff_front`, `cliff_right` |
 | Floor sensor over floor and over nothing | 1.4 V and 0.2 V | estimate | `floor`, `dark` |
 | Places of the parts | 8 mm either way | photograph | poses |
 | Diameter, height, battery, 30 W, 2500 Pa, one side brush | | maker's specification | |

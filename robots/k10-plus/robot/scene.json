@@ -1,6 +1,6 @@
 {
   "id" : 5,
-  "indexCount" : 273270,
+  "indexCount" : 271974,
   "materials" : [
     {
       "color" : [
@@ -560,200 +560,200 @@
     {
       "bone" : "Case",
       "firstIndex" : 110688,
-      "indexCount" : 2592,
+      "indexCount" : 1944,
       "material" : 4
     },
     {
       "bone" : "Case",
-      "firstIndex" : 113280,
+      "firstIndex" : 112632,
       "indexCount" : 1464,
       "material" : 5
     },
     {
       "bone" : "Case",
-      "firstIndex" : 114744,
-      "indexCount" : 22836,
+      "firstIndex" : 114096,
+      "indexCount" : 22512,
       "material" : 6
     },
     {
       "bone" : "Case",
-      "firstIndex" : 137580,
-      "indexCount" : 63306,
+      "firstIndex" : 136608,
+      "indexCount" : 62982,
       "material" : 7
     },
     {
       "bone" : "Case",
-      "firstIndex" : 200886,
+      "firstIndex" : 199590,
       "indexCount" : 2772,
       "material" : 11
     },
     {
       "bone" : "Case",
-      "firstIndex" : 203658,
+      "firstIndex" : 202362,
       "indexCount" : 252,
       "material" : 12
     },
     {
       "bone" : "Case",
-      "firstIndex" : 203910,
+      "firstIndex" : 202614,
       "indexCount" : 4848,
       "material" : 13
     },
     {
       "bone" : "Case",
-      "firstIndex" : 208758,
+      "firstIndex" : 207462,
       "indexCount" : 2958,
       "material" : 14
     },
     {
       "bone" : "Case",
-      "firstIndex" : 211716,
+      "firstIndex" : 210420,
       "indexCount" : 648,
       "material" : 15
     },
     {
       "bone" : "Case",
-      "firstIndex" : 212364,
+      "firstIndex" : 211068,
       "indexCount" : 150,
       "material" : 16
     },
     {
       "bone" : "Fork",
-      "firstIndex" : 212514,
+      "firstIndex" : 211218,
       "indexCount" : 1296,
       "material" : 0
     },
     {
       "bone" : "Fork",
-      "firstIndex" : 213810,
+      "firstIndex" : 212514,
       "indexCount" : 480,
       "material" : 5
     },
     {
       "bone" : "Left",
-      "firstIndex" : 214290,
+      "firstIndex" : 212994,
       "indexCount" : 648,
       "material" : 0
     },
     {
       "bone" : "Left",
-      "firstIndex" : 214938,
+      "firstIndex" : 213642,
       "indexCount" : 1296,
       "material" : 1
     },
     {
       "bone" : "Left",
-      "firstIndex" : 216234,
+      "firstIndex" : 214938,
       "indexCount" : 15552,
       "material" : 2
     },
     {
       "bone" : "Main",
-      "firstIndex" : 231786,
+      "firstIndex" : 230490,
       "indexCount" : 384,
       "material" : 21
     },
     {
       "bone" : "Main",
       "bristles" : true,
-      "firstIndex" : 232170,
+      "firstIndex" : 230874,
       "indexCount" : 3456,
       "material" : 24
     },
     {
       "bone" : "Main",
       "bristles" : true,
-      "firstIndex" : 235626,
+      "firstIndex" : 234330,
       "indexCount" : 3456,
       "material" : 25
     },
     {
       "bone" : "Right",
-      "firstIndex" : 239082,
+      "firstIndex" : 237786,
       "indexCount" : 648,
       "material" : 0
     },
     {
       "bone" : "Right",
-      "firstIndex" : 239730,
+      "firstIndex" : 238434,
       "indexCount" : 1296,
       "material" : 1
     },
     {
       "bone" : "Right",
-      "firstIndex" : 241026,
+      "firstIndex" : 239730,
       "indexCount" : 15552,
       "material" : 2
     },
     {
       "bone" : "Roller",
-      "firstIndex" : 256578,
+      "firstIndex" : 255282,
       "indexCount" : 648,
       "material" : 1
     },
     {
       "bone" : "Roller",
-      "firstIndex" : 257226,
+      "firstIndex" : 255930,
       "indexCount" : 648,
       "material" : 2
     },
     {
       "bone" : "Scanner",
-      "firstIndex" : 257874,
+      "firstIndex" : 256578,
       "indexCount" : 6468,
       "material" : 6
     },
     {
       "bone" : "Scanner",
-      "firstIndex" : 264342,
+      "firstIndex" : 263046,
       "indexCount" : 420,
       "material" : 9
     },
     {
       "bone" : "Scanner",
-      "firstIndex" : 264762,
+      "firstIndex" : 263466,
       "indexCount" : 420,
       "material" : 10
     },
     {
       "bone" : "SideA",
-      "firstIndex" : 265182,
+      "firstIndex" : 263886,
       "indexCount" : 384,
       "material" : 17
     },
     {
       "bone" : "SideA",
-      "firstIndex" : 265566,
+      "firstIndex" : 264270,
       "indexCount" : 1356,
       "material" : 18
     },
     {
       "bone" : "SideA",
-      "firstIndex" : 266922,
+      "firstIndex" : 265626,
       "indexCount" : 384,
       "material" : 19
     },
     {
       "bone" : "SideA",
-      "firstIndex" : 267306,
+      "firstIndex" : 266010,
       "indexCount" : 384,
       "material" : 20
     },
     {
       "bone" : "SideA",
-      "firstIndex" : 267690,
+      "firstIndex" : 266394,
       "indexCount" : 72,
       "material" : 21
     },
     {
       "bone" : "SideA",
-      "firstIndex" : 267762,
+      "firstIndex" : 266466,
       "indexCount" : 2052,
       "material" : 22
     },
     {
       "bone" : "SideA",
-      "firstIndex" : 269814,
+      "firstIndex" : 268518,
       "indexCount" : 3456,
       "material" : 23
     }
@@ -826,5 +826,5 @@
     ]
   },
   "version" : 1,
-  "vertexCount" : 122958
+  "vertexCount" : 122094
 }

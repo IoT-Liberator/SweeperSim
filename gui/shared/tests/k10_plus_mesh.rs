@@ -172,16 +172,17 @@ fn the_drawing_fits_the_description() {
                 && (v.at[0] - x).hypot(v.at[1] - y) < within
         })
     };
-    for sensor in [
-        "cliff_front_left",
-        "cliff_front_right",
-        "cliff_side_left",
-        "cliff_side_right",
-    ] {
-        let p = millimetres(sdf, sensor, "pose");
+    let sensors = ["cliff_left", "cliff_front", "cliff_right"].map(|name| (name, millimetres(sdf, name, "pose")));
+    for (sensor, p) in &sensors {
         let (low, high) = bounds(below(GLASS, p[0], p[1], 2. * PLACE));
         let off = ((low[0] + high[0]) / 2. - p[0]).hypot((low[1] + high[1]) / 2. - p[1]);
         near(sensor, off, 0., PLACE);
+    }
+    // And no window of a sensor the robot does not have.
+    for v in all.iter().filter(|v| v.bone == "Case" && v.colour == GLASS && v.at[2] < 15.) {
+        let nearest = sensors.iter().map(|(_, p)| (v.at[0] - p[0]).hypot(v.at[1] - p[1]));
+        let nearest = nearest.fold(f64::INFINITY, f64::min);
+        assert!(nearest < 2. * PLACE, "a window no sensor looks through at {:?}", v.at);
     }
     let contacts = child(sdf, "charging_contacts");
     let size = millimetres(contacts, "charging_contacts", "size");

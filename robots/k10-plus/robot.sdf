@@ -44,10 +44,9 @@
       <sim:wire signal="main_brush_current">linux:switch.in5</sim:wire>
       <sim:wire signal="side_brush_current">linux:switch.in6</sim:wire>
       <sim:wire signal="pack_voltage">linux:switch.in7</sim:wire>
-      <sim:wire signal="cliff_front_left">linux:cliff_front_left.reflection</sim:wire>
-      <sim:wire signal="cliff_front_right">linux:cliff_front_right.reflection</sim:wire>
-      <sim:wire signal="cliff_side_left">linux:cliff_side_left.reflection</sim:wire>
-      <sim:wire signal="cliff_side_right">linux:cliff_side_right.reflection</sim:wire>
+      <sim:wire signal="cliff_left">linux:cliff_left.reflection</sim:wire>
+      <sim:wire signal="cliff_front">linux:cliff_front.reflection</sim:wire>
+      <sim:wire signal="cliff_right">linux:cliff_right.reflection</sim:wire>
       <sim:wire signal="bumper_left" active="low">linux:GPIO1_A4</sim:wire>
       <sim:wire signal="bumper_right" active="low">linux:GPIO1_A3</sim:wire>
       <sim:wire signal="key_start" active="low">linux:GPIO0_A6</sim:wire>
@@ -70,6 +69,9 @@
          divider in front of the pack's voltage and the scanner module. Measured on
          a K10+: where the scanner's angles start (`zero`, degrees clockwise from
          forward).
+         Floor sensors: the device tree names four converter inputs, the running
+         robot claims emitter pads for three of them, right (IN0), middle (IN1)
+         and left (IN3). The input the tree calls middle-left (IN2) is left open.
          The device tree names a VL6180 wall ranger at I2C1 0x29 that this board
          does not carry. `set` is a stand-in for the clock's date
          at power-on, at noon so that the robot's night rules do not apply. -->
@@ -77,10 +79,9 @@
       <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>
       <sim:circuit processor="linux">clock hym8563 I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00</sim:circuit>
       <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11</sim:circuit>
-      <sim:circuit processor="linux">cliff_side_right reflective SARADC_IN0 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">cliff_front_right reflective SARADC_IN1 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">cliff_front_left reflective SARADC_IN2 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">cliff_side_left reflective SARADC_IN3 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=124.4</sim:circuit>
     </sim:circuits>
     <self_collide>false</self_collide>
@@ -222,9 +223,12 @@
           </noise>
         </lidar>
       </sensor>
-      <!-- Where the floor sensors sit is estimated, 19 mm up: at the underside. -->
-      <sensor name="cliff_front_left" type="lidar">
-        <pose>0.105 0.05 0.019 0 1.570796 0</pose>
+      <!-- Three windows, measured on a K10+ with a tape, 2 mm: seen from above
+           at 9:30, 12 and 2:30 o'clock, 12 being forward, set back into the
+           body, the sides 11 mm from the underside, 31 mm up, and the middle
+           27 mm up. The middle one's height is open by a few mm. -->
+      <sensor name="cliff_left" type="lidar">
+        <pose>0.03 0.102 0.031 0 1.570796 0</pose>
         <always_on>true</always_on>
         <lidar>
           <scan>
@@ -242,8 +246,8 @@
         </lidar>
         <sim:threshold_trigger>0.08</sim:threshold_trigger>
       </sensor>
-      <sensor name="cliff_front_right" type="lidar">
-        <pose>0.105 -0.05 0.019 0 1.570796 0</pose>
+      <sensor name="cliff_front" type="lidar">
+        <pose>0.113 0 0.027 0 1.570796 0</pose>
         <always_on>true</always_on>
         <lidar>
           <scan>
@@ -261,27 +265,8 @@
         </lidar>
         <sim:threshold_trigger>0.08</sim:threshold_trigger>
       </sensor>
-      <sensor name="cliff_side_left" type="lidar">
-        <pose>0.022 0.105 0.019 0 1.570796 0</pose>
-        <always_on>true</always_on>
-        <lidar>
-          <scan>
-            <horizontal>
-              <samples>1</samples>
-              <resolution>1</resolution>
-              <min_angle>0</min_angle>
-              <max_angle>0</max_angle>
-            </horizontal>
-          </scan>
-          <range>
-            <min>0.005</min>
-            <max>0.12</max>
-          </range>
-        </lidar>
-        <sim:threshold_trigger>0.08</sim:threshold_trigger>
-      </sensor>
-      <sensor name="cliff_side_right" type="lidar">
-        <pose>0.022 -0.105 0.019 0 1.570796 0</pose>
+      <sensor name="cliff_right" type="lidar">
+        <pose>0.03 -0.102 0.031 0 1.570796 0</pose>
         <always_on>true</always_on>
         <lidar>
           <scan>

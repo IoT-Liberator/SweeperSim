@@ -159,7 +159,7 @@ A mesh is a few files, described below, so any 3D tool with a script for them wi
 | `s6-pure/dock` | 25268 | 38942 | 8 | 8 | 1 |
 | `mjstg1/robot` | 182996 | 207252 | 49 | 18 | 1 |
 | `mjstg1/dock` | 26842 | 41746 | 8 | 8 | 1 |
-| `k10-plus/robot` | 122958 | 91090 | 48 | 26 | 1 |
+| `k10-plus/robot` | 122094 | 90658 | 48 | 26 | 1 |
 | `k10-plus/dock` | 63330 | 71688 | 12 | 12 | 1 |
 
 ## File layout

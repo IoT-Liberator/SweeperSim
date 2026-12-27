@@ -160,11 +160,40 @@ fn a_switched_off_robot_shows_its_resting_inputs() {
         assert_eq!(script.seen(pad), Value::Level(true), "{pad}");
     }
     assert_eq!(script.seen("GPIO1_C5"), Value::Level(false));
-    assert_eq!(script.numbers("cliff_front_left.reflection"), [1.4]);
+    assert_eq!(script.numbers("cliff_front.reflection"), [1.4]);
     let pack = script.numbers("switch.in7")[0];
     assert!((1.3..1.6).contains(&pack), "{pack}");
     // The IMU is face down.
     assert!(script.numbers("imu.accel")[2] < -9.0);
+}
+
+/// Left, ahead and right, as the robot's three emitters and converter inputs
+/// are named: the fourth input of the kernel's description is left open.
+#[test]
+fn three_floor_sensors_stand_left_ahead_and_right() {
+    let robot = Robot::parse(DESCRIPTION).unwrap();
+    let names = robot.floor_names();
+    assert_eq!(names, ["cliff_left", "cliff_front", "cliff_right"]);
+    // Where the windows were measured, from the axle and from the floor.
+    let measured = [[0.030, 0.102, 0.031], [0.113, 0.0, 0.027], [0.030, -0.102, 0.031]];
+    for (sensor, at) in robot.floor_sensors().zip(measured) {
+        let [x, y, z, ..] = sensor.pose;
+        assert_eq!([x, y, z], at, "{}", sensor.name);
+    }
+    let wired: Vec<(&str, &str, &str)> = robot
+        .circuits
+        .iter()
+        .filter(|(_, c)| c.part == "reflective")
+        .map(|(_, c)| (c.name.as_str(), c.place(0).unwrap(), c.option("emitter").unwrap()))
+        .collect();
+    assert_eq!(
+        wired,
+        [
+            ("cliff_right", "SARADC_IN0", "GPIO0_B7"),
+            ("cliff_front", "SARADC_IN1", "GPIO2_B4"),
+            ("cliff_left", "SARADC_IN3", "GPIO2_C0"),
+        ]
+    );
 }
 
 #[test]
@@ -307,7 +336,7 @@ fn an_app_is_shown_the_body_and_the_scan() {
     assert!(row.duty.iter().all(|duty| (duty - 0.6).abs() < 1e-9), "{:?}", row.duty);
     assert!(row.rim.iter().all(|&rim| rim > 0.05) && row.velocity[0] > 0.05, "{:?} {:?}", row.rim, row.velocity);
     // Every fitted floor sensor, over floor.
-    assert_eq!((row.flags & 0xf00, row.cliff), (0xf00, 0));
+    assert_eq!((row.flags & 0xf00, row.cliff), (0x700, 0));
     assert!(row.flags & IMU_VALID != 0 && row.raw_accel[2].unsigned_abs() > 1000, "{:?}", row.raw_accel);
     assert_eq!(row.flags & (HAS_WALL | HAS_DOCK_IR | HAS_DOCK_POWER | CLIFF_ADC), 0);
     let mut rays = vec![Default::default(); crate::host::SCAN_RAYS];
