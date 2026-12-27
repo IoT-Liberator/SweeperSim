@@ -1053,6 +1053,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .collect(),
         libraries_only: crate::description::libraries_only(robot),
         buttons: robot.buttons(),
+        removable: robot.removable_parts().map(|part| (part, robot.fitted_at_start(part))).collect(),
     }
 }
 

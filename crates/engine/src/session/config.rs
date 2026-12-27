@@ -173,6 +173,9 @@ pub struct RobotDescriptor {
     pub libraries_only: Option<String>,
     /// The panel keys it has, of `start`, `dock` and `spot`.
     pub buttons: Vec<&'static str>,
+    /// The parts a hand can take off it, each with whether it is on when a run
+    /// starts.
+    pub removable: Vec<(super::Removable, bool)>,
 }
 
 /// What an app shows of one processor slot.

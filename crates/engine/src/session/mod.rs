@@ -11,6 +11,7 @@ mod config;
 mod control;
 mod identity;
 mod observe;
+mod removable;
 mod stream;
 mod time;
 
@@ -19,6 +20,7 @@ pub use config::*;
 pub use control::*;
 pub use identity::*;
 pub use observe::*;
+pub use removable::*;
 pub use stream::*;
 pub use time::*;
 

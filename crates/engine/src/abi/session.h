@@ -48,7 +48,9 @@ typedef struct sweepersim_session sweepersim_session;
    {"version":1,"robots":[...]} once.
    A robot: name, sdf, geometry, profile, libraries_only (why it takes no
    emulated processor, or null), buttons (the panel keys it has, of start,
-   dock and spot), processors, choices and offered:
+   dock and spot), removable (the parts a hand can take off it: id of bin,
+   cloth or tank; fitted, when a run starts; and libraries, whether a
+   firmware library is told of it), processors, choices and offered:
    an object from slot to the library of examples_json that the robot is
    offered first, each library saying itself what it is for.
    geometry, in metres and radians of the model frame: radius, height,
@@ -107,6 +109,8 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
      {"input": {"drive": [m_per_s, rad_per_s]}}
      {"input": {"place": [x_m, y_m, yaw_rad]}}
      {"input": {"console": "bytes for the Linux console, in hexadecimal"}}
+     {"input": {"part": {"id": "bin"|"cloth"|"tank", "fitted": bool}}}
+                                put a part on the robot or take it off
      {"trace": bool}            tell the MCU's transfers
      {"robot_map": seconds | null}   how often the robot's own map is told
      "info"

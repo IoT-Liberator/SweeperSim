@@ -3,7 +3,7 @@
 use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
 use crate::mcu_page::{focus_page, Focus};
 use crate::mechanics_page::{mechanics_page, Mechanics};
-use crate::menu::menu;
+use crate::menu::{menu, PartsMenu};
 use crate::refresh::Choices;
 use crate::self_test;
 use crate::simulation_page::{
@@ -78,7 +78,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     breakpoint.add_setter(&shell.mobile, "reveal", Some(&true.to_value()));
     breakpoint.add_setter(&shell.switcher, "visible", Some(&false.to_value()));
     win.add_breakpoint(breakpoint);
-    let menu = menu(app, &win, &state, pages, &sidebar);
+    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar);
     shell.header.pack_end(&menu);
     shell.header.pack_end(&shell.sync);
     let st = state.clone();
@@ -108,6 +108,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
         analyzer,
         dock,
         areas,
+        parts_menu,
     };
     ui.run(state, win, check);
 }
@@ -166,6 +167,7 @@ pub(crate) struct Ui {
     analyzer: Analyzer,
     dock: Dock,
     areas: Vec<gtk::DrawingArea>,
+    parts_menu: PartsMenu,
 }
 
 impl Ui {
@@ -353,6 +355,8 @@ impl Ui {
         }
         uart.set_sensitive(board);
         self.show_parts(s.run.as_ref().map(|run| run.parts).unwrap_or_default());
+        let removable = s.run.as_ref().map(|run| run.removable());
+        self.parts_menu.show(removable.unwrap_or_default());
         speed.set_sensitive(!board);
         step.set_sensitive(!board);
         for b in key_buttons {

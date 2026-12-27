@@ -15,6 +15,7 @@ mod tests;
 
 pub(crate) use stepped::Timed;
 
+use crate::session::Removable;
 use crate::{
     dock::Charging,
     observe::{latest_io, readouts::Readouts},
@@ -151,6 +152,10 @@ pub(crate) struct World {
 impl World {
     /// The robot on a bare floor, standing still, without a battery.
     pub(crate) fn new(robot: Arc<Robot>) -> Self {
+        let mut switches = switches_and_keys::SwitchesAndKeys::default();
+        for part in robot.removable_parts() {
+            switches.fit(part, robot.fitted_at_start(part));
+        }
         Self {
             motors: motors::Feedback::new(robot.clone(), 0),
             readouts: None,
@@ -162,7 +167,7 @@ impl World {
             standalone: false,
             physics: None,
             body: None,
-            switches: Default::default(),
+            switches,
             charging: None,
             table: None,
             room: false,
@@ -272,9 +277,8 @@ impl World {
             // A restart removes the electronics' power; the rotors keep moving.
             self.motors.rotor_speed = rotor_speed;
             body.take_over(old);
-            if self.switches.bin_removed {
-                changes.push(Change::Contact(self.switches.bin(true)));
-            }
+            let parts = Removable::ALL.map(|part| self.switches.part_state(part));
+            changes.extend(parts.into_iter().filter(|c| c.asserted).map(Change::Contact));
             if self.switches.cap() {
                 changes.push(Change::Contact(self.switches.cap_state()));
             }
@@ -407,15 +411,15 @@ impl World {
         changes
     }
 
-    /// Take the bin out or put it back, at this exact tick.
-    pub(crate) fn set_bin(&mut self, now: u64, removed: bool, out: &dyn Outputs) -> Readings {
+    /// Put a removable part on or take it off, at this exact tick.
+    pub(crate) fn fit(&mut self, now: u64, part: Removable, fitted: bool, out: &dyn Outputs) -> Readings {
         let mut changes = Vec::new();
         match &mut self.body {
             Some(body) => {
-                body.queue([physics::Event { tick: now, signal: physics::Signal::Bin { removed } }]);
+                body.queue([physics::Event { tick: now, signal: physics::Signal::Part { part, fitted } }]);
                 self.deliver(now, out, &mut changes);
             }
-            None => changes.push(Change::Contact(self.switches.bin(removed))),
+            None => changes.push(Change::Contact(self.switches.fit(part, fitted))),
         }
         changes
     }

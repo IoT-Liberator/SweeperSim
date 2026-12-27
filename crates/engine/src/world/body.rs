@@ -134,7 +134,7 @@ impl World {
                 changes.push(Change::CapPressed(pressed));
                 changes.push(Change::Contact(self.switches.compression(pressed)));
             }
-            Signal::Bin { removed } => changes.push(Change::Contact(self.switches.bin(removed))),
+            Signal::Part { part, fitted } => changes.push(Change::Contact(self.switches.fit(part, fitted))),
             Signal::Bumper { side, closed } => changes.push(Change::Bumper { side, closed }),
             Signal::Floor { sensor, missing } => changes.push(Change::Floor { sensor, missing }),
             Signal::Wall { level } => changes.push(Change::Wall { level }),

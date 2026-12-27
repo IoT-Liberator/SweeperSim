@@ -7,6 +7,8 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, FocusState, UIElement, Visibility};
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
+/// The menu items of the removable parts, in the order of [`sweepersim_gui_shared::parts::Removable::ALL`].
+pub const PARTS: [&str; 3] = ["PartBin", "PartCloth", "PartTank"];
 /// Space runs and pauses, not the menu item. NavigationView focuses the item
 /// after it has told the choice, so the focus is asked once the click is over.
 fn focus_play_after_the_click() -> Result<()> {
@@ -63,6 +65,18 @@ impl Screen {
     pub fn pick(&self, name: &str) -> Result<usize> {
         Ok(get::<ComboBox>(&self.root, name)?.SelectedIndex()?.max(0) as usize)
     }
+    /// A checkable menu item for each removable part of the run's robot.
+    fn show_removable(&self) -> Result<()> {
+        for (name, item) in PARTS.into_iter().zip(self.sim.removable()) {
+            self.show(name, item.is_some())?;
+            if let Some(item) = item {
+                self.set_checked(name, item.fitted)?;
+                get::<ToggleButton>(&self.root, name)?.SetIsEnabled(item.enabled)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn show(&self, name: &str, show: bool) -> Result<()> {
         let v = get::<UIElement>(&self.root, name)?;
         let state = if show {
@@ -165,6 +179,7 @@ impl Screen {
         for name in ["Input", "Send"] {
             self.show(name, parts.console_input)?;
         }
+        self.show_removable()?;
         let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [

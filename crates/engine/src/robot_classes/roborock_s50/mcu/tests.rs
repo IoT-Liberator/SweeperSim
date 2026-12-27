@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::session::Removable;
 use super::*;
 use crate::processor::ResetCause;
 use crate::{tick::PER_MS};
@@ -151,9 +152,9 @@ fn bumper_switches_trace_as_a_mask_with_left_in_bit_0() {
 fn a_bench_hands_out_its_world() {
     let mut bench = bench();
     bench.drive(0.0, 0.0);
-    bench.set_bin_removed(true);
+    bench.fit(Removable::DustBin, false);
     let world: &crate::world::World = &bench.world;
-    assert!(world.switches.bin_removed && world.is_moving() && world.charging.is_some());
+    assert!(!world.switches.fitted(Removable::DustBin) && world.is_moving() && world.charging.is_some());
 }
 
 /// The S50 bench's batches, and with them its recordings, do not move for a

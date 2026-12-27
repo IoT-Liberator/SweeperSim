@@ -12,7 +12,7 @@ use crate::{
     map::RobotMap,
     mcu_live,
     motion::Motion,
-    parts::Parts,
+    parts::{Item, Parts, Removable},
     reading::{self, Inbox, News},
     recording::Capture,
     reference::Reference,
@@ -103,6 +103,8 @@ pub struct Session {
     stepped_to: u64,
     /// The MCU alone runs until a reply or data byte.
     pub awaiting: bool,
+    /// Which removable parts are on, as this run was last told.
+    fitted: [bool; 3],
     /// The last drive the run took.
     drove: Option<[f64; 2]>,
     pub speed: f64,
@@ -149,12 +151,16 @@ impl Session {
             Ok(())
         })?;
         capture.started = true;
+        let parts = Parts::of(&robot, &config);
         Ok(Self {
             engine,
             news,
             read_out: false,
             ending: None,
-            parts: Parts::of(&robot, &config),
+            fitted: parts
+                .removable
+                .map(|slot| slot.is_some_and(|s| s.fitted_at_start)),
+            parts,
             config,
             capture,
             geometry,
@@ -302,6 +308,26 @@ impl Session {
             id: button.into(),
             hold: KEY_HOLD,
         }));
+    }
+
+    /// The robot's removable parts, in the order of [`Removable::ALL`].
+    pub fn removable(&self) -> [Option<Item>; 3] {
+        Removable::ALL.map(|part| {
+            let slot = self.parts.removable[part as usize]?;
+            Some(Item {
+                part,
+                fitted: self.fitted[part as usize],
+                enabled: slot.settable && self.takes_commands(),
+            })
+        })
+    }
+
+    /// Put `part` on the robot or take it off, as a hand would.
+    pub fn fit(&mut self, part: Removable, fitted: bool) {
+        let settable = self.parts.removable[part as usize].is_some_and(|slot| slot.settable);
+        if settable && self.send(Command::Input(Input::fit(part, fitted))) {
+            self.fitted[part as usize] = fitted;
+        }
     }
 
     pub fn uart(&mut self, text: &str) {

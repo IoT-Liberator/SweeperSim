@@ -28,7 +28,8 @@ use naui_winui3::Microsoft::UI::{
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    background::Pending, play, refresh::Stands, Opened, Opening, Play, Session, Settings,
+    background::Pending, parts::Removable, play, refresh::Stands, Opened, Opening, Play, Session,
+    Settings,
 };
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
@@ -221,6 +222,11 @@ impl Screen {
             "Home" => self.sim.key('B'),
             "Spot" => self.sim.key('C'),
             "Restart" => self.again(),
+            "PartBin" | "PartCloth" | "PartTank" => {
+                let at = panels::PARTS.iter().position(|&item| item == cmd);
+                let part = Removable::ALL[at.expect("an item of a part")];
+                self.sim.fit(part, self.checked(cmd)?);
+            }
             "Send" => {
                 let input = get::<TextBox>(&self.root, "Input")?;
                 self.sim.uart(&input.Text()?.to_string());

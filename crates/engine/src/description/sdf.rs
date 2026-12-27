@@ -209,6 +209,7 @@ impl Robot {
                 .filter(|_| !stands_in(&model, "charging_contacts"))
                 .map(|[left, right]| (left[0] + right[0]) / 2.0 - axle),
             drive_limits: drive_limits(&model)?,
+            mop_attached: mop_says(&model, "attached"),
             cliff,
             lidar,
             cap,
@@ -309,11 +310,18 @@ fn charging_pads(model: &Element) -> Result<Option<[[f64; 3]; 2]>, String> {
     Ok(Some([left.numbers()?, right.numbers()?]))
 }
 
+/// Whether `sim:mop_module` says `tag` is true.
+fn mop_says(model: &Element, tag: &str) -> bool {
+    model.sim("cleaning_mechanisms")
+        .and_then(|tools| tools.sim("mop_module"))
+        .and_then(|mop| mop.sim(tag))
+        .is_ok_and(|v| v.node.text().is_some_and(|t| t.trim() == "true"))
+}
+
 /// The main brush that sweeps: a drawing takes its place and width.
 fn main_brush(model: &Element) -> Option<crate::session::MainBrush> {
     let tools = model.sim("cleaning_mechanisms").ok()?;
-    let says = |e: &Element, tag| e.sim(tag).is_ok_and(|v| v.node.text().is_some_and(|t| t.trim() == "true"));
-    let covered = tools.sim("mop_module").is_ok_and(|mop| says(&mop, "attached") && says(&mop, "disables_main_brush"));
+    let covered = mop_says(model, "attached") && mop_says(model, "disables_main_brush");
     let brush = tools.sim("main_brush").ok().filter(|_| !covered)?;
     let positive = |tag| brush.sim_num(tag).ok().filter(|n| *n > 0.0);
     Some(crate::session::MainBrush {

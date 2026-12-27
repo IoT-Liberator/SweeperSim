@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the real suspension and scanner link. The test rig acts on
 //! mechanics only. The MCU chooses its own debounce and protection.
+use crate::session::Removable;
 use crate::{physics::{Event, Reply, Request, Signal}, McuHalf, Options, tick::PER_MS};
 
 fn pins(b: &McuHalf) -> [bool; 4] {
@@ -37,7 +38,7 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     ]);
     assert_eq!(b.deadline(PER_MS), at);
     b.ticks = at;
-    b.set_bin_removed(true);
+    b.fit(Removable::DustBin, false);
     assert_eq!(pins(&b), [true, false, false, true]);
     assert_eq!(b.deadline(PER_MS), at + 1);
     b.ticks += 1;
@@ -83,16 +84,16 @@ fn real_mcu_switches_and_protection() {
         let rig = |req| assert!(matches!(b.world.physics.as_ref().unwrap().send(req), Reply::Ok));
         match ms {
             4000 => b.press_cap(5), // shorter than debounce
-            4200 => b.set_bin_removed(true),
-            4250 => b.set_bin_removed(false),
+            4200 => b.fit(Removable::DustBin, false),
+            4250 => b.fit(Removable::DustBin, true),
             5000 => rig(Request::Lift([true, false])),
             6000 | 8000 | 13400 => rig(Request::Lift([false; 2])),
             7000 => rig(Request::Lift([false, true])),
             9000 => rig(Request::PressCap(true)),
             9200 => b.press_cap(300),
             9400 => rig(Request::PressCap(false)),
-            10000 => b.set_bin_removed(true),
-            10800 => b.set_bin_removed(false),
+            10000 => b.fit(Removable::DustBin, false),
+            10800 => b.fit(Removable::DustBin, true),
             12000 => rig(Request::Lift([true; 2])),
             _ => {}
         }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The board view as an emulated run has it: read from the peripheral block
 //! that the firmware drives.
+use crate::session::Removable;
 use crate::{
     robot_classes::roborock_s50::wiring::floor,
     sensors::board_view::{self, ChargingSide, Readings, Switched},
@@ -18,7 +19,7 @@ pub(crate) fn view(bench: &McuHalf, wall: Option<u16>, wheel_current_a: [f64; 2]
         wall_adc: wall.unwrap_or(0),
         wheel_current_a,
         fan_tach_hz,
-        switched: Switched { bin_removed: keys.bin_removed, cap: keys.cap(), wheel_drop: keys.lifted },
+        switched: Switched { bin_removed: !keys.fitted(Removable::DustBin), cap: keys.cap(), wheel_drop: keys.lifted },
         charging_side: bench.power.as_ref().zip(bench.world.charging.as_ref()).map(|(board, charging)| ChargingSide {
             charging,
             contact: board.contact(chip),

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{ChannelId, InjectionTarget, SensorId, SessionKey, SlotId, Stamp, VirtualDuration, VirtualTime};
+use super::{ChannelId, InjectionTarget, Removable, SensorId, SessionKey, SlotId, Stamp, VirtualDuration, VirtualTime};
 use std::num::{NonZeroU32, NonZeroU64};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,6 +104,17 @@ impl Input {
             kind: "place".into(),
             target: FaultTarget::ModelPart("robot".into()),
             parameters: parameters.map(|(name, value)| (name.into(), FaultValue::Number(value))).into(),
+            duration: None,
+        })
+    }
+
+    /// Put `part` on the robot, or take it off.
+    pub fn fit(part: Removable, fitted: bool) -> Self {
+        let (kind, fits) = part.fault();
+        Input::Fault(FaultSpec {
+            kind: kind.into(),
+            target: FaultTarget::ModelPart(part.id().into()),
+            parameters: vec![("active".into(), FaultValue::Boolean(fitted == fits))],
             duration: None,
         })
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the physics worker is asked and what it replies: plain data.
 
+use crate::session::Removable;
 use super::*;
 
 // ── stimuli returned to the MCU thread ──────────────────────────────
@@ -16,7 +17,7 @@ pub enum Signal {
     Drop { side: usize, lifted: bool },
     Cap { pressed: bool },
     /// Robot-owned switch, queued on the MCU thread by a bin command.
-    Bin { removed: bool },
+    Part { part: Removable, fitted: bool },
     /// Floor sensor in ADC rank order LF RF LB RB: whether it sees no floor.
     Floor { sensor: usize, missing: bool },
     /// The wall-follow receiver's output as a share of full scale, sampled at

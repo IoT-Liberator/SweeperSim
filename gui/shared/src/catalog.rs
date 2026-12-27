@@ -2,6 +2,7 @@
 //! The engine's list of robots, read once and kept: a read parses every
 //! description and loads the example libraries, so it belongs off the thread
 //! that draws.
+use crate::parts::Removable;
 use crate::strings as s;
 use crate::Result;
 use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
@@ -51,6 +52,9 @@ pub struct Robot {
     pub libraries_only: Option<String>,
     /// The panel keys, of `start`, `dock` and `spot`.
     pub buttons: Vec<String>,
+    /// The parts a hand can take off it, each with whether it is on when a run
+    /// starts.
+    pub removable: Vec<(Removable, bool)>,
     /// The example libraries the robot is offered first, by slot.
     pub offered: BTreeMap<String, PathBuf>,
 }
@@ -85,6 +89,7 @@ impl Robot {
                 .collect(),
             libraries_only: r.libraries_only,
             buttons: r.buttons.iter().map(|&key| key.into()).collect(),
+            removable: r.removable,
             offered,
             name: r.model.id,
             profile: r.profile,

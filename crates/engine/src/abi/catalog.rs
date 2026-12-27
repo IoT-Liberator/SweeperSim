@@ -87,9 +87,12 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
             (slot.0.clone(), Value::from(kind))
         }).collect()
     }).collect();
+    let removable: Vec<Value> = r.removable.iter()
+        .map(|&(part, fitted)| json!({"id": part.id(), "fitted": fitted, "libraries": part.read_by_libraries()}))
+        .collect();
     json!({"name": r.model.id, "sdf": r.model.sdf.to_string_lossy(), "geometry": geometry(&r.geometry),
         "profile": r.profile, "processors": processors, "choices": choices,
-        "libraries_only": r.libraries_only, "buttons": r.buttons, "offered": offered})
+        "libraries_only": r.libraries_only, "buttons": r.buttons, "removable": removable, "offered": offered})
 }
 
 fn geometry(g: &Geometry) -> Value {

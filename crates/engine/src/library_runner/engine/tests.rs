@@ -181,10 +181,12 @@ fn each_output_drives_its_own_field() {
 /// The parts around the libraries are the world's, as on a board.
 #[test]
 fn a_library_run_keeps_its_parts_in_the_world() {
-    use crate::physics::disturbances::Disturbance::Bin;
+    use crate::{physics::disturbances::Disturbance::Part, session::Removable};
     let (mut engine, _) = firmware_engine("set_once");
-    engine.disturb(Bin { removed: true }).unwrap();
-    assert!(engine.world.switches.bin_removed && engine.world.charging.is_some());
+    engine.disturb(Part { part: Removable::DustBin, fitted: false }).unwrap();
+    assert!(!engine.world.switches.fitted(Removable::DustBin) && engine.world.charging.is_some());
+    let refused = engine.disturb(Part { part: Removable::MopCloth, fitted: true }).unwrap_err();
+    assert_eq!(refused, "this robot has no switch for a mop cloth");
 }
 
 /// A press of 200 ms from 200 ms is read for exactly those steps.

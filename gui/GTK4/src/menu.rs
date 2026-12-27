@@ -7,6 +7,8 @@ use crate::widgets::off_thread;
 use crate::Shared;
 use adw::prelude::*;
 use gtk::gio;
+use std::cell::Cell;
+use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
 
@@ -16,7 +18,7 @@ pub fn menu(
     st: &Shared,
     pages: &adw::ViewStack,
     side: &adw::OverlaySplitView,
-) -> gtk::MenuButton {
+) -> (gtk::MenuButton, PartsMenu) {
     let menu = gio::Menu::new();
     let main = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
@@ -25,9 +27,63 @@ pub fn menu(
         .build();
     let actions = Actions { app, win, menu };
     session_actions(&actions, st, pages, side);
+    let parts = PartsMenu::new(&actions, st);
     export_actions(&actions, st);
     app_actions(&actions, &main);
-    main
+    (main, parts)
+}
+
+/// A checkable item for each removable part of the run's robot.
+pub struct PartsMenu {
+    section: gio::Menu,
+    actions: [gio::SimpleAction; 3],
+    /// The parts the section lists.
+    listed: Cell<[bool; 3]>,
+}
+
+impl PartsMenu {
+    fn new(Actions { win, menu, .. }: &Actions, st: &Shared) -> Self {
+        let section = gio::Menu::new();
+        menu.append_section(None, &section);
+        let actions = Removable::ALL.map(|part| {
+            let action =
+                gio::SimpleAction::new_stateful(&part_action(part), None, &false.to_variant());
+            let st = st.clone();
+            action.connect_activate(move |action, _| {
+                let fitted = action.state().and_then(|s| s.get()).unwrap_or(false);
+                if let Some(run) = &mut st.borrow_mut().run {
+                    run.fit(part, !fitted);
+                }
+            });
+            win.add_action(&action);
+            action
+        });
+        Self {
+            section,
+            actions,
+            listed: Default::default(),
+        }
+    }
+
+    pub fn show(&self, items: [Option<Item>; 3]) {
+        let listed = items.map(|item| item.is_some());
+        if self.listed.replace(listed) != listed {
+            self.section.remove_all();
+            for item in items.iter().flatten() {
+                let id = format!("win.{}", part_action(item.part));
+                self.section
+                    .append(Some(&parts::label(item.part)), Some(&id));
+            }
+        }
+        for (action, item) in self.actions.iter().zip(items) {
+            action.set_enabled(item.is_some_and(|i| i.enabled));
+            action.set_state(&item.is_some_and(|i| i.fitted).to_variant());
+        }
+    }
+}
+
+fn part_action(part: Removable) -> String {
+    format!("part-{}", part.id())
 }
 
 /// The window's actions, their shortcuts and their menu entries.

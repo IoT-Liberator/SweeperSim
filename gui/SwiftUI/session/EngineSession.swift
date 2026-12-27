@@ -94,6 +94,7 @@ enum SessionCommand: Sendable {
   case button(String)
   case drive(Double, Double)
   case place([Double])
+  case part(String, Bool)
   case console(Data)
 
   var json: Any {
@@ -111,6 +112,7 @@ enum SessionCommand: Sendable {
     case .button(let id): ["input": ["button": ["id": id, "hold_ms": 250]]]
     case .drive(let v, let w): ["input": ["drive": [v, w]]]
     case .place(let pose): ["input": ["place": pose]]
+    case .part(let id, let fitted): ["input": ["part": ["id": id, "fitted": fitted] as [String: Any]]]
     case .console(let bytes):
       ["input": ["console": bytes.map { String(format: "%02X", $0) }.joined()]]
     }

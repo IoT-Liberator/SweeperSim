@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Linux half: its state, and how it is opened.
 
+use crate::session::Removable;
 use super::*;
 use crate::processor::PointKind::{self, Circuit, Serial};
 
@@ -151,6 +152,8 @@ pub(crate) struct LinuxHalf {
     pub(super) robot_map_cost: PublishCost,
     /// The floor sensors a fault may name.
     pub(super) floors: Vec<String>,
+    /// The removable parts of the robot.
+    pub(super) parts: Vec<Removable>,
     /// The board view's values as last printed.
     pub(super) sensed: BTreeMap<std::sync::Arc<str>, f64>,
     pub(super) link: Link,
@@ -289,6 +292,7 @@ impl LinuxHalf {
             klog: if config.library.is_none() { KlogGrep::from_env() } else { None },
             robot_map: None,
             floors: config.robot.floor_names(),
+            parts: config.robot.removable_parts().collect(),
             robot_map_cost: PublishCost::default(),
             sensed: BTreeMap::new(),
             link: Link {

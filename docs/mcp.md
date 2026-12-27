@@ -226,7 +226,8 @@ now). `session_replay` repeats them, batch scenarios take them (`faults`, or
 | `lift` | `robot` | Held 0.12 m up: wheels hang and spin, floor sensors see nothing |
 | `place` | `robot` | Put down, or moved (kidnap), to `x`, `y`, `yaw` of the scene |
 | `push` | `robot` | `force_x`, `force_y` newtons in the scene frame, at most 100 |
-| `bin_removed` | `bin` | The bin switch |
+| `bin_removed` | `bin` | The dust bin taken out |
+| `cloth_fitted`, `tank_fitted` | `cloth`, `tank` | The mop cloth or the water tank put on, on a robot with a switch for it (`switchbot_k10_plus`); both are off when a run starts |
 | `cap_pressed` | `cap` | The turret cap switch |
 | `wheel_stall` | `wheel.left`, `wheel.right` | Gearbox clamped: stall current, no rotation |
 | `wheel_free` | same | Motor winding open: no torque, no current |

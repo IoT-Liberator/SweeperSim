@@ -12,7 +12,7 @@
 //! All models in `robots/` are built in; the Roborock S50 is the
 //! default. Every session and bench has its own model; see [`resolve_value`].
 
-use crate::sensors::lidar;
+use crate::{sensors::lidar, session::Removable};
 use roxmltree::{Document, Node};
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
@@ -57,6 +57,8 @@ pub struct Robot {
     pub motor_feedback: Option<MotorFeedback>,
     /// Board contacts for the two suspension joints, scanner cap and bin.
     pub switches: Option<Switches>,
+    /// `sim:mop_module` says that the mop is on the robot.
+    pub(crate) mop_attached: bool,
     pub(crate) charging: Option<crate::dock::RobotSide>,
     /// `sim:board`: the built-in class the wiring fits.
     pub board: Option<String>,
@@ -129,6 +131,22 @@ pub enum Role {
 impl ProcessorSpec {
     pub fn navigates(&self) -> bool {
         matches!(self.role, Role::Navigation | Role::Both)
+    }
+}
+
+impl Robot {
+    /// Whether the robot has `part` with a switch that tells of it.
+    pub(crate) fn has_removable(&self, part: Removable) -> bool {
+        self.wires.contains_key(part.signal()) || part == Removable::DustBin && self.switches.is_some()
+    }
+
+    pub(crate) fn removable_parts(&self) -> impl Iterator<Item = Removable> + '_ {
+        Removable::ALL.into_iter().filter(|&part| self.has_removable(part))
+    }
+
+    /// The bin is in; the mop's parts are on where the description says so.
+    pub(crate) fn fitted_at_start(&self, part: Removable) -> bool {
+        part == Removable::DustBin || self.mop_attached
     }
 }
 
