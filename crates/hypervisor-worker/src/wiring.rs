@@ -5,13 +5,15 @@
 //! ```text
 //! imu     icm43600    I2C2 0x69 int=GPIO4_D0
 //! range   vl6180      I2C1 0x29
+//! clock   hym8563     I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00
 //! switch  sgm48752    SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1
 //! cliff   reflective  SARADC_IN0 emitter=GPIO2_B4 dark=0.2
 //! scanner camsense_x2 UART1 supply=GPIO1_A2
 //! encoder pulses      GPIO4_B2
 //! ```
 //!
-//! `select` names bit 0 first, `dark` is volts.
+//! `select` names bit 0 first, `dark` is volts, `set` is what a clock shows at
+//! power-on; a clock has no points.
 //!
 //! Points of the chip: `GPIOn_Xk` (a pad), `PWMn`, `SARADC_INn`, `UARTn` (is it
 //! listening) and `UARTn.waiting` (bytes not read yet).
@@ -26,7 +28,9 @@ use sweepersim_chip_rockchip_rk3308::{
     self as chip, Pin, Rk3308, ADC_INPUTS, ADC_POINTS, ADC_REFERENCE_MV, CIRCUIT_POINTS,
     CIRCUIT_STRIDE, PWM_CHANNELS, PWM_POINTS, SERIAL_POINTS, SERIAL_PORTS, WAITING_POINTS,
 };
-use sweepersim_parts::{quantities, CamsenseX2, Icm43600, Pulses, Reflective, Sgm48752, Vl6180};
+use sweepersim_parts::{
+    quantities, CamsenseX2, Hym8563, Icm43600, Pulses, Reflective, Sgm48752, Vl6180,
+};
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::Value;
 
@@ -106,6 +110,14 @@ impl Wiring {
                 chip.attach_i2c(bus, address, Box::new(part.clone()));
                 targets.push(Target::Range(self.ranges.len()));
                 self.ranges.push(part);
+            }
+            "hym8563" => {
+                let (bus, address) = self.i2c(place(0)?, place(1)?)?;
+                let interrupt = self.pad(option("int")?)?;
+                let clock = Hym8563::new(option("set")?).map_err(|e| format!("{name}: {e}"))?;
+                let part = Wired::new(clock);
+                chip.attach_i2c(bus, address, Box::new(part.clone()));
+                chip.connect(interrupt, Box::new(part));
             }
             "sgm48752" => {
                 let outputs = [self.input(place(0)?)?, self.input(place(1)?)?];

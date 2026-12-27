@@ -70,10 +70,12 @@
          divider in front of the pack's voltage and the scanner module. Measured on
          a K10+: where the scanner's angles start (`zero`, degrees clockwise from
          forward).
-         The clock (HYM8563, I2C1 0x51) and the wall ranger (VL6180, I2C1 0x29,
-         fitted or not) are left out: the applications start without them. -->
+         The wall ranger (VL6180, I2C1 0x29, fitted or not) is left out: the
+         applications start without it. `set` is a stand-in for the clock's date
+         at power-on, at noon so that the robot's night rules do not apply. -->
     <sim:circuits>
       <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>
+      <sim:circuit processor="linux">clock hym8563 I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00</sim:circuit>
       <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11</sim:circuit>
       <sim:circuit processor="linux">cliff_side_right reflective SARADC_IN0 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_front_right reflective SARADC_IN1 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>

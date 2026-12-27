@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use sweepersim_chip_rockchip_rk3308::{Analog, I2cDevice, Pin, Signal};
-use sweepersim_parts::{Icm43600, Pulses, Reflective, Sgm48752, Vl6180};
+use sweepersim_parts::{Hym8563, Icm43600, Pulses, Reflective, Sgm48752, Vl6180};
 
 /// One part that the chip and whoever moves it both hold. Clones are the same
 /// part.
@@ -72,6 +72,37 @@ impl I2cDevice for Wired<Vl6180> {
     }
 
     fn stop(&mut self) {}
+}
+
+impl I2cDevice for Wired<Hym8563> {
+    fn start(&mut self, read: bool) {
+        self.part().start(read);
+    }
+
+    fn write(&mut self, byte: u8, now: u64) -> bool {
+        self.part().write(byte, now)
+    }
+
+    fn read(&mut self, now: u64) -> u8 {
+        self.part().read(now)
+    }
+
+    fn stop(&mut self) {}
+}
+
+/// The INT pin, which the board pulls up.
+impl Signal for Wired<Hym8563> {
+    fn advance(&mut self, now: u64) {
+        self.part().advance(now);
+    }
+
+    fn due(&self) -> Option<u64> {
+        self.part().due()
+    }
+
+    fn level(&self) -> Option<bool> {
+        Some(!self.part().interrupt())
+    }
 }
 
 /// A pulse train in nanoseconds.

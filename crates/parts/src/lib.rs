@@ -5,6 +5,7 @@
 pub mod bmi160;
 mod bq24773;
 mod camsense_x2;
+mod hym8563;
 mod icm43600;
 mod pulses;
 pub mod qmc;
@@ -15,6 +16,7 @@ mod vl6180;
 pub use bmi160::Bmi160;
 pub use bq24773::{Bq24773, Limits};
 pub use camsense_x2::CamsenseX2;
+pub use hym8563::Hym8563;
 pub use icm43600::Icm43600;
 pub use pulses::Pulses;
 pub use qmc::Qmc;

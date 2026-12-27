@@ -27,6 +27,8 @@ fn mistakes_name_what_is_wrong() {
         ),
         (&["a vl6180 I2C1 0x29", "b vl6180 I2C1 0x29"], "I2C1 0x29"),
         (&["a pulses GPIO4_B2", "b pulses GPIO4_B2"], "GPIO4_B2"),
+        (&["a hym8563 I2C1 0x51 int=GPIO4_A6"], "set="),
+        (&["a hym8563 I2C1 0x51 int=GPIO4_A6 set=noon"], "noon"),
     ] {
         let why = refused(lines);
         assert!(why.contains(what), "{lines:?}: {why}");
@@ -50,4 +52,82 @@ fn a_point_takes_only_its_kind() {
     let pad = wiring.point("GPIO0_A6").unwrap();
     assert_eq!(wiring.point("GPIO0_A6"), Ok(pad));
     assert!(wiring.set(&mut chip, pad, &Value::Level(false)).is_ok());
+}
+
+const I2C1: u64 = 0xff05_0000;
+const GPIO4_PADS: u64 = 0xff26_0050;
+const S: u64 = 1_000_000_000;
+
+fn set(chip: &mut Rk3308, offset: u64, value: u32) {
+    assert!(chip.write(I2C1 + offset, 4, value));
+}
+
+/// Run until the controller reports `pending`, and clear it.
+fn finish(chip: &mut Rk3308, pending: u32) {
+    set(chip, 0x18, pending);
+    while !chip.irq(12) {
+        let next = chip.next_event().unwrap();
+        chip.advance(next);
+    }
+    set(chip, 0x1c, pending);
+}
+
+/// One message: START, the bytes of `send`, then `receive` bytes, STOP.
+fn transfer(chip: &mut Rk3308, send: &[u8], receive: u32) -> Vec<u8> {
+    let mode = if receive > 0 { 1 << 1 } else { 0 };
+    if receive > 0 {
+        // The controller sends the address and the register itself.
+        set(chip, 0x08, 0x0100_0000 | 0xa2);
+        set(chip, 0x0c, 0x0100_0000 | u32::from(send[0]));
+    }
+    set(chip, 0x00, 1 | mode | 1 << 3);
+    finish(chip, 1 << 4);
+    set(chip, 0x00, 1 | mode);
+    if receive > 0 {
+        set(chip, 0x14, receive);
+        finish(chip, 1 << 3);
+    } else {
+        let bytes: Vec<u8> = [0xa2].iter().chain(send).copied().collect();
+        for (n, four) in bytes.chunks(4).enumerate() {
+            let mut word = [0; 4];
+            word[..four.len()].copy_from_slice(four);
+            set(chip, 0x100 + 4 * n as u64, u32::from_le_bytes(word));
+        }
+        set(chip, 0x10, bytes.len() as u32);
+        finish(chip, 1 << 2);
+    }
+    set(chip, 0x00, 1 | 1 << 4);
+    finish(chip, 1 << 5);
+    (0..receive)
+        .map(|n| {
+            let word = chip.read(I2C1 + 0x200 + u64::from(n & !3), 4).unwrap();
+            word.to_le_bytes()[n as usize % 4]
+        })
+        .collect()
+}
+
+#[test]
+fn a_clock_tells_the_time_and_wakes_through_its_pad() {
+    let (mut chip, mut wiring) = (Rk3308::new(), Wiring::default());
+    wiring
+        .add(
+            &mut chip,
+            "clock hym8563 I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00",
+        )
+        .unwrap();
+    let high = |chip: &mut Rk3308| chip.read(GPIO4_PADS, 4).unwrap() & 1 << 6 != 0;
+    chip.advance(2 * S);
+    assert_eq!(transfer(&mut chip, &[0x02], 7), [2, 0, 0x12, 1, 4, 1, 0x26]);
+    // An alarm at minute 1, let through to the pin.
+    transfer(&mut chip, &[0x09, 0x01, 0x80, 0x80, 0x80], 0);
+    transfer(&mut chip, &[0x01, 0x02], 0);
+    assert!(high(&mut chip), "released, the board pulls it up");
+    while high(&mut chip) {
+        let next = chip.next_event().expect("the alarm is due");
+        chip.advance(next);
+    }
+    assert_eq!(chip.next_event(), None);
+    assert_eq!(transfer(&mut chip, &[0x02], 2), [0, 1]);
+    transfer(&mut chip, &[0x01, 0x02], 0);
+    assert!(high(&mut chip));
 }
