@@ -2,7 +2,15 @@
 
 [`robot.sdf`](robot.sdf) describes the K10+ for the simulator. This page says how its figures are obtained and what each rests on, so that any owner can repeat the measurements on their own robot and improve them. The purpose is interoperability: running the robot's own software, and other software, against a faithful model of the body. What the simulated robot does differently is in the [known limits](../../docs/known-limits.md#switchbot-k10).
 
-The look of the robot and of its station in the apps (`robot/`, `dock/`) is estimated from published pictures and manuals, not measured. The station is only drawn: nothing simulates it.
+The look of the robot and of its station in the apps (`robot/`, `dock/`) is estimated from published pictures and manuals, not measured.
+
+## The station
+
+[`dock.sdf`](dock.sdf) is the K10+'s own station: it stands wherever a scene stands one, and a session starts with the robot backed onto it. While the robot's contacts press the station's, its charger sees a 24 V supply: it says so on a pin and on an analog input, and charges the pack while the software enables it, at a constant current and then at a constant 16.8 V, as the MP2659 on the board does. The station's infrared is not modelled.
+
+The robot backs onto its station: its two charging bars are on its rear face, about 33 degrees to each side of straight back, 132 mm apart as the manual draws them. Of its three infrared receivers two look forward through the front window; the third looks out about 66 degrees right of forward, through the dark slot on that side of the bumper. That the third is the one on `GPIO2_B5` follows from the other two being at the front.
+
+Every figure of the station and of the charger is an estimate: the station's shape and contact places, the robot's contact places, its supply's current, the charge current and the divider in front of the station's voltage. None was measured on a station: the recordings of a K10+ were made away from it.
 
 ## In an app
 

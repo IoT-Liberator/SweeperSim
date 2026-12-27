@@ -121,13 +121,19 @@ fn open_sending(sends: Vec<(u64, u8)>) -> (SwitchbotK10Plus, Script) {
 
 /// The same, publishing what a viewer reads to `readouts`.
 fn open_read(sends: Vec<(u64, u8)>, readouts: Arc<Readouts>) -> (SwitchbotK10Plus, Script) {
+    open_at([2., 1.5, 0.], sends, readouts, Default::default())
+}
+
+/// The same room with `ground` in it, the robot starting at `at`.
+fn open_at(
+    at: [f64; 3], sends: Vec<(u64, u8)>, readouts: Arc<Readouts>, ground: crate::scene::geometry_files::GroundSpec,
+) -> (SwitchbotK10Plus, Script) {
     let robot = Arc::new(Robot::parse(DESCRIPTION).unwrap());
     let script = Script::default();
     let chip = StandIn { script: script.clone(), sends, now: 0, until: 0 };
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
-    let ground = Default::default();
-    let room = Room { width: 80, height: 60, cell: 0.05, at: [2., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
+    let room = Room { width: 80, height: 60, cell: 0.05, at, grid: &grid, edge: None, ground: &ground };
     let class = SwitchbotK10Plus::open(robot, Box::new(chip), "linux", &room, None, readouts).unwrap();
     (class, script)
 }
@@ -260,20 +266,18 @@ fn a_key_is_at_its_pin_for_as_long_as_it_is_held() {
     assert_eq!(script.seen("GPIO0_A6"), Value::Level(true));
 }
 
-/// Firmware written for the K10+ is given its battery, bin and wheel currents,
-/// and nothing of a station: the places of its contacts and receivers only
+/// Firmware written for the K10+ is given its battery, bin, wheel currents and
+/// charger, and no infrared of a station: the places of its receivers only
 /// stand in.
 #[test]
 fn firmware_libraries_are_given_the_pack_and_the_motors() {
     use crate::library_runner::names;
     let robot = Robot::parse(DESCRIPTION).unwrap();
     let inputs: Vec<_> = names::inputs(&robot, Role::Both).into_iter().map(|i| i.name.to_string()).collect();
-    for name in ["battery.voltage", "bin.removed", "wheel.left.current", "wheel.right.current"] {
+    for name in ["battery.voltage", "bin.removed", "wheel.left.current", "wheel.right.current", "dock.present"] {
         assert!(inputs.iter().any(|i| i == name), "{name}");
     }
-    let outputs = names::outputs(&robot, Role::Both).into_iter().map(|o| o.name.to_string());
-    let station = |name: &String| ["dock", "adapter.", "charger."].iter().any(|part| name.starts_with(part));
-    assert_eq!(inputs.into_iter().chain(outputs).find(station), None);
+    assert_eq!(inputs.iter().find(|name| name.starts_with("dock_ir.")), None);
 }
 
 /// The engine offers the processor its flash image, where this computer can
@@ -322,4 +326,46 @@ fn a_closed_bumper_is_in_the_live_row() {
     drive(&script, 0.8, 0.8);
     run(&mut class, 9.0);
     assert_ne!(readouts.live().expect("a live row").bumper, 0);
+}
+
+/// A scene's station stands at the left wall of the room, the robot seated on
+/// it: its rear to the station.
+fn open_seated() -> (SwitchbotK10Plus, Script) {
+    let dock = crate::dock::fixture([0.1, 1.5, 0.]).dock;
+    open_at([0.3094, 1.5, 0.], Vec::new(), Default::default(), crate::scene::geometry_files::GroundSpec { dock, ..Default::default() })
+}
+
+#[test]
+fn a_seated_robot_senses_its_station_and_loses_it_driving_off() {
+    let (mut class, script) = open_seated();
+    run(&mut class, 0.1);
+    assert_eq!(script.seen("GPIO4_D4"), Value::Level(false), "charger present");
+    assert!(class.power().unwrap().contact);
+    // The software takes a reading of 430 to 550 of 1023 for a station.
+    let raw = script.numbers("switch.in3")[0] / 1.8 * 1024.0;
+    assert!((430.0..=550.0).contains(&raw), "{raw}");
+    drive(&script, 0.6, 0.6);
+    run(&mut class, 1.0);
+    assert_eq!(script.seen("GPIO4_D4"), Value::Level(true));
+    assert_eq!(script.numbers("switch.in3"), [0.0]);
+}
+
+#[test]
+fn a_seated_robot_charges_while_it_enables_its_charger() {
+    let (mut class, script) = open_seated();
+    let cells = |class: &SwitchbotK10Plus| class.world.charging.as_ref().unwrap().battery.cell_a;
+    // Charge enable is active low.
+    script.put("GPIO2_A6", Value::Level(true));
+    run(&mut class, 0.1);
+    assert_eq!(cells(&class), 0.0);
+    script.put("GPIO2_A6", Value::Level(false));
+    let before = script.numbers("switch.in7")[0];
+    run(&mut class, 0.1);
+    // Constant current.
+    assert!((cells(&class) - 1.3).abs() < 1e-9, "{}", cells(&class));
+    assert!(script.numbers("switch.in7")[0] > before);
+    // Constant voltage: the nearly full pack takes less.
+    class.world.charging.as_mut().unwrap().battery.soc = 0.99;
+    run(&mut class, 0.1);
+    assert!((0.05..0.5).contains(&cells(&class)), "{}", cells(&class));
 }

@@ -44,8 +44,8 @@ impl Infrared {
     }
 
     pub(super) fn configure(&mut self, station: &Dock) {
-        self.codes = station.beacon.codes;
-        self.timing = Some(station.beacon.timing_ticks());
+        self.codes = station.beacon.as_ref().map_or([0; 4], |b| b.codes);
+        self.timing = station.beacon.as_ref().map(|b| b.timing_ticks());
         self.masks = [0; 3];
         // Finish a pulse already received before changing oscillators.
         if self.high == [true; 3] {

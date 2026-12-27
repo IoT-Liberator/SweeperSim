@@ -115,6 +115,7 @@ impl State {
 enum Step {
     None = 0,
     Back,
+    Ahead,
     Turn,
     Wait,
     Retrace,
@@ -138,6 +139,8 @@ pub struct Ap {
     resume: State,
     pub body: Body,
     pack: Pack,
+    /// The robot stands backed onto its station and leaves it forwards.
+    pub leaves_forward: bool,
     /// Cleaning lanes are this many cells apart.
     lane: usize,
     pub slam: Slam,
@@ -543,8 +546,12 @@ impl Ap {
 
     fn undock(&mut self) {
         self.go(State::Undock);
-        self.push(Step::Back, 0.3);
-        self.push(Step::Turn, PI);
+        if self.leaves_forward {
+            self.push(Step::Ahead, 0.3);
+        } else {
+            self.push(Step::Back, 0.3);
+            self.push(Step::Turn, PI);
+        }
     }
 
     fn control(&mut self) {

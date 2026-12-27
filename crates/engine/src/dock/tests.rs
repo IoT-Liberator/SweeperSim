@@ -186,3 +186,27 @@ fn dock_pose_and_filename_survive_the_scene_command() {
     assert_eq!(spec, read);
     assert!(GroundSpec::split("lidar 1 1 1 0 0 0 . dock=1,2,NaN,x").is_err());
 }
+
+#[test]
+fn a_robot_backs_onto_the_station_of_its_own() {
+    let robot =
+        description::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf")).unwrap();
+    // The scene names the S50's station: the K10+ meets its own there.
+    let station = Dock::load_for(&fixture([1., 2., PI / 2.]), Pose::IDENTITY, &robot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(station.supply, [24., 1.5]);
+    let at = |y, yaw| Body {
+        pose: [1., y, yaw],
+        ..Body::default()
+    };
+    assert!(station.seated(&at(2.2095, PI / 2.)));
+    assert!(!station.seated(&at(2.2095, -PI / 2.)));
+    assert!(!station.seated(&at(2.24, PI / 2.)));
+    // Upright bars also meet with the body tilted back onto its castor.
+    assert!(station.seated(&Body {
+        z: 0.0018,
+        pitch: 0.024,
+        ..at(2.2095, PI / 2.)
+    }));
+}

@@ -8,8 +8,7 @@
 //! host's hardware runs may stop a little later; what was due in between is
 //! then applied at once.
 //!
-//! Docking is not modelled correctly: the dock's receivers and contacts show
-//! what another robot's optics would.
+//! The station's contacts and the charger are modelled, its infrared is not.
 
 mod session;
 #[cfg(test)]
@@ -90,6 +89,16 @@ pub(crate) struct Sensed {
     pub cliff: u32,
 }
 
+/// The pack and the charger's side of the station.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Power {
+    pub soc: f64,
+    /// The station gives its supply.
+    pub contact: bool,
+    pub enabled: bool,
+    pub charging: bool,
+}
+
 pub(crate) struct SwitchbotK10Plus {
     chip: Box<dyn Processor>,
     wiring: Wiring,
@@ -104,6 +113,8 @@ pub(crate) struct SwitchbotK10Plus {
     mounting: [[f64; 3]; 3],
     truth: Truth,
     sensed: Sensed,
+    /// The station's supply stands at the robot's contacts.
+    contact: bool,
     floor_names: Vec<String>,
     /// Where an app reads the body.
     readouts: Arc<Readouts>,
@@ -158,9 +169,12 @@ impl Outputs for Driven<'_> {
     fn emitters_lit(&self) -> bool {
         true
     }
-    /// The charging side is not known: nothing asks for a charge.
+    /// The charger is enabled by a pin and takes its power from the station
+    /// by itself: no switch of the board's stands before it.
     fn charger(&self) -> (ChargeLimits, bool) {
-        Default::default()
+        let charge = self.wiring.charge;
+        let enabled = self.asserted(self.wiring.charge_enable);
+        (ChargeLimits { charge_a: if enabled { charge.charge_a } else { 0.0 }, ..charge }, true)
     }
 }
 
@@ -188,7 +202,7 @@ impl SwitchbotK10Plus {
         // Every input rests until the body says otherwise.
         let w = &wiring;
         let switches = w.bumpers.iter().chain(&w.keys).chain(&w.wheel_drop).chain(&w.dock_receivers).chain(&w.resting);
-        for &at in switches.chain([&w.bin_out]) {
+        for &at in switches.chain([&w.bin_out, &w.dock_supply]) {
             level(chip.as_mut(), at, false);
         }
         for &(point, floor_v, _) in &w.floor {
@@ -205,6 +219,7 @@ impl SwitchbotK10Plus {
             mounting: description::rotation(pose),
             truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
             sensed: Sensed::default(),
+            contact: false,
             floor_names: robot.floor_names(),
             readouts,
             slices: 0,
@@ -234,6 +249,16 @@ impl SwitchbotK10Plus {
 
     pub(crate) fn sensed(&self) -> Sensed {
         self.sensed
+    }
+
+    pub(crate) fn power(&self) -> Option<Power> {
+        let charging = self.world.charging.as_ref()?;
+        Some(Power {
+            soc: charging.battery.soc,
+            contact: self.contact,
+            enabled: Driven { chip: self.chip.as_ref(), wiring: &self.wiring }.asserted(self.wiring.charge_enable),
+            charging: charging.battery.cell_a > 0.0,
+        })
     }
 
     pub(crate) fn floor_names(&self) -> Vec<String> {
@@ -369,8 +394,8 @@ impl SwitchbotK10Plus {
     }
 
     /// Finish the row of the span under way with what the chip is shown. The
-    /// body has no wall sensor, no modelled station and no codes of its floor
-    /// sensors, and the row says nothing of them.
+    /// body has no wall sensor and no codes of its floor sensors, and the row
+    /// says nothing of them.
     fn publish_live(&mut self) {
         let Some(mut row) = self.world.take_live() else { return };
         let body = self.sensed;
@@ -380,6 +405,10 @@ impl SwitchbotK10Plus {
         // The floor is told as floor or none, as a firmware library has it.
         (row.raw_gyro, row.raw_accel) = imu::bosch_raw(body.accel, body.gyro);
         row.flags |= latest_io::SIL | latest_io::IMU_VALID;
+        if let Some(charging) = self.world.charging.as_ref().filter(|c| c.stationed()) {
+            let cell_a = charging.battery.cell_a;
+            row.flags |= latest_io::dock_power_flags(charging.seated, false, self.contact, cell_a);
+        }
         self.world.publish_live(row);
     }
 
@@ -419,7 +448,13 @@ impl SwitchbotK10Plus {
                     }
                 }
                 Change::Tach(high) => chip.set(w.fan_tach, Value::Level(high)),
-                Change::Supply { .. } => self.pack(),
+                Change::Supply { contact } => {
+                    self.contact = contact;
+                    level(chip, w.dock_supply, contact);
+                    let station_v = self.world.charging.as_ref().map_or(0.0, |c| c.battery.input_v);
+                    chip.set(w.dock_voltage, Value::Numbers(vec![station_v / w.dock_divider]));
+                    self.pack();
+                }
                 Change::Span => {
                     if let Some((_, accel, gyro)) = self.world.imu() {
                         self.motion(accel, gyro);

@@ -58,6 +58,10 @@ pub struct Robot {
     /// Board contacts for the two suspension joints, scanner cap and bin.
     pub switches: Option<Switches>,
     pub(crate) charging: Option<crate::dock::RobotSide>,
+    /// `sim:station`: the text of the built-in station that is the robot's
+    /// own. It stands wherever a scene stands a station, and a session starts
+    /// with the robot seated on it.
+    pub(crate) station: Option<&'static str>,
     /// `sim:board`: the built-in class the wiring fits.
     pub board: Option<String>,
     /// `sim:processors`, in the file's order.

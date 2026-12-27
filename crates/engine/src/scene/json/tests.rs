@@ -31,8 +31,8 @@ fn supplied_dock_scene_starts_seated_with_both_inner_beams() {
     assert!(scan.can_place(robot.shell(body.pose), robot.radius));
     let dock = scan.dock.as_ref().unwrap();
     assert!(dock.seated(&body));
-    let rx = &robot.charging.as_ref().unwrap().receivers;
-    assert_eq!(dock.beacon.visible(0, rx, &body, &scan), [1, 3, 2]);
+    let rx = robot.charging.as_ref().unwrap().receivers.as_ref().unwrap();
+    assert_eq!(dock.beacon.as_ref().unwrap().visible(0, rx, &body, &scan), [1, 3, 2]);
 }
 
 #[test]

@@ -69,18 +69,16 @@ fn linked(c: &mut Client, link: Value) -> Value {
     create(c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"},"link":link}))
 }
 
-/// A station's parts that only stand in are no station of the K10+'s.
+/// The K10+ charges at its station; its receivers only stand in.
 #[test]
 fn the_k10s_stand_in_parts_are_not_told_as_modelled() {
     let mut c = Client::new(&["--robot", "switchbot_k10_plus"]);
     let catalog = c.ok("sim_catalog", json!({"model":"switchbot_k10_plus"}));
     let k10 = catalog["robots"].as_array().unwrap().iter().find(|r| r["id"] == "switchbot_k10_plus").unwrap();
-    assert_eq!(k10["charging"], false, "{k10}");
+    assert_eq!(k10["charging"], true, "{k10}");
     let missing = k10["not_modelled"].as_array().unwrap();
-    for what in ["charger and charging station", "dock infrared"] {
-        assert!(missing.iter().any(|v| v == what), "{k10}");
-    }
-    assert!(!missing.iter().any(|v| v == "battery, charger and charging station"), "{k10}");
+    assert!(missing.iter().any(|v| v == "dock infrared"), "{k10}");
+    assert!(!missing.iter().any(|v| v == "charger and charging station"), "{k10}");
 }
 
 #[test]
@@ -398,4 +396,22 @@ fn a_robot_starts_whatever_its_slots_are_called() {
     }
     let radio = c.fails("session_create", json!({"model":DIRECT,"scene":"room","slots":{"linux":"fw","radio":"fw"}}), "processor_slots");
     assert!(radio["message"].as_str().unwrap().contains("leave it empty"), "{radio}");
+}
+
+/// A station of a scene is the K10+'s own, and a session starts seated on it.
+#[test]
+fn a_k10_session_starts_seated_on_a_scenes_station() {
+    let ws = Scratch::new("seated");
+    compile(&ws.0, "fw", None);
+    let mut c = Client::new(&["--robot", "switchbot_k10_plus", "--workspace", ws.0.to_str().unwrap(), "--allow-code"]);
+    let path = format!("libfw{}", std::env::consts::DLL_SUFFIX);
+    c.ok("firmware_register", json!({"id":"fw","kind":"firmware_library","path":path}));
+    let reply = c.ok("session_create", json!({"model":"switchbot_k10_plus","scene":"dock_room","slots":{"linux":"fw"}}));
+    // The station is at x 0.1, y 2.5, facing along x.
+    let start: Vec<f64> = reply["start_pose"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    assert!((start[0] - 0.3094).abs() < 1e-4 && start[1] == 2.5 && start[2] == 0.0, "{start:?}");
+    let key = json!({"session":reply["session"],"generation":reply["generation"]});
+    run(&mut c, &key, 500);
+    let dock = c.ok("robot_state", json!({"session":key["session"]}))["dock"].clone();
+    assert!(dock["distance_m"].as_f64().unwrap() < 0.005, "{dock}");
 }

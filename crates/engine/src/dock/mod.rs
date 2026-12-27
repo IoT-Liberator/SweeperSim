@@ -12,6 +12,7 @@ mod contacts;
 mod charging;
 mod infrared;
 pub(crate) use charging::*;
+pub(crate) use contacts::Contact;
 pub(crate) use infrared::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -23,8 +24,9 @@ pub struct Placement {
 #[derive(Clone, Debug)]
 pub(crate) struct RobotSide {
     pub power: battery::Config,
-    pub receivers: crate::dock::ir_paths::Receivers,
-    pub pads: [[f64; 3]; 2],
+    /// None where their places only stand in.
+    pub receivers: Option<crate::dock::ir_paths::Receivers>,
+    pub pads: [Contact; 2],
     pub pad_size: [f64; 2],
 }
 
@@ -40,13 +42,16 @@ pub(crate) struct Dock {
     /// description: the station stands as a body it can meet, and nothing
     /// electrical or optical happens.
     pub board: Option<RobotSide>,
-    pub beacon: crate::dock::ir_paths::Beacon,
+    /// None for a station that sends no infrared.
+    pub beacon: Option<crate::dock::ir_paths::Beacon>,
+    /// The robot's shell centre ahead of its axle.
+    shell_x: f64,
     pub upright: Block,
     pub plate: Block,
     pub supply: [f64; 2],
     pilot: Option<Pilot>,
     base: Pose,
-    springs: [[f64; 3]; 2],
+    springs: [Contact; 2],
     size: [f64; 2],
     travel: f64,
     min_compression: f64,
@@ -124,8 +129,12 @@ impl Dock {
         let Some(placement) = &spec.dock else {
             return Ok(None);
         };
-        let text = std::fs::read_to_string(&placement.file)
-            .map_err(|e| format!("dock {}: {e}", placement.file.display()))?;
+        // A robot with a station of its own meets that one.
+        let text = match robot.station {
+            Some(station) => station.into(),
+            None => std::fs::read_to_string(&placement.file)
+                .map_err(|e| format!("dock {}: {e}", placement.file.display()))?,
+        };
         let doc = roxmltree::Document::parse(&text).map_err(|e| format!("dock: {e}"))?;
         let root = doc
             .root_element()
@@ -155,10 +164,12 @@ impl Dock {
         };
         let contacts = contacts(root)?;
         let supply = numbers(root, "supply")?;
+        let beacon = root.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "beacon")));
         let station = Self {
             base,
             board: robot.charging.clone(),
-            beacon: crate::dock::ir_paths::Beacon::parse(root, base, robot.shell_x)?,
+            beacon: beacon.then(|| crate::dock::ir_paths::Beacon::parse(root, base, robot.shell_x)).transpose()?,
+            shell_x: robot.shell_x,
             upright: block("upright")?,
             plate: block("plate")?,
             springs: springs(contacts)?,
@@ -195,16 +206,25 @@ fn contacts<'a, 'd>(model: roxmltree::Node<'a, 'd>) -> Result<roxmltree::Node<'a
 }
 
 /// Where the two sprung contacts are, from the station's origin.
-fn springs(contacts: roxmltree::Node) -> Result<[[f64; 3]; 2], String> {
-    Ok([numbers(contacts, "left")?, numbers(contacts, "right")?])
+fn springs(contacts: roxmltree::Node) -> Result<[Contact; 2], String> {
+    let spring = |name| {
+        let child = contacts.children().find(|c| c.is_element() && c.tag_name().name() == name);
+        let parsed = child.and_then(|c| Contact::parse(c.text().unwrap_or_default()));
+        parsed.ok_or_else(|| format!("dock {name}: expected x y z, and a yaw for an upright contact"))
+    };
+    Ok([spring("left")?, spring("right")?])
 }
 
-/// How far out from the station's origin its two contacts are, from its SDF.
+/// How far out from the station's origin a seated robot's two contacts are,
+/// from its SDF: at the face of flat springs, and with upright springs pressed
+/// half their stroke.
 pub(crate) fn contacts_out(description: &str) -> Result<f64, String> {
     let document = roxmltree::Document::parse(description).map_err(|e| format!("dock: {e}"))?;
     let model = document.root_element().children().find(|n| n.has_tag_name("model")).ok_or("dock model missing")?;
-    let [left, right] = springs(contacts(model)?)?;
-    Ok((left[0] + right[0]) / 2.0)
+    let contacts = contacts(model)?;
+    let depth = numbers::<1>(contacts, "travel")?[0] / 2.0;
+    let [left, right] = springs(contacts)?;
+    Ok((left.pressed_x(depth) + right.pressed_x(depth)) / 2.0)
 }
 
 #[cfg(test)]

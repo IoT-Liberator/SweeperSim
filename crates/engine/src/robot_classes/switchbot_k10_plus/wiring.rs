@@ -6,6 +6,7 @@
 use crate::{
     processor::{Level, Point, PointKind, Processor},
     description::{Robot, Wire},
+    sensors::battery::ChargeLimits,
 };
 use std::collections::BTreeMap;
 
@@ -27,6 +28,16 @@ pub(crate) struct Wiring {
     pub pack_voltage: Point,
     /// Volts of the pack for each volt at its input.
     pub pack_divider: f64,
+    /// The station's supply as the robot's software reads it, and volts of the
+    /// station for each volt there.
+    pub dock_voltage: Point,
+    pub dock_divider: f64,
+    /// Asserted while the charger sees a station.
+    pub dock_supply: Level,
+    /// Asserted while the software lets the charger charge.
+    pub charge_enable: Level,
+    /// What the charger then gives.
+    pub charge: ChargeLimits,
     /// One for each floor sensor of the description, in its order, with the
     /// volts it reads over floor and over nothing.
     pub floor: Vec<(Point, f64, f64)>,
@@ -35,7 +46,8 @@ pub(crate) struct Wiring {
     pub keys: [Level; 2],
     pub wheel_drop: [Level; 2],
     pub bin_out: Level,
-    /// Left, rear and right, as the body's receivers count.
+    /// Front left, right side and front right: the second is where the body's
+    /// receivers have their top one.
     pub dock_receivers: [Level; 3],
     /// Switches that nothing in the body works: they rest.
     pub resting: Vec<Level>,
@@ -70,7 +82,8 @@ impl Wiring {
             floor.push((circuit(&mut wires, name)?, number(name, "floor")?, number(name, "dark")?));
         }
         let point_of = |name: &str| chip.point(name, PointKind::Circuit).map_err(|e| format!("sim:circuits: {e}"));
-        let resting = ["drag_cloth", "water_tank", "dock_supply", "unidentified_input"];
+        let charge = robot.charging.as_ref().and_then(|side| side.power.charger).ok_or("sim:charger: missing")?;
+        let resting = ["drag_cloth", "water_tank", "unidentified_input"];
         Ok(Self {
             encoders: [pin(&mut wires, "encoder_left")?, pin(&mut wires, "encoder_right")?],
             wheel_pwm: [pwm(&mut wires, "wheel_left_pwm")?, pwm(&mut wires, "wheel_right_pwm")?],
@@ -90,6 +103,11 @@ impl Wiring {
             ],
             pack_voltage: circuit(&mut wires, "pack_voltage")?,
             pack_divider: number("switch", "pack_divider")?,
+            dock_voltage: circuit(&mut wires, "dock_voltage")?,
+            dock_divider: number("switch", "dock_divider")?,
+            dock_supply: level(&mut wires, "dock_supply")?,
+            charge_enable: level(&mut wires, "charge_enable")?,
+            charge,
             floor,
             bumpers: [level(&mut wires, "bumper_left")?, level(&mut wires, "bumper_right")?],
             keys: [level(&mut wires, "key_start")?, level(&mut wires, "key_home")?],
@@ -97,7 +115,7 @@ impl Wiring {
             bin_out: level(&mut wires, "bin_out")?,
             dock_receivers: [
                 level(&mut wires, "dock_receiver_left")?,
-                level(&mut wires, "dock_receiver_rear")?,
+                level(&mut wires, "dock_receiver_right_side")?,
                 level(&mut wires, "dock_receiver_right")?,
             ],
             resting: resting.into_iter().map(|name| level(&mut wires, name)).collect::<Result<_, _>>()?,

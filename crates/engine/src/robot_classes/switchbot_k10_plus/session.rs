@@ -137,6 +137,19 @@ impl Running {
         }
     }
 
+    /// The pack and the station, by the names the tools know them by.
+    fn signals(&self) -> Vec<(String, f64)> {
+        let Some(power) = self.class.power() else { return Vec::new() };
+        [
+            ("battery.soc", power.soc),
+            ("dock.present", f64::from(u8::from(power.contact))),
+            ("charger.gate", f64::from(u8::from(power.enabled))),
+            ("charger.charging", f64::from(u8::from(power.charging))),
+        ]
+        .map(|(name, value)| (name.to_string(), value))
+        .into()
+    }
+
     fn sensors(&self, at: VirtualTime) -> Vec<SensorObservation> {
         let sensor = |name: String, value| SensorObservation {
             sensor: SensorId(name),
@@ -242,7 +255,7 @@ impl Robot for Running {
                     .collect(),
                 estimate: EstimateState::Unavailable { detail: "the robot's own estimate is not read".into() },
             },
-            signals: Vec::new(),
+            signals: self.signals(),
             counters: vec![("slices".into(), self.class.slices())],
         }
     }

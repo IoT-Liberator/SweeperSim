@@ -37,6 +37,10 @@ impl Ap {
                 self.cmd_v = -0.1;
                 p.dist(self.m_start.x, self.m_start.y) >= m.amount || t > m.amount / 0.05 + 0.5
             }
+            Step::Ahead => {
+                self.cmd_v = 0.1;
+                p.dist(self.m_start.x, self.m_start.y) >= m.amount || t > m.amount / 0.05 + 0.5
+            }
             Step::Turn => {
                 let left = wrap(self.m_start.th + m.amount - p.th);
                 self.cmd_w = (left * 4.0).clamp(-1.2, 1.2);

@@ -196,8 +196,14 @@ impl Robot {
         if let Some((slot, circuit)) = circuits.iter().find(|(slot, _)| missing(slot)) {
             return Err(format!("sim:circuits: {}: there is no processor {slot}", circuit.name));
         }
+        let station = declaration(&model, "station", &[], None)?.map(|e| {
+            let name = e.node.text().map_or("", str::trim);
+            let found = sweepersim_robot_catalog::station(name);
+            found.map(|s| s.sdf).ok_or_else(|| format!("{}: there is no station {name}", e.path))
+        }).transpose()?;
         let pads = charging_pads(&model)?;
         let mut robot = Self {
+            station,
             wires,
             circuits,
             power_circuit: None,
@@ -207,7 +213,7 @@ impl Robot {
             shell_x: -axle,
             contacts_ahead_m: pads
                 .filter(|_| !stands_in(&model, "charging_contacts"))
-                .map(|[left, right]| (left[0] + right[0]) / 2.0 - axle),
+                .map(|[left, right]| (left.at[0] + right.at[0]) / 2.0 - axle),
             drive_limits: drive_limits(&model)?,
             cliff,
             lidar,
@@ -219,7 +225,9 @@ impl Robot {
             charging: crate::sensors::battery::Config::parse(model.node)?.map(|power| {
                 Ok::<_, String>(crate::dock::RobotSide {
                     power,
-                    receivers: crate::dock::ir_paths::Receivers::parse(model.node)?,
+                    receivers: (!stands_in(&model, "docking_ir_system"))
+                        .then(|| crate::dock::ir_paths::Receivers::parse(model.node))
+                        .transpose()?,
                     pads: pads.ok_or("sim:charging_contacts: needs left and right")?,
                     pad_size: model.sim("sensors")?.sim("charging_contacts")?.sim("size")?.numbers()?,
                 })
@@ -302,11 +310,15 @@ fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lid
     })
 }
 
-/// The two places of `sim:charging_contacts`, where the description gives both.
-fn charging_pads(model: &Element) -> Result<Option<[[f64; 3]; 2]>, String> {
+/// The two contacts of `sim:charging_contacts`, where the description gives both.
+fn charging_pads(model: &Element) -> Result<Option<[crate::dock::Contact; 2]>, String> {
     let Ok(pads) = model.sim("sensors").and_then(|s| s.sim("charging_contacts")) else { return Ok(None) };
     let (Ok(left), Ok(right)) = (pads.sim("left"), pads.sim("right")) else { return Ok(None) };
-    Ok(Some([left.numbers()?, right.numbers()?]))
+    let contact = |e: Element| {
+        let parsed = crate::dock::Contact::parse(e.node.text().unwrap_or_default());
+        parsed.ok_or_else(|| format!("{}: expected x y z, and a yaw for an upright contact", e.path))
+    };
+    Ok(Some([contact(left)?, contact(right)?]))
 }
 
 /// The main brush that sweeps: a drawing takes its place and width.

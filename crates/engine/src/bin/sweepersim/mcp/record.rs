@@ -51,7 +51,8 @@ pub struct Record {
 
 impl Record {
     pub fn new(scene: Arc<Scene>, robot: &RobotFacts, start: [f64; 3], artifacts: Value) -> Self {
-        let berth = scene.dock.zip(robot.contacts_ahead_m).and_then(|(at, ahead)| Berth::new(scene.station(), at, ahead).ok());
+        let station = robot.station.unwrap_or(scene.station());
+        let berth = scene.dock.zip(robot.contacts_ahead_m).and_then(|(at, ahead)| Berth::new(station, at, ahead).ok());
         Self {
             scene,
             start,

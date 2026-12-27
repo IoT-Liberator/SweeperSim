@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
+  <!-- The station of the K10+. Every figure here is an estimate: none was
+       measured on a station. The footprint and height are those of the drawn
+       station (dock/), itself taken from published pictures.
+       Origin on floor at centre of rear edge. +X into room. The robot backs
+       onto the plate and stands with its rear to the upright, its two bars
+       against the two springs. -->
+  <model name="switchbot_k10_plus_dock">
+    <static>true</static>
+    <link name="base">
+      <collision name="upright">
+        <pose>0.04 0 0.1615 0 0 0</pose>
+        <geometry><box><size>0.08 0.261 0.323</size></box></geometry>
+      </collision>
+      <collision name="plate">
+        <pose>0.145 0 0.0005 0 0 0</pose>
+        <geometry><box><size>0.13 0.261 0.001</size></box></geometry>
+      </collision>
+    </link>
+    <!-- Upright springs in front of the upright, mating with the robot's left
+         and right bars: each faces the bar it meets (x y z at free length,
+         then radians from +X), and gives way along that line. Width and height
+         of the face, maximum stroke and minimum compression in metres.
+         Require a quarter of each spring face in contact (m²). -->
+    <sim:contacts>
+      <sim:left>0.11 0.0656 0.025 -0.575959</sim:left>
+      <sim:right>0.11 -0.0656 0.025 0.575959</sim:right>
+      <sim:size>0.012 0.012</sim:size>
+      <sim:travel>0.009</sim:travel>
+      <sim:min_compression>0.001</sim:min_compression>
+      <sim:min_overlap_m2>0.000036</sim:min_overlap_m2>
+    </sim:contacts>
+    <sim:supply>24 1.5</sim:supply> <!-- V and A; the robot senses a 24 V input -->
+  </model>
+</sdf>

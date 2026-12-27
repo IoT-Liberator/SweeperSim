@@ -5,7 +5,7 @@ One directory per robot, holding everything about it:
 ```text
 robots/NAME/
   robot.sdf     description: links, joints, motors, sensors and, in sim: elements, the rest
-  dock.sdf      description of the station, for robots that have one (today only s50)
+  dock.sdf      description of the station, for robots that have one (s50 and k10-plus)
   robot/        mesh of the robot: scene.json, mesh.bin, diffuse-N.png (optional)
   dock/         mesh of the station, in the same format (optional)
 ```
@@ -19,9 +19,11 @@ robots/NAME/
 
 The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved: never use it.
 
-The S6 Pure, the MJSTG1 and the K10+ have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The look of the K10+ and of its station is estimated from published pictures and manuals, not measured.
+The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The look of the K10+ and of its station is estimated from published pictures and manuals, not measured.
 
-`sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers and no distance to a station, and its firmware libraries are given no input or output that hangs on them: no `dock_ir.*`, or no `dock.*`, `adapter.*` and `charger.*`.
+`sim:station` names a station of this directory, by its model name, as the robot's own. It stands wherever a scene stands a station, in place of the one the scene names, and a session starts with the robot seated on it unless the caller says where it starts. The robot is seated when its `sim:charging_contacts` press the station's: facing the station with contacts ahead of the axle, backed onto it with contacts behind. A contact is `x y z` for a flat one (down on the robot, up on the station) or `x y z yaw` for an upright one that faces that way, as on the K10+ and its station.
+
+`sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers, or no distance to a station, and its firmware libraries are given no input or output that hangs on them: no `dock_ir.*`, or no `dock.*`, `adapter.*` and `charger.*`. Its receivers then see nothing.
 
 ## What a description must have
 
