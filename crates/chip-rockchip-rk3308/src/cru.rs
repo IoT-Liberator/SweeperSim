@@ -107,7 +107,17 @@ impl Cru {
         self.muxed_hz([29, 74, 75][block])
     }
 
+    /// A clock divided from the crystal by the low 11 bits of CLKSEL_CON
+    /// `select`.
+    fn divided_hz(&self, select: u32) -> u64 {
+        CRYSTAL / u64::from((self.get(0x100 + select * 4) & 0x7ff) + 1)
+    }
+
+    pub fn tsadc_hz(&self) -> u64 {
+        self.divided_hz(33)
+    }
+
     pub fn saradc_hz(&self) -> u64 {
-        CRYSTAL / u64::from((self.get(0x100 + 34 * 4) & 0x7ff) + 1)
+        self.divided_hz(34)
     }
 }

@@ -119,7 +119,7 @@ parts' quantities by name.
 the GIC-400 at `0xff58_1000` and the peripherals of `crates/chip-rockchip-rk3308`
 (MIT or Apache-2.0) at their real addresses: clock unit, pin multiplexing and
 chip id of the RK3308B, five GPIO banks, five UARTs, twelve PWM channels,
-SARADC, four I2C and three SPI masters, the timer, two PL330 DMA controllers
+SARADC, the temperature sensor ADC, four I2C and three SPI masters, the timer, two PL330 DMA controllers
 and the NAND flash controller. The caller wires pins, serial bytes, voltages and
 bus devices to the chip; a device's own delays end in the guest's virtual time.
 The chip's bus masters reach guest RAM through `Rk3308::transfer`, which the
@@ -129,7 +129,7 @@ due is quiet (`Bus::quiet`): the CPU goes on at once, with one lock of the
 devices and one of the chip. Linux writes a pin with a read and a write of the
 data register, and drivers that set select lines and then convert need the two
 to be short. USB, SD/MMC,
-the audio blocks, TSADC, OTP and two register files are not modelled: they read
+the audio blocks, OTP and two register files are not modelled: they read
 zero, and the machine says so once for each.
 
 The flash chip (256 MiB, 2 KiB pages with 64 spare bytes) is a file of
