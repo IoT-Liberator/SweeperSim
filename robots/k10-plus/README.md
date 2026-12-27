@@ -31,7 +31,7 @@ Steps 1 to 5 leave the robot as it was. Read the image before step 6.
 
 ## Figures
 
-*Ruler*: measured by hand on a K10+. *Kitchen scale*: a K10+ standing with a scale under each wheel and the castor, or with a wheel pressed onto one. *Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
+*Ruler*: measured by hand on a K10+, with a ruler or a tape, to about 2 mm. *Kitchen scale*: a K10+ standing with a scale under each wheel and the castor, or with a wheel pressed onto one. *Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
 
 The last column names what the figure sets in `robot.sdf`; "a check" sets nothing and is compared with the simulated robot.
 
@@ -51,13 +51,13 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Way for each encoder pulse | 0.319 mm (0.315 to 0.321), the scanner's distances against the wheels in three cleanings | room | `ticks_per_wheel_revolution` |
 | Distance between the wheels | 137.5 mm between the middles of the tyres: 123.5 mm between their inner edges, and 14 mm wide each. The robot's own configuration says 138 mm | ruler | `track_width`, the wheels' poses, the tyres' `length` |
 | Wheel travel | standing on the floor the wheels are pushed fully in; lifted, they hang 20 mm lower (29 and 9 mm out of the lowest face of the underside) | ruler | the limits of `suspension_left` and `_right` |
-| Height of the underside | standing: front bumper's lower edge 21 mm, beside the wheels 20 mm, the lip at the very rear 9 mm. The main brush's housing hangs lower and floats | ruler | the collisions `shell`, `body` and `rear_lip` |
+| Height of the underside | standing: front bumper's lower edge 21 mm, beside the wheels 20 mm. At the rear it starts to come down 87 mm behind the axle to the dust bin's lip, 105 mm wide, lowest edge 9 mm up. The main brush's housing hangs lower and floats | ruler | the collisions `shell`, `body` and `rear_lip` |
 | Bumper travel | 4 mm | ruler | the limit of `front_bumper_slide` |
 | Bumper switch | clicks at 3 mm; the bumper goes on 1 mm more. The K10+ lowered nose down onto a kitchen scale reads 420 g at the click: the spring and the bumper's own weight, so with the estimated 120 g of bumper the spring gives 300 g, 2.94 N | ruler, kitchen scale | `trigger_displacement`; with the force at rest, the bumper's `spring_stiffness` |
 | Force holding the bumper out at rest | 0.35 N | estimate | `spring_reference` |
 | Left and right bumper switch near the middle | a push from the front clicks left, right or both | observation; the overlap of 10 degrees each way is an estimate | the switches' angle ranges |
 | Friction of the bumper's rubber lip | 0.6 | estimate: not measured, it changes with dust, damp and material | `mu` of the collision `shell`; against a wall the lower of the two counts, the wall's 0.5 |
-| Rear lip's place and width | 115 mm behind the axle, 80 mm wide, rising to the underside over 22 mm | estimate | `rear_lip` |
+| How far back the rear lip's lowest edge is | 115 mm behind the axle | estimate | `rear_lip` |
 | Turning on the floor | as with wheels 144 mm (141 to 147) apart: the wheels' way against the gyro in 223 turns on the spot and 108 arcs, so the tyres slip a little | room | for comparison only |
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |
@@ -67,6 +67,14 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Gyro bias | about 0.9 on two axes, unit not known, 81 readings | logs | not modelled |
 | Pack voltage | 15.6 V (13.7 to 16.1; highest 19.8), 3059 readings | logs | checks the described pack |
 | Divider in front of the pack's voltage | 11 | estimate | `pack_divider` |
+| Weight on the wheels and castor, standing | left 890 g, right 926 g, castor 650 g: 2.466 kg, so the centre of mass is 21.1 mm ahead of the axle and 1 mm to the right | kitchen scale | the links' `mass` and the chassis' inertial `pose` |
+| Load that pushes a wheel fully in | 610 g | kitchen scale | the suspensions' `spring_stiffness` and `spring_reference`; checked in the physics tests |
+| Point where the wheel drop switch operates | 16.4 mm out from the upper stop | estimate | `wheel_drop_switch_trigger` |
+| Castor | wheel 18 mm across and 16 wide; fork pivot 88 mm ahead of the axle, on the middle | ruler | the poses and collision of `caster_fork` and `caster_wheel` |
+| How far the castor's wheel trails its pivot | 8 mm | estimate | the pose of `caster_wheel` |
+| Brushes | main brush's axis 60 mm behind the axle; side brush's axis 73 mm ahead and 80 mm to the right | ruler | `main_brush`, `side_brush` |
+| Scanner | beam 83 mm up; cap 69 mm across, its top 92 mm up | ruler | the pose of `lds`, the collisions `turret` and `cap` |
+| Circle on which the cap's posts stand | 32.7 mm radius, 1.8 mm inside the cap | estimate | `cap_radius` |
 | Floor sensors | three windows: middle 113 mm ahead of the axle and about 27 mm up; sides 30 mm ahead, 102 mm to each side and 31 mm up, so at 9:30, 12 and 2:30 o'clock seen from above | ruler (tape, 2 mm; the heights within a few mm); its running software claims emitter pads for right, middle and left only | `cliff_left`, `cliff_front`, `cliff_right` |
 | Floor sensor over floor and over nothing | 1.4 V and 0.2 V | estimate | `floor`, `dark` |
 | Places of the parts | 8 mm either way | photograph | poses |

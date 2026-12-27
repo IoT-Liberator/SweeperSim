@@ -2,7 +2,8 @@
 <!-- The SwitchBot K10+, as far as it is known. Confirmed by the maker:
      diameter, height, battery, 30 W, 2500 Pa, one side brush on the right, the
      mop cloth over the main brush. Positions come from a photograph of the
-     inside (8 mm either way). The radio and Wi-Fi parts are confirmed by a
+     inside (8 mm either way), those of the floor sensors, castor, brushes,
+     scanner and rear lip from a tape measure (2 mm). The radio and Wi-Fi parts are confirmed by a
      teardown. What else rests on a measurement, and on which, is in README.md
      beside this file; everything else is an estimate that has to be measured on
      a robot. REP-103 frame, SI units; the origin is the centre of the shell at
@@ -90,7 +91,7 @@
         <!-- With the other links, 2.466 kg whose centre is 19.5 mm ahead of the
              axle and 1 mm to the right, weighed: see README.md. The height of
              the centre and the inertia are estimated. -->
-        <pose>0.01806 -0.0012 0.038153 0 0 0</pose>
+        <pose>0.019889 -0.0012 0.038153 0 0 0</pose>
         <mass>2.096</mass>
         <inertia>
           <ixx>0.007159</ixx>
@@ -110,15 +111,16 @@
           </cylinder>
         </geometry>
       </collision>
-      <!-- The underside is 20 mm up beside the wheels and 9 mm at the lip at
-           the very rear, both measured. The lip's place, width and slope up to
-           the underside are estimated. The brush housing that hangs lower
-           floats, and is left out. -->
+      <!-- The underside is 20 mm up beside the wheels. At the rear it comes
+           down from 87 mm behind the axle to the dust bin's lip, 105 mm wide,
+           whose lowest edge is 9 mm up: all measured. How far back that edge
+           is, 115 mm, is estimated. The brush housing that hangs lower floats,
+           and is left out. -->
       <collision name="rear_lip">
-        <pose>-0.10489 0 0.016289 0 -0.463648 0</pose>
+        <pose>-0.101731 0 0.016362 0 -0.374318 0</pose>
         <geometry>
           <box>
-            <size>0.0246 0.08 0.004</size>
+            <size>0.0301 0.105 0.004</size>
           </box>
         </geometry>
       </collision>
@@ -126,7 +128,7 @@
         <pose>0 0 0.084 0 0 0</pose>
         <geometry>
           <cylinder>
-            <radius>0.038</radius>
+            <radius>0.0345</radius>
             <length>0.016</length>
           </cylinder>
         </geometry>
@@ -194,10 +196,10 @@
         </sim:vibration>
       </sensor>
       <sensor name="lds" type="lidar">
-        <pose>0 0 0.084 0 0 0</pose>
+        <pose>0 0 0.083 0 0 0</pose>
         <sim:lens_offset>0.01792 90</sim:lens_offset>
         <sim:receiver_xy>0.012 0.014</sim:receiver_xy>
-        <sim:cap_radius>0.0362</sim:cap_radius>
+        <sim:cap_radius>0.0327</sim:cap_radius>
         <sim:blind_sector_deg>60 13</sim:blind_sector_deg>
         <sim:blind_sector_deg>180 13</sim:blind_sector_deg>
         <sim:blind_sector_deg>300 13</sim:blind_sector_deg>
@@ -333,7 +335,8 @@
     <!-- Measured: standing, a wheel is at its upper stop; it hangs 20 mm lower;
          a load of 5.98 N on the tyre pushes it onto the stop, which is the
          spring's 4.9 N there and the weight of hub and wheel. The force hanging,
-         and with it the stiffness, is estimated. -->
+         and with it the stiffness, is estimated,
+         as is the point where the wheel drop switch operates: see README.md. -->
     <joint name="suspension_left" type="prismatic">
       <parent>chassis</parent>
       <child>hub_left</child>
@@ -535,7 +538,7 @@
         <pose>0 0 -0.001 0 0 0</pose>
         <geometry>
           <cylinder>
-            <radius>0.038</radius>
+            <radius>0.0345</radius>
             <length>0.002</length>
           </cylinder>
         </geometry>
@@ -558,8 +561,10 @@
       <sim:trigger_displacement>0.0012</sim:trigger_displacement>
       <sim:trigger_directions>omnidirectional_xy_and_top_z</sim:trigger_directions>
     </joint>
+    <!-- 18 mm across and 16 wide, the fork's pivot 88 mm ahead of the axle:
+         measured. The wheel trails the pivot by an estimated 8 mm. -->
     <link name="caster_fork">
-      <pose>0.082 0 0.022 0 0 0</pose>
+      <pose>0.088 0 0.02 0 0 0</pose>
       <inertial>
         <mass>0.005</mass>
         <inertia>
@@ -587,13 +592,13 @@
       </axis>
     </joint>
     <link name="caster_wheel">
-      <pose>0.074 0 0.011 0 0 0</pose>
+      <pose>0.08 0 0.009 0 0 0</pose>
       <inertial>
         <mass>0.005</mass>
         <inertia>
-          <ixx>0.000000185</ixx>
-          <iyy>0.000000302</iyy>
-          <izz>0.000000185</izz>
+          <ixx>0.000000208</ixx>
+          <iyy>0.000000203</iyy>
+          <izz>0.000000208</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>
@@ -603,8 +608,8 @@
         <pose>0 0 0 1.570796 0 0</pose>
         <geometry>
           <cylinder>
-            <radius>0.011</radius>
-            <length>0.009</length>
+            <radius>0.009</radius>
+            <length>0.016</length>
           </cylinder>
         </geometry>
         <surface>
@@ -672,14 +677,14 @@
     </sim:actuators_and_dynamics>
     <sim:cleaning_mechanisms>
       <sim:main_brush>
-        <sim:position>-0.065 0 0.01</sim:position>
+        <sim:position>-0.06 0 0.01</sim:position>
         <sim:width>0.125</sim:width>
         <sim:diameter>0.036</sim:diameter>
         <sim:rpm>1350</sim:rpm>
         <sim:floating_deck_travel>0.006</sim:floating_deck_travel>
       </sim:main_brush>
       <sim:side_brush>
-        <sim:position>0.074 -0.072 0.007</sim:position>
+        <sim:position>0.073 -0.08 0.007</sim:position>
         <sim:sweep_radius>0.062</sim:sweep_radius>
         <sim:rpm_normal>140</sim:rpm_normal>
         <sim:rpm_wall_follow>310</sim:rpm_wall_follow>
