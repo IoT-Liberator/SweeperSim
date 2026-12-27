@@ -174,9 +174,9 @@ fn three_floor_sensors_stand_left_ahead_and_right() {
     let robot = Robot::parse(DESCRIPTION).unwrap();
     let names = robot.floor_names();
     assert_eq!(names, ["cliff_left", "cliff_front", "cliff_right"]);
-    // Where the windows were measured, from the axle and from the floor.
-    let measured = [[0.030, 0.102, 0.031], [0.113, 0.0, 0.027], [0.030, -0.102, 0.031]];
-    for (sensor, at) in robot.floor_sensors().zip(measured) {
+    // Where the windows are: from the axle as measured, their heights derived.
+    let places = [[0.030, 0.102, 0.021], [0.113, 0.0, 0.020], [0.030, -0.102, 0.021]];
+    for (sensor, at) in robot.floor_sensors().zip(places) {
         let [x, y, z, ..] = sensor.pose;
         assert_eq!([x, y, z], at, "{}", sensor.name);
     }

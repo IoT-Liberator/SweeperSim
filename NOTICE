@@ -57,7 +57,8 @@ MODELS, TEXTURES AND FONTS
 
 The meshes and textures under robots/, and under examples/box-robot/, are this
 project's own work. The files are their source. The lettering in the textures
-was drawn with the macOS system font when they were made. No font file,
+was drawn with the macOS system font when they were made, except the K10+
+robot's, which the script that generates that model draws from blocks. No font file,
 photograph or vendor artwork is included.
 
 NAMES

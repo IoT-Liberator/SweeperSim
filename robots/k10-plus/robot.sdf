@@ -2,12 +2,13 @@
 <!-- The SwitchBot K10+, as far as it is known. Confirmed by the maker:
      diameter, height, battery, 30 W, 2500 Pa, one side brush on the right, the
      mop cloth over the main brush. Positions come from a photograph of the
-     inside (8 mm either way), those of the floor sensors, castor, brushes,
-     scanner and rear lip from a tape measure (2 mm). The radio and Wi-Fi parts are confirmed by a
+     inside (8 mm either way); those of the floor sensors, brushes, scanner and
+     rear lip from a tape measure (2 mm) and a phone scan, which also gives the
+     castor's pivot. The radio and Wi-Fi parts are confirmed by a
      teardown. What else rests on a measurement, and on which, is in README.md
      beside this file; everything else is an estimate that has to be measured on
-     a robot. REP-103 frame, SI units; the origin is the centre of the shell at
-     floor level. -->
+     a robot. REP-103 frame, SI units; the origin is on the floor under the
+     middle of the wheels' axle, on which the shell is taken to be centred. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="switchbot_k10_plus">
     <sim:profile>5</sim:profile>
@@ -90,10 +91,11 @@
     <self_collide>false</self_collide>
     <link name="chassis">
       <inertial>
-        <!-- With the other links, 2.466 kg whose centre is 19.5 mm ahead of the
-             axle and 1 mm to the right, weighed: see README.md. The height of
-             the centre and the inertia are estimated. -->
-        <pose>0.019889 -0.0012 0.038153 0 0 0</pose>
+        <!-- With the other links, 2.466 kg whose centre is 19 mm ahead of the
+             axle and 1 mm to the right: from the loads weighed on the wheels and
+             castor, see README.md. The height of the centre and the inertia are
+             estimated. -->
+        <pose>0.017346 -0.0012 0.038153 0 0 0</pose>
         <mass>2.096</mass>
         <inertia>
           <ixx>0.007159</ixx>
@@ -126,8 +128,10 @@
           </box>
         </geometry>
       </collision>
+      <!-- The scanner's turret: its axis about 10 mm ahead of the shell's
+           centre, from the scan, and its beam 83 mm up, measured. -->
       <collision name="turret">
-        <pose>0 0 0.084 0 0 0</pose>
+        <pose>0.01 0 0.083 0 0 0</pose>
         <geometry>
           <cylinder>
             <radius>0.0345</radius>
@@ -198,7 +202,7 @@
         </sim:vibration>
       </sensor>
       <sensor name="lds" type="lidar">
-        <pose>0 0 0.083 0 0 0</pose>
+        <pose>0.01 0 0.083 0 0 0</pose>
         <sim:lens_offset>0.01792 90</sim:lens_offset>
         <sim:receiver_xy>0.012 0.014</sim:receiver_xy>
         <sim:cap_radius>0.0327</sim:cap_radius>
@@ -227,12 +231,13 @@
           </noise>
         </lidar>
       </sensor>
-      <!-- Three windows, measured on a K10+ with a tape, 2 mm: seen from above
-           at 9:30, 12 and 2:30 o'clock, 12 being forward, set back into the
-           body, the sides 11 mm from the underside, 31 mm up, and the middle
-           27 mm up. The middle one's height is open by a few mm. -->
+      <!-- Three windows, looking straight down: seen from above at 9:30, 12 and
+           2:30 o'clock, 12 being forward. Their places are measured on a K10+
+           with a tape, 2 mm; the heights, 20 mm in the middle and 21 mm at the
+           sides, are derived from the tape's offsets and the phone scan's
+           underside, and are open by a few mm. -->
       <sensor name="cliff_left" type="lidar">
-        <pose>0.03 0.102 0.031 0 1.570796 0</pose>
+        <pose>0.03 0.102 0.021 0 1.570796 0</pose>
         <always_on>true</always_on>
         <lidar>
           <scan>
@@ -251,7 +256,7 @@
         <sim:threshold_trigger>0.08</sim:threshold_trigger>
       </sensor>
       <sensor name="cliff_front" type="lidar">
-        <pose>0.113 0 0.027 0 1.570796 0</pose>
+        <pose>0.113 0 0.02 0 1.570796 0</pose>
         <always_on>true</always_on>
         <lidar>
           <scan>
@@ -270,7 +275,7 @@
         <sim:threshold_trigger>0.08</sim:threshold_trigger>
       </sensor>
       <sensor name="cliff_right" type="lidar">
-        <pose>0.03 -0.102 0.031 0 1.570796 0</pose>
+        <pose>0.03 -0.102 0.021 0 1.570796 0</pose>
         <always_on>true</always_on>
         <lidar>
           <scan>
@@ -524,13 +529,13 @@
       <sim:right_switch_angle_range>-1.570796 0.17</sim:right_switch_angle_range>
     </joint>
     <link name="lds_cap">
-      <pose>0 0 0.092 0 0 0</pose>
+      <pose>0.01 0 0.092 0 0 0</pose>
       <inertial>
         <mass>0.02</mass>
         <inertia>
-          <ixx>0.000007</ixx>
-          <iyy>0.000007</iyy>
-          <izz>0.000014</izz>
+          <ixx>0.000006</ixx>
+          <iyy>0.000006</iyy>
+          <izz>0.000012</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>
@@ -563,10 +568,12 @@
       <sim:trigger_displacement>0.0012</sim:trigger_displacement>
       <sim:trigger_directions>omnidirectional_xy_and_top_z</sim:trigger_directions>
     </joint>
-    <!-- 18 mm across and 16 wide, the fork's pivot 88 mm ahead of the axle:
-         measured. The wheel trails the pivot by an estimated 8 mm. -->
+    <!-- The wheel, 18 mm across at its middle and 16 wide, trails the fork's
+         pivot by 10 mm: measured. The pivot is 82 mm ahead of the axle, from a
+         phone scan. The real roller is a barrel, thinner at its ends; physics
+         keeps a cylinder. -->
     <link name="caster_fork">
-      <pose>0.088 0 0.02 0 0 0</pose>
+      <pose>0.082 0 0.02 0 0 0</pose>
       <inertial>
         <mass>0.005</mass>
         <inertia>
@@ -594,7 +601,7 @@
       </axis>
     </joint>
     <link name="caster_wheel">
-      <pose>0.08 0 0.009 0 0 0</pose>
+      <pose>0.072 0 0.009 0 0 0</pose>
       <inertial>
         <mass>0.005</mass>
         <inertia>

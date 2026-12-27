@@ -2,7 +2,7 @@
 
 [`robot.sdf`](robot.sdf) describes the K10+ for the simulator. This page says how its figures are obtained and what each rests on, so that any owner can repeat the measurements on their own robot and improve them. The purpose is interoperability: running the robot's own software, and other software, against a faithful model of the body. What the simulated robot does differently is in the [known limits](../../docs/known-limits.md#switchbot-k10).
 
-The look of the robot and of its station in the apps (`robot/`, `dock/`) is estimated from published pictures and manuals, not measured. The station is only drawn: nothing simulates it.
+The drawing of the robot in the apps (`robot/`) is an original parametric model made for this project, Apache-2.0, shaped by the figures below and a phone scan of a K10+; no photograph or scan is part of it. The drawing of the station (`dock/`) is estimated from published pictures and manuals, not measured. The station is only drawn: nothing simulates it.
 
 ## In an app
 
@@ -31,7 +31,7 @@ Steps 1 to 5 leave the robot as it was. Read the image before step 6.
 
 ## Figures
 
-*Ruler*: measured by hand on a K10+, with a ruler or a tape, to about 2 mm. *Kitchen scale*: a K10+ standing with a scale under each wheel and the castor, or with a wheel pressed onto one. *Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
+*Ruler*: measured by hand on a K10+, with a ruler or a tape, to about 2 mm. *Scan*: read from a 3D scan of a K10+ taken with a phone; good to a few mm. *Kitchen scale*: a K10+ standing with a scale under each wheel and the castor, or with a wheel pressed onto one. *Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
 
 The last column names what the figure sets in `robot.sdf`; "a check" sets nothing and is compared with the simulated robot.
 
@@ -67,15 +67,17 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Gyro bias | about 0.9 on two axes, unit not known, 81 readings | logs | not modelled |
 | Pack voltage | 15.6 V (13.7 to 16.1; highest 19.8), 3059 readings | logs | checks the described pack |
 | Divider in front of the pack's voltage | 11 | estimate | `pack_divider` |
-| Weight on the wheels and castor, standing | left 890 g, right 926 g, castor 650 g: 2.466 kg, so the centre of mass is 21.1 mm ahead of the axle and 1 mm to the right | kitchen scale | the links' `mass` and the chassis' inertial `pose` |
+| Weight on the wheels and castor, standing | left 890 g, right 926 g, castor 650 g: 2.466 kg, so with the castor's wheel 72 mm ahead of the axle the centre of mass is 19 mm ahead of it and 1 mm to the right | kitchen scale | the links' `mass` and the chassis' inertial `pose` |
 | Load that pushes a wheel fully in | 610 g | kitchen scale | the suspensions' `spring_stiffness` and `spring_reference`; checked in the physics tests |
 | Point where the wheel drop switch operates | 16.4 mm out from the upper stop | estimate | `wheel_drop_switch_trigger` |
-| Castor | wheel 18 mm across and 16 wide; fork pivot 88 mm ahead of the axle, on the middle | ruler | the poses and collision of `caster_fork` and `caster_wheel` |
-| How far the castor's wheel trails its pivot | 8 mm | estimate | the pose of `caster_wheel` |
+| Castor | wheel 18 mm across at its middle and 16 wide. The real roller is a barrel, thinner at its ends; physics keeps a cylinder | ruler | the collision `roller` |
+| Castor's fork pivot | 82 mm ahead of the axle, on the middle. A tape had given about 88 | scan | the pose of `caster_fork` |
+| How far the castor's wheel trails its pivot | 10 mm, so it stands 72 mm ahead of the axle while driving forwards | ruler | the pose of `caster_wheel` |
 | Brushes | main brush's axis 60 mm behind the axle; side brush's axis 73 mm ahead and 80 mm to the right | ruler | `main_brush`, `side_brush` |
 | Scanner | beam 83 mm up; cap 69 mm across, its top 92 mm up | ruler | the pose of `lds`, the collisions `turret` and `cap` |
+| Scanner's axis | 10 mm ahead of the shell's centre, on the middle. The shell is taken to be centred on the axle; no figure from the robot's own configuration is known for it | scan | the x of `lds`, `turret` and `lds_cap` |
 | Circle on which the cap's posts stand | 32.7 mm radius, 1.8 mm inside the cap | estimate | `cap_radius` |
-| Floor sensors | three windows: middle 113 mm ahead of the axle and about 27 mm up; sides 30 mm ahead, 102 mm to each side and 31 mm up, so at 9:30, 12 and 2:30 o'clock seen from above | ruler (tape, 2 mm; the heights within a few mm); its running software claims emitter pads for right, middle and left only | `cliff_left`, `cliff_front`, `cliff_right` |
+| Floor sensors | three windows: middle 113 mm ahead of the axle and about 20 mm up; sides 30 mm ahead, 102 mm to each side and about 21 mm up, so at 9:30, 12 and 2:30 o'clock seen from above, looking straight down | ruler (tape, 2 mm); the heights derived from the tape's offsets and the scan's underside, open by a few mm; its running software claims emitter pads for right, middle and left only | `cliff_left`, `cliff_front`, `cliff_right` |
 | Level of an emitter's pad that lights it | low | simulator: the software sees floor only where the reading with the pad low is the higher one; not checked on a robot | `active` |
 | Floor sensor over floor and over nothing | 1.4 V and 0.2 V | estimate | `floor`, `dark` |
 | Places of the parts | 8 mm either way | photograph | poses |

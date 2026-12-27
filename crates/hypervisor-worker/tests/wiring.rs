@@ -135,3 +135,27 @@ fn a_clock_tells_the_time_and_wakes_through_its_pad() {
     transfer(&mut chip, &[0x01, 0x02], 0);
     assert!(high(&mut chip));
 }
+
+#[test]
+fn a_floor_sensor_is_lit_at_the_pad_level_its_line_says() {
+    const GPIO2: u64 = 0xff24_0000;
+    const SARADC: u64 = 0xff1e_0000;
+    for (active, lit_while_high) in [("active=high", true), ("active=low", false)] {
+        let (mut chip, mut wiring) = (Rk3308::new(), Wiring::default());
+        let line = format!("a reflective SARADC_IN3 emitter=GPIO2_B4 {active} dark=0.2");
+        wiring.add(&mut chip, &line).unwrap();
+        let reflection = wiring.point("a.reflection").unwrap();
+        wiring.set(&mut chip, reflection, &Value::Numbers(vec![1.4])).unwrap();
+        // The pad is an output, low and then high.
+        assert!(chip.write(GPIO2 + 0x04, 4, 1 << 12));
+        let read = [(0, 1), (1 << 12, 2)].map(|(level, millisecond)| {
+            assert!(chip.write(GPIO2, 4, level));
+            assert!(chip.write(SARADC + 0x08, 4, 0));
+            assert!(chip.write(SARADC + 0x08, 4, 0x28 | 3));
+            chip.advance(millisecond * 1_000_000);
+            chip.read(SARADC, 4).unwrap()
+        });
+        assert_eq!(read[1] > read[0], lit_while_high, "{active}: {read:?}");
+        assert_ne!(read[0], read[1], "{active}");
+    }
+}

@@ -9,8 +9,10 @@ use sweepersim_engine::view::Mesh;
 const PLACE: f64 = 8.;
 const SIZE: f64 = 1.;
 /// Materials of the drawing that stand for optics and for contact metal.
-const GLASS: u32 = 0x080c14;
-const GOLD: u32 = 0xc59961;
+const GLASS: u32 = 0x0c0d13;
+const GOLD: u32 = 0xd6ac74;
+/// Height below which the drawing shows the floor sensors' windows.
+const UNDERSIDE: f64 = 25.;
 
 type Point = [f64; 3];
 
@@ -18,6 +20,7 @@ struct Vertex {
     at: Point,
     bone: String,
     colour: u32,
+    bristles: bool,
 }
 
 fn mesh(folder: &Path) -> Vec<Vertex> {
@@ -37,6 +40,7 @@ fn mesh(folder: &Path) -> Vec<Vertex> {
                 }),
                 bone: part.bone.clone(),
                 colour,
+                bristles: part.bristles,
             });
         }
     }
@@ -93,8 +97,12 @@ fn the_drawing_fits_the_description() {
     let body = all
         .iter()
         .filter(|v| v.bone == "Case" || v.bone == "Bumper");
-    let reach = body.fold(0_f64, |r, v| r.max(v.at[0].hypot(v.at[1])));
-    near("radius", reach, shell, SIZE);
+    let (across, reach) = body.fold((0_f64, 0_f64), |(a, r), v| {
+        (a.max(v.at[1].abs()), r.max(v.at[0].hypot(v.at[1])))
+    });
+    near("radius across", across, shell, SIZE);
+    // At the rear the dust bin's release stands proud of that circle.
+    near("reach", reach, shell, 2. * SIZE);
     near("height", bounds(all.iter()).1[2], 92., SIZE);
 
     // Wheels and castor, about their axles.
@@ -134,12 +142,10 @@ fn the_drawing_fits_the_description() {
     near("scanner y", (low[1] + high[1]) / 2., turret[1], PLACE);
     assert!(low[2] >= turret[2] - half - SIZE && high[2] <= turret[2] + half + SIZE);
     let (low, high) = bounds(bone("Cap"));
-    near(
-        "cap radius",
-        high[0].max(-low[0]),
-        millimetres(sdf, "cap", "radius")[0],
-        SIZE,
-    );
+    let cap = millimetres(sdf, "lds_cap", "pose");
+    let radius = millimetres(sdf, "cap", "radius")[0];
+    near("cap radius", (high[0] - low[0]) / 2., radius, SIZE);
+    near("cap x", (low[0] + high[0]) / 2., cap[0], SIZE);
     near("cap top", high[2], 92., SIZE);
     let (low, high) = bounds(bone("Bumper"));
     let height = millimetres(sdf, "shell", "length")[0];
@@ -153,7 +159,9 @@ fn the_drawing_fits_the_description() {
     let main = millimetres(sdf, "main_brush", "position");
     let width = millimetres(sdf, "main_brush", "width")[0];
     let (low, high) = bounds(bone("Main"));
-    near("main brush width", high[1] - low[1], width, PLACE);
+    // The cleaning width is the bristles'; the roller's ends reach further.
+    let (first, last) = bounds(bone("Main").filter(|v| v.bristles));
+    near("main brush width", last[1] - first[1], width, PLACE);
     near("main brush x", (low[0] + high[0]) / 2., main[0], PLACE);
     let side = millimetres(sdf, "side_brush", "position");
     let sweep = millimetres(sdf, "side_brush", "sweep_radius")[0];
@@ -168,7 +176,7 @@ fn the_drawing_fits_the_description() {
         all.iter().filter(move |v| {
             v.bone == "Case"
                 && v.colour == colour
-                && v.at[2] < 15.
+                && v.at[2] < UNDERSIDE
                 && (v.at[0] - x).hypot(v.at[1] - y) < within
         })
     };
@@ -179,30 +187,38 @@ fn the_drawing_fits_the_description() {
         near(sensor, off, 0., PLACE);
     }
     // And no window of a sensor the robot does not have.
-    for v in all.iter().filter(|v| v.bone == "Case" && v.colour == GLASS && v.at[2] < 15.) {
+    for v in all.iter().filter(|v| v.bone == "Case" && v.colour == GLASS && v.at[2] < UNDERSIDE) {
         let nearest = sensors.iter().map(|(_, p)| (v.at[0] - p[0]).hypot(v.at[1] - p[1]));
         let nearest = nearest.fold(f64::INFINITY, f64::min);
         assert!(nearest < 2. * PLACE, "a window no sensor looks through at {:?}", v.at);
     }
+    // Places the description marks as stand-ins are another robot's pattern:
+    // the drawing is not held to them.
+    let measured = |node: Node| node.attribute("stand_in") != Some("true");
     let contacts = child(sdf, "charging_contacts");
-    let size = millimetres(contacts, "charging_contacts", "size");
-    for contact in ["left", "right"] {
-        let p = millimetres(contacts, contact, contact);
-        let (low, high) = bounds(below(GOLD, p[0], p[1], 2. * PLACE));
-        for k in 0..2 {
-            near(contact, (low[k] + high[k]) / 2., p[k], PLACE);
-            near(contact, high[k] - low[k], size[k], SIZE);
+    if measured(contacts) {
+        let size = millimetres(contacts, "charging_contacts", "size");
+        for contact in ["left", "right"] {
+            let p = millimetres(contacts, contact, contact);
+            let (low, high) = bounds(below(GOLD, p[0], p[1], 2. * PLACE));
+            for k in 0..2 {
+                near(contact, (low[k] + high[k]) / 2., p[k], PLACE);
+                near(contact, high[k] - low[k], size[k], SIZE);
+            }
         }
     }
 
     // The docking receivers look out through the bumper.
-    let receivers = child(sdf, "receivers");
-    for receiver in ["front_center", "front_left", "front_right"] {
-        let p = millimetres(receivers, receiver, "position");
-        let off = bone("Bumper")
-            .filter(|v| v.colour == GLASS)
-            .map(|v| (0..3).map(|k| (v.at[k] - p[k]).powi(2)).sum::<f64>().sqrt())
-            .fold(f64::INFINITY, f64::min);
-        near(receiver, off, 0., PLACE);
+    let docking = child(sdf, "docking_ir_system");
+    if measured(docking) {
+        let receivers = child(docking, "receivers");
+        for receiver in ["front_center", "front_left", "front_right"] {
+            let p = millimetres(receivers, receiver, "position");
+            let off = bone("Bumper")
+                .filter(|v| v.colour == GLASS)
+                .map(|v| (0..3).map(|k| (v.at[k] - p[k]).powi(2)).sum::<f64>().sqrt())
+                .fold(f64::INFINITY, f64::min);
+            near(receiver, off, 0., PLACE);
+        }
     }
 }
