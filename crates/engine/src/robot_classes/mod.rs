@@ -7,6 +7,7 @@
 mod custom;
 mod image_lock;
 pub(crate) mod library;
+mod library_map;
 mod mijia_g1;
 pub(crate) mod roborock_s50;
 mod roborock_s6_pure;

@@ -186,15 +186,16 @@ with. On the command line `--storage DIR` keeps `DIR/SLOT.bin` between runs.
 
 Bytes sent to the port `console` are stored with the processor and simulated
 time; standard error works too, without either. MCP's `run_evaluate` reads
-these lines. All are optional. Coordinates are in your own odometry frame: origin at
-the start pose, x forward, y left, radians counterclockwise. Print them a few
+these lines, and the apps show `@pose` and `@map` from the port `console` in the
+robot map. All are optional. Coordinates are in your own odometry frame: origin
+at the start pose, x forward, y left, radians counterclockwise. Print them a few
 times a second at most.
 
 - `@pose X Y YAW`: your pose estimate; its error is reported.
 - `@map WIDTH HEIGHT CELL_M X0 Y0 CELLS`: your map; the last one counts.
   `CELLS` holds WIDTH×HEIGHT characters, rows from y = Y0 upwards: `#`
   occupied, `.` free, `?` unknown. (X0, Y0) is the corner of the first cell; the
-  cell size is 0.005..1 m.
+  cell size is 0.005..1 m and the map has at most 1000000 cells.
 - `@phase NAME`: a phase of your behaviour begins; time and distance are
   reported for each.
 

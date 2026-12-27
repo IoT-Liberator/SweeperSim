@@ -4,7 +4,7 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{Advanced, Class, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
+use super::{library_map::ToldMap, Advanced, Class, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
 use crate::{
     library_runner::engine::{Drawing, Engine, TickReport, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
@@ -88,6 +88,8 @@ pub(super) struct LibraryRobot {
     told: Told,
     /// What an app reads beside the events.
     readouts: Arc<Readouts>,
+    /// The map the libraries tell an app.
+    map: ToldMap,
 }
 
 impl LibraryRobot {
@@ -107,6 +109,7 @@ impl LibraryRobot {
             duty: [0.0; 2],
             told: Told::default(),
             readouts: setup.readouts.clone(),
+            map: ToldMap::new(&setup.readouts.posted),
         })
     }
 
@@ -143,6 +146,10 @@ impl LibraryRobot {
 
     fn console(&mut self, at: VirtualTime, end: bool, out: &mut Vec<Happening>) {
         for (processor, line) in self.engine.take_console(end) {
+            if self.readouts.posted.is_kept() {
+                let [x, y, _] = self.engine.pose();
+                self.map.line(at.0, [x, y], &line, &self.readouts.posted);
+            }
             let channel = ChannelId(format!("{processor}.console"));
             out.push(Happening::at(at, Event::ConsoleLine { channel, bytes: line }));
         }

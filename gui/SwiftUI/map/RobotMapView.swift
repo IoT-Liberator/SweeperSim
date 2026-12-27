@@ -64,8 +64,8 @@ enum RobotMapText {
   /// The map for a screen reader.
   static func description(_ map: RobotMapModel, running: Bool) -> String {
     guard let grid = map.grid else { return "\(L.mapTitle): \(line(map, running: running))" }
-    let w = Double(grid.width) * RobotMapGrid.cellMM / 1000
-    let h = Double(grid.height) * RobotMapGrid.cellMM / 1000
+    let w = Double(grid.width) * grid.cellMM / 1000
+    let h = Double(grid.height) * grid.cellMM / 1000
     var text = L.mapMapped(
       title: L.mapTitle, width: String(format: "%.1f", w), height: String(format: "%.1f", h),
       walls: L.mapWallCells(n: grid.walls), path: L.mapPathPoints(n: map.path.count))
@@ -209,7 +209,7 @@ struct SceneBackdrop {
     let image = raster(width: grid.width, height: grid.height) { i in
       let kind = grid.cells[i] & 3
       if kind >= RobotMapGrid.free, let rooms {
-        let room = rooms.room(column: grid.x + i % grid.width, row: grid.y + i / grid.width)
+        let room = rooms.room(column: i % grid.width, row: i / grid.width)
         if room > 0 { return tints[RobotRoomTint.index(room)] }
       }
       return colours[Int(kind)]
@@ -340,8 +340,8 @@ enum RobotMapDrawing {
       points.append(CGPoint(x: corner.x, y: corner.y))
       points.append(
         CGPoint(
-          x: corner.x + Double(grid.width) * RobotMapGrid.cellMM,
-          y: corner.y + Double(grid.height) * RobotMapGrid.cellMM))
+          x: corner.x + Double(grid.width) * grid.cellMM,
+          y: corner.y + Double(grid.height) * grid.cellMM))
     }
     if let pose = map.pose, pose.valid { points.append(CGPoint(x: pose.x, y: pose.y)) }
     guard let first = points.first else { return nil }

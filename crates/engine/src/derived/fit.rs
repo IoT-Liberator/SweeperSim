@@ -79,10 +79,19 @@ impl PoseFit {
             return;
         }
         let f = (at - ta) / (tb - ta);
+        self.add(t, [x, y], [xa + f * (xb - xa), ya + f * (yb - ya)]);
+    }
+
+    /// The robot believed itself at `believed` at `t` seconds and truly was
+    /// at `truth`.
+    pub fn add(&mut self, t: f64, believed: [f64; 2], truth: [f64; 2]) {
+        if self.last.is_some_and(|last| last >= t) {
+            return;
+        }
         if self.pairs.len() == HELD {
             self.pairs.pop_front();
         }
-        self.pairs.push_back([x, y, xa + f * (xb - xa), ya + f * (yb - ya)]);
+        self.pairs.push_back([believed[0], believed[1], truth[0], truth[1]]);
         self.last = Some(t);
         if self.pairs.len() >= PAIRS {
             self.solve();

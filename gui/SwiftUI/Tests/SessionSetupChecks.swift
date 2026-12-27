@@ -375,7 +375,7 @@ extension SessionChecks {
     var one = SessionSetup(robot: k10, bundled: full)
     precondition(one.usesFirmware)
     run.apply(one)
-    precondition(!run.motorController && !run.hasMCUViews && !run.tellsMap && !run.consoleTakesInput)
+    precondition(!run.motorController && !run.hasMCUViews && run.tellsMap && !run.consoleTakesInput)
     precondition(run.panelKeys.map(\.id) == ["start", "dock"])
     // Where this computer cannot run the processor, no image is offered.
     if let form = k10.linuxImages.first {

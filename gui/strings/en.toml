@@ -250,7 +250,7 @@ wall_cells = { args = { n = "int" }, plural = "n", one = "{n} wall cell", other 
 room_count = { args = { n = "int" }, plural = "n", one = "{n} room", other = "{n} rooms" }
 path_points = { args = { n = "int" }, plural = "n", one = "{n} path point", other = "{n} path points" }
 mapped = { args = { title = "str", width = "str", height = "str", walls = "str", path = "str" }, text = "{title}: {width} by {height} m mapped, {walls}, {path}", comment = "Accessibility description" }
-help = "The map the robot builds (SLAM), read from its memory every 2 s of simulated time."
+help = "The map the robot builds (SLAM), as its software last gave it."
 overlay_help = "The robot's walls and believed path over the scene, aligned by a least-squares fit of its believed poses to the true ones."
 none = "No map yet"
 empty = "Nothing mapped yet"

@@ -72,6 +72,9 @@ const RK3308_IMAGES: &[ImageForm] =
 const FORM: ImageForm =
     ImageForm { files: &[], warning: None, map_saving: false, robot_map: false, console_input: false };
 
+/// Firmware libraries tell their map and path on their console.
+pub(crate) const LIBRARIES_TELL_THE_MAP: bool = true;
+
 /// Whether this computer's processor can run an ARM64 guest itself. Its
 /// permission to do so is found out when the guest starts.
 pub(crate) fn virtualises_arm64() -> bool {

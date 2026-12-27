@@ -116,6 +116,8 @@ enum RobotCatalog {
     /// Every set of processors a session may fill, by slot.
     let choices: [[String: Kind]]
     let librariesOnly: String?
+    /// A run of firmware libraries tells the robot's own map and path.
+    let libraryRobotMap: Bool
     /// The panel keys, of `start`, `dock` and `spot`.
     let buttons: [String]
     let removable: [RemovablePart]

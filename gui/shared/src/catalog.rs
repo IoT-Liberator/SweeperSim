@@ -50,6 +50,8 @@ pub struct Robot {
     /// Every set of processors a session may fill, by slot.
     pub choices: Vec<BTreeMap<String, ImageKind>>,
     pub libraries_only: Option<String>,
+    /// A run of firmware libraries tells the robot's own map and path.
+    pub library_robot_map: bool,
     /// The panel keys, of `start`, `dock` and `spot`.
     pub buttons: Vec<String>,
     /// The parts a hand can take off it, each with whether it is on when a run
@@ -88,6 +90,7 @@ impl Robot {
                 .map(|set| set.into_iter().map(|(slot, kind)| (slot.0, kind)).collect())
                 .collect(),
             libraries_only: r.libraries_only,
+            library_robot_map: r.library_robot_map,
             buttons: r.buttons.iter().map(|&key| key.into()).collect(),
             removable: r.removable,
             offered,

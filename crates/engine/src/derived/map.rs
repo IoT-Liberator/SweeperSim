@@ -16,6 +16,42 @@ pub struct FirmwareMap {
     pub cells: Vec<u8>,
 }
 
+/// The most cells a map line may hold: one that the console takes whole.
+pub const MAP_LINE_CELLS: usize = 1_000_000;
+
+/// What a line of a firmware's console tells of its own beliefs.
+#[derive(Clone, Debug)]
+pub enum FirmwareLine {
+    /// `@pose X Y YAW`, in the odometry frame.
+    Pose([f64; 3]),
+    /// `@map WIDTH HEIGHT CELL_M X0 Y0 CELLS`.
+    Map(FirmwareMap),
+    /// A map of more than [`MAP_LINE_CELLS`] cells.
+    MapTooLarge,
+}
+
+/// What `line`, printed at `t_ms`, tells; nothing for any other line and for
+/// one that is not whole.
+pub fn firmware_line(t_ms: f64, line: &str) -> Option<FirmwareLine> {
+    let mut words = line.split_ascii_whitespace();
+    let kind = words.next()?;
+    let mut number = || words.next().and_then(|w| w.parse::<f64>().ok()).filter(|v| v.is_finite());
+    match kind {
+        "@pose" => Some(FirmwareLine::Pose([number()?, number()?, number()?])),
+        "@map" => {
+            let (w, h, cell) = (number()? as usize, number()? as usize, number()?);
+            let origin = [number()?, number()?];
+            if w.saturating_mul(h) > MAP_LINE_CELLS {
+                return Some(FirmwareLine::MapTooLarge);
+            }
+            let cells = words.next()?.as_bytes();
+            let whole = w * h == cells.len() && (0.005..=1.0).contains(&cell);
+            whole.then(|| FirmwareLine::Map(FirmwareMap { t_ms, width: w, height: h, cell, origin, cells: cells.to_vec() }))
+        }
+        _ => None,
+    }
+}
+
 /// A point of the frame that begins at `start`, in scene coordinates.
 pub fn to_scene([sx, sy, yaw]: [f64; 3], x: f64, y: f64) -> [f64; 2] {
     let (s, c) = yaw.sin_cos();
@@ -152,5 +188,27 @@ pub fn map_error(floor: &FloorPlan, reachable: &[bool], map: &FirmwareMap, start
         wall_recall: ratio(found, walls_seen),
         tolerance_m: reach,
         walls: fit,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_console_line_tells_a_pose_or_a_map() {
+        let pose = |line| match firmware_line(0.0, line) {
+            Some(FirmwareLine::Pose(p)) => Some(p),
+            _ => None,
+        };
+        assert_eq!(pose("@pose 1.5 -2 0.25"), Some([1.5, -2.0, 0.25]));
+        assert_eq!((pose("@pose 1 2"), pose("@pose 1 2 nan"), pose("pose 1 2 3")), (None, None, None));
+        let Some(FirmwareLine::Map(map)) = firmware_line(7.0, "@map 3 2 0.1 -0.2 0.4 #.??.#") else { panic!() };
+        assert_eq!((map.t_ms, map.width, map.height, map.cell, map.origin), (7.0, 3, 2, 0.1, [-0.2, 0.4]));
+        assert_eq!(map.cells, b"#.??.#");
+        for line in ["@map 3 2 0.1 0 0 #.??", "@map 0 2 0.1 0 0", "@map 1 1 2.0 0 0 #", "@phase go"] {
+            assert!(firmware_line(0.0, line).is_none(), "{line}");
+        }
+        assert!(matches!(firmware_line(0.0, "@map 1001 1000 0.05 0 0 #"), Some(FirmwareLine::MapTooLarge)));
     }
 }

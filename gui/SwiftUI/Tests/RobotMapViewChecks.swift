@@ -25,7 +25,7 @@ extension SessionChecks {
 
     var map = RobotMapModel()
     map.grid = RobotMapGrid(
-      t: 10, x: 510, y: 513, width: 3, height: 2, cells: [0, 1, 2, 1, 2, 3], walls: 2, free: 2)
+      t: 10, cornerMM: SIMD2(-100, 50), cellMM: 50, width: 3, height: 2, cells: [0, 1, 2, 1, 2, 3], walls: 2, free: 2)
     map.path = [SIMD2(0, 0), SIMD2(1000, -500)]
     map.pose = RobotMapPose(t: 10, valid: true, x: 1000, y: -500, yaw: -.pi / 2, pathCount: 2)
     let layer = RobotMapLayer()
@@ -61,7 +61,7 @@ extension SessionChecks {
           precondition(node.geometry === geometries[i])
           let material = node.geometry!.firstMaterial!
           precondition(material.readsFromDepthBuffer && !material.writesToDepthBuffer)
-          let radius = node === layer.pose ? 0.1 : RobotMapLayer.radius
+          let radius = node === layer.pose ? 0.1 : RobotMapLayer.radius(cellMM: 50)
           let bias = node === layer.path ? LidarDepth.lineBias : LidarDepth.pointBias(radius: radius)
           near(V(node.simdPosition), back * bias)
           precondition(bias <= 0.05)
@@ -106,10 +106,10 @@ extension SessionChecks {
     precondition(map.grid != nil && map.rooms == nil)
     map.take(block: mapBlock(head, cells: divided, rooms: labels))
     precondition(map.rooms?.labels.map(\.id) == [1, 2] && map.roomsRevision == 1, "\(String(describing: map.rooms))")
-    precondition(map.rooms?.room(column: 500, row: 600) == 1 && map.rooms?.room(column: 505, row: 601) == 2)
-    precondition(map.rooms?.room(column: 499, row: 600) == 0)
+    precondition(map.rooms?.room(column: 0, row: 0) == 1 && map.rooms?.room(column: 5, row: 1) == 2)
+    precondition(map.rooms?.room(column: -1, row: 0) == 0)
     for label in map.rooms!.labels {
-      precondition(map.rooms!.room(column: 500 + label.column, row: 600 + label.row) == label.id)
+      precondition(map.rooms!.room(column: label.column, row: label.row) == label.id)
     }
     map.take(block: mapBlock(head, cells: whole))
     precondition(map.rooms == nil && map.roomsRevision == 2 && map.grid != nil && map.gridRevision == 1)

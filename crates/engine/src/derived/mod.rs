@@ -13,7 +13,7 @@ mod walls;
 pub use coverage::FloorPlan;
 pub use dock::{Berth, DockError};
 pub use fit::{Fit, PoseFit};
-pub use map::{map_error, pose_error, to_scene, Alignment, FirmwareMap, MapError, PoseError, WallError};
+pub use map::{firmware_line, map_error, pose_error, to_scene, Alignment, FirmwareLine, FirmwareMap, MapError, PoseError, WallError};
 pub use rooms::{room_labels, RoomLabel};
 pub use track::{Slip, Travel};
 pub use walls::Walls;

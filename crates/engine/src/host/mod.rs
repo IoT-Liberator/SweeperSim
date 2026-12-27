@@ -29,7 +29,7 @@ pub use app_session::{AppSession, Recording, RunState};
 pub use event_file::{verdict, Closing, EventFile};
 pub use history::Taken;
 pub use rows::*;
-pub(crate) use posted::Posted;
+pub(crate) use posted::{MapGrid, MapRead, Posted};
 pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
 pub(crate) use session_loop::Manner;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
@@ -1078,6 +1078,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
         geometry: robot.geometry(),
         profile: robot.model.profile,
         processors: processor_info(robot),
+        library_robot_map: crate::description::LIBRARIES_TELL_THE_MAP,
         choices: crate::description::choices(robot)
             .into_iter()
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())

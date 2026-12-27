@@ -48,7 +48,8 @@ typedef struct sweepersim_session sweepersim_session;
    {"version":1,"robots":[...]} once.
    A robot: name, sdf, geometry, profile, libraries_only (why it takes no
    emulated processor, or null), buttons (the panel keys it has, of start,
-   dock and spot), removable (the parts a hand can take off it: id of bin,
+   dock and spot), library_robot_map (a run of firmware libraries tells the
+   robot's own map and path), removable (the parts a hand can take off it: id of bin,
    cloth or tank; fitted, when a run starts; and libraries, whether a
    firmware library is told of it), processors, choices and offered:
    an object from slot to the library of examples_json that the robot is
@@ -340,8 +341,9 @@ typedef struct {
 /* Latest state, in bytes: a sweepersim_map_v1, then width * height pairs of
    bytes, a cell's class (0 unknown, 1 wall, 2 floor, 3 other) and its room (0
    none), row by row from the lowest, and then `rooms` sweepersim_room_v1, at
-   any alignment. The robot's own map, told while the "robot_map" command asks
-   for it; at most SWEEPERSIM_MAP_BYTES. */
+   any alignment. The robot's own map, at most SWEEPERSIM_MAP_BYTES: an
+   emulated Linux tells it while the "robot_map" command asks for it, firmware
+   libraries as they print it. */
 #define SWEEPERSIM_READ_ROBOT_MAP 14u
 #define SWEEPERSIM_MAP_BYTES 2097808u
 #define SWEEPERSIM_MAP_OK 0u

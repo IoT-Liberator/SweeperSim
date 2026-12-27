@@ -108,49 +108,37 @@ pub(super) struct RobotMap {
     pub(super) rooms: String,
 }
 
-/// A period's read of the robot's map as values.
-pub(crate) struct MapRead {
-    pub ns: u64,
-    /// `host::MAP_*`.
-    pub status: u32,
-    /// Why it could not be read.
-    pub why: String,
-    /// Whether the application holds its pose valid, and the pose in m and rad.
-    pub pose: Option<(bool, [f64; 3])>,
-    pub grid: Option<MapGrid>,
-    /// The path in metres.
-    pub path: Option<Vec<[f64; 2]>>,
-}
-
-/// The box of known cells: its lower left corner and, for each cell row by row
-/// from the lowest, its class and its room.
-pub(crate) struct MapGrid {
-    pub left: f64,
-    pub bottom: f64,
-    pub cell: f64,
-    pub width: u32,
-    pub height: u32,
-    pub cells: Vec<u8>,
-}
-
 /// Side of a cell, m.
 const CELL: f64 = 0.05;
 
 impl MapRead {
     /// `read` as [`RobotMap::lines`] takes it.
     pub(super) fn of(ns: u64, read: &Result<(Vec<u8>, Vec<u8>), (&str, &str)>) -> Self {
-        let mut map = Self { ns, status: MAP_UNREADABLE, why: String::new(), pose: None, grid: None, path: None };
+        let mut map = Self {
+            ns,
+            status: MAP_UNREADABLE,
+            why: String::new(),
+            pose: None,
+            grid: None,
+            path: None,
+            truth: None,
+            restarted: false,
+        };
         if let Err((_, reason)) = read {
             map.why = (*reason).into();
         }
         let (grid, info) = match read {
             Ok((grid, info)) if grid.len() == GRID * GRID && info.len() >= INFO_PATH => (grid, info),
-            Err((_, "absent")) => return Self { status: MAP_NONE, ..map },
+            Err((_, "absent")) => {
+                let (pose, path) = (Some((false, [0.0; 3])), Some(Vec::new()));
+                return Self { status: MAP_NONE, pose, path, restarted: true, ..map };
+            }
             _ => return map,
         };
         map.status = MAP_EMPTY;
+        map.restarted = true;
         if let Some([x0, x1, y0, y1]) = known_box(grid) {
-            map.status = MAP_OK;
+            (map.status, map.restarted) = (MAP_OK, false);
             let segmented = info.get(ROOMS_VALID).is_some_and(|&valid| valid != 0);
             let plane = info.get(ROOMS_PLANE..ROOMS_PLANE + GRID * GRID).filter(|_| segmented);
             let cells = (y0..=y1)

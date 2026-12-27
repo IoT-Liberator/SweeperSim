@@ -338,7 +338,9 @@ impl AppSession {
     }
 
     /// The robot's own map, a [`MapHead`] and its cells as bytes: a latest
-    /// state, told while [`tell_robot_map`](Self::tell_robot_map) asks for it.
+    /// state. An emulated Linux tells it while
+    /// [`tell_robot_map`](Self::tell_robot_map) asks for it, firmware
+    /// libraries as they print it.
     pub fn robot_map(&self, after: u64, out: &mut [u8]) -> Option<Taken> {
         self.readouts.posted.read_map(after, out)
     }

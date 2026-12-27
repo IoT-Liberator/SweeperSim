@@ -226,10 +226,17 @@ extension SessionChecks {
     let cells: [[UInt8]] = [[2, 0], [1, 0], [2, 0], [2, 0], [0, 0], [3, 0]]
     map.take(block: mapBlock(head, cells: cells))
     let grid = map.grid!
-    precondition((grid.x, grid.y, grid.width, grid.height, grid.walls, grid.free) == (510, 600, 3, 2, 1, 3))
+    precondition((grid.cellMM, grid.width, grid.height, grid.walls, grid.free) == (50, 3, 2, 1, 3))
     precondition(grid.cells == [2, 1, 2, 2, 0, 3] && grid.t == 10 && map.gridRevision == 1 && map.fit == nil)
     precondition(grid.cornerMM == SIMD2(-100, 4400) && grid.centreMM(1, 1) == SIMD2(-25, 4475))
     precondition(map.status == .ok && map.pose?.valid == false && map.rooms == nil)
+    // Another cell size, and a corner off its lattice, are kept as they are.
+    var fine = RobotMapModel()
+    var other = head
+    (other.left, other.bottom, other.cell) = (-0.013, 0.004, 0.02)
+    fine.take(block: mapBlock(other, cells: cells))
+    let kept = fine.grid!.centreMM(1, 0)
+    precondition(near(kept.x, 17) && near(kept.y, 14), "\(kept)")
     // The same cells again are no new grid; a pose and a fit arrive.
     (head.pose_valid, head.x, head.y, head.yaw) = (1, 1, -1.85, -1.5708)
     (head.pairs, head.fitted, head.angle, head.tx, head.ty) = (7, 1, .pi / 2, 3, 1)
@@ -260,6 +267,6 @@ extension SessionChecks {
     precondition(run.robotMap == map)
     run.clear()
     precondition(run.robotMap == RobotMapModel())
-    print("ROBOT_MAP_OK grid 3x2 at (510, 600), pose, path, fit, unreadable and none")
+    print("ROBOT_MAP_OK grid 3x2 of 50 and 20 mm cells, pose, path, fit, unreadable and none")
   }
 }

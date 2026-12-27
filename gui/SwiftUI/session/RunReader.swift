@@ -221,10 +221,19 @@ struct RunTranslation {
       partial[row.channel] = nil
       while line.last == 13 || line.last == 10 { line.removeLast() }
       let name = Int(row.channel) < channels.count ? channels[Int(row.channel)] : ""
-      let text = String(decoding: line, as: UTF8.self)
+      let text = Self.shown(line)
       // The motion processor's own console has its panel.
       if name.hasSuffix("usart1.tx") { update.mcu.append(text) } else { update.linux.append(text) }
     }
+  }
+
+  /// The characters a console line shows: a window lays out all its text
+  /// again whenever some comes, and a map on one line has tens of thousands.
+  static let lineCharacters = 200
+  private static func shown(_ line: [UInt8]) -> String {
+    // A character has at most four bytes.
+    let text = String(decoding: line.prefix(4 * (lineCharacters + 1)), as: UTF8.self)
+    return text.count > lineCharacters ? "\(text.prefix(lineCharacters))…" : text
   }
 
   private mutating func collectStates(_ session: EngineSession, _ snapshots: Snapshots, _ update: inout RunUpdate)

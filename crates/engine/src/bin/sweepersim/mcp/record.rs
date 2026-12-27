@@ -5,7 +5,7 @@
 
 use super::library::Scene;
 use serde_json::{json, Value};
-use sweepersim_engine::derived::{map_error, pose_error, Berth, FirmwareMap, Travel};
+use sweepersim_engine::derived::{firmware_line, map_error, pose_error, Berth, FirmwareLine, FirmwareMap, Travel};
 use sweepersim_engine::host::RobotFacts;
 use std::sync::Arc;
 
@@ -146,34 +146,18 @@ impl Record {
             return;
         }
         let line = without_thread_id(line);
-        let mut words = line.split_ascii_whitespace();
-        match words.next() {
-            Some("@pose") => {
-                let v: Vec<f64> = words.filter_map(|w| w.parse().ok()).filter(|v: &f64| v.is_finite()).collect();
-                if let [x, y, yaw] = v[..] {
-                    if self.poses.len() < MAX_REPORTS {
-                        self.poses.push((t_ms, [x, y, yaw]));
-                    }
-                }
-            }
-            Some("@phase") => {
-                if let Some(name) = words.next() {
-                    if self.phases.len() < 256 {
-                        self.phases.push((t_ms, name.chars().take(40).collect()));
-                    }
-                }
-            }
-            Some("@map") => {
-                let mut number = || words.next().and_then(|w| w.parse::<f64>().ok()).filter(|v| v.is_finite());
-                if let (Some(w), Some(h), Some(cell), Some(x), Some(y)) = (number(), number(), number(), number(), number()) {
-                    let cells = words.next().unwrap_or("").as_bytes();
-                    let (w, h) = (w as usize, h as usize);
-                    if w > 0 && h > 0 && w.checked_mul(h) == Some(cells.len()) && (0.005..=1.0).contains(&cell) {
-                        self.map = Some(FirmwareMap { t_ms, width: w, height: h, cell, origin: [x, y], cells: cells.to_vec() });
-                    }
-                }
-            }
+        match firmware_line(t_ms, &line) {
+            Some(FirmwareLine::Pose(pose)) if self.poses.len() < MAX_REPORTS => self.poses.push((t_ms, pose)),
+            Some(FirmwareLine::Map(map)) => self.map = Some(map),
             _ => {}
+        }
+        let mut words = line.split_ascii_whitespace();
+        if words.next() == Some("@phase") {
+            if let Some(name) = words.next() {
+                if self.phases.len() < 256 {
+                    self.phases.push((t_ms, name.chars().take(40).collect()));
+                }
+            }
         }
         if self.lines.len() >= MAX_LINES {
             self.lines.remove(0);

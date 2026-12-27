@@ -48,7 +48,9 @@ final class RobotRun {
   var hasMCUViews: Bool { hasBoard && motorController }
   private var linuxForm: RobotCatalog.Form? { hasLinux ? setup.linuxOption.form : nil }
   /// The run tells the robot's own map.
-  var tellsMap: Bool { linuxForm?.robotMap == true }
+  var tellsMap: Bool {
+    setup.usesFirmware ? robot.engine?.libraryRobotMap == true : linuxForm?.robotMap == true
+  }
   /// The Linux console takes what is typed.
   var consoleTakesInput: Bool { hasBoard && (setup.effectiveAP == .library || linuxForm?.consoleInput == true) }
   /// The panel keys the robot has, each with the key that presses it.

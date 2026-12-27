@@ -10,7 +10,7 @@ use super::{
     latest::Latest,
     rows::*,
 };
-use crate::{derived::{room_labels, PoseFit}, library_runner::engine::SceneSpec, robot_classes::roborock_s50::linux::MapRead, sensors::lidar::Ray, tick};
+use crate::{derived::{room_labels, PoseFit}, library_runner::engine::SceneSpec, sensors::lidar::Ray, tick};
 use std::sync::{
     atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
     Mutex, MutexGuard,
@@ -42,6 +42,36 @@ const PINS_HELD: usize = 1 << 18;
 const REPORTS_HELD: usize = 1 << 14;
 /// Points of path the robot has driven before its pose says anything.
 const PATH_TO_PAIR: usize = 5;
+
+/// A period's read of the robot's map as values.
+pub(crate) struct MapRead {
+    pub ns: u64,
+    /// `host::MAP_*`.
+    pub status: u32,
+    /// Why it could not be read.
+    pub why: String,
+    /// Whether the application holds its pose valid, and the pose in m and rad.
+    pub pose: Option<(bool, [f64; 3])>,
+    pub grid: Option<MapGrid>,
+    /// The path in metres.
+    pub path: Option<Vec<[f64; 2]>>,
+    /// Where the robot truly is as of this pose; none where the pose is read
+    /// late and the fit looks the place up.
+    pub truth: Option<[f64; 2]>,
+    /// The map is another one: what was fitted says nothing of it.
+    pub restarted: bool,
+}
+
+/// The box of known cells: its lower left corner and, for each cell row by row
+/// from the lowest, its class and its room.
+pub(crate) struct MapGrid {
+    pub left: f64,
+    pub bottom: f64,
+    pub cell: f64,
+    pub width: u32,
+    pub height: u32,
+    pub cells: Vec<u8>,
+}
 
 pub(crate) struct State {
     pins: History<PinRow>,
@@ -198,16 +228,19 @@ impl Posted {
         let mut now = *head;
         now.status = read.status;
         now.why = text(&read.why);
-        let none: &[[f64; 2]] = &[];
-        let points = read.path.as_deref().or((read.status == MAP_NONE).then_some(none));
+        let points = read.path.as_deref();
         // A shorter path is another map's.
-        if matches!(read.status, MAP_EMPTY | MAP_NONE) || points.is_some_and(|points| points.len() < path.peek().len()) {
+        if read.restarted || points.is_some_and(|points| points.len() < path.peek().len()) {
             fit.forget();
         }
         if let Some((valid, [x, y, yaw])) = read.pose {
             (now.pose_valid, now.x, now.y, now.yaw) = (u32::from(valid), x, y, yaw);
             if valid && points.is_some_and(|points| points.len() >= PATH_TO_PAIR) {
-                fit.pair(read.ns as f64 / 1e9, x, y);
+                let t = read.ns as f64 / 1e9;
+                match read.truth {
+                    Some(truth) => fit.add(t, [x, y], truth),
+                    None => fit.pair(t, x, y),
+                }
             }
         }
         if let Some(grid) = &read.grid {
@@ -218,9 +251,6 @@ impl Posted {
         if matches!(read.status, MAP_EMPTY | MAP_NONE) {
             (now.width, now.height) = (0, 0);
             cells = Some(&[]);
-        }
-        if read.status == MAP_NONE {
-            (now.pose_valid, now.x, now.y, now.yaw) = (0, 0.0, 0.0, 0.0);
         }
         let solved = fit.fit();
         now.pairs = fit.pairs() as u32;
@@ -335,11 +365,11 @@ impl Posted {
         self.lock().scan.read(after, out, Vec::as_slice)
     }
 
-    pub(super) fn read_map(&self, after: u64, out: &mut [u8]) -> Option<Taken> {
+    pub(crate) fn read_map(&self, after: u64, out: &mut [u8]) -> Option<Taken> {
         self.lock().map.read(after, out, Vec::as_slice)
     }
 
-    pub(super) fn read_path(&self, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
+    pub(crate) fn read_path(&self, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
         self.lock().path.read(after, out, Vec::as_slice)
     }
 
@@ -355,7 +385,6 @@ impl Posted {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::robot_classes::roborock_s50::linux::MapGrid;
 
     /// The believed map is the scene turned by a right angle and shifted;
     /// a shorter path is another map's.
@@ -371,6 +400,8 @@ mod tests {
             pose: Some((true, [x, y, 0.0])),
             grid: None,
             path: Some(vec![[0.0; 2]; points]),
+            truth: None,
+            restarted: false,
         };
         // The robot drives along x at 0.5 m/s and tells, every two seconds,
         // where it believed itself 0.7 s before.
@@ -405,6 +436,8 @@ mod tests {
             pose: Some((true, [1.0, 2.0, 0.5])),
             grid: Some(MapGrid { left: 0.0, bottom: 0.0, cell: 0.05, width: 1, height: 1, cells: cells.to_vec() }),
             path: Some(vec![[1.0, 2.0]]),
+            truth: None,
+            restarted: false,
         };
         posted.map(&read(10, &[2, 0]));
         let first = posted.read_map(0, &mut block).unwrap();

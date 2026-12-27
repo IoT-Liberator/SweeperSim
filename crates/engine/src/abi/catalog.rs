@@ -92,7 +92,7 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
         .collect();
     json!({"name": r.model.id, "sdf": r.model.sdf.to_string_lossy(), "geometry": geometry(&r.geometry),
         "profile": r.profile, "processors": processors, "choices": choices,
-        "libraries_only": r.libraries_only, "buttons": r.buttons, "removable": removable, "offered": offered})
+        "libraries_only": r.libraries_only, "library_robot_map": r.library_robot_map, "buttons": r.buttons, "removable": removable, "offered": offered})
 }
 
 fn geometry(g: &Geometry) -> Value {

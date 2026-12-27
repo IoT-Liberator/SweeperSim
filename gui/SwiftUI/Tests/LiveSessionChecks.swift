@@ -253,6 +253,11 @@ extension SessionChecks {
     board.take(console: [line("ab", ends: false), line("cd\r\n", ends: true), line("ef", ends: false)], &update)
     boardRun.apply(update)
     precondition(boardRun.mcuLog == ["abcd"], "\(boardRun.mcuLog)")
+    // A map on one line shows its start.
+    var long = RunUpdate()
+    let row = String(repeating: "#", count: 48)
+    board.take(console: Array(repeating: line(row, ends: false), count: 9) + [line(row, ends: true)], &long)
+    precondition(long.mcu.lines == ["ef" + String(repeating: "#", count: 198) + "…"], "\(long.mcu.lines)")
     // A transfer is listed at the run's time, not at its processor's tick.
     var pin = sweepersim_pin_v1()
     (pin.tick, pin.ns) = (180_036_000, 1_000_000)

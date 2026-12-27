@@ -98,7 +98,13 @@ impl Parts {
             motor_controller,
             // Firmware libraries tell their keys and bumpers.
             analyzer: motor_controller || !board,
-            robot_map: form.is_some_and(|form| form.robot_map),
+            // A board's map is told by its image, a run of firmware libraries
+            // by those.
+            robot_map: if board || config.bench() {
+                form.is_some_and(|form| form.robot_map)
+            } else {
+                robot.library_robot_map
+            },
             console_input: board
                 && (config.linux_library || form.is_some_and(|form| form.console_input)),
             keys: ["start", "dock", "spot"].map(|key| robot.buttons.iter().any(|b| b == key)),
@@ -135,9 +141,10 @@ mod tests {
             (false, false, false, false)
         );
         assert_eq!(k10.keys, [true, true, false]);
-        // With a firmware library the analyzer has its keys and bumpers.
+        // With a firmware library the analyzer has its keys and bumpers, and
+        // the library tells its map.
         let library = of("switchbot_k10_plus", "");
-        assert!(library.analyzer && !library.motor_controller);
+        assert!(library.analyzer && library.robot_map && !library.motor_controller);
     }
 
     #[test]
@@ -177,6 +184,6 @@ mod tests {
         // Where the image is of the robot's own Linux. Only the bin comes off.
         let removable = s50.removable;
         assert_eq!(s50, Parts { removable, ..has });
-        assert!(!of("roborock_s50", "").robot_map, "libraries tell no map");
+        assert!(of("roborock_s50", "").robot_map, "libraries tell their map");
     }
 }

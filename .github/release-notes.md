@@ -6,6 +6,7 @@
 - **Recordings that say what happened.** A run's events are typed records with exact times and full poses. The apps write the same event file as the command line, and what a reader lost is counted.
 - **One command line.** `sweepersim` runs headless, replays, lists a robot's names and serves MCP. The S50's microcontroller alone is a session like any other.
 - **Your own robot, drawn.** All three apps draw a description of your own from its mesh files, or else from its collision shapes.
+- **Your firmware's own map.** A firmware library that prints its map and pose shows them in the robot map, over the house and beside it.
 - **One firmware interface.** A library exports one function and looks up sensors and motors by name.
 - **Fixed:** a robot is no longer thrown into the air beside a stair edge.
 

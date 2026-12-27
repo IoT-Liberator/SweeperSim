@@ -22,9 +22,9 @@ import simd
 
   /// A small diamond spans nearly one cell. Its tips leave gaps between
   /// adjacent cells and distinguish the map from the square lidar echoes.
-  /// Leave 4 mm per side so even a biased tip cannot pass through a
-  /// 5 cm wall in any of the four isometric views.
-  static let radius = RobotMapGrid.cellMM / 2000 - 0.004
+  /// Of a 5 cm cell it leaves 4 mm per side, so even a biased tip cannot pass
+  /// through a wall that thick in any of the four isometric views.
+  static func radius(cellMM: Double) -> Double { cellMM / 2000 * 0.84 }
 
   init() {
     root.isHidden = true
@@ -69,7 +69,8 @@ import simd
       overhead = depth.overhead
     }
     root.simdPosition = SIMD3(0, 0, Float(depth.height))
-    let point = depth.lift(LidarDepth.pointBias(radius: Self.radius))
+    let cell = input.model.grid?.cellMM ?? 0
+    let point = depth.lift(LidarDepth.pointBias(radius: Self.radius(cellMM: cell)))
     walls.simdPosition = SIMD3<Float>(point)
     other.simdPosition = walls.simdPosition
     pose.simdPosition = SIMD3<Float>(depth.lift(LidarDepth.pointBias(radius: 0.1)))
@@ -85,7 +86,7 @@ import simd
     var floors = tints.map { _ in Mesh() }
     if let rooms = map.rooms {
       // One quad per run of a room's cells along a row, not one per cell.
-      let half = RobotMapGrid.cellMM / 2000
+      let half = rooms.cellMM / 2000
       let across = forward * half, up = left * half
       for row in 0..<rooms.height {
         var start = 0
@@ -106,7 +107,8 @@ import simd
     }
     for (node, floor) in zip(tints, floors) { node.geometry = floor.geometry() }
     if let grid = map.grid {
-      let x = forward * Self.radius, y = left * Self.radius
+      let radius = Self.radius(cellMM: grid.cellMM)
+      let x = forward * radius, y = left * radius
       func mark(_ mesh: inout Mesh, _ centre: XY) {
         mesh.quad(vertex(centre + x), vertex(centre + y), vertex(centre - x), vertex(centre - y))
       }

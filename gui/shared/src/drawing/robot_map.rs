@@ -5,6 +5,7 @@ use crate::{
     scene_view::{Projection, SceneView},
     strings as s, Session,
 };
+use sweepersim_engine::host::{MAP_EMPTY, MAP_NONE, MAP_UNREADABLE};
 
 pub(super) fn map(
     p: &mut impl Surface,
@@ -23,10 +24,15 @@ pub(super) fn map(
             left + w / 2.,
             top + h / 2. - 16.,
             w - 16.,
-            if s.config.board() {
-                s::map_waiting()
-            } else {
-                s::map_no_linux()
+            match m.head.status {
+                _ if !s.parts.robot_map => s::map_no_linux(),
+                _ if m.revision == 0 => s::map_waiting(),
+                MAP_NONE => s::map_not_created(),
+                MAP_EMPTY => s::map_empty(),
+                MAP_UNREADABLE if m.head.why.starts_with(b"size\0") => {
+                    s::map_cannot_read(&s::map_reason_size())
+                }
+                _ => s::map_waiting(),
             }
             .as_str(),
             Muted,

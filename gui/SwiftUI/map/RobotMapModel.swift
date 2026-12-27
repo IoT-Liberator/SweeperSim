@@ -3,31 +3,28 @@ import Foundation
 
 /// The robot's occupancy grid, cropped to the box of its known cells.
 struct RobotMapGrid: Equatable, Sendable {
-  /// The application's grid is `size` × `size` cells of `cellMM` millimetres.
-  static let size = 1024
-  static let cellMM = 50.0
   static let unknown: UInt8 = 0, wall: UInt8 = 1, free: UInt8 = 2, other: UInt8 = 3
 
   /// Virtual seconds.
   var t: Double
-  /// The box: columns `x ..< x + width`, rows `y ..< y + height` of the grid.
-  var x, y, width, height: Int
-  /// One class per cell, row by row from row `y` up, each row from column `x`.
+  /// Map-frame millimetres of the box's lower left corner, and the side of
+  /// its cells.
+  var cornerMM: SIMD2<Double>
+  var cellMM: Double
+  /// The box, in cells.
+  var width, height: Int
+  /// One class per cell, row by row from the lowest, each row from the left.
   var cells: [UInt8]
   var walls, free: Int
 
-  /// Map-frame millimetres of the box's corner nearest the frame's origin.
-  var cornerMM: SIMD2<Double> {
-    SIMD2(Double(x - Self.size / 2) * Self.cellMM, Double(y - Self.size / 2) * Self.cellMM)
-  }
   /// Map-frame millimetres of the centre of cell `(column, row)` of the box.
   func centreMM(_ column: Int, _ row: Int) -> SIMD2<Double> {
-    cornerMM + SIMD2(Double(column) + 0.5, Double(row) + 0.5) * Self.cellMM
+    cornerMM + SIMD2(Double(column) + 0.5, Double(row) + 0.5) * cellMM
   }
   /// The cells of the box (`u` across, `v` up) in map-frame millimetres.
   var cellTransform: CGAffineTransform {
     CGAffineTransform(
-      a: Self.cellMM, b: 0, c: 0, d: Self.cellMM, tx: cornerMM.x, ty: cornerMM.y)
+      a: cellMM, b: 0, c: 0, d: cellMM, tx: cornerMM.x, ty: cornerMM.y)
   }
 }
 
@@ -39,23 +36,22 @@ struct RobotMapRooms: Equatable, Sendable {
     /// A cell of the room near its middle, in the box.
     var column, row, cells: Int
   }
-  /// The box in the grid: columns `x ..< x + width`, rows `y ..< y + height`.
-  var x, y, width, height: Int
+  /// The box of the grid it divides.
+  var cornerMM: SIMD2<Double>
+  var cellMM: Double
+  var width, height: Int
   /// The room number per cell (0: none), laid out like the grid's.
   var cells: [UInt8]
   var labels: [Label]
 
-  /// The room of the grid's cell `(column, row)`, 0 if none.
+  /// The room of the cell `(column, row)` of the box, 0 if none.
   func room(column: Int, row: Int) -> Int {
-    let c = column - x, r = row - y
-    guard c >= 0, r >= 0, c < width, r < height else { return 0 }
-    return Int(cells[r * width + c])
+    guard column >= 0, row >= 0, column < width, row < height else { return 0 }
+    return Int(cells[row * width + column])
   }
   /// Map-frame millimetres of a label's cell centre.
   func centreMM(_ label: Label) -> SIMD2<Double> {
-    SIMD2(
-      Double(x + label.column - RobotMapGrid.size / 2) + 0.5,
-      Double(y + label.row - RobotMapGrid.size / 2) + 0.5) * RobotMapGrid.cellMM
+    cornerMM + SIMD2(Double(label.column) + 0.5, Double(label.row) + 0.5) * cellMM
   }
 }
 
@@ -144,12 +140,11 @@ struct RobotMapModel: Equatable, Sendable {
     if count == 0 {
       grid = nil
     } else {
-      let x = Int((head.left / head.cell).rounded()) + RobotMapGrid.size / 2
-      let y = Int((head.bottom / head.cell).rounded()) + RobotMapGrid.size / 2
+      let corner = SIMD2(head.left, head.bottom) * 1000, cell = head.cell * 1000
       let cells = (0..<count).map { block[headSize + 2 * $0] }
-      if grid.map({ $0.cells != cells || $0.x != x || $0.y != y || $0.width != width }) ?? true {
+      if grid.map({ $0.cells != cells || $0.cornerMM != corner || $0.cellMM != cell || $0.width != width }) ?? true {
         grid = RobotMapGrid(
-          t: t, x: x, y: y, width: width, height: height, cells: cells,
+          t: t, cornerMM: corner, cellMM: cell, width: width, height: height, cells: cells,
           walls: cells.count { $0 == RobotMapGrid.wall }, free: cells.count { $0 == RobotMapGrid.free })
         gridRevision += 1
       }
@@ -163,7 +158,7 @@ struct RobotMapModel: Equatable, Sendable {
         return .init(id: Int(label.id), column: Int(label.column), row: Int(label.row), cells: Int(label.cells))
       }
       divided = RobotMapRooms(
-        x: grid.x, y: grid.y, width: width, height: height,
+        cornerMM: grid.cornerMM, cellMM: grid.cellMM, width: width, height: height,
         cells: (0..<count).map { block[headSize + 2 * $0 + 1] }, labels: labels)
     }
     if divided != rooms {

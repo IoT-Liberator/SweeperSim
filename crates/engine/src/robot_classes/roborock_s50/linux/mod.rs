@@ -31,6 +31,7 @@ pub(crate) use half::LinuxHalf;
 pub(crate) use console::McuLines;
 use lds::*;
 pub(crate) use map_publish::*;
+pub(crate) use crate::host::{MapGrid, MapRead};
 pub(crate) use report::*;
 
 use half::*;

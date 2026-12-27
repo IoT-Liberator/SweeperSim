@@ -167,6 +167,9 @@ pub struct RobotDescriptor {
     pub profile: u32,
     /// The processor slots, the navigating one first.
     pub processors: Vec<ProcessorInfo>,
+    /// Whether a run of firmware libraries tells the robot's own map and the
+    /// path it believes.
+    pub library_robot_map: bool,
     /// Every set of processors a session of this robot may fill.
     pub choices: Vec<BTreeMap<SlotId, ImageKind>>,
     /// Why the robot's sets hold firmware libraries only.
