@@ -22,13 +22,13 @@ fn main() {
             panic!("robots/registry.tsv: five tab-separated fields, not {line:?}");
         };
         let id: u32 = id.parse().expect("robots/registry.tsv: the id is a number");
+        // Watching the directory notices a station added to it.
+        println!("cargo:rerun-if-changed={}", robots.join(dir).display());
         let file = robots.join(dir).join("robot.sdf");
-        println!("cargo:rerun-if-changed={}", file.display());
         let sdf = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         let (name, side_brushes, turret) = facts::read(&sdf);
         max_id = max_id.max(id);
         let dock = robots.join(dir).join("dock.sdf");
-        println!("cargo:rerun-if-changed={}", dock.display());
         let station = match fs::read_to_string(&dock) {
             Ok(sdf) => format!(
                 "Some(Station {{ name: {station:?}, sdf: include_str!({file:?}), \

@@ -192,14 +192,20 @@ fn the_drawing_fits_the_description() {
         let p = millimetres(contacts, contact, contact);
         let yaw = p[3] / 1000.;
         let bar = all.iter().filter(|v| {
-            v.bone == "Case" && v.colour == GOLD && (v.at[0] - p[0]).hypot(v.at[1] - p[1]) < 2. * PLACE
+            v.bone == "Case"
+                && v.colour == GOLD
+                && (v.at[0] - p[0]).hypot(v.at[1] - p[1]) < 2. * PLACE
         });
         let turned: Vec<Vertex> = bar
             .map(|v| {
                 let [x, y] = [v.at[0] - p[0], v.at[1] - p[1]];
                 let out = x * yaw.cos() + y * yaw.sin();
                 let across = y * yaw.cos() - x * yaw.sin();
-                Vertex { at: [across, v.at[2] - p[2], out], bone: v.bone.clone(), colour: v.colour }
+                Vertex {
+                    at: [across, v.at[2] - p[2], out],
+                    bone: v.bone.clone(),
+                    colour: v.colour,
+                }
             })
             .collect();
         let (low, high) = bounds(turned.iter());

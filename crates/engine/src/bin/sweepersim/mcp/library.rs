@@ -418,12 +418,13 @@ impl Scene {
         FloorPlan::open(c)
     }
 
-    /// The description of the station that stands, or would stand, at the
-    /// scene's mark.
+    /// The scene's station mark, where a station stands there.
     pub fn station_at(&self) -> Option<[f64; 3]> {
         self.dock.filter(|_| self.files.iter().any(|file| file.0 == "dock.sdf"))
     }
 
+    /// The description of the station that stands, or would stand, at the
+    /// scene's mark.
     pub fn station(&self) -> &str {
         self.files.iter().find(|file| file.0 == "dock.sdf").map_or(DOCK, |file| file.1.as_str())
     }

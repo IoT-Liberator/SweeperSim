@@ -19,8 +19,9 @@ use crate::library_runner::names;
 struct Charger {
     /// The S50's circuit, where the robot has it.
     circuit: Option<PowerCircuit>,
-    /// What the full pack charges to, V.
-    charged_v: f64,
+    /// The most a charger without the S50's circuit gives: its own limits, or
+    /// any current up to the full pack's voltage.
+    most: ChargeLimits,
     limits: ChargeLimits,
     contact: bool,
     /// Voltage, current and temperature.
@@ -30,10 +31,9 @@ struct Charger {
 impl Charger {
     /// The limits for a requested charge current.
     fn request(&mut self, charge_a: f64) {
-        let voltage_v = self.charged_v;
         self.limits = match self.circuit {
-            Some(_) => power::charger_steps(charge_a, voltage_v),
-            None => ChargeLimits { charge_a: charge_a.max(0.), voltage_v, input_a: None },
+            Some(_) => power::charger_steps(charge_a, self.most.voltage_v),
+            None => ChargeLimits { charge_a: charge_a.clamp(0., self.most.charge_a), ..self.most },
         };
     }
 }
@@ -67,7 +67,11 @@ impl IoBoard {
         let charger = robot.charging.as_ref().map(|side| {
             let mut charger = Charger {
                 circuit: robot.power_circuit.clone(),
-                charged_v: side.power.charged_v,
+                most: side.power.charger.unwrap_or(ChargeLimits {
+                    charge_a: f64::MAX,
+                    voltage_v: side.power.charged_v,
+                    input_a: None,
+                }),
                 limits: ChargeLimits::default(),
                 contact: false,
                 pack: [0; 3],
@@ -188,6 +192,17 @@ impl Driven for IoBoard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_library_gets_no_more_than_the_description_s_charger_gives() {
+        let robot = description::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf")).unwrap();
+        let mut board = IoBoard::new(Arc::new(robot));
+        let flags = io::CHARGE_ENABLE;
+        for (asked, given) in [(8.0, 1.3), (0.5, 0.5)] {
+            board.drive([0.0; 2], &Outputs { flags, charge_current_a: asked, ..Outputs::default() });
+            assert_eq!(board.charger().0.charge_a, given);
+        }
+    }
 
     #[test]
     fn brush_and_fan_duty_is_resolved_to_a_thousandth() {

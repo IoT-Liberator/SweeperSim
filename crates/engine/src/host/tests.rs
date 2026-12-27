@@ -775,8 +775,8 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
     }
 }
 
-/// The K10+'s description has another robot's charging contacts and dock
-/// receivers for its body's sake, and says so: no run is told of them.
+/// The K10+'s description has another robot's dock receivers for its body's
+/// sake, and says so: no run is told of them.
 #[test]
 fn parts_that_only_stand_in_are_not_the_robots() {
     let listed = EngineHost::new(HostSettings::default()).catalog(&[]).unwrap();
