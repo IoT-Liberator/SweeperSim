@@ -6,13 +6,16 @@ use sweepersim_engine::host::{ConsoleRow, PinRow};
 
 /// The lines each console holds.
 const LINES: usize = 500;
-/// The bytes after which a line is taken as ended.
-const LINE_BYTES: usize = 4096;
+/// The characters a line shows. An app lays out all the text again whenever some
+/// comes, and a map on one line has tens of thousands.
+const LINE_CHARS: usize = 200;
+/// The bytes kept of a line: enough to tell that it is longer than it shows.
+const LINE_BYTES: usize = 4 * (LINE_CHARS + 1);
 
 #[derive(Default)]
 pub(crate) struct Console {
     ended: VecDeque<String>,
-    /// The bytes of the line that has not ended, a prompt for one.
+    /// The first bytes of the line that has not ended, a prompt for one.
     waiting: Vec<u8>,
 }
 
@@ -21,7 +24,11 @@ fn line(bytes: &[u8]) -> Cow<'_, str> {
         .iter()
         .rposition(|b| !matches!(b, b'\r' | b'\n'))
         .map_or(0, |last| last + 1);
-    String::from_utf8_lossy(&bytes[..end])
+    let text = String::from_utf8_lossy(&bytes[..end]);
+    match text.char_indices().nth(LINE_CHARS) {
+        Some((cut, _)) => format!("{}…", &text[..cut]).into(),
+        None => text,
+    }
 }
 
 /// How a console's text went on from `old` to `new`: the lines gone at its
@@ -36,8 +43,10 @@ pub fn moved_on<'a>(old: &str, new: &'a str) -> Option<(usize, &'a str)> {
 
 impl Console {
     fn push(&mut self, bytes: &[u8], ends: bool) {
-        self.waiting.extend_from_slice(bytes);
-        if ends || self.waiting.len() >= LINE_BYTES {
+        let room = LINE_BYTES - self.waiting.len();
+        self.waiting
+            .extend_from_slice(&bytes[..bytes.len().min(room)]);
+        if ends {
             if self.ended.len() >= LINES {
                 self.ended.pop_front();
             }
@@ -135,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_line_comes_whole_and_others_do_not_show() {
+    fn a_line_in_parts_comes_whole_and_others_do_not_show() {
         let row = |channel, text: &[u8], ends| {
             let mut row = ConsoleRow {
                 channel,
@@ -166,5 +175,27 @@ mod tests {
             (shown(&consoles.linux), shown(&consoles.stm)),
             (vec!["abcd".into(), "k".into()], vec!["m".into()])
         );
+    }
+
+    #[test]
+    fn a_line_too_long_to_show_is_cut_and_the_next_one_is_whole() {
+        let shown = |rows: &[(&str, bool)]| {
+            let mut console = Console::default();
+            for (text, ends) in rows {
+                console.push(text.as_bytes(), *ends);
+            }
+            console.lines().map(Cow::into_owned).collect::<Vec<_>>()
+        };
+        // Characters are counted, not bytes.
+        let fits = "é".repeat(LINE_CHARS);
+        assert_eq!(shown(&[(&format!("{fits}\r\n"), true)]), [fits.clone()]);
+        assert_eq!(shown(&[(&format!("{fits}é"), true)]), [format!("{fits}…")]);
+        // A map comes in many rows, of which only the last one ends.
+        let row = "#".repeat(4096);
+        let cut = format!("{}…", "#".repeat(LINE_CHARS));
+        let rows = [(&*row, false), (&*row, false), (&*row, true), ("$ ", false)];
+        assert_eq!(shown(&rows), [cut.clone(), "$ ".into()]);
+        // It shows before it has ended, too.
+        assert_eq!(shown(&rows[..2]), [cut]);
     }
 }
