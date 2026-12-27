@@ -2,8 +2,7 @@
 use super::*;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    AppBarButton, CommandBar, CommandBarOverflowButtonVisibility, Control, NavigationView,
-    Primitives::ToggleButton,
+    AppBarButton, Control, NavigationView, Primitives::ToggleButton,
 };
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, FocusState, UIElement, Visibility};
 use windows::Foundation::{IReference, PropertyValue};
@@ -68,16 +67,7 @@ impl Screen {
     }
     /// A checkable menu item for each removable part of the run's robot.
     fn show_removable(&self) -> Result<()> {
-        let items = self.sim.removable();
-        // Without a part the "…" button would open an empty menu.
-        get::<CommandBar>(&self.root, "Commands")?.SetOverflowButtonVisibility(
-            if items.iter().any(Option::is_some) {
-                CommandBarOverflowButtonVisibility::Auto
-            } else {
-                CommandBarOverflowButtonVisibility::Collapsed
-            },
-        )?;
-        for (name, item) in PARTS.into_iter().zip(items) {
+        for (name, item) in PARTS.into_iter().zip(self.sim.removable()) {
             self.show(name, item.is_some())?;
             if let Some(item) = item {
                 self.set_checked(name, item.fitted)?;
