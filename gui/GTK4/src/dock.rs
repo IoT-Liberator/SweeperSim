@@ -4,7 +4,7 @@
 use crate::draw;
 use crate::widgets::{
     area, button, bx, check_button, combo, console, flex, horizontal, label, pad, scroll, slider,
-    strs,
+    strs, Log,
 };
 use crate::Shared;
 use adw::prelude::*;
@@ -15,10 +15,10 @@ use sweepersim_gui_shared::strings as s;
 
 pub(crate) struct Consoles {
     pub(crate) lp: gtk::Box,
-    pub(crate) linux: gtk::TextView,
+    pub(crate) linux: Log,
     pub(crate) linux_lines: gtk::Label,
     pub(crate) mp: gtk::Box,
-    pub(crate) stm: gtk::TextView,
+    pub(crate) stm: Log,
     pub(crate) stm_lines: gtk::Label,
     pub(crate) uart: gtk::Entry,
     /// The field to type into and its button.

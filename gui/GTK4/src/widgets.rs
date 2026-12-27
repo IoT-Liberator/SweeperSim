@@ -9,6 +9,7 @@ use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 use sweepersim_gui_shared::{consoles, Session};
 
 /// Do `work` off the thread that draws, then `then` with its value on it.
@@ -202,7 +203,7 @@ pub(crate) fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
     }
 }
 
-pub(crate) fn console(title: &str) -> (gtk::Box, gtk::TextView, gtk::Label) {
+pub(crate) fn console(title: &str) -> (gtk::Box, Log, gtk::Label) {
     let panel = bx(V, 5);
     panel.set_hexpand(true);
     panel.add_css_class("card");
@@ -229,39 +230,112 @@ pub(crate) fn console(title: &str) -> (gtk::Box, gtk::TextView, gtk::Label) {
     let sw = scroll(&view);
     sw.set_min_content_height(70);
     panel.append(&sw);
-    (panel, view, count)
+    (panel, Log::new(view, &sw), count)
 }
 
-/// Shows `text`. Lines that stay are left as they are: GTK lays out each line it
-/// is given, and a whole console ten times a second is more than it gets done
-/// beside a moving run. A view that `follows` and stands at its end goes on
-/// with it.
-pub(crate) fn update_text(w: &gtk::TextView, text: &str, follows: bool) {
-    let b = w.buffer();
-    let (a, z) = b.bounds();
-    let shown = b.text(&a, &z, false);
-    if shown != text {
-        let at_end = w
+/// A console's text, which follows its end until the reader scrolls away from it,
+/// and again once they are back.
+pub(crate) struct Log {
+    pub(crate) view: gtk::TextView,
+    follows: Cell<bool>,
+    /// When the reader last did what may scroll the text, until that is judged.
+    touched: Rc<Cell<Option<Instant>>>,
+}
+
+impl Log {
+    /// How long a touch goes on moving the text.
+    const GLIDES: Duration = Duration::from_millis(500);
+
+    fn new(view: gtk::TextView, window: &gtk::ScrolledWindow) -> Self {
+        let touched = Rc::new(Cell::new(None));
+        // Everything on its way to the text or its scroll bar passes here first.
+        let events = gtk::EventControllerLegacy::new();
+        events.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let seen = touched.clone();
+        events.connect_event(move |_, event| {
+            if may_scroll(event) {
+                seen.set(Some(Instant::now()));
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(events);
+        Self {
+            view,
+            follows: Cell::new(true),
+            touched,
+        }
+    }
+
+    pub(crate) fn show(&self, text: &str) {
+        let at_end = self
+            .view
             .vadjustment()
             .is_none_or(|a| a.value() + a.page_size() + 24. >= a.upper());
-        if let Some((gone, new)) = consoles::moved_on(&shown, text) {
-            b.set_enable_undo(false);
-            if let Some(mut first) = b.iter_at_line(gone as i32) {
-                b.delete(&mut b.start_iter(), &mut first);
+        // Only the reader takes the text from its end. That it is not there may
+        // also mean that GTK has yet to lay out what came last.
+        if let Some(when) = self.touched.get() {
+            self.follows.set(at_end);
+            if when.elapsed() > Self::GLIDES {
+                self.touched.set(None);
             }
-            b.insert(&mut b.end_iter(), new);
-        } else {
-            b.set_text(text);
         }
-        if follows && at_end {
+        if update_text(&self.view, text) || !at_end {
+            self.go_on();
+        }
+    }
+
+    /// To the end, if the text follows it.
+    fn go_on(&self) {
+        if self.follows.get() {
+            let b = self.view.buffer();
             // A mark, as the new lines have no height yet: GTK scrolls to a mark
             // once they do, and to a place in the text at once, too short.
             let end = b
                 .mark("end")
                 .unwrap_or_else(|| b.create_mark(Some("end"), &b.end_iter(), false));
-            w.scroll_to_mark(&end, 0., false, 0., 0.);
+            self.view.scroll_to_mark(&end, 0., false, 0., 0.);
         }
     }
+}
+
+fn may_scroll(event: &gdk::Event) -> bool {
+    use gdk::{EventType as T, Key};
+    match event.event_type() {
+        T::Scroll | T::ButtonPress | T::ButtonRelease => true,
+        T::TouchBegin | T::TouchUpdate | T::TouchEnd => true,
+        T::MotionNotify => event
+            .modifier_state()
+            .contains(gdk::ModifierType::BUTTON1_MASK),
+        T::KeyPress => event.downcast_ref::<gdk::KeyEvent>().is_some_and(|key| {
+            matches!(
+                key.keyval(),
+                Key::Up | Key::Down | Key::Page_Up | Key::Page_Down | Key::Home | Key::End
+            )
+        }),
+        _ => false,
+    }
+}
+
+/// Shows `text`, and says whether it is new. Lines that stay are left as they
+/// are: GTK lays out each line it is given, and a whole console ten times a
+/// second is more than it gets done beside a moving run.
+pub(crate) fn update_text(w: &gtk::TextView, text: &str) -> bool {
+    let b = w.buffer();
+    let (a, z) = b.bounds();
+    let shown = b.text(&a, &z, false);
+    if shown == text {
+        return false;
+    }
+    if let Some((gone, new)) = consoles::moved_on(&shown, text) {
+        b.set_enable_undo(false);
+        if let Some(mut first) = b.iter_at_line(gone as i32) {
+            b.delete(&mut b.start_iter(), &mut first);
+        }
+        b.insert(&mut b.end_iter(), new);
+    } else {
+        b.set_text(text);
+    }
+    true
 }
 
 pub(crate) fn horizontal(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
