@@ -36,7 +36,27 @@ use windows_core::{IInspectable, Interface, Result, HSTRING};
 /// Work done off the window's thread; true once its value has been taken.
 pub(crate) type Job = Box<dyn FnMut(&mut Screen) -> Result<bool>>;
 
+/// The toolbar's elements that the panels set. The bar takes its commands out
+/// of the tree while it moves them to its "…" menu or back, and only what is
+/// in the tree is found by its name: these are kept from the start.
+const TOOLBAR: [&str; 6] = [
+    "Play",
+    "PlayIcon",
+    "Step",
+    "PartBin",
+    "PartCloth",
+    "PartTank",
+];
+thread_local! {static KEPT: RefCell<Vec<IInspectable>> = const{RefCell::new(Vec::new())};}
+pub(crate) fn keep_toolbar(root: &Grid) -> Result<()> {
+    let find = |name: &&str| root.FindName(&HSTRING::from(*name));
+    KEPT.set(TOOLBAR.iter().map(find).collect::<Result<_>>()?);
+    Ok(())
+}
 pub(crate) fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
+    if let Some(at) = TOOLBAR.iter().position(|&kept| kept == name) {
+        return KEPT.with(|kept| kept.borrow()[at].cast());
+    }
     root.FindName(&HSTRING::from(name))?.cast()
 }
 pub(crate) struct Screen {

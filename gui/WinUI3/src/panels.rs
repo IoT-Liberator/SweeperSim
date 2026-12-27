@@ -2,7 +2,7 @@
 use super::*;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    AppBarButton, Control, NavigationView, Primitives::ToggleButton,
+    AppBarButton, CommandBar, Control, ICommandBarElement, NavigationView, Primitives::ToggleButton,
 };
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, FocusState, UIElement, Visibility};
 use windows::Foundation::{IReference, PropertyValue};
@@ -65,11 +65,21 @@ impl Screen {
     pub fn pick(&self, name: &str) -> Result<usize> {
         Ok(get::<ComboBox>(&self.root, name)?.SelectedIndex()?.max(0) as usize)
     }
-    /// A checkable menu item for each removable part of the run's robot.
+    /// A checkable menu item for each removable part of the run's robot. The
+    /// others leave the menu: collapsed, they would keep its "…" button.
     fn show_removable(&self) -> Result<()> {
+        let menu = get::<CommandBar>(&self.root, "Commands")?.SecondaryCommands()?;
+        let mut at = 0;
         for (name, item) in PARTS.into_iter().zip(self.sim.removable()) {
-            self.show(name, item.is_some())?;
+            let element = get::<ICommandBarElement>(&self.root, name)?;
+            let mut index = 0;
+            match (item.is_some(), menu.IndexOf(&element, &mut index)?) {
+                (true, false) => menu.InsertAt(at, &element)?,
+                (false, true) => menu.RemoveAt(index)?,
+                _ => {}
+            }
             if let Some(item) = item {
+                at += 1;
                 self.set_checked(name, item.fitted)?;
                 get::<ToggleButton>(&self.root, name)?.SetIsEnabled(item.enabled)?;
             }

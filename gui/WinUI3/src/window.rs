@@ -4,7 +4,7 @@
 use crate::input::{connect_buttons, connect_choices, connect_keys, connect_pointer};
 use crate::scene_canvas;
 use crate::SCREEN;
-use crate::{access, fail, get, Screen};
+use crate::{access, fail, get, keep_toolbar, Screen};
 use naui_windows::Canvas;
 use naui_windows::Ui;
 use naui_windows::Window;
@@ -231,6 +231,7 @@ fn tick() -> Result<()> {
 
 pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()> {
     let root: Grid = XamlReader::Load(&HSTRING::from(shell_markup()))?.cast()?;
+    keep_toolbar(&root)?;
     use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, Media::MicaBackdrop};
     if let Ok(backdrop) = MicaBackdrop::new() {
         let _ = win.native_window().SetSystemBackdrop(&backdrop);
