@@ -285,7 +285,7 @@
       </sensor>
     </link>
     <link name="hub_left">
-      <pose>0 0.0775 0.03 0 0 0</pose>
+      <pose>0 0.06875 0.03 0 0 0</pose>
       <inertial>
         <mass>0.0733</mass>
         <inertia>
@@ -299,7 +299,7 @@
       </inertial>
     </link>
     <link name="wheel_left">
-      <pose>0 0.0775 0.03 0 0 0</pose>
+      <pose>0 0.06875 0.03 0 0 0</pose>
       <inertial>
         <mass>0.0367</mass>
         <inertia>
@@ -316,7 +316,7 @@
         <geometry>
           <cylinder>
             <radius>0.03</radius>
-            <length>0.02</length>
+            <length>0.014</length>
           </cylinder>
         </geometry>
         <surface>
@@ -371,7 +371,7 @@
       </sim:encoder>
     </joint>
     <link name="hub_right">
-      <pose>0 -0.0775 0.03 0 0 0</pose>
+      <pose>0 -0.06875 0.03 0 0 0</pose>
       <inertial>
         <mass>0.0733</mass>
         <inertia>
@@ -385,7 +385,7 @@
       </inertial>
     </link>
     <link name="wheel_right">
-      <pose>0 -0.0775 0.03 0 0 0</pose>
+      <pose>0 -0.06875 0.03 0 0 0</pose>
       <inertial>
         <mass>0.0367</mass>
         <inertia>
@@ -402,7 +402,7 @@
         <geometry>
           <cylinder>
             <radius>0.03</radius>
-            <length>0.02</length>
+            <length>0.014</length>
           </cylinder>
         </geometry>
         <surface>
@@ -643,7 +643,8 @@
         <sim:mu_kinetic>0.6</sim:mu_kinetic>
       </sim:concrete>
     </sim:floor_friction>
-    <sim:track_width>0.155</sim:track_width>
+    <!-- Between the middles of the tyres, measured: see README.md. -->
+    <sim:track_width>0.1375</sim:track_width>
     <sim:actuators_and_dynamics>
       <sim:nominal_voltage>14.4</sim:nominal_voltage>
       <sim:max_linear_velocity_firmware>0.27</sim:max_linear_velocity_firmware>

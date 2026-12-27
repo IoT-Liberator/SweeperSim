@@ -31,7 +31,7 @@ Steps 1 to 5 leave the robot as it was. Read the image before step 6.
 
 ## Figures
 
-*Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
+*Ruler*: measured by hand on a K10+. *Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
 
 The last column names what the figure sets in `robot.sdf`; "a check" sets nothing and is compared with the simulated robot.
 
@@ -49,6 +49,8 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Motor resistance at the axle | 40.7 ohm | estimate: gives 0.45 Nm and 11.33 rad/s at 14.4 V | `resistance_ohm` |
 | Full scale of the wheel current | 850 mA | estimate: the free wheel's 47 mA is the measured current driving straight | `current_ma` |
 | Way for each encoder pulse | 0.319 mm (0.315 to 0.321), the scanner's distances against the wheels in three cleanings | room | `ticks_per_wheel_revolution` |
+| Distance between the wheels | 137.5 mm between the middles of the tyres: 123.5 mm between their inner edges, and 14 mm wide each. The robot's own configuration says 138 mm | ruler | `track_width`, the wheels' poses, the tyres' `length` |
+| Turning on the floor | as with wheels 144 mm (141 to 147) apart: the wheels' way against the gyro in 223 turns on the spot and 108 arcs, so the tyres slip a little | room | for comparison only |
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |
 | Scanner angle zero | 124.4 degrees clockwise from forward, within a few degrees: in the software's scans, ahead is at 55 degrees | room, simulator | `zero` of the scanner |
