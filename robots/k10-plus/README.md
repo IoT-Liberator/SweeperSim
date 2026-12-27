@@ -52,12 +52,12 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Distance between the wheels | 137.5 mm between the middles of the tyres: 123.5 mm between their inner edges, and 14 mm wide each. The robot's own configuration says 138 mm | ruler | `track_width`, the wheels' poses, the tyres' `length` |
 | Wheel travel | standing on the floor the wheels are pushed fully in; lifted, they hang 20 mm lower (29 and 9 mm out of the lowest face of the underside) | ruler | the limits of `suspension_left` and `_right` |
 | Height of the underside | standing: front bumper's lower edge 21 mm, beside the wheels 20 mm. At the rear it starts to come down 87 mm behind the axle to the dust bin's lip, 105 mm wide, lowest edge 9 mm up. The main brush's housing hangs lower and floats | ruler | the collisions `shell`, `body` and `rear_lip` |
+| Steps of the underside | about 10 mm up at the label plate between the wheels, about 13 mm around the castor's seat; the rear slope ends about 120 mm behind the axle | scan | the collisions `label_plate`, `caster_seat` and `rear_lip` |
 | Bumper travel | 4 mm | ruler | the limit of `front_bumper_slide` |
 | Bumper switch | clicks at 3 mm; the bumper goes on 1 mm more. The K10+ lowered nose down onto a kitchen scale reads 420 g at the click: the spring and the bumper's own weight, so with the estimated 120 g of bumper the spring gives 300 g, 2.94 N | ruler, kitchen scale | `trigger_displacement`; with the force at rest, the bumper's `spring_stiffness` |
 | Force holding the bumper out at rest | 0.35 N | estimate | `spring_reference` |
 | Left and right bumper switch near the middle | a push from the front clicks left, right or both | observation; the overlap of 10 degrees each way is an estimate | the switches' angle ranges |
 | Friction of the bumper's rubber lip | 0.6 | estimate: not measured, it changes with dust, damp and material | `mu` of the collision `shell`; against a wall the lower of the two counts, the wall's 0.5 |
-| How far back the rear lip's lowest edge is | 115 mm behind the axle | estimate | `rear_lip` |
 | Turning on the floor | as with wheels 144 mm (141 to 147) apart: the wheels' way against the gyro in 223 turns on the spot and 108 arcs, so the tyres slip a little | room | for comparison only |
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |

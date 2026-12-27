@@ -115,16 +115,35 @@
           </cylinder>
         </geometry>
       </collision>
-      <!-- The underside is 20 mm up beside the wheels. At the rear it comes
-           down from 87 mm behind the axle to the dust bin's lip, 105 mm wide,
-           whose lowest edge is 9 mm up: all measured. How far back that edge
-           is, 115 mm, is estimated. The brush housing that hangs lower floats,
+      <!-- The underside is stepped, above the floor standing: 20 mm beside the
+           wheels (`body`, measured); about 10 mm at the label plate between
+           them and about 13 mm around the castor's seat (from the phone scan);
+           at the rear a slope from 10 mm, 87 mm behind the axle, down to the
+           dust bin's lip, 105 mm wide and 9 mm up (measured), about 120 mm
+           behind it (scan). The widths and lengths of the plate and the seat
+           are the scan's, rounded. The brush housing that hangs lower floats,
            and is left out. -->
-      <collision name="rear_lip">
-        <pose>-0.101731 0 0.016362 0 -0.374318 0</pose>
+      <collision name="label_plate">
+        <pose>-0.013 0 0.015 0 0 0</pose>
         <geometry>
           <box>
-            <size>0.0301 0.105 0.004</size>
+            <size>0.148 0.118 0.01</size>
+          </box>
+        </geometry>
+      </collision>
+      <collision name="caster_seat">
+        <pose>0.0775 0 0.0165 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.033 0.104 0.007</size>
+          </box>
+        </geometry>
+      </collision>
+      <collision name="rear_lip">
+        <pose>-0.103561 0 0.011499 0 -0.030294 0</pose>
+        <geometry>
+          <box>
+            <size>0.033015 0.105 0.004</size>
           </box>
         </geometry>
       </collision>
