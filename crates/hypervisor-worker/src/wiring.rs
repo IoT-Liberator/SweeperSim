@@ -7,12 +7,13 @@
 //! range   vl6180      I2C1 0x29
 //! clock   hym8563     I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00
 //! switch  sgm48752    SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1
-//! cliff   reflective  SARADC_IN0 emitter=GPIO2_B4 dark=0.2
+//! cliff   reflective  SARADC_IN0 emitter=GPIO2_B4 active=low dark=0.2
 //! scanner camsense_x2 UART1 supply=GPIO1_A2
 //! encoder pulses      GPIO4_B2
 //! ```
 //!
-//! `select` names bit 0 first, `dark` is volts, `set` is what a clock shows at
+//! `active` is the level of the emitter's pad that lights it, `high` unless
+//! said; `select` names bit 0 first, `dark` is volts, `set` is what a clock shows at
 //! power-on; a clock has no points.
 //!
 //! Points of the chip: `GPIOn_Xk` (a pad), `PWMn`, `SARADC_INn`, `UARTn` (is it
@@ -141,12 +142,18 @@ impl Wiring {
             "reflective" => {
                 let channel = self.input(place(0)?)?;
                 let emitter = parse_pad(option("emitter")?)?;
+                let lit = match option("active") {
+                    Ok("low") => false,
+                    Ok("high") | Err(_) => true,
+                    Ok(other) => return Err(format!("{name}: active={other}")),
+                };
                 let dark = option("dark")?;
                 let dark = dark.parse().map_err(|_| format!("{name}: dark={dark}"))?;
                 let part = Wired::new(Reflective::new(dark));
                 let source = FloorSensor {
                     part: part.clone(),
                     emitter,
+                    lit,
                 };
                 chip.connect_analog(channel, Box::new(source));
                 targets.push(Target::Reflection(self.floors.len()));

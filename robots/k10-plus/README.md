@@ -76,6 +76,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Scanner | beam 83 mm up; cap 69 mm across, its top 92 mm up | ruler | the pose of `lds`, the collisions `turret` and `cap` |
 | Circle on which the cap's posts stand | 32.7 mm radius, 1.8 mm inside the cap | estimate | `cap_radius` |
 | Floor sensors | three windows: middle 113 mm ahead of the axle and about 27 mm up; sides 30 mm ahead, 102 mm to each side and 31 mm up, so at 9:30, 12 and 2:30 o'clock seen from above | ruler (tape, 2 mm; the heights within a few mm); its running software claims emitter pads for right, middle and left only | `cliff_left`, `cliff_front`, `cliff_right` |
+| Level of an emitter's pad that lights it | low | simulator: the software sees floor only where the reading with the pad low is the higher one; not checked on a robot | `active` |
 | Floor sensor over floor and over nothing | 1.4 V and 0.2 V | estimate | `floor`, `dark` |
 | Places of the parts | 8 mm either way | photograph | poses |
 | Diameter, height, battery, 30 W, 2500 Pa, one side brush | | maker's specification | |

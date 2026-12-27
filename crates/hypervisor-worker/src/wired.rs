@@ -128,15 +128,17 @@ fn millivolts(volts: f64) -> u32 {
     (volts.max(0.0) * 1000.0).round() as u32
 }
 
-/// A reflection sensor on a converter input, lit while `emitter` is high.
+/// A reflection sensor on a converter input, its lamp on the pad `emitter`.
 pub struct FloorSensor {
     pub part: Wired<Reflective>,
     pub emitter: Pin,
+    /// The level of the pad that lights the lamp.
+    pub lit: bool,
 }
 
 impl Analog for FloorSensor {
     fn millivolts(&self, high: &dyn Fn(Pin) -> bool) -> u32 {
-        millivolts(self.part.part().volts(high(self.emitter)))
+        millivolts(self.part.part().volts(high(self.emitter) == self.lit))
     }
 }
 

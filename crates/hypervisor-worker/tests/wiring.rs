@@ -22,6 +22,10 @@ fn mistakes_name_what_is_wrong() {
         (&["a pulses GPIO4_E2"], "GPIO4_E2"),
         (&["a reflective SARADC_IN0 dark=0.2"], "emitter="),
         (
+            &["a reflective SARADC_IN0 emitter=GPIO2_B4 active=down dark=0.2"],
+            "active=down",
+        ),
+        (
             &["a vl6180 I2C1 0x29", "a vl6180 I2C1 0x2a"],
             "two parts called a",
         ),

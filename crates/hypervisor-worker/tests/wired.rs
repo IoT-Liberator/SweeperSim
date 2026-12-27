@@ -46,12 +46,28 @@ fn a_floor_sensor_is_bright_while_its_emitter_pad_is_high() {
     let sensor = Wired::new(Reflective::new(0.2));
     let part = sensor.clone();
     let emitter = Pin::new(2, 'B', 4);
-    c.connect_analog(3, Box::new(FloorSensor { part, emitter }));
+    let lit = true;
+    c.connect_analog(3, Box::new(FloorSensor { part, emitter, lit }));
     sensor.part().set_reflection(1.4);
     assert_eq!(convert(&mut c, 3, MS), counts(200));
     set(&mut c, GPIO2 + 0x04, 1 << 12);
     set(&mut c, GPIO2, 1 << 12);
     assert_eq!(convert(&mut c, 3, 2 * MS), counts(1400));
+}
+
+#[test]
+fn a_lamp_lit_by_a_low_pad_is_dark_while_the_pad_is_high() {
+    let mut c = Rk3308::new();
+    let sensor = Wired::new(Reflective::new(0.2));
+    let part = sensor.clone();
+    let emitter = Pin::new(2, 'B', 4);
+    let lit = false;
+    c.connect_analog(3, Box::new(FloorSensor { part, emitter, lit }));
+    sensor.part().set_reflection(1.4);
+    set(&mut c, GPIO2 + 0x04, 1 << 12);
+    assert_eq!(convert(&mut c, 3, MS), counts(1400));
+    set(&mut c, GPIO2, 1 << 12);
+    assert_eq!(convert(&mut c, 3, 2 * MS), counts(200));
 }
 
 #[test]

@@ -73,6 +73,8 @@
          Floor sensors: the device tree names four converter inputs, the running
          robot claims emitter pads for three of them, right (IN0), middle (IN1)
          and left (IN3). The input the tree calls middle-left (IN2) is left open.
+         The robot's programs see floor only where the reading with the pad low
+         is the higher one: the emitters are taken to shine while it is low.
          The device tree names a VL6180 wall ranger at I2C1 0x29 that this board
          does not carry. `set` is a stand-in for the clock's date
          at power-on, at noon so that the robot's night rules do not apply. -->
@@ -80,9 +82,9 @@
       <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>
       <sim:circuit processor="linux">clock hym8563 I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00</sim:circuit>
       <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11</sim:circuit>
-      <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 active=low dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 active=low dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=124.4</sim:circuit>
     </sim:circuits>
     <self_collide>false</self_collide>
