@@ -172,7 +172,9 @@ impl Processor for Rk3308 {
         }
         self.client.watch(&self.asked.borrow())?;
         let mut request = QuantumRequest {
-            step: CLOCK.cycles(until - self.base).saturating_sub(self.client.status.ticks),
+            // A time between two of the chip's cycles is reached by the next
+            // one: a step of none would not move a guest of one core.
+            step: CLOCK.cycles(until - self.base).saturating_sub(self.client.status.ticks).max(u64::from(until > self.now())),
             wake_limit: self.end,
             ..QuantumRequest::default()
         };

@@ -32,6 +32,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - The station's infrared is modelled with estimated places and apertures, and without reflections. Whether the original software finds its way back with it is not verified.
 - The station's shape and contact places, the charge current and the reading of the station's voltage are estimates.
 - Its radio chip (RTL8762C) is not emulated.
+- Its processor is given one core; the RK3308 has four. With four, as virtualised, the kernel's infrared timer runs late and its receivers decode nothing.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.
 - Its original programs run only on a Mac with Apple silicon: the Linux and Windows packages carry no virtualisation helper, and the KVM backend for ARM64 Linux has never been run ([what works](../crates/hypervisor-worker/README.md#what-works)).
 - A run of its original programs gives no robot map, its console takes no typing and its transfers are not traced.
