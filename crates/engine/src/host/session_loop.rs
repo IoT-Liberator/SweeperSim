@@ -4,6 +4,7 @@
 
 use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
 use crate::observe::readouts::Readouts;
+use crate::library_runner::stuck_library;
 use crate::{
     physics::disturbances::Disturbance,
     robot_classes::{Class, Happening, InputError, Robot, Setup},
@@ -107,7 +108,8 @@ impl RobotPlan {
             readouts.posted.follow(&setup.scene, setup.robot().radius);
         }
         let pace = if manner.self_paced { Pace::Maximum } else { launch.pace };
-        std::thread::Builder::new().name("sweepersim-robot".into()).spawn(move || {
+        let builder = std::thread::Builder::new().name("sweepersim-robot".into());
+        stuck_library::spawn_beside_load(builder, move || {
             let _exit = OwnerExit { shared: &shared, backend: manner.backend };
             match (class.open)(setup) {
                 Ok(robot) => Owner::new(&shared, &mut mailbox, robot, readouts, manner, pace, end).run(injections),

@@ -601,6 +601,8 @@ impl Session for Handle {
     fn start(&self, key: SessionKey) -> SessionResult<SessionInfo> {
         self.supports(SessionOperation::Start, "start")?;
         stuck_library::check().map_err(|detail| SessionError::BackendFailure { backend: format!("{:?}", self.mode), detail })?;
+        // The caller has to hear of a load that hangs, and go on after it.
+        stuck_library::ready_for_a_load();
         let mut control = lock(&self.control);
         let status = self.check(key)?;
         if status.state != SessionState::Created {

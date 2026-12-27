@@ -497,13 +497,14 @@ impl Ui {
             stm_lines.set_label(&e.console_count(false));
             cursor.set_label(&e.cursor_time(s.review));
             if linux.is_mapped() {
-                update_text(linux, &e.console(true));
+                update_text(linux, &e.console(true), true);
             }
             if stm.is_mapped() {
-                update_text(stm, &e.console(false));
+                update_text(stm, &e.console(false), true);
             }
             if bytes.is_mapped() {
-                update_text(bytes, &e.byte_rows(s.review, s.mcu, s.linux));
+                // The newest come first.
+                update_text(bytes, &e.byte_rows(s.review, s.mcu, s.linux), false);
             }
             if let Some((_, sel, l)) = &s.inspector {
                 l.set_label(&e.report(sel.selected(), s.cursor));

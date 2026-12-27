@@ -234,13 +234,14 @@ pub(crate) fn console(title: &str) -> (gtk::Box, gtk::TextView, gtk::Label) {
 
 /// Shows `text`. Lines that stay are left as they are: GTK lays out each line it
 /// is given, and a whole console ten times a second is more than it gets done
-/// beside a moving run.
-pub(crate) fn update_text(w: &gtk::TextView, text: &str) {
+/// beside a moving run. A view that `follows` and stands at its end goes on
+/// with it.
+pub(crate) fn update_text(w: &gtk::TextView, text: &str, follows: bool) {
     let b = w.buffer();
     let (a, z) = b.bounds();
     let shown = b.text(&a, &z, false);
     if shown != text {
-        let bottom = w
+        let at_end = w
             .vadjustment()
             .is_none_or(|a| a.value() + a.page_size() + 24. >= a.upper());
         if let Some((gone, new)) = consoles::moved_on(&shown, text) {
@@ -252,8 +253,13 @@ pub(crate) fn update_text(w: &gtk::TextView, text: &str) {
         } else {
             b.set_text(text);
         }
-        if bottom {
-            w.scroll_to_iter(&mut b.end_iter(), 0., false, 0., 0.);
+        if follows && at_end {
+            // A mark, as the new lines have no height yet: GTK scrolls to a mark
+            // once they do, and to a place in the text at once, too short.
+            let end = b
+                .mark("end")
+                .unwrap_or_else(|| b.create_mark(Some("end"), &b.end_iter(), false));
+            w.scroll_to_mark(&end, 0., false, 0., 0.);
         }
     }
 }
