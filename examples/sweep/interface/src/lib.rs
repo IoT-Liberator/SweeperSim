@@ -250,6 +250,11 @@ impl Motor {
 }
 
 impl Navigator {
+    /// For a robot that stands backed onto its station.
+    pub fn leave_forward(&mut self) {
+        self.ap.leaves_forward = true;
+    }
+
     pub fn new(robot: &Robot, pack: Pack) -> Result<Self, Refusal> {
         Ok(Self {
             ap: Ap::boxed(body(robot)?, pack),

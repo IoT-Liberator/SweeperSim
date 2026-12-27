@@ -189,7 +189,9 @@ solid. So leave rigid copies of the same furniture out of the mesh.
 An SDF file with one `model`. The S50's is
 [robots/s50/dock.sdf](../robots/s50/dock.sdf); its comments give the source of
 each value. The dock's origin is the middle of its back edge at floor level, and
-+X points into the room.
++X points into the room. A robot with a station of its own (`sim:station`,
+the K10+) meets that one, in place of the file the scene names, and starts a
+run seated on it unless the run says where it starts.
 
 | Element | Content |
 |---|---|

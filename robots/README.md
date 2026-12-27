@@ -5,7 +5,7 @@ One directory per robot, holding everything about it:
 ```text
 robots/NAME/
   robot.sdf     description: links, joints, motors, sensors and, in sim: elements, the rest
-  dock.sdf      description of the station, for robots that have one (today only s50)
+  dock.sdf      description of the station, for robots that have one (s50 and k10-plus)
   robot/        mesh of the robot: scene.json, mesh.bin, diffuse-N.png (optional)
   dock/         mesh of the station, in the same format (optional)
 ```
@@ -19,9 +19,11 @@ robots/NAME/
 
 The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved: never use it.
 
-The S6 Pure, the MJSTG1 and the K10+ have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The K10+'s drawing is an original parametric model shaped by measurements and a phone scan; that of its station is estimated from published pictures and manuals.
+The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The K10+'s drawing is an original parametric model shaped by measurements and a phone scan; that of its station is estimated from published pictures and manuals.
 
-`sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers and no distance to a station, and its firmware libraries are given no input or output that hangs on them: no `dock_ir.*`, or no `dock.*`, `adapter.*` and `charger.*`.
+`sim:station` names a station of this directory, by its model name, as the robot's own. It stands wherever a scene stands a station, in place of the one the scene names, and a session starts with the robot seated on it unless the caller says where it starts. The robot is seated when its `sim:charging_contacts` press the station's: facing the station with contacts ahead of the axle, backed onto it with contacts behind. A contact is `x y z` for a flat one (down on the robot, up on the station) or `x y z yaw` for an upright one that faces that way, as on the K10+ and its station.
+
+A station's `sim:beacon` has `sim:timing_us` (cell, zero pulse, one pulse, and from one frame's start to the next), the four emitters `sim:inner_left`, `sim:inner_right`, `sim:outer_left` and `sim:outer_right`, each with `sim:code`, `sim:position`, `sim:yaw_rad`, `sim:fov_rad`, `sim:vertical_fov_rad` and `sim:range`, and optionally `sim:centre_overlap`, how far a shield lets the inner beams reach past the centre line, twice over. Its attribute `sends` is `in_turn` (the default) or `together`. A robot's receivers are the three children of `sim:docking_ir_system/sim:electrical_channels`, in the order of its board's receiver inputs, each with the same figures but no code.
 
 ## What a description must have
 

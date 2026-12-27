@@ -31,9 +31,12 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - The bumper's rubber lip grips a wall no more than plastic would: two surfaces in contact take the lower friction, the wall's.
 - Its inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
 - Its software may read a full pack as low, and then refuse to start.
-- Docking and charging are not modelled.
+- The original software does not find its way back to the station. After the home key, in four runs in a simulated room, it did not come to the front of the station: at closest it passed 0.3 m from it, then drove along the walls. It never docked. Why is not known.
+- The station's infrared is modelled with estimated places and apertures, and without reflections.
+- The station's shape and contact places, the charge current and the reading of the station's voltage are estimates.
 - Its radio chip (RTL8762C) is not emulated.
 - A mop cloth or water tank put on during a run changes only its switch: no mass, friction or brush change.
+- Its processor is given one core; the RK3308 has four. With four, as virtualised, the kernel's infrared timer runs late and its receivers decode nothing.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.
 - Its original programs run only on a Mac with Apple silicon: the Linux and Windows packages carry no virtualisation helper, and the KVM backend for ARM64 Linux has never been run ([what works](../crates/hypervisor-worker/README.md#what-works)).
 - A run of its original programs gives no robot map, its console takes no typing and its transfers are not traced.

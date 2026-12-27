@@ -414,6 +414,31 @@ pub struct RobotFacts {
     pub scan_height_m: Option<f64>,
     /// The charging contacts, ahead of the axle, m.
     pub contacts_ahead_m: Option<f64>,
+    /// The description of the robot's own station.
+    pub station: Option<&'static str>,
+}
+
+impl RobotFacts {
+    /// Where the robot starts in a scene that stands a station at `at`: seated
+    /// on its own station, if it has one.
+    pub fn seated_start(&self, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, String> {
+        seated_start(self.station, self.contacts_ahead_m, at)
+    }
+}
+
+fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, String> {
+    let berth = station.zip(ahead).zip(at).map(|((station, ahead), at)| Berth::new(station, at, ahead));
+    Ok(berth.transpose()?.map(|berth| berth.seated))
+}
+
+/// A robot with a station of its own starts a session seated on the scene's,
+/// unless the caller places it.
+fn seat(spec: &mut crate::library_runner::engine::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
+    let at = spec.ground.dock.as_ref().filter(|_| matches!(start, StartPose::Dock)).map(|dock| dock.at);
+    let seated = seated_start(robot.station, robot.contacts_ahead_m, at)
+        .map_err(|detail| SessionError::InvalidArgument { detail })?;
+    spec.start = seated.unwrap_or(spec.start);
+    Ok(())
 }
 
 /// What the description `value` names says, for a test bench.
@@ -441,6 +466,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         height_m: robot.height(),
         scan_height_m: robot.scan_height(),
         contacts_ahead_m: robot.contacts_ahead_m,
+        station: robot.station,
     })
 }
 
@@ -561,12 +587,16 @@ pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> 
     spec.ground.dock.map(read).transpose()
 }
 
-/// Where the robot `robot` names stands seated in the scene's station, if the
-/// scene has one and the robot has charging contacts.
+/// Where the robot `robot` names stands seated in the scene's station, or in
+/// its own where the scene stands one, if the scene has a station and the robot
+/// has charging contacts.
 pub fn scene_berth(asset: &Path, robot: &str) -> Result<Option<Berth>, String> {
-    let ahead = robot_facts(robot)?.contacts_ahead_m;
+    let facts = robot_facts(robot)?;
     let station = scene_station(asset).map_err(|e| e.to_string())?;
-    station.zip(ahead).map(|((description, at), ahead)| Berth::new(&description, at, ahead)).transpose()
+    let berth = station.zip(facts.contacts_ahead_m).map(|((description, at), ahead)| {
+        Berth::new(facts.station.unwrap_or(&description), at, ahead)
+    });
+    berth.transpose()
 }
 
 fn existing(path: &Path, what: &str) -> SessionResult<()> {
@@ -643,8 +673,9 @@ impl EngineHost {
         }
         existing(&config.scene.asset, "scene")?;
         let command = scene_command(&config.scene.asset, &config.scene.start)?;
-        let spec = crate::library_runner::engine::SceneSpec::parse(&command)
+        let mut spec = crate::library_runner::engine::SceneSpec::parse(&command)
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
+        seat(&mut spec, robot, &config.scene.start)?;
         let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
         let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone(), objects: Vec::new() });
         let slot = |name: &str| &config.slots[&SlotId(name.into())];

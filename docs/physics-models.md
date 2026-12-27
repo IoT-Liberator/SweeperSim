@@ -127,23 +127,41 @@ The ranges are estimates of what real furniture gives.
 ## Charging dock
 
 The upright is a wall-like body. The plate is floor: the castor rides onto it.
-A robot without a charging description gets these bodies only, with no contacts
+A robot with a station of its own (`sim:station`) meets that one wherever a
+scene stands a station. A robot without a charging description gets these bodies only, with no contacts
 and no beacon.
 
-**Contacts.** Each robot pad, tilted as the chassis is, is clipped to its spring
-face and to the stroke between `min_compression` and `travel`. The robot is
+**Contacts.** A contact is flat (`x y z`: down on the robot, up on the station)
+or upright (`x y z yaw`: it faces that way). Each robot pad, tilted as the
+chassis is, is clipped to its spring face and to the stroke between `min_compression` and `travel`. The robot is
 seated when both keep at least `min_overlap_m2` of area. The S50 sits with its
-axle 0.232 m in front of the dock origin, facing it. With `sim:pilot`, a robot
+axle 0.232 m in front of the dock origin, facing it; the K10+, whose bars are
+on its rear face, 0.209 m in front, facing away. With `sim:pilot`, a robot
 that has a pilot divider first sees the pilot voltage; the supply follows after
 the start time, when the robot closes its charge gate.
 
-**Infrared.** Four emitters take turns, one slot each, sending an 8-bit code,
-highest bit first, as pulses on three receiver inputs. A receiver sees an
-emitter when each is inside the other's aperture and range and nothing in the
-scene blocks the line. A shield lets each inner beam reach only
-`centre_overlap / 2` past the centre line. A pulse that has started keeps its width.
+**Charger.** On the S50 the current and voltage limits are what the firmware
+writes to the charger. A charger enabled by a pin (`sim:charger`, the K10+'s
+MP2659) has the description's limits: a constant current until the pack's
+terminals reach the voltage, then a current that falls as the cells fill.
 
-Pad and spring positions, stroke, pilot, beam sectors and timing are estimates.
+**Infrared.** Four emitters send frames of eight cells, highest bit first, as
+pulses on three receiver inputs: each a short pulse or a long one, the bits of
+the emitter's code. The S50's station sends them in turn, one frame each; the
+K10+'s sends all four at once, so a receiver that sees several puts out long
+every cell that one of them makes long, and gets their codes together. A
+receiver sees an emitter when each is inside the other's aperture and range and
+nothing in the scene blocks the line. A shield, on the S50's station, lets each
+inner beam reach only `centre_overlap / 2` past the centre line. A pulse that
+has started keeps its width. The beams are straight lines: no reflection.
+
+The K10+'s codes and the order of its zones come from the station's and the
+robot's programs. Its step, 700 µs, is what the robot's kernel reads with its
+100 µs timer; the station's program nominally makes 500 µs.
+
+Pad and spring positions, stroke, pilot, beam sectors, the S50's timing, the
+places, directions and apertures of emitters and receivers, the K10+'s station
+and its charge current are estimates.
 The S50 receiver layout is a hypothesis from the patent family CN108879809B;
 a public teardown confirms only one front sensor. The dock's envelope and supply
 rating are from the manual.

@@ -13,6 +13,7 @@
   <model name="switchbot_k10_plus">
     <sim:profile>5</sim:profile>
     <sim:board>k10_plus_mainboard</sim:board>
+    <sim:station>switchbot_k10_plus_dock</sim:station>
     <sim:processors tightly_coupled="false">
       <sim:processor name="linux" chip="RK3308" role="both"/>
       <sim:processor name="radio" chip="RTL8762C" role="neither"/>
@@ -46,6 +47,8 @@
       <sim:wire signal="main_brush_current">linux:switch.in5</sim:wire>
       <sim:wire signal="side_brush_current">linux:switch.in6</sim:wire>
       <sim:wire signal="pack_voltage">linux:switch.in7</sim:wire>
+      <sim:wire signal="dock_voltage">linux:switch.in3</sim:wire>
+      <sim:wire signal="charge_enable" active="low">linux:GPIO2_A6</sim:wire>
       <sim:wire signal="cliff_left">linux:cliff_left.reflection</sim:wire>
       <sim:wire signal="cliff_front">linux:cliff_front.reflection</sim:wire>
       <sim:wire signal="cliff_right">linux:cliff_right.reflection</sim:wire>
@@ -59,16 +62,23 @@
       <sim:wire signal="drag_cloth" active="low">linux:GPIO1_B1</sim:wire>
       <sim:wire signal="water_tank" active="low">linux:GPIO1_B2</sim:wire>
       <sim:wire signal="dock_supply" active="low">linux:GPIO4_D4</sim:wire>
+      <!-- Three receivers, all in the bumper: two behind the front window,
+           and one behind a slot on the right, about 66 degrees clockwise from
+           forward. That the latter is the one on GPIO2_B5 follows from the
+           other two being at the front. An output is low while light
+           arrives. -->
       <sim:wire signal="dock_receiver_left" active="low">linux:GPIO1_C1</sim:wire>
       <sim:wire signal="dock_receiver_right" active="low">linux:GPIO1_C2</sim:wire>
-      <sim:wire signal="dock_receiver_rear" active="low">linux:GPIO2_B5</sim:wire>
+      <sim:wire signal="dock_receiver_right_side" active="low">linux:GPIO2_B5</sim:wire>
       <sim:wire signal="unidentified_input" active="low">linux:GPIO1_D0</sim:wire>
       <sim:wire signal="scanner_power" active="high">linux:GPIO1_A2</sim:wire>
       <sim:wire signal="service_console">linux:UART2</sim:wire>
     </sim:wires>
     <!-- Parts beside the processor: name, part, the chip's places, options.
          Unconfirmed: the voltages of the floor sensors (`dark`, `floor`), the
-         divider in front of the pack's voltage and the scanner module. Measured on
+         dividers in front of the pack's and the station's voltage (the latter
+         chosen so that 24 V reads what the software takes for a station) and
+         the scanner module. Measured on
          a K10+: where the scanner's angles start (`zero`, degrees clockwise from
          forward).
          Floor sensors: the device tree names four converter inputs, the running
@@ -82,7 +92,7 @@
     <sim:circuits>
       <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>
       <sim:circuit processor="linux">clock hym8563 I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00</sim:circuit>
-      <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11</sim:circuit>
+      <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11 dock_divider=28</sim:circuit>
       <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 active=low dark=0.2 floor=1.4</sim:circuit>
@@ -730,56 +740,55 @@
     <sim:sensors>
       <!-- The dust bin's switch. -->
       <sim:switches/>
-      <!-- The contacts' places are unconfirmed: they only stand in. -->
-      <sim:charging_contacts stand_in="true">
-        <sim:size>0.02 0.012</sim:size>
-        <sim:left>0.095 0.03 0</sim:left>
-        <sim:right>0.095 -0.03 0</sim:right>
+      <!-- Two upright bars on the rear face, one each side of the dust bin,
+           about 33 degrees from straight back: the robot backs onto its
+           station. Width and height, then for each its place and the way it
+           faces (radians from forward), from a phone scan. -->
+      <sim:charging_contacts>
+        <sim:size>0.022 0.004</sim:size>
+        <sim:left>-0.104 0.0675 0.022 2.565634</sim:left>
+        <sim:right>-0.104 -0.0675 0.022 -2.565634</sim:right>
       </sim:charging_contacts>
-      <!-- The station and docking are not modelled correctly: these places and
-           apertures are another robot's pattern, so that the body has them. -->
-      <sim:docking_ir_system stand_in="true">
-        <sim:max_detection_range>3</sim:max_detection_range>
+      <!-- The three infrared receivers, all in the bumper, their middles 50 mm
+           above the floor (measured by hand on a K10+, to about 2 mm; that of the
+           right-hand slot read off a photograph with both). Two look forward
+           through the window at the front, one a little left and one a little
+           right of forward; the third looks out about 66 degrees right of
+           forward through the slot there. The window and the slot are
+           placed by a phone scan; the receivers' places behind them, their
+           directions, apertures and ranges are estimates. -->
+      <sim:docking_ir_system>
         <sim:receivers>
-          <sim:front_center>
-            <sim:position>0.123 0 0.048</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
-          </sim:front_center>
           <sim:front_left>
-            <sim:position>0.106 0.061 0.048</sim:position>
-            <sim:yaw_rad>0.523599</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 0.015 0.05</sim:position>
           </sim:front_left>
+          <sim:right_side>
+            <sim:position>0.049 -0.11 0.05</sim:position>
+          </sim:right_side>
           <sim:front_right>
-            <sim:position>0.106 -0.061 0.048</sim:position>
-            <sim:yaw_rad>-0.523599</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 -0.015 0.05</sim:position>
           </sim:front_right>
         </sim:receivers>
-        <sim:top_omnidirectional_beacon>
-          <sim:position>0 0 0.092</sim:position>
-          <sim:fov_rad>6.283185</sim:fov_rad>
-        </sim:top_omnidirectional_beacon>
+        <!-- In the order of the board's receivers: left, right side, right. -->
         <sim:electrical_channels>
           <sim:front_left>
-            <sim:position>0.12 0.015 0.048</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 0.015 0.05</sim:position>
+            <sim:yaw_rad>0.35</sim:yaw_rad>
+            <sim:fov_rad>1.396263</sim:fov_rad>
             <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
             <sim:range>3</sim:range>
           </sim:front_left>
-          <sim:top>
-            <sim:position>0 0 0.092</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>6.283185307179586</sim:fov_rad>
-            <sim:vertical_fov_rad>1.570796</sim:vertical_fov_rad>
-            <sim:range>1.5</sim:range>
-          </sim:top>
+          <sim:right_side>
+            <sim:position>0.049 -0.11 0.05</sim:position>
+            <sim:yaw_rad>-1.151917</sim:yaw_rad>
+            <sim:fov_rad>1.22173</sim:fov_rad>
+            <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+            <sim:range>3</sim:range>
+          </sim:right_side>
           <sim:front_right>
-            <sim:position>0.12 -0.015 0.048</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 -0.015 0.05</sim:position>
+            <sim:yaw_rad>-0.35</sim:yaw_rad>
+            <sim:fov_rad>1.396263</sim:fov_rad>
             <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
             <sim:range>3</sim:range>
           </sim:front_right>
@@ -822,6 +831,12 @@
         <sim:mode_strong>26</sim:mode_strong>
         <sim:mode_max>30</sim:mode_max>
       </sim:power_consumption_watts>
+      <!-- What the charger (MP2659, four cells) gives the pack: a constant
+           current, then a constant voltage. The current is an estimate. -->
+      <sim:charger>
+        <sim:current_a>1.3</sim:current_a>
+        <sim:voltage_v>16.8</sim:voltage_v>
+      </sim:charger>
       <!-- A four-cell pack: the curve and the thermal figures are estimates. -->
       <sim:battery_feedback>
         <sim:initial_soc>0.85</sim:initial_soc>

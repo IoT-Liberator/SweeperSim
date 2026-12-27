@@ -186,3 +186,129 @@ fn dock_pose_and_filename_survive_the_scene_command() {
     assert_eq!(spec, read);
     assert!(GroundSpec::split("lidar 1 1 1 0 0 0 . dock=1,2,NaN,x").is_err());
 }
+
+#[test]
+fn a_robot_backs_onto_the_station_of_its_own() {
+    let robot =
+        description::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf")).unwrap();
+    // The scene names the S50's station: the K10+ meets its own there.
+    let station = Dock::load_for(&fixture([1., 2., PI / 2.]), Pose::IDENTITY, &robot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(station.supply, [24., 1.5]);
+    let at = |y, yaw| Body {
+        pose: [1., y, yaw],
+        ..Body::default()
+    };
+    assert!(station.seated(&at(2.2095, PI / 2.)));
+    assert!(!station.seated(&at(2.2095, -PI / 2.)));
+    assert!(!station.seated(&at(2.24, PI / 2.)));
+    // Upright bars also meet with the body tilted back onto its castor.
+    assert!(station.seated(&Body {
+        z: 0.0018,
+        pitch: 0.024,
+        ..at(2.2095, PI / 2.)
+    }));
+}
+
+/// The K10+'s station, standing at the origin, and the robot it serves.
+fn k10_station() -> (Dock, std::sync::Arc<description::Robot>) {
+    let text = include_str!("../../../../robots/k10-plus/robot.sdf");
+    let robot = std::sync::Arc::new(description::Robot::parse(text).unwrap());
+    let station = Dock::load_for(&fixture([0.; 3]), Pose::IDENTITY, &robot).unwrap().unwrap();
+    (station, robot)
+}
+
+/// The K10+ station's emitters, as bits of a mask.
+const CL: u8 = 1;
+const CR: u8 = 2;
+const L: u8 = 4;
+const R: u8 = 8;
+
+#[test]
+fn emitters_that_send_together_reach_a_receiver_as_one_frame() {
+    let (station, _) = k10_station();
+    let step = 700 * (crate::tick::PER_MS / 1000);
+    // Which of the eight cells of a frame each emitter makes long.
+    let long_cell = [(L, 3), (R, 4), (CL, 5), (CR, 6)];
+    for mask in 0..16u8 {
+        let mut ir = Infrared::lit_by(&station);
+        ir.receive([mask; 3]);
+        // One frame and its pause, looked at once a step.
+        let mut levels = Vec::new();
+        for at in 0..140 {
+            ir.drive(at * step);
+            levels.push(ir.high);
+        }
+        let mut expected = vec![[true; 3]; 140];
+        for cell in 0..8 {
+            let long = long_cell.iter().any(|&(emitter, at)| mask & emitter != 0 && at == cell);
+            let low = if mask == 0 { 0 } else if long { 4 } else { 1 };
+            expected[cell * 5..][..low].fill([false; 3]);
+        }
+        assert_eq!(levels, expected, "emitters {mask:04b}");
+    }
+}
+
+#[test]
+fn receivers_that_see_different_emitters_end_their_pulses_each_at_its_time() {
+    let (station, _) = k10_station();
+    let step = 700 * (crate::tick::PER_MS / 1000);
+    let mut ir = Infrared::lit_by(&station);
+    ir.receive([L, CL, 0]);
+    // Cell 3 is long for L and short for CL.
+    ir.drive(15 * step);
+    assert_eq!(ir.high, [false, false, true]);
+    assert_eq!(ir.next, Some(16 * step));
+    ir.drive(16 * step);
+    assert_eq!(ir.high, [false, true, true]);
+    assert_eq!(ir.next, Some(19 * step));
+    ir.drive(19 * step);
+    assert_eq!(ir.high, [true; 3]);
+    assert_eq!(ir.next, Some(20 * step));
+}
+
+/// What the K10+'s receivers see with the robot's centre at `x`, `y` of its
+/// station's frame, heading `yaw`.
+fn k10_sees(x: f64, y: f64, yaw: f64) -> [u8; 3] {
+    let (station, robot) = k10_station();
+    let receivers = robot.charging.as_ref().unwrap().receivers.clone();
+    let scene = crate::sensors::lidar::Lidar::new(100, 100, 0.05, &".".repeat(10000), [2.5, 2.5, 0.], 0, [0.; 3]).unwrap();
+    let body = Body { pose: [x - robot.shell_x * yaw.cos(), y - robot.shell_x * yaw.sin(), yaw], ..Body::default() };
+    station.beacon.as_ref().unwrap().visible(0, &receivers, &body, &scene)
+}
+
+/// Crossing in front of the station, each front receiver goes through the
+/// seven zones its software steers by, L on the left of a robot that faces it.
+#[test]
+fn a_robot_crossing_in_front_of_the_k10_station_sees_the_zones_in_order() {
+    for x in [0.35, 0.5, 0.8] {
+        // The front receivers, ahead of the centre and to one side of it.
+        for (receiver, left_of_centre) in [(0, 0.015), (2, -0.015)] {
+            // Across 17 degrees to each side of the emitters, a millimetre a step.
+            let half = (300. * (x - 0.121 - 0.07)) as i32;
+            let mut zones: Vec<u8> = Vec::new();
+            for millimetres in -half..=half {
+                // The robot faces the station: its left is the station's -Y.
+                let y = f64::from(millimetres) / 1000. + left_of_centre;
+                let mask = k10_sees(x, y, PI)[receiver];
+                if zones.last() != Some(&mask) {
+                    zones.push(mask);
+                }
+            }
+            let order = [L, L | CL, CL, CL | CR, CR, CR | R, R];
+            assert_eq!(zones, order, "at {x} m, receiver {receiver}");
+        }
+    }
+}
+
+#[test]
+fn each_k10_receiver_sees_only_what_lies_in_its_field() {
+    let [left, side, right] = k10_sees(0.45, 0., PI);
+    assert!(left != 0 && right != 0 && side == 0, "facing the station: {left} {side} {right}");
+    assert_eq!(k10_sees(0.45, 0., 0.), [0; 3], "back to the station");
+    // Turned so that the slot on its right faces the station.
+    let [left, side, right] = k10_sees(0.45, 0., -PI + 1.151917);
+    assert!(left == 0 && side != 0 && right == 0, "side on: {left} {side} {right}");
+    assert_eq!(k10_sees(0.45, 0., PI / 2.), [0; 3], "left side to the station");
+}

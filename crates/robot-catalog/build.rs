@@ -22,16 +22,29 @@ fn main() {
             panic!("robots/registry.tsv: five tab-separated fields, not {line:?}");
         };
         let id: u32 = id.parse().expect("robots/registry.tsv: the id is a number");
+        // Watching the directory notices a station added to it.
+        println!("cargo:rerun-if-changed={}", robots.join(dir).display());
         let file = robots.join(dir).join("robot.sdf");
-        println!("cargo:rerun-if-changed={}", file.display());
         let sdf = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         let (name, side_brushes, turret) = facts::read(&sdf);
         max_id = max_id.max(id);
+        let dock = robots.join(dir).join("dock.sdf");
+        let station = match fs::read_to_string(&dock) {
+            Ok(sdf) => format!(
+                "Some(Station {{ name: {station:?}, sdf: include_str!({file:?}), \
+                 resource_uri: {uri:?}, resource_name: {resource:?} }})",
+                station = facts::read(&sdf).0,
+                file = dock.display().to_string(),
+                uri = format!("sweepersim://dock/{name}.sdf"),
+                resource = format!("{short} dock model"),
+            ),
+            Err(_) => "None".into(),
+        };
         writeln!(
             entries,
             "Entry {{ id: {id}, dir: {dir:?}, name: {name:?}, title: {title:?}, app_title: {app_title:?}, \
              sdf: include_str!({file:?}), side_brushes: {side_brushes}, turret: {turret}, \
-             resource_uri: {uri:?}, resource_name: {resource:?} }},",
+             resource_uri: {uri:?}, resource_name: {resource:?}, station: {station} }},",
             file = file.display().to_string(),
             uri = format!("sweepersim://robot/{name}.sdf"),
             resource = format!("{short} model"),

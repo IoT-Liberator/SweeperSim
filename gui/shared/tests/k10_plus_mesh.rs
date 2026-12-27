@@ -171,7 +171,7 @@ fn the_drawing_fits_the_description() {
     near("side brush", drawn, sweep, PLACE);
     assert!(bone("SideB").next().is_none(), "one side brush");
 
-    // What the underside shows of the floor sensors and the contacts.
+    // What the underside shows of the floor sensors.
     let below = |colour: u32, x: f64, y: f64, within: f64| {
         all.iter().filter(move |v| {
             v.bone == "Case"
@@ -180,45 +180,71 @@ fn the_drawing_fits_the_description() {
                 && (v.at[0] - x).hypot(v.at[1] - y) < within
         })
     };
-    let sensors = ["cliff_left", "cliff_front", "cliff_right"].map(|name| (name, millimetres(sdf, name, "pose")));
+    let sensors = ["cliff_left", "cliff_front", "cliff_right"]
+        .map(|name| (name, millimetres(sdf, name, "pose")));
     for (sensor, p) in &sensors {
         let (low, high) = bounds(below(GLASS, p[0], p[1], 2. * PLACE));
         let off = ((low[0] + high[0]) / 2. - p[0]).hypot((low[1] + high[1]) / 2. - p[1]);
         near(sensor, off, 0., PLACE);
     }
     // And no window of a sensor the robot does not have.
-    for v in all.iter().filter(|v| v.bone == "Case" && v.colour == GLASS && v.at[2] < UNDERSIDE) {
-        let nearest = sensors.iter().map(|(_, p)| (v.at[0] - p[0]).hypot(v.at[1] - p[1]));
+    for v in all
+        .iter()
+        .filter(|v| v.bone == "Case" && v.colour == GLASS && v.at[2] < UNDERSIDE)
+    {
+        let nearest = sensors
+            .iter()
+            .map(|(_, p)| (v.at[0] - p[0]).hypot(v.at[1] - p[1]));
         let nearest = nearest.fold(f64::INFINITY, f64::min);
-        assert!(nearest < 2. * PLACE, "a window no sensor looks through at {:?}", v.at);
-    }
-    // Places the description marks as stand-ins are another robot's pattern:
-    // the drawing is not held to them.
-    let measured = |node: Node| node.attribute("stand_in") != Some("true");
-    let contacts = child(sdf, "charging_contacts");
-    if measured(contacts) {
-        let size = millimetres(contacts, "charging_contacts", "size");
-        for contact in ["left", "right"] {
-            let p = millimetres(contacts, contact, contact);
-            let (low, high) = bounds(below(GOLD, p[0], p[1], 2. * PLACE));
-            for k in 0..2 {
-                near(contact, (low[k] + high[k]) / 2., p[k], PLACE);
-                near(contact, high[k] - low[k], size[k], SIZE);
-            }
-        }
+        assert!(
+            nearest < 2. * PLACE,
+            "a window no sensor looks through at {:?}",
+            v.at
+        );
     }
 
-    // The docking receivers look out through the bumper.
-    let docking = child(sdf, "docking_ir_system");
-    if measured(docking) {
-        let receivers = child(docking, "receivers");
-        for receiver in ["front_center", "front_left", "front_right"] {
-            let p = millimetres(receivers, receiver, "position");
-            let off = bone("Bumper")
-                .filter(|v| v.colour == GLASS)
-                .map(|v| (0..3).map(|k| (v.at[k] - p[k]).powi(2)).sum::<f64>().sqrt())
-                .fold(f64::INFINITY, f64::min);
-            near(receiver, off, 0., PLACE);
+    // The two charging bars on the rear face: width across the way each faces,
+    // height upright.
+    let contacts = child(sdf, "charging_contacts");
+    let size = millimetres(contacts, "charging_contacts", "size");
+    for contact in ["left", "right"] {
+        let p = millimetres(contacts, contact, contact);
+        let yaw = p[3] / 1000.;
+        let bar = all.iter().filter(|v| {
+            v.bone == "Case"
+                && v.colour == GOLD
+                && (v.at[0] - p[0]).hypot(v.at[1] - p[1]) < 2. * PLACE
+        });
+        let turned: Vec<Vertex> = bar
+            .map(|v| {
+                let [x, y] = [v.at[0] - p[0], v.at[1] - p[1]];
+                let out = x * yaw.cos() + y * yaw.sin();
+                let across = y * yaw.cos() - x * yaw.sin();
+                Vertex {
+                    at: [across, v.at[2] - p[2], out],
+                    bone: v.bone.clone(),
+                    colour: v.colour,
+                    bristles: v.bristles,
+                }
+            })
+            .collect();
+        let (low, high) = bounds(turned.iter());
+        for k in 0..2 {
+            near(contact, (low[k] + high[k]) / 2., 0., PLACE);
+            near(contact, high[k] - low[k], size[k], SIZE);
         }
+        near(contact, high[2], 0., PLACE);
+    }
+
+    // The docking receivers look out through the bumper: two behind the front
+    // window, one behind the slot on the right.
+    let receivers = child(sdf, "receivers");
+    for receiver in ["front_left", "front_right", "right_side"] {
+        let p = millimetres(receivers, receiver, "position");
+        let off = bone("Bumper")
+            .filter(|v| v.colour == GLASS)
+            .map(|v| (0..3).map(|k| (v.at[k] - p[k]).powi(2)).sum::<f64>().sqrt())
+            .fold(f64::INFINITY, f64::min);
+        near(receiver, off, 0., PLACE);
     }
 }

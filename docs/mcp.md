@@ -126,7 +126,7 @@ stays readable, and `session_reset` loads the current build again.
 robot can list; `sweepersim://linux-boot`; the two C headers under
 `sweepersim://abi/`; example libraries under `sweepersim://example/`; the robot
 descriptions (`sweepersim://robot/<id>.sdf`); the dock
-(`sweepersim://dock/roborock_s50.sdf`); and the [scenes](#scenes).
+(`sweepersim://dock/roborock_s50.sdf`, `sweepersim://dock/switchbot_k10_plus.sdf`); and the [scenes](#scenes).
 
 Prompts: `write_firmware`, `debug_crash`, `bringup_linux`.
 

@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
+  <!-- The station of the K10+. Every figure here is an estimate: none was
+       measured on a station. The footprint and height are those of the drawn
+       station (dock/), itself taken from published pictures.
+       Origin on floor at centre of rear edge. +X into room. The robot backs
+       onto the plate and stands with its rear to the upright, its two bars
+       against the two springs. -->
+  <model name="switchbot_k10_plus_dock">
+    <static>true</static>
+    <link name="base">
+      <collision name="upright">
+        <pose>0.04 0 0.1615 0 0 0</pose>
+        <geometry><box><size>0.08 0.261 0.323</size></box></geometry>
+      </collision>
+      <collision name="plate">
+        <pose>0.145 0 0.0005 0 0 0</pose>
+        <geometry><box><size>0.13 0.261 0.001</size></box></geometry>
+      </collision>
+    </link>
+    <!-- Upright springs in front of the upright, mating with the robot's left
+         and right bars: each faces the bar it meets (x y z at free length,
+         then radians from +X), and gives way along that line. Width and height
+         of the face, maximum stroke and minimum compression in metres.
+         Require a quarter of each spring face in contact (m²). -->
+    <sim:contacts>
+      <sim:left>0.11 0.0675 0.025 -0.575959</sim:left>
+      <sim:right>0.11 -0.0675 0.025 0.575959</sim:right>
+      <sim:size>0.012 0.012</sim:size>
+      <sim:travel>0.009</sim:travel>
+      <sim:min_compression>0.001</sim:min_compression>
+      <sim:min_overlap_m2>0.000036</sim:min_overlap_m2>
+    </sim:contacts>
+    <sim:supply>24 1.5</sim:supply> <!-- V and A; the robot senses a 24 V input -->
+    <!-- Four infrared emitters, L, CL, CR and R, that send their frames of
+         eight cells at the same time, highest bit first. A cell is five steps:
+         a zero is light for one step, a one for four. Each emitter has one long
+         cell of its own (codes 16, 4, 2 and 8), so a receiver that sees several
+         gets their codes together. Which emitter sends which code, and that the
+         frames start together, come from the station's and the robot's programs.
+
+         Timing in us: cell, zero pulse, one pulse, from one frame to the next.
+         The step is 700 us: the robot's kernel looks at its receivers every
+         100 us and takes a zero for 6 to 8 looks and a cell for 33 to 39, so
+         the 500 us that the station's program nominally makes would not be
+         read, and the station's clock is taken to run that much slower, pause
+         of 100 steps and all.
+
+         Places, axes and apertures are estimates: the emitters stand behind
+         the front of the upright at the height of the receivers, L and R wide
+         and turned outwards, CL and CR narrow and crossing over, so that a
+         robot passing in front sees L, L and CL, CL, CL and CR, CR, CR and R,
+         then R. L is on the left of a robot that faces the station. -->
+    <sim:beacon sends="together">
+      <sim:timing_us>3500 700 2800 98000</sim:timing_us>
+      <sim:inner_left>
+        <sim:code>4</sim:code>
+        <sim:position>0.07 -0.002 0.05</sim:position>
+        <sim:yaw_rad>-0.078540</sim:yaw_rad>
+        <sim:fov_rad>0.261799</sim:fov_rad>
+        <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>
+        <sim:range>3</sim:range>
+      </sim:inner_left>
+      <sim:inner_right>
+        <sim:code>2</sim:code>
+        <sim:position>0.07 0.002 0.05</sim:position>
+        <sim:yaw_rad>0.078540</sim:yaw_rad>
+        <sim:fov_rad>0.261799</sim:fov_rad>
+        <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>
+        <sim:range>3</sim:range>
+      </sim:inner_right>
+      <sim:outer_left>
+        <sim:code>16</sim:code>
+        <sim:position>0.07 -0.006 0.05</sim:position>
+        <sim:yaw_rad>-0.584685</sim:yaw_rad>
+        <sim:fov_rad>0.925025</sim:fov_rad>
+        <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>
+        <sim:range>3</sim:range>
+      </sim:outer_left>
+      <sim:outer_right>
+        <sim:code>8</sim:code>
+        <sim:position>0.07 0.006 0.05</sim:position>
+        <sim:yaw_rad>0.584685</sim:yaw_rad>
+        <sim:fov_rad>0.925025</sim:fov_rad>
+        <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>
+        <sim:range>3</sim:range>
+      </sim:outer_right>
+    </sim:beacon>
+  </model>
+</sdf>

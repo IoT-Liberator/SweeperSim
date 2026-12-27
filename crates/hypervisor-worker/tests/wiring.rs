@@ -145,7 +145,9 @@ fn a_floor_sensor_is_lit_at_the_pad_level_its_line_says() {
         let line = format!("a reflective SARADC_IN3 emitter=GPIO2_B4 {active} dark=0.2");
         wiring.add(&mut chip, &line).unwrap();
         let reflection = wiring.point("a.reflection").unwrap();
-        wiring.set(&mut chip, reflection, &Value::Numbers(vec![1.4])).unwrap();
+        wiring
+            .set(&mut chip, reflection, &Value::Numbers(vec![1.4]))
+            .unwrap();
         // The pad is an output, low and then high.
         assert!(chip.write(GPIO2 + 0x04, 4, 1 << 12));
         let read = [(0, 1), (1 << 12, 2)].map(|(level, millisecond)| {

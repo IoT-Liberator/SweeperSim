@@ -87,7 +87,7 @@ No firmware is included. The packages hold the desktop app; build the command li
 
 ## Known limits
 
-The K10+'s docking and charging are not modelled, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/known-limits.md).
+The K10+ starts on its station and charges there, but it does not yet find its way back to it, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/known-limits.md).
 
 ## Packages
 

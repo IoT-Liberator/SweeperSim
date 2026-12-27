@@ -2,7 +2,17 @@
 
 [`robot.sdf`](robot.sdf) describes the K10+ for the simulator. This page says how its figures are obtained and what each rests on, so that any owner can repeat the measurements on their own robot and improve them. The purpose is interoperability: running the robot's own software, and other software, against a faithful model of the body. What the simulated robot does differently is in the [known limits](../../docs/known-limits.md#switchbot-k10).
 
-The drawing of the robot in the apps (`robot/`) is an original parametric model made for this project, Apache-2.0, shaped by the figures below and a phone scan of a K10+; no photograph or scan is part of it. The drawing of the station (`dock/`) is estimated from published pictures and manuals, not measured. The station is only drawn: nothing simulates it.
+The drawing of the robot in the apps (`robot/`) is an original parametric model made for this project, Apache-2.0, shaped by the figures below and a phone scan of a K10+; no photograph or scan is part of it. The drawing of the station (`dock/`) is estimated from published pictures and manuals, not measured.
+
+## The station
+
+[`dock.sdf`](dock.sdf) is the K10+'s own station: it stands wherever a scene stands one, and a session starts with the robot backed onto it. While the robot's contacts press the station's, its charger sees a 24 V supply: it says so on a pin and on an analog input, and charges the pack while the software enables it, at a constant current and then, with the pack's terminals held at 16.8 V, at a falling one, as the MP2659 on the board does; the pack is full at 16.48 V.
+
+Four infrared emitters in the station send their codes at the same time, and the robot steers by which of them each of its receivers sees. Placed in each of the seven zones in front of the station, the original kernel in the simulator reads the codes expected there, on all three receivers. The receivers' middles are 50 mm above the floor (measured by hand on a K10+, about 2 mm either way); the directions and apertures of emitters and receivers are estimates. The original software does not yet [find its way back](../../docs/known-limits.md#switchbot-k10) to the station.
+
+The robot backs onto its station: its two charging bars are on its rear face, about 33 degrees to each side of straight back, 135 mm apart, as a phone scan puts them. Of its three infrared receivers two look forward through the front window; the third looks out about 66 degrees right of forward, through the dark slot on that side of the bumper. That the third is the one on `GPIO2_B5` follows from the other two being at the front.
+
+Every figure of the station and of the charger is an estimate: the station's shape and contact places, its supply's current, the charge current and the divider in front of the station's voltage. None was measured on a station: the recordings of a K10+ were made away from it.
 
 ## In an app
 

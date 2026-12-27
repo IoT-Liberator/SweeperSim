@@ -6,9 +6,8 @@ use sweep_core::{Pack, Wheel};
 use sweep_interface::{Motor, Navigator};
 use sweepersim_firmware::{firmware, Firmware, Refusal, Robot, Step};
 
-/// A four-cell pack, not measured. No current is set: the robot does not list a
-/// charger the firmware would drive.
-const PACK: Pack = Pack { charge_a: 0.0, low_v: 13.5, charged_v: 16.0 };
+/// A four-cell pack and the current its charger gives, not measured.
+const PACK: Pack = Pack { charge_a: 1.3, low_v: 13.5, charged_v: 16.0 };
 
 /// 11.33 rad/s on a wheel of 30 mm, from its description; a wheel rolling free
 /// there draws some 50 mA. Neither is measured.
@@ -23,7 +22,10 @@ struct K10Plus {
 
 impl Firmware for K10Plus {
     fn start(robot: &Robot) -> Result<Self, Refusal> {
-        Ok(Self { motor: Motor::new(robot, WHEEL, PACK)?, navigator: Navigator::new(robot, PACK)?, status: None })
+        let mut navigator = Navigator::new(robot, PACK)?;
+        // The K10+ starts on its station with its rear to it.
+        navigator.leave_forward();
+        Ok(Self { motor: Motor::new(robot, WHEEL, PACK)?, navigator, status: None })
     }
 
     fn step(&mut self, step: &mut Step) -> Result<(), Refusal> {

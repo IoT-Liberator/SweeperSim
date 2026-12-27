@@ -196,8 +196,14 @@ impl Robot {
         if let Some((slot, circuit)) = circuits.iter().find(|(slot, _)| missing(slot)) {
             return Err(format!("sim:circuits: {}: there is no processor {slot}", circuit.name));
         }
+        let station = declaration(&model, "station", &[], None)?.map(|e| {
+            let name = e.node.text().map_or("", str::trim);
+            let found = sweepersim_robot_catalog::station(name);
+            found.map(|s| s.sdf).ok_or_else(|| format!("{}: there is no station {name}", e.path))
+        }).transpose()?;
         let pads = charging_pads(&model)?;
         let mut robot = Self {
+            station,
             wires,
             circuits,
             power_circuit: None,
@@ -206,8 +212,7 @@ impl Robot {
             radius,
             shell_x: -axle,
             contacts_ahead_m: pads
-                .filter(|_| !stands_in(&model, "charging_contacts"))
-                .map(|[left, right]| (left[0] + right[0]) / 2.0 - axle),
+                .map(|[left, right]| (left.at[0] + right.at[0]) / 2.0 - axle),
             drive_limits: drive_limits(&model)?,
             mop_attached: mop_says(&model, "attached"),
             cliff,
@@ -303,11 +308,15 @@ fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lid
     })
 }
 
-/// The two places of `sim:charging_contacts`, where the description gives both.
-fn charging_pads(model: &Element) -> Result<Option<[[f64; 3]; 2]>, String> {
+/// The two contacts of `sim:charging_contacts`, where the description gives both.
+fn charging_pads(model: &Element) -> Result<Option<[crate::dock::Contact; 2]>, String> {
     let Ok(pads) = model.sim("sensors").and_then(|s| s.sim("charging_contacts")) else { return Ok(None) };
     let (Ok(left), Ok(right)) = (pads.sim("left"), pads.sim("right")) else { return Ok(None) };
-    Ok(Some([left.numbers()?, right.numbers()?]))
+    let contact = |e: Element| {
+        let parsed = crate::dock::Contact::parse(e.node.text().unwrap_or_default());
+        parsed.ok_or_else(|| format!("{}: expected x y z, and a yaw for an upright contact", e.path))
+    };
+    Ok(Some([contact(left)?, contact(right)?]))
 }
 
 /// Whether `sim:mop_module` says `tag` is true.
@@ -494,20 +503,9 @@ fn processors(model: &Element) -> Result<(Vec<ProcessorSpec>, Option<bool>), Str
     Ok((all, tightly_coupled))
 }
 
-/// Whether the `sim:sensors` element `part` says `stand_in="true"`: its places
-/// are another robot's, there for the body's sake, and the robot is not told
-/// as having them.
-fn stands_in(model: &Element, part: &str) -> bool {
-    let part = model.sim("sensors").and_then(|s| s.sim(part));
-    part.is_ok_and(|part| part.node.attribute("stand_in") == Some("true"))
-}
-
-/// The `sim:position` of every `sim:docking_ir_system` receiver that is the
-/// robot's own; none without one.
+/// The `sim:position` of every `sim:docking_ir_system` receiver; none without
+/// one.
 fn dock_receivers(model: &Element) -> Result<Vec<[f64; 3]>, String> {
-    if stands_in(model, "docking_ir_system") {
-        return Ok(Vec::new());
-    }
     let Ok(list) = model.sim("sensors").and_then(|s| s.sim("docking_ir_system")).and_then(|s| s.sim("receivers")) else {
         return Ok(Vec::new());
     };

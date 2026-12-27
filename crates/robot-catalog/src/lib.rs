@@ -24,6 +24,28 @@ pub struct Entry {
     /// The description as an MCP resource.
     pub resource_uri: &'static str,
     pub resource_name: &'static str,
+    /// The robot's station, from the `dock.sdf` beside its description.
+    pub station: Option<Station>,
+}
+
+/// A station a built-in robot charges at.
+#[derive(Clone, Copy, Debug)]
+pub struct Station {
+    /// The SDF model name, which a robot's `sim:station` takes.
+    pub name: &'static str,
+    /// The text of `dock.sdf`.
+    pub sdf: &'static str,
+    /// The description as an MCP resource.
+    pub resource_uri: &'static str,
+    pub resource_name: &'static str,
+}
+
+/// The station with this model name.
+pub fn station(name: &str) -> Option<Station> {
+    ROBOTS
+        .iter()
+        .filter_map(|r| r.station)
+        .find(|s| s.name == name)
 }
 
 include!(concat!(env!("OUT_DIR"), "/robots.rs"));

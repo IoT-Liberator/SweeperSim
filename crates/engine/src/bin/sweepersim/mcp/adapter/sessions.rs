@@ -84,7 +84,8 @@ impl Adapter {
         let scrub = self.scrub(&dir.0, &copies);
         // A board may be silent while it loads; give it more time.
         let limit = Duration::from_secs(if board { self.options.hang * 6 } else { self.options.hang });
-        let start = recipe.start.unwrap_or(recipe.scene.start);
+        let seated = model.facts.seated_start(recipe.scene.station_at()).map_err(invalid)?;
+        let start = recipe.start.or(seated).unwrap_or(recipe.scene.start);
         let mut record = Record::new(recipe.scene.clone(), &model.facts, start, Value::Object(described));
         let mut process = Process::spawn(dir, init, scrub, limit)?;
         let done = process.wait(&mut record, &mut |_| false)?;

@@ -51,6 +51,11 @@ impl Charging {
         }
     }
 
+    /// A station stands in the scene.
+    pub fn stationed(&self) -> bool {
+        self.supply[1] > 0.
+    }
+
     pub fn next_sample(&self) -> u64 {
         self.last + crate::physics::SPAN
     }

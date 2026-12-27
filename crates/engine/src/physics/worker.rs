@@ -301,10 +301,8 @@ impl Worker {
         let scan = self.lidar.as_ref()?;
         let dock = scan.dock.as_ref()?;
         let rx = &dock.board.as_ref()?.receivers;
-        Some(Signal::Dock {
-            seated: dock.seated(body),
-            masks: self.faults.ir(dock.beacon.visible(now, rx, body, scan)),
-        })
+        let seen = dock.beacon.as_ref().map_or([0; 3], |beacon| beacon.visible(now, rx, body, scan));
+        Some(Signal::Dock { seated: dock.seated(body), masks: self.faults.ir(seen) })
     }
 
     /// Re-evaluate the optical paths at actual bit starts. A start on the
@@ -312,11 +310,12 @@ impl Worker {
     pub(super) fn dock_pulses(&self, path: Path, now: u64, events: &mut Vec<Event>) {
         let Some(scan) = &self.lidar else { return };
         let Some(dock) = &scan.dock else { return };
-        let Some(board) = &dock.board else { return };
-        let timing = dock.beacon.timing_ticks();
+        let Some(receivers) = dock.board.as_ref().map(|board| &board.receivers) else { return };
+        let Some(beacon) = &dock.beacon else { return };
+        let timing = beacon.timing_ticks();
         let mut tick = crate::dock::ir_paths::next_pulse(now, timing);
         while tick < path.start + SPAN {
-            let masks = self.faults.ir(dock.beacon.visible(tick, &board.receivers, &path.at(tick), scan));
+            let masks = self.faults.ir(beacon.visible(tick, receivers, &path.at(tick), scan));
             events.push(Event {
                 tick,
                 signal: Signal::DockIr { masks },

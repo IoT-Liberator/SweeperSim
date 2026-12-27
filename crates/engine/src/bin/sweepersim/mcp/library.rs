@@ -71,7 +71,7 @@ macro_rules! resource {
 
 pub const RESOURCES: &[Resource] = &all_resources();
 
-/// Everything but the robot descriptions and the dock.
+/// Everything but the robot descriptions and their stations.
 const COMMON: &[Resource] = &[
     resource!("sweepersim://guide", "User guide", "text/markdown", "Start here: workflow, every tool, limits and errors.", text!("docs/mcp.md")),
     resource!("sweepersim://linux-boot", "Booting your own Linux", "text/markdown", "Boot directory, entry state, memory map, timer and devices of the emulated R16; what a kernel must satisfy.", text!("docs/linux-boot.md")),
@@ -83,13 +83,20 @@ const COMMON: &[Resource] = &[
     resource!("sweepersim://example/minimal.c", "Example firmware in C", "text/x-c", "The same firmware in C.", text!("examples/minimal-universal/minimal.c")),
 ];
 
-const DOCK_RESOURCE: Resource = resource!("sweepersim://dock/roborock_s50.sdf", "S50 dock model", "application/xml", "Geometry of the charging dock.", DOCK);
+const STATIONS: usize = {
+    let (mut count, mut r) = (0, 0);
+    while r < sweepersim_robot_catalog::ROBOTS.len() {
+        count += sweepersim_robot_catalog::ROBOTS[r].station.is_some() as usize;
+        r += 1;
+    }
+    count
+};
 
-const COUNT: usize = COMMON.len() + sweepersim_robot_catalog::ROBOTS.len() + 1;
+const COUNT: usize = COMMON.len() + sweepersim_robot_catalog::ROBOTS.len() + STATIONS;
 
-/// [`COMMON`], one description per robot, the dock.
+/// [`COMMON`], one description per robot, then the stations.
 const fn all_resources() -> [Resource; COUNT] {
-    let mut all = [DOCK_RESOURCE; COUNT];
+    let mut all = [COMMON[0]; COUNT];
     let mut i = 0;
     while i < COMMON.len() {
         all[i] = COMMON[i];
@@ -105,6 +112,20 @@ const fn all_resources() -> [Resource; COUNT] {
             description: "Geometry, dynamics, sensor placement and processors.",
             text: robot.sdf,
         };
+        r += 1;
+    }
+    let (mut at, mut r) = (i + r, 0);
+    while r < sweepersim_robot_catalog::ROBOTS.len() {
+        if let Some(station) = sweepersim_robot_catalog::ROBOTS[r].station {
+            all[at] = Resource {
+                uri: station.resource_uri,
+                name: station.resource_name,
+                mime: "application/xml",
+                description: "Geometry of the charging dock.",
+                text: station.sdf,
+            };
+            at += 1;
+        }
         r += 1;
     }
     all
@@ -395,6 +416,11 @@ impl Scene {
 
     pub fn open(c: u8) -> bool {
         FloorPlan::open(c)
+    }
+
+    /// The scene's station mark, where a station stands there.
+    pub fn station_at(&self) -> Option<[f64; 3]> {
+        self.dock.filter(|_| self.files.iter().any(|file| file.0 == "dock.sdf"))
     }
 
     /// The description of the station that stands, or would stand, at the

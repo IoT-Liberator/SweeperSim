@@ -16,9 +16,13 @@ use crate::{
 use std::{num::NonZeroU64, sync::Arc};
 use sweepersim_chip_rockchip_rk3308 as chip;
 
-/// The board's memory and processor cores.
+/// The board's memory.
 const RAM_BYTES: u64 = 256 << 20;
-const CPUS: u32 = 4;
+/// The processor cores the guest is given. The RK3308 has four; with four, as
+/// virtualised here, their waking of each other made the kernel's 100 us
+/// infrared timer run at 220 us or more, and it then read nothing of the
+/// station.
+const CPUS: u32 = 1;
 /// The counter of the RK3308, which its clock is told in.
 const COUNTER_HZ: u64 = 24_000_000;
 /// How often observers are due a look.
@@ -137,6 +141,19 @@ impl Running {
         }
     }
 
+    /// The pack and the station, by the names the tools know them by.
+    fn signals(&self) -> Vec<(String, f64)> {
+        let Some(power) = self.class.power() else { return Vec::new() };
+        [
+            ("battery.soc", power.soc),
+            ("dock.present", f64::from(u8::from(power.contact))),
+            ("charger.gate", f64::from(u8::from(power.enabled))),
+            ("charger.charging", f64::from(u8::from(power.charging))),
+        ]
+        .map(|(name, value)| (name.to_string(), value))
+        .into()
+    }
+
     fn sensors(&self, at: VirtualTime) -> Vec<SensorObservation> {
         let sensor = |name: String, value| SensorObservation {
             sensor: SensorId(name),
@@ -242,7 +259,7 @@ impl Robot for Running {
                     .collect(),
                 estimate: EstimateState::Unavailable { detail: "the robot's own estimate is not read".into() },
             },
-            signals: Vec::new(),
+            signals: self.signals(),
             counters: vec![("slices".into(), self.class.slices())],
         }
     }

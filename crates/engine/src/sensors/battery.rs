@@ -33,6 +33,9 @@ pub(crate) struct Config {
     thermal_tau_s: f64,
     pub(crate) ntc_beta_k: f64,
     pub(crate) pack_id_v: f64,
+    /// `sim:charger`: what a charger that is not programmed over a bus gives
+    /// the pack while it is enabled.
+    pub(crate) charger: Option<ChargeLimits>,
 }
 
 pub(crate) fn child<'a, 'b>(n: Node<'a, 'b>, name: &str) -> Option<Node<'a, 'b>> {
@@ -58,7 +61,15 @@ impl Config {
         let num = |name| read(e, name);
         let load = child(pack, "power_consumption_watts")
             .ok_or("power_and_battery: missing power_consumption_watts")?;
+        let charger = child(pack, "charger")
+            .map(|c| Ok::<_, String>(ChargeLimits {
+                charge_a: read(c, "current_a")?,
+                voltage_v: read(c, "voltage_v")?,
+                input_a: None,
+            }))
+            .transpose()?;
         let cfg = Self {
+            charger,
             pilot_divider: child(e, "pilot_divider").map(|_| num("pilot_divider")).transpose()?,
             nominal_soc: num("nominal_soc")?,
             capacity_mah: read(pack, "capacity_mah")?,
@@ -91,6 +102,7 @@ impl Config {
             || cfg.ambient_c <= -273.15
             || cfg.pilot_divider.is_some_and(|ratio| ratio < 1.)
             || cfg.thermal_k_per_w < 0.0
+            || cfg.charger.is_some_and(|c| c.charge_a <= 0. || c.voltage_v <= 0.)
             || [
                 cfg.capacity_mah,
                 cfg.resistance_ohm,

@@ -775,23 +775,16 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
     }
 }
 
-/// The K10+'s description has another robot's charging contacts and dock
-/// receivers for its body's sake, and says so: no run is told of them.
+/// A robot with receivers of its own is listed with them, and its firmware
+/// libraries are given what they see of the station.
 #[test]
-fn parts_that_only_stand_in_are_not_the_robots() {
+fn the_k10_is_listed_with_its_own_receivers() {
     let listed = EngineHost::new(HostSettings::default()).catalog(&[]).unwrap();
     let k10 = listed.iter().find(|r| r.model.id == "switchbot_k10_plus").unwrap();
-    assert!(k10.geometry.dock_receivers.is_empty());
-    assert_eq!(robot_facts("switchbot_k10_plus").unwrap().contacts_ahead_m, None);
-    // A firmware library has its own pack, and nothing of a station.
+    assert_eq!(k10.geometry.dock_receivers.len(), 3);
     let names = firmware_names(Some("switchbot_k10_plus")).unwrap();
-    for name in ["dock_ir.", "dock.", "adapter.", "charger."] {
-        assert!(!names.contains(name), "{name} in {names}");
-    }
-    assert!(names.contains("input  battery.voltage"), "{names}");
-    let s50 = firmware_names(Some("roborock_s50")).unwrap();
-    for name in ["dock_ir.top.level", "dock.present", "adapter.voltage", "charger.gate", "charger.charging"] {
-        assert!(s50.contains(name), "{name} is missing");
+    for name in ["dock_ir.top.level", "battery.voltage", "dock.present", "charger.gate"] {
+        assert!(names.contains(name), "{name} is missing");
     }
 }
 
@@ -809,4 +802,40 @@ fn a_robot_is_offered_only_the_parts_it_can_lose() {
     assert_eq!(offered("roborock_s6_pure"), [""; 0]);
     assert_eq!(offered("xiaomi_mijia_g1_mjstg1"), [""; 0]);
     assert_eq!(offered("switchbot_k10_plus"), ["bin", "cloth", "tank"]);
+}
+
+#[test]
+fn a_robot_with_a_station_of_its_own_starts_seated_unless_it_is_placed() {
+    let scene = |ground: &str| {
+        let mut spec = crate::library_runner::engine::SceneSpec::parse("lidar 1 1 1 0.5 0.5 0 .").unwrap();
+        if ground == "station" {
+            spec.ground.dock = crate::dock::fixture([1., 2., 0.]).dock;
+        }
+        spec
+    };
+    let start = |robot: &str, ground: &str, start: &StartPose| {
+        let robot = crate::description::resolve_value(robot).unwrap().robot;
+        let mut spec = scene(ground);
+        seat(&mut spec, &robot, start).unwrap();
+        spec.start
+    };
+    let placed = StartPose::World(Pose { position_m: [0.5, 0.5, 0.], rpy_rad: [0.; 3] });
+    let seated = start("switchbot_k10_plus", "station", &StartPose::Dock);
+    assert!((seated[0] - 1.2086).abs() < 1e-4 && seated[1] == 2. && seated[2] == 0., "{seated:?}");
+    assert_eq!(start("switchbot_k10_plus", "station", &placed), [0.5, 0.5, 0.]);
+    assert_eq!(start("switchbot_k10_plus", "none", &StartPose::Dock), [0.5, 0.5, 0.]);
+    assert_eq!(start("roborock_s50", "station", &StartPose::Dock), [0.5, 0.5, 0.]);
+}
+
+/// The K10+'s station is wider than the S50's that the default house was laid
+/// out around.
+#[test]
+fn the_k10_has_room_seated_in_the_default_house() {
+    let house = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
+    let robot = std::sync::Arc::new(crate::description::resolve_value("switchbot_k10_plus").unwrap().robot);
+    let command = crate::scene::json::scene_file(&house).unwrap();
+    let mut spec = crate::library_runner::engine::SceneSpec::parse(&command).unwrap();
+    seat(&mut spec, &robot, &StartPose::Dock).unwrap();
+    let surveyed = crate::world::World::new(robot.clone()).survey(0, &spec.room()).unwrap();
+    assert!(surveyed.has_place_for(&robot));
 }

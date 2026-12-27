@@ -60,6 +60,10 @@ pub struct Robot {
     /// `sim:mop_module` says that the mop is on the robot.
     pub(crate) mop_attached: bool,
     pub(crate) charging: Option<crate::dock::RobotSide>,
+    /// `sim:station`: the text of the built-in station that is the robot's
+    /// own. It stands wherever a scene stands a station, and a session starts
+    /// with the robot seated on it.
+    pub(crate) station: Option<&'static str>,
     /// `sim:board`: the built-in class the wiring fits.
     pub board: Option<String>,
     /// `sim:processors`, in the file's order.

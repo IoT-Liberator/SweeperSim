@@ -86,7 +86,8 @@ impl Adapter {
             reply["slot_roles"] = roles(&model.facts.slots, ["the one processor: everything is wired to it", ""]);
             reply["not_modeled"] = json!(not_modelled(&model.facts));
             reply["link"] = json!({"modes":[]});
-            reply["docks"] = json!([]);
+            let own = sweepersim_robot_catalog::ROBOTS.iter().filter_map(|r| r.station).find(|s| Some(s.sdf) == model.facts.station);
+            reply["docks"] = json!(own.map(|s| s.resource_uri).into_iter().collect::<Vec<_>>());
         }
         Ok(reply)
     }
