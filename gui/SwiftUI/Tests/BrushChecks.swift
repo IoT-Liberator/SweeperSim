@@ -3,8 +3,8 @@ import SceneKit
 import simd
 
 extension SessionChecks {
-  /// No device, renderer or reference image. Exercise the same swept
-  /// sections, coverage masks, materials as the live view.
+  /// The live view's swept sections, coverage masks and materials, without
+  /// a graphics device, renderer or reference image.
   @MainActor static func checkBrushes(api: TraceLibrary, runtime: URL) throws {
     typealias P = SIMD3<Double>
     func near(_ a: P, _ b: P) { precondition(simd_distance(a, b) < 1e-8, "\(a) vs \(b)") }
