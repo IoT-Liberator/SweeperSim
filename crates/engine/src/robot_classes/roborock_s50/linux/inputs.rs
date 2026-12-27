@@ -34,7 +34,10 @@ impl LinuxHalf {
 
     /// The change `spec` asks of the world or a part.
     pub(crate) fn disturbance(&self, spec: &FaultSpec, ending: bool) -> Result<Disturbance, String> {
-        Disturbance::from_spec(spec, ending, &[], &self.floors)
+        match Disturbance::from_spec(spec, ending, &[], &self.floors)? {
+            Disturbance::Part { part, .. } if !self.parts.contains(&part) => Err(part.absent()),
+            change => Ok(change),
+        }
     }
 
     /// Say that the change `spec` asked for was made.

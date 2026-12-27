@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::session::Removable;
 use super::*;
 
 /// Both wheels forward at half duty, everything else off.
@@ -109,10 +110,10 @@ fn a_restart_reports_the_switches_that_stand() {
     use crate::sensors::switches_and_keys::{Contact, ContactState as State};
     let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Forward);
-    world.set_bin(0, true, &Forward);
+    world.fit(0, Removable::DustBin, false, &Forward);
     world.press_cap(0, 1000);
     let seen = world.rewired(72, &Forward);
-    for contact in [Contact::BinOut, Contact::Cap] {
+    for contact in [Contact::Part(Removable::DustBin), Contact::Cap] {
         assert!(seen.contains(&Change::Contact(State { contact, asserted: true })), "{contact:?}: {seen:?}");
     }
 }
@@ -135,7 +136,7 @@ fn one_tick_reports_in_order() {
     // Queued out of order; ticks sort them, and one tick keeps arrival order.
     body.queue([
         Event { tick: at, signal: Signal::Bumper { side: 0, closed: true } },
-        Event { tick: at, signal: Signal::Bin { removed: true } },
+        Event { tick: at, signal: Signal::Part { part: Removable::DustBin, fitted: false } },
         Event { tick: at, signal: Signal::Floor { sensor: 0, missing: true } },
     ]);
     world.switches.release_at = None;
@@ -145,7 +146,7 @@ fn one_tick_reports_in_order() {
         seen,
         [
             Change::Bumper { side: 0, closed: true },
-            contact(Contact::BinOut, true),
+            contact(Contact::Part(Removable::DustBin), true),
             Change::Floor { sensor: 0, missing: true },
             contact(Contact::Key(1), false),
         ]

@@ -3,7 +3,7 @@
 //! interface: one description used by native and board sessions. Times are
 //! virtual; nothing here reads a clock or draws an unseeded value.
 
-use crate::session::{FaultSpec, FaultTarget, FaultValue};
+use crate::session::{FaultSpec, FaultTarget, FaultValue, Removable};
 use crate::library_runner::link::{LinkFaultKind, DEFAULT_DELAY_MS};
 
 /// The line the event record keeps when a change takes effect.
@@ -46,7 +46,7 @@ pub(crate) enum Disturbance {
     Place([f64; 3]),
     /// A force on the chassis in the scene frame, N.
     Push([f64; 2]),
-    Bin { removed: bool },
+    Part { part: Removable, fitted: bool },
     Cap { pressed: bool },
     /// A fault of the processor link; `on` holds probability and hold time.
     Link { direction: usize, kind: LinkFaultKind, on: Option<(f64, f64)> },
@@ -70,6 +70,8 @@ pub(crate) const KINDS: &[(&str, &[&str], &[&str])] = &[
     ("place", &["robot"], &["x", "y", "yaw"]),
     ("push", &["robot"], &["force_x", "force_y"]),
     ("bin_removed", &["bin"], &[]),
+    ("cloth_fitted", &["cloth"], &[]),
+    ("tank_fitted", &["tank"], &[]),
     ("cap_pressed", &["cap"], &[]),
     // The targets are the robot's processor slots.
     ("processor_halt", &[], &[]),
@@ -120,6 +122,9 @@ impl Disturbance {
             }
             return Ok(Self::Link { direction: index, kind: fault, on: active.then_some((probability, delay_ms)) });
         }
+        if let Some(part) = Removable::ALL.into_iter().find(|part| part.fault().0 == kind) {
+            return Ok(Self::Part { part, fitted: active == part.fault().1 });
+        }
         Ok(match kind {
             "processor_halt" => Self::Halt { slot: index, on: active },
             "wheel_stall" => Self::WheelStall { side: index, on: active },
@@ -167,7 +172,6 @@ impl Disturbance {
                 }
                 Self::Push(force)
             }
-            "bin_removed" => Self::Bin { removed: active },
             _ => Self::Cap { pressed: active },
         })
     }

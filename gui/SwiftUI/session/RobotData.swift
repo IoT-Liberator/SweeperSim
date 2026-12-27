@@ -7,6 +7,24 @@ struct PanelKey: Equatable {
   static let all = [PanelKey(id: "start", key: "A"), PanelKey(id: "dock", key: "B"), PanelKey(id: "spot", key: "C")]
 }
 
+/// A part a hand can take off a robot: `bin`, `cloth` or `tank`.
+struct RemovablePart: Decodable, Equatable, Identifiable {
+  let id: String
+  /// It is on when a run starts.
+  let fitted: Bool
+  /// A firmware library is told of it, not only an emulated processor.
+  let libraries: Bool
+
+  var title: String {
+    switch id {
+    case "bin": L.removableBin
+    case "cloth": L.removableCloth
+    case "tank": L.removableTank
+    default: id
+    }
+  }
+}
+
 /// One label of the robot twin with the point it guides to.
 struct TwinCallout: Identifiable {
   /// The sensor channels are bound by the order of the description: floor

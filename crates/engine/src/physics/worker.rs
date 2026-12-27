@@ -591,7 +591,7 @@ impl Worker {
                 self.dynamics.push([c * force[0] + s * force[1], -s * force[0] + c * force[1]]);
             }
             // Switches the board owns; see the board models.
-            Bin { .. } | Cap { .. } => {}
+            Part { .. } | Cap { .. } => {}
             // Only a firmware session has the link.
             Link { .. } | Halt { .. } => {}
         }
@@ -619,7 +619,7 @@ impl Worker {
                 }
                 Signal::Drop { side, lifted } => touch.wheel_drop[side] = lifted,
                 Signal::Cap { pressed } => touch.lds_cap = Some(pressed),
-                Signal::Bin { .. } | Signal::Wall { .. } | Signal::Dock { .. } | Signal::DockIr { .. } => {}
+                Signal::Part { .. } | Signal::Wall { .. } | Signal::Dock { .. } | Signal::DockIr { .. } => {}
             }
         }
         (pulses, switches, missing, touch)

@@ -55,6 +55,18 @@ final class RobotRun {
   var panelKeys: [PanelKey] {
     PanelKey.all.filter { key in robot.engine?.buttons.contains(key.id) ?? true }
   }
+  var removableParts: [RemovablePart] { robot.engine?.removable ?? [] }
+  /// The parts put on or taken off since the run started, by id.
+  private var changedParts: [String: Bool] = [:]
+  func isFitted(_ part: RemovablePart) -> Bool { changedParts[part.id] ?? part.fitted }
+  /// The run goes on and its processors are told of the part.
+  func canFit(_ part: RemovablePart) -> Bool { running && commandable && (part.libraries || hasLinux) }
+  /// Put the part on the robot or take it off, as a hand would.
+  func fit(_ part: RemovablePart, _ fitted: Bool) {
+    guard canFit(part) else { return }
+    send(.part(part.id, fitted))
+    changedParts[part.id] = fitted
+  }
   /// The STM32 alone, driven one command at a time.
   var isBench: Bool { setup.isBench }
   var localMCU: Bool { hasBoard && setup.effectiveMCU == .library }
@@ -238,6 +250,7 @@ final class RobotRun {
   func clear() {
     linuxConsole = ShownConsole()
     mcuConsole = ShownConsole()
+    changedParts = [:]
     if !running {
       rawOutputURL = nil
     }

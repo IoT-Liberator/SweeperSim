@@ -188,8 +188,11 @@ impl SwitchbotK10Plus {
         // Every input rests until the body says otherwise.
         let w = &wiring;
         let switches = w.bumpers.iter().chain(&w.keys).chain(&w.wheel_drop).chain(&w.dock_receivers).chain(&w.resting);
-        for &at in switches.chain([&w.bin_out]) {
+        for &at in switches {
             level(chip.as_mut(), at, false);
+        }
+        for &(part, at) in &w.parts {
+            level(chip.as_mut(), at, world.switches.part_state(part).asserted);
         }
         for &(point, floor_v, _) in &w.floor {
             chip.set(point, Value::Numbers(vec![floor_v]));
@@ -288,9 +291,12 @@ impl SwitchbotK10Plus {
     /// Something physical: a fault or a hand.
     pub(crate) fn disturb(&mut self, disturbance: Disturbance) -> Result<(), String> {
         match disturbance {
-            Disturbance::Bin { removed } => {
+            Disturbance::Part { part, fitted } => {
+                if self.wiring.part(part).is_none() {
+                    return Err(part.absent());
+                }
                 let driven = Driven { chip: self.chip.as_ref(), wiring: &self.wiring };
-                let changes = self.world.set_bin(self.chip.now(), removed, &driven);
+                let changes = self.world.fit(self.chip.now(), part, fitted, &driven);
                 self.show(changes);
             }
             Disturbance::Cap { .. } => return Err("this robot has no switch under the scanner's cap".into()),
@@ -409,7 +415,11 @@ impl SwitchbotK10Plus {
                         }
                     }
                     Contact::WheelDrop(i) => level(chip, w.wheel_drop[i], asserted),
-                    Contact::BinOut => level(chip, w.bin_out, asserted),
+                    Contact::Part(part) => {
+                        if let Some(at) = w.part(part) {
+                            level(chip, at, asserted);
+                        }
+                    }
                     Contact::Cap => {}
                 },
                 Change::Receiver { side, high } => chip.set(w.dock_receivers[side].point, Value::Level(high)),

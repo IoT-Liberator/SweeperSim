@@ -70,8 +70,8 @@
          divider in front of the pack's voltage and the scanner module. Measured on
          a K10+: where the scanner's angles start (`zero`, degrees clockwise from
          forward).
-         The wall ranger (VL6180, I2C1 0x29, fitted or not) is left out: the
-         applications start without it. `set` is a stand-in for the clock's date
+         The device tree names a VL6180 wall ranger at I2C1 0x29 that this board
+         does not carry. `set` is a stand-in for the clock's date
          at power-on, at noon so that the robot's night rules do not apply. -->
     <sim:circuits>
       <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>

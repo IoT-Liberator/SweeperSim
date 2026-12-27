@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The class with a scripted processor in the RK3308's place.
 
+use crate::{physics::disturbances::Disturbance, session::Removable};
 use super::*;
 use crate::processor::{Point, PointKind, ResetCause};
 use crate::description::Role;
@@ -322,4 +323,43 @@ fn a_closed_bumper_is_in_the_live_row() {
     drive(&script, 0.8, 0.8);
     run(&mut class, 9.0);
     assert_ne!(readouts.live().expect("a live row").bumper, 0);
+}
+
+#[test]
+fn the_mop_s_parts_start_off_and_a_hand_puts_them_on() {
+    let (mut class, script) = open();
+    // Active low: high says that there is nothing.
+    let pads = |script: &Script| ["GPIO1_B1", "GPIO1_B2"].map(|pad| script.seen(pad));
+    let (off, on) = (Value::Level(true), Value::Level(false));
+    assert_eq!(pads(&script), [off.clone(), off.clone()]);
+    for (kind, target) in [("cloth_fitted", "cloth"), ("tank_fitted", "tank")] {
+        class.disturb(Disturbance::new(kind, target, true, &[], &[], &[]).unwrap()).unwrap();
+    }
+    run(&mut class, 0.1);
+    assert_eq!(pads(&script), [on.clone(), on.clone()]);
+    class.disturb(Disturbance::Part { part: Removable::WaterTank, fitted: false }).unwrap();
+    run(&mut class, 0.1);
+    assert_eq!(pads(&script), [on, off]);
+    assert_eq!(script.seen("GPIO1_C5"), Value::Level(false), "the bin stays in");
+}
+
+#[test]
+fn a_robot_has_the_removable_parts_its_description_gives() {
+    let k10 = Robot::parse(DESCRIPTION).unwrap();
+    assert_eq!(k10.removable_parts().collect::<Vec<_>>(), Removable::ALL);
+    assert_eq!(Removable::ALL.map(|part| k10.fitted_at_start(part)), [true, false, false]);
+    let s50 = Robot::parse(include_str!("../../../../../robots/s50/robot.sdf")).unwrap();
+    assert_eq!(s50.removable_parts().collect::<Vec<_>>(), [Removable::DustBin]);
+}
+
+/// Either a `bin_out` wire or `sim:switches` gives a robot its bin.
+#[test]
+fn a_bin_is_had_by_its_wire_or_by_the_switches() {
+    let wired = Robot::parse(&DESCRIPTION.replace("<sim:switches/>", "")).unwrap();
+    assert!(wired.switches.is_none() && wired.wires.contains_key("bin_out"));
+    assert!(wired.has_removable(Removable::DustBin));
+    let unwired = DESCRIPTION.replace(r#"<sim:wire signal="bin_out" active="high">linux:GPIO1_C5</sim:wire>"#, "");
+    let switched = Robot::parse(&unwired).unwrap();
+    assert!(switched.switches.is_some() && !switched.wires.contains_key("bin_out"));
+    assert!(switched.has_removable(Removable::DustBin));
 }

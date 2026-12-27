@@ -7,6 +7,7 @@ use crate::{
     processor::{Point, Processor, Reading, Value},
     description::Robot,
     robot_classes::roborock_s50::wiring::pinout::Pinout,
+    session::Removable,
     sensors::switches_and_keys::{SwitchesAndKeys, ContactState, Contact},
 };
 
@@ -18,11 +19,13 @@ fn set(chip: &mut dyn Processor, at: Point, high: bool) {
 pub(crate) fn apply(chip: &mut dyn Processor, pinout: &Pinout, changes: impl IntoIterator<Item = ContactState>) {
     for ContactState { contact, asserted } in changes {
         let (at, active_high) = match contact {
+            // The board has no switch for a mop's parts.
+            Contact::Part(Removable::MopCloth | Removable::WaterTank) => continue,
             // The panel keys are active low.
             Contact::Key(i) => (pinout.keys[i], false),
             Contact::Cap => (pinout.cap.point, pinout.cap.active_high),
             Contact::WheelDrop(i) => (pinout.wheel_drop[i].point, pinout.wheel_drop[i].active_high),
-            Contact::BinOut => (pinout.bin_out.point, pinout.bin_out.active_high),
+            Contact::Part(Removable::DustBin) => (pinout.bin_out.point, pinout.bin_out.active_high),
         };
         set(chip, at, asserted == active_high);
     }

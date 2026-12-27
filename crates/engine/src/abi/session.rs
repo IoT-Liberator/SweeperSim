@@ -209,6 +209,12 @@ fn input(session: &AppSession, value: &Value) -> Result<(), String> {
     if let Some(&[x, y, yaw]) = value.get("place").and_then(numbers).as_deref() {
         return session.input(Input::place(x, y, yaw));
     }
+    if let Some(part) = value.get("part") {
+        let part_of = |id| Removable::ALL.into_iter().find(|part| part.id() == id);
+        let id = part["id"].as_str().and_then(part_of).ok_or("no such part")?;
+        let fitted = part["fitted"].as_bool().ok_or("a part is fitted or not")?;
+        return session.input(Input::fit(id, fitted));
+    }
     if let Some(hex) = value.get("console").and_then(Value::as_str) {
         let bytes = (0..hex.len())
             .step_by(2)

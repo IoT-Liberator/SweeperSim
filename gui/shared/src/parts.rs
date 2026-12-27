@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What of the window a run has. A view of something that the robot or the
 //! chosen forms of its processors do not have is not shown.
-use crate::{catalog::Robot, settings::Settings};
+use crate::{catalog::Robot, settings::Settings, strings as s};
+pub use sweepersim_engine::session::Removable;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Parts {
@@ -15,6 +16,33 @@ pub struct Parts {
     pub console_input: bool,
     /// The panel keys A, B and C: start, dock and spot.
     pub keys: [bool; 3],
+    /// The robot's removable parts, in the order of [`Removable::ALL`].
+    pub removable: [Option<Slot>; 3],
+}
+
+/// What a run has of one removable part.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Slot {
+    pub fitted_at_start: bool,
+    /// Its processors are told of it.
+    pub settable: bool,
+}
+
+/// A removable part as a menu shows it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Item {
+    pub part: Removable,
+    /// The item is checked.
+    pub fitted: bool,
+    pub enabled: bool,
+}
+
+pub fn label(part: Removable) -> String {
+    match part {
+        Removable::DustBin => s::removable_bin(),
+        Removable::MopCloth => s::removable_cloth(),
+        Removable::WaterTank => s::removable_tank(),
+    }
 }
 
 impl Default for Parts {
@@ -26,6 +54,7 @@ impl Default for Parts {
             robot_map: true,
             console_input: true,
             keys: [true; 3],
+            removable: [None; 3],
         }
     }
 }
@@ -57,7 +86,15 @@ impl Parts {
             .flat_map(|p| &p.images)
             .find(|form| form.files.iter().any(|f| f == file))
             .filter(|_| board && !config.linux_library);
+        let emulated = board && !config.linux_library;
         Self {
+            removable: Removable::ALL.map(|part| {
+                let &(_, fitted_at_start) = robot.removable.iter().find(|(p, _)| *p == part)?;
+                Some(Slot {
+                    fitted_at_start,
+                    settable: emulated || part.read_by_libraries(),
+                })
+            }),
             motor_controller,
             // Firmware libraries tell their keys and bumpers.
             analyzer: motor_controller || !board,
@@ -104,6 +141,30 @@ mod tests {
     }
 
     #[test]
+    fn a_run_has_the_removable_parts_of_its_robot() {
+        let slot = |fitted_at_start, settable| {
+            Some(Slot {
+                fitted_at_start,
+                settable,
+            })
+        };
+        let k10 = of("switchbot_k10_plus", "an-image");
+        assert_eq!(
+            k10.removable,
+            [slot(true, true), slot(false, true), slot(false, true)]
+        );
+        // A firmware library is told of the bin alone.
+        assert_eq!(
+            of("switchbot_k10_plus", "").removable,
+            [slot(true, true), slot(false, false), slot(false, false)]
+        );
+        assert_eq!(
+            of("roborock_s50", "an-image").removable,
+            [slot(true, true), None, None]
+        );
+    }
+
+    #[test]
     fn a_map_mode_holds_only_where_the_run_tells_a_map() {
         assert_eq!(of("switchbot_k10_plus", "an-image").map_mode(1), 0);
         assert_eq!(of("roborock_s50", "an-image").map_mode(1), 1);
@@ -113,8 +174,9 @@ mod tests {
     fn a_board_with_two_processors_has_them_all() {
         let s50 = of("roborock_s50", "an-image");
         let has = Parts::default();
-        // Where the image is of the robot's own Linux.
-        assert_eq!(s50, has);
+        // Where the image is of the robot's own Linux. Only the bin comes off.
+        let removable = s50.removable;
+        assert_eq!(s50, Parts { removable, ..has });
         assert!(!of("roborock_s50", "").robot_map, "libraries tell no map");
     }
 }

@@ -53,7 +53,7 @@ fn switch_contacts_drive_the_described_inputs_at_their_active_level() {
         (Contact::WheelDrop(0), 3, 2, true),
         (Contact::WheelDrop(1), 3, 1, true),
         (Contact::Cap, 3, 0, false),
-        (Contact::BinOut, 2, 13, true),
+        (Contact::Part(Removable::DustBin), 2, 13, true),
     ] {
         for asserted in [false, true, false] {
             apply(&mut chip, &pinout, [ContactState { contact, asserted }]);

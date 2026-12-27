@@ -23,6 +23,11 @@
 <AppBarButton x:Name="Stop" Icon="Stop" Label="$(cmd.stop)" AccessKey="X" ToolTipService.ToolTip="$(cmd.stop) (%STOP%)"></AppBarButton>
 <AppBarButton x:Name="Restart" Icon="Refresh" Label="$(cmd.reset)" AccessKey="R" ToolTipService.ToolTip="$(cmd.reset) (%RESTART%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%RESTART.key%" Modifiers="%RESTART.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
 <AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (%STEP%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%STEP.key%" Modifiers="%STEP.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
+   <CommandBar.SecondaryCommands>
+    <AppBarToggleButton x:Name="PartBin" Label="$(removable.bin)"/>
+    <AppBarToggleButton x:Name="PartCloth" Label="$(removable.cloth)"/>
+    <AppBarToggleButton x:Name="PartTank" Label="$(removable.tank)"/>
+   </CommandBar.SecondaryCommands>
   </CommandBar>
   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
   <ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox>

@@ -330,6 +330,11 @@ receivers = { args = { n = "int" }, plural = "n", one = "{n} dock IR receiver", 
 pulses_per_turn = { args = { n = "int" }, plural = "n", one = "{n} pulse per turn", other = "{n} pulses per turn" }
 bumper = { args = { deg = "str", distance = "str" }, text = "bumper · {deg}° · trigger {distance} mm" }
 
+[removable]
+bin = { text = "Dust bin", title = "Dust Bin", comment = "Menu item, checked while the part is on the robot" }
+cloth = { text = "Mop cloth", title = "Mop Cloth", comment = "Menu item, checked while the part is on the robot" }
+tank = { text = "Water tank", title = "Water Tank", comment = "Menu item, checked while the part is on the robot" }
+
 [keys]
 title = "Physical buttons"
 software = "Software keys"

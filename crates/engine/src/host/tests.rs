@@ -794,3 +794,19 @@ fn parts_that_only_stand_in_are_not_the_robots() {
         assert!(s50.contains(name), "{name} is missing");
     }
 }
+
+#[test]
+fn a_robot_is_offered_only_the_parts_it_can_lose() {
+    let offered = |robot: &str| -> Vec<String> {
+        let facts = robot_facts(robot).unwrap();
+        fault_kinds()
+            .iter()
+            .filter(|(kind, ..)| ["bin_removed", "cloth_fitted", "tank_fitted"].contains(kind))
+            .flat_map(|(kind, listed, _)| fault_targets(kind, listed, &facts).into_iter().map(String::from).collect::<Vec<_>>())
+            .collect()
+    };
+    assert_eq!(offered("roborock_s50"), ["bin"]);
+    assert_eq!(offered("roborock_s6_pure"), [""; 0]);
+    assert_eq!(offered("xiaomi_mijia_g1_mjstg1"), [""; 0]);
+    assert_eq!(offered("switchbot_k10_plus"), ["bin", "cloth", "tank"]);
+}

@@ -6,6 +6,7 @@
 use crate::{
     processor::{Level, Point, PointKind, Processor},
     description::{Robot, Wire},
+    session::Removable,
 };
 use std::collections::BTreeMap;
 
@@ -34,7 +35,8 @@ pub(crate) struct Wiring {
     /// Power, Home.
     pub keys: [Level; 2],
     pub wheel_drop: [Level; 2],
-    pub bin_out: Level,
+    /// The switches of the removable parts the robot has.
+    pub parts: Vec<(Removable, Level)>,
     /// Left, rear and right, as the body's receivers count.
     pub dock_receivers: [Level; 3],
     /// Switches that nothing in the body works: they rest.
@@ -70,7 +72,7 @@ impl Wiring {
             floor.push((circuit(&mut wires, name)?, number(name, "floor")?, number(name, "dark")?));
         }
         let point_of = |name: &str| chip.point(name, PointKind::Circuit).map_err(|e| format!("sim:circuits: {e}"));
-        let resting = ["drag_cloth", "water_tank", "dock_supply", "unidentified_input"];
+        let resting = ["dock_supply", "unidentified_input"];
         Ok(Self {
             encoders: [pin(&mut wires, "encoder_left")?, pin(&mut wires, "encoder_right")?],
             wheel_pwm: [pwm(&mut wires, "wheel_left_pwm")?, pwm(&mut wires, "wheel_right_pwm")?],
@@ -94,7 +96,7 @@ impl Wiring {
             bumpers: [level(&mut wires, "bumper_left")?, level(&mut wires, "bumper_right")?],
             keys: [level(&mut wires, "key_start")?, level(&mut wires, "key_home")?],
             wheel_drop: [level(&mut wires, "wheel_drop_left")?, level(&mut wires, "wheel_drop_right")?],
-            bin_out: level(&mut wires, "bin_out")?,
+            parts: robot.removable_parts().map(|part| Ok((part, level(&mut wires, part.signal())?))).collect::<Result<_, String>>()?,
             dock_receivers: [
                 level(&mut wires, "dock_receiver_left")?,
                 level(&mut wires, "dock_receiver_rear")?,
@@ -109,6 +111,13 @@ impl Wiring {
             console: wires.point("service_console", PointKind::Serial)?,
         })
         .and_then(|wiring| wires.all_used().map(|()| wiring))
+    }
+}
+
+impl Wiring {
+    /// Where the switch of `part` is, on a robot that has it.
+    pub(crate) fn part(&self, part: Removable) -> Option<Level> {
+        self.parts.iter().find_map(|&(wired, at)| (wired == part).then_some(at))
     }
 }
 

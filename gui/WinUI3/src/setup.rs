@@ -128,7 +128,7 @@ impl Screen {
         }
         Ok(())
     }
-    fn set_checked(&self, key: &str, on: bool) -> Result<()> {
+    pub(crate) fn set_checked(&self, key: &str, on: bool) -> Result<()> {
         if self.checked(key)? == on {
             return Ok(());
         }

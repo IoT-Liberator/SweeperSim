@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Charger connection, bin, battery and scheduled disturbances.
 
+use crate::session::Removable;
 use super::*;
 use crate::world::Change;
 
@@ -33,11 +34,11 @@ impl McuHalf {
         }
     }
 
-    /// A bin command is a mechanical change at this exact board tick.
-    /// A stationary standalone bench may not have started physics yet.
-    pub(crate) fn set_bin_removed(&mut self, removed: bool) {
+    /// Putting a part on or off is a mechanical change at this exact board
+    /// tick. A stationary standalone bench may not have started physics yet.
+    pub(crate) fn fit(&mut self, part: Removable, fitted: bool) {
         let outputs = Self::outputs(&self.chip, &self.pinout, &self.power);
-        let changes = self.world.set_bin(self.ticks, removed, &outputs);
+        let changes = self.world.fit(self.ticks, part, fitted, &outputs);
         self.show(changes);
     }
 
@@ -54,9 +55,9 @@ impl McuHalf {
     /// A change to the world or a fault. Switches the board owns are set
     /// here, everything physical goes to the physics worker.
     pub(crate) fn disturb(&mut self, d: crate::physics::disturbances::Disturbance) {
-        use crate::physics::disturbances::Disturbance::{Bin, Cap};
+        use crate::physics::disturbances::Disturbance::{Cap, Part};
         match d {
-            Bin { removed } => self.set_bin_removed(removed),
+            Part { part, fitted } => self.fit(part, fitted),
             Cap { pressed: true } => self.press_cap(u32::MAX.into()),
             Cap { pressed: false } => {
                 let changes = self.world.release_cap(self.ticks);

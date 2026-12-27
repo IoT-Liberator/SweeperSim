@@ -118,6 +118,7 @@ enum RobotCatalog {
     let librariesOnly: String?
     /// The panel keys, of `start`, `dock` and `spot`.
     let buttons: [String]
+    let removable: [RemovablePart]
     /// The example libraries the robot is offered first, by slot.
     let offered: [String: String]
   }

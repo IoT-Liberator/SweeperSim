@@ -13,6 +13,7 @@ const SPI1: u64 = 0xff13_0000;
 const PWM4: u64 = 0xff17_0000;
 const SARADC: u64 = 0xff1e_0000;
 const GPIO0: u64 = 0xff22_0000;
+const TSADC: u64 = 0xff1f_0000;
 
 fn get(c: &mut Rk3308, at: u64) -> u32 {
     c.read(at, 4)
@@ -544,7 +545,6 @@ fn blocks_nothing_needs_read_zero_and_are_named_once() {
     for at in [
         0xff00_8000, // USB PHY GRF
         0xff00_b000, // detect GRF
-        0xff1f_0000, // TSADC
         0xff21_0000, // OTP
         0xff40_0000, // USB
         0xff32_0000, // an I2S
@@ -558,14 +558,13 @@ fn blocks_nothing_needs_read_zero_and_are_named_once() {
         [
             "USB PHY GRF",
             "detect GRF",
-            "TSADC",
             "OTP",
             "USB",
             "audio interfaces",
             "audio codec"
         ]
     );
-    get(c, 0xff1f_0000);
+    get(c, 0xff21_0000);
     assert!(c.take_stubbed().is_empty(), "each only once");
     assert_eq!(c.read(0xff77_0000, 4), None);
 }
@@ -656,4 +655,79 @@ fn an_empty_sdio_slot_lets_every_command_end() {
         set(c, raw, status);
         assert_eq!((get(c, raw), c.irq(78)), (0, false));
     }
+}
+
+/// What 31 °C reads on the chip's transfer curve.
+const DIE_CODE: u32 = 431;
+
+/// The TSADC's clock at 50 kHz, as the device tree asks for it.
+fn tsadc(c: &mut Rk3308) {
+    masked(c, CRU + 0x100 + 33 * 4, 0x07ff, 480 - 1);
+    set(c, TSADC + 0x68, 1875); // automatic period
+    set(c, TSADC + 0x6c, 50); // while too hot
+}
+
+#[test]
+fn the_tsadc_converts_the_enabled_channels_every_period() {
+    let c = &mut Rk3308::new();
+    tsadc(c);
+    // Alarms at 35 °C; a code of 0 would be passed at once.
+    set(c, TSADC + 0x30, 440);
+    set(c, TSADC + 0x34, 440);
+    set(c, TSADC + 0x40, 659);
+    set(c, TSADC + 0x44, 659);
+    assert_eq!(c.next_event(), None);
+    set(c, TSADC + 0x04, 1 | 1 << 4);
+    assert_eq!(c.next_event(), Some(37_500_000), "1875 clocks of 20 us");
+    assert_eq!(get(c, TSADC + 0x20), 0, "nothing converted yet");
+    run_to_next(c);
+    assert_eq!(get(c, TSADC + 0x20), DIE_CODE);
+    assert_eq!(get(c, TSADC + 0x24), 0, "channel 1 is off");
+    assert_eq!(c.next_event(), Some(75_000_000));
+    set(c, TSADC + 0x04, 1 | 1 << 4 | 1 << 5);
+    run_to_next(c);
+    assert_eq!(get(c, TSADC + 0x24), DIE_CODE);
+    set(c, TSADC + 0x04, 0);
+    assert_eq!(c.next_event(), None);
+}
+
+#[test]
+fn the_tsadc_compares_with_the_alarm_and_shutdown_codes() {
+    let c = &mut Rk3308::new();
+    tsadc(c);
+    set(c, TSADC + 0x30, 440); // alarm at 35 °C
+    set(c, TSADC + 0x40, 659); // shutdown at 120 °C
+    set(c, TSADC + 0x08, 1 | 1 << 8);
+    set(c, TSADC + 0x04, 1 | 1 << 4);
+    run_to_next(c);
+    assert_eq!((get(c, TSADC + 0x0c), c.irq(38)), (0, false));
+
+    set(c, TSADC + 0x30, 429); // alarm at 30 °C
+    run_to_next(c);
+    assert_eq!((get(c, TSADC + 0x0c), c.irq(38)), (1, true));
+    assert_eq!(c.next_event(), Some(76_000_000), "50 clocks while too hot");
+    set(c, TSADC + 0x08, 0);
+    assert!(!c.irq(38), "disabled");
+    set(c, TSADC + 0x08, 1);
+    set(c, TSADC + 0x30, 440);
+    set(c, TSADC + 0x0c, 1);
+    assert_eq!((get(c, TSADC + 0x0c), c.irq(38)), (0, false));
+
+    // Shutdown is only reported, and raises no interrupt.
+    set(c, TSADC + 0x40, 429);
+    run_to_next(c);
+    assert_eq!((get(c, TSADC + 0x0c), c.irq(38)), (1 << 4, false));
+}
+
+#[test]
+fn the_tsadc_converts_one_channel_when_software_starts_it() {
+    let c = &mut Rk3308::new();
+    tsadc(c);
+    // Channel 1, powered, started by software.
+    set(c, TSADC, 1 | 1 << 3 | 1 << 4 | 1 << 5);
+    assert_ne!(get(c, TSADC) & 1 << 12, 0, "busy");
+    run_to_next(c);
+    assert_eq!(get(c, TSADC) & 1 << 12, 0);
+    assert_eq!(get(c, TSADC + 0x24), DIE_CODE);
+    assert_eq!(c.next_event(), None);
 }

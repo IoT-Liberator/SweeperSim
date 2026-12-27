@@ -2,6 +2,7 @@
 //! What stands between the firmware libraries and the body: the board's circuit
 //! around the charger and the floor receivers, the outputs the firmware drives
 //! and what it reads of the parts.
+use crate::session::Removable;
 use crate::{
     description,
     robot_classes::roborock_s50::wiring::{code, floor, power::{self, PowerCircuit}},
@@ -144,7 +145,7 @@ impl IoBoard {
             wall_adc: self.wall.unwrap_or(0),
             wheel_current_a: self.winding_a,
             fan_tach_hz: world.motors.fan_hz,
-            switched: Switched { bin_removed: world.switches.bin_removed, ..self.switched },
+            switched: Switched { bin_removed: !world.switches.fitted(Removable::DustBin), ..self.switched },
             charging_side: side.map(|(charger, charging)| ChargingSide {
                 charging,
                 contact: charger.contact,

@@ -85,12 +85,11 @@ pub fn fault_targets<'a>(kind: &str, listed: &[&'a str], robot: &'a RobotFacts) 
         "wall_follow" => robot.wall_follow,
         "lidar" => robot.lidar.is_some(),
         "imu" => robot.imu,
-        "bin" => robot.bin_switch,
         "cap" => robot.cap_switch,
         // One processor has no link to disturb.
         _ if target.starts_with("dock_ir.") => robot.dock_ir,
         _ if target.starts_with("link_") => !robot.direct,
-        _ => true,
+        _ => Removable::ALL.iter().find(|part| part.id() == *target).is_none_or(|part| robot.removable_parts.contains(part)),
     };
     let mut targets = crate::physics::disturbances::targets(kind, listed, &robot.slots, &robot.floor_sensors);
     targets.retain(has);
@@ -405,7 +404,8 @@ pub struct RobotFacts {
     /// A station charges it, through contacts of its own.
     pub charging: bool,
     pub dock_ir: bool,
-    pub bin_switch: bool,
+    /// The parts a hand can take off it.
+    pub removable_parts: Vec<Removable>,
     pub cap_switch: bool,
     pub wheel_currents: bool,
     pub fan_tach: bool,
@@ -434,7 +434,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         battery: robot.charging.is_some(),
         charging: crate::library_runner::names::contacts(robot),
         dock_ir: crate::library_runner::names::receivers(robot),
-        bin_switch: robot.switches.is_some(),
+        removable_parts: robot.removable_parts().collect(),
         cap_switch: robot.model.lds_cap_trigger.is_some(),
         wheel_currents: robot.model.wheel_motor.is_some(),
         fan_tach: robot.motor_feedback.is_some(),
@@ -1053,6 +1053,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .collect(),
         libraries_only: crate::description::libraries_only(robot),
         buttons: robot.buttons(),
+        removable: robot.removable_parts().map(|part| (part, robot.fitted_at_start(part))).collect(),
     }
 }
 

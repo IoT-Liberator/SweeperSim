@@ -556,7 +556,7 @@ impl Engine {
 
     /// A change to the world or a fault, from this instant on.
     pub(crate) fn disturb(&mut self, d: crate::physics::disturbances::Disturbance) -> Result<(), String> {
-        use crate::physics::disturbances::Disturbance::{Bin, Cap};
+        use crate::physics::disturbances::Disturbance::{Cap, Part};
         match d {
             crate::physics::disturbances::Disturbance::Link { direction, kind, on } => {
                 let link = self.link.as_mut().ok_or("this session has no processor link")?;
@@ -573,11 +573,10 @@ impl Engine {
                 }
                 self.halted[slot] = on;
             }
-            Bin { .. } if self.robot.switches.is_none() => {
-                return Err("the bin switch is not modelled for this robot".into());
-            }
-            Bin { removed } => {
-                self.world.switches.bin(removed);
+            Part { part, .. } if !self.robot.has_removable(part) => return Err(part.absent()),
+            Part { part, .. } if !part.read_by_libraries() => return Err(part.unread_by_libraries()),
+            Part { part, fitted } => {
+                self.world.switches.fit(part, fitted);
             }
             Cap { pressed } => self.releases[3] = if pressed { u64::MAX } else { 0 },
             other => self.world.disturb(other),

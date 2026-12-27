@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The panel keys, the scanner cap's contact, the wheel drop switches and the
-//! bin switch. A timed press and physical compression share the cap's contact:
+//! switches of the removable parts. A timed press and physical compression share the cap's contact:
 //! either keeps it closed. Debounce is the guest's.
 //!
 //! Every method returns the contacts that the board's inputs must now show.
@@ -11,7 +11,7 @@ pub(crate) enum Contact {
     Cap,
     /// Left is 0, right 1.
     WheelDrop(usize),
-    BinOut,
+    Part(Removable),
     /// KeyA, KeyB, KeyC.
     Key(usize),
 }
@@ -26,7 +26,7 @@ fn state(contact: Contact, asserted: bool) -> ContactState {
     ContactState { contact, asserted }
 }
 
-use crate::tick::PER_MS;
+use crate::{session::Removable, tick::PER_MS};
 
 const KEY_NAMES: [&str; 3] = ["KeyA", "KeyB", "KeyC"];
 
@@ -46,7 +46,9 @@ pub struct SwitchesAndKeys {
     /// The physical switches survive a reset of the MCU.
     pub lifted: [bool; 2],
     pub compressed: bool,
-    pub bin_removed: bool,
+    /// The removable parts' signals as they stand, in [`Removable::ALL`]'s
+    /// order. At rest the bin is in and the mop's parts are off.
+    parts: [bool; Removable::ALL.len()],
     /// True during a commanded press, independently of compression.
     pub pressed: bool,
     /// Total number of cap contact events that have been started.
@@ -138,18 +140,27 @@ impl SwitchesAndKeys {
         state(Contact::WheelDrop(side), lifted)
     }
 
-    pub(crate) fn bin(&mut self, removed: bool) -> ContactState {
-        self.bin_removed = removed;
-        state(Contact::BinOut, removed)
+    pub(crate) fn fit(&mut self, part: Removable, fitted: bool) -> ContactState {
+        self.parts[part as usize] = part.asserted(fitted);
+        self.part_state(part)
     }
 
-    /// Every switch as it stands, also those that have never changed.
+    pub(crate) fn fitted(&self, part: Removable) -> bool {
+        part.asserted(self.parts[part as usize])
+    }
+
+    pub(crate) fn part_state(&self, part: Removable) -> ContactState {
+        state(Contact::Part(part), self.parts[part as usize])
+    }
+
+    /// The cap, the wheel drop and the bin switches as they stand, also those
+    /// that have never changed.
     pub(crate) fn switches(&self) -> [ContactState; 4] {
         [
             self.cap_state(),
             state(Contact::WheelDrop(0), self.lifted[0]),
             state(Contact::WheelDrop(1), self.lifted[1]),
-            state(Contact::BinOut, self.bin_removed),
+            self.part_state(Removable::DustBin),
         ]
     }
 

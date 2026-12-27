@@ -13,6 +13,7 @@ pub(crate) mod service_console;
 pub(crate) mod switch_inputs;
 pub(crate) mod thread;
 
+use crate::session::Removable;
 use crate::processor::{stm32f103::{serial_base, F103}, Happened, Point, Processor, Reading, ResetCause, Value};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
@@ -261,7 +262,7 @@ impl McuHalf {
             // Use applied levels only, including encoder transitions between
             // two physics boundaries. Several edges can share the same tick.
             let mut bits = u32::from(keys) | (u32::from(bumpers) << 3)
-                | (u32::from(self.world.switches.cap()) << 9) | (u32::from(self.world.switches.bin_removed) << 10)
+                | (u32::from(self.world.switches.cap()) << 9) | (u32::from(!self.world.switches.fitted(Removable::DustBin)) << 10)
                 | (u32::from(m.inputs.cliff()) << 12);
             for side in 0..2 {
                 bits |= u32::from(m.levels[side]) << (5 + side);

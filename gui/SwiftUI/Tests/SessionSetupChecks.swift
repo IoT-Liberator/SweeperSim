@@ -369,6 +369,8 @@ extension SessionChecks {
   @MainActor static func checkOneProcessor(full: BundledImages, image: URL) throws {
     let k10 = RobotChoice.resolve("switchbot_k10_plus")
     precondition(k10.motion == nil && k10.engine?.buttons == ["start", "dock"])
+    precondition(k10.engine?.removable.map(\.id) == ["bin", "cloth", "tank"])
+    precondition(k10.engine?.removable.map(\.fitted) == [true, false, false])
     let run = RobotRun(bundled: full)
     var one = SessionSetup(robot: k10, bundled: full)
     precondition(one.usesFirmware)

@@ -211,9 +211,11 @@ impl Alone {
             }
             Input::Fault(spec) => match Disturbance::from_spec(spec, ending, &[], &[]) {
                 Ok(Disturbance::Place(at)) => self.place(at)?,
-                Ok(change @ (Disturbance::Bin { .. } | Disturbance::Cap { .. })) => {
-                    if matches!(change, Disturbance::Bin { .. }) && self.half.robot.switches.is_none() {
-                        return Err(InputError::refused("robot has no bin switch"));
+                Ok(change @ (Disturbance::Part { .. } | Disturbance::Cap { .. })) => {
+                    if let Disturbance::Part { part, .. } = change {
+                        if !self.half.robot.has_removable(part) {
+                            return Err(InputError::refused(part.absent()));
+                        }
                     }
                     self.half.disturb(change);
                     let lasts = spec.duration.filter(|_| !ending);

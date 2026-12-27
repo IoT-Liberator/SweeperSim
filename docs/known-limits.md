@@ -33,6 +33,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - Its software may read a full pack as low, and then refuse to start.
 - Docking and charging are not modelled.
 - Its radio chip (RTL8762C) is not emulated.
+- A mop cloth or water tank put on during a run changes only its switch: no mass, friction or brush change.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.
 - Its original programs run only on a Mac with Apple silicon: the Linux and Windows packages carry no virtualisation helper, and the KVM backend for ARM64 Linux has never been run ([what works](../crates/hypervisor-worker/README.md#what-works)).
 - A run of its original programs gives no robot map, its console takes no typing and its transfers are not traced.

@@ -42,6 +42,13 @@ struct RobotCommands: Commands {
         .keyboardShortcut("r", modifiers: .command)
         .disabled(!ui.canResetBench)
       Menu(L.cmdSpeed) { SpeedMenuItems(run: run) }
+      if !run.removableParts.isEmpty {
+        Divider()
+        ForEach(run.removableParts) { part in
+          Toggle(part.title, isOn: Binding(get: { run.isFitted(part) }, set: { run.fit(part, $0) }))
+            .disabled(!run.canFit(part))
+        }
+      }
       Divider()
       Button(L.menuSessionSettings) { ui.showSettings = true }
     }
