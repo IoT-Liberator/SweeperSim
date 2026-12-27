@@ -55,6 +55,16 @@ impl Console {
         }
     }
 
+    /// Take one byte as a terminal does: a full line goes on in the next one.
+    fn type_byte(&mut self, byte: u8) {
+        // Neither a line's end nor the rest of a character starts a line.
+        let starts = !matches!(byte, b'\r' | b'\n' | 0x80..=0xBF);
+        if starts && self.waiting.len() >= LINE_CHARS {
+            self.push(&[], true);
+        }
+        self.push(&[byte], byte == b'\n');
+    }
+
     /// The lines, the one that waits for its end last.
     pub(crate) fn lines(&self) -> impl Iterator<Item = Cow<'_, str>> {
         let waiting = (!self.waiting.is_empty()).then(|| line(&self.waiting));
@@ -99,10 +109,10 @@ impl Consoles {
         }
     }
 
-    fn add(&mut self, channel: u32, channels: &[String], bytes: &[u8], ends: bool) {
+    fn add(&mut self, channel: u32, channels: &[String], what: impl FnOnce(&mut Console)) {
         let name = channels.get(channel as usize).map_or("", String::as_str);
         if let Some(console) = self.of(name) {
-            console.push(bytes, ends);
+            what(console);
             self.revision += 1;
         }
     }
@@ -111,15 +121,18 @@ impl Consoles {
     pub(crate) fn take(&mut self, rows: &[ConsoleRow], channels: &[String]) {
         for row in rows {
             let bytes = &row.bytes[..usize::from(row.length).min(row.bytes.len())];
-            self.add(row.channel, channels, bytes, row.ends != 0);
+            self.add(row.channel, channels, |console| {
+                console.push(bytes, row.ends != 0);
+            });
         }
     }
 
     /// Take the bytes a console's channel sent, from pin rows.
     pub(crate) fn take_bytes(&mut self, rows: &[PinRow], channels: &[String]) {
         for row in rows {
-            let byte = row.value as u8;
-            self.add(row.channel, channels, &[byte], byte == b'\n');
+            self.add(row.channel, channels, |console| {
+                console.type_byte(row.value as u8);
+            });
         }
     }
 }
@@ -197,5 +210,31 @@ mod tests {
         assert_eq!(shown(&rows), [cut.clone(), "$ ".into()]);
         // It shows before it has ended, too.
         assert_eq!(shown(&rows[..2]), [cut]);
+    }
+
+    #[test]
+    fn a_terminal_goes_on_without_line_ends() {
+        let shown = |text: &str| {
+            let rows: Vec<_> = text
+                .bytes()
+                .map(|byte| PinRow {
+                    value: byte.into(),
+                    ..PinRow::default()
+                })
+                .collect();
+            let mut consoles = Consoles::default();
+            consoles.take_bytes(&rows, &["mcu.usart1.tx".into()]);
+            let lines = consoles.stm.lines().map(Cow::into_owned);
+            lines.collect::<Vec<_>>()
+        };
+        let full = ".".repeat(LINE_CHARS);
+        assert_eq!(shown(&format!("{full}{full}now")), [&full, &full, "now"]);
+        // A line that just fits is followed by no empty one.
+        assert_eq!(shown(&format!("{full}\r\nnow")), [&full, "now"]);
+        // No character is cut in two.
+        assert_eq!(
+            shown(&"é".repeat(LINE_CHARS)).concat(),
+            "é".repeat(LINE_CHARS)
+        );
     }
 }

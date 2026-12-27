@@ -20,7 +20,7 @@ Then press **A · Start / Clean**. The physical keys work only while a session r
 - **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
 - **Mechanics.** The 3D robot and dock: orbit, zoom, top, underside and label views, brush preview. Robots and their models are listed in [`robots/`](../robots/README.md).
 
-On Windows and Fedora a console line longer than 200 characters, such as a robot's map, shows its beginning and an ellipsis. A recording has the whole line.
+On Windows and Fedora a console line longer than 200 characters, such as a robot's map, shows its beginning and an ellipsis. A recording has the whole line. With the MCU alone, which has no recording, a long line goes on in the next one.
 
 Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
 
