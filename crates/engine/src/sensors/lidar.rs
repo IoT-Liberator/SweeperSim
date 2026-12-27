@@ -1017,8 +1017,11 @@ pub(crate) fn body_band(model: &crate::description::Model) -> [f64; 2] {
             Shape::Cylinder { length, .. } if c.pose[3] == 0.0 && c.pose[4] == 0.0 => length / 2.0,
             Shape::Cylinder { radius, length } => radius.max(length / 2.0),
             Shape::Sphere { radius } => radius,
-            Shape::Box { size } if c.pose[3] == 0.0 && c.pose[4] == 0.0 => size[2] / 2.0,
-            Shape::Box { size } => size.iter().fold(0.0, |m: f64, s| m.max(s / 2.0)),
+            // A tilted box reaches as far up and down as its turned edges do.
+            Shape::Box { size } => {
+                let up = crate::description::rotation(c.pose)[2];
+                (0..3).map(|i| up[i].abs() * size[i] / 2.0).sum()
+            }
         };
         band = [band[0].min(z - half), band[1].max(z + half)];
     }

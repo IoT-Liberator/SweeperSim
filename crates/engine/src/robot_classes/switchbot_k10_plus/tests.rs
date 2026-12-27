@@ -230,7 +230,7 @@ fn a_wheel_draws_what_was_measured_driving_and_pressed() {
     run(&mut class, 12.0);
     assert!(pressed(), "x {}", class.truth().pose[0]);
     let mean = (0..100).map(|_| { run(&mut class, 0.02); current() }).sum::<f64>() / 100.0;
-    assert!((45.0..=57.0).contains(&mean), "{mean}");
+    assert!((57.0..=69.0).contains(&mean), "{mean}");
 }
 
 #[test]

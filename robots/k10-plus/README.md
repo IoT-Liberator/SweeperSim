@@ -31,7 +31,7 @@ Steps 1 to 5 leave the robot as it was. Read the image before step 6.
 
 ## Figures
 
-*Ruler*: measured by hand on a K10+. *Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
+*Ruler*: measured by hand on a K10+. *Kitchen scale*: a K10+ standing with a scale under each wheel and the castor, or with a wheel pressed onto one. *Room* (step 6): measured on a K10+ while it cleaned a room, in vacuum mode without the mop pad, over 16 minutes. *Logs* (step 5): numbers from the robot's own logs. *Simulator*: the original software against the simulated body, comparing its figures with what the body did. A *log unit* is what the robot's software gives wheel currents in.
 
 The last column names what the figure sets in `robot.sdf`; "a check" sets nothing and is compared with the simulated robot.
 
@@ -40,7 +40,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Wheel current driving straight | 13 to 15 log units (median of each wheel; 99 %: 19 to 21) | room | `current_ma` |
 | Wheel current turning in place | 12 to 13 log units (99 %: 29) | room | a check |
 | Wheel current crossing a low sill | peaks of 18 to 41 log units | room | a check |
-| Wheel current, highest | 48 log units in the room, 73 in the logs | room, logs | a check: the simulated wheel held against a wall draws about 54. The logs hold only averages of 36 and more, so they say nothing about driving |
+| Wheel current, highest | 48 log units in the room, 73 in the logs | room, logs | a check: the simulated wheel held against a wall draws about 63. The logs hold only averages of 36 and more, so they say nothing about driving |
 | Speed crossing a low sill | 0.22 to 0.27 m/s | room | a check |
 | Scanner noise at rest | 3.8 mm at 0.6 to 0.9 m, 7.5 mm at 2 to 3 m | room | not modelled |
 | Log units for each volt at the converter | 131 (118 to 157) | simulator | turns 13 to 15 units into about 0.1 V |
@@ -50,6 +50,14 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Full scale of the wheel current | 850 mA | estimate: the free wheel's 47 mA is the measured current driving straight | `current_ma` |
 | Way for each encoder pulse | 0.319 mm (0.315 to 0.321), the scanner's distances against the wheels in three cleanings | room | `ticks_per_wheel_revolution` |
 | Distance between the wheels | 137.5 mm between the middles of the tyres: 123.5 mm between their inner edges, and 14 mm wide each. The robot's own configuration says 138 mm | ruler | `track_width`, the wheels' poses, the tyres' `length` |
+| Wheel travel | standing on the floor the wheels are pushed fully in; lifted, they hang 20 mm lower (29 and 9 mm out of the lowest face of the underside) | ruler | the limits of `suspension_left` and `_right` |
+| Height of the underside | standing: front bumper's lower edge 21 mm, beside the wheels 20 mm, the lip at the very rear 9 mm. The main brush's housing hangs lower and floats | ruler | the collisions `shell`, `body` and `rear_lip` |
+| Bumper travel | 4 mm | ruler | the limit of `front_bumper_slide` |
+| Bumper switch | clicks at 3 mm; the bumper goes on 1 mm more. The K10+ lowered nose down onto a kitchen scale reads 420 g at the click: the spring and the bumper's own weight, so with the estimated 120 g of bumper the spring gives 300 g, 2.94 N | ruler, kitchen scale | `trigger_displacement`; with the force at rest, the bumper's `spring_stiffness` |
+| Force holding the bumper out at rest | 0.35 N | estimate | `spring_reference` |
+| Left and right bumper switch near the middle | a push from the front clicks left, right or both | observation; the overlap of 10 degrees each way is an estimate | the switches' angle ranges |
+| Friction of the bumper's rubber lip | 0.6 | estimate: not measured, it changes with dust, damp and material | `mu` of the collision `shell`; against a wall the lower of the two counts, the wall's 0.5 |
+| Rear lip's place and width | 115 mm behind the axle, 80 mm wide, rising to the underside over 22 mm | estimate | `rear_lip` |
 | Turning on the floor | as with wheels 144 mm (141 to 147) apart: the wheels' way against the gyro in 223 turns on the spot and 108 arcs, so the tyres slip a little | room | for comparison only |
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |
@@ -61,7 +69,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Divider in front of the pack's voltage | 11 | estimate | `pack_divider` |
 | Floor sensor over floor and over nothing | 1.4 V and 0.2 V | estimate | `floor`, `dark` |
 | Places of the parts | 8 mm either way | photograph | poses |
-| Mass, diameter, height, battery, 30 W, 2500 Pa, one side brush | | maker's specification | |
+| Diameter, height, battery, 30 W, 2500 Pa, one side brush | | maker's specification | |
 
 ## Keep private
 

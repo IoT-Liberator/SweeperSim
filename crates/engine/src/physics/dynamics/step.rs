@@ -58,6 +58,20 @@ impl Dynamics {
         // only while the joint stays on it for the whole step at its speed.
         for preload in &self.preloads {
             let (position, speed) = self.joint(preload.joint);
+            if preload.loaded {
+                // The stop is a stiff spring from the model position on, on
+                // top of the joint's own: unlike a limit under load it does
+                // not let the robot creep or the wheel chatter.
+                let past = -preload.reference.signum();
+                let on = (position * past).max((position + speed * DT) * past) >= 0.0;
+                let extra = if on { LOADED_STOP_STIFFNESS } else { 0.0 };
+                let stiffness = preload.stiffness + extra;
+                let reference = preload.stiffness * preload.reference / stiffness;
+                let (multibody, id) = self.multibody_joints.get_mut(preload.joint).expect("built in new");
+                let link = multibody.link_mut(id).expect("built in new");
+                link.joint.set_spring(preload.axis, stiffness, reference);
+                continue;
+            }
             let away = preload.reference.signum();
             // Travel away from the stop, now and at the end of the step.
             let travel = (-position * away).max(-(position + speed * DT) * away);

@@ -73,6 +73,11 @@ const SIDE: f64 = 0.5;
 /// Travel over which a spring preloaded against a stop takes up its
 /// preload, m. See `step`.
 const PRELOAD_RAMP: f64 = 0.00002;
+/// Stiffness of a stop that a load holds a joint on, N/m: a wheel carrying
+/// 4 N more than its spring gives sinks 40 µm into it.
+const LOADED_STOP_STIFFNESS: f64 = 1e5;
+/// How far past such a stop the joint's own limit stays, as a backstop, m.
+const LOADED_STOP_BACKSTOP: f64 = 0.002;
 /// Natural frequency of the joint end stops, Hz. Rapier solves a stop as a
 /// soft constraint whose relaxation leaves a joint held against it with a
 /// small velocity, proportional to the load and falling with the stiffness;
@@ -219,14 +224,18 @@ struct Stop {
     limits: [f64; 2],
 }
 
-/// A joint whose spring holds it against a stop at its model position, as
-/// the bumper shell's spring holds it forward.
+/// A joint that rests on a stop at its model position, where the step makes
+/// its spring stand for the stop: held there by the spring itself, as the
+/// bumper shell is forward, or by the load on it against the spring, as a
+/// wheel that is pushed fully in while the robot stands.
 struct Preload {
     joint: MultibodyJointHandle,
     axis: usize,
     stiffness: f64,
-    /// Spring reference, beyond the stop.
+    /// Spring reference: beyond the stop when the spring holds the joint on
+    /// it, short of it when the load does.
     reference: f64,
+    loaded: bool,
 }
 
 mod compliant;

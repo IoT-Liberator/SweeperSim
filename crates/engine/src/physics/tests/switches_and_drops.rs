@@ -40,6 +40,33 @@ fn bumper_switches_close_on_the_side_of_the_contact() {
     }
 }
 
+/// The K10+'s switches overlap around straight ahead: a wall met head-on
+/// closes both, one met 20° to a side of the nose closes that side's only.
+#[test]
+fn the_k10_plus_clicks_left_right_or_both() {
+    let model = description::Model::parse(include_str!("../../../../../robots/k10-plus/robot.sdf")).unwrap();
+    for (bearing, expected) in [(0.0, [true, true]), (20.0, [true, false]), (-20.0, [false, true])] {
+        let mut w = Worker::with_model(&model);
+        // The wall ahead is met at this bearing when the robot heads as far
+        // to the other side of it.
+        let scan = lidar::Lidar::new(80, 80, 0.05, &room(80, 80), [3.6, 2.0, -bearing * DEG], 0, [0.0; 3])
+            .unwrap()
+            .with_sensor(description::s50().scanner());
+        w.handle(Request::LoadLidar(Box::new(scan)));
+        let events = steps(&mut w, &mut 0, 1200, [0.5; 2]);
+        let closings: Vec<(u64, usize)> = events
+            .iter()
+            .filter_map(|e| match e.signal {
+                Signal::Bumper { side, closed: true } => Some((e.tick, side)),
+                _ => None,
+            })
+            .collect();
+        let first = closings.first().expect("the bumper closes").0;
+        let at_first = [0, 1].map(|side| closings.contains(&(first, side)));
+        assert_eq!(at_first, expected, "bearing {bearing}°: {closings:?}");
+    }
+}
+
 #[test]
 fn suspension_and_cap_recover_the_current_level_and_only_future_crossings() {
     let fit = Worker::new().fit;

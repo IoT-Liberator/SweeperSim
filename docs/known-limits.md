@@ -26,7 +26,9 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 ## SwitchBot K10+
 
 - It loiters at walls and corners, and may stop there with a fault.
-- It drives over a 9 mm rubber sill at 60 % of its motors' duty, but not at 35 %, and over no sill of 13 mm.
+- It drives over a 9 mm rubber sill from about 0.21 m/s (75 % of its motors' duty), not slower, and over no sill of 13 mm or more; the maker says it climbs 20 mm. The castor, 22 mm across (an estimate), meets a 13 mm sill above its axle.
+- The main brush's floating housing, which hangs lowest under the body, is left out of its shape: it neither rests on anything nor catches.
+- The bumper's rubber lip grips a wall no more than plastic would: two surfaces in contact take the lower friction, the wall's.
 - Its inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
 - Its software may read a full pack as low, and then refuse to start.
 - Docking and charging are not modelled.

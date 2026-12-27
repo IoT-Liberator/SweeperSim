@@ -404,7 +404,11 @@ fn add_joints(
             .local_frame1(bodies[parent].position().inv_mul(&frame))
             .local_frame2(bodies[child].position().inv_mul(&frame))
             .contacts_enabled(false);
-        if let Some(limits) = joint.limits {
+        if let Some(mut limits) = joint.limits {
+            if joint.kind == JointKind::Prismatic && loaded_stop(joint) {
+                let past = if joint.spring_reference < 0.0 { 1 } else { 0 };
+                limits[past] += if past == 1 { LOADED_STOP_BACKSTOP } else { -LOADED_STOP_BACKSTOP };
+            }
             // Rapier engages a multibody limit only once the joint is past
             // it. A rigid limit pushes it back exactly onto the stop and
             // lets go, so a wheel hanging on its stop chatters there. A
@@ -418,7 +422,11 @@ fn add_joints(
             .insert(parent, child, builder.build(), true)
             .unwrap_or_else(|| panic!("joint {}: the model must be a tree", joint.name));
         handles.push(handle);
-        if let Some(limits) = joint.limits {
+        if let Some(mut limits) = joint.limits {
+            if joint.kind == JointKind::Prismatic && loaded_stop(joint) {
+                let past = if joint.spring_reference < 0.0 { 1 } else { 0 };
+                limits[past] += if past == 1 { LOADED_STOP_BACKSTOP } else { -LOADED_STOP_BACKSTOP };
+            }
             stops.push(Stop {
                 joint: handle,
                 axis: free_axis(joint.kind),
@@ -427,6 +435,14 @@ fn add_joints(
         }
     }
     (multibody_joints, handles, stops)
+}
+
+/// Whether the spring pushes the joint away from a stop it has in the model
+/// pose, so that only a load holds it there.
+fn loaded_stop(joint: &crate::description::Joint) -> bool {
+    let [lo, hi] = joint.limits.unwrap_or([-1.0, 1.0]);
+    joint.spring_stiffness > 0.0
+        && ((hi == 0.0 && joint.spring_reference < 0.0) || (lo == 0.0 && joint.spring_reference > 0.0))
 }
 
 /// Springs, damping and dry friction of the joints; returns the springs that
@@ -456,12 +472,14 @@ fn tune_joints(
             link.joint
                 .set_spring(axis, joint.spring_stiffness, joint.spring_reference);
             let (reference, stop) = (joint.spring_reference, joint.limits.unwrap_or_default());
-            if (stop[1] == 0.0 && reference > 0.0) || (stop[0] == 0.0 && reference < 0.0) {
+            let loaded = joint.kind == JointKind::Prismatic && loaded_stop(joint);
+            if loaded || (stop[1] == 0.0 && reference > 0.0) || (stop[0] == 0.0 && reference < 0.0) {
                 preloads.push(Preload {
                     joint: *handle,
                     axis,
                     stiffness: joint.spring_stiffness,
                     reference,
+                    loaded,
                 });
             }
         }

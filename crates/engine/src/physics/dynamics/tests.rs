@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "tests/box_edges.rs"]
 mod box_edges;
+#[path = "tests/k10_plus.rs"]
+mod k10_plus;
 
 const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
 
