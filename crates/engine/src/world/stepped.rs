@@ -92,7 +92,8 @@ impl World {
 
     fn physics_tick(&mut self, now: u64, duty: [f64; 2], out: &dyn Outputs, imu: bool) -> Box<TickReply> {
         let physics = self.physics.as_ref().expect("an open world");
-        let request = Request::Tick { now, duty, illuminated: out.emitters_lit(), imu };
+        let (illuminated, brushes) = (out.emitters_lit(), out.brushes_driven());
+        let request = Request::Tick { now, duty, illuminated, brushes, imu };
         match physics.send(request) {
             Reply::Tick(reply) => reply,
             _ => unreachable!("the physics thread answers Tick with Tick"),

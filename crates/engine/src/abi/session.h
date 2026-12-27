@@ -303,7 +303,8 @@ typedef struct {
         m, negative when pressed */
     double head, rpm;      /* as in sweepersim_truth_v1 */
     uint32_t flags;        /* 1 scanner, 2 it turns, 4 and 8 the left and the
-        right wheel slips, 16 there is a cap, 32 a roller, 64 an MCU alone */
+        right wheel slips, 16 there is a cap, 32 a roller, 64 an MCU alone,
+        128 and 256 the main and the side brush motor is driven */
     uint32_t model;        /* the catalog's "profile" of the robot, 0 none */
 } sweepersim_physics_v1;
 

@@ -12,17 +12,17 @@ int main(int argc, char **argv) {
     SweeperSimViewStatsV1 stats = {0};
     SweeperSimViewRangeV1 range = {0};
     SweeperSimViewSweep3V1 sweeps[2] = {{0}};
-    assert(v && sizeof(row)==232 && sizeof(stats)==56);
+    assert(v && sizeof(row)==232 && sizeof(stats)==64);
     assert(sizeof(sweeps[0])==56 && sizeof(range)==32);
     stats.size = sizeof(stats); range.size = sizeof(range); sweeps[0].size = sizeof(sweeps[0]);
     assert(sweepersim_native_view_cursor_v1(v,0,out)<0);
     row.size = out[0].size = sizeof(row);
-    row.abi = row.run = 1; row.rim[0] = 0.1;
+    row.abi = row.run = 1;
+    row.flags = 128 | 256; /* both brush motors driven */
     for (unsigned model=1; model<=4; model++) {
         if (model==3) continue; /* Reserved: no robot has it, so it paints no coverage. */
         assert(!sweepersim_native_view_reset_v1(v));
         assert(sweepersim_native_view_cursor_v1(v,UINT64_MAX,out)==0);
-        assert(!sweepersim_native_view_cleaning_v1(v,1));
         row.model = model;
         for (unsigned i=1;i<=48003;i++) {
             row.sequence=i; row.ticks=(uint64_t)i*180000;
@@ -34,8 +34,9 @@ int main(int argc, char **argv) {
         assert(sweepersim_native_view_history_v1(v,0,UINT64_MAX,out,3)==3);
         assert(out[0].sequence==4 && out[2].sequence==48003);
         assert(sweepersim_native_view_cursor_v1(v,1800001,out)==1 && out[0].sequence==10);
-        double seconds=0;
-        assert(sweepersim_native_view_brush_time_v1(v,1800001,&seconds)==1 && fabs(seconds-.0225)<1e-8);
+        double seconds[2]={0};
+        assert(sweepersim_native_view_brush_time_v1(v,1800001,seconds)==1);
+        assert(fabs(seconds[0]-.0225)<1e-8 && fabs(seconds[1]-.0225)<1e-8);
         assert(!sweepersim_native_view_sweeps_v1(v,1800000,0,0,NULL,0,&range) && range.end-range.first==1);
         assert(!sweepersim_native_view_sweeps_v1(v,1800000,1,0,NULL,0,&range));
         assert(range.end-range.first==(model==4));
@@ -43,12 +44,11 @@ int main(int argc, char **argv) {
         assert(sweepersim_native_view_sweeps_v1(v,UINT64_MAX,0,range.end-2,sweeps,2,&range)==2 && sweeps[1].join);
         row.epoch++; row.sequence++; row.ticks=0;
         assert(!sweepersim_native_view_push_v1(v,&row,1,0));
-        assert(!sweepersim_native_view_stats_v1(v,&stats) && stats.count==1 && stats.brush_seconds==0);
+        assert(!sweepersim_native_view_stats_v1(v,&stats) && stats.count==1 && stats.brush_seconds[0]==0 && stats.brush_seconds[1]==0);
         assert(!sweepersim_native_view_sweeps_v1(v,UINT64_MAX,0,0,NULL,0,&range) && range.end==range.first);
     }
     SweeperSimViewSweep3V1 sweep = {0};
     sweep.size = sizeof(sweep);
-    assert(!sweepersim_native_view_cleaning_v1(v,1));
     for (unsigned i=1;i<=36004;i++) {
         row.sequence++; row.ticks=(uint64_t)i*180000;
         assert(!sweepersim_native_view_push_v1(v,&row,1,0));
@@ -59,7 +59,6 @@ int main(int argc, char **argv) {
     assert(sweepersim_native_view_sweeps_v1(v,UINT64_MAX,1,36003,&sweep,1,&range)==1);
     assert(sweep.tick==row.ticks && sweep.az>sweep.bz && sweep.tz!=0);
     assert(!sweepersim_native_view_reset_v1(v));
-    assert(!sweepersim_native_view_cleaning_v1(v,1));
     for (unsigned i=0;i<81;++i){
         row.sequence++; row.ticks=(uint64_t)i*180000;
         assert(!sweepersim_native_view_push_v1(v,&row,1,0));

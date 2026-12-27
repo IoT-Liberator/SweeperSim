@@ -10,6 +10,7 @@ use crate::{
     Session,
 };
 use std::f64::consts::{FRAC_PI_2, TAU};
+use sweepersim_engine::view::{JOIN_MAIN, JOIN_SIDE};
 
 struct Marks {
     vertices: Vec<[f32; 9]>,
@@ -104,14 +105,16 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
                 .zip(marks.iter().skip(1))
                 .filter(|(_, b)| b.join != 0)
             {
-                if i == 0 {
+                if i == 0 && b.join & JOIN_MAIN != 0 {
                     m.quad([at(a.a), at(a.b), at(b.b), at(b.a)], Ink::Sea)
                 }
-                let lift = |q: [f32; 3]| {
-                    let [x, y, z] = at(q);
-                    [x, y, z + 0.001]
-                };
-                m.line(lift(a.tip), lift(b.tip), px, Ink::Gold);
+                if b.join & JOIN_SIDE != 0 {
+                    let lift = |q: [f32; 3]| {
+                        let [x, y, z] = at(q);
+                        [x, y, z + 0.001]
+                    };
+                    m.line(lift(a.tip), lift(b.tip), px, Ink::Gold);
+                }
             }
         }
     }

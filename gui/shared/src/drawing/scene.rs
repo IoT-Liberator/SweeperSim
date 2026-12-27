@@ -8,6 +8,7 @@ use crate::{
     strings as s, Session,
 };
 use std::f64::consts::{PI, TAU};
+use sweepersim_engine::view::{JOIN_MAIN, JOIN_SIDE};
 
 pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
     if h < 40. || w < 40. {
@@ -117,10 +118,12 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
                 .zip(marks.iter().skip(1))
                 .filter(|(_, b)| b.join != 0)
             {
-                if i == 0 {
+                if i == 0 && b.join & JOIN_MAIN != 0 {
                     p.polygon(&[at(a.a), at(a.b), at(b.b), at(b.a)], Sea)
                 }
-                p.line(at(a.tip), at(b.tip), Gold, 1.);
+                if b.join & JOIN_SIDE != 0 {
+                    p.line(at(a.tip), at(b.tip), Gold, 1.);
+                }
             }
         }
     }

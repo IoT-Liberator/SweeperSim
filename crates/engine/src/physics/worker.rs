@@ -111,6 +111,8 @@ pub(super) struct Worker {
     /// frame.
     pub(super) mesh: Option<(std::sync::Arc<crate::scene::mesh::MeshScene>, rapier3d_f64::prelude::Pose)>,
     pub(super) illuminated: bool,
+    /// Whether the main and the side brush motor are driven.
+    pub(super) brushes: [bool; 2],
     /// The previous IMU sample's span, IMU point velocity and attitude,
     /// and its specific force.
     pub(super) imu: Option<(u64, [f64; 3], [f64; 3], [f64; 3])>,
@@ -162,6 +164,7 @@ impl Worker {
             walls: Vec::new(),
             mesh: None,
             illuminated: false,
+            brushes: [false; 2],
             imu: None,
             noise: imu::Noise::new(
                 model.sensors.iter().find_map(|s| s.imu),

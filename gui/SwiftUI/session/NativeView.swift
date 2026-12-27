@@ -12,7 +12,6 @@ import Foundation
   private typealias Cursor = @convention(c) (OpaquePointer, UInt64, UnsafeMutableRawPointer) -> Int32
   private typealias History = @convention(c) (
     OpaquePointer, UInt64, UInt64, UnsafeMutableRawPointer, UInt32) -> Int32
-  private typealias SetFlag = @convention(c) (OpaquePointer, UInt32) -> Int32
   private typealias Observe3D = @convention(c) (
     OpaquePointer, Double, Double, Double, Double, Double, Double, Double) -> Int32
   private typealias Sweeps = @convention(c) (
@@ -21,7 +20,7 @@ import Foundation
   struct Stats {
     var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride), count: UInt32 = 0, model: UInt32 = 0
     var firstTick: UInt64 = 0, lastTick: UInt64 = 0, dropped: UInt64 = 0, sequence: UInt64 = 0
-    var brushSeconds = 0.0
+    var mainSeconds = 0.0, sideSeconds = 0.0
   }
 
   struct Sweep {
@@ -47,8 +46,6 @@ import Foundation
   private let history: History
   private let cursor: Cursor
   private let stats: Read
-  private let cleaning: SetFlag?
-  private let cleanCommand: SetFlag?
   private let observe3D: Observe3D?
   private let sweeps: Sweeps?
   private let brushTime: Cursor?
@@ -71,8 +68,6 @@ import Foundation
     self.history = history
     self.cursor = cursor
     self.stats = stats
-    cleaning = symbol("cleaning", SetFlag.self)
-    cleanCommand = symbol("clean_command", SetFlag.self)
     observe3D = symbol("observe_3d", Observe3D.self)
     sweeps = symbol("sweeps", Sweeps.self)
     brushTime = symbol("brush_time", Cursor.self)
@@ -127,16 +122,15 @@ import Foundation
     }
   }
 
-  var hasBrushes: Bool { cleaning != nil && cleanCommand != nil && observe3D != nil && sweeps != nil && brushTime != nil }
-  @discardableResult func command(_ code: UInt32 = 0) -> Bool { cleanCommand?(view, code) == 1 }
-  func request(_ enabled: Bool) { _ = cleaning?(view, enabled ? 1 : 0) }
+  var hasBrushes: Bool { observe3D != nil && sweeps != nil && brushTime != nil }
   func observe(_ sample: BrushTruth) {
     _ = observe3D?(view, Double(sample.ticks) / 72_000_000, sample.x, sample.y, sample.yaw,
                    sample.floorZ + sample.z, sample.roll, sample.pitch)
   }
-  func brushSeconds(at tick: UInt64) -> Double {
-    var value = 0.0
-    return brushTime?(view, tick, &value) == 1 ? value : summary.brushSeconds
+  /// How long the main and the side brush motor had been driven.
+  func brushSeconds(at tick: UInt64) -> SIMD2<Double> {
+    var value = SIMD2<Double>()
+    return brushTime?(view, tick, &value) == 1 ? value : SIMD2(summary.mainSeconds, summary.sideSeconds)
   }
   func readSweeps(through tick: UInt64, side: Int, after offset: UInt64,
                   into buffer: inout [Sweep], range: inout SweepRange) -> Int {

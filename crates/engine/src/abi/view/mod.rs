@@ -12,7 +12,7 @@ mod signals;
 mod trace;
 use crate::tick;
 use crate::host::PhysicsRow;
-use crate::observe::physics_history::{PhysicsV1, SIZE};
+use crate::observe::physics_history::{PhysicsV1, MAIN_BRUSH, SIDE_BRUSH, SIZE};
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
 pub use model::{robot_model, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
@@ -26,6 +26,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 const LIMIT: usize = 48_000;
 const SWEEPS: usize = 36_000;
+/// Bits of a mark's `join`: the main brush's band, the side brushes' arcs
+/// reach from the mark before to this one.
+pub const JOIN_MAIN: u32 = 1;
+pub const JOIN_SIDE: u32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -38,7 +42,8 @@ pub struct Stats {
     pub last: u64,
     pub dropped: u64,
     pub sequence: u64,
-    pub brush_seconds: f64,
+    /// How long the main and the side brush motor have been driven.
+    pub brush_seconds: [f64; 2],
 }
 
 #[repr(C)]
@@ -65,11 +70,10 @@ pub struct Range {
 pub struct View {
     rows: VecDeque<PhysicsV1>,
     dropped: u64,
-    clean: bool,
-    seconds: f64,
-    active: VecDeque<bool>,
-    previous: Option<([f64; 6], f64)>,
-    times: VecDeque<f64>,
+    seconds: [f64; 2],
+    /// Pose, brush seconds and driven brushes where the last mark was made.
+    previous: Option<([f64; 6], [f64; 2], [bool; 2])>,
+    times: VecDeque<[f64; 2]>,
     sweeps: VecDeque<(u64, Sweep3, Option<Sweep3>)>,
     first: u64,
     revision: u64,
@@ -77,14 +81,12 @@ pub struct View {
     stream: Stream,
 }
 
-impl View {
-    fn request_cleaning(&mut self, active: bool) {
-        self.clean = active;
-        if !active {
-            self.last_time = None;
-        }
-    }
+/// Whether a step has the main and the side brush motor driven.
+fn driven(p: &PhysicsV1) -> [bool; 2] {
+    [MAIN_BRUSH, SIDE_BRUSH].map(|bit| p.flags & bit != 0)
+}
 
+impl View {
     fn push(&mut self, p: PhysicsV1) {
         if let Some(q) = self.rows.back() {
             if (p.run, p.epoch, p.model) != (q.run, q.epoch, q.model) {
@@ -93,23 +95,23 @@ impl View {
                 }
                 self.rows.clear();
                 self.times.clear();
-                self.active.clear();
-                self.clean = false;
-                self.seconds = 0.;
+                self.seconds = [0.; 2];
                 self.clear_coverage();
             } else if p.sequence <= q.sequence || p.ticks < q.ticks {
                 return;
-            } else if self.clean && p.rim.iter().any(|v| v.abs() > 0.001) {
-                self.seconds += (p.ticks - q.ticks) as f64 / tick::PER_SECOND as f64;
+            } else {
+                let span = (p.ticks - q.ticks) as f64 / tick::PER_SECOND as f64;
+                for (seconds, on) in self.seconds.iter_mut().zip(driven(&p)) {
+                    if on {
+                        *seconds += span;
+                    }
+                }
             }
         }
         if self.rows.len() == LIMIT {
             self.rows.pop_front();
             self.times.pop_front();
-            self.active.pop_front();
         }
-        self.active
-            .push_back(self.clean && p.rim.iter().any(|v| v.abs() > 0.001));
         self.rows.push_back(p);
         self.times.push_back(self.seconds);
     }
@@ -120,7 +122,7 @@ impl View {
         self.last_time = None;
     }
     /// The robot was at `(x, y, yaw)` at `t` seconds, `pose` high, rolled and
-    /// pitched: the brushes paint where they swept while cleaning.
+    /// pitched: the brushes whose motors are driven paint where they swept.
     pub fn observe(&mut self, t: f64, x: f64, y: f64, yaw: f64, pose: [f64; 3]) {
         let tick = (t * tick::PER_SECOND as f64).round() as u64;
         let Some(i) = self
@@ -134,18 +136,27 @@ impl View {
         if self.last_time.is_some_and(|last| last >= t) {
             return;
         }
-        if sweepersim_robot_catalog::by_id(model).is_none() || !self.active[i] {
+        if sweepersim_robot_catalog::by_id(model).is_none() {
+            self.last_time = None;
+            return;
+        }
+        let geometry = brush(model);
+        let [main, side] = driven(&self.rows[i]);
+        let on = [main && geometry.main.is_some(), side && geometry.side.is_some()];
+        if on == [false; 2] {
             self.last_time = None;
             return;
         }
         let current = [x, y, yaw, pose[0], pose[1], pose[2]];
         let seconds = self.times[i];
-        let previous = self.previous.replace((current, seconds));
+        let previous = self.previous.replace((current, seconds, on));
         let last = self.last_time.replace(t);
-        if let (Some((a, phase)), Some(start)) = (previous, last) {
+        if let (Some((a, phase, was)), Some(start)) = (previous, last) {
             let dt = t - start;
-            if dt <= 0.25 && (x - a[0]).hypot(y - a[1]) < 0.30 {
-                let arc = (yaw - a[2]).abs() + dt * brush(model).rpm * std::f64::consts::PI / 30.;
+            let join = u32::from(was[0] && on[0]) * JOIN_MAIN | u32::from(was[1] && on[1]) * JOIN_SIDE;
+            if join != 0 && dt <= 0.25 && (x - a[0]).hypot(y - a[1]) < 0.30 {
+                let turning = geometry.side.as_ref().filter(|_| join & JOIN_SIDE != 0);
+                let arc = (yaw - a[2]).abs() + dt * turning.map_or(0., |side| side.rpm) * std::f64::consts::PI / 30.;
                 let steps = (arc / std::f64::consts::PI * 18.).ceil().clamp(1., 128.) as usize;
                 for j in 1..=steps {
                     let f = j as f64 / steps as f64;
@@ -154,17 +165,17 @@ impl View {
                         model,
                         ((start + dt * f) * tick::PER_SECOND as f64).round() as u64,
                         values,
-                        phase + (seconds - phase) * f,
-                        true,
+                        phase[1] + (seconds[1] - phase[1]) * f,
+                        join,
                     );
                 }
                 return;
             }
         }
-        self.mark(model, tick, current, seconds, false);
+        self.mark(model, tick, current, seconds[1], 0);
     }
 
-    fn mark(&mut self, model: u32, tick: u64, position: [f64; 6], seconds: f64, join: bool) {
+    fn mark(&mut self, model: u32, tick: u64, position: [f64; 6], side_seconds: f64, join: u32) {
         let [x, y, yaw, z, roll, pitch] = position;
         let (sn, cs) = yaw.sin_cos();
         let (sr, cr) = roll.sin_cos();
@@ -178,27 +189,26 @@ impl View {
                 (z - sp * u + cp * sr * v) as f32,
             ]
         };
-        let b = brush(model);
-        let a = world(b.x, b.y + b.half);
-        let draw = |[sx, sy]: [f64; 2]| {
-            let rate = if sy > 0. { -b.rpm } else { b.rpm };
-            let (s, c) = (seconds * rate * std::f64::consts::PI / 30.).sin_cos();
-            Sweep3 {
-                abi: 1,
-                tick,
-                size: size_of::<Sweep3>() as u32,
-                a,
-                b: world(b.x, b.y - b.half),
-                tip: world(sx + c * b.radius, sy + s * b.radius),
-                join: join.into(),
-            }
+        let geometry = brush(model);
+        let (a, b) = geometry.main.as_ref().map_or_else(Default::default, |main| {
+            (world(main.x, main.y + main.half), world(main.x, main.y - main.half))
+        });
+        let side = geometry.side.as_ref();
+        let draw = |hub: Option<[f64; 2]>| {
+            let tip = hub.zip(side).map_or_else(Default::default, |([sx, sy], side)| {
+                let rate = if sy > 0. { -side.rpm } else { side.rpm };
+                let (s, c) = (side_seconds * rate * std::f64::consts::PI / 30.).sin_cos();
+                world(sx + c * side.radius, sy + s * side.radius)
+            });
+            Sweep3 { abi: 1, tick, size: size_of::<Sweep3>() as u32, a, b, tip, join }
         };
         if self.sweeps.len() == SWEEPS {
             self.sweeps.pop_front();
             self.first += 1;
         }
+        let other = side.and_then(|side| side.other);
         self.sweeps
-            .push_back((tick, draw(b.hub), b.other.map(draw)));
+            .push_back((tick, draw(side.map(|side| side.hub)), other.map(|hub| draw(Some(hub)))));
     }
 }
 
@@ -247,19 +257,6 @@ impl View {
         }
     }
 
-    /// What a key the robot took does to the brushes (0 nothing, 1 toggles,
-    /// 2 stops, 3 and 4 start them); whether they run afterwards.
-    pub fn clean_command(&mut self, command: u32) -> Option<bool> {
-        match command {
-            0 => {}
-            1 => self.request_cleaning(!self.clean),
-            2 => self.request_cleaning(false),
-            3 | 4 => self.request_cleaning(true),
-            _ => return None,
-        }
-        Some(self.clean)
-    }
-
     /// The brush marks of one side up to the MCU tick: what is held and where
     /// the marks from `offset` on begin in it.
     fn span(&self, tick: u64, side: u32, offset: u64) -> (Range, usize) {
@@ -292,14 +289,21 @@ impl View {
     }
 }
 
-struct Brush {
+struct MainBrush {
     x: f64,
     y: f64,
     half: f64,
+}
+struct SideBrushes {
     hub: [f64; 2],
     other: Option<[f64; 2]>,
     radius: f64,
     rpm: f64,
+}
+/// The brushes a model has.
+struct Brush {
+    main: Option<MainBrush>,
+    side: Option<SideBrushes>,
 }
 fn brush(model: u32) -> &'static Brush {
     use sweepersim_robot_catalog::ROBOTS;
@@ -308,10 +312,9 @@ fn brush(model: u32) -> &'static Brush {
     let twin = ROBOTS[i].side_brushes == 2;
     DATA[i].get_or_init(|| {
         let d = roxmltree::Document::parse(ROBOTS[i].sdf).unwrap();
-        let get = |group: &str, name: &str, i: usize| -> f64 {
-            d.descendants()
-                .find(|n| n.tag_name().name() == group)
-                .unwrap()
+        let group = |name: &str| d.descendants().find(|n| n.tag_name().name() == name);
+        let get = |group: roxmltree::Node, name: &str, i: usize| -> f64 {
+            group
                 .children()
                 .find(|n| n.tag_name().name() == name)
                 .unwrap()
@@ -323,26 +326,21 @@ fn brush(model: u32) -> &'static Brush {
                 .parse()
                 .unwrap()
         };
-        let main = "main_brush";
-        let side = if twin {
-            "side_brushes"
-        } else {
-            "side_brush"
-        };
-        let hub = |key| [get(side, key, 0), get(side, key, 1)];
-        Brush {
+        let main = group("main_brush").map(|main| MainBrush {
             x: get(main, "position", 0),
             y: get(main, "position", 1),
             half: get(main, "width", 0) / 2.,
-            hub: hub(if twin {
-                "left_position"
-            } else {
-                "position"
-            }),
-            other: twin.then(|| hub("right_position")),
-            radius: get(side, "sweep_radius", 0),
-            rpm: get(side, "rpm_normal", 0),
-        }
+        });
+        let side = group(if twin { "side_brushes" } else { "side_brush" }).map(|side| {
+            let hub = |key| [get(side, key, 0), get(side, key, 1)];
+            SideBrushes {
+                hub: hub(if twin { "left_position" } else { "position" }),
+                other: twin.then(|| hub("right_position")),
+                radius: get(side, "sweep_radius", 0),
+                rpm: get(side, "rpm_normal", 0),
+            }
+        });
+        Brush { main, side }
     })
 }
 
@@ -377,12 +375,6 @@ macro_rules! api {
     }
 }
 api!(sweepersim_native_view_reset_v1(v){let revision=v.revision.wrapping_add(1);*v=View{revision,..Default::default()};0});
-api!(sweepersim_native_view_cleaning_v1(v,active:u32){
-    if active>1{return -1}
-    v.request_cleaning(active!=0);
-    0
-});
-api!(sweepersim_native_view_clean_command_v1(v,command:u32){v.clean_command(command).map_or(-1,i32::from)});
 api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
     if count==0{return 0}
     if rows.is_null() || count as usize>LIMIT{return -1}
@@ -413,7 +405,7 @@ api!(sweepersim_native_view_stats_v1(v,out:*mut Stats){
     unsafe{out.write(v.stats())}
     0
 });
-api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut f64){
+api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut [f64;2]){
     if out.is_null(){return -1}
     if v.rows.is_empty(){return 0}
     let n=v.rows.partition_point(|p|p.ticks<=tick);

@@ -25,7 +25,7 @@ extern "C" {
 typedef struct {
     uint32_t abi,size,count,model;
     uint64_t first_tick,last_tick,dropped,sequence;
-    double brush_seconds;
+    double brush_seconds[2]; /* main and side: how long the motor was driven */
 } SweeperSimViewStatsV1;
 
 /* One handle per session on its own UI thread. All inputs are borrowed.
@@ -37,14 +37,15 @@ void sweepersim_native_view_free_v1(void *);
 int32_t sweepersim_native_view_reset_v1(void *);
 int32_t sweepersim_native_view_push_v1(void *, const SweeperSimPhysicsV1 *, uint32_t count, uint64_t dropped);
 int32_t sweepersim_native_view_stats_v1(void *, SweeperSimViewStatsV1 *);
-int32_t sweepersim_native_view_cleaning_v1(void *, uint32_t active);
 /* Inclusive. Returns count, preserving both endpoints if capacity allows. */
 int32_t sweepersim_native_view_history_v1(void *, uint64_t start, uint64_t end, SweeperSimPhysicsV1 *, uint32_t capacity);
 /* Return 0 if empty or 1 for the last sample at or before tick, clamped to history. */
 int32_t sweepersim_native_view_cursor_v1(void *, uint64_t tick, SweeperSimPhysicsV1 *);
-int32_t sweepersim_native_view_brush_time_v1(void *, uint64_t tick, double *seconds);
+/* Main and side. */
+int32_t sweepersim_native_view_brush_time_v1(void *, uint64_t tick, double seconds[2]);
 
-/* The robot was at this pose at `seconds` of MCU time. */
+/* The robot was at this pose at `seconds` of MCU time: the brushes whose
+ * motors are driven then mark the floor. */
 int32_t sweepersim_native_view_observe_3d_v1(void *, double seconds, double x_m, double y_m, double yaw,
     double floor_plus_z, double roll, double pitch);
 typedef struct {
@@ -55,7 +56,8 @@ typedef struct {
     uint32_t abi,size;
     uint64_t tick;
     float ax,ay,az,bx,by,bz,tx,ty,tz;
-    uint32_t join;
+    uint32_t join; /* from the mark before: 1 the main brush's band a-b,
+                      2 the side brush's arc to the tip */
 } SweeperSimViewSweep3V1;
 /* Absolute offsets in [first,end). A changed revision invalidates cached offsets.
  * Pass NULL, 0 to query the range. Copy begins at max(first, offset). */

@@ -55,7 +55,8 @@ pub struct PhysicsV1 {
     pub head: f64,
     pub rpm: f64,
     /// Bits 0/1 scanner present/turning as in truth, 2/3 left/right slipping,
-    /// 4 cap present, 5 roller present, 6 standalone bench. Absent values are zero.
+    /// 4 cap present, 5 roller present, 6 standalone bench, 7/8 main/side
+    /// brush motor driven. Absent values are zero.
     pub flags: u32,
     /// The description's `sim:profile`: 1 roborock_s50, 2 roborock_s6_pure,
     /// 4 xiaomi_mijia_g1_mjstg1, 5 switchbot_k10_plus, 0 none.
@@ -66,6 +67,8 @@ pub const SIZE: u32 = std::mem::size_of::<PhysicsV1>() as u32;
 const _: () = assert!(SIZE == 232);
 pub const CAPACITY: usize = 8192; // 20.48 seconds of virtual time.
 pub const BENCH: u32 = 1 << 6;
+pub const MAIN_BRUSH: u32 = 1 << 7;
+pub const SIDE_BRUSH: u32 = 1 << 8;
 
 const WORDS: usize = 29;
 struct Slot {

@@ -28,14 +28,6 @@ int32_t sweepersim_native_view_signals_v1(const void *robotLiveV1,SweeperSimView
    current. These are physical model readings, independent of beacon masks
    and of navigation state codes. A full pack can be seated but not charging. */
 
-/* On a view handle, consume an accepted command once. 0 reads state only.
-   1 toggles Start, 2 requests Dock, 3 Spot, 4 scheduled Start (same codes
-   as stream.brush). For board control use only the acknowledged stream
-   code. For SIL pass the corresponding code after a successful enqueue.
-   Returns 0 or 1 for the request state, negative error. This state is an
-   estimate for rendering, never an assertion that the motor is energized. */
-int32_t sweepersim_native_view_clean_command_v1(void *view,uint32_t command);
-
 #ifdef __cplusplus
 }
 #endif

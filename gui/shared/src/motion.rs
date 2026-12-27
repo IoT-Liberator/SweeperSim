@@ -38,11 +38,6 @@ impl Motion {
         self.view.observe(seconds, x, y, yaw, pose);
     }
 
-    /// What a key the robot took does to the brushes; whether they run.
-    pub(crate) fn clean(&mut self, command: u32) -> Option<bool> {
-        self.view.clean_command(command)
-    }
-
     pub fn stats(&self) -> Stats {
         self.view.stats()
     }

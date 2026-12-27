@@ -37,6 +37,11 @@ pub(crate) trait Outputs {
     fn wheels_powered(&self) -> bool;
     /// Signed duty of the fan, the main brush and the side brush.
     fn cleaning(&self) -> [f64; 3];
+    /// Whether the main and the side brush motor are driven.
+    fn brushes_driven(&self) -> [bool; 2] {
+        let [_, main, side] = self.cleaning();
+        [main != 0., side != 0.]
+    }
     /// The fan's supply switch, which also powers its tachometer.
     fn fan_powered(&self) -> bool;
     /// The emitters of the floor sensors are lit.

@@ -345,7 +345,7 @@ impl Model {
             subject: 0,
             ..Default::default()
         };
-        let seconds = [s.motion.stats().brush_seconds; 2];
+        let seconds = s.motion.stats().brush_seconds;
         let frame = robot.frame(self, 1., &s.motion.latest, s.running(), seconds, false)?;
         let [x, y, yaw] = s.live.pose.map(|v| v as f32);
         let world = Mat4::from_translation(Vec3::new(x, y, 0.))
@@ -391,7 +391,7 @@ impl Preview {
         if Self::active(camera, s) {
             self.elapsed
         } else {
-            [s.motion.stats().brush_seconds; 2]
+            s.motion.stats().brush_seconds
         }
     }
 }

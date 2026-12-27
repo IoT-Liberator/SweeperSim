@@ -16,8 +16,6 @@ struct RunUpdate: Sendable {
   var previewScan = false
   var scanner: ScannerState?
   var led: Double?
-  /// The panel keys' marks: the key, and whether it was taken or is down.
-  var keys = [(id: String, taken: Bool)]()
   /// The run was paused.
   var paused = false
   var map: RobotMapModel?
@@ -177,8 +175,6 @@ struct RunTranslation {
   func take(marks rows: [sweepersim_mark_v1], _ update: inout RunUpdate) {
     for row in rows {
       switch row.kind {
-      case SWEEPERSIM_MARK_KEY where Int(row.id) < channels.count:
-        update.keys.append((channels[Int(row.id)], row.value != 0))
       case SWEEPERSIM_MARK_PAUSED: update.paused = true
       case SWEEPERSIM_MARK_LOSS: update.eventsLost += Int(row.value)
       default: break

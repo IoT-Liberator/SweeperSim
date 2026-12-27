@@ -2,31 +2,6 @@
 import Foundation
 import simd
 
-/// Only requests can be observed. A board acknowledgement is for the GPIO
-/// press. It carries no brush enable bits, duty, speed or cleaning mode.
-enum BrushRequest: UInt32 {
-  case startOrStop = 1, dock, spot
-
-  init?(key: String) {
-    switch key {
-    case "A": self = .startOrStop
-    case "B": self = .dock
-    case "C": self = .spot
-    default: return nil
-    }
-  }
-
-  /// The key of the mark channel `panel.key.NAME`.
-  init?(channel: String) {
-    switch channel.split(separator: ".").last {
-    case "start": self = .startOrStop
-    case "dock": self = .dock
-    case "spot": self = .spot
-    default: return nil
-    }
-  }
-}
-
 /// One short queue per run. The render loop adds only the snapshot that
 /// placed the chassis. The UI collector takes the queue every 50 ms, adding
 /// its own last sample even if the scene was hidden. No engine lock.
@@ -64,8 +39,7 @@ final class BrushSamples: @unchecked Sendable {
   }
 }
 
-/// The two inputs are independent even though the present engine only
-/// provides a common proxy. A stopped motor never joins two active spans.
+/// Which brushes turn. A stopped motor never joins two active spans.
 struct BrushDrive: Equatable {
   var main: Bool
   var side: Bool

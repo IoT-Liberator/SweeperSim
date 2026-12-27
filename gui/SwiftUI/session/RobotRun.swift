@@ -649,13 +649,6 @@ final class RobotRun {
     }
     physics.append(update.physics, lost: update.samplesLost, eventsLost: update.eventsLost)
     brushes.collect(physics)
-    // Only the emulated board takes a key at its own time; a library's keys
-    // are those the window sent.
-    if boardRun {
-      for key in update.keys where key.taken {
-        if let request = BrushRequest(channel: key.id) { brushes.request(request) }
-      }
-    }
     if let span = update.transfersLost {
       traceGaps.stop(at: span.from)
       traceGaps.start(at: span.to)
@@ -731,11 +724,7 @@ final class RobotRun {
 
   func sendRobotKey(_ key: String) {
     guard commandable, !isBenchRun, let button = panelKeys.first(where: { $0.key == key })?.id else { return }
-    // A firmware session acknowledges a duration only. Keep the key of one
-    // that was taken. The board reports its own key and acknowledgement.
-    send(.button(button), reply: { [self] _ in
-      if !boardRun, let request = BrushRequest(key: key) { brushes.request(request) }
-    })
+    send(.button(button))
   }
 
   func sendUART0(_ text: String) {

@@ -184,10 +184,11 @@ impl World {
             watch.boundary(now, window.changes, duty);
         }
         let illuminated = out.emitters_lit();
+        let brushes = out.brushes_driven();
         let supply_v = self.span_supply(duty, out);
         let Some(body) = &mut self.body else { return };
         let physics = self.physics.as_ref().expect("a moving body");
-        let Reply::Step(step) = physics.send(Request::Step { supply_v, now, duty, illuminated }) else { unreachable!() };
+        let Reply::Step(step) = physics.send(Request::Step { supply_v, now, duty, illuminated, brushes }) else { unreachable!() };
         body.duty = duty;
         let pack_v = self.charging.as_ref().map(|c| c.battery.terminal_v);
         let load = motors::Load { winding_a: step.winding_a, pack_v, brush_contact: step.brush_contact };

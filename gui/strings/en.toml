@@ -213,9 +213,9 @@ choose_robot = { text = "Choose robot", title = "Choose Robot" }
 hint = "Scene · drag to pan, scroll to zoom"
 
 [brush]
-estimates = "Brush estimates · Clean or Spot + motion"
+estimates = "Brush coverage"
 arcs = "Side arcs · one point per brush at nominal speed"
-estimated = "The engine reports no brush signals, so the marks are estimates from the Clean or Spot request and the movement. Dock stops the marks."
+estimated = "The marks show where the brushes passed while their motors were driven. Brush speed is estimated."
 band = "The green band shows the main brush width and position."
 arc_help = "Each arc follows one point of a side brush. Direction, phase and speed are estimated."
 no_main = "This model has no main brush data."

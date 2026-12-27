@@ -42,7 +42,7 @@ pub struct Shown {
     pose: [u64; 3],
     motion: u64,
     map: u64,
-    brush: u64,
+    brush: [u64; 2],
     /// Lines the two consoles have been given.
     consoles: u64,
     counts: [u64; 13],
@@ -64,7 +64,7 @@ impl Shown {
             pose: s.live.pose.map(f64::to_bits),
             motion: s.motion.latest.sequence,
             map: s.map.revision,
-            brush: s.motion.stats().brush_seconds.to_bits(),
+            brush: s.motion.stats().brush_seconds.map(f64::to_bits),
             consoles: s.consoles.revision,
             counts: s.transfers.counts,
             last_event: s.transfers.events.back().map(|e| e.0),

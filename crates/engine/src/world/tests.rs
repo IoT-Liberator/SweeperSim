@@ -260,3 +260,52 @@ fn receivers_follow_the_changes_queued_for_their_tick() {
     let receiver = seen.iter().position(|c| matches!(c, Change::Receiver { .. })).expect("a lit receiver");
     assert!(bumper < receiver, "{seen:?}");
 }
+
+/// Standing still with the main and the side brush driven as given.
+struct Brushing([f64; 2]);
+
+impl Outputs for Brushing {
+    fn wheels(&self) -> [f64; 2] { [0.; 2] }
+    fn wheels_powered(&self) -> bool { false }
+    fn cleaning(&self) -> [f64; 3] { [0., self.0[0], self.0[1]] }
+    fn fan_powered(&self) -> bool { false }
+    fn emitters_lit(&self) -> bool { true }
+    fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
+}
+
+/// The floor marks a view makes of half a second of a body driven by `out`:
+/// for each mark whether it joins the one before.
+fn swept(out: &dyn Outputs) -> (Vec<u32>, [bool; 2]) {
+    const END: u64 = crate::tick::PER_SECOND / 2;
+    let readouts = Arc::new(Readouts::default());
+    let mut world = World::new(crate::description::s50().clone());
+    world.publish_to(readouts.clone());
+    world.start(0, out);
+    run(&mut world, out, END, None);
+    let mut view = crate::view::View::default();
+    let mut rows = Vec::new();
+    readouts.history.read(0, 0, 1000, |_, step| rows.push(crate::host::PhysicsRow::from(step)));
+    assert!(rows.len() > 100, "{} steps", rows.len());
+    view.push_rows(&rows);
+    for row in rows.iter().step_by(8) {
+        view.observe(row.ns as f64 / 1e9, 0., 0., 0., [0.; 3]);
+    }
+    let marks = view.sweeps(END, 0, 0).1;
+    let moved = [|m: &crate::view::Sweep3| m.a, |m: &crate::view::Sweep3| m.tip]
+        .map(|of| marks.windows(2).any(|pair| of(&pair[0]) != of(&pair[1])));
+    (marks.iter().map(|m| m.join).collect(), moved)
+}
+
+#[test]
+fn driven_brushes_mark_the_floor() {
+    let (joins, [_, tip_turned]) = swept(&Brushing([0.6, 0.6]));
+    use crate::view::{JOIN_MAIN, JOIN_SIDE};
+    assert!(joins.len() > 10 && tip_turned, "{joins:?}");
+    assert!(joins[1..].iter().all(|&join| join == JOIN_MAIN | JOIN_SIDE), "{joins:?}");
+    for (drive, bit) in [([0.6, 0.], JOIN_MAIN), ([0., -0.6], JOIN_SIDE)] {
+        let (joins, [_, tip_turned]) = swept(&Brushing(drive));
+        assert!(joins.len() > 10 && joins[1..].iter().all(|&join| join == bit), "{drive:?}: {joins:?}");
+        assert_eq!(tip_turned, bit == JOIN_SIDE, "{drive:?}");
+    }
+    assert!(swept(&Brushing([0., 0.])).0.is_empty());
+}

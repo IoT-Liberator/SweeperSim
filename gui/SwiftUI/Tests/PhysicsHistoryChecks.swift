@@ -60,14 +60,14 @@ extension SessionChecks {
     guard let view = NativeView(library: runtime), view.hasBrushes else {
       preconditionFailure("Missing common desktop view")
     }
-    precondition(MemoryLayout<NativeView.Stats>.stride == 56)
+    precondition(MemoryLayout<NativeView.Stats>.stride == 64)
     precondition(MemoryLayout<NativeView.Sweep>.stride == 56)
     precondition(MemoryLayout<NativeView.SweepRange>.stride == 32)
     var row = PhysicsV1()
     row.abi = 1
     row.run = 1
     row.model = 4
-    row.rimL = 0.1
+    row.flags = 128 | 256
     var truth = BrushTruth()
     truth.x = 1
     truth.y = 2
@@ -75,7 +75,6 @@ extension SessionChecks {
     truth.z = 0.05
     truth.roll = 0.2
     truth.pitch = 0.1
-    view.request(true)
     var batch = [PhysicsV1]()
     for i in 1...4 {
       row.sequence = UInt64(i)
@@ -96,12 +95,13 @@ extension SessionChecks {
       precondition(buf.prefix(n).map(\.tick) == batch.map(\.ticks))
       precondition(buf[0].tip != buf[1].tip)
       let last = buf[n - 1]
-      precondition(last.tick == row.ticks && last.join == 1 && last.a.z > last.b.z && last.b.z > 0.1)
+      precondition(last.tick == row.ticks && last.join == 3 && last.a.z > last.b.z && last.b.z > 0.1)
       if side == 0 { tip = last.tip } else { precondition(tip != last.tip) }
       let next = view.readSweeps(through: .max, side: side, after: range.end, into: &buf, range: &range)
       precondition(next == 0)
     }
-    precondition(abs(view.brushSeconds(at: row.ticks) - 0.0075) < 1e-8)
+    let driven = view.brushSeconds(at: row.ticks)
+    precondition(abs(driven.x - 0.0075) < 1e-8 && abs(driven.y - 0.0075) < 1e-8)
     let previous = range.revision
     row.epoch = 1
     row.sequence += 1

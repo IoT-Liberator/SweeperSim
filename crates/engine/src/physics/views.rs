@@ -91,7 +91,9 @@ impl Worker {
                 | u32::from(s.wheels[1].slipping) << 3
                 | u32::from(s.lds_cap.is_some()) << 4
                 | u32::from(roller.is_some()) << 5
-                | u32::from(viewer.bench) * history::BENCH,
+                | u32::from(viewer.bench) * history::BENCH
+                | u32::from(self.brushes[0]) * history::MAIN_BRUSH
+                | u32::from(self.brushes[1]) * history::SIDE_BRUSH,
             model: self.fit.model,
         };
         viewer.readouts.history.publish(row);

@@ -4,7 +4,7 @@ import simd
 
 extension SessionChecks {
   /// No device, renderer or reference image. Exercise the same swept
-  /// sections, coverage masks, materials and key handling as the live view.
+  /// sections, coverage masks, materials as the live view.
   @MainActor static func checkBrushes(api: TraceLibrary, runtime: URL) throws {
     typealias P = SIMD3<Double>
     func near(_ a: P, _ b: P) { precondition(simd_distance(a, b) < 1e-8, "\(a) vs \(b)") }
@@ -105,36 +105,10 @@ extension SessionChecks {
       guard case .band(let a, let b, _, _) = mark else { preconditionFailure() }
       near(b - a, P(0, 0.168 * cos(0.1), 0.168 * sin(0.1)))
     }
-    var driving = PhysicsV1(run: 1, ticks: 10_800_000)
-    driving.rimL = 0.2
-    let moving = inclined.brushTimes(at: driving)
-    precondition(abs(moving.main - 0.15) < 1e-8 && moving.side == 0)
-    inclined.interrupt()
-    let stopped = inclined.brushTimes(at: driving)
-    precondition(abs(stopped.main - 0.1) < 1e-8 && stopped.side == 0)
     let hubs = models.reduce(0) { $0 + $1.sides.count }
     print("BRUSH_GEOMETRY_OK \(models.count) models, \(hubs) hubs, widths and offsets, pivot, independent drives")
 
     let run = RobotRun()
-    run.physics.attach(library: runtime)
-    run.brushes.attach(run.physics.shared)
-    func key(_ name: String) { run.brushes.request(BrushRequest(channel: "panel.key." + name)!) }
-    precondition(!run.brushes.requested && BrushRequest(channel: "panel.key.cap") == nil)
-    key("start")
-    precondition(run.brushes.requested)
-    key("start")
-    precondition(!run.brushes.requested)
-    key("spot")
-    precondition(run.brushes.requested)
-    key("dock")
-    precondition(!run.brushes.requested)
-    key("start")
-    var wheels = PhysicsV1()
-    precondition(BrushDrive.estimate(cleanRequested: true, wheels: wheels) == .off)
-    wheels.rimL = -0.2
-    wheels.rimR = 0.2
-    precondition(BrushDrive.estimate(cleanRequested: false, wheels: wheels) == .off)
-    precondition(BrushDrive.estimate(cleanRequested: true, wheels: wheels) == both)
     for i in 0...256 { run.brushes.samples.record(pose(Double(i) / 100, 0)) }
     let queue = run.brushes.samples.take()
     precondition(queue.gap && queue.frames.count == 1)
@@ -143,9 +117,7 @@ extension SessionChecks {
     let behind = PhysicsV1(run: 1, ticks: 7_200_000)
     precondition(run.brushes.samples.take(through: behind).frames.map(\.x) == [0.1])
     precondition(run.brushes.samples.take().frames.map(\.x) == [0.2])
-    run.clear()
-    precondition(!run.brushes.requested)
-    print("BRUSH_REQUESTS_OK board acknowledgements, dock, stop, spot, rest, turn and queue gap")
+    print("BRUSH_QUEUE_OK turn and queue gap")
 
     let layer = run.brushes, floor = layer.roller
     let a = P(0.25, 0.25, 0.35), b = P(0.25, 0.5, 0.35)

@@ -3,14 +3,6 @@
 import Foundation
 import simd
 
-extension BrushDrive {
-  static func estimate(cleanRequested: Bool, wheels: PhysicsV1) -> Self {
-    // imu::DRIVE_TURNING, metres/second at the rim. Includes turns in place.
-    let turning = max(abs(wheels.rimL), abs(wheels.rimR)) > 0.001
-    return cleanRequested && turning ? Self(main: true, side: true) : .off
-  }
-}
-
 /// Cross-sections and reference tip arcs, in world metres. Keep the two
 /// ends of the roller in order even when they travel in opposite directions.
 struct BrushPath {
@@ -48,22 +40,6 @@ struct BrushPath {
   private var previous: BrushTruth?
   private var drive = BrushDrive.off
   private var elapsed = (main: 0.0, side: 0.0)
-
-  /// Project the floor trace's motor-on clock to the latest display sample.
-  /// A completed span is counted by append, never by the render loop.
-  func brushTimes(at frame: PhysicsV1) -> (main: Double, side: Double) {
-    guard let previous, frame.run == previous.run,
-      frame.ticks > previous.ticks else { return elapsed }
-    let next = BrushDrive.estimate(cleanRequested: true, wheels: frame)
-    let dt = Double(frame.ticks - previous.ticks) / 72_000_000
-    return (elapsed.main + (drive.main && next.main ? dt : 0),
-            elapsed.side + (drive.side && next.side ? dt : 0))
-  }
-
-  mutating func interrupt() {
-    previous = nil
-    drive = .off
-  }
 
   mutating func append(
     _ b: BrushTruth, drive next: BrushDrive, model: BrushModel, emit: (Mark) -> Void

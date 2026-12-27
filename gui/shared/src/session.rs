@@ -27,8 +27,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_engine::{
     host::{
         AppSession, LiveRow, McuRow, ProgressRow, RayRow, TruthRow, ValueRow, CHANNEL_NAMES,
-        MARK_FAILED, MARK_KEY, MARK_LOSS, MARK_PAUSED, MARK_RUNNING, MARK_STOPPED, MCU_HALTED,
-        PROGRESS_GAP, PROGRESS_LAGGING, PROGRESS_SPEED, SIGNAL_NAMES,
+        MARK_FAILED, MARK_LOSS, MARK_PAUSED, MARK_RUNNING, MARK_STOPPED, MCU_HALTED, PROGRESS_GAP,
+        PROGRESS_LAGGING, PROGRESS_SPEED, SIGNAL_NAMES,
     },
     session::{Input, Milestone, Pace, VirtualDuration},
 };
@@ -106,7 +106,6 @@ pub struct Session {
     /// The last drive the run took.
     drove: Option<[f64; 2]>,
     pub speed: f64,
-    pub clean: bool,
 }
 
 impl Session {
@@ -195,7 +194,6 @@ impl Session {
             awaiting: false,
             drove: None,
             speed: 1.,
-            clean: false,
         })
     }
 
@@ -413,18 +411,6 @@ impl Session {
                 MARK_PAUSED if !self.config.bench() && self.begun => self.paused = true,
                 MARK_STOPPED | MARK_FAILED => {
                     self.send(Command::Stop);
-                }
-                MARK_KEY if mark.value > 0.5 => {
-                    let name = self.names[CHANNEL_NAMES as usize].get(mark.id as usize);
-                    let code = match name.and_then(|name| name.strip_prefix("panel.key.")) {
-                        Some("start") => 1,
-                        Some("dock") => 2,
-                        Some("spot") => 3,
-                        _ => 0,
-                    };
-                    if let Some(clean) = self.motion.clean(code) {
-                        self.clean = clean;
-                    }
                 }
                 // What the engine itself lost, shown with what the reader did.
                 MARK_LOSS => self.events_lost += mark.value as u64,

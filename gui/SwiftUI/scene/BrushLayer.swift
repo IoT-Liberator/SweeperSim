@@ -9,7 +9,6 @@ import SceneKit
   var controls: BrushControls?
   let roller = BrushFloor(side: false), tips = BrushFloor(side: true)
   private(set) var samples = BrushSamples()
-  var requested: Bool { shared?.view.command() ?? false }
   private var world: (UInt32, UInt32)?
   private var shared: SharedSweeps?
 
@@ -35,7 +34,6 @@ import SceneKit
   func clear() {
     samples = BrushSamples()
     world = nil
-    shared?.view.request(false)
     clearFloor()
   }
 
@@ -43,13 +41,6 @@ import SceneKit
     shared?.clear()
     roller.clear()
     tips.clear()
-  }
-
-  func request(_ key: BrushRequest) {
-    // A button has no exact physics timestamp. Never backfill the interval
-    // containing a request or connect across a stop and restart.
-    _ = samples.take()
-    shared?.view.command(key.rawValue)
   }
 
   /// Drain after the physics history, using only matching worker, epoch
@@ -62,7 +53,6 @@ import SceneKit
       world = id
       clearFloor()
     }
-    guard requested else { return }
     for frame in batch.frames where frame.run == last.run {
       shared.view.observe(frame)
     }
@@ -76,14 +66,18 @@ import SceneKit
   }
 
   func brushTimes(at frame: PhysicsV1) -> (main: Double, side: Double) {
-    let seconds = shared?.view.brushSeconds(at: frame.ticks) ?? 0
-    return (controls?.main == true ? seconds : 0, controls?.side == true ? seconds : 0)
+    let seconds = shared?.view.brushSeconds(at: frame.ticks) ?? .zero
+    return (controls?.main == true ? seconds.x : 0, controls?.side == true ? seconds.y : 0)
   }
 
   /// Use the native motor-on clock for the UI's estimated-motion badge.
   func moving(at frame: PhysicsV1) -> Bool {
-    guard requested, controls?.side == true, let shared, frame.ticks > 0 else { return false }
-    return shared.view.brushSeconds(at: frame.ticks) > shared.view.brushSeconds(at: frame.ticks - 1)
+    guard frame.ticks > 0 else { return false }
+    let now = brushTimes(at: frame)
+    var before = frame
+    before.ticks -= 1
+    let then = brushTimes(at: before)
+    return now.main > then.main || now.side > then.side
   }
 
   func suspend() { look = nil }
@@ -133,9 +127,9 @@ import SceneKit
           previous[side] = nil
         }
         for mark in buffer.prefix(n) {
-          if mark.join != 0, let last = previous[side] {
-            if side == 0, layer.controls?.main == true { layer.roller.band(last.a, last.b, mark.b, mark.a) }
-            if layer.controls?.side == true { layer.tips.stroke(last.tip, mark.tip) }
+          if let last = previous[side] {
+            if side == 0, mark.join & 1 != 0 { layer.roller.band(last.a, last.b, mark.b, mark.a) }
+            if mark.join & 2 != 0 { layer.tips.stroke(last.tip, mark.tip) }
           }
           previous[side] = mark
         }

@@ -99,7 +99,7 @@ fn hammering_the_soft_view_leaves_identical_worker_state_bytes() {
             let mut bytes = Vec::new();
             let mut pressed = false;
             for step in 0..600 {
-                let tick = w.tick(step * SPAN, [0.65; 2], true, true);
+                let tick = w.tick(step * SPAN, [0.65; 2], true, [false; 2], true);
                 let s = w.dynamics.state();
                 let stats = w.dynamics.soft_stats(0);
                 pressed |= stats.bumper > 0. && stats.dent > 0.;
