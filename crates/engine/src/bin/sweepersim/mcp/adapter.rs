@@ -5,6 +5,7 @@
 
 use super::super::options::duration_ns;
 use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
+use sweepersim_engine::session::Removable;
 use super::library::{
     invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
 };
@@ -462,7 +463,7 @@ fn not_modelled(f: &RobotFacts) -> Vec<&'static str> {
         (!f.dock_ir, "dock infrared"),
         (!f.wheel_currents, "wheel motor currents"),
         (!f.fan_tach, "fan tachometer"),
-        (!f.bin_switch, "dust bin switch"),
+        (!f.removable_parts.contains(&Removable::DustBin), "dust bin switch"),
         (!f.cap_switch, "turret cap switch in the physics"),
         (f.lidar.is_none(), "lidar"),
     ] {

@@ -351,3 +351,15 @@ fn a_robot_has_the_removable_parts_its_description_gives() {
     let s50 = Robot::parse(include_str!("../../../../../robots/s50/robot.sdf")).unwrap();
     assert_eq!(s50.removable_parts().collect::<Vec<_>>(), [Removable::DustBin]);
 }
+
+/// Either a `bin_out` wire or `sim:switches` gives a robot its bin.
+#[test]
+fn a_bin_is_had_by_its_wire_or_by_the_switches() {
+    let wired = Robot::parse(&DESCRIPTION.replace("<sim:switches/>", "")).unwrap();
+    assert!(wired.switches.is_none() && wired.wires.contains_key("bin_out"));
+    assert!(wired.has_removable(Removable::DustBin));
+    let unwired = DESCRIPTION.replace(r#"<sim:wire signal="bin_out" active="high">linux:GPIO1_C5</sim:wire>"#, "");
+    let switched = Robot::parse(&unwired).unwrap();
+    assert!(switched.switches.is_some() && !switched.wires.contains_key("bin_out"));
+    assert!(switched.has_removable(Removable::DustBin));
+}

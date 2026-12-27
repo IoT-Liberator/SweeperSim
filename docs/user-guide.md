@@ -14,6 +14,8 @@ To build them: macOS in the [README](../README.md), [Windows](build-windows.md),
 
 Then press **A · Start / Clean**. The physical keys work only while a session runs.
 
+What a hand can take off the robot (dust bin, mop cloth, water tank) is a checkable item: in the **Simulation** menu on macOS, in the main menu on Fedora and in the command bar's **…** menu on Windows.
+
 ## Screens
 
 - **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.

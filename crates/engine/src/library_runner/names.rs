@@ -5,6 +5,7 @@
 //! session publishes have these names. A published name never changes meaning.
 
 use crate::description::{Robot, Role};
+use crate::session::Removable;
 use std::collections::BTreeMap;
 use crate::pins::{self as io, Board, Sensors};
 use crate::robot_classes::roborock_s50::wiring::floor;
@@ -227,7 +228,7 @@ fn has(robot: &Robot, source: Source) -> bool {
         FloorCode(_) => crate::description::board_wired(robot),
         WallCode => wall_sensor(robot),
         Cap => robot.model.lds_cap_trigger.is_some(),
-        Bin => robot.switches.is_some(),
+        Bin => robot.has_removable(Removable::DustBin),
         BatteryVoltage | BatteryCurrent | BatteryTemperature => robot.charging.is_some(),
         IrLevel(_) => receivers(robot),
         Pilot | Present | AdapterVoltage | AdapterCurrent | Charging => contacts(robot),
