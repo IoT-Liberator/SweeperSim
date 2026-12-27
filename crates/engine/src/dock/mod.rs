@@ -24,8 +24,7 @@ pub struct Placement {
 #[derive(Clone, Debug)]
 pub(crate) struct RobotSide {
     pub power: battery::Config,
-    /// None where their places only stand in.
-    pub receivers: Option<crate::dock::ir_paths::Receivers>,
+    pub receivers: crate::dock::ir_paths::Receivers,
     pub pads: [Contact; 2],
     pub pad_size: [f64; 2],
 }

@@ -216,9 +216,10 @@ fn the_drawing_fits_the_description() {
         near(contact, high[2], 0., PLACE);
     }
 
-    // The docking receivers look out through the bumper.
+    // The front docking receivers look out through the window in the bumper.
+    // The drawing has no slot on the right side for the third one.
     let receivers = child(sdf, "receivers");
-    for receiver in ["front_center", "front_left", "front_right"] {
+    for receiver in ["front_left", "front_right"] {
         let p = millimetres(receivers, receiver, "position");
         let off = bone("Bumper")
             .filter(|v| v.colour == GLASS)

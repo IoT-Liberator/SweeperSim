@@ -29,7 +29,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - It drives over a 9 mm rubber sill at 60 % of its motors' duty, but not at 35 %, and over no sill of 13 mm.
 - Its inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
 - Its software may read a full pack as low, and then refuse to start.
-- The station's infrared is not modelled: the robot does not find its way back to the station.
+- The station's infrared is modelled with estimated places and apertures, and without reflections. Whether the original software finds its way back with it is not verified.
 - The station's shape and contact places, the charge current and the reading of the station's voltage are estimates.
 - Its radio chip (RTL8762C) is not emulated.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.

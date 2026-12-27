@@ -6,7 +6,9 @@ The look of the robot and of its station in the apps (`robot/`, `dock/`) is esti
 
 ## The station
 
-[`dock.sdf`](dock.sdf) is the K10+'s own station: it stands wherever a scene stands one, and a session starts with the robot backed onto it. While the robot's contacts press the station's, its charger sees a 24 V supply: it says so on a pin and on an analog input, and charges the pack while the software enables it, at a constant current and then, with the pack's terminals held at 16.8 V, at a falling one, as the MP2659 on the board does; the pack is full at 16.48 V. The station's infrared is not modelled.
+[`dock.sdf`](dock.sdf) is the K10+'s own station: it stands wherever a scene stands one, and a session starts with the robot backed onto it. While the robot's contacts press the station's, its charger sees a 24 V supply: it says so on a pin and on an analog input, and charges the pack while the software enables it, at a constant current and then, with the pack's terminals held at 16.8 V, at a falling one, as the MP2659 on the board does; the pack is full at 16.48 V.
+
+Four infrared emitters in the station send their codes at the same time, and the robot steers by which of them each of its receivers sees. Placed in each of the seven zones in front of the station, the original kernel in the simulator reads the codes expected there, on all three receivers. The receivers' middles are 50 mm above the floor (measured by hand on a K10+, about 2 mm either way); the directions and apertures of emitters and receivers are estimates.
 
 The robot backs onto its station: its two charging bars are on its rear face, about 33 degrees to each side of straight back, 132 mm apart as the manual draws them. Of its three infrared receivers two look forward through the front window; the third looks out about 66 degrees right of forward, through the dark slot on that side of the bumper. That the third is the one on `GPIO2_B5` follows from the other two being at the front.
 

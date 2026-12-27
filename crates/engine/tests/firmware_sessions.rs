@@ -69,15 +69,14 @@ fn linked(c: &mut Client, link: Value) -> Value {
     create(c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"},"link":link}))
 }
 
-/// The K10+ charges at its station; its receivers only stand in.
 #[test]
-fn the_k10s_stand_in_parts_are_not_told_as_modelled() {
+fn the_k10_is_told_to_charge_and_to_see_its_station() {
     let mut c = Client::new(&["--robot", "switchbot_k10_plus"]);
     let catalog = c.ok("sim_catalog", json!({"model":"switchbot_k10_plus"}));
     let k10 = catalog["robots"].as_array().unwrap().iter().find(|r| r["id"] == "switchbot_k10_plus").unwrap();
     assert_eq!(k10["charging"], true, "{k10}");
     let missing = k10["not_modelled"].as_array().unwrap();
-    assert!(missing.iter().any(|v| v == "dock infrared"), "{k10}");
+    assert!(!missing.iter().any(|v| v == "dock infrared"), "{k10}");
     assert!(!missing.iter().any(|v| v == "charger and charging station"), "{k10}");
 }
 

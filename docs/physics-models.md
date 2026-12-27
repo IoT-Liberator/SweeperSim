@@ -145,14 +145,23 @@ writes to the charger. A charger enabled by a pin (`sim:charger`, the K10+'s
 MP2659) has the description's limits: a constant current until the pack's
 terminals reach the voltage, then a current that falls as the cells fill.
 
-**Infrared.** Four emitters take turns, one slot each, sending an 8-bit code,
-highest bit first, as pulses on three receiver inputs. A receiver sees an
-emitter when each is inside the other's aperture and range and nothing in the
-scene blocks the line. A shield lets each inner beam reach only
-`centre_overlap / 2` past the centre line. A pulse that has started keeps its width.
+**Infrared.** Four emitters send frames of eight cells, highest bit first, as
+pulses on three receiver inputs: each a short pulse or a long one, the bits of
+the emitter's code. The S50's station sends them in turn, one frame each; the
+K10+'s sends all four at once, so a receiver that sees several puts out long
+every cell that one of them makes long, and gets their codes together. A
+receiver sees an emitter when each is inside the other's aperture and range and
+nothing in the scene blocks the line. A shield, on the S50's station, lets each
+inner beam reach only `centre_overlap / 2` past the centre line. A pulse that
+has started keeps its width. The beams are straight lines: no reflection.
 
-The K10+'s station sends none. Pad and spring positions, stroke, pilot, beam
-sectors, timing, the K10+'s station and its charge current are estimates.
+The K10+'s codes and the order of its zones come from the station's and the
+robot's programs. Its step, 700 µs, is what the robot's kernel reads with its
+100 µs timer; the station's program nominally makes 500 µs.
+
+Pad and spring positions, stroke, pilot, beam sectors, the S50's timing, the
+places, directions and apertures of emitters and receivers, the K10+'s station
+and its charge current are estimates.
 The S50 receiver layout is a hypothesis from the patent family CN108879809B;
 a public teardown confirms only one front sensor. The dock's envelope and supply
 rating are from the manual.

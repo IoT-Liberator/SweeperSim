@@ -199,10 +199,9 @@ fn floor_sensors(robot: &Robot) -> impl Iterator<Item = &str> {
     sensors.filter(|name| name.starts_with("cliff_"))
 }
 
-/// Whether the robot charges through contacts of its own: places that only
-/// stand in are not the robot's, and nothing is told of what hangs on them.
+/// Whether the robot charges through contacts.
 pub(crate) fn contacts(robot: &Robot) -> bool {
-    robot.charging.is_some() && robot.contacts_ahead_m.is_some()
+    robot.charging.is_some()
 }
 
 /// Whether the robot has dock infrared receivers of its own.

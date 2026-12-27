@@ -15,10 +15,16 @@ pub(crate) struct Receivers {
 pub(crate) struct Beacon {
     pub(crate) shell_x: f64,
     pub(crate) codes: [u8; 4],
+    /// Cell, zero pulse, one pulse, and the time from one frame's start to the
+    /// next.
     pub(crate) timing_us: [u32; 4],
+    /// The emitters send their frames at the same time, not one after another.
+    pub(crate) together: bool,
     beams: [Optic; 4],
     base: Pose,
-    overlap: f64,
+    /// How far past the centre line a shield lets each inner beam reach, twice
+    /// over; none for a station without one.
+    overlap: Option<f64>,
 }
 
 fn child<'a, 'b>(parent: Node<'a, 'b>, name: &str) -> Result<Node<'a, 'b>, String> {
@@ -78,11 +84,12 @@ impl Receivers {
     pub(crate) fn parse(model: Node<'_, '_>) -> Result<Self, String> {
         let ir = child(child(model, "sensors")?, "docking_ir_system")?;
         let rx = child(ir, "electrical_channels")?;
-        let [l, t, r] = ["front_left", "top", "front_right"].map(|name| child(rx, name));
-        let nodes = [l?, t?, r?];
-        let [l, t, r] = nodes.map(Optic::parse);
+        // One for each receiver, in the order of the board's receiver inputs.
+        let nodes: Vec<_> = rx.children().filter(Node::is_element).collect();
+        let [a, b, c]: [Node; 3] = nodes.try_into().map_err(|_| "dock IR: expected three receiver channels")?;
+        let [a, b, c] = [a, b, c].map(Optic::parse);
         Ok(Self {
-            eyes: [l?, t?, r?],
+            eyes: [a?, b?, c?],
         })
     }
 }
@@ -90,12 +97,20 @@ impl Receivers {
 impl Beacon {
     pub(crate) fn parse(model: Node<'_, '_>, base: Pose, shell_x: f64) -> Result<Self, String> {
         let ir = child(model, "beacon")?;
-        let [cell, zero, one, slot] = integers(ir, "timing_us")?;
-        if zero == 0 || zero >= one || one >= cell || cell > slot / 8 {
+        let [cell, zero, one, frame] = integers(ir, "timing_us")?;
+        if zero == 0 || zero >= one || one >= cell || cell > frame / 8 {
             return Err("dock IR: invalid pulse or frame duration".into());
         }
-        let [overlap] = numbers(ir, "centre_overlap")?;
-        if overlap < 0. {
+        let together = match ir.attribute("sends") {
+            None | Some("in_turn") => false,
+            Some("together") => true,
+            Some(other) => return Err(format!("dock IR: sends is in_turn or together, not {other}")),
+        };
+        let overlap = match ir.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "centre_overlap"))) {
+            true => Some(numbers::<1>(ir, "centre_overlap")?[0]),
+            false => None,
+        };
+        if overlap.is_some_and(|overlap| overlap < 0.) {
             return Err("dock IR: negative overlap".into());
         }
         let [a, b, c, d] =
@@ -112,20 +127,21 @@ impl Beacon {
             shell_x,
             overlap,
             codes,
+            together,
             beams: [a?, b?, c?, d?],
-            timing_us: [cell, zero, one, slot],
+            timing_us: [cell, zero, one, frame],
         })
     }
 
     /// Absolute oscillator phase is shared by the physics sampler and
-    /// the MCU deadlines. Every slot starts with bit seven, MSB first.
+    /// the MCU deadlines. Every frame starts with bit seven, MSB first.
     pub(crate) fn timing_ticks(&self) -> [u64; 4] {
         self.timing_us.map(|us| u64::from(us) * (crate::tick::PER_MS / 1000))
     }
 
-    /// Mask bits follow the four transmitter slots. The three masks use
-    /// UART order, left / upper / right. Visibility can include several
-    /// emitters at once, but only one is transmitting in a given slot.
+    /// Mask bits follow the four emitters, inner left, inner right, outer left
+    /// and outer right; a mask for each receiver, in the board's order. A
+    /// receiver may see several emitters at once.
     pub(crate) fn visible(&self, tick: u64, rx: &Receivers, body: &Body, scene: &Lidar) -> [u8; 3] {
         let relative = self.base.inverse() * chassis(body, self.shell_x);
         std::array::from_fn(|i| {
@@ -133,10 +149,10 @@ impl Beacon {
             let at = relative * eye.pose;
             let mut mask = 0;
             for (slot, beam) in self.beams.iter().enumerate() {
-                // Both central axes are parallel to dock +X. The separating
-                // shield clips each near the centre line of the dock.
+                // A shield between the two inner beams clips each near the
+                // centre line of the dock.
                 let origin = beam.pose.translation;
-                if slot < 2 && at.translation.y * origin.y.signum() < -0.5 * self.overlap {
+                if slot < 2 && self.overlap.is_some_and(|overlap| at.translation.y * origin.y.signum() < -0.5 * overlap) {
                     continue;
                 }
                 let ray = at.translation - origin;
@@ -160,10 +176,10 @@ impl Beacon {
 
 /// Next falling edge of any transmitter, strictly after `now`. Leave
 /// the frame gap empty even when it is not an integer number of cells.
-pub(crate) fn next_pulse(now: u64, [cell, _, _, slot]: [u64; 4]) -> u64 {
-    let phase = now % slot;
+pub(crate) fn next_pulse(now: u64, [cell, _, _, frame]: [u64; 4]) -> u64 {
+    let phase = now % frame;
     let next = (phase / cell + 1) * cell;
-    let at = if next < 8 * cell { next } else { slot };
+    let at = if next < 8 * cell { next } else { frame };
     now + (at - phase)
 }
 

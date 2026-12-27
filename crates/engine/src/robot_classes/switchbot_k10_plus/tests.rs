@@ -266,18 +266,16 @@ fn a_key_is_at_its_pin_for_as_long_as_it_is_held() {
     assert_eq!(script.seen("GPIO0_A6"), Value::Level(true));
 }
 
-/// Firmware written for the K10+ is given its battery, bin, wheel currents and
-/// charger, and no infrared of a station: the places of its receivers only
-/// stand in.
+/// Firmware written for the K10+ is given its battery, bin, wheel currents,
+/// charger and what its receivers see of the station.
 #[test]
 fn firmware_libraries_are_given_the_pack_and_the_motors() {
     use crate::library_runner::names;
     let robot = Robot::parse(DESCRIPTION).unwrap();
     let inputs: Vec<_> = names::inputs(&robot, Role::Both).into_iter().map(|i| i.name.to_string()).collect();
-    for name in ["battery.voltage", "bin.removed", "wheel.left.current", "wheel.right.current", "dock.present"] {
+    for name in ["battery.voltage", "bin.removed", "wheel.left.current", "wheel.right.current", "dock.present", "dock_ir.top.level"] {
         assert!(inputs.iter().any(|i| i == name), "{name}");
     }
-    assert_eq!(inputs.iter().find(|name| name.starts_with("dock_ir.")), None);
 }
 
 /// The engine offers the processor its flash image, where this computer can
@@ -368,4 +366,17 @@ fn a_seated_robot_charges_while_it_enables_its_charger() {
     class.world.charging.as_mut().unwrap().battery.soc = 0.99;
     run(&mut class, 0.1);
     assert!((0.05..0.5).contains(&cells(&class)), "{}", cells(&class));
+}
+
+/// The station's light arrives as low pulses at the pins of the receivers that
+/// face it: the two at the front, not the one on the side.
+#[test]
+fn the_receivers_that_face_the_station_put_out_its_pulses() {
+    let dock = crate::dock::fixture([0.1, 1.5, 0.]).dock;
+    let ground = crate::scene::geometry_files::GroundSpec { dock, ..Default::default() };
+    let (mut class, script) = open_at([0.55, 1.5, std::f64::consts::PI], Vec::new(), Default::default(), ground);
+    run(&mut class, 0.5);
+    let [left, right, side] = ["GPIO1_C1", "GPIO1_C2", "GPIO2_B5"].map(|pin| script.changes(pin));
+    assert!(left >= 60 && right >= 60, "{left} {right}");
+    assert!(side <= 1, "{side}");
 }

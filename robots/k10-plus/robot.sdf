@@ -64,7 +64,8 @@
       <!-- Three receivers, all in the bumper: two behind the front window,
            and one behind a slot on the right, about 66 degrees clockwise from
            forward. That the latter is the one on GPIO2_B5 follows from the
-           other two being at the front. -->
+           other two being at the front. An output is low while light
+           arrives. -->
       <sim:wire signal="dock_receiver_left" active="low">linux:GPIO1_C1</sim:wire>
       <sim:wire signal="dock_receiver_right" active="low">linux:GPIO1_C2</sim:wire>
       <sim:wire signal="dock_receiver_right_side" active="low">linux:GPIO2_B5</sim:wire>
@@ -695,50 +696,45 @@
         <sim:left>-0.1048 0.0656 0.022 2.565634</sim:left>
         <sim:right>-0.1048 -0.0656 0.022 -2.565634</sim:right>
       </sim:charging_contacts>
-      <!-- The station's infrared is not modelled: these places and apertures
-           are another robot's pattern, so that the body has them. -->
-      <sim:docking_ir_system stand_in="true">
-        <sim:max_detection_range>3</sim:max_detection_range>
+      <!-- The three infrared receivers, all in the bumper, their middles 50 mm
+           above the floor (measured by hand on a K10+, to about 2 mm; that of the
+           right-hand slot read off a photograph with both). Two look forward
+           through the window at the front, one a little left and one a little
+           right of forward; the third looks out about 66 degrees right of
+           forward through the slot there. Places, directions, apertures and
+           ranges are estimates. -->
+      <sim:docking_ir_system>
         <sim:receivers>
-          <sim:front_center>
-            <sim:position>0.123 0 0.048</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
-          </sim:front_center>
           <sim:front_left>
-            <sim:position>0.106 0.061 0.048</sim:position>
-            <sim:yaw_rad>0.523599</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 0.015 0.05</sim:position>
           </sim:front_left>
+          <sim:right_side>
+            <sim:position>0.0496 -0.1115 0.05</sim:position>
+          </sim:right_side>
           <sim:front_right>
-            <sim:position>0.106 -0.061 0.048</sim:position>
-            <sim:yaw_rad>-0.523599</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 -0.015 0.05</sim:position>
           </sim:front_right>
         </sim:receivers>
-        <sim:top_omnidirectional_beacon>
-          <sim:position>0 0 0.092</sim:position>
-          <sim:fov_rad>6.283185</sim:fov_rad>
-        </sim:top_omnidirectional_beacon>
+        <!-- In the order of the board's receivers: left, right side, right. -->
         <sim:electrical_channels>
           <sim:front_left>
-            <sim:position>0.12 0.015 0.048</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 0.015 0.05</sim:position>
+            <sim:yaw_rad>0.35</sim:yaw_rad>
+            <sim:fov_rad>1.396263</sim:fov_rad>
             <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
             <sim:range>3</sim:range>
           </sim:front_left>
-          <sim:top>
-            <sim:position>0 0 0.092</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>6.283185307179586</sim:fov_rad>
-            <sim:vertical_fov_rad>1.570796</sim:vertical_fov_rad>
-            <sim:range>1.5</sim:range>
-          </sim:top>
+          <sim:right_side>
+            <sim:position>0.0496 -0.1115 0.05</sim:position>
+            <sim:yaw_rad>-1.151917</sim:yaw_rad>
+            <sim:fov_rad>1.22173</sim:fov_rad>
+            <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+            <sim:range>3</sim:range>
+          </sim:right_side>
           <sim:front_right>
-            <sim:position>0.12 -0.015 0.048</sim:position>
-            <sim:yaw_rad>0</sim:yaw_rad>
-            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:position>0.121 -0.015 0.05</sim:position>
+            <sim:yaw_rad>-0.35</sim:yaw_rad>
+            <sim:fov_rad>1.396263</sim:fov_rad>
             <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
             <sim:range>3</sim:range>
           </sim:front_right>

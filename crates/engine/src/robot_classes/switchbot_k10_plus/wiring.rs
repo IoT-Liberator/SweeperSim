@@ -46,8 +46,8 @@ pub(crate) struct Wiring {
     pub keys: [Level; 2],
     pub wheel_drop: [Level; 2],
     pub bin_out: Level,
-    /// Front left, right side and front right: the second is where the body's
-    /// receivers have their top one.
+    /// Front left, right side and front right, in the order of the
+    /// description's receiver channels.
     pub dock_receivers: [Level; 3],
     /// Switches that nothing in the body works: they rest.
     pub resting: Vec<Level>,

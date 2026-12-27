@@ -775,20 +775,16 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
     }
 }
 
-/// The K10+'s description has another robot's dock receivers for its body's
-/// sake, and says so: no run is told of them.
+/// A robot with receivers of its own is listed with them, and its firmware
+/// libraries are given what they see of the station.
 #[test]
-fn parts_that_only_stand_in_are_not_the_robots() {
+fn the_k10_is_listed_with_its_own_receivers() {
     let listed = EngineHost::new(HostSettings::default()).catalog(&[]).unwrap();
     let k10 = listed.iter().find(|r| r.model.id == "switchbot_k10_plus").unwrap();
-    assert!(k10.geometry.dock_receivers.is_empty());
-    // A firmware library has no infrared of a station.
+    assert_eq!(k10.geometry.dock_receivers.len(), 3);
     let names = firmware_names(Some("switchbot_k10_plus")).unwrap();
-    assert!(!names.contains("dock_ir."), "{names}");
-    assert!(names.contains("input  battery.voltage"), "{names}");
-    let s50 = firmware_names(Some("roborock_s50")).unwrap();
-    for name in ["dock_ir.top.level", "dock.present", "adapter.voltage", "charger.gate", "charger.charging"] {
-        assert!(s50.contains(name), "{name} is missing");
+    for name in ["dock_ir.top.level", "battery.voltage", "dock.present", "charger.gate"] {
+        assert!(names.contains(name), "{name} is missing");
     }
 }
 

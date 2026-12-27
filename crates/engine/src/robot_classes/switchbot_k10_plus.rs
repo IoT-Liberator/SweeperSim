@@ -7,8 +7,6 @@
 //! a change of the body reaches the chip's pins at its moment. A chip that the
 //! host's hardware runs may stop a little later; what was due in between is
 //! then applied at once.
-//!
-//! The station's contacts and the charger are modelled, its infrared is not.
 
 mod session;
 #[cfg(test)]
@@ -408,6 +406,7 @@ impl SwitchbotK10Plus {
         if let Some(charging) = self.world.charging.as_ref().filter(|c| c.stationed()) {
             let cell_a = charging.battery.cell_a;
             row.flags |= latest_io::dock_power_flags(charging.seated, false, self.contact, cell_a);
+            row.flags |= latest_io::dock_flags(charging.ir.masks);
         }
         self.world.publish_live(row);
     }

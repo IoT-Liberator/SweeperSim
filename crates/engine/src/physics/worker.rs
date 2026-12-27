@@ -300,8 +300,8 @@ impl Worker {
     pub(super) fn dock_input(&self, now: u64, body: &Body) -> Option<Signal> {
         let scan = self.lidar.as_ref()?;
         let dock = scan.dock.as_ref()?;
-        let rx = dock.board.as_ref()?.receivers.as_ref();
-        let seen = dock.beacon.as_ref().zip(rx).map_or([0; 3], |(beacon, rx)| beacon.visible(now, rx, body, scan));
+        let rx = &dock.board.as_ref()?.receivers;
+        let seen = dock.beacon.as_ref().map_or([0; 3], |beacon| beacon.visible(now, rx, body, scan));
         Some(Signal::Dock { seated: dock.seated(body), masks: self.faults.ir(seen) })
     }
 
@@ -310,7 +310,7 @@ impl Worker {
     pub(super) fn dock_pulses(&self, path: Path, now: u64, events: &mut Vec<Event>) {
         let Some(scan) = &self.lidar else { return };
         let Some(dock) = &scan.dock else { return };
-        let Some(receivers) = dock.board.as_ref().and_then(|board| board.receivers.as_ref()) else { return };
+        let Some(receivers) = dock.board.as_ref().map(|board| &board.receivers) else { return };
         let Some(beacon) = &dock.beacon else { return };
         let timing = beacon.timing_ticks();
         let mut tick = crate::dock::ir_paths::next_pulse(now, timing);
