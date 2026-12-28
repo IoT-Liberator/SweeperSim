@@ -344,3 +344,37 @@ fn default_scene_keeps_its_steps_and_the_closed_sauna_bench() {
         assert!((back - 0.5).abs() < 0.01 && (side - 0.45).abs() < 0.01, "at {above} m");
     }
 }
+
+/// A robot with a castor of 9 mm radius, built from the K10+'s description,
+/// standing in the scene at `at`.
+fn small_castor(at: [f64; 3]) -> Rig {
+    let robot = description::resolve_value("switchbot_k10_plus").unwrap().robot;
+    let spec = spec();
+    let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
+        .unwrap()
+        .with_sensor(robot.scanner())
+        .with_ground_for(&spec.ground, &robot)
+        .unwrap();
+    let mut rig = Rig::new();
+    let y = |n: &str| robot.model.joints.iter().find(|j| j.name == n).unwrap().origin[1];
+    rig.half_track = (y("drive_left") - y("drive_right")).abs() / 2.0;
+    rig.w = Worker::with_model(&robot.model);
+    rig.w.handle(Request::LoadLidar(Box::new(scan)));
+    rig.run_duty(0.5, [0.0; 2]);
+    rig
+}
+
+#[test]
+fn a_small_castor_gets_over_the_living_room_rugs_edge() {
+    // The rug is 7 mm thick, its west edge at x = 11 and its north edge at
+    // y = 5.4. Head-on and slowly, from the floor 0.25 m west of it.
+    let mut rig = small_castor([10.75, 4.75, 0.0]);
+    rig.run_pi(8.0, 0.05, 0.0);
+    let x = rig.w.dynamics.state().axle[0];
+    assert!(x > 0.35, "held at the edge: {x:.3} m from the start");
+    // On the spot with the castor at the north edge: 516° asked for in 6 s.
+    let mut rig = small_castor([12.55, 5.376, std::f64::consts::FRAC_PI_2]);
+    rig.run_pi(6.0, 0.0, 1.5);
+    let turned = rig.w.dynamics.state().attitude[2].to_degrees();
+    assert!(turned > 420.0, "turned {turned:.0}°");
+}

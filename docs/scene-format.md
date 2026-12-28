@@ -276,6 +276,10 @@ are closed, the interior doors open.
 The house is taken from a real one. The strip sizes, several heights and all
 soft material values are estimates, not measurements.
 
+The living-room rug is rigid and 7 mm thick, and its edge is a 14 mm ramp (an
+estimate) in place of the pile and binding that yield on a real rug: a castor of
+9 mm radius is held by a square edge of that height and cannot turn there.
+
 ## The bathroom
 
 [scenes/bathroom](../scenes/bathroom) is a room of 3.3 × 1.5 m with a shower, a
