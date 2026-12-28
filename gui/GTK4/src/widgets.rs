@@ -238,8 +238,8 @@ pub(crate) fn console(title: &str) -> (gtk::Box, Log, gtk::Label) {
 pub(crate) struct Log {
     pub(crate) view: gtk::TextView,
     follows: Cell<bool>,
-    /// When the reader last did what may scroll the text, until that is judged.
-    touched: Rc<Cell<Option<Instant>>>,
+    /// What the reader last did that scrolls the text, and when, until that is judged.
+    touched: Rc<Cell<Option<(Touch, Instant)>>>,
 }
 
 impl Log {
@@ -253,8 +253,8 @@ impl Log {
         events.set_propagation_phase(gtk::PropagationPhase::Capture);
         let seen = touched.clone();
         events.connect_event(move |_, event| {
-            if may_scroll(event) {
-                seen.set(Some(Instant::now()));
+            if let Some(touch) = Touch::of(event) {
+                seen.set(Some((touch, Instant::now())));
             }
             glib::Propagation::Proceed
         });
@@ -271,10 +271,12 @@ impl Log {
             .view
             .vadjustment()
             .is_none_or(|a| a.value() + a.page_size() + 24. >= a.upper());
-        // Only the reader takes the text from its end. That it is not there may
-        // also mean that GTK has yet to lay out what came last.
-        if let Some(when) = self.touched.get() {
-            self.follows.set(at_end);
+        // Only the reader takes the text from its end, and not by scrolling down.
+        // That it is not there may also mean that GTK has yet to lay out what
+        // came last.
+        if let Some((touch, when)) = self.touched.get() {
+            self.follows
+                .set(at_end || touch == Touch::Down && self.follows.get());
             if when.elapsed() > Self::GLIDES {
                 self.touched.set(None);
             }
@@ -304,21 +306,41 @@ impl Log {
     }
 }
 
-fn may_scroll(event: &gdk::Event) -> bool {
-    use gdk::{EventType as T, Key};
-    match event.event_type() {
-        T::Scroll | T::ButtonPress | T::ButtonRelease => true,
-        T::TouchBegin | T::TouchUpdate | T::TouchEnd => true,
-        T::MotionNotify => event
-            .modifier_state()
-            .contains(gdk::ModifierType::BUTTON1_MASK),
-        T::KeyPress => event.downcast_ref::<gdk::KeyEvent>().is_some_and(|key| {
-            matches!(
-                key.keyval(),
-                Key::Up | Key::Down | Key::Page_Up | Key::Page_Down | Key::Home | Key::End
-            )
-        }),
-        _ => false,
+/// What a reader does that scrolls a text.
+#[derive(Clone, Copy, PartialEq)]
+enum Touch {
+    /// Towards the end.
+    Down,
+    /// Away from it, or either way.
+    Other,
+}
+
+impl Touch {
+    fn of(event: &gdk::Event) -> Option<Self> {
+        use gdk::{EventType as T, Key, ScrollDirection as D};
+        const DRAGS: gdk::ModifierType = gdk::ModifierType::BUTTON1_MASK;
+        let down = match event.event_type() {
+            T::Scroll => {
+                let wheel = event.downcast_ref::<gdk::ScrollEvent>()?;
+                match wheel.direction() {
+                    D::Down => true,
+                    D::Up => false,
+                    // The last event of a glide moves nothing.
+                    D::Smooth if wheel.deltas().1 != 0. => wheel.deltas().1 > 0.,
+                    _ => return None,
+                }
+            }
+            T::KeyPress => match event.downcast_ref::<gdk::KeyEvent>()?.keyval() {
+                Key::Down | Key::Page_Down | Key::End => true,
+                Key::Up | Key::Page_Up | Key::Home => false,
+                _ => return None,
+            },
+            T::ButtonPress | T::ButtonRelease => false,
+            T::TouchBegin | T::TouchUpdate | T::TouchEnd => false,
+            T::MotionNotify if event.modifier_state().contains(DRAGS) => false,
+            _ => return None,
+        };
+        Some(if down { Self::Down } else { Self::Other })
     }
 }
 
