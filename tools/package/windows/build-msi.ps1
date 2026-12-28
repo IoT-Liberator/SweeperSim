@@ -74,7 +74,9 @@ try {
     $shell = Add-Type -Name IconCount -Namespace Setup -PassThru -MemberDefinition '[DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern uint ExtractIconExW(string file, int index, IntPtr large, IntPtr small, uint count);'
     if ($shell::ExtractIconExW("$payload\SweeperSim.exe", -1, [IntPtr]::Zero, [IntPtr]::Zero, 0) -lt 1) { throw 'SweeperSim.exe has no icon' }
     $modelDirs = @(Get-Content -LiteralPath "$root\robots\registry.tsv" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { "$root\robots\$(($_ -split "`t")[1])" })
-    foreach ($file in Get-ChildItem -LiteralPath $modelDirs -Recurse -File -Include scene.json,mesh.bin,diffuse-*.png) {
+    # By name after the pipe: Windows PowerShell 5.1 ignores -Include beside -LiteralPath.
+    $models = Get-ChildItem -LiteralPath $modelDirs -Recurse -File | Where-Object Name -match '^(scene\.json|mesh\.bin|diffuse-.*\.png)$'
+    foreach ($file in $models) {
         $local = $file.FullName.Substring($root.Length+1)
         if ((Get-FileHash "$payload\$local").Hash -ne (Get-FileHash $file.FullName).Hash) { throw "Mismatched model asset $local" }
     }
