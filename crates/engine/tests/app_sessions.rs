@@ -294,6 +294,19 @@ fn a_library_run_is_read_as_latest_states() {
     assert!(derived.reachable_m2 > 1.0 && derived.covered_m2 > 0.0 && derived.ns == 3_000_000_000);
 }
 
+/// A paused run tells nothing: a reader that waits is woken by "info".
+#[test]
+fn info_wakes_a_reader_that_waits() {
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
+    let library = files::built(&files::build_dir(), "minimal_universal");
+    let config = json!({"robot": "roborock_s50", "scene": scene, "slots": {"all": {"firmware_library": library}}});
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    let seen = session.wait(0).unwrap();
+    session.command(&json!("info")).unwrap();
+    assert!(session.wait(seen).unwrap() > seen);
+}
+
 /// `session.h` compiles on its own, and its layouts are the engine's.
 #[test]
 fn the_header_declares_the_layouts_of_the_engine() {

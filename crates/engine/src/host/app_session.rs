@@ -242,6 +242,12 @@ impl AppSession {
         self.session.shared().pulse.wait(after)
     }
 
+    /// Let a [`wait`](Self::wait) return though the run has nothing new: a
+    /// reader has something else to take, and a paused run tells nothing.
+    pub fn wake(&self) {
+        self.session.shared().pulse.beat();
+    }
+
     /// Where the robot has truly been: a history. `None` for a cursor no read
     /// has given.
     pub fn poses(&self, after: u64, out: &mut [PoseRow]) -> Option<Taken> {
