@@ -26,7 +26,7 @@ pub enum Ink {
     White,
     Sea,
     Ray,
-    /// The part of a ray that a pane of glass turned: plum and lemon, apart
+    /// The part of a ray that a pane of glass turned: magenta and lemon, apart
     /// from the ray, the trail and the robot's map also without red and green.
     Mirror,
     Body,
@@ -64,7 +64,7 @@ impl Ink {
             White => ([253, 254, 255], [235, 240, 246]),
             Sea => ([157, 225, 209], [39, 109, 106]),
             Ray => ([10, 122, 112], [68, 196, 182]),
-            Mirror => ([72, 0, 72], [255, 240, 0]),
+            Mirror => ([128, 0, 112], [255, 240, 0]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
                 let tints = choices::palette();

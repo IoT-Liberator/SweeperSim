@@ -144,9 +144,9 @@ struct SceneBackdrop {
   /// surfaces, where the day's orange is only 2:1 to 4:1).
   var map: Int { mesh ? Self.rust : isDark ? RobotMapPalette.onDark : RobotMapPalette.onLight }
   /// The part of a ray that a pane of glass turned: lemon over a dark floor,
-  /// plum over a light one; apart from the rays, the trail and the robot's map
+  /// magenta over a light one; apart from the rays, the trail and the robot's map
   /// also without red and green.
-  var mirrored: Int { isDark ? 0xfff000 : 0x480048 }
+  var mirrored: Int { isDark ? 0xfff000 : 0x800070 }
   /// The true trail: the theme's blue, a deep blue over the mesh's surfaces.
   var trail: Int { mesh ? Self.deepBlue : theme.trail }
 

@@ -195,26 +195,21 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private var dockMarker: SCNNode?
 
   /// The colours of the trail and of mirrored rays follow what is behind
-  /// them (`SceneBackdrop`). Layers 7 to 9 are what glass mirrored: older
-  /// rays, recent rays, echo points.
+  /// them (`SceneBackdrop`). Layers 7 and 8 are what glass mirrored: rays
+  /// and echo points.
   private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [SCNMaterial] {
     let backdrop = SceneBackdrop(theme: t, mesh: mesh)
     let m = [
       surface(t.rayOld, t.rayOldAlpha), surface(t.rayNear, t.rayNearAlpha), surface(t.rayNewest),
       surface(t.hit), surface(backdrop.trail), surface(t.fan, t.fanAlpha), surface(t.ring),
-      surface(backdrop.mirrored), surface(backdrop.mirrored), surface(backdrop.mirrored),
+      surface(backdrop.mirrored), surface(backdrop.mirrored),
     ]
-    // Faded as the rays are, by the material's transparency: a translucent
-    // colour comes out near white on a light floor, where these are to be seen.
-    for (i, alpha) in [(7, t.rayOldAlpha), (8, t.rayNearAlpha)] {
-      m[i].transparency = alpha
-      m[i].writesToDepthBuffer = false
-    }
     // The ring is drawn over everything. The echo points read the depth
     // buffer in the oblique view (drawFrame switches that off from above) and
     // write none; they were drawn over everything before.
     m[3].writesToDepthBuffer = false
-    m[9].writesToDepthBuffer = false
+    m[7].writesToDepthBuffer = false
+    m[8].writesToDepthBuffer = false
     m[6].readsFromDepthBuffer = false
     m[6].writesToDepthBuffer = false
     return m
@@ -496,7 +491,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     for (index, r) in points.enumerated() {
       let age = last.map { ($0 - r.bin + bins) % bins } ?? 90
       if view.showRays {
-        if age <= 20 || r.bin % 4 == 0 {
+        // Glass mirrors only a few of a turn's rays: they are all drawn, and do not fade.
+        if age <= 20 || r.bin % 4 == 0 || !r.mirrored.isEmpty {
           // The newest sample's ray is white, unless the live beam is.
           let level = age == 0 && !live ? 2 : age <= 20 ? 1 : 0
           let end = r.straightEnd
@@ -510,7 +506,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
               (r.distance > 0 ? (level == 2 ? 2.2 : 1.05) : 0.4) * scale, depth.height + lift.z)
           }
           for (from, to) in zip(r.mirrored, r.mirrored.dropFirst()) {
-            lines[level == 0 ? 7 : 8].stroke(
+            lines[7].stroke(
               from.x + lift.x, from.y + lift.y, to.x + lift.x, to.y + lift.y, 1.4 * scale, depth.height + lift.z)
           }
         }
@@ -526,7 +522,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
       if view.showHits && r.distance > 0 {
         let radius = scale * (age < 16 ? 2.5 : 1.65)
         let corners = depth.marker(x: r.end.x, y: r.end.y, radius: radius, right: right, up: up)
-        lines[r.mirrored.isEmpty ? 3 : 9].quad(vec(corners[0]), vec(corners[1]), vec(corners[2]), vec(corners[3]))
+        lines[r.mirrored.isEmpty ? 3 : 8].quad(vec(corners[0]), vec(corners[1]), vec(corners[2]), vec(corners[3]))
       }
     }
     let ring = 0.205 + scale * 2
