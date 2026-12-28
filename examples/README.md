@@ -16,7 +16,7 @@ case "$(uname -s)" in
   Darwin) fw=target/release/libminimal_universal.dylib ;;
   Linux)  fw=target/release/libminimal_universal.so ;;
 esac
-target/release/sweepersim run --robot roborock_s50 --scene scenes/room.json \
+target/release/sweepersim run --robot roborock_s50 --scene scenes/bathroom/bathroom.json \
     --processor "all=library:$fw" --for 10s --press-start-at 1s --output run.ndjson
 ```
 
@@ -26,7 +26,7 @@ On Windows, run these commands from the repository root in PowerShell.
 cargo build --release --locked -p sweepersim-engine --bin sweepersim
 cargo build --release --locked -p minimal-universal
 $fw = (Resolve-Path .\target\release\minimal_universal.dll).Path
-.\target\release\sweepersim.exe run --robot roborock_s50 --scene scenes/room.json `
+.\target\release\sweepersim.exe run --robot roborock_s50 --scene scenes/bathroom/bathroom.json `
     --processor "all=library:$fw" --for 10s --press-start-at 1s --output run.ndjson
 ```
 

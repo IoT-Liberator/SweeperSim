@@ -37,7 +37,7 @@ fn summary(line: &str) -> Value {
 #[test]
 fn an_app_and_the_command_line_write_the_same_recording() {
     let temp = Scratch::new();
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = built(&build_dir(), "minimal_universal");
     let [command_line, app] = ["command-line.jsonl", "app.jsonl"].map(|name| temp.0.join(name));
     let status = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
@@ -79,7 +79,7 @@ fn an_app_and_the_command_line_write_the_same_recording() {
 
 /// The S50 with `slots` filled, as an app runs it.
 fn app_config(slots: &[(&str, SlotImage)]) -> SessionConfig {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let slots = slots.iter().map(|(name, image)| (SlotId((*name).into()), image.clone())).collect();
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();
     config.pace = Pace::Maximum;
@@ -192,7 +192,7 @@ fn an_mcu_that_talks_is_recorded_in_few_bytes() {
 
 /// A library run that ends at `end`, recorded into `out`.
 fn recorded(end: Option<u64>, trace_bytes: u64, out: Box<dyn std::io::Write + Send>) -> AppSession {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = built(&build_dir(), "minimal_universal");
     let slots = [(SlotId("all".into()), SlotImage::FirmwareLibrary { path: library })].into();
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();

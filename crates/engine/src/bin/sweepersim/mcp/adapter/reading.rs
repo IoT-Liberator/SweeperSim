@@ -62,7 +62,7 @@ impl Adapter {
             .collect();
         let scenes: Vec<Value> = self.scenes.values().map(|s| s.summary()).collect();
         let mut reply = json!({
-            "model":chosen,"profile":"native","slots":self.default_slots(model),"scene":"room","class":"synthetic",
+            "model":chosen,"profile":"native","slots":self.default_slots(model),"scene":"bathroom","class":"synthetic",
             "buttons":BUTTONS,"step_ns":"1000000",
             "limits":{"sessions":1,"input_tickets":MAX_INPUTS,"ticks_per_step":10000,"ms_per_run":MAX_CALL_MS,
                 "ms_per_session":MAX_SESSION_MS,"condition_resolution_ms":CHUNK_MS,"runs_kept":MAX_RUNS,

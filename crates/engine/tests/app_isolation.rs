@@ -106,7 +106,7 @@ fn run(sessions: &[&AppSession], length: u64) {
 /// `expected` are the kinds the runs have something of, and `differ` those the
 /// scene decides.
 fn apart(open: impl Fn(&str) -> AppSession, length: u64, expected: &[&str], differ: &[&str]) {
-    let scenes = ["room.json", "default/house.json"];
+    let scenes = ["../crates/engine/tests/fixtures/room.json", "default/house.json"];
     let alone = scenes.map(|name| {
         let session = open(name);
         run(&[&session], length);

@@ -47,7 +47,7 @@ server speaks only over standard input and output and opens no network listener.
    `cargo build --release --manifest-path fw/Cargo.toml` from the workspace root.
 3. `firmware_register {"id":"mine","kind":"firmware_library","path":"fw/target/release/libmy_firmware.dylib"}`
    (`.so` on Linux, `my_firmware.dll` on Windows).
-4. `session_create {"model":"roborock_s50","scene":"room","slots":{"all":"mine"}}`.
+4. `session_create {"model":"roborock_s50","scene":"bathroom","slots":{"all":"mine"}}`.
 5. `input_send {..., "kind":"button","button":"start","hold":"200ms"}`.
 6. `sim_run {..., "for_ms":60000, "until":[{"type":"contact"}]}`.
 7. `robot_state`, `console_read`, `events_read`, `telemetry_query`, `render`,

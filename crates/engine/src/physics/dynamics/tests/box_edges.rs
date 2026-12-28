@@ -62,7 +62,7 @@ fn motor_work(d: &Dynamics, duty: [f64; 2], before: [f64; 2]) -> f64 {
 
 #[test]
 fn a_shoulder_clear_of_a_long_box_is_not_deep_inside_it() {
-    // A pair, bit for bit, that lifted a K10+ in `scenes/room.json`: its right
+    // A pair, bit for bit, that lifted a K10+ in `crates/engine/tests/fixtures/room.json`: its right
     // wheel stands across the box's edge, 0.3 mm above the top, and came out
     // more than 13 cm deep. The iteration starts from the last step's normal.
     let shoulder = Cylinder::new(0.01, 0.0295);

@@ -33,7 +33,7 @@ fn one_library_runs_a_one_processor_robot_from_its_description() {
         .args(["run", "--for", "60s", "--press-start-at", "1s", "--robot"])
         .arg(&robot)
         .arg("--scene")
-        .arg(checkout.join("scenes/room.json"))
+        .arg(checkout.join("crates/engine/tests/fixtures/room.json"))
         .arg("--processor")
         .arg(format!("all=library:{}", library.display()))
         .arg("--output")

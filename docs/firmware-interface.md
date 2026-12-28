@@ -59,8 +59,8 @@ A description of your own states its processors in `sim:processors`; see
 ## Running it
 
 ```sh
-sweepersim run --robot roborock_s50 --processor all=library:FILE --scene scenes/room.json --for 10s --press-start-at 1s
-sweepersim run --robot roborock_s50 --processor ap=library:FILE --processor mcu=library:FILE --scene scenes/room.json --for 10s --press-start-at 1s
+sweepersim run --robot roborock_s50 --processor all=library:FILE --scene scenes/bathroom/bathroom.json --for 10s --press-start-at 1s
+sweepersim run --robot roborock_s50 --processor ap=library:FILE --processor mcu=library:FILE --scene scenes/bathroom/bathroom.json --for 10s --press-start-at 1s
 ```
 
 In the apps choose the library in the robot's processor rows, or one library for

@@ -72,12 +72,12 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
     let px = 1. / pr.z;
     for v in &s.soft {
         let tri = [1, 4, 7].map(|i| [v[i] as f64, v[i + 1] as f64, v[i + 2] as f64]);
-        // The macOS skin: brown sack or grey upholstery, shaded flat per facet.
+        // The macOS skin: dark blue sack or teal upholstery, shaded flat per facet.
         let cloth: [u8; 3] = match (v[0] == 1., dark) {
-            (true, false) => [162, 132, 94],
-            (true, true) => [172, 142, 104],
-            (false, false) => [142, 142, 147],
-            (false, true) => [152, 152, 157],
+            (true, false) => [58, 80, 116],
+            (true, true) => [72, 96, 134],
+            (false, false) => [72, 106, 120],
+            (false, true) => [86, 122, 138],
         };
         let [a, b, c] = tri;
         let (u, w): ([f64; 3], [f64; 3]) = (

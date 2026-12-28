@@ -24,7 +24,7 @@ extension SessionChecks {
     defer { try? fm.removeItem(at: scratch) }
     let empty = scratch.appendingPathComponent("library")
     try Data("x".utf8).write(to: empty)
-    let room = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let room = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
     for (name, scene) in [("open", scratch.appendingPathComponent("no house")), ("load", room)] {
       let recordings = scratch.appendingPathComponent(name)
       let run = RobotRun()
@@ -47,7 +47,7 @@ extension SessionChecks {
     let scratch = fm.temporaryDirectory.appendingPathComponent("quit \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
-    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
     let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
     for (name, seconds) in [("loading", 0.0), ("running", 0.5)] {
       let recordings = scratch.appendingPathComponent(name)
@@ -78,7 +78,7 @@ extension SessionChecks {
     let scratch = fm.temporaryDirectory.appendingPathComponent("recording \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
-    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
     let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
     let theirs = scratch.appendingPathComponent("command-line.jsonl")
     let process = Process()

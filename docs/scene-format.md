@@ -258,17 +258,23 @@ run seated on it unless the run says where it starts.
 
 ## The default scene
 
-[scenes/default](../scenes/default) is a house of 10.4 × 12.75 m with six rooms.
+[scenes/default](../scenes/default) is a whole ground floor, 14.85 × 12.75 m,
+with nine rooms. It is not all one level: the sauna and its anteroom lie 7 cm
+below the hall, two steps lead down to the garage, whose floor falls towards its
+gate, and a stair to the basement leaves it. A robot cannot reach every room, or
+come back from every place it can reach. The entrance door and the garage gate
+are closed, the interior doors open.
 
 | File | Content |
 |---|---|
 | `house.json` | the scene: grid, rooms, poses and the files below. A run starts seated on the S50 dock ([robots/s50/dock.sdf](../robots/s50/dock.sdf)) |
-| `house.mesh` | floor and obstacles for physics and sensors; the trim layer is empty |
-| `house.view` | coloured display triangles for the apps |
-| `surfaces.xml` | floor regions only (laminate, tile, carpet, metal door strips); no relief |
+| `house.mesh` | floor and obstacles for physics and sensors; the trim layer is the angle profile under the first step of the stair |
+| `surfaces.xml` | floor regions only (laminate, tile, carpet, concrete, metal door strips); no relief |
 | `furniture.xml` | the beanbag (`sack`) and the sofa (`upholstery`) |
+| `drawing/` | the textured drawing for the apps; walls and tall furniture are pressed down to see in |
 
-The strip sizes and all soft material values are estimates, not measurements.
+The house is taken from a real one. The strip sizes, several heights and all
+soft material values are estimates, not measurements.
 
 ## The bathroom
 

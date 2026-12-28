@@ -28,7 +28,7 @@
   ],
   "test": {
     "models": ["roborock_s50"],
-    "scene": "room",
+    "scene": "bathroom",
     "before": {"unit":"native_tick","count":200},
     "press": {"kind":"button","button":"start","hold":"200ms"},
     "after": {"unit":"native_tick","count":1050},

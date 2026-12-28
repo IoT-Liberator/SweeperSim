@@ -11,7 +11,7 @@ fn run(images: &[&str]) -> (Option<i32>, String) {
         .args(["run", "--for", "1s", "--robot"])
         .arg(root.join("robots/k10-plus/robot.sdf"))
         .arg("--scene")
-        .arg(root.join("scenes/room.json"))
+        .arg(root.join("crates/engine/tests/fixtures/room.json"))
         .args(images)
         .output()
         .unwrap();

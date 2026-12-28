@@ -37,7 +37,7 @@ fn command() -> Command {
     c.args(["run", "--robot", "roborock_s50", "--scene"])
         .arg(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../scenes/room.json"),
+                .join("tests/fixtures/room.json"),
         )
         // An end between two of the board's slices.
         .args(["--trace", "--for", "1250100us"])
@@ -258,7 +258,7 @@ fn app_run(
     drive: impl FnOnce(&AppSession) -> Result<(), String>,
 ) -> Result<(String, Option<String>), String> {
     let slots = slots.into_iter().map(|(slot, image)| (SlotId(slot.into()), image)).collect();
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let mut config = AppSession::config(robot, scene, slots)?;
     config.pace = Pace::Maximum;
     change(&mut config);
@@ -367,7 +367,7 @@ fn an_mcu_alone_runs_in_the_robot_it_was_given() {
         .arg("--robot")
         .arg(&copy)
         .arg("--scene")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json"))
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -389,7 +389,7 @@ fn two_robots_in_turn() {
             robot: RobotModel { id: "roborock_s50".into(), sdf, model_config: None },
             scene: SceneConfig {
                 asset: Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../scenes/room.json"),
+                    .join("tests/fixtures/room.json"),
                 start: StartPose::Dock,
             },
             slots: [("ap", "s50_ap_registers"), ("mcu", "s50_mcu_registers")]
@@ -431,7 +431,7 @@ fn a_robot_nobody_named() {
             .args(["run", "--for", "100ms", "--robot"])
             .arg(&robot)
             .arg("--scene")
-            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json"))
             .args(slots)
             .output()
             .unwrap();

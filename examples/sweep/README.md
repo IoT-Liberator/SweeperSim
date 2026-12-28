@@ -108,11 +108,11 @@ file like those in [`robots/`](../../robots/README.md)):
 ```sh
 cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
 # one processor
-target/release/sweepersim run --robot myrobot.sdf --scene scenes/room.json \
+target/release/sweepersim run --robot myrobot.sdf --scene scenes/bathroom/bathroom.json \
   --processor all=library:target/release/libsweep_myrobot.dylib \
   --press-start-at 1s --for 120s --output myrobot.ndjson
 # two processors
-target/release/sweepersim run --robot myrobot.sdf --scene scenes/room.json \
+target/release/sweepersim run --robot myrobot.sdf --scene scenes/bathroom/bathroom.json \
   --processor ap=library:target/release/libsweep_myrobot.dylib \
   --processor mcu=library:target/release/libsweep_myrobot.dylib \
   --link baud=115200 --press-start-at 1s --for 120s --output myrobot.ndjson

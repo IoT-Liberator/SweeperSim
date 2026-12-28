@@ -48,7 +48,7 @@ if [ "$(sysctl -n kern.hv_support 2>/dev/null || echo 0)" = 1 ]; then
   cargo run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- "$out/guest"
   SWEEPERSIM_HYPERVISOR_WORKER="$contents/MacOS/sweepersim-hypervisor-worker" "$SWEEPERSIM_CLI" run \
     --robot switchbot_k10_plus --linux-image "$out/guest/Image" --device-tree "$out/guest/tree.dtb" \
-    --scene scenes/room.json --for 1s --output "$out/guest/events"
+    --scene scenes/bathroom/bathroom.json --for 1s --output "$out/guest/events"
   grep -q '"text":"ready"' "$out/guest/events" || { echo "the bundle's hypervisor worker did not run the guest" >&2; exit 1; }
   echo "HYPERVISOR_WORKER_OK"
 else

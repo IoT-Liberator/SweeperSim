@@ -32,7 +32,7 @@ fn repository(file: &str) -> PathBuf {
 
 fn in_room(cfg: Settings) -> Settings {
     Settings {
-        scene: repository("scenes/room.json"),
+        scene: repository("crates/engine/tests/fixtures/room.json"),
         ..cfg
     }
 }

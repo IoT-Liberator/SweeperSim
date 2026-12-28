@@ -68,7 +68,7 @@ fn cli() -> Result<(), String> {
     }
     // The default house's station pose, seated: its own start pose stands with
     // the back to the station.
-    plan.setup.start_pose = pose.or((plan.setup.scene == "house_dock").then_some([6.94, 3.333, -1.5708]));
+    plan.setup.start_pose = pose.or((plan.setup.scene == "house_dock").then_some([11.39, 3.333, -1.5708]));
     let command = command.ok_or(USAGE)?;
     if !["quickstart", "tour", "run"].contains(&command.as_str()) {
         return Err(USAGE.into());

@@ -34,7 +34,7 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let config = SessionConfig {
         robot: RobotModel { id: "roborock_s50".into(), sdf: "builtin:roborock_s50".into(), model_config: None },
-        scene: SceneConfig { asset: root.join("scenes/room.json"), start: StartPose::Dock },
+        scene: SceneConfig { asset: root.join("crates/engine/tests/fixtures/room.json"), start: StartPose::Dock },
         slots: [(SlotId("mcu".into()), SlotImage::Custom { artifacts: ImageArtifacts::Raw(image) })].into(),
         seed: 0,
         pace: Pace::Maximum,
@@ -225,7 +225,7 @@ fn command_line(temp: &Scratch, options: &[&str]) -> (Option<i32>, String, Strin
         .args(["run", "--for", "100ms", "--trace", "--custom-firmware"])
         .arg(&image)
         .arg("--scene")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json"))
         .args(options)
         .output()
         .unwrap();
@@ -309,7 +309,7 @@ fn the_row_of_registers_gives_addresses() {
     let temp = Scratch::new();
     let image = temp.0.join("mcu.bin");
     fs::write(&image, echo()).unwrap();
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let slots = [(SlotId("mcu".into()), SlotImage::Custom { artifacts: ImageArtifacts::Raw(image) })].into();
     let config = AppSession::config("roborock_s50", scene, slots).unwrap();
     let run = AppSession::open(config, Default::default(), None).unwrap();

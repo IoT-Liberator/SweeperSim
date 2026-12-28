@@ -304,7 +304,7 @@ fn discovery_and_policy_need_no_session() {
     assert_eq!(
         c.call(
             "session_create",
-            json!({"model":"no_such_robot","scene":"room","slots":{"ap":"CANNOT_ECHO"}})
+            json!({"model":"no_such_robot","scene":"bathroom","slots":{"ap":"CANNOT_ECHO"}})
         )["error"]["code"],
         "invalid_argument"
     );

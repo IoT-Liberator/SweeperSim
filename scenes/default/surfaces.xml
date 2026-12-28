@@ -1,24 +1,32 @@
-<surface width="208" height="255" cell="0.05">
-  <region surface="laminate_wood" polygon="0.35 3.1 3.25 3.1 3.25 6.7 0.35 6.7" />
-  <region surface="dry_tile" polygon="3.75 8.65 7.15 8.65 7.15 12.45 3.75 12.45" />
-  <region surface="dry_tile" polygon="0.1 8.35 0.1 8.2 0.55 8.2 0.55 8.35" />
-  <region surface="dry_tile" polygon="0.1 7 7.15 7 7.15 8.35 0.1 8.35" />
-  <region surface="dry_tile" polygon="3.58 6.88 4.1 6.88 4.1 7 3.58 7" />
-  <region surface="dry_tile" polygon="3.54 8.35 7.15 8.35 7.15 8.41 3.54 8.41" />
-  <region surface="dry_tile" polygon="0.8 9.375 1.525 8.65 3.4 8.65 3.4 12.45 0.8 12.45" />
-  <region surface="low_pile_carpet" polygon="1.25 11.66 1.79 11.66 1.79 12.325 1.25 12.325" />
-  <region surface="dry_tile" polygon="0.55 8.35 1.6 8.35 1.6 9.35 0.55 9.35" />
-  <region surface="laminate_wood" polygon="3.55 3.1 10.1 3.1 10.1 6.75 3.55 6.75" />
-  <region surface="laminate_wood" polygon="4.1 6.75 10.1 6.75 10.1 6.9 4.1 6.9" />
-  <region surface="laminate_wood" polygon="3.55 0.8 6.55 0.8 6.55 3.1 3.55 3.1" />
-  <region surface="laminate_wood" polygon="4.55 0.3 5.7 0.3 6.55 0.7 6.55 0.8 3.55 0.8" />
-  <region surface="dry_tile" polygon="4.1 6.945 5.55 6.945 5.55 7.00325 4.1 7.00325" />
-  <region surface="metal" polygon="4.1 6.9 5.55 6.9 5.55 6.945 4.1 6.945" />
-  <region surface="low_pile_carpet" polygon="6.55 4.15 8.55 4.15 8.55 5.4 6.55 5.4" />
-  <!-- Aluminium transition profiles under the doors of the bathroom, the bedroom
-       and the kitchen. Sizes are estimates, not measured: 35 mm wide, 11 mm flat
-       crown 4 mm above the higher side, bevelled down to the floor on both. -->
-  <region surface="metal" polygon="1.6 8.6325 2.4 8.6325 2.4 8.6675 1.6 8.6675" />
-  <region surface="metal" polygon="2.3 6.7325 3.05 6.7325 3.05 6.7675 2.3 6.7675" />
-  <region surface="metal" polygon="5.45 8.6325 6.2 8.6325 6.2 8.6675 5.45 8.6675" />
+<surface width="297" height="255" cell="0.05">
+  <!-- Floor regions of the house: plan outlines in map metres, no heights. -->
+  <!-- The metal regions are transition strips. The profiles under the doors of the
+       bathroom, the bedroom and the kitchen are estimates, not measured: 35 mm
+       wide, 11 mm flat crown 4 mm above the higher side. -->
+  <region surface="laminate_wood" polygon="4.8 3.1 7.7 3.1 7.7 6.7 4.8 6.7"/>
+  <region surface="dry_tile" polygon="8.2 8.65 11.6 8.65 11.6 12.45 8.2 12.45"/>
+  <region surface="dry_tile" polygon="3.2 8.2 5 8.2 5 12.45 3.2 12.45"/>
+  <region surface="dry_tile" polygon="2.45 8.2 3.2 8.2 3.2 9.85 2.45 9.85"/>
+  <region surface="dry_tile" polygon="4.55 7 11.6 7 11.6 8.35 4.55 8.35"/>
+  <region surface="dry_tile" polygon="8.03 6.88 8.55 6.88 8.55 7 8.03 7"/>
+  <region surface="dry_tile" polygon="7.99 8.35 11.6 8.35 11.6 8.41 7.99 8.41"/>
+  <region surface="dry_tile" polygon="4.05 8.2 4.55 8.2 4.55 8.35 4.05 8.35"/>
+  <region surface="dry_tile" polygon="0.3 8.2 2.45 8.2 2.45 12.45 0.3 12.45"/>
+  <region surface="dry_tile" polygon="5.25 9.375 5.975 8.65 7.85 8.65 7.85 12.45 5.25 12.45"/>
+  <region surface="low_pile_carpet" polygon="5.7 11.66 6.24 11.66 6.24 12.325 5.7 12.325"/>
+  <region surface="dry_tile" polygon="5 8.35 6.05 8.35 6.05 9.35 5 9.35"/>
+  <region surface="laminate_wood" polygon="8 3.1 14.55 3.1 14.55 6.75 8 6.75"/>
+  <region surface="laminate_wood" polygon="8.55 6.75 14.55 6.75 14.55 6.9 8.55 6.9"/>
+  <region surface="laminate_wood" polygon="8 0.8 11 0.8 11 3.1 8 3.1"/>
+  <region surface="laminate_wood" polygon="9 0.3 10.15 0.3 11 0.7 11 0.8 8 0.8"/>
+  <region surface="dry_tile" polygon="8.55 6.945 10 6.945 10 7.00325 8.55 7.00325"/>
+  <region surface="metal" polygon="8.55 6.9 10 6.9 10 6.945 8.55 6.945"/>
+  <region surface="low_pile_carpet" polygon="11 4.15 13 4.15 13 5.4 11 5.4"/>
+  <region surface="concrete" polygon="0.3 3.1 4.55 3.1 4.55 5.45 3.6 5.45 3.6 6.25 4.55 6.25 4.55 6.75 4.25 6.75 4.25 7.9 0.3 7.9"/>
+  <region surface="concrete" polygon="3.3 7.7 4.05 7.7 4.05 8.2 3.3 8.2"/>
+  <region surface="concrete" polygon="0.85 2.8 3.85 2.8 3.85 3.1 0.85 3.1"/>
+  <region surface="concrete" polygon="3.6 5.45 5.12 5.45 5.12 6.25 3.6 6.25"/>
+  <region surface="metal" polygon="6.05 8.6325 6.85 8.6325 6.85 8.6675 6.05 8.6675"/>
+  <region surface="metal" polygon="6.75 6.7325 7.5 6.7325 7.5 6.7675 6.75 6.7675"/>
+  <region surface="metal" polygon="9.9 8.6325 10.65 8.6325 10.65 8.6675 9.9 8.6675"/>
 </surface>

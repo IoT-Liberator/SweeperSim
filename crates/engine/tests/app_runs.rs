@@ -19,7 +19,7 @@ use std::{fs, path::Path, sync::mpsc, thread, time::{Duration, Instant}};
 use sweepersim_engine::host::{MarkRow, McuRow, NameRow, PinRow, ValueRow, CHANNEL_NAMES, MCU_HALTED};
 
 fn scene() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json")
 }
 
 /// The S50 with one library in both processors' places.

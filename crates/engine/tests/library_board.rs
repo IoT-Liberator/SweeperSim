@@ -18,7 +18,7 @@ fn a_library_run_builds_no_chip() {
     let config = SessionConfig {
         robot: robot_model(None).unwrap(),
         scene: SceneConfig {
-            asset: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"),
+            asset: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json"),
             start: StartPose::Dock,
         },
         slots: slots.into_iter().collect(),

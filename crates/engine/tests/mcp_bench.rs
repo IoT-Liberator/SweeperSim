@@ -61,7 +61,7 @@ fn discovery_needs_no_repository() {
     // Without launch options nothing touches files or runs client code.
     c.fails("firmware_register", json!({"id":"x","kind":"firmware_library","path":"x"}), "permission_denied");
     c.fails("firmware_template", json!({"directory":"x"}), "permission_denied");
-    let key = c.demo("room");
+    let key = c.demo("bathroom");
     c.fails("render", json!({"session":key["session"],"save_as":"a.png"}), "permission_denied");
     c.fails("run_export", json!({"session":key["session"],"path":"a.ndjson"}), "permission_denied");
 }
@@ -70,7 +70,7 @@ fn discovery_needs_no_repository() {
 fn observe_evaluate_render_and_export() {
     let ws = Scratch::new("observe");
     let mut c = open_server(&ws);
-    let key = c.demo("room");
+    let key = c.demo("bathroom");
     let s = key["session"].clone();
     press(&mut c, &key);
     let step = c.ok("sim_step", with(&key, json!({"unit":"native_tick","count":100})));
@@ -135,7 +135,7 @@ fn observe_evaluate_render_and_export() {
 #[test]
 fn run_conditions_async_runs_and_the_turret_cap() {
     let mut c = Client::new(&[]);
-    let key = c.demo("room");
+    let key = c.demo("bathroom");
     let s = key["session"].clone();
     let still = c.ok("sim_run", with(&key, json!({"for_ms":5000,"until":[{"type":"stationary","for_ms":300}]})));
     assert_eq!(still["stop"]["condition"]["type"], "stationary", "{still}");
@@ -256,7 +256,7 @@ fn client_firmware_crashes_are_contained() {
     register(&mut c, "junk", "firmware_library", "junk.so");
 
     // The reporting firmware: console, pose, map and phase reach evaluation.
-    let key = c.session("room", "good", "good");
+    let key = c.session("bathroom", "good", "good");
     let s = key["session"].clone();
     c.ok("sim_run", with(&key, json!({"for_ms":2000,"until":[{"type":"console","text":"@pose"}]})));
     c.ok("sim_run", with(&key, json!({"for_ms":2000})));
@@ -272,7 +272,7 @@ fn client_firmware_crashes_are_contained() {
     c.ok("session_close", json!({"session":s}));
 
     for (id, code) in [("crash", "firmware_crashed"), ("panic", "firmware_error"), ("hang", "firmware_hung"), ("garbage", "firmware_error"), ("status", "firmware_error")] {
-        let key = c.session("room", id, id);
+        let key = c.session("bathroom", id, id);
         let s = key["session"].clone();
         let failure = c.fails("sim_run", with(&key, json!({"for_ms":2000})), code);
         assert!(failure["hint"].is_string(), "{failure}");
@@ -302,13 +302,13 @@ fn client_firmware_crashes_are_contained() {
         c.ok("session_close", json!({"session":s}));
     }
     for (id, code) in [("nocreate", "firmware_error"), ("junk", "firmware_error")] {
-        let failure = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":id,"mcu":id}}), code);
+        let failure = c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":id,"mcu":id}}), code);
         assert!(!failure.to_string().contains("bench"), "{failure}");
         assert_eq!(c.ok("session_status", json!({}))["sessions"], json!([]));
     }
 
     // The watchdog also covers a run nobody is waiting on.
-    let key = c.session("room", "hang", "hang");
+    let key = c.session("bathroom", "hang", "hang");
     c.ok("sim_run", with(&key, json!({"for_ms":2000,"wait":false})));
     let mut status = json!(null);
     for _ in 0..60 {
@@ -323,7 +323,7 @@ fn client_firmware_crashes_are_contained() {
     // Equal calls give equal errors, panic message included.
     let mut twice = Vec::new();
     for _ in 0..2 {
-        let key = c.session("room", "panic", "panic");
+        let key = c.session("bathroom", "panic", "panic");
         twice.push(c.fails("sim_run", with(&key, json!({"for_ms":2000})), "firmware_error"));
         c.ok("session_close", json!({"session":key["session"]}));
     }
@@ -331,15 +331,15 @@ fn client_firmware_crashes_are_contained() {
 
     // A crash fails its scenario only.
     let batch = c.ok("batch_run", json!({"slots":{"ap":"crash","mcu":"crash"},"scenarios":[
-        {"name":"short","scene":"room","duration_ms":300,"assert":[{"metric":"distance_m","op":">","value":0}]},
-        {"name":"long","scene":"room","duration_ms":900},
+        {"name":"short","scene":"bathroom","duration_ms":300,"assert":[{"metric":"distance_m","op":">","value":0}]},
+        {"name":"long","scene":"bathroom","duration_ms":900},
         {"name":"again","scene":"house","duration_ms":200}]}));
     assert_eq!(batch["failed"], 1, "{batch}");
     assert_eq!(batch["results"][1]["error"]["code"], "firmware_crashed");
     assert_eq!(batch["results"][2]["passed"], true);
 
     // A rebuilt library is picked up without registering it again.
-    let key = c.session("room", "good", "good");
+    let key = c.session("bathroom", "good", "good");
     let first = c.ok("session_status", json!({"session":key["session"]}))["artifacts"]["ap"]["digest"].clone();
     std::fs::copy(ws.0.join(compile(&ws.0, "status")), ws.0.join(format!("libgood{}", std::env::consts::DLL_SUFFIX))).unwrap();
     let reset = c.ok("session_reset", with(&key, json!({})));
@@ -373,7 +373,7 @@ fn workspace_limits_and_scenes() {
     std::fs::remove_file(ws.0.join("boot/sid16.bin")).unwrap();
     c.ok("firmware_register", json!({"id":"linux","kind":"linux_boot","path":"boot","kernel":"boot/Image"}));
     c.register_libraries(&ws);
-    let refused = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"linux","mcu":"mcu_registers"}}), "unsupported");
+    let refused = c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"linux","mcu":"mcu_registers"}}), "unsupported");
     assert!(refused["hint"].as_str().unwrap().contains("--unicorn-library"));
     // A linux_boot artifact that is a file is a flash image.
     std::fs::create_dir_all(ws.0.join("disk")).unwrap();
@@ -385,7 +385,7 @@ fn workspace_limits_and_scenes() {
     c.ok("firmware_register", json!({"id":"disk","kind":"linux_boot","path":"disk/emmc.img"}));
     // An identity file put beside it later is refused when a session starts.
     std::fs::write(ws.0.join("disk/sid16.bin"), b"").unwrap();
-    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"disk","mcu":"mcu_registers"}}), "permission_denied");
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"disk","mcu":"mcu_registers"}}), "permission_denied");
     std::fs::remove_file(ws.0.join("disk/sid16.bin")).unwrap();
 
     let scene = c.ok("scene_register", json!({"id":"corridor","scene":{"width_m":3,"height_m":1,"walls":[[1.4,0,1.6,0.3]],
@@ -400,9 +400,9 @@ fn workspace_limits_and_scenes() {
     assert!(drawn["result"]["contents"][0]["text"].as_str().unwrap().contains('#'));
 
     let key = c.demo("corridor");
-    let second = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"all":"minimal_universal"}}), "limit_exceeded");
+    let second = c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"all":"minimal_universal"}}), "limit_exceeded");
     assert!(second["hint"].as_str().unwrap().contains("s1"));
-    c.fails("batch_run", json!({"slots":{"all":"minimal_universal"},"scenarios":[{"scene":"room","duration_ms":10}]}), "limit_exceeded");
+    c.fails("batch_run", json!({"slots":{"all":"minimal_universal"},"scenarios":[{"scene":"bathroom","duration_ms":10}]}), "limit_exceeded");
     for _ in 0..64 {
         press(&mut c, &key);
     }
@@ -411,9 +411,9 @@ fn workspace_limits_and_scenes() {
     assert_eq!(c.call("sim_step", with(&key, json!({"unit":"native_tick","count":10001})))["rpc_error"], -32602);
     c.ok("session_close", json!({"session":key["session"]}));
     c.fails("batch_run", json!({"slots":{"all":"minimal_universal"},
-        "scenarios":(0..5).map(|_| json!({"scene":"room","duration_ms":3600000})).collect::<Vec<_>>()}), "limit_exceeded");
+        "scenarios":(0..5).map(|_| json!({"scene":"bathroom","duration_ms":3600000})).collect::<Vec<_>>()}), "limit_exceeded");
     c.fails("session_create", json!({"model":"roborock_s50","scene":"nowhere","slots":{"all":"minimal_universal"}}), "invalid_argument");
-    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"minimal_universal"}}), "processor_missing");
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"minimal_universal"}}), "processor_missing");
 
     // A created session starts on request; the dock scenes load.
     for scene in ["dock_room", "house_dock", "house"] {
@@ -439,7 +439,7 @@ fn library_firmware_drives_s6_pure_and_mijia_g1() {
     register(&mut c, "good", "firmware_library", &file);
     for model in ["roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"] {
         assert_eq!(c.ok("sim_catalog", json!({"model":model}))["model"], model);
-        let made = c.ok("session_create", json!({"model":model,"scene":"room","slots":{"ap":"good","mcu":"good"}}));
+        let made = c.ok("session_create", json!({"model":model,"scene":"bathroom","slots":{"ap":"good","mcu":"good"}}));
         let key = json!({"session":made["session"],"generation":made["generation"]});
         c.ok("sim_run", with(&key, json!({"for_ms":2000})));
         let metrics = c.ok("run_evaluate", json!({"session":made["session"]}))["metrics"].clone();
@@ -454,7 +454,7 @@ fn standalone_mcu_run_and_step_advance_the_requested_time() {
     std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
     let mut c = open_server(&ws);
     register(&mut c, "echo", "mcu_image", "echo.bin");
-    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"mcu":"echo"}}));
+    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"mcu":"echo"}}));
     assert_eq!(made["mode"], "board");
     let key = json!({"session":made["session"],"generation":made["generation"]});
     let step = c.ok("sim_step", with(&key, json!({"unit":"native_tick","count":100})));
@@ -472,7 +472,7 @@ fn the_mcu_alone_is_driven_and_given_bytes() {
     std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
     let mut c = open_server(&ws);
     register(&mut c, "echo", "mcu_image", "echo.bin");
-    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"mcu":"echo"}}));
+    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"mcu":"echo"}}));
     let key = json!({"session":made["session"],"generation":made["generation"]});
     c.ok("sim_run", with(&key, json!({"for_ms":100})));
     let inputs = [
@@ -498,7 +498,7 @@ fn board_slots_accept_a_register_library_or_an_mcu_image() {
     register(&mut c, "echo", "mcu_image", "echo.bin");
     c.register_libraries(&ws);
     for mcu in ["mcu_registers", "echo"] {
-        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","duration_ms":1250,"sync":"serial",
+        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","duration_ms":1250,"sync":"serial",
             "slots":{"ap":"ap_registers","mcu":mcu}}));
         assert_eq!(made["mode"], "board");
         let key = json!({"session":made["session"],"generation":made["generation"]});

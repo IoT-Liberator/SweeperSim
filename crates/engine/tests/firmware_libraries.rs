@@ -22,7 +22,7 @@ fn one_library_drives_every_robot() {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("firmware_libraries");
     std::fs::create_dir_all(&directory).unwrap();
     let file = library(&directory, "../examples/minimal-universal/minimal.c");
-    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     for robot in ["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"] {
         let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
             .args(["run", "--robot", robot, "--for", "2s", "--press-start-at", "200ms", "--pace", "max", "--scene"])
@@ -43,7 +43,7 @@ fn run_whole(name: &str, time: &str) -> (std::process::Output, String) {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&directory).unwrap();
     let file = library(&directory, &format!("engine/tests/firmware/{name}.c"));
-    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
         .args(["run", "--for", time, "--pace", "max", "--trace", "--scene"])
         .arg(&room)
@@ -116,7 +116,7 @@ fn a_library_for_the_whole_robot_is_pointed_to_its_slot() {
     let file = library(&directory, "../examples/minimal-universal/minimal.c");
     let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
         .args(["run", "--for", "1s", "--scene"])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json"))
         .arg("--processor")
         .arg(format!("mcu=library:{}", file.display()))
         .output()
