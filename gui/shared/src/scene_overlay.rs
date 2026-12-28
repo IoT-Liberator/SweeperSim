@@ -65,13 +65,20 @@ impl Marks {
         if length > clear {
             let k = clear / length;
             let width = if ray.metres > 0. { 0.8 } else { 0.3 };
-            self.line(at([x + (a - x) * k, y + (b - y) * k]), at([a, b]), width * px, Ink::Ray);
+            self.line(
+                at([x + (a - x) * k, y + (b - y) * k]),
+                at([a, b]),
+                width * px,
+                Ink::Ray,
+            );
         }
         for pair in turned.windows(2) {
             self.line(at(pair[0]), at(pair[1]), 1.2 * px, Ink::Mirror);
         }
         if ray.metres > 0. {
-            let (end, ink) = turned.last().map_or((ray.to, Ink::Gold), |&end| (end, Ink::Mirror));
+            let (end, ink) = turned
+                .last()
+                .map_or((ray.to, Ink::Gold), |&end| (end, Ink::Mirror));
             self.disc(at(end), 1.4 * px, ink)
         }
     }

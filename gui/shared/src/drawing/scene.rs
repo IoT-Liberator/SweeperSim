@@ -155,13 +155,22 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
 }
 
 /// The scanner's rays as their light went, each with its echo.
-fn rays<'a>(p: &mut impl Surface, rays: impl Iterator<Item = &'a RayRow>, flat: impl Fn(f64, f64) -> P) {
+fn rays<'a>(
+    p: &mut impl Surface,
+    rays: impl Iterator<Item = &'a RayRow>,
+    flat: impl Fn(f64, f64) -> P,
+) {
     let flat = |[x, y]: [f64; 2]| flat(x, y);
     for ray in rays {
         let turned = mirrored(ray);
         let straight = *turned.first().unwrap_or(&ray.to);
         // Thinner where nothing came back.
-        p.line(flat(ray.from), flat(straight), Ray, if ray.metres > 0. { 0.55 } else { 0.25 });
+        p.line(
+            flat(ray.from),
+            flat(straight),
+            Ray,
+            if ray.metres > 0. { 0.55 } else { 0.25 },
+        );
         for pair in turned.windows(2) {
             p.line(flat(pair[0]), flat(pair[1]), Mirror, 0.9);
         }
@@ -244,9 +253,17 @@ pub fn scene_notice(p: &mut impl Surface, s: &Session, f: SceneView, text: &str,
     let beside = inset(s, w, h).filter(|_| s.parts.map_mode(f.map) == 0);
     let left = beside.map_or(14., |(left, _, width, _)| left + width + 12.);
     let lines = wrapped(p, text, (w - left - 34.).max(60.));
-    let width = lines.iter().map(|line| p.width(line, 12.)).fold(0., f64::max);
+    let width = lines
+        .iter()
+        .map(|line| p.width(line, 12.))
+        .fold(0., f64::max);
     let top = (h - 46. - 17. * lines.len() as f64).max(4.);
-    p.plate((left, top), width + 20., 17. * lines.len() as f64 + 10., Overlay);
+    p.plate(
+        (left, top),
+        width + 20.,
+        17. * lines.len() as f64 + 10.,
+        Overlay,
+    );
     for (i, line) in lines.iter().enumerate() {
         p.text((left + 10., top + 6. + 17. * i as f64), line, 12., Text, 0.)
     }
@@ -344,8 +361,19 @@ mod tests {
     fn a_long_message_is_wrapped_at_spaces_and_path_steps() {
         let wrapped = |text| wrapped(&mut Recorded::default(), text, 90.);
         let lines = wrapped("cannot read /a/folder/drawing/mesh.bin: it is short");
-        assert_eq!(lines, ["cannot read /a/", "folder/drawing/", "mesh.bin: it ", "is short"]);
-        assert_eq!(wrapped("abcdefghijklmnopqrst"), ["abcdefghijklmno", "pqrst"]);
+        assert_eq!(
+            lines,
+            [
+                "cannot read /a/",
+                "folder/drawing/",
+                "mesh.bin: it ",
+                "is short"
+            ]
+        );
+        assert_eq!(
+            wrapped("abcdefghijklmnopqrst"),
+            ["abcdefghijklmno", "pqrst"]
+        );
     }
 
     #[test]
@@ -355,14 +383,24 @@ mod tests {
             rays(&mut seen, std::iter::once(ray), |x, y| (x, y));
             seen.0
         };
-        let mut ray = RayRow { to: [3., 0.], metres: 3., ..RayRow::default() };
-        assert_eq!(drawn(&ray), [(Ray, (0., 0.), (3., 0.)), (Gold, (3., 0.), (3., 0.))]);
+        let mut ray = RayRow {
+            to: [3., 0.],
+            metres: 3.,
+            ..RayRow::default()
+        };
+        assert_eq!(
+            drawn(&ray),
+            [(Ray, (0., 0.), (3., 0.)), (Gold, (3., 0.), (3., 0.))]
+        );
         (ray.turns, ray.path) = (1, [[2., 0.], [1.5, 0.5], [0.; 2], [0.; 2]]);
-        assert_eq!(drawn(&ray), [
-            (Ray, (0., 0.), (2., 0.)),
-            (Mirror, (2., 0.), (1.5, 0.5)),
-            (Mirror, (1.5, 0.5), (1.5, 0.5)),
-        ]);
+        assert_eq!(
+            drawn(&ray),
+            [
+                (Ray, (0., 0.), (2., 0.)),
+                (Mirror, (2., 0.), (1.5, 0.5)),
+                (Mirror, (1.5, 0.5), (1.5, 0.5)),
+            ]
+        );
         // Without an echo there is no point.
         ray.metres = 0.;
         assert_eq!(drawn(&ray).len(), 2);

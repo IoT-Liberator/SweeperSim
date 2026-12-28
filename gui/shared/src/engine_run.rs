@@ -183,7 +183,8 @@ mod tests {
     fn a_recording_that_does_not_close_on_stop_is_told_to_the_app() {
         let file = std::env::temp_dir().join(format!("unwritable-{}.tlm", std::process::id()));
         fs::write(&file, b"").unwrap();
-        let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/engine/tests/fixtures/room.json");
+        let scene = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/engine/tests/fixtures/room.json");
         let slots = [(
             SlotId("all".into()),
             SlotImage::FirmwareLibrary {

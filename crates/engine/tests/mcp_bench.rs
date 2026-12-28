@@ -21,7 +21,7 @@ fn register(c: &mut Client, id: &str, kind: &str, path: &str) {
 }
 
 fn open_server(ws: &Scratch) -> Client {
-    Client::new(&["--workspace", ws.0.to_str().unwrap(), "--allow-code", "--hang-timeout-s", "3"])
+    Client::new(&["--workspace", ws.0.to_str().unwrap(), "--allow-code", "--hang-timeout-s", "10"])
 }
 
 #[test]

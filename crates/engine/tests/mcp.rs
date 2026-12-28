@@ -128,7 +128,7 @@ fn a_robot_s_commands_are_listed_and_libraries_take_none() {
     let catalog = c.call("sim_catalog", json!({}));
     let listed = json!([{"id":"clean","title":"Start cleaning"},{"id":"dock","title":"Return to station"}]);
     assert_eq!(catalog["robots"][0]["commands"], listed);
-    let session = c.call("session_create", json!({"model":"switchbot_k10_plus","scene":"room","slots":{"all":"minimal_universal"}}));
+    let session = c.call("session_create", json!({"model":"switchbot_k10_plus","scene":"bathroom","slots":{"all":"minimal_universal"}}));
     let sent = c.call("input_send", json!({"session":session["session"],"generation":session["generation"],
         "kind":"command","command":"clean"}));
     assert_eq!(sent["error"]["code"], "unsupported", "{sent}");

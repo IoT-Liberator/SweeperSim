@@ -66,7 +66,7 @@ const S50: &str = "roborock_s50";
 const DIRECT: &str = "synthetic_direct_ap";
 
 fn linked(c: &mut Client, link: Value) -> Value {
-    create(c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"},"link":link}))
+    create(c, json!({"model":S50,"scene":"bathroom","slots":{"ap":"fw","mcu":"fw"},"link":link}))
 }
 
 #[test]
@@ -95,10 +95,10 @@ fn a_direct_ap_robot_from_a_file_has_the_same_tools_and_says_what_is_not_modelle
     assert!(mine.get("model").is_none(), "the owner's file is not handed out: {mine}");
     assert!(!catalog.to_string().contains("synthetic-direct-ap.sdf"));
 
-    let both = c.call("session_create", json!({"model":DIRECT,"scene":"room","slots":{"ap":"fw","mcu":"fw"}}));
+    let both = c.call("session_create", json!({"model":DIRECT,"scene":"bathroom","slots":{"ap":"fw","mcu":"fw"}}));
     assert_eq!(both["error"]["code"], "processor_slots", "{both}");
-    c.fails("session_create", json!({"model":DIRECT,"scene":"room","slots":{"ap":"fw"},"link":{}}), "unsupported");
-    let key = create(&mut c, json!({"model":DIRECT,"scene":"room","slots":{"ap":"fw"}}));
+    c.fails("session_create", json!({"model":DIRECT,"scene":"bathroom","slots":{"ap":"fw"},"link":{}}), "unsupported");
+    let key = create(&mut c, json!({"model":DIRECT,"scene":"bathroom","slots":{"ap":"fw"}}));
     press(&mut c, &key);
     run(&mut c, &key, 4000);
     let state = c.ok("robot_state", json!({"session":key["session"]}));
@@ -116,7 +116,7 @@ fn a_direct_ap_robot_from_a_file_has_the_same_tools_and_says_what_is_not_modelle
     assert_eq!((again["identical_to_source"].as_bool(), again["digest"].as_str()), (Some(true), Some(digest.as_str())));
     c.ok("session_close", json!({"session":again["session"]}));
     // The S50 is still there on the same server.
-    let key = create(&mut c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"}}));
+    let key = create(&mut c, json!({"model":S50,"scene":"bathroom","slots":{"ap":"fw","mcu":"fw"}}));
     run(&mut c, &key, 100);
     c.ok("session_close", with(&key, json!({})));
 }
@@ -179,7 +179,7 @@ fn the_link_replaces_same_step_delivery_and_is_deterministic() {
 fn halt_storage_and_timed_keys() {
     let ws = Scratch::new("halt");
     let mut c = server(&ws);
-    let key = create(&mut c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"},"battery_soc":0.8}));
+    let key = create(&mut c, json!({"model":S50,"scene":"bathroom","slots":{"ap":"fw","mcu":"fw"},"battery_soc":0.8}));
     press(&mut c, &key);
     run(&mut c, &key, 2000);
     let text = console(&mut c, &key);
@@ -202,7 +202,7 @@ fn halt_storage_and_timed_keys() {
     c.ok("session_close", json!({"session":again["session"]}));
 
     // Keys land when asked, and the reply says when.
-    let key = create(&mut c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"}}));
+    let key = create(&mut c, json!({"model":S50,"scene":"bathroom","slots":{"ap":"fw","mcu":"fw"}}));
     let sent = c.ok("input_send", with(&key, json!({"kind":"button","button":"start","hold":"100ms","at_ms":500})));
     assert_eq!(sent["at_ms"], 500);
     c.fails("input_send", with(&key, json!({"kind":"button","button":"start","hold":"100ms","for_ms":5})), "invalid_argument");
@@ -245,7 +245,7 @@ fn a_recording_replays_bit_for_bit_and_finds_the_first_difference() {
         let slots = if model == DIRECT { json!({"ap":"fw"}) } else { json!({"ap":"fw","mcu":"fw"}) };
         let mut spec = json!({"path":path});
         spec.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        let mut args = json!({"model":model,"scene":"room","slots":slots,"record_inputs":spec,"seed":3});
+        let mut args = json!({"model":model,"scene":"bathroom","slots":slots,"record_inputs":spec,"seed":3});
         if link {
             args["link"] = json!({"jitter_us":500,"seed":1});
         }
@@ -388,12 +388,12 @@ fn a_robot_starts_whatever_its_slots_are_called() {
         let catalog = c.ok("sim_catalog", json!({"model":model}));
         let names = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         assert_eq!(names(&catalog["slot_roles"]), names(&slots), "{catalog}");
-        let key = create(&mut c, json!({"model":model,"scene":"room","slots":slots}));
+        let key = create(&mut c, json!({"model":model,"scene":"bathroom","slots":slots}));
         press(&mut c, &key);
         run(&mut c, &key, 200);
         c.ok("session_close", with(&key, json!({})));
     }
-    let radio = c.fails("session_create", json!({"model":DIRECT,"scene":"room","slots":{"linux":"fw","radio":"fw"}}), "processor_slots");
+    let radio = c.fails("session_create", json!({"model":DIRECT,"scene":"bathroom","slots":{"linux":"fw","radio":"fw"}}), "processor_slots");
     assert!(radio["message"].as_str().unwrap().contains("leave it empty"), "{radio}");
 }
 
