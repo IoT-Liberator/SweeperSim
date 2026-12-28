@@ -273,6 +273,7 @@ optional `dock` and:
 | `overhangs` | `{rect, clearance_m, thickness_m?}` | a robot passes under a clearance above its height, about 0.097 for the S50 |
 | `drops` | `{rect}` | no floor, 0.18 m deep |
 | `soft` | `{kind, at, size_m?, yaw?}` | `kind` `sofa` or `beanbag`; material values are estimates ([physics-models.md](physics-models.md)) |
+| `glass` | `{from, to, bottom_m?, height_m?, width_m?}` | a pane: bottom 0, height 0.02..2.5 (0.5), width 0.003..0.1 (0.008); [what the scanner sees of it](physics-models.md#glass) |
 
 Any other member is an error. A material sets the drive wheels' friction.
 Surfaces, thresholds, legs, overhangs and drops make the scene a mesh

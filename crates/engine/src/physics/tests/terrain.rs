@@ -6,7 +6,7 @@ use super::*;
 /// A scan of the grid with a relief from `xml`.
 fn with_relief(scan: lidar::Lidar, xml: &str, (w, h, cell): (usize, usize, f64), grid: &str, start: [f64; 3]) -> lidar::Lidar {
     let relief = Surface::parse(xml, w, h, cell, grid, start).unwrap();
-    scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new() }))).unwrap()
+    scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new(), glass: Vec::new() }))).unwrap()
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn a_relief_over_a_mesh_floor_is_felt_as_over_the_grid_floor() {
             let rows = [[0., 0., 0., 4., 0., 0., 4., 2., 0.], [0., 0., 0., 4., 2., 0., 0., 2., 0.]];
             Arc::new(MeshScene::new(patch(&rows), None, None))
         });
-        let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: floor, relief: Some(relief.clone()), regions: Vec::new() }))).unwrap();
+        let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: floor, relief: Some(relief.clone()), regions: Vec::new(), glass: Vec::new() }))).unwrap();
         r.w.handle(Request::LoadLidar(Box::new(scan)));
         r.run_duty(0.5, [0.; 2]);
         r.run_pi(5., 0.305, 0.);
@@ -248,7 +248,7 @@ fn slab_room(slabs: &[[f64; 4]], regions: &str) -> lidar::Lidar {
     let xml = format!(r#"<surface width="80" height="80" cell=".05">{regions}</surface>"#);
     let surface = Surface::parse(&xml, 80, 80, 0.05, &grid, start).unwrap();
     let regions = Ground::resolve_regions(&mesh, &surface.regions, &description::s50().model.floor_friction).unwrap();
-    let ground = Ground { mesh: Some(Arc::new(mesh)), relief: None, regions };
+    let ground = Ground { mesh: Some(Arc::new(mesh)), relief: None, regions, glass: Vec::new() };
     let scan = lidar::Lidar::new(80, 80, 0.05, &grid, start, 0, [0.0; 3]).unwrap().with_sensor(description::s50().scanner());
     scan.attach_ground(Some(Arc::new(ground))).unwrap()
 }
@@ -326,4 +326,25 @@ fn the_floor_sensors_read_the_same_on_a_floor_region() {
         let down = |x: f64| w.dynamics.floor_ray([x, 0.0, 0.05], [0.0, 0.0, -1.0], 0.2).unwrap();
         assert!((down(0.3) - 0.05).abs() < 1e-9 && (down(0.8) - 0.057).abs() < 1e-9, "{} {}", down(0.3), down(0.8));
     }
+}
+
+#[test]
+fn a_pane_of_glass_stops_the_bumper_and_is_no_wall_to_the_wall_sensor() {
+    let mut r = Rig::new();
+    let (grid, start) = (".".repeat(80 * 40), [0.5, 1.0, 0.0]);
+    let scan = lidar::Lidar::new(80, 40, 0.05, &grid, start, 0, [0.; 3]).unwrap();
+    let xml = r#"<surface width="80" height="40" cell=".05">
+            <glass x="1.2" y=".5" x2="1.2" y2="1.5" bottom="0" height=".5" width=".01"/>
+        </surface>"#;
+    let glass = Surface::parse(xml, 80, 40, 0.05, &grid, start).unwrap().glass;
+    let pane = glass[0].center;
+    let ground = Ground { mesh: None, relief: None, regions: Vec::new(), glass };
+    r.w.handle(Request::LoadLidar(Box::new(scan.attach_ground(Some(Arc::new(ground))).unwrap())));
+    // The pane's near face, 0.695 m ahead of the start in the world.
+    assert!(r.w.dynamics.obstacle_distance([0.695, 0.0, 0.05]) < 1e-9);
+    assert!(r.w.walls.iter().all(|wall| wall.center != pane));
+    r.run_duty(0.5, [0.; 2]);
+    r.run_pi(5., 0.3, 0.);
+    let x = r.w.dynamics.state().origin[0];
+    assert!((0.3..0.695 - 0.1).contains(&x), "stopped at {x}");
 }

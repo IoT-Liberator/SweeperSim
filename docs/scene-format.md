@@ -127,6 +127,22 @@ Solids, for grid scenes only:
 | `skirting` | a box along the centre line (`x`, `y`)–(`x2`, `y2`). The bumper, the wall-follow sensor and the start check meet it; the LiDAR does not |
 | `threshold` | a trapezoid strip with a flat crown; `bevel` is the horizontal run of a slope, less than half of `width`. With `high="right"` only the left side (seen from the first point to the second) slopes, and the right side is vertical, to meet a platform. Floor sensors see it; the LiDAR and the wall-follow sensor do not |
 
+Glass, over a grid or a mesh:
+
+```xml
+<glass x="1" y="2" x2="2" y2="2" bottom="0" height="1.9" width=".008"/>
+```
+
+A pane on the centre line (`x`, `y`)–(`x2`, `y2`): its lower edge `bottom` (0 or
+more) and its `height` in metres above the floor, `width` its thickness. All
+seven attributes are required, and on a platform the pane stands on it. The
+bumper, the body and the start check meet it. The scanner sees through it,
+in it and, close to head on, the pane itself ([physics](physics-models.md#glass)).
+The wall-follow sensor and the dock's infrared pass through it.
+
+A mesh or grid must not hold the pane as well: leave it out of the mesh's
+obstacle layer and out of the grid, or the scanner finds a wall there.
+
 Floor regions (friction only, mesh scenes only):
 
 - `region` has `surface`, the name of an entry in the robot's

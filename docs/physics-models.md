@@ -54,6 +54,29 @@ The LiDAR casts each sample from the lens along the beam as the body's roll and
 pitch tilt it. A start pose that overlaps the mesh, the dock upright or a soft
 body is refused.
 
+## Glass
+
+A ray that meets a `<glass>` pane before anything else can come back three
+ways. Each return gets a strength, in units of a wall seen head on from 1 m,
+for a way of length `d` and incidence `θ` on the pane:
+
+| Return | Strength | Where the scanner puts it |
+|---|---|---|
+| the pane itself | `exp(-(θ/3°)²) / d²` | on the pane |
+| what lies behind | `0.14 (1-R)² / d²` | where it is |
+| what the pane mirrors | `R² / d²` | behind the pane, as far as the way through the mirror is long |
+
+`R` is the reflectance of the pane's two faces for unpolarised light (Fresnel),
+with the index of soda-lime glass at 800 nm.
+The strongest return above `1 / range²` wins, `range` being the scanner's; else
+nothing comes back. A path meets at most three panes. A ray that meets no pane
+is cast as without glass. The incidence on the surface at the end of a way is
+left out: the recordings are told no better with a cosine of it.
+
+The constants 3° and 0.14, and that a pane head on returns as much as a wall,
+are fitted on scans of a K10+ in a bathroom with a shower pane: one scanner and
+one pane. That pane lets much less through than clean glass would.
+
 ## Soft bodies
 
 Each 2.5 ms step tests the robot's collision shapes against the rest shape of

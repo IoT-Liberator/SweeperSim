@@ -199,6 +199,8 @@ pub struct Ground {
     pub relief: Option<Arc<Surface>>,
     /// The mesh's floor regions with a surface of their own, in file order.
     pub regions: Vec<FloorRegion>,
+    /// The panes of glass, in the world frame of the attachment.
+    pub glass: Vec<crate::physics::dynamics::Block>,
 }
 
 /// A floor region resolved against the mesh and the robot model.
@@ -247,6 +249,7 @@ impl Ground {
         let mesh = spec.mesh.as_deref().map(|p| MeshScene::load(p, width, height, cell, grid)).transpose()?;
         let mut relief = spec.surface.as_deref().map(|p| Surface::load(p, width, height, cell, grid, start)).transpose()?;
         let declared = relief.as_mut().map(|s| std::mem::take(&mut s.regions)).unwrap_or_default();
+        let glass = relief.as_mut().map(|s| std::mem::take(&mut s.glass)).unwrap_or_default();
         let regions = match (&spec.surface, &mesh) {
             (_, _) if declared.is_empty() => Vec::new(),
             (Some(path), None) => {
@@ -262,13 +265,13 @@ impl Ground {
             }
             (None, _) => unreachable!("regions come from a surface file"),
         };
-        // A file of regions alone is no relief: the floor keeps its
+        // A file of regions or panes alone is no relief: the floor keeps its
         // colliders, flags, rays and heights as without it.
-        let relief = relief.filter(|s| s.has_relief() || declared.is_empty());
+        let relief = relief.filter(|s| s.has_relief() || (declared.is_empty() && glass.is_empty()));
         if let (Some(mesh), Some(relief)) = (&mesh, &relief) {
             Self::check_relief(mesh, relief, robot.radius)?;
         }
-        Ok(Some(Arc::new(Self { mesh: mesh.map(Arc::new), relief: relief.map(Arc::new), regions })))
+        Ok(Some(Arc::new(Self { mesh: mesh.map(Arc::new), relief: relief.map(Arc::new), regions, glass })))
     }
 
     /// The floor-layer triangles of each region and the friction of the

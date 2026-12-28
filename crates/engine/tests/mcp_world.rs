@@ -91,6 +91,8 @@ fn authored_features_act_on_the_robot() {
     assert!(drop.cliffs > 0, "no cliff seen, x {}", drop.x);
     let sofa = drive(&mut c, "sofa", corridor(json!({"soft":[{"kind":"sofa","at":[1.9,0.5],"size_m":[0.5,0.7,0.35]}]})), 14000);
     assert!(sofa.bumps > 0, "{}", sofa.x);
+    let pane = drive(&mut c, "pane", corridor(json!({"glass":[{"from":[1.5,0],"to":[1.5,1]}]})), 14000);
+    assert!(pane.bumps > 0 && pane.x < 1.45, "{} {}", pane.x, pane.bumps);
     // A door is an opening in a wall.
     let shut = drive(&mut c, "shut", corridor(json!({"walls":[[1.4,0,1.5,1]]})), 14000);
     let door = drive(&mut c, "door", corridor(json!({"walls":[[1.4,0,1.5,1]],"doors":[[1.4,0.1,1.5,0.9]]})), 14000);
@@ -114,6 +116,7 @@ fn authored_features_act_on_the_robot() {
         (corridor(json!({"walls":[[0,0,"x",1]]})), "rectangle"),
         (corridor(json!({"thresholds":[{"from":[1,0],"to":[1,1],"height_m":0.2}]})), "height_m"),
         (corridor(json!({"doors":[[0,0.2,0.1,0.8]]})), "border"),
+        (corridor(json!({"glass":[{"from":[0.6,0],"to":[0.6,1]}]})), "start"),
     ] {
         let error = c.fails("scene_register", json!({"id":"bad","scene":scene}), "invalid_argument");
         assert!(format!("{error}").contains(word), "{error}");

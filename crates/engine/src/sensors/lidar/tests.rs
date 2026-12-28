@@ -537,7 +537,7 @@ fn walled(mesh: bool) -> Lidar {
     }
     let floor = patch(&crate::scene::mesh::tests::square(5., 0.));
     let wall = patch(&[[4., 0., 0., 4., 5., 0., 4., 5., 1.], [4., 0., 0., 4., 5., 1., 4., 0., 1.]]);
-    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, Some(wall), None))), relief: None, regions: Vec::new() };
+    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, Some(wall), None))), relief: None, regions: Vec::new(), glass: Vec::new() };
     map.attach_ground(Some(Arc::new(ground))).unwrap()
 }
 
@@ -586,11 +586,10 @@ fn a_level_body_casts_the_grid_rays_beam_into_the_mesh() {
     let mesh = walled(true);
     let at = Placement { axle: [0.0; 3], scanner: [0.031, 0.0, 0.0], scanner_z: 0.088, tilt: [0.0; 2] };
     let scanner = map_pose([1.0, 2.5, 0.0], at.scanner);
-    let m = mesh.mesh().unwrap();
     let mut walls = 0;
     for bin in 0..360 {
         let a = grid.ray(7, bin, scanner);
-        let b = mesh.ray_3d(Some(m), 7, bin, scanner, &at);
+        let b = mesh.ray_3d(7, bin, scanner, &at);
         assert_eq!((a.tick, a.bin, a.origin), (b.tick, b.bin, b.origin), "bin {bin}");
         // The same plan direction, bit for bit.
         let (dy, dx) = mesh.sensor.beam_angle_at(scanner[2], bin, mesh.spin()).sin_cos();
@@ -615,7 +614,6 @@ fn a_level_body_casts_the_grid_rays_beam_into_the_mesh() {
 #[test]
 fn a_tilted_body_carries_lens_and_beam_with_it() {
     let mesh = walled(true);
-    let m = mesh.mesh().unwrap();
     let (roll, pitch) = (2.0_f64.to_radians(), 3.0_f64.to_radians());
     let at = Placement { axle: [0.0; 3], scanner: [0.031, 0.0, 0.0], scanner_z: 0.088, tilt: [roll, pitch] };
     let scanner = map_pose([1.0, 2.5, 0.0], at.scanner);
@@ -636,7 +634,7 @@ fn a_tilted_body_carries_lens_and_beam_with_it() {
     };
     let mut floor_hits = 0;
     for bin in 0..360 {
-        let ray = mesh.ray_3d(Some(m), 0, bin, scanner, &at);
+        let ray = mesh.ray_3d(0, bin, scanner, &at);
         let angle = mesh.sensor.beam_angle_at(yaw, bin, mesh.spin());
         let (dy, dx) = angle.sin_cos();
         let lens = body(mesh.sensor.lens_offset(angle));
@@ -759,7 +757,7 @@ fn placement_in_a_mesh_scene_needs_floor_and_room_for_the_body() {
     // A 2 cm bar across x = 2 m, under the shell's 15 mm clearance plus
     // a few millimetres.
     let bar = patch(&[[2., 0., 0.02, 2.02, 0., 0.02, 2.02, 5., 0.02], [2., 0., 0.02, 2.02, 5., 0.02, 2., 5., 0.02]]);
-    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, None, Some(bar)))), relief: None, regions: Vec::new() };
+    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, None, Some(bar)))), relief: None, regions: Vec::new(), glass: Vec::new() };
     let map = Lidar::new(20, 20, 0.25, &".".repeat(400), [1.0, 2.5, 0.0], 0, [0.0; 3])
         .unwrap()
         .attach_ground(Some(Arc::new(ground)))
@@ -777,6 +775,7 @@ fn placement_in_a_mesh_scene_needs_floor_and_room_for_the_body() {
         mesh: Some(Arc::new(MeshScene::new(patch(&crate::scene::mesh::tests::square(5., 0.)), None, None))),
         relief: None,
         regions: Vec::new(),
+        glass: Vec::new(),
     };
     assert!(away.attach_ground(Some(Arc::new(ground))).err().unwrap().contains("no floor under the robot"));
 }
@@ -793,7 +792,7 @@ fn skirting_changes_placement_but_not_the_laser_return() {
           <skirting x="2.994" y="1" x2="2.994" y2="3" height=".06" width=".012" friction=".4"/>
         </surface>"#;
     let relief = crate::scene::floor_relief::Surface::parse(xml, 4, 4, 1., &grid, start).unwrap();
-    let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new() }))).unwrap();
+    let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new(), glass: Vec::new() }))).unwrap();
     assert_eq!(scan.cast([1., 2.], [1., 0.]), ray);
     assert!(!scan.ir_clear(0, [0., 0., 0.05], [0., -1.995, 0.05]));
     assert!(scan.ir_clear(0, [0., 0., 0.08], [0., -1.995, 0.08]));
