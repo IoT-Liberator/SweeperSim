@@ -18,6 +18,7 @@ pub mod motion;
 mod opening;
 pub mod parts;
 mod paths;
+pub mod point_cloud;
 mod reading;
 pub mod readouts;
 mod recording;

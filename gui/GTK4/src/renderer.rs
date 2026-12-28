@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! OpenGL presentation only. Joint transforms and scene validation live in the shared runtime.
-use crate::Shared;
+use crate::{dots::Dots, Shared};
 use adw::prelude::*;
 use gtk::glib;
 use std::cell::RefCell;
@@ -12,6 +12,7 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
+    point_cloud,
     robot_model::{self, Mat4, Model, Part, Vec3},
     scene::Display,
     scene_overlay,
@@ -48,6 +49,8 @@ pub struct Renderer {
     loaded: String,
     locations: HashMap<&'static str, i32>,
     mesh_version: u64,
+    /// The point cloud's, in the renderer of a scene.
+    dots: Option<Dots>,
     pub frames: u64,
 }
 unsafe fn shader(kind: u32, src: &str) -> Result<u32> {
@@ -65,6 +68,23 @@ unsafe fn shader(kind: u32, src: &str) -> Result<u32> {
     }
     Ok(s)
 }
+/// A program of the two shaders, each behind `prefix`.
+pub(crate) unsafe fn link(prefix: &str, vertex: &str, fragment: &str) -> Result<u32> {
+    let program = gl::CreateProgram();
+    for (kind, text) in [(gl::VERTEX_SHADER, vertex), (gl::FRAGMENT_SHADER, fragment)] {
+        let id = shader(kind, &format!("{prefix}{text}"))?;
+        gl::AttachShader(program, id);
+        gl::DeleteShader(id);
+    }
+    gl::LinkProgram(program);
+    let mut ok = 0;
+    gl::GetProgramiv(program, gl::LINK_STATUS, &mut ok);
+    if ok == 0 {
+        gl::DeleteProgram(program);
+        return Err("GL program link error".into());
+    }
+    Ok(program)
+}
 impl Renderer {
     pub fn new(area: &gtk::GLArea, scene: bool) -> Result<Self> {
         unsafe {
@@ -79,19 +99,10 @@ impl Renderer {
             } else {
                 (include_str!("stage.vert"), include_str!("stage.frag"))
             };
-            let program = gl::CreateProgram();
-            for (kind, text) in [(gl::VERTEX_SHADER, vs), (gl::FRAGMENT_SHADER, fs)] {
-                let id = shader(kind, &format!("{prefix}{text}"))?;
-                gl::AttachShader(program, id);
-                gl::DeleteShader(id);
-            }
-            gl::LinkProgram(program);
-            let mut ok = 0;
-            gl::GetProgramiv(program, gl::LINK_STATUS, &mut ok);
-            if ok == 0 {
-                gl::DeleteProgram(program);
-                return Err("GL program link error".into());
-            }
+            let program = link(prefix, vs, fs)?;
+            let dots = scene
+                .then(|| Dots::new(prefix, area.api() != gtk::gdk::GLAPI::GLES))
+                .transpose()?;
             let (mut vao, mut vbo, mut ebo) = (0, 0, 0);
             gl::GenVertexArrays(1, &mut vao);
             gl::GenBuffers(1, &mut vbo);
@@ -116,6 +127,7 @@ impl Renderer {
                 images: Default::default(),
                 frames: 0,
                 mesh_version: 0,
+                dots,
             })
         }
     }
@@ -123,6 +135,9 @@ impl Renderer {
         unsafe {
             for (_, id) in self.images.drain() {
                 gl::DeleteTextures(1, &id);
+            }
+            if let Some(mut dots) = self.dots.take() {
+                dots.release();
             }
             gl::DeleteBuffers(1, &self.vbo);
             gl::DeleteBuffers(1, &self.ebo);
@@ -189,6 +204,7 @@ impl Renderer {
         mesh: &Display,
         view: SceneView,
         (w, h): (f64, f64),
+        scale: f64,
     ) -> Result<bool> {
         let projection = Projection::new(run, view, w, h);
         let camera = projection.deep();
@@ -230,6 +246,10 @@ impl Renderer {
             self.band(&over.band);
             gl::Disable(gl::BLEND);
             self.stream(&over.solid, 3);
+            if let Some(dots) = self.dots.as_mut().filter(|_| view.cloud) {
+                dots.draw(&run.cloud, camera, point_cloud::DOT * scale);
+                self.bind();
+            }
             if let Display::Drawing(model) = mesh {
                 house.drawing(model, camera, projection.eye(), true);
             }
@@ -475,7 +495,10 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
         if let Some([robot, house]) = standing {
             if let Some(run) = &st.run {
                 let size = (w as f64, h as f64);
-                match renderer.scene(robot, house, run, st.version, &st.mesh, st.view, size) {
+                let scale = f64::from(a.scale_factor());
+                match renderer.scene(
+                    robot, house, run, st.version, &st.mesh, st.view, size, scale,
+                ) {
                     Ok(robot_read) => {
                         read = robot_read;
                         st.mesh_frames += 1;

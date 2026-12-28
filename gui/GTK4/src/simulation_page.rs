@@ -81,6 +81,9 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     choices.append(&check_button(state, &s::layer_brush(), false, |s, v| {
         s.view.coverage = v
     }));
+    let cloud = check_button(state, &s::layer_cloud(), false, |s, v| s.view.cloud = v);
+    cloud.set_tooltip_text(Some(&s::layer_cloud_help()));
+    choices.append(&cloud);
     popover.set_child(Some(&choices));
     layers.set_popover(Some(&popover));
     scene_tools.append(&layers);

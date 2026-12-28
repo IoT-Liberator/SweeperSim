@@ -2,7 +2,10 @@
 //! Direct3D 11 off-screen renderer for the scene and the articulated model.
 //! COM handles retain their resources. Graphics calls stay on the WinUI thread.
 use crate::stage::{Group, Uniforms};
-use sweepersim_gui_shared::robot_model::Image;
+use sweepersim_gui_shared::{
+    point_cloud::{self, PointCloud, CHUNK},
+    robot_model::Image,
+};
 use windows::Win32::{
     Foundation::{E_FAIL, E_INVALIDARG, HMODULE},
     Graphics::{
@@ -15,6 +18,8 @@ use windows_core::{s, Error, Result, PCSTR};
 const COLOR: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 const DEPTH: DXGI_FORMAT = DXGI_FORMAT_D24_UNORM_S8_UINT;
 const STRIDE: u32 = 52;
+/// Bytes of a point of the cloud.
+const POINT: u32 = 16;
 
 pub struct Renderer {
     device: ID3D11Device,
@@ -37,6 +42,19 @@ pub struct Renderer {
     robot: Option<Mesh>,
     target: Option<Target>,
     samples: u32,
+    dots: Dots,
+}
+/// The point cloud: a buffer for each chunk of points, to which only what is
+/// new is added, and a square on the screen for each point.
+struct Dots {
+    layout: ID3D11InputLayout,
+    vertex: ID3D11VertexShader,
+    /// Each chunk's buffer and the points in it.
+    buffers: Vec<(ID3D11Buffer, usize)>,
+    /// The cloud the buffers hold.
+    began: u64,
+    /// The size of a dot in pixels; none while the cloud is not shown.
+    size: Option<f32>,
 }
 struct Mesh {
     vertex: ID3D11Buffer,
@@ -143,6 +161,19 @@ impl Renderer {
         };
         let vs = compile(s!("vs"), s!("vs_4_0"))?;
         let ps = compile(s!("ps"), s!("ps_4_0"))?;
+        let dots = compile(s!("dots"), s!("vs_4_0"))?;
+        let point = [
+            (s!("POSITION"), DXGI_FORMAT_R32G32B32_FLOAT, 0),
+            (s!("BLENDINDICES"), DXGI_FORMAT_R32_UINT, 12),
+        ]
+        .map(|(name, format, offset)| D3D11_INPUT_ELEMENT_DESC {
+            SemanticName: name,
+            Format: format,
+            AlignedByteOffset: offset,
+            InputSlotClass: D3D11_INPUT_PER_INSTANCE_DATA,
+            InstanceDataStepRate: 1,
+            ..Default::default()
+        });
         let attributes = [
             (s!("POSITION"), DXGI_FORMAT_R32G32B32_FLOAT, 0),
             (s!("NORMAL"), DXGI_FORMAT_R32G32B32_FLOAT, 12),
@@ -239,6 +270,13 @@ impl Renderer {
                     std::mem::size_of::<Group>(),
                     None,
                 )?,
+                dots: Dots {
+                    vertex: output(|p| device.CreateVertexShader(&dots, None, Some(p)))?,
+                    layout: output(|p| device.CreateInputLayout(&point, &dots, Some(p)))?,
+                    buffers: Vec::new(),
+                    began: 0,
+                    size: None,
+                },
                 context,
                 device,
                 samples,
@@ -416,6 +454,43 @@ impl Renderer {
         Ok(())
     }
 
+    /// The cloud that the next pictures show, with the size of its dots in
+    /// pixels, or none.
+    pub fn show_cloud(&mut self, cloud: Option<(&PointCloud, f32)>) -> Result<()> {
+        self.dots.size = cloud.map(|(_, size)| size);
+        let Some((cloud, _)) = cloud else {
+            return Ok(());
+        };
+        if self.dots.began != cloud.began {
+            self.dots.buffers.iter_mut().for_each(|(_, held)| *held = 0);
+            self.dots.began = cloud.began;
+        }
+        for (i, chunk) in cloud.chunks.iter().enumerate() {
+            if i == self.dots.buffers.len() {
+                let room = CHUNK * POINT as usize;
+                let made = buffer(&self.device, D3D11_BIND_VERTEX_BUFFER, room, None)?;
+                self.dots.buffers.push((made, 0));
+            }
+            let (buffer, held) = &mut self.dots.buffers[i];
+            if *held < chunk.len() {
+                let part = D3D11_BOX {
+                    left: *held as u32 * POINT,
+                    right: chunk.len() as u32 * POINT,
+                    bottom: 1,
+                    back: 1,
+                    ..Default::default()
+                };
+                let new = chunk[*held..].as_ptr().cast();
+                unsafe {
+                    self.context
+                        .UpdateSubresource(&*buffer, 0, Some(&part), new, 0, 0)
+                };
+                *held = chunk.len();
+            }
+        }
+        Ok(())
+    }
+
     /// Draw the groups of the main mesh that `shown` names.
     pub fn draw(
         &mut self,
@@ -516,6 +591,9 @@ impl Renderer {
             if let Some(mesh) = &extra {
                 self.pass(mesh, &[]);
             }
+            if let Some(size) = self.dots.size {
+                self.points(size * 2. / w as f32, size * 2. / h as f32);
+            }
             if let Some(glass) = glass {
                 c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
                 c.RSSetState(&self.one_sided);
@@ -545,6 +623,44 @@ impl Renderer {
             c.Unmap(&target.staging, 0);
         }
         Ok(())
+    }
+
+    /// The cloud's dots, `across` by `down` in clip space; leaves the pipeline
+    /// as it found it.
+    ///
+    /// # Safety
+    /// The pipeline state of `render` must be bound.
+    unsafe fn points(&self, across: f32, down: f32) {
+        let c = &self.context;
+        let [echo, mirrored] = point_cloud::colours();
+        let group = Group {
+            texture: -1,
+            color: [echo[0], echo[1], echo[2], 1.],
+            emission: mirrored,
+            metal: point_cloud::NEARER,
+            pad: [across, down],
+            ..Default::default()
+        };
+        c.UpdateSubresource(
+            &self.group,
+            0,
+            None,
+            std::ptr::from_ref(&group).cast(),
+            0,
+            0,
+        );
+        c.IASetInputLayout(&self.dots.layout);
+        c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        c.VSSetShader(&self.dots.vertex, None);
+        for (buffer, held) in &self.dots.buffers {
+            if *held > 0 {
+                c.IASetVertexBuffers(0, 1, Some(&Some(buffer.clone())), Some(&POINT), Some(&0));
+                c.DrawInstanced(4, *held as u32, 0, 0);
+            }
+        }
+        c.IASetInputLayout(&self.layout);
+        c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c.VSSetShader(&self.vertex, None);
     }
 
     /// # Safety
