@@ -16,6 +16,10 @@ struct Points {
     names: Vec<String>,
     values: Vec<Value>,
     changes: Vec<u32>,
+    /// The bytes given to each serial port.
+    given: Vec<(Point, u8)>,
+    /// Bytes its radio port sends in the next slice.
+    on_the_air: Vec<u8>,
 }
 
 #[derive(Clone, Default)]
@@ -77,6 +81,10 @@ impl Processor for StandIn {
             let (at, byte) = self.sends.remove(0);
             out.push(Happened::Byte { at, port, byte });
         }
+        let radio = Point(self.script.at("UART0") as u32);
+        for byte in std::mem::take(&mut self.script.0.borrow_mut().on_the_air) {
+            out.push(Happened::Byte { at: self.now, port: radio, byte });
+        }
         Ok(self.now)
     }
     fn reset(&mut self, _: ResetCause) -> Result<(), String> {
@@ -93,8 +101,9 @@ impl Processor for StandIn {
     fn get(&self, point: Point) -> Value {
         self.script.0.borrow().values[point.0 as usize].clone()
     }
-    fn send(&mut self, _: Point, _: u8) -> Result<bool, String> {
-        Ok(false)
+    fn send(&mut self, port: Point, byte: u8) -> Result<bool, String> {
+        self.script.0.borrow_mut().given.push((port, byte));
+        Ok(true)
     }
     fn waiting(&self, _: Point) -> usize {
         0
@@ -527,4 +536,25 @@ fn the_receiver_left_of_forward_is_the_one_on_gpio1_c2() {
     let [left, right] = ["GPIO1_C2", "GPIO1_C1"].map(|pin| script.changes(pin));
     assert!(left >= 60, "{left}");
     assert!(right <= 1, "{right}");
+}
+
+#[test]
+fn a_command_goes_out_on_the_radio_port_and_its_answer_is_told() {
+    let (mut class, script) = open();
+    assert_eq!(class.command("clean").unwrap(), "to the robot: clean (04 ff ff 70 01)");
+    assert_eq!(class.command("dock").unwrap(), "to the robot: dock (04 ff ff 70 02)");
+    assert_eq!(class.command("pause").unwrap_err(), "no command named pause");
+    let radio = Point(script.at("UART0") as u32);
+    let given = script.0.borrow().given.clone();
+    assert!(given.iter().all(|&(port, _)| port == radio));
+    let bytes: String = given.iter().map(|(_, byte)| format!("{byte:02x}")).collect();
+    assert_eq!(bytes, "6801000504ffff70014f11976801000504ffff70024e5197");
+
+    script.0.borrow_mut().on_the_air = vec![0x68, 0x01, 0x00, 0x01, 0x50, 0x99, 0x45, 0x97];
+    let mut told = Vec::new();
+    class.run(class.now() + tick::PER_MS, &mut told).unwrap();
+    assert_eq!(told, [Told::Radio { at: class.now(), line: "from the robot: accepted (50)".into() }]);
+    // Nothing else goes over the link unasked.
+    run(&mut class, 1.0);
+    assert_eq!(script.0.borrow().given.len(), given.len());
 }

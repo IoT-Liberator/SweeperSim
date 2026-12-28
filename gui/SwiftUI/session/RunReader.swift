@@ -77,8 +77,12 @@ struct RunTranslation {
   private var epoch: UInt32 = 0, sequence: UInt64 = 0
   private var lastTick: UInt64 = 0
 
-  init(run: UInt32, byteTerminal: Bool = false) {
+  /// The channel of the run's MCU console.
+  private let mcuConsole: String?
+
+  init(run: UInt32, byteTerminal: Bool = false, mcuConsole: String? = nil) {
     self.run = run
+    self.mcuConsole = mcuConsole
     terminal = byteTerminal ? ByteTerminal() : nil
   }
 
@@ -222,8 +226,8 @@ struct RunTranslation {
       while line.last == 13 || line.last == 10 { line.removeLast() }
       let name = Int(row.channel) < channels.count ? channels[Int(row.channel)] : ""
       let text = Self.shown(line)
-      // The motion processor's own console has its panel.
-      if name.hasSuffix("usart1.tx") { update.mcu.append(text) } else { update.linux.append(text) }
+      // The MCU console has its panel.
+      if name == mcuConsole { update.mcu.append(text) } else { update.linux.append(text) }
     }
   }
 

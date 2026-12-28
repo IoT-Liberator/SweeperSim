@@ -225,6 +225,23 @@ fn a_bench_whose_mcu_halts_stays_open_and_says_why() {
     assert_eq!(session.command(&json!("stop")).unwrap()["state"], "stopped");
 }
 
+/// A run says which commands it takes and which channel its MCU console is;
+/// a command it does not take is refused.
+#[test]
+fn a_run_tells_its_commands_and_its_mcu_console() {
+    let temp = Scratch::new();
+    let mcu = Session::open(&alone(&temp)).unwrap().command(&json!("info")).unwrap();
+    assert_eq!((&mcu["commands"], &mcu["mcu_console"]), (&json!([]), &json!("mcu.usart1.tx")));
+    let mut session = Session::open(&libraries("real_time")).unwrap();
+    let info = session.command(&json!("info")).unwrap();
+    assert_eq!((&info["commands"], &info["mcu_console"]), (&json!([]), &json!(null)));
+    let command = |values| json!({"input": {"command": {"id": "clean", "values": values}}});
+    let why = session.command(&command(json!({"room": 2}))).unwrap_err();
+    assert_eq!(why, "the command clean takes no values");
+    let why = session.command(&command(json!({}))).unwrap_err();
+    assert!(why.contains("Command is not an input"), "{why}");
+}
+
 #[test]
 fn driving_ends_a_wait_for_a_reply() {
     let temp = Scratch::new();

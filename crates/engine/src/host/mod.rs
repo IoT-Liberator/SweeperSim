@@ -40,7 +40,7 @@ pub use crate::description::ImageKind;
 use crate::derived::Berth;
 use crate::session::*;
 use crate::description::{ProcessorSpec, Role, Robot, Topology};
-use crate::robot_classes::{roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
+use crate::robot_classes::{class_of, roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -209,6 +209,8 @@ fn native_for(robot: &Robot) -> Capabilities {
         fault_kinds: all_faults(),
         drive: false,
         milestones: BTreeSet::new(),
+        commands: &[],
+        mcu_console: None,
     }
 }
 
@@ -261,6 +263,8 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
         drive: false,
         milestones: BTreeSet::new(),
+        commands: &[],
+        mcu_console: Some(ChannelId(on_slots("mcu.usart1.tx", names))),
     }
 }
 
@@ -308,8 +312,11 @@ fn alone_for(names: &[String; 2], image: &SlotImage, stand_in: bool) -> Capabili
 
 /// What a session of one virtualised processor implements. Its own image's
 /// registers and memory can be read.
-fn images_for(config: &SessionConfig, keys: &[&str]) -> Capabilities {
+fn images_for(config: &SessionConfig, robot: &Robot) -> Capabilities {
     use SessionOperation::*;
+    let flash = |image: &SlotImage| matches!(image.artifacts(), Some(ImageArtifacts::FlashImage(_)));
+    // The programs of the flash image are what talks over the command link.
+    let link = config.slots.values().any(flash).then(|| (class_of(robot.board.as_deref()).link)(robot)).flatten();
     let slot = |image: &SlotImage| SlotCapabilities {
         execution: Execution::Emulated,
         operations: match image {
@@ -328,7 +335,12 @@ fn images_for(config: &SessionConfig, keys: &[&str]) -> Capabilities {
         pace_factors: true,
         event_timing: StampTiming::Exact,
         slots: config.slots.iter().map(|(id, image)| (id.clone(), slot(image))).collect(),
-        channels: config.slots.keys().map(|id| channel(&format!("{}.console", id.0), Some(&id.0), tx, false)).collect(),
+        channels: config
+            .slots
+            .keys()
+            .map(|id| channel(&format!("{}.console", id.0), Some(&id.0), tx, false))
+            .chain(link.iter().map(|link| channel(&link.console, Some(&link.slot), tx, false)))
+            .collect(),
         signals: vec![
             signal("wheel.left.duty", SignalLayer::Actuator, "1"),
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),
@@ -336,7 +348,7 @@ fn images_for(config: &SessionConfig, keys: &[&str]) -> Capabilities {
         focus_mcu: None,
         sync_step: true,
         native_tick: false,
-        buttons: buttons(keys),
+        buttons: buttons(&robot.buttons()),
         // One processor: no link, nothing to halt, and no switch under the
         // scanner's cap.
         fault_kinds: all_faults()
@@ -345,6 +357,8 @@ fn images_for(config: &SessionConfig, keys: &[&str]) -> Capabilities {
             .collect(),
         drive: false,
         milestones: BTreeSet::new(),
+        commands: link.as_ref().map_or(&[], |link| link.commands),
+        mcu_console: link.map(|link| ChannelId(link.console)),
     }
 }
 
@@ -416,6 +430,8 @@ pub struct RobotFacts {
     pub contacts_ahead_m: Option<f64>,
     /// The description of the robot's own station.
     pub station: Option<&'static str>,
+    /// The commands a run of its flash image takes.
+    pub commands: &'static [RobotCommand],
 }
 
 impl RobotFacts {
@@ -467,6 +483,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         scan_height_m: robot.scan_height(),
         contacts_ahead_m: robot.contacts_ahead_m,
         station: robot.station,
+        commands: commands(robot),
     })
 }
 
@@ -718,7 +735,7 @@ impl EngineHost {
                 graph.identity = identity;
                 let battery_soc = config.battery_soc;
                 let initial = crate::robot_classes::library_clock(0, &processors);
-                let class = crate::robot_classes::class_of(graph.robot.board.as_deref());
+                let class = class_of(graph.robot.board.as_deref());
                 let setup = move |readouts| crate::robot_classes::Setup {
                     processors: crate::robot_classes::Processors::Libraries(graph.clone()),
                     scene: spec.clone(),
@@ -801,12 +818,12 @@ impl EngineHost {
         let (capabilities, backend) = if alone {
             (alone_for(&names, &config.slots[&SlotId(names[1].clone())], !without_stand_in), "emulated")
         } else {
-            (images_for(config, &robot.buttons()), "robot")
+            (images_for(config, &robot), "robot")
         };
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
-        let class = crate::robot_classes::class_of(robot.board.as_deref());
+        let class = class_of(robot.board.as_deref());
         let setup = move |readouts| crate::robot_classes::Setup {
             processors: crate::robot_classes::Processors::Images {
                 robot: robot.clone(),
@@ -922,7 +939,7 @@ impl EngineHost {
             button: "start",
             refusal: format!("the board schedules only one Start/Clean press, at {} s", at.0 as f64 / 1e9),
         });
-        let class = crate::robot_classes::class_of(robot.board.as_deref());
+        let class = class_of(robot.board.as_deref());
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
@@ -1061,6 +1078,11 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
         .collect()
 }
 
+/// The commands a run of the robot's flash image takes.
+fn commands(robot: &Robot) -> &'static [RobotCommand] {
+    (class_of(robot.board.as_deref()).link)(robot).map_or(&[], |link| link.commands)
+}
+
 fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
     if crate::description::board_wired(robot) && robot.topology() == Topology::Distributed {
@@ -1088,6 +1110,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .collect(),
         libraries_only: crate::description::libraries_only(robot),
         buttons: robot.buttons(),
+        commands: commands(robot),
         removable: robot.removable_parts().map(|part| (part, robot.fitted_at_start(part))).collect(),
     }
 }

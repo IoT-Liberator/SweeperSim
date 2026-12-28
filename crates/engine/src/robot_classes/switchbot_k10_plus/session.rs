@@ -48,6 +48,8 @@ pub(super) struct Running {
     map: map::Reading,
     /// The processor's slot, as the description calls it.
     slot: String,
+    /// The channel of what goes over the radio link, in a run that shows it.
+    radio_console: Option<String>,
     scene: Arc<SceneState>,
     sample_step: u64,
     next_sample: u64,
@@ -68,6 +70,7 @@ impl Running {
             Some(ImageArtifacts::Kernel { image, tree, initrd }) => (Some((image.clone(), tree.clone())), initrd.clone(), None),
             _ => return Err(format!("slot {slot} boots from a flash image, or from a kernel and its device tree")),
         };
+        let radio_console = flash.as_ref().and_then(|_| (super::CLASS.link)(robot)).map(|link| link.console);
         let image = flash.as_deref().map(ImageLock::take).transpose()?;
         let chip = rk3308::Rk3308::open(rk3308::Config {
             program: rk3308::locate(None)?,
@@ -90,6 +93,7 @@ impl Running {
             class,
             map,
             slot,
+            radio_console,
             scene: setup.scene_state,
             sample_step,
             next_sample: sample_step,
@@ -126,6 +130,10 @@ impl Running {
                     ends = ends.or(why);
                     (now, Event::Log(line))
                 }
+                Told::Radio { at, line } => match &self.radio_console {
+                    Some(id) => (at, Event::ConsoleLine { channel: ChannelId(id.clone()), bytes: line.into_bytes() }),
+                    None => continue,
+                },
             };
             out.push(Happening::at(VirtualTime(tick::ns(at)), event));
         }
@@ -221,7 +229,7 @@ impl Robot for Running {
         Ok(Advanced { now, show: from / SHOW_STEP != now / SHOW_STEP, refused: None })
     }
 
-    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
+    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
         // Nothing an input does here fails the robot: it is taken or refused.
         let mut take = || -> Result<Option<u64>, String> {
             match input {
@@ -231,6 +239,13 @@ impl Robot for Running {
                     self.class.press(key, ms);
                     Ok(Some(self.class.now() + ms * tick::PER_MS))
                 }
+                Input::Command { id } if !ending => {
+                    let channel = self.radio_console.clone().ok_or("this run takes no commands")?;
+                    let line = self.class.command(id)?;
+                    let at = VirtualTime(tick::ns(self.class.now()));
+                    out.push(Happening::at(at, Event::ConsoleLine { channel: ChannelId(channel), bytes: line.into_bytes() }));
+                    Ok(None)
+                }
                 Input::Fault(spec) => {
                     let floors = self.class.floor_names();
                     let change = Disturbance::from_spec(spec, ending, &[self.slot.clone()], &floors)?;
@@ -238,7 +253,7 @@ impl Robot for Running {
                     let lasts = spec.duration.filter(|_| !ending);
                     Ok(lasts.map(|d| self.class.now() + tick::from_ns(d.0).next_multiple_of(tick::PER_MS)))
                 }
-                _ => Err("only buttons and faults".into()),
+                _ => Err("only buttons, commands and faults".into()),
             }
         };
         take().map_err(InputError::refused)

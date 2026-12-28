@@ -146,6 +146,11 @@
 <Button x:Name="Home" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
 <Button x:Name="Spot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
     </StackPanel>
+    <!-- A drop-down, so that no command is taken for a physical key. -->
+    <StackPanel x:Name="PhoneCommandsSection" Padding="12,4,12,8" Spacing="4" Visibility="Collapsed">
+     <TextBlock Text="$(commands.title)" FontWeight="SemiBold"/>
+     <DropDownButton x:Name="PhoneCommands" Content="$(commands.choose)"><DropDownButton.Flyout><MenuFlyout/></DropDownButton.Flyout></DropDownButton>
+    </StackPanel>
    </StackPanel>
    <StackPanel x:Name="Telemetry" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,8" Spacing="4">
     <Grid><TextBlock Text="$(telemetry.title)" VerticalAlignment="Center" Margin="4,0" FontWeight="SemiBold"/>
@@ -244,7 +249,7 @@
         <TextBlock x:Name="Stm" AutomationProperties.Name="$(panel.mcu_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
        </ScrollViewer>
       </Border>
-<TextBlock Grid.Row="2" Text="USART1 · $(mcu.node.readonly)" Margin="4,8" FontSize="12"/>
+<TextBlock x:Name="StmPort" Grid.Row="2" Text="USART1 · $(mcu.node.readonly)" Margin="4,8" FontSize="12"/>
     </Grid>
     <Grid x:Name="AnalyzerPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="2" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

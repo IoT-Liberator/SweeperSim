@@ -17,7 +17,7 @@ mod peripheral_words;
 
 pub(crate) use options::Options;
 
-use super::{library::LibraryRobot, Class, Processors, Robot, SessionOption, Setup};
+use super::{library::LibraryRobot, no_link, Class, Processors, Robot, SessionOption, Setup};
 use crate::{
     description::Robot as Description,
     session::{SlotId, SlotImage},
@@ -47,7 +47,7 @@ pub(crate) const PIN_CHANNELS: [&str; 14] = [
     "ap.supply",
 ];
 
-pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, takes, open };
+pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, takes, open, link: no_link };
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
     Ok(match &setup.processors {

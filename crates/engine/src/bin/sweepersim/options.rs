@@ -18,6 +18,7 @@
 //! pace = "max"                     # realtime, max or a factor such as 2
 //! sync = "parallel"                # emulated only
 //! press_start_at = "1s"
+//! commands = ["2m clean"]          # as --command-at, one for each
 //! trace = false
 //! wall_limit = "10m"
 //! [host]
@@ -113,6 +114,8 @@ pub struct RunSpec {
     pub duration: Option<VirtualDuration>,
     pub press_start_at: Option<VirtualTime>,
     pub press_hold: Option<VirtualDuration>,
+    /// `--command-at`, in the order given.
+    pub commands: Vec<TimedCommand>,
     pub trace: bool,
     pub output: Option<PathBuf>,
     /// `--send`, in the order given.
@@ -152,6 +155,23 @@ impl RunSpec {
         let max_bytes = self.record_max_mb.unwrap_or(256).clamp(1, 4096) << 20;
         Ok(Some(RecordInputs { path, from_ms: self.record_from_ms, to_ms: self.record_to_ms, max_bytes, slot: None }))
     }
+}
+
+/// A command of the phone app, given at a time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimedCommand {
+    pub at: VirtualTime,
+    pub id: String,
+}
+
+/// `TIME ID`.
+pub fn command(text: &str) -> Result<TimedCommand, String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let [time, id] = words[..] else { return Err(format!("{text}: expected TIME ID, such as 2m clean")) };
+    if let Some((name, _)) = id.split_once(':') {
+        return Err(format!("the command {name} takes no values"));
+    }
+    Ok(TimedCommand { at: VirtualTime(duration_ns(time)?), id: id.into() })
 }
 
 /// Bytes for a serial port of the robot.
@@ -362,6 +382,13 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         "for" | "duration" | "run.for" | "run.duration" => spec.duration = Some(VirtualDuration(time(&value)?)),
         "press_start_at" | "run.press_start_at" => spec.press_start_at = Some(VirtualTime(time(&value)?)),
         "press_hold" | "run.press_hold" => spec.press_hold = Some(VirtualDuration(time(&value)?)),
+        "command_at" => spec.commands.push(command(&text(&value)?)?),
+        "commands" | "run.commands" => {
+            let Value::List(items) = value else { return Err(format!("{name}: expected a list")) };
+            for item in items {
+                spec.commands.push(command(&text(&item)?)?);
+            }
+        }
         "trace" | "run.trace" => spec.trace = flag(&value)?,
         "send" => spec.send.push(sent(&text(&value)?)?),
         "registers" | "run.registers" => spec.registers = flag(&value)?,
@@ -441,6 +468,13 @@ pub fn parse(args: &[String]) -> Result<RunSpec, String> {
                 let base = Path::new(&file).parent().map(Path::to_path_buf).unwrap_or_default();
                 set(&mut spec, &key, value, &base).map_err(|e| format!("{file}: {e}"))?;
             }
+        } else if name == "command-at" && inline.is_none() {
+            // The one option of two words.
+            let (Some(time), Some(id)) = (args.get(i + 1), args.get(i + 2)) else {
+                return Err("--command-at TIME ID".into());
+            };
+            flags.push((name.to_string(), Value::Text(format!("{time} {id}"))));
+            i += 2;
         } else if SWITCHES.contains(&name) && inline.is_none() {
             flags.push((name.to_string(), Value::Bool(true)));
         } else {

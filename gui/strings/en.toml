@@ -337,6 +337,10 @@ bin = { text = "Dust bin", title = "Dust Bin", comment = "Menu item, checked whi
 cloth = { text = "Mop cloth", title = "Mop Cloth", comment = "Menu item, checked while the part is on the robot" }
 tank = { text = "Water tank", title = "Water Tank", comment = "Menu item, checked while the part is on the robot" }
 
+[commands]
+title = { text = "Commands", comment = "Heading over what the robot's phone app can ask of it; apart from the physical buttons" }
+choose = "Choose a command"
+
 [keys]
 title = "Physical buttons"
 software = "Software keys"
@@ -774,6 +778,10 @@ board_not_emulated = "This robot's board cannot be emulated: it runs firmware li
 mixed_firmware_library = "Firmware libraries cannot be combined with emulated processors or register libraries: use them for every processor or for none."
 coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a register library." }
 coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a register library." }
+
+[engine.command]
+clean = "Start cleaning"
+dock = "Return to station"
 
 [engine.library]
 outdated = { args = { file = "str" }, text = "{file} was built for a firmware interface that SweeperSim no longer has. See docs/moving-older-firmware.md for the rebuild steps." }

@@ -18,6 +18,8 @@ pub(crate) struct Consoles {
     pub(crate) linux: Log,
     pub(crate) linux_lines: gtk::Label,
     pub(crate) mp: gtk::Box,
+    /// The MCU's port, which only its console has.
+    pub(crate) port: gtk::Label,
     pub(crate) stm: Log,
     pub(crate) stm_lines: gtk::Label,
     pub(crate) uart: gtk::Entry,
@@ -33,6 +35,7 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
     readonly.add_css_class("secondary");
     pad(&readonly, 12);
     mp.append(&readonly);
+    let port = readonly;
     let uart = gtk::Entry::builder()
         .placeholder_text(&s::console_command())
         .hexpand(true)
@@ -56,6 +59,7 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
         linux,
         linux_lines,
         mp,
+        port,
         stm,
         stm_lines,
         uart,

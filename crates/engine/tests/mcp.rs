@@ -117,6 +117,23 @@ impl Drop for Client {
     }
 }
 
+/// The K10+'s commands are listed, and a session of firmware libraries takes
+/// none.
+#[test]
+fn a_robot_s_commands_are_listed_and_libraries_take_none() {
+    let mut c = Client::new("switchbot_k10_plus");
+    let init = serde_json::from_str(include_str!("mcp/2025-11-25/initialize.json")).unwrap();
+    c.rpc(init);
+    c.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    let catalog = c.call("sim_catalog", json!({}));
+    let listed = json!([{"id":"clean","title":"Start cleaning"},{"id":"dock","title":"Return to station"}]);
+    assert_eq!(catalog["robots"][0]["commands"], listed);
+    let session = c.call("session_create", json!({"model":"switchbot_k10_plus","scene":"room","slots":{"all":"minimal_universal"}}));
+    let sent = c.call("input_send", json!({"session":session["session"],"generation":session["generation"],
+        "kind":"command","command":"clean"}));
+    assert_eq!(sent["error"]["code"], "unsupported", "{sent}");
+}
+
 /// What the command line and MCP say they are is what `VERSION` says.
 #[test]
 fn the_version_is_the_one_in_the_version_file() {

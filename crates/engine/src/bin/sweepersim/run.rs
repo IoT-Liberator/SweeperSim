@@ -141,7 +141,8 @@ fn check_times(spec: &RunSpec) -> Result<(), Exit> {
     let Some(end) = spec.duration else { return Ok(()) };
     let sends = spec.send.iter().filter_map(|sent| sent.at.map(|at| ("--send", at)));
     let press = spec.press_start_at.map(|at| ("--press-start-at", at));
-    for (option, at) in sends.chain(press) {
+    let commands = spec.commands.iter().map(|command| ("--command-at", command.at));
+    for (option, at) in sends.chain(press).chain(commands) {
         // An input lands at the next whole millisecond.
         if at.0.div_ceil(1_000_000) * 1_000_000 >= end.0 {
             return Err(config_error(format!("{option} at {:.3} s is not before the end of --for", at.0 as f64 / 1e9)));
@@ -385,9 +386,13 @@ fn drive(
         when: sent.at.map_or(Landing::NextBoundary, Landing::At),
         input: Input::Bus { channel: ChannelId(sent.channel.clone()), bytes: sent.bytes.clone(), spacing: None },
     });
+    let commands = spec.commands.iter().map(|command| {
+        Injection { when: Landing::At(command.at), input: Input::Command { id: command.id.clone() } }
+    });
     // Each input with what a refusal of it calls it. A timed one is given
     // before the start; the others go in once the run stands.
     let inputs = press.into_iter().map(|press| ("the Start/Clean press", press));
+    let inputs = inputs.chain(commands.map(|command| ("--command-at", command)));
     let (timed, untimed): (Vec<_>, Vec<_>) = inputs
         .chain(sends.map(|send| ("--send", send)))
         .partition(|(_, input)| input.when != Landing::NextBoundary);

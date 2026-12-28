@@ -38,7 +38,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - After the home key the robot pauses, and sent on it tries to localise itself again without end.
 - The station's infrared is modelled with estimated places and apertures, and without reflections.
 - The station's shape and contact places, the charge current and the reading of the station's voltage are estimates.
-- Its radio chip (RTL8762C) is not emulated.
+- Its radio chip (RTL8762C) is not emulated. In a run of its flash image two commands of the phone app, start cleaning and return to the station, are given to its programs in the chip's place; everything else the app does goes through the maker's servers, which are not there.
 - A mop cloth or water tank put on during a run changes only its switch: no mass, friction or brush change.
 - Its processor is given one core; the RK3308 has four. With four, as virtualised, the kernel's infrared timer runs late and its receivers decode nothing.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.

@@ -61,6 +61,8 @@ pub(crate) struct Wiring {
     /// forward.
     pub scanner_zero: f64,
     pub console: Point,
+    /// The port to the radio processor, if the description wires it.
+    pub radio_link: Option<Point>,
 }
 
 impl Wiring {
@@ -127,6 +129,11 @@ impl Wiring {
             scanner_ranges: point_of("scanner.ranges")?,
             scanner_zero: number("scanner", "zero")?,
             console: wires.point("service_console", PointKind::Serial)?,
+            radio_link: robot
+                .wires
+                .contains_key(super::radio::WIRE)
+                .then(|| wires.point(super::radio::WIRE, PointKind::Serial))
+                .transpose()?,
         })
         .and_then(|wiring| wires.all_used().map(|()| wiring))
     }

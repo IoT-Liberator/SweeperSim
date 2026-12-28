@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use sweepersim_gui_shared::choices;
-use sweepersim_gui_shared::parts::Parts;
+use sweepersim_gui_shared::parts::{command_title, Parts};
 use sweepersim_gui_shared::refresh::{Due, Pace, Shown};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts;
@@ -400,11 +400,12 @@ impl Ui {
             pages.set_visible_child_name("sim");
         }
         let analyzer = parts.logic_analyzer;
-        for (i, shown) in [(1, motor), (2, analyzer)] {
+        for (i, shown) in [(1, parts.mcu_console), (2, analyzer)] {
             narrow.page(&slots[i]).set_visible(shown);
             bins[i].set_visible(shown);
         }
-        self.consoles.mp.set_visible(motor);
+        self.consoles.mp.set_visible(parts.mcu_console);
+        self.consoles.port.set_visible(motor);
         self.analyzer.logic.set_visible(analyzer);
         self.analyzer.mcu.set_visible(motor);
         for widget in &self.maps {
@@ -413,6 +414,15 @@ impl Ui {
         self.consoles.typing.set_visible(parts.console_input);
         for (button, shown) in self.card.key_buttons.iter().zip(parts.keys) {
             button.set_visible(shown);
+        }
+        let list = &self.card.command_list;
+        if list.n_items() as usize != parts.commands.len() {
+            list.remove_all();
+            for command in parts.commands {
+                let action = format!("commands.send::{}", command.id);
+                list.append(Some(&command_title(command)), Some(&action));
+            }
+            self.card.commands.set_visible(!parts.commands.is_empty());
         }
         let titles = sweepersim_gui_shared::readouts::tile_titles(motor);
         for (label, title) in self.telemetry.titles.iter().zip(titles) {

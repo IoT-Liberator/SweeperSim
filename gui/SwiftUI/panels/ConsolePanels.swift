@@ -157,13 +157,16 @@ struct McuConsolePanel: View {
       ConsoleLog(
         lines: run.mcuLog, revision: run.mcuLogRevision,
         placeholder: run.hasBoard ? (run.running ? L.consoleWaiting : L.consoleEmpty) : L.sensorValueNoSignal, color: LineColors.mcu)
-      HStack(spacing: 6) {
-        Image(systemName: "lock")
-        Text(L.panelReadonly(port: "USART1"))
-        Spacer()
+      // The MCU's port, which only its console has.
+      if run.motorController {
+        HStack(spacing: 6) {
+          Image(systemName: "lock")
+          Text(L.panelReadonly(port: "USART1"))
+          Spacer()
+        }
+        .font(.callout).foregroundStyle(.secondary)
+        .padding(.horizontal, 10).frame(height: 44)
       }
-      .font(.callout).foregroundStyle(.secondary)
-      .padding(.horizontal, 10).frame(height: 44)
     }
   }
 }

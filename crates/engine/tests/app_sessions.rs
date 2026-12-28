@@ -89,6 +89,14 @@ fn configurations(temp: &Scratch, robot: &Value, choice: &Value) -> Vec<Value> {
 fn every_choice_opens_with_its_own_robot() {
     let robots = catalog();
     let names: Vec<&str> = robots.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    // Only the K10+ has a radio link, and takes the phone app's commands.
+    for robot in &robots {
+        let commands = match robot["name"].as_str() {
+            Some("switchbot_k10_plus") => json!([{"id": "clean", "title": "command.clean"}, {"id": "dock", "title": "command.dock"}]),
+            _ => json!([]),
+        };
+        assert_eq!(robot["commands"], commands, "{}", robot["name"]);
+    }
     let temp = Scratch::new();
     // The only test of this program, so nothing else reads the variables. The
     // app names no worker: the engine finds the one it was installed with.

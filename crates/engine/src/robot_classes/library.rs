@@ -4,7 +4,7 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{library_map::ToldMap, Advanced, Class, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
+use super::{library_map::ToldMap, no_link, Advanced, Class, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
 use crate::{
     library_runner::engine::{Drawing, Engine, TickReport, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
@@ -24,7 +24,7 @@ pub(crate) const TAKES: &[SessionOption] = &[SessionOption::Seed, SessionOption:
 /// The class of a board whose chips are not emulated: it runs firmware
 /// libraries in every place, and takes no register library.
 pub(super) const fn class(board: &'static str) -> Class {
-    Class { board, emulated: false, register_libraries: false, takes: |_, _| &[], open }
+    Class { board, emulated: false, register_libraries: false, takes: |_, _| &[], open, link: no_link }
 }
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {

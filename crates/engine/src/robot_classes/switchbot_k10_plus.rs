@@ -9,12 +9,13 @@
 //! then applied at once.
 
 mod map;
+mod radio;
 mod session;
 #[cfg(test)]
 mod tests;
 mod wiring;
 
-use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, SessionOption, Setup};
+use super::{library::LibraryRobot, Class, ClassOptions, CommandLink, Processors, Robot as Session, SessionOption, Setup};
 use crate::{
     session::{SlotId, SlotImage},
     observe::{latest_io, readouts::Readouts},
@@ -34,7 +35,13 @@ use sweepersim_chip_rockchip_rk3308 as chip;
 use wiring::Wiring;
 
 pub(super) const CLASS: Class =
-    Class { board: "k10_plus_mainboard", emulated: true, register_libraries: false, takes, open };
+    Class { board: "k10_plus_mainboard", emulated: true, register_libraries: false, takes, open, link };
+
+/// The radio processor's link to Linux, where the description wires it.
+fn link(robot: &Robot) -> Option<CommandLink> {
+    let (slot, _) = robot.wires.get(radio::WIRE)?.at.split_once(':')?;
+    Some(CommandLink { commands: radio::COMMANDS, slot: slot.into(), console: format!("{slot}.{}", radio::WIRE) })
+}
 
 /// The one processor is virtualised: its body draws seeded noise and its
 /// samples come at the interval asked for.
@@ -70,6 +77,8 @@ pub(crate) enum Told {
     Console { at: u64, line: Vec<u8> },
     /// A line about the chip; `ends`: why the run cannot go on.
     Notice { line: String, ends: Option<String> },
+    /// What a frame that the program sent to the radio processor says.
+    Radio { at: u64, line: String },
 }
 
 /// Where the body stands in the room's frame: the axle's x, y and yaw, then
@@ -127,6 +136,8 @@ pub(crate) struct SwitchbotK10Plus {
     readouts: Arc<Readouts>,
     slices: u64,
     console: Vec<u8>,
+    /// The stand-in for the radio processor, where the board wires it.
+    radio: Option<radio::Radio>,
     happened: Vec<Happened>,
 }
 
@@ -208,6 +219,7 @@ impl SwitchbotK10Plus {
         let bins = scanner.bins as usize;
         // Every input rests until the body says otherwise.
         let w = &wiring;
+        let radio = w.radio_link.map(radio::Radio::new);
         let switches = w.bumpers.iter().chain(&w.keys).chain(&w.wheel_drop).chain(&w.dock_receivers).chain(&w.resting);
         for &at in switches.chain([&w.dock_supply]) {
             level(chip.as_mut(), at, false);
@@ -235,6 +247,7 @@ impl SwitchbotK10Plus {
             readouts,
             slices: 0,
             console: Vec::new(),
+            radio,
             happened: Vec::new(),
         };
         class.motion([0.0, 0.0, 9.806_65], [0.0; 3]);
@@ -321,6 +334,18 @@ impl SwitchbotK10Plus {
         self.show(changes);
     }
 
+    /// Send the program a command of the phone app, as the radio processor
+    /// would; the line that tells of it. A program that does not listen yet
+    /// loses it.
+    pub(crate) fn command(&mut self, id: &str) -> Result<String, String> {
+        let port = self.radio.as_ref().ok_or("this robot takes no commands")?.port;
+        let payload = radio::payload(id).ok_or_else(|| format!("no command named {id}"))?;
+        for byte in radio::frame(&payload) {
+            self.chip.send(port, byte)?;
+        }
+        Ok(radio::to_robot(id, &payload))
+    }
+
     /// Something physical: a fault or a hand.
     pub(crate) fn disturb(&mut self, disturbance: Disturbance) -> Result<(), String> {
         match disturbance {
@@ -349,6 +374,12 @@ impl SwitchbotK10Plus {
                         out.push(Told::Console { at, line: std::mem::take(&mut self.console) });
                     } else if byte != b'\r' {
                         self.console.push(byte);
+                    }
+                }
+                Happened::Byte { at, port, byte } => {
+                    let radio = self.radio.as_mut().filter(|radio| radio.port == port);
+                    if let Some(line) = radio.and_then(|radio| radio.hear(byte)) {
+                        out.push(Told::Radio { at, line });
                     }
                 }
                 Happened::Notice { line, ends } => out.push(Told::Notice { line, ends }),

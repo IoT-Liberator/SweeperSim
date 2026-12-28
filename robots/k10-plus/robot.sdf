@@ -76,6 +76,9 @@
       <sim:wire signal="unidentified_input" active="low">linux:GPIO1_D0</sim:wire>
       <sim:wire signal="scanner_power" active="high">linux:GPIO1_A2</sim:wire>
       <sim:wire signal="service_console">linux:UART2</sim:wire>
+      <!-- To the RTL8762C, which is not emulated: the simulator stands in for
+           it. Port and frames follow from watching the running programs. -->
+      <sim:wire signal="radio_link">linux:UART0</sim:wire>
     </sim:wires>
     <!-- Parts beside the processor: name, part, the chip's places, options.
          Unconfirmed: the voltages of the floor sensors (`dark`, `floor`), the

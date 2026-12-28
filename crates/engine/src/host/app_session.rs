@@ -101,6 +101,8 @@ pub struct AppSession {
     host: EngineHost,
     session: Arc<Handle>,
     robot: String,
+    commands: &'static [RobotCommand],
+    mcu_console: Option<String>,
     feed: Mutex<Feed>,
     readouts: Arc<Readouts>,
     /// The processor slots, by which channels are named.
@@ -194,6 +196,8 @@ impl AppSession {
         );
         let readouts = session.published();
         readouts.posted.keep();
+        let commands = capabilities.commands;
+        let mcu_console = capabilities.mcu_console.as_ref().map(|channel| channel.0.clone());
         Ok(Self {
             readouts,
             slots,
@@ -203,6 +207,8 @@ impl AppSession {
             host,
             session,
             robot,
+            commands,
+            mcu_console,
             feed: Mutex::new(feed),
             map,
             telemetry: Mutex::new(writer),
@@ -216,6 +222,16 @@ impl AppSession {
     /// The robot's name.
     pub fn robot(&self) -> &str {
         &self.robot
+    }
+
+    /// The commands the run takes.
+    pub fn commands(&self) -> &'static [RobotCommand] {
+        self.commands
+    }
+
+    /// The channel of the run's MCU console, if it has one.
+    pub fn mcu_console(&self) -> Option<&str> {
+        self.mcu_console.as_deref()
     }
 
     /// Wait until the run may have something new since `after` (0 at first) and

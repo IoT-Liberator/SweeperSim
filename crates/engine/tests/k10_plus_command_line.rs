@@ -35,6 +35,13 @@ fn it_boots_from_a_flash_image_or_a_kernel() {
     refused(&["--device-tree", "no.dtb"], "--device-tree goes with --linux-image");
 }
 
+/// The commands are those of the programs of a flash image.
+#[test]
+fn a_kernel_of_ones_own_takes_no_command() {
+    let here = env!("CARGO_BIN_EXE_sweepersim");
+    refused(&["--linux-image", here, "--device-tree", here, "--command-at", "0", "clean"], "Command is not an input");
+}
+
 /// Files that are there reach the processor, which finds no kernel in them.
 #[test]
 fn its_images_reach_the_processor() {

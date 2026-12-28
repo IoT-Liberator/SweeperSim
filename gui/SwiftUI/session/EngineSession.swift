@@ -74,6 +74,13 @@ struct SessionRequest: Equatable, Sendable {
   }
 }
 
+/// A command of the robot's phone app that a run takes.
+struct PhoneCommand: Decodable, Sendable, Identifiable {
+  let id: String
+  /// Its key in the string table.
+  let title: String
+}
+
 /// Where a run stands, as every command replies.
 struct SessionReply: Decodable, Sendable {
   let state: String
@@ -81,6 +88,14 @@ struct SessionReply: Decodable, Sendable {
   let ns: UInt64
   /// Why the run failed.
   let error: String?
+  let commands: [PhoneCommand]
+  /// The channel of the run's MCU console.
+  let mcuConsole: String?
+
+  private enum CodingKeys: String, CodingKey {
+    case state, ns, error, commands
+    case mcuConsole = "mcu_console"
+  }
 }
 
 /// A command of `session.h`.
@@ -92,6 +107,7 @@ enum SessionCommand: Sendable {
   case trace(Bool)
   case robotMap(Double?)
   case button(String)
+  case command(String)
   case drive(Double, Double)
   case place([Double])
   case part(String, Bool)
@@ -110,6 +126,7 @@ enum SessionCommand: Sendable {
     case .trace(let on): ["trace": on]
     case .robotMap(let period): ["robot_map": period as Any? ?? NSNull()]
     case .button(let id): ["input": ["button": ["id": id, "hold_ms": 250]]]
+    case .command(let id): ["input": ["command": ["id": id]]]
     case .drive(let v, let w): ["input": ["drive": [v, w]]]
     case .place(let pose): ["input": ["place": pose]]
     case .part(let id, let fitted): ["input": ["part": ["id": id, "fitted": fitted] as [String: Any]]]

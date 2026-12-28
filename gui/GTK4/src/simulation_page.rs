@@ -10,9 +10,9 @@ use crate::widgets::{
 use crate::window::page;
 use crate::Shared;
 use adw::prelude::*;
-use gtk::glib;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
+use gtk::{gio, glib};
 use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::shortcuts;
@@ -154,6 +154,9 @@ pub(crate) struct RobotCard {
     pub(crate) twin: gtk::DrawingArea,
     pub(crate) title: gtk::Label,
     pub(crate) key_buttons: Vec<gtk::Button>,
+    /// The drop-down of the phone app's commands and what it lists.
+    pub(crate) commands: gtk::Box,
+    pub(crate) command_list: gio::Menu,
 }
 
 /// The sidebar's column, with the robot and its physical keys.
@@ -210,12 +213,45 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     robot.append(&gtk::Separator::new(H));
     robot.append(&keys);
     details.append(&robot);
+    let (commands, command_list) = command_menu(state);
+    details.append(&commands);
     RobotCard {
         details,
         twin,
         title,
         key_buttons,
+        commands,
+        command_list,
     }
+}
+
+/// A drop-down, so that no command is taken for a physical key; hidden while
+/// it lists none.
+fn command_menu(state: &Shared) -> (gtk::Box, gio::Menu) {
+    let list = gio::Menu::new();
+    let menu = gtk::MenuButton::builder()
+        .label(s::commands_choose())
+        .menu_model(&list)
+        .halign(gtk::Align::Start)
+        .build();
+    let send = gio::SimpleAction::new("send", Some(glib::VariantTy::STRING));
+    let state = state.clone();
+    send.connect_activate(move |_, id| {
+        let id = id.and_then(|id| id.str());
+        if let (Some(run), Some(id)) = (&mut state.borrow_mut().run, id) {
+            run.command(id);
+        }
+    });
+    let actions = gio::SimpleActionGroup::new();
+    actions.add_action(&send);
+    menu.insert_action_group("commands", Some(&actions));
+    let section = bx(V, 4);
+    section.set_visible(false);
+    let title = label(&s::commands_title(), "heading");
+    title.set_halign(gtk::Align::Start);
+    section.append(&title);
+    section.append(&menu);
+    (section, list)
 }
 
 /// `content` with the robot's column at its end. The column itself is one: the

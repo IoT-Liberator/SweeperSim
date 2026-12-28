@@ -23,7 +23,7 @@ struct DockView: View {
 
   /// The panels this run has.
   private var tabs: [Tab] {
-    Tab.allCases.filter { ($0 != .mcu || run.motorController) && ($0 != .analyzer || run.hasMCUViews) }
+    Tab.allCases.filter { ($0 != .mcu || run.hasMcuConsole) && ($0 != .analyzer || run.hasMCUViews) }
   }
   /// The chosen tab, or the first one where the run does not have that.
   private var shown: Tab { tabs.contains(tab) ? tab : .linux }
@@ -51,7 +51,7 @@ struct DockView: View {
           let console = run.hasMCUViews ? min(340, max(230, geometry.size.width * 0.23)) : nil
           HStack(spacing: 0) {
             LinuxConsolePanel(run: run).frame(width: console)
-            if run.motorController {
+            if run.hasMcuConsole {
               Divider()
               McuConsolePanel(run: run).frame(width: console)
             }

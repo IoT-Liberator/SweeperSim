@@ -124,7 +124,7 @@ impl Screen {
         })?;
         let tabs = compact || short;
         let parts = self.sim.parts;
-        let shown = [true, parts.motor_controller, parts.logic_analyzer];
+        let shown = [true, parts.mcu_console, parts.logic_analyzer];
         // A chosen page that the run does not have gives way to the first one.
         let mut page = self.pick("DockPage")?;
         if shown.get(page) == Some(&false) {

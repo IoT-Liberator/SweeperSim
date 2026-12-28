@@ -442,6 +442,10 @@ fn describe(model: &Model) -> Value {
     let mut entry = json!({"id":f.id,"firmware_libraries":true,"board_sessions":f.board,
         "processors":if f.direct { 1 } else { 2 },
         "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors.len(),"charging":f.charging});
+    if !f.commands.is_empty() {
+        let commands = f.commands.iter().map(|c| json!({"id":c.id,"title":c.title.text()}));
+        entry["commands"] = commands.collect();
+    }
     if model.builtin {
         entry["model"] = json!(format!("sweepersim://robot/{}.sdf", f.id));
     } else {
