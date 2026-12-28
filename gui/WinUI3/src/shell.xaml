@@ -75,23 +75,22 @@
   </StackPanel>
  </ScrollViewer>
  <Grid Grid.Column="1" RowSpacing="4" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
     <StackPanel x:Name="MechanicsBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="6">
         <ComboBox x:Name="Models" AutomationProperties.Name="$(mech.preview)" Width="220" SelectedIndex="0">
           <ComboBoxItem Content="$(mech.follow)"/>
           <!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
         </ComboBox>
-        <ComboBox x:Name="Subject" AutomationProperties.Name="$(mech.subject)" Width="164" SelectedIndex="1">
-          <ComboBoxItem Content="$(robot.title)"/><ComboBoxItem Content="$(mech.robot_and_dock)"/><ComboBoxItem Content="$(panel.dock)"/>
-        </ComboBox>
         <ComboBox x:Name="ChartMode" AutomationProperties.Name="$(mech.view)" SelectedIndex="0"><ComboBoxItem Content="$(mech.model)"/><ComboBoxItem Content="$(screen.physics)"/></ComboBox>
         <Button x:Name="Top" Content="$(view.top)"/><Button x:Name="Under" Content="$(mech.underside)"/>
         <Button x:Name="Label" Content="$(mech.label)"/><Button x:Name="Fit" Content="$(view.fit_short)"/>
+        <StackPanel x:Name="BrushPreview" Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(mech.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
       </StackPanel>
    </ScrollViewer>
    <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock x:Name="DiagramName" FontWeight="SemiBold"/><TextBlock x:Name="DiagramBeside" HorizontalAlignment="Right" FontSize="12"/></Grid>
    <Grid Grid.Row="1" x:Name="Surface" AutomationProperties.Name="$(menu.scene)"/>
+   <Slider Grid.Row="2" x:Name="Seek" AutomationProperties.Name="$(physics.history)" Maximum="1000" Value="1000" Margin="12,0" Visibility="Collapsed"/>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
     <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">
      <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
@@ -211,17 +210,9 @@
           </StackPanel>
         </StackPanel>
       </StackPanel>
-   <StackPanel x:Name="StatsPanel" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Spacing="6" Padding="10">
-   <ComboBox x:Name="Inspector" AutomationProperties.Name="$(inspector.title)" SelectedIndex="1" HorizontalAlignment="Stretch">
-        <ComboBoxItem Content="$(screen.mechanics)"/><ComboBoxItem Content="$(inspector.motion)"/><ComboBoxItem Content="$(inspector.lidar_imu)"/><ComboBoxItem Content="$(inspector.sensors)"/><ComboBoxItem Content="$(inspector.page.timing)"/><ComboBoxItem Content="$(inspector.electrical)"/>
-      </ComboBox>
-   <StackPanel x:Name="BrushPreview" Spacing="6">
-    <TextBlock Text="$(mech.preview)" FontWeight="SemiBold"/>
-    <StackPanel Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(mech.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
-   </StackPanel>
-   <Button x:Name="MechInspector" Content="$(inspector.full)  ›"/>
-   <Slider x:Name="Seek" AutomationProperties.Name="$(physics.history)" Maximum="1000" Value="1000" Visibility="Collapsed"/>
-      <TextBlock x:Name="Stats" FontFamily="Consolas" IsTextSelectionEnabled="True"/>
+   <StackPanel x:Name="JointsPanel" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Spacing="6" Padding="10">
+    <TextBlock Text="$(inspector.page.chassis)" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Joints" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
    </StackPanel>
   </StackPanel>
  </ScrollViewer>

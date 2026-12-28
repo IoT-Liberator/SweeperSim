@@ -44,7 +44,7 @@ struct RobotMesh: Sendable {
     /// The file names of its textures, in the order their contents follow.
     let textures: [String]
   }
-  /// One mesh: the robot, or its station.
+  /// One mesh: the robot, its station, or a scene's drawing.
   struct Half: Sendable {
     let manifest: Manifest
     /// The vertices, then the indices, as `mesh.bin` has them.

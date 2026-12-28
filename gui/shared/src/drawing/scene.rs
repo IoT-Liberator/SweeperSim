@@ -165,9 +165,9 @@ fn dock(p: &mut impl Surface, s: &Session, solid: bool, pr: &Projection) {
         if !solid {
             p.disc(c, (pr.z * 0.08).max(3.), Green);
         }
-        let width = p.width(&s::mech_dock(), 12.) + 10.;
+        let width = p.width(&s::scene_dock(), 12.) + 10.;
         p.plate((c.0 + 4., c.1 - 23.), width, 19., Veil);
-        p.label(c.0 + 9., c.1 - 20., &s::mech_dock(), Green)
+        p.label(c.0 + 9., c.1 - 20., &s::scene_dock(), Green)
     }
 }
 

@@ -84,12 +84,12 @@ struct RobotWindow: View {
     .onChange(of: wantsTrace, initial: true) { _, wanted in run.viewNeedsTrace = wanted }
   }
 
-  /// The inspector belongs to the Simulation screen; its open state is kept
-  /// for the way back.
+  /// The inspector belongs to the Simulation and Mechanics screens; MCU Focus
+  /// has none, and its open state is kept for the way back.
   private var inspectorBinding: Binding<Bool> {
     Binding(
-      get: { ui.screen == .simulation && ui.inspectorShown },
-      set: { if ui.screen == .simulation { ui.inspectorShown = $0 } })
+      get: { ui.screen != .mcuFocus && ui.inspectorShown },
+      set: { if ui.screen != .mcuFocus { ui.inspectorShown = $0 } })
   }
 }
 
@@ -181,7 +181,7 @@ struct RobotToolbar: ToolbarContent {
       } label: {
         Label(L.inspectorShort, systemImage: "sidebar.trailing")
       }
-      .disabled(ui.screen != .simulation).help(L.cmdTip(action: L.inspectorToggle, shortcut: "⌥⌘0"))
+      .disabled(ui.screen == .mcuFocus).help(L.cmdTip(action: L.inspectorToggle, shortcut: "⌥⌘0"))
     }
     .sharedBackgroundVisibility(.hidden)
   }

@@ -11,8 +11,6 @@ struct MechanicsScreen: View {
   @State private var camera = OrbitCamera()
   @State private var spinning = BrushDrive(main: true, side: true)
   @State private var slow = false
-  @State private var chosenSubject = MechanicsSubject.pair
-  @State private var showJoints = false
   @State private var rig: MechanicsRig?
   /// The robot `rig` was read for, and whether reading it failed.
   @State private var loaded: String?
@@ -31,21 +29,14 @@ struct MechanicsScreen: View {
     RobotChoice.all + (run.robot.file == nil ? [] : [run.robot])
   }
 
-  private var subject: MechanicsSubject {
-    rig?.station == nil ? .robot : chosenSubject
-  }
-
   private var sample: PhysicsV1? {
     guard shown == run.robot, let frame = history.latest, frame.model == rig?.profile else { return nil }
     return frame
   }
 
-  private var brushPreview: Bool {
-    subject != .dock && !run.running && sample == nil
-  }
+  private var brushPreview: Bool { !run.running && sample == nil }
 
   private var status: String {
-    if subject == .dock { return L.mechDockPreview }
     guard sample != nil else { return run.running ? L.sensorValueNoSignal : L.mechNeutral }
     guard run.running else { return L.mechLast }
     return run.paused ? L.phasePaused : L.mechLive
@@ -55,15 +46,15 @@ struct MechanicsScreen: View {
     ZStack {
       Theme.panel
       if let rig, loaded == shown.value {
-        MechanicsScene(rig: rig, camera: $camera, dark: scheme == .dark, subject: subject,
+        MechanicsScene(rig: rig, camera: $camera, dark: scheme == .dark,
           changedParts: shown == run.robot ? run.changedParts : [:],
           sample: sample, brushes: run.brushes,
           previewDrive: brushPreview && !camera.label ? spinning : .off, slow: slow,
-          reader: subject != .dock && run.running && !run.paused && sample != nil ? run.snapshots : nil,
+          reader: run.running && !run.paused && sample != nil ? run.snapshots : nil,
           running: run.running && !run.paused)
           .id(ObjectIdentifier(rig))
           .accessibilityElement(children: .ignore)
-          .accessibilityLabel(Text(subject == .dock ? L.mechDockPreview : L.mechView3d))
+          .accessibilityLabel(Text(L.mechView3d))
           .accessibilityValue(Text(status))
           .accessibilityHint(Text(L.viewHint))
       } else {
@@ -85,27 +76,16 @@ struct MechanicsScreen: View {
             Text(status).font(.callout).foregroundStyle(.secondary)
           }
           .padding(8).glassEffect(.regular, in: Capsule())
-          Picker(L.mechSubject, selection: Binding(get: { subject }, set: { chosenSubject = $0 })) {
-            Text(L.mechRobot).tag(MechanicsSubject.robot)
-            Text(L.mechRobotAndDock).tag(MechanicsSubject.pair)
-            Text(L.mechDock).tag(MechanicsSubject.dock)
-          }
-          .labelsHidden().pickerStyle(.segmented).fixedSize().disabled(rig?.station == nil)
-          if subject != .dock {
-            Button(L.mechJoints) { showJoints.toggle() }
-              .popover(isPresented: $showJoints) { positions }
-          }
           Spacer(minLength: 0)
           controls
         }
         Spacer(minLength: 0)
         HStack {
           HStack(spacing: 10) {
-            Button(L.mechTop) { camera = .overhead(subject, underside: false) }
-            Button(L.mechUnderside) { camera = .overhead(subject, underside: true) }
-            if rig?.plate != nil && subject != .dock && RatingPlate.artwork != nil {
+            Button(L.mechTop) { camera = .overhead(underside: false) }
+            Button(L.mechUnderside) { camera = .overhead(underside: true) }
+            if rig?.plate != nil && RatingPlate.artwork != nil {
               Button(L.mechLabel) {
-                chosenSubject = .robot
                 camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
               }
             }
@@ -114,12 +94,12 @@ struct MechanicsScreen: View {
             brushControl(L.mechMainBrush, $spinning.main, rig.mainRPM)
             brushControl(rig.sideBrushes == 2 ? L.mechSideBrushes : L.mechSideBrush, $spinning.side, rig.sideRPM)
             Toggle(L.mechSlowMotion, isOn: $slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
-          } else if subject != .dock, run.running, !run.paused, let sample,
+          } else if run.running, !run.paused, let sample,
             run.brushes.moving(at: sample) {
             Label(L.mechEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
           }
           Spacer()
-          if subject != .dock, let s = sample, s.hasHead {
+          if let s = sample, s.hasHead {
             Label(Units.rpm(s.rpm) + " rpm", systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
               .monospacedDigit().accessibilityLabel(Text(L.sensorLidar)).accessibilityValue(Text(Units.rpm(s.rpm) + " rpm"))
             Spacer()
@@ -133,17 +113,9 @@ struct MechanicsScreen: View {
     .onChange(of: run.running) { _, running in if running { preview = nil } }
     .onChange(of: run.robot) { preview = nil }
     .onChange(of: shown.value) {
-      if camera.label { camera = .overhead(.robot, underside: true) }
+      if camera.label { camera = .overhead(underside: true) }
     }
     .task(id: "\(shown.value) \(scheme) \(run.robotReadings)") { await load() }
-    .onChange(of: subject) { _, target in
-      if target == .robot && camera.label { return }
-      if abs(camera.elevation) == .pi / 2 {
-        camera = .overhead(target, underside: camera.elevation < 0)
-      } else {
-        camera.zoom = 1
-      }
-    }
   }
 
   private func brushControl(_ title: String, _ active: Binding<Bool>, _ rpm: Double) -> some View {
@@ -192,40 +164,12 @@ struct MechanicsScreen: View {
     }
     .buttonStyle(.plain).help(label).accessibilityLabel(Text(label))
   }
-
-  /// Text equivalent of the 3D view, updated with the UI's regular drain.
-  private var positions: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(L.mechJoints).font(.headline)
-      if let s = sample {
-        KeyValueRow(key: L.mechLeftWheel, value: degrees(s.angleL))
-        KeyValueRow(key: L.mechRightWheel, value: degrees(s.angleR))
-        KeyValueRow(key: L.mechLeftSuspension, value: mm(s.suspensionL))
-        KeyValueRow(key: L.mechRightSuspension, value: mm(s.suspensionR))
-        KeyValueRow(key: L.mechCastorSwivel, value: degrees(s.swivel))
-        KeyValueRow(key: L.mechCastorRoller, value: s.hasRoller ? degrees(s.roller) : nil)
-        KeyValueRow(key: L.sensorBumper, value: mm(s.bumper))
-        if rig?.hasScanner == true {
-          KeyValueRow(key: L.mechScannerCap, value: s.hasCap ? mm(s.cap) : nil)
-          KeyValueRow(key: L.sensorLidar, value: s.hasHead ? degrees(s.head) : nil)
-        }
-      } else {
-        NoSignal()
-      }
-    }
-    .padding().frame(width: 300)
-  }
-
-  private func degrees(_ radians: Double) -> String { Units.degrees(radians) + "°" }
-
-  private func mm(_ metres: Double) -> String { Units.fixed(metres * 1_000, 2, signed: true) + " mm" }
 }
 
 private struct MechanicsScene: NSViewRepresentable {
   let rig: MechanicsRig
   @Binding var camera: OrbitCamera
   let dark: Bool
-  let subject: MechanicsSubject
   let changedParts: [String: Bool]
   let sample: PhysicsV1?
   let brushes: BrushLayer
@@ -239,7 +183,7 @@ private struct MechanicsScene: NSViewRepresentable {
   }
 
   func updateNSView(_ view: MechanicsRenderer, context: Context) {
-    view.update(camera: camera, subject: subject, changedParts: changedParts, sample: sample,
+    view.update(camera: camera, changedParts: changedParts, sample: sample,
       reader: reader, running: running, previewDrive: previewDrive, slow: slow)
   }
 
@@ -257,7 +201,6 @@ private struct MechanicsScene: NSViewRepresentable {
   private var previewRate = 1.0
   private var previewSeconds = (main: 0.0, side: 0.0)
   private var previewTime: CFTimeInterval?
-  private var subject = MechanicsSubject.robot
   private var camera: Binding<OrbitCamera>
   private var lastCamera: OrbitCamera?
   private var reader: Snapshots?
@@ -285,7 +228,7 @@ private struct MechanicsScene: NSViewRepresentable {
 
   private func frameCamera() {
     guard let lastCamera, bounds.width > 0, bounds.height > 0 else { return }
-    stage.frame(lastCamera, subject, aspect: bounds.width / bounds.height)
+    stage.frame(lastCamera, aspect: bounds.width / bounds.height)
     needsDisplay = true
   }
 
@@ -340,20 +283,18 @@ private struct MechanicsScene: NSViewRepresentable {
     link = nil
   }
 
-  func update(camera: OrbitCamera, subject: MechanicsSubject, changedParts: [String: Bool], sample: PhysicsV1?,
+  func update(camera: OrbitCamera, changedParts: [String: Bool], sample: PhysicsV1?,
     reader: Snapshots?, running: Bool, previewDrive: BrushDrive, slow: Bool) {
     self.reader = reader
     self.previewDrive = previewDrive
     previewRate = slow ? 0.1 : 1
     if previewDrive == .off { previewTime = nil }
     if reader == nil && previewDrive == .off { stop() }
-    if lastCamera != camera || self.subject != subject {
+    if lastCamera != camera {
       lastCamera = camera
-      self.subject = subject
       frameCamera()
     }
     if rig.fit(changedParts) { needsDisplay = true }
-    if subject == .dock { return }
     if reader == nil {
       let time = sample.map { brushes.brushTimes(at: $0) } ?? previewSeconds
       if rig.display(sample, running: running, time: time) { needsDisplay = true }

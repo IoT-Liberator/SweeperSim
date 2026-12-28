@@ -110,9 +110,10 @@ fn redraw() -> Result<()> {
             map.redraw();
         }
         c.redraw();
+        // The robot's card is in every view; the wiring's signals are not in Mechanics.
+        detail.redraw();
         if active {
             sig.redraw();
-            detail.redraw();
         }
         if let Some(plot) = floating {
             plot.redraw();
