@@ -187,7 +187,16 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   /// The robot's model, once read, and what a hand has changed of it.
   private var robotModel: RobotNodes?
   private var changedParts = [String: Bool]()
-  private let layers = (0..<10).map { _ in SCNNode() }
+  /// What each layer is drawn after; its material has the same place in `layerMaterials`.
+  private static let layerOrders = [
+    SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.rayNewest, SceneOrder.echo, SceneOrder.trail, SceneOrder.fan,
+    SceneOrder.ring, SceneOrder.rayNear, SceneOrder.echo,
+  ]
+  private let layers = layerOrders.map { order in
+    let node = SCNNode()
+    node.renderingOrder = order
+    return node
+  }
   private var materials: [SCNMaterial]
   private var theme: SceneTheme
   private var sceneFile: SceneFile
@@ -269,13 +278,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
         self?.needsDisplay = true
       }
     }
-    for (i, n) in layers.enumerated() {
-      n.renderingOrder = [
-        SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.rayNewest, SceneOrder.echo, SceneOrder.trail, SceneOrder.fan,
-        SceneOrder.ring, SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.echo,
-      ][i]
-      root.addChildNode(n)
-    }
+    for node in layers { root.addChildNode(node) }
     // The end of the trail and the live beam are drawn by the frame driver.
     tail.renderingOrder = layers[4].renderingOrder
     layers[4].addChildNode(tail)
@@ -447,7 +450,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     let right = SIMD3(Double(m.columns.0.x), Double(m.columns.0.y), Double(m.columns.0.z))
     let up = SIMD3(Double(m.columns.1.x), Double(m.columns.1.y), Double(m.columns.1.z))
     materials[3].readsFromDepthBuffer = depth.testsPoints
-    materials[9].readsFromDepthBuffer = depth.testsPoints
+    materials[8].readsFromDepthBuffer = depth.testsPoints
     var frame = FrameDriver.Config()
     frame.configured = true
     frame.brushSamples = view.brushes?.samples

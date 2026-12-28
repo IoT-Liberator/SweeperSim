@@ -49,6 +49,7 @@ struct SessionChecks {
     if args.count >= 2 { checkSharedView(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkPhysicsHistory(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkSoftSkin(runtime: URL(fileURLWithPath: args[1])) }
+    if args.count >= 2 { try checkSceneFrames(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try await checkScenes(runtime: URL(fileURLWithPath: args[1])) }
     try await checkSessionSetup()
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
