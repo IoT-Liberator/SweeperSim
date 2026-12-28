@@ -153,7 +153,7 @@ fn open() -> Lidar {
 }
 
 fn turning(rpm: f64) -> Table {
-    Table { driven: true, rpm }
+    Table { driven: true, rpm, start: None }
 }
 
 /// A robot moving along a curve, as a physics span would give it.
@@ -211,13 +211,13 @@ fn the_sample_rate_follows_the_table() {
 fn a_table_that_does_not_turn_takes_no_samples() {
     for driven in [false, true] {
         let mut map = open();
-        map.set_table(Table { driven, rpm: 0.0 });
+        map.set_table(Table { driven, rpm: 0.0, start: None });
         map.advance(10_000_000, driving);
         assert!(map.delta.is_empty() && map.total == 0);
     }
     // Driven or not, a table that still coasts keeps sampling.
     let mut map = open();
-    map.set_table(Table { driven: false, rpm: 300.0 });
+    map.set_table(Table { driven: false, rpm: 300.0, start: None });
     map.advance(400_000, driving);
     assert_eq!(map.total, 10);
     // The angle is kept across a stop: 1.5 bins turned, 0.5 left.
@@ -501,7 +501,7 @@ fn a_lidar_ray_is_what_the_public_geometry_gives() {
     let mut naive_worst = 0.0_f64;
     for rpm in [300.0, 150.0] {
         let mut map = map.clone();
-        map.set_table(Table { driven: true, rpm });
+        map.set_table(Table { driven: true, rpm, start: None });
         let spin = rpm * TAU / 60.0;
         for pose in [[2.25, 1.5, 0.37], [2.2, 1.45, 0.3 - TAU], [1.1, 1.9, 2.9]] {
             for bin in TEST_BINS {

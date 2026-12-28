@@ -688,7 +688,7 @@ impl Engine {
             let was = (self.spindle.driven, self.spindle.rpm);
             self.spindle.advance(AP_CLOCK.cycles(tick), (duty > 0.0).then_some(duty));
             if (self.spindle.driven, self.spindle.rpm) != was || ms == 0 {
-                let table = lidar::Table { driven: self.spindle.driven, rpm: self.spindle.rpm };
+                let table = lidar::Table { driven: self.spindle.driven, rpm: self.spindle.rpm, start: None };
                 self.world.turn_scanner(tick, table);
             }
         }

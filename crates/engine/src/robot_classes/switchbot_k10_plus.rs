@@ -57,6 +57,11 @@ fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
 const REFERENCE_V: f64 = chip::ADC_REFERENCE_MV as f64 / 1000.0;
 /// How often the scanner's measurements are handed to the scanner's model.
 const SCAN_STEP: u64 = 10 * tick::PER_MS;
+/// How far the body's scanner head is ahead of the module's: the module sends a
+/// point as it passes it, from what it was last handed, so the point has to be
+/// measured a hand-over earlier; and the supply is noticed up to one late.
+/// A point is then at most this old when it is sent.
+const SCAN_LEAD: u64 = 2 * SCAN_STEP;
 
 /// What the processor says about itself and its program.
 #[derive(Debug, PartialEq)]
@@ -108,6 +113,9 @@ pub(crate) struct SwitchbotK10Plus {
     /// The scanner's turns a minute while it is supplied.
     rpm: f64,
     next_scan: u64,
+    /// Where the head was as the module was supplied, while it is: see
+    /// [`lidar::Table::start`].
+    head_start: Option<(u64, u64)>,
     /// From the body's axes to the IMU's.
     mounting: [[f64; 3]; 3],
     truth: Truth,
@@ -218,6 +226,7 @@ impl SwitchbotK10Plus {
             ranges_changed: true,
             rpm: scanner.hz * 60.0,
             next_scan: 0,
+            head_start: None,
             mounting: description::rotation(pose),
             truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
             sensed: Sensed::default(),
@@ -368,7 +377,18 @@ impl SwitchbotK10Plus {
     fn scan(&mut self, now: u64) {
         let supplied = Driven { chip: self.chip.as_ref(), wiring: &self.wiring }.asserted(self.wiring.scanner_power);
         let rate = self.rpm;
-        self.world.turn_scanner(now, lidar::Table { driven: supplied, rpm: if supplied { rate } else { 0.0 } });
+        let bins = self.ranges.len();
+        let step = 360.0 / bins as f64;
+        // The module counts from its angle zero as it is supplied.
+        self.head_start = supplied.then(|| {
+            self.head_start.unwrap_or_else(|| {
+                let zero = (self.wiring.scanner_zero - lidar::PHASE.to_degrees()) / step;
+                let lead = rate / 60.0 * bins as f64 * SCAN_LEAD as f64 / tick::PER_SECOND as f64;
+                (now, (zero + lead).round().rem_euclid(bins as f64) as u64)
+            })
+        });
+        let rpm = if supplied { rate } else { 0.0 };
+        self.world.turn_scanner(now, lidar::Table { driven: supplied, rpm, start: self.head_start });
         if now < self.next_scan {
             return;
         }
@@ -380,8 +400,6 @@ impl SwitchbotK10Plus {
         if let Some(z_roll_pitch) = z_roll_pitch {
             self.truth.z_roll_pitch = z_roll_pitch;
         }
-        let bins = self.ranges.len();
-        let step = 360.0 / bins as f64;
         if supplied && !rays.is_empty() {
             self.readouts.posted.scan(&rays);
         }

@@ -71,6 +71,7 @@ fn hammering_the_soft_view_leaves_identical_worker_state_bytes() {
                 table: lidar::Table {
                     driven: true,
                     rpm: 300.0,
+                    start: None,
                 },
             });
             let faces = w.lidar.as_ref().unwrap().skins[0].faces.len();
