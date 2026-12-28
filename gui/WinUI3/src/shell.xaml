@@ -34,7 +34,7 @@
   <Border x:Name="SyncBadge" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6"><TextBlock x:Name="Sync" FontSize="12"/></Border>
   </StackPanel>
  </Grid>
- <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" ExpandedModeThresholdWidth="1580" CompactModeThresholdWidth="1110" IsPaneOpen="False" OpenPaneLength="184" CompactPaneLength="48" IsSettingsVisible="True" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="True" IsTitleBarAutoPaddingEnabled="False" AlwaysShowHeader="False">
+ <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" ExpandedModeThresholdWidth="1580" CompactModeThresholdWidth="1000" IsPaneOpen="False" OpenPaneLength="184" CompactPaneLength="48" IsSettingsVisible="True" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="True" IsTitleBarAutoPaddingEnabled="False" AlwaysShowHeader="False">
  <NavigationView.MenuItems>
  <NavigationViewItem x:Name="Sim" Content="$(screen.simulation)" Icon="AllApps" ToolTipService.ToolTip="$(screen.simulation) (%SIMULATION%)"/>
 <NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" ToolTipService.ToolTip="$(screen.mcu_focus) (%MCU_FOCUS%)"><NavigationViewItem.Icon><FontIcon Glyph="&#xE950;"/></NavigationViewItem.Icon></NavigationViewItem>

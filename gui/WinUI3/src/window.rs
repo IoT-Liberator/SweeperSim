@@ -456,22 +456,13 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
     detail.on_draw(|p| {
         let _ = access(|s| {
             let (w, h) = (p.width(), p.height());
-            if s.view == 0 {
-                sweepersim_gui_shared::drawing::twin(
-                    &mut scene_canvas::Fluent(p, s.dark()),
-                    &s.sim,
-                    w,
-                    h,
-                )
-            } else if s.view == 1 {
-                sweepersim_gui_shared::drawing::scene(
-                    &mut scene_canvas::Fluent(p, s.dark()),
-                    &s.sim,
-                    Default::default(),
-                    w,
-                    h,
-                    false,
-                )
+            let canvas = &mut scene_canvas::Fluent(p, s.dark());
+            // MCU Focus has the scene here; every other view the robot.
+            if s.view == 1 {
+                let at = Default::default();
+                sweepersim_gui_shared::drawing::scene(canvas, &s.sim, at, w, h, false)
+            } else {
+                sweepersim_gui_shared::drawing::twin(canvas, &s.sim, w, h)
             }
             Ok(())
         });
