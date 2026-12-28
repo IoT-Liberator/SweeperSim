@@ -164,7 +164,7 @@ pub const MAP_OK: u32 = 0;
 pub const MAP_EMPTY: u32 = 1;
 pub const MAP_NONE: u32 = 2;
 pub const MAP_UNREADABLE: u32 = 3;
-/// Why a map is never laid over the scene: it comes without a pose.
+/// Why a map is not laid over the scene: no pose of it is known.
 pub const MAP_UNPLACED: &str = "unplaced";
 
 /// The head of the robot's own map. `width * height` pairs of bytes follow, a

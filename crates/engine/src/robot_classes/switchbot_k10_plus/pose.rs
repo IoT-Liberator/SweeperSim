@@ -61,12 +61,18 @@ fn parse(ram: &Ram, at: u64) -> Option<Pose> {
 
 /// The addresses of the descriptions in memory.
 fn search(ram: &Ram) -> Vec<u64> {
-    (0..(ram.len() as u64 * 2).saturating_sub(WORDS - 1))
+    let mut found = Vec::new();
+    for (index, pair) in ram.windows(2).enumerate() {
+        let (first, second) = (pair[0].load(Relaxed), pair[1].load(Relaxed));
         // The two sides are looked at first: almost nothing passes them.
-        .filter(|&i| half(ram, i) == half(ram, i + 1) && parse(ram, i * 4).is_some())
-        .map(|i| i * 4)
-        .take(MOST)
-        .collect()
+        for (at, sides_alike) in [(0, first as u32 == (first >> 32) as u32), (4, (first >> 32) as u32 == second as u32)] {
+            let at = index as u64 * 8 + at;
+            if sides_alike && found.len() < MOST && parse(ram, at).is_some() {
+                found.push(at);
+            }
+        }
+    }
+    found
 }
 
 /// The pose of the description at `at`, read twice alike.
