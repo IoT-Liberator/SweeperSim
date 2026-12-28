@@ -7,6 +7,7 @@
 //! offset).
 
 use crate::scene::geometry_files::{Ground, GroundSpec};
+mod glass;
 mod spindle;
 pub(crate) use spindle::*;
 use std::{f64::consts::TAU, sync::Arc};
@@ -379,6 +380,13 @@ impl Lidar {
         };
         for (i, body) in self.furnishings.iter().enumerate() {
             let label = format!("<{}> #{}", body.element(), i + 1);
+            for pane in self.panes() {
+                let turn = Rotation::from_rotation_z(pane.yaw);
+                let pose = self.world_in_map() * Pose::from_parts(Vector::from(pane.center), turn);
+                if body.penetrates(&pose, &Cuboid::new(Vector::from(pane.half))) {
+                    return Err(format!("{label} overlaps surface glass"));
+                }
+            }
             if let Some(mesh) = self.mesh() {
                 body.check_mesh(mesh).map_err(|e| format!("{label} {e}"))?;
                 continue;
@@ -591,12 +599,18 @@ impl Lidar {
                 }
             }
         }
+        let band = body_band(model);
         if !self.furnishings.is_empty() {
-            let band = body_band(model);
             let z = self.mesh().and_then(|m| m.floor_height(x, y)).unwrap_or(0.);
             if self.furnishings.iter().any(|b| b.overlaps(x, y, z, band, radius)) {
                 return false;
             }
+        }
+        if self.panes().iter().any(|p| {
+            let in_band = p.center[2] - p.half[2] < band[1] && p.center[2] + p.half[2] > band[0];
+            in_band && overlaps_disc(p, [pose[0], pose[1]], radius)
+        }) {
+            return false;
         }
         if let Some(mesh) = self.ground.as_ref().and_then(|g| g.mesh.as_ref()) {
             // The body's own volume against every layer of the mesh.
@@ -604,15 +618,8 @@ impl Lidar {
         }
         // Low strips of a relief stop the body but not the laser.
         if let Some(surface) = self.ground.as_ref().and_then(|g| g.relief.as_ref()) {
-            for strip in &surface.fixtures {
-                let (s, c) = strip.yaw.sin_cos();
-                let dx = pose[0] - strip.center[0];
-                let dy = pose[1] - strip.center[1];
-                let u = (dx * c + dy * s).abs() - strip.half[0];
-                let v = (dy * c - dx * s).abs() - strip.half[1];
-                if u.max(0.0).hypot(v.max(0.0)) < radius || (u < 0.0 && v < 0.0) {
-                    return false;
-                }
+            if surface.fixtures.iter().any(|strip| overlaps_disc(strip, [pose[0], pose[1]], radius)) {
+                return false;
             }
         }
         if radius < 0.0
@@ -827,8 +834,11 @@ impl Lidar {
         let mut ray = if self.mesh().is_none() && self.skins.is_empty() && self.dock.is_none() {
             self.ray(tick, bin, scanner)
         } else {
-            self.ray_3d(self.mesh(), tick, bin, scanner, at)
+            self.ray_3d(tick, bin, scanner, at)
         };
+        if !self.panes().is_empty() && !self.blocked(bin) {
+            self.glaze(&mut ray, scanner, at);
+        }
         if self.dark {
             (ray.blocked, ray.distance, ray.end) = (true, 0.0, ray.origin);
         }
@@ -843,21 +853,10 @@ impl Lidar {
         [c * dx + s * dy, -s * dx + c * dy, yaw - turn]
     }
 
-    /// [`Self::ray`] in a scene with a mesh: the same bin, beam angle and
-    /// lens, from the lens's position in space along the beam as the body's
-    /// roll and pitch carry the turntable, against every layer of the mesh.
-    /// `[x, y, yaw]` is the turntable axis in the map. On a level body the
-    /// beam's plan direction is exactly the grid ray's. The ray reports the
-    /// lens and the point hit (or the end of the range) in plan, and the
-    /// distance along the beam.
-    fn ray_3d(
-        &self,
-        mesh: Option<&crate::scene::mesh::MeshScene>,
-        tick: u64,
-        bin: u64,
-        [x, y, yaw]: [f64; 3],
-        at: &Placement,
-    ) -> Ray {
+    /// Where the beam of `bin` leaves the lens and where it points, in the
+    /// map, as the body's roll and pitch carry the turntable. `[x, y, yaw]`
+    /// is the turntable axis.
+    fn aim(&self, bin: u64, [x, y, yaw]: [f64; 3], at: &Placement) -> ([f64; 3], [f64; 3]) {
         let angle = self.sensor.beam_angle_at(yaw, bin, self.spin());
         let (dy, dx) = angle.sin_cos();
         let off = self.sensor.lens_offset(angle);
@@ -879,22 +878,23 @@ impl Lidar {
         };
         let lens = tilt([off[0], off[1], 0.0]);
         let origin = [x + lens[0], y + lens[1], at.scanner_z + self.ground_z + lens[2]];
-        if self.blocked(bin) {
-            let origin = [origin[0], origin[1]];
-            return Ray { tick, bin, origin, end: origin, distance: 0., blocked: true };
-        }
-        let dir = tilt([dx, dy, 0.0]);
-        let (bound, rigid_hit) = if let Some(mesh) = mesh {
-            mesh.ray(origin, dir, self.sensor.range).map_or((self.sensor.range, false), |t| (t, true))
+        (origin, tilt([dx, dy, 0.0]))
+    }
+
+    /// How far a ray goes before it meets something solid to light, at most
+    /// `max`, and whether that returns light. Glass is not asked (see `glass`).
+    fn first_surface(&self, tick: u64, origin: [f64; 3], dir: [f64; 3], max: f64) -> (f64, bool) {
+        let (bound, rigid_hit) = if let Some(mesh) = self.mesh() {
+            mesh.ray(origin, dir, max).map_or((max, false), |t| (t, true))
         } else {
             // Grid columns stop a tilted beam at the same plan position.
             // Unknown cells limit its extent but return no light.
             let scale = dir[0].hypot(dir[1]);
             if scale == 0. {
-                (self.sensor.range, false)
+                (max, false)
             } else {
-                let (d, hit) = self.cast([origin[0], origin[1]], [dir[0]/scale, dir[1]/scale]);
-                ((d / scale).min(self.sensor.range), hit && d <= self.sensor.range * scale)
+                let (d, hit) = self.cast_until([origin[0], origin[1]], [dir[0]/scale, dir[1]/scale], max);
+                ((d / scale).min(max), hit && d <= max * scale)
             }
         };
         let (bound, rigid_hit) = if self.dock.is_some() {
@@ -906,7 +906,22 @@ impl Lidar {
             (bound, rigid_hit)
         };
         let soft = self.skin_ray(tick, origin, dir, bound);
-        let (extent, hit) = soft.map_or((bound, rigid_hit), |t| (t, true));
+        soft.map_or((bound, rigid_hit), |t| (t, true))
+    }
+
+    /// [`Self::ray`] in a scene with a mesh, a dock or soft bodies: the same
+    /// bin, beam angle and lens, from the lens's position in space along the
+    /// beam, against every layer of the mesh. On a level body the beam's plan
+    /// direction is exactly the grid ray's. The ray reports the lens and the
+    /// point hit (or the end of the range) in plan, and the distance along the
+    /// beam.
+    fn ray_3d(&self, tick: u64, bin: u64, scanner: [f64; 3], at: &Placement) -> Ray {
+        let (origin, dir) = self.aim(bin, scanner, at);
+        if self.blocked(bin) {
+            let origin = [origin[0], origin[1]];
+            return Ray { tick, bin, origin, end: origin, distance: 0., blocked: true };
+        }
+        let (extent, hit) = self.first_surface(tick, origin, dir, self.sensor.range);
         if hit && self.cap.returning(bin, &self.sensor, self.spin(), extent) {
             let origin = [origin[0], origin[1]];
             return Ray { tick, bin, origin, end: origin, distance: 0., blocked: true };
@@ -1004,6 +1019,15 @@ impl Lidar {
     pub(crate) fn delta(&self) -> &[Ray] {
         &self.delta
     }
+}
+
+/// Whether a disc in plan reaches into a box standing on the floor.
+fn overlaps_disc(block: &crate::physics::dynamics::Block, [x, y]: [f64; 2], radius: f64) -> bool {
+    let (s, c) = block.yaw.sin_cos();
+    let (dx, dy) = (x - block.center[0], y - block.center[1]);
+    let u = (dx * c + dy * s).abs() - block.half[0];
+    let v = (dy * c - dx * s).abs() - block.half[1];
+    u.max(0.0).hypot(v.max(0.0)) < radius || (u < 0.0 && v < 0.0)
 }
 
 /// Heights above the floor between which the chassis link's collision

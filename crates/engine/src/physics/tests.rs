@@ -141,7 +141,7 @@ use std::sync::Arc;
 fn with_mesh(scan: lidar::Lidar, floor: &[[f64; 9]], walls: &[[f64; 9]], trim: &[[f64; 9]]) -> lidar::Lidar {
     let layer = |rows: &[[f64; 9]]| (!rows.is_empty()).then(|| patch(rows));
     let mesh = MeshScene::new(patch(floor), layer(walls), layer(trim));
-    scan.attach_ground(Some(Arc::new(Ground { mesh: Some(Arc::new(mesh)), relief: None, regions: Vec::new() }))).unwrap()
+    scan.attach_ground(Some(Arc::new(Ground { mesh: Some(Arc::new(mesh)), relief: None, regions: Vec::new(), glass: Vec::new() }))).unwrap()
 }
 
 #[path = "tests/default_scene.rs"]

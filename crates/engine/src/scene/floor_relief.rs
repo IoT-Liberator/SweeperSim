@@ -155,6 +155,9 @@ pub struct Surface {
     rug: Option<Rug>,
     pub thresholds: Vec<(crate::physics::dynamics::Block, f64, bool)>,
     pub fixtures: Vec<crate::physics::dynamics::Block>,
+    /// Panes of glass, standing on the finished floor. Neither relief nor
+    /// walls: `ground` takes them out, for the scanner and the contacts.
+    pub glass: Vec<crate::physics::dynamics::Block>,
     /// Floor regions with a surface of their own, in file order. They are
     /// not relief: `ground` takes them out of the surface.
     pub regions: Vec<Region>,
@@ -268,6 +271,7 @@ impl Surface {
             platforms: vec![],
             thresholds: vec![],
             fixtures: vec![],
+            glass: vec![],
             regions: vec![],
         };
         for n in root.children().filter(|n| n.is_element()) {
@@ -292,8 +296,8 @@ impl Surface {
                     max: [origin[0] + pos("width")?, origin[1] + pos("height")?],
                     rise: pos("rise")?,
                 }),
-                "skirting" | "threshold" => {
-                    // Low solid strips, specified by their centreline endpoints.
+                "skirting" | "threshold" | "glass" => {
+                    // Solid strips, specified by their centreline endpoints.
                     // Keep the scanner grid unchanged at the LDS plane.
                     let dx = a("x2")? - origin[0];
                     let dy = a("y2")? - origin[1];
@@ -304,13 +308,20 @@ impl Surface {
                     }
                     let x = origin[0] + dx / 2. - start[0];
                     let y = origin[1] + dy / 2. - start[1];
+                    let pane = n.has_tag_name("glass");
+                    let bottom = if pane { a("bottom")? } else { 0. };
+                    if bottom < 0. {
+                        return Err("negative bottom".into());
+                    }
                     let strip = crate::physics::dynamics::Block {
-                        center: [cos * x + sin * y, cos * y - sin * x, height / 2.],
+                        center: [cos * x + sin * y, cos * y - sin * x, bottom + height / 2.],
                         half: [len / 2., pos("width")? / 2., height / 2.],
                         yaw: dy.atan2(dx) - start[2],
-                        friction: pos("friction")?,
+                        friction: if pane { crate::physics::WALL_FRICTION } else { pos("friction")? },
                     };
-                    if n.has_tag_name("threshold") {
+                    if pane {
+                        s.glass.push(strip);
+                    } else if n.has_tag_name("threshold") {
                         let run = pos("bevel")?;
                         if run >= strip.half[1] {
                             return Err("threshold needs a flat crown".into());
@@ -380,12 +391,15 @@ impl Surface {
                 _ => return Err("unknown surface element".into()),
             }
         }
-        // Seat the trim on its own finished floor, independent of XML order.
-        for i in 0..s.fixtures.len() {
-            let [u, v, _] = s.fixtures[i].center;
+        // Seat the trim and the panes on their own finished floor, independent
+        // of XML order.
+        let mut seated = [std::mem::take(&mut s.fixtures), std::mem::take(&mut s.glass)];
+        for strip in seated.iter_mut().flatten() {
+            let [u, v, _] = strip.center;
             let (x, y) = s.map(u, v);
-            s.fixtures[i].center[2] += s.level(x, y, 0.);
+            strip.center[2] += s.level(x, y, 0.);
         }
+        [s.fixtures, s.glass] = seated;
         Ok(s)
     }
 
@@ -528,5 +542,48 @@ mod platform_tests {
         assert_eq!(s.profile(2.5, 0.5)[0], 0.017);
         assert_eq!(s.envelope(2.5, 0.5), 0.017);
         assert_eq!(s.fixtures[0].center[2], 0.040);
+    }
+}
+#[cfg(test)]
+mod glass_tests {
+    use super::*;
+
+    fn parse(element: &str) -> Result<Surface, String> {
+        let xml = format!(r#"<surface width="4" height="1" cell="1">{element}</surface>"#);
+        Surface::parse(&xml, 4, 1, 1., "....", [0.; 3])
+    }
+
+    #[test]
+    fn a_pane_stands_from_its_bottom_and_is_no_relief() {
+        let s = parse(
+            r#"<platform x="0" y="0" width="4" height="1" rise=".01"/>
+               <glass x="1" y=".5" x2="3" y2=".5" bottom=".02" height="1" width=".01"/>"#,
+        )
+        .unwrap();
+        let pane = &s.glass[0];
+        assert_eq!((pane.center, pane.half), ([2., 0.5, 0.53], [1., 0.005, 0.5]));
+        assert_eq!(s.solids(), ["platform"]);
+        let alone = parse(r#"<glass x="1" y=".5" x2="3" y2=".5" bottom="0" height="1" width=".01"/>"#).unwrap();
+        assert!(!alone.has_relief() && alone.solids().is_empty() && alone.fixtures.is_empty());
+    }
+
+    #[test]
+    fn a_malformed_pane_is_refused() {
+        let good = [("x", "1"), ("y", "0"), ("x2", "3"), ("y2", "0"), ("bottom", "0"), ("height", "1"), ("width", ".01")];
+        let element = |key: &str, value: Option<&str>| {
+            let attributes: String = good
+                .iter()
+                .filter_map(|&(k, v)| if k == key { value.map(|v| (k, v)) } else { Some((k, v)) })
+                .map(|(k, v)| format!(r#" {k}="{v}""#))
+                .collect();
+            format!("<glass{attributes}/>")
+        };
+        for (key, _) in good {
+            assert!(parse(&element(key, None)).err().unwrap().contains(key), "{key}");
+            assert!(parse(&element(key, Some("nan"))).is_err(), "{key}");
+        }
+        for (key, value) in [("height", "0"), ("width", "-1"), ("bottom", "-.1"), ("x2", "1")] {
+            assert!(parse(&element(key, Some(value))).is_err(), "{key}={value}");
+        }
     }
 }

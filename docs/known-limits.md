@@ -13,7 +13,8 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 ## Scanner
 
 - Ranges have no noise. A K10+ at rest spreads 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
-- Glass is a wall to every scanner. A K10+'s beam goes through a shower's glass except head-on, and its map shows reflections beyond the walls.
+- Glass in a scene ([`<glass>`](scene-format.md#surface-xml)) is modelled from scans of one K10+ and one shower pane; every other scanner gets the same model with its own range. A pane is flat, clear and smooth all over: no frame, rail or drops of water of its own. From inside the shower, where the beam meets the pane beyond 40 degrees from head on, the real scanner gets far fewer mirror images than the simulated one and mostly no echo; from outside, beyond 60 degrees, it sees less through the pane. The real mirror images are patches, the simulated ones thin.
+- Elsewhere in a scene, glass that is part of the walls is a wall to every scanner.
 
 ## Roborock S50
 

@@ -61,7 +61,7 @@ const _: () = assert!(SPAN as f64 == dynamics::DT * tick::PER_SECOND as f64);
 const SETTLE: usize = 400;
 /// Coulomb coefficient of walls against the shell (estimate: plastic on
 /// painted plaster). The robot model gives none for the shell.
-const WALL_FRICTION: f64 = 0.5;
+pub(crate) const WALL_FRICTION: f64 = 0.5;
 /// How far a lifted robot is held above where it stood, m.
 const LIFT_HEIGHT: f64 = 0.12;
 /// Half width of the band around the centre line where a contact closes

@@ -362,8 +362,8 @@ pub fn check_scene_geometry(
     let mesh = mesh.map(|text| crate::scene::mesh::MeshScene::parse(text, width, height, cell, grid)).transpose()?;
     if let Some(text) = surface {
         let surface = crate::scene::floor_relief::Surface::parse(text, width, height, cell, grid, start)?;
-        let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
         for (i, region) in surface.regions.iter().enumerate() {
+            let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
             crate::scene::geometry_files::Ground::region_triangles(mesh, i, region)?;
         }
     }

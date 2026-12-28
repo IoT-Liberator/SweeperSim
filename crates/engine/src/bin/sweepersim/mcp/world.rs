@@ -16,7 +16,7 @@ use sweepersim_engine::host::RobotFacts;
 /// Floor surfaces of the robot models' friction tables that a scene may name.
 pub const MATERIALS: [&str; 6] = ["laminate_wood", "dry_tile", "wet_tile_mop", "low_pile_carpet", "metal", "concrete"];
 /// Keys of the form, beside walls, start and dock.
-pub const FEATURES: [&str; 7] = ["doors", "surfaces", "thresholds", "legs", "overhangs", "drops", "soft"];
+pub const FEATURES: [&str; 8] = ["doors", "surfaces", "thresholds", "legs", "overhangs", "drops", "soft", "glass"];
 /// Features that need a static mesh.
 const MESHED: [&str; 5] = ["surfaces", "thresholds", "legs", "overhangs", "drops"];
 /// Depth of the floor of a drop, and the height of walls, as a grid scene's.
@@ -44,10 +44,10 @@ impl From<&RobotFacts> for Chassis {
     }
 }
 
-pub const LEGEND: &str = "Metres and radians; x grows right, y grows up, z up. walls [x0,y0,x1,y1] solid to 0.5 m. doors [x0,y0,x1,y1] openings cut through walls (a closed door is a wall; no door moves). surfaces {rect:[x0,y0,x1,y1], material, height_m?, bevel_m?}: floor friction for the wheels, raised like a rug when height_m > 0; materials laminate_wood (the default floor), dry_tile, wet_tile_mop, low_pile_carpet, metal, concrete. thresholds {from:[x,y], to:[x,y], height_m, width_m?, bevel_m?, material?}: a bevelled solid strip the robot climbs or not (the S50 model is rated 0.02 m). legs {at:[x,y], radius_m, height_m?}: posts the lidar and bumper meet. overhangs {rect, clearance_m, thickness_m?}: a slab above the floor; the robot passes under a clearance above its height (the S50's is about 0.097 m). drops {rect}: no floor, 0.18 m deep, seen by the floor sensors. soft {kind: sofa|beanbag, at:[x,y], size_m?:[width,depth,height], yaw?}: padded bodies that give way (material values are estimates). start_pose and dock [x,y,yaw].";
+pub const LEGEND: &str = "Metres and radians; x grows right, y grows up, z up. walls [x0,y0,x1,y1] solid to 0.5 m. doors [x0,y0,x1,y1] openings cut through walls (a closed door is a wall; no door moves). surfaces {rect:[x0,y0,x1,y1], material, height_m?, bevel_m?}: floor friction for the wheels, raised like a rug when height_m > 0; materials laminate_wood (the default floor), dry_tile, wet_tile_mop, low_pile_carpet, metal, concrete. thresholds {from:[x,y], to:[x,y], height_m, width_m?, bevel_m?, material?}: a bevelled solid strip the robot climbs or not (the S50 model is rated 0.02 m). legs {at:[x,y], radius_m, height_m?}: posts the lidar and bumper meet. overhangs {rect, clearance_m, thickness_m?}: a slab above the floor; the robot passes under a clearance above its height (the S50's is about 0.097 m). drops {rect}: no floor, 0.18 m deep, seen by the floor sensors. soft {kind: sofa|beanbag, at:[x,y], size_m?:[width,depth,height], yaw?}: padded bodies that give way (material values are estimates). glass {from:[x,y], to:[x,y], bottom_m?, height_m?, width_m?}: a pane the bumper meets and the lidar sees through, in and, head on, itself. start_pose and dock [x,y,yaw].";
 
 /// Text marks of `sweepersim://scene/<id>`, painted in this order.
-pub const MARKS: &str = "c carpet, t tile, m other floor material, = strip or threshold, ~ soft furniture, v drop, n overhang, o leg";
+pub const MARKS: &str = "c carpet, t tile, m other floor material, = strip or threshold, ~ soft furniture, v drop, n overhang, o leg, | glass pane";
 
 #[derive(Clone, Copy)]
 pub enum Area {
@@ -103,6 +103,13 @@ struct Overhang {
     clearance: f64,
     thickness: f64,
 }
+struct Pane {
+    from: [f64; 2],
+    to: [f64; 2],
+    bottom: f64,
+    height: f64,
+    width: f64,
+}
 struct Soft {
     sofa: bool,
     at: [f64; 2],
@@ -118,6 +125,7 @@ struct Features {
     overhangs: Vec<Overhang>,
     drops: Vec<[f64; 4]>,
     soft: Vec<Soft>,
+    glass: Vec<Pane>,
 }
 
 /// What the features of a scene turn into.
@@ -303,6 +311,22 @@ fn parse(plan: Plan, doc: &Value) -> Answer<Features> {
             at: point(plan, o.get("at"), what, "at")?,
             size,
             yaw: number(o, what, "yaw", (-std::f64::consts::TAU, std::f64::consts::TAU), Some(0.0))?,
+        });
+    }
+    for v in list(doc, "glass")? {
+        let what = "glass";
+        let o = item(v, what, &["from", "to", "bottom_m", "height_m", "width_m"])?;
+        let from = point(plan, o.get("from"), what, "from")?;
+        let to = point(plan, o.get("to"), what, "to")?;
+        if (to[0] - from[0]).hypot(to[1] - from[1]) < 0.02 {
+            return Err(bad(what, "from and to are less than 0.02 m apart"));
+        }
+        out.glass.push(Pane {
+            from,
+            to,
+            bottom: number(o, what, "bottom_m", (0.0, 1.0), Some(0.0))?,
+            height: number(o, what, "height_m", (0.02, 2.5), Some(WALL))?,
+            width: number(o, what, "width_m", (0.003, 0.1), Some(0.008))?,
         });
     }
     Ok(out)
@@ -538,6 +562,13 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
         out.marks.push(('o', area));
         blocked.push(("a leg", area));
     }
+    for g in &f.glass {
+        let area = Area::Strip(g.from, g.to, g.width / 2.0);
+        out.marks.push(('|', area));
+        if g.bottom < robot.height_m {
+            blocked.push(("a glass pane", area));
+        }
+    }
     for (what, area) in &blocked {
         if area.holds([start[0], start[1]], robot.radius_m) {
             return Err(bad("start_pose", format!("the robot would start on or against {what}")));
@@ -597,25 +628,27 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
         mesh.push_str("0\n");
         out.members.push(("mesh", "scene.mesh"));
         out.files.push(("scene.mesh", mesh));
-
+    }
+    let mut elements = String::new();
+    let mut region = |material: &str, outline: [[f64; 2]; 4]| {
+        let points: Vec<String> = outline.iter().flatten().map(f64::to_string).collect();
+        elements.push_str(&format!("<region surface=\"{material}\" polygon=\"{}\"/>\n", points.join(" ")));
+    };
+    for s in &f.surfaces {
+        region(s.material, corners(s.rect));
+    }
+    for s in &f.strips {
+        if let Some(material) = s.material {
+            region(material, strip_outline(s.from, s.to, s.width / 2.0));
+        }
+    }
+    for Pane { from: [x, y], to: [x2, y2], bottom, height, width } in &f.glass {
+        elements.push_str(&format!("<glass x=\"{x}\" y=\"{y}\" x2=\"{x2}\" y2=\"{y2}\" bottom=\"{bottom}\" height=\"{height}\" width=\"{width}\"/>\n"));
+    }
+    if !elements.is_empty() {
         let head = format!("<surface width=\"{}\" height=\"{}\" cell=\"{}\">\n", plan.width, plan.height, plan.cell);
-        let mut regions = String::new();
-        let mut region = |material: &str, outline: [[f64; 2]; 4]| {
-            let points: Vec<String> = outline.iter().flatten().map(f64::to_string).collect();
-            regions.push_str(&format!("<region surface=\"{material}\" polygon=\"{}\"/>\n", points.join(" ")));
-        };
-        for s in &f.surfaces {
-            region(s.material, corners(s.rect));
-        }
-        for s in &f.strips {
-            if let Some(material) = s.material {
-                region(material, strip_outline(s.from, s.to, s.width / 2.0));
-            }
-        }
-        if !regions.is_empty() {
-            out.members.push(("surface", "surfaces.xml"));
-            out.files.push(("surfaces.xml", format!("{head}{regions}</surface>\n")));
-        }
+        out.members.push(("surface", "surfaces.xml"));
+        out.files.push(("surfaces.xml", format!("{head}{elements}</surface>\n")));
     }
     if !f.soft.is_empty() {
         let mut xml = String::from("<soft>\n");
