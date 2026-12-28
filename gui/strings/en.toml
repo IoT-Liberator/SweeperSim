@@ -215,10 +215,10 @@ hint = "Scene · drag to pan, scroll to zoom"
 
 [brush]
 estimates = "Brush coverage"
-arcs = "Side arcs · one point per brush at nominal speed"
+arcs = "Side arcs · one arc per blade at nominal speed"
 estimated = "The marks show where the brushes passed while their motors were driven. Brush speed is estimated."
 band = "The green band shows the main brush width and position."
-arc_help = "Each arc follows one point of a side brush. Direction, phase and speed are estimated."
+arc_help = "Each arc follows one blade of a side brush. Direction, phase and speed are estimated."
 no_main = "This model has no main brush data."
 no_side = "This model has no side brush data."
 
