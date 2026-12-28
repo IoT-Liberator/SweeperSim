@@ -44,10 +44,7 @@ fn shell_markup() -> String {
             "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
             &robots,
         )
-        .replace(
-            "<!-- SCENES: one item per packaged scene, filled in when loaded. -->",
-            &scenes,
-        )
+        .replace("<!-- SCENES -->", &scenes)
 }
 
 /// The markup with the shared lists in the pickers that offer them, and the

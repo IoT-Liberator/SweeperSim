@@ -83,7 +83,7 @@ starts it. A real robot may differ.
 | `roborock_s50` | 0.15 (at 15.6 V) | 0.42 m/s |
 | `roborock_s6_pure` | 0.15 | 0.42 m/s |
 | `xiaomi_mijia_g1_mjstg1` | 0.15 | 0.30 m/s |
-| `switchbot_k10_plus` | 0.13 (at 14.4 V) | 0.32 m/s |
+| `switchbot_k10_plus` | 0.07 (at 14.4 V) | 0.48 m/s |
 
 ## The wall sensor
 
