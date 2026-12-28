@@ -991,6 +991,7 @@ fn room_names_do_not_cover_each_other() {
     let mut s = bench();
     end(&mut s);
     let (w, h) = s.scene.extent();
+    s.scene.dock = None;
     s.scene.segments = Some(
         (0..9)
             .map(|i| Room {
@@ -1000,13 +1001,15 @@ fn room_names_do_not_cover_each_other() {
             })
             .collect(),
     );
-    let written = |w, h| {
+    let written = |s: &Session, w, h| {
         let mut names = Names(Vec::new());
-        scene(&mut names, &s, SceneView::default(), w, h, false);
+        scene(&mut names, s, SceneView::default(), w, h, false);
         names.0
     };
-    assert_eq!(written(1200., 900.).len(), 9);
-    let few = written(150., 110.);
+    assert_eq!(written(&s, 1200., 900.).len(), 9);
+    s.scene.dock = Some(vec![w * 0.5, h * 0.5]);
+    assert_eq!(written(&s, 1200., 900.).len(), 8, "a name under the dock's");
+    let few = written(&s, 150., 110.);
     assert!(!few.is_empty() && few.len() < 9, "{few:?}");
     for (i, a) in few.iter().enumerate() {
         for b in &few[..i] {

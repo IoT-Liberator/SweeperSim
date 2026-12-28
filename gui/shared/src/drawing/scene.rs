@@ -115,10 +115,14 @@ fn floor(p: &mut impl Surface, s: &Session, mode: u32, pr: &Projection, w: f64, 
     }
 }
 
-/// The rooms' names, without those that would lie on one already written: a
-/// small drawing has no place for them all.
+/// The rooms' names, without those that would lie on the dock's or on one
+/// already written: a small drawing has no place for them all.
 fn room_names(p: &mut impl Surface, s: &Session, pr: &Projection) {
-    let mut written: Vec<(f64, f64, f64)> = Vec::new();
+    // The middle of each, its top and its width.
+    let mut written = Vec::from_iter(dock_place(s, pr).map(|(x, y)| {
+        let width = p.width(&s::scene_dock(), 12.);
+        (x + 9. + width / 2., y - 20., width + 10.)
+    }));
     for zone in s.scene.segments.iter().flatten() {
         let (x, y) = pr.at(zone.x, zone.y, 0.);
         let width = p.width(&zone.name, 12.) + 14.;
@@ -192,10 +196,14 @@ fn rays<'a>(
     }
 }
 
+/// Where the scene's dock is in the drawing.
+fn dock_place(s: &Session, pr: &Projection) -> Option<P> {
+    let at = s.scene.dock.as_ref().filter(|v| v.len() >= 2)?;
+    Some(pr.at(at[0], at[1], 0.))
+}
+
 fn dock(p: &mut impl Surface, s: &Session, solid: bool, pr: &Projection) {
-    let flat = |x, y| pr.at(x, y, 0.);
-    if let Some(q) = s.scene.dock.as_ref().filter(|v| v.len() >= 2) {
-        let c = flat(q[0], q[1]);
+    if let Some(c) = dock_place(s, pr) {
         if !solid {
             p.disc(c, (pr.z * 0.08).max(3.), Green);
         }
