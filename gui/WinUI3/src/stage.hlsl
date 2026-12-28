@@ -40,6 +40,16 @@ Fragment vs(Vertex v) {
   o.normal=mul(float4(v.normal,0),bone[slot]).xyz;
   return o;
 }
+// A point of the cloud as a square: its colour in paint or glow, how much
+// nearer it is drawn in metal, and its size in pad.
+Fragment dots(float3 position : POSITION, uint kind : BLENDINDICES0, uint corner : SV_VertexID) {
+  Fragment o=(Fragment)0;
+  o.pos=mul(float4(position,1),vp);
+  o.pos.xy+=(float2(corner&1,corner>>1)-.5)*pad*o.pos.w;
+  o.pos.z-=metal*o.pos.w;
+  o.color=float4(kind!=0 ? glow : paint.rgb,-1);
+  return o;
+}
 float4 ps(Fragment input) : SV_TARGET {
   float3 base=input.color.rgb;
   // Unlit: the opacity is kept below zero.

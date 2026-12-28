@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One run of the engine as an app has it: starting it, commanding it, and what
 //! the views draw, taken from what its reader has read since the last take.
+use crate::point_cloud::PointCloud;
 use crate::{
     catalog, choices,
     consoles::Consoles,
@@ -68,6 +69,8 @@ pub struct Session {
     pub(crate) transfers: Transfers,
     /// The newest sample of every bearing of the scanner.
     pub rays: Vec<RayRow>,
+    /// Where the light has ended since the start, while the view shows it.
+    pub cloud: PointCloud,
     pub trail: Vec<[f64; 2]>,
     /// The names that rows give by number: signals, channels.
     names: [Vec<String>; 2],
@@ -135,6 +138,7 @@ impl Session {
         let (mut capture, record) = Capture::create(&config)?;
         let run = Arc::new(AppSession::open(asked, host, record)?);
         let news = reading::start(run.clone(), scene.soft.is_some()).map_err(err)?;
+        let cloud = PointCloud::of(run.clone()).map_err(err)?;
         let commands = run.commands();
         let consoles = Consoles {
             mcu: run.mcu_console().map(String::from),
@@ -186,6 +190,7 @@ impl Session {
             consoles,
             transfers: Transfers::default(),
             rays: Vec::new(),
+            cloud,
             trail: Vec::new(),
             names: Default::default(),
             samples_lost: 0,
@@ -358,6 +363,8 @@ impl Session {
 
     /// Take what the run has told since the last call. Never waits.
     pub fn poll(&mut self) {
+        // Asked for after the end too.
+        self.cloud.take();
         if self.status.is_some() {
             return;
         }
@@ -605,6 +612,7 @@ impl Session {
         if f.coverage {
             self.motion.coverage(tick)
         }
+        self.cloud.show(f.cloud);
     }
 
     pub fn place(&mut self, x: f64, y: f64, yaw: f64) {

@@ -50,6 +50,7 @@ pub struct Shown {
     counts: [u64; 13],
     last_event: Option<u64>,
     rays: (usize, Option<u64>),
+    cloud: (u64, usize),
     trail: (usize, Option<(u64, u64)>),
     core: BTreeMap<String, String>,
     error: String,
@@ -71,6 +72,7 @@ impl Shown {
             counts: s.transfers.counts,
             last_event: s.transfers.events.back().map(|e| e.0),
             rays: (s.rays.len(), s.rays.iter().map(|ray| ray.ns).max()),
+            cloud: (s.cloud.began, s.cloud.len()),
             trail: (
                 s.trail.len(),
                 s.trail.last().map(|p| (p[0].to_bits(), p[1].to_bits())),

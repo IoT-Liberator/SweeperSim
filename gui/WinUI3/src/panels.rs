@@ -209,6 +209,7 @@ impl Screen {
         self.scene_view.follow = self.checked("Follow")?;
         self.scene_view.segments = self.checked("Zones")?;
         self.scene_view.robot = self.checked("RobotLayer")?;
+        self.scene_view.cloud = self.checked("Cloud")?;
         self.sim.refresh_view(self.scene_view, u64::MAX);
         self.sim.set_speed(self.pick("Speed")?);
         let running = self.sim.running();

@@ -242,6 +242,12 @@ impl AppSession {
         self.session.shared().pulse.wait(after)
     }
 
+    /// Let a [`wait`](Self::wait) return though the run has nothing new: a
+    /// reader has something else to take, and a paused run tells nothing.
+    pub fn wake(&self) {
+        self.session.shared().pulse.beat();
+    }
+
     /// Where the robot has truly been: a history. `None` for a cursor no read
     /// has given.
     pub fn poses(&self, after: u64, out: &mut [PoseRow]) -> Option<Taken> {
@@ -351,6 +357,13 @@ impl AppSession {
             self.readouts.posted.no_scan();
         }
         self.readouts.posted.read_scan(after, out)
+    }
+
+    /// Every point the scanner's light has come back from in the run, one for
+    /// each cell of 5 mm: a history, at most [`CLOUD_BATCH`](crate::host::CLOUD_BATCH)
+    /// a read. It began anew where `next - count` is not `after`.
+    pub fn cloud(&self, after: u64, out: &mut [CloudRow]) -> Option<Taken> {
+        self.readouts.posted.read_cloud(after, out)
     }
 
     /// The robot's own map, a [`MapHead`] and its cells as bytes: a latest

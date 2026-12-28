@@ -8,8 +8,9 @@ extern "C" {
 /* Independent bench display per reset. No engine state or telemetry file
    access. Input is the typed JSON binding. All lengths count rows. */
 /* points: from x and y, to x and y, metres read. turns and path are those of
-   sweepersim_ray_v1 in session.h; the CSV leaves them out. */
-typedef struct { uint64_t tick; uint32_t bin,turns; double points[5]; double path[4][2]; } SweeperSimRayV1;
+   sweepersim_ray_v1 in session.h; z are the heights of from, of to and then of
+   each place of path. The CSV leaves turns, path and z out. */
+typedef struct { uint64_t tick; uint32_t bin,turns; double points[5]; double path[4][2]; double z[6]; } SweeperSimRayV1;
 typedef struct {
     uint32_t abi,size,beamCount,hits,lastIndex,flags;
     double minimum,maximum;

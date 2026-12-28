@@ -131,16 +131,32 @@ pub struct RayRow {
     pub bin: u32,
     /// 1: of the full turn drawn for a turntable at a standstill.
     pub preview: u32,
-    /// Where the light left and where it ended.
-    pub from: [f64; 2],
-    pub to: [f64; 2],
+    /// Where the light left and where it ended, x, y and height.
+    pub from: [f64; 3],
+    pub to: [f64; 3],
     pub metres: f64,
     /// Times a pane turned the light. Then `path` has the turning places and,
     /// after them, where the light really ended; `to` is where the scanner
     /// takes it to have. Zero beyond, and all zero without a turn.
     pub turns: u32,
     pub reserved: u32,
-    pub path: [[f64; 2]; 4],
+    pub path: [[f64; 3]; 4],
+}
+
+/// The most points a run's cloud holds, and a read of it gives.
+pub const CLOUD_POINTS: usize = 1 << 22;
+pub const CLOUD_BATCH: usize = 1 << 16;
+/// A point seen by way of a pane.
+pub const CLOUD_MIRRORED: u32 = 1;
+
+/// A point where the scanner's light ended, in the scene's metres.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CloudRow {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub kind: u32,
 }
 
 /// What the robot's own map could be read as.
@@ -359,7 +375,7 @@ pub struct DerivedRow {
     pub dock_rad: f64,
 }
 
-const _: () = assert!(size_of::<RayRow>() == 128 && size_of::<MapHead>() == 160 && size_of::<ProgressRow>() == 40);
+const _: () = assert!(size_of::<RayRow>() == 176 && size_of::<CloudRow>() == 16 && size_of::<MapHead>() == 160 && size_of::<ProgressRow>() == 40);
 const _: () = assert!(size_of::<ValueRow>() == 64 && size_of::<McuRow>() == 448);
 const _: () = assert!(size_of::<ReportRow>() == 112 && size_of::<DerivedRow>() == 80);
 const _: () = assert!(offset_of!(MapHead, left) == 40 && offset_of!(MapHead, angle) == 88 && offset_of!(McuRow, lamp_pct) == 80 && offset_of!(McuRow, why) == 288);

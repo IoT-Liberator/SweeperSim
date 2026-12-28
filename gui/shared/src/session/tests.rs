@@ -172,6 +172,24 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
     s.verify_recording(false).unwrap();
 }
 
+/// Nothing is copied while the view does not show it, and all of it comes when
+/// it does, after the end too.
+#[test]
+fn the_cloud_is_whole_when_it_is_asked_for_after_the_run() {
+    let mut s = Session::start(libraries()).unwrap();
+    wait(&mut s, Session::has_scanned);
+    end(&mut s);
+    assert!(s.cloud.is_empty());
+    s.refresh_view(
+        crate::scene_view::SceneView {
+            cloud: true,
+            ..Default::default()
+        },
+        0,
+    );
+    wait(&mut s, |s| !s.cloud.is_empty());
+}
+
 #[test]
 fn a_run_of_one_processor_says_nothing_of_a_motor_controller() {
     let cfg = Settings {

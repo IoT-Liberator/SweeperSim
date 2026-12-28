@@ -273,6 +273,7 @@ impl Stage {
         h: u32,
         dark: bool,
         run: Option<&Session>,
+        dots: Option<f32>,
         overlay: [&[u8]; 2],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
@@ -309,6 +310,9 @@ impl Stage {
         });
         world.joints = [Mat4::IDENTITY.to_cols_array(); 32];
         self.pixels.resize((w * h * 4) as usize, 0);
+        let gpu = self.gpu.as_mut().unwrap();
+        gpu.show_cloud(run.map(|run| &run.cloud).zip(dots))
+            .map_err(dx)?;
         let (solid, glass) = match &self.drawing {
             Some([solid, glass]) => (solid.as_slice(), Some(glass.as_slice())),
             None => (&[][..], None),
@@ -354,6 +358,7 @@ impl Stage {
                 w,
                 h,
                 true,
+                None,
                 None,
                 [&[], &[]],
             )?;

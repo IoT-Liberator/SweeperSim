@@ -42,19 +42,19 @@ pub struct Bend {
     pub turns: u32,
     /// The `turns` turning places and then the true end, in the map; zero
     /// beyond. All zero for a ray that was not turned.
-    pub places: [[f64; 2]; BOUNCES + 1],
+    pub places: [[f64; 3]; BOUNCES + 1],
 }
 
 impl Bend {
     /// Straight to `end`.
-    fn to(end: [f64; 2]) -> Self {
+    fn to(end: [f64; 3]) -> Self {
         let mut bend = Self::default();
         bend.places[0] = end;
         bend
     }
 
     /// This path, turned into its direction at `place`.
-    fn after(mut self, place: [f64; 2]) -> Self {
+    fn after(mut self, place: [f64; 3]) -> Self {
         self.places.rotate_right(1);
         self.places[0] = place;
         self.turns += 1;
@@ -166,7 +166,7 @@ impl Lidar {
         let reflected = reflectance(pane.cos, self.sensor.beam.map_or(WAVELENGTH, |b| b.wavelength));
         let through = next(leg.dir, CLARITY * (1.0 - reflected).powi(2));
         let image = next(pane.mirrored, reflected * reflected)
-            .map(|e| Echo { bend: e.bend.after([point[0], point[1]]), ..e });
+            .map(|e| Echo { bend: e.bend.after(point), ..e });
         [own, through, image].into_iter().flatten().max_by(|a, b| a.strength.total_cmp(&b.strength))
     }
 

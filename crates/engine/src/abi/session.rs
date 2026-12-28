@@ -41,6 +41,7 @@ const READ_MCU: u32 = 18;
 const READ_REGISTERS: u32 = 19;
 const READ_REPORTS: u32 = 20;
 const READ_DERIVED: u32 = 21;
+const READ_CLOUD: u32 = 22;
 const PANICKED: &str = "the engine panicked";
 
 type WriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
@@ -177,7 +178,7 @@ fn command(session: &AppSession, command: &Value) -> Result<Value, String> {
         _ => return Err("one command at a time".into()),
     };
     match name {
-        "info" => {}
+        "info" => session.wake(),
         "start" => session.start()?,
         "resume" => session.resume()?,
         "pause" => session.pause()?,
@@ -352,6 +353,7 @@ pub unsafe extern "C" fn sweepersim_read_v1(
             READ_REGISTERS => unsafe { typed(rows, capacity, |out| open.registers(after, out)) },
             READ_REPORTS => unsafe { typed(rows, capacity, |out| open.reports(after, out)) },
             READ_DERIVED => unsafe { typed(rows, capacity, |out| open.derived(after, out)) },
+            READ_CLOUD => unsafe { typed(rows, capacity, |out| open.cloud(after, out)) },
             _ => None,
         };
         let Some((count, after)) = read else { return -1 };

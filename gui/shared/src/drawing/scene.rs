@@ -160,7 +160,7 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
         }
     }
     if f.rays {
-        rays(p, s.active_rays(), flat);
+        rays(p, s.active_rays(), |[x, y, z]| pr.at(x, y, z));
     }
     if f.trail {
         for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
@@ -173,25 +173,24 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
 fn rays<'a>(
     p: &mut impl Surface,
     rays: impl Iterator<Item = &'a RayRow>,
-    flat: impl Fn(f64, f64) -> P,
+    at: impl Fn([f64; 3]) -> P,
 ) {
-    let flat = |[x, y]: [f64; 2]| flat(x, y);
     for ray in rays {
         let turned = mirrored(ray);
         let straight = *turned.first().unwrap_or(&ray.to);
         // Thinner where nothing came back.
         p.line(
-            flat(ray.from),
-            flat(straight),
+            at(ray.from),
+            at(straight),
             Ray,
             if ray.metres > 0. { 0.55 } else { 0.25 },
         );
         for pair in turned.windows(2) {
-            p.line(flat(pair[0]), flat(pair[1]), Mirror, 0.9);
+            p.line(at(pair[0]), at(pair[1]), Mirror, 0.9);
         }
         if ray.metres > 0. {
             let (end, ink) = turned.last().map_or((ray.to, Gold), |&end| (end, Mirror));
-            p.disc(flat(end), 1.2, ink)
+            p.disc(at(end), 1.2, ink)
         }
     }
 }
@@ -399,11 +398,14 @@ mod tests {
     fn a_mirrored_ray_turns_at_the_pane_and_changes_colour() {
         let drawn = |ray: &RayRow| {
             let mut seen = Recorded::default();
-            rays(&mut seen, std::iter::once(ray), |x, y| (x, y));
+            // Seen from above, raised by a tenth of its height.
+            rays(&mut seen, std::iter::once(ray), |[x, y, z]| {
+                (x, y + z / 10.)
+            });
             seen.0
         };
         let mut ray = RayRow {
-            to: [3., 0.],
+            to: [3., 0., 0.],
             metres: 3.,
             ..RayRow::default()
         };
@@ -411,7 +413,7 @@ mod tests {
             drawn(&ray),
             [(Ray, (0., 0.), (3., 0.)), (Gold, (3., 0.), (3., 0.))]
         );
-        (ray.turns, ray.path) = (1, [[2., 0.], [1.5, 0.5], [0.; 2], [0.; 2]]);
+        (ray.turns, ray.path) = (1, [[2., 0., 0.], [1.5, 0.5, 0.], [0.; 3], [0.; 3]]);
         assert_eq!(
             drawn(&ray),
             [
@@ -423,5 +425,8 @@ mod tests {
         // Without an echo there is no point.
         ray.metres = 0.;
         assert_eq!(drawn(&ray).len(), 2);
+        // Each end at its own height.
+        (ray.turns, ray.from, ray.to) = (0, [0., 0., 1.], [3., 0., 0.]);
+        assert_eq!(drawn(&ray), [(Ray, (0., 0.1), (3., 0.))]);
     }
 }

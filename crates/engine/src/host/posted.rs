@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What a robot's threads post beside its events: what an app draws and no
-//! event carries. Kept only in a session an app reads; posting takes one short
-//! lock and waits for no reader.
+//! event carries. Kept only in a session an app reads; posting takes short
+//! locks and waits for no reader that holds one long.
 
 use super::{
+    cloud::Cloud,
     derived_state::Driven,
     history::{History, Taken},
     lag::Lag,
@@ -145,6 +146,8 @@ pub(crate) struct Posted {
     /// The tick of the body's clock at which the run began.
     began_at: AtomicI64,
     state: Mutex<State>,
+    /// Apart from the rest: a reader copies much of it.
+    cloud: Mutex<Cloud>,
 }
 
 impl Default for Posted {
@@ -165,7 +168,12 @@ impl Default for Posted {
             gap_ms: None,
             driven: None,
         };
-        Self { kept: AtomicBool::new(false), began_at: AtomicI64::new(0), state: Mutex::new(state) }
+        Self {
+            kept: AtomicBool::new(false),
+            began_at: AtomicI64::new(0),
+            state: Mutex::new(state),
+            cloud: Mutex::default(),
+        }
     }
 }
 
@@ -213,6 +221,10 @@ impl Posted {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn cloud(&self) -> MutexGuard<'_, Cloud> {
+        self.cloud.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Transfers as `[tick, number, value, reply]`, with `number` as
     /// [`PIN_CHANNELS`](crate::robot_classes::roborock_s50::PIN_CHANNELS)
     /// counts them.
@@ -237,8 +249,12 @@ impl Posted {
         }
     }
 
-    /// Samples of the scanner: each replaces an older one of its bearing.
+    /// Samples of the scanner: each replaces an older one of its bearing, and
+    /// each echo goes into the cloud.
     pub(crate) fn scan(&self, rays: &[Ray]) {
+        if self.is_kept() {
+            self.cloud().add(rays);
+        }
         let Some(mut state) = self.kept() else { return };
         if !rays.is_empty() && state.preview {
             state.preview = false;
@@ -341,10 +357,11 @@ impl Posted {
         }
     }
 
-    /// Sum the poses of a run that begins at `spec`'s start, of a robot of
-    /// `radius`.
+    /// A run begins at `spec`'s start: sum its poses, of a robot of `radius`,
+    /// into an empty cloud.
     pub(crate) fn follow(&self, spec: &SceneSpec, radius: f64) {
         if let Some(mut state) = self.kept() {
+            self.cloud().clear();
             state.driven = Some(Driven::new(spec, radius));
         }
     }
@@ -409,6 +426,10 @@ impl Posted {
         self.lock().scan.read(after, out, Vec::as_slice)
     }
 
+    pub(crate) fn read_cloud(&self, after: u64, out: &mut [CloudRow]) -> Option<Taken> {
+        self.cloud().read(after, out)
+    }
+
     pub(crate) fn read_map(&self, after: u64, out: &mut [u8]) -> Option<Taken> {
         self.lock().map.read(after, out, Vec::as_slice)
     }
@@ -433,11 +454,27 @@ mod tests {
     #[test]
     fn a_row_carries_the_path_of_a_mirrored_ray() {
         let mut bend = crate::sensors::lidar::Bend::default();
-        (bend.turns, bend.places[0], bend.places[1]) = (1, [2., 1.], [1.5, 2.]);
-        let ray = Ray { tick: 0, bin: 7, origin: [1., 0.], end: [3., 2.], distance: 2.8, bend, blocked: false };
+        (bend.turns, bend.places[0], bend.places[1]) = (1, [2., 1., 0.1], [1.5, 2., 0.1]);
+        let ray = Ray { tick: 0, bin: 7, origin: [1., 0., 0.1], end: [3., 2., 0.1], distance: 2.8, bend, blocked: false };
         let mut held = Vec::new();
         merge(&mut held, &[ray], false, |tick| tick);
-        assert_eq!((held[0].turns, held[0].path, held[0].to), (1, bend.places, [3., 2.]));
+        assert_eq!((held[0].turns, held[0].path, held[0].to), (1, bend.places, [3., 2., 0.1]));
+    }
+
+    /// The preview turn is a drawing, not light the run has seen.
+    #[test]
+    fn a_scan_goes_into_the_cloud_and_a_preview_does_not() {
+        let posted = Posted::default();
+        posted.keep();
+        let ray = Ray {
+            tick: 0, bin: 7, origin: [0., 0., 0.1], end: [1., 0., 0.1], distance: 1.0,
+            bend: Default::default(), blocked: false,
+        };
+        let mut out = [CloudRow::default(); 4];
+        posted.preview(&[ray]);
+        assert_eq!(posted.read_cloud(0, &mut out).unwrap().count, 0);
+        posted.scan(&[ray]);
+        assert_eq!(posted.read_cloud(0, &mut out).unwrap().count, 1);
     }
 
     /// The believed map is the scene turned by a right angle and shifted;

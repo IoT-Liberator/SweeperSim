@@ -12,6 +12,8 @@ pub struct SceneView {
     pub follow: bool,
     pub trail: bool,
     pub rays: bool,
+    /// Every point the scanner has seen since the start.
+    pub cloud: bool,
     pub contacts: bool,
     pub coverage: bool,
     pub segments: bool,
@@ -34,6 +36,7 @@ impl Default for SceneView {
             follow: false,
             trail: true,
             rays: true,
+            cloud: false,
             contacts: true,
             coverage: false,
             segments: true,

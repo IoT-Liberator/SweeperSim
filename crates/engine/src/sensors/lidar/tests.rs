@@ -123,7 +123,7 @@ fn each_ray_starts_where_the_body_puts_the_scanner_at_its_deadline() {
     };
     map.advance(80_007, moving);
     assert_eq!(map.delta.len(), 2);
-    let [x, y] = map.delta[0].origin;
+    let [x, y, _] = map.delta[0].origin;
     let shift = 0.031 / 2.0_f64.sqrt();
     near(x, 1.75 - shift);
     near(y, 1.5 + shift);
@@ -284,8 +284,8 @@ fn a_zero_offset_reproduces_the_plain_ray_bit_for_bit() {
                 blocked: false,
                 tick: 5,
                 bin,
-                origin: [pose[0], pose[1]],
-                end: [pose[0] + dx * extent, pose[1] + dy * extent],
+                origin: [pose[0], pose[1], 0.0],
+                end: [pose[0] + dx * extent, pose[1] + dy * extent, 0.0],
                 distance: if hit { extent } else { 0.0 },
                 bend: Default::default(),
             };
@@ -511,9 +511,9 @@ fn a_lidar_ray_is_what_the_public_geometry_gives() {
                 let off = sensor.lens_offset(angle);
                 let (dy, dx) = angle.sin_cos();
                 let origin = [pose[0] + off[0], pose[1] + off[1]];
-                assert_eq!(ray.origin, origin, "bin {bin}");
+                assert_eq!(ray.origin, [origin[0], origin[1], 0.0], "bin {bin}");
                 let (extent, hit) = map.cast(origin, [dx, dy]);
-                assert_eq!(ray.end, [origin[0] + dx * extent, origin[1] + dy * extent]);
+                assert_eq!(ray.end, [origin[0] + dx * extent, origin[1] + dy * extent, 0.0]);
                 assert_eq!(hit && extent >= sensor.range_min, ray.distance != 0.0);
                 let naive = pose[2] + sensor.beam_angle(bin, spin);
                 naive_worst = naive_worst.max((naive - angle).abs());
@@ -591,11 +591,11 @@ fn a_level_body_casts_the_grid_rays_beam_into_the_mesh() {
     for bin in 0..360 {
         let a = grid.ray(7, bin, scanner);
         let b = mesh.ray_3d(7, bin, scanner, &at);
-        assert_eq!((a.tick, a.bin, a.origin), (b.tick, b.bin, b.origin), "bin {bin}");
+        assert_eq!((a.tick, a.bin, [a.origin[0], a.origin[1], 0.088]), (b.tick, b.bin, b.origin), "bin {bin}");
         // The same plan direction, bit for bit.
         let (dy, dx) = mesh.sensor.beam_angle_at(scanner[2], bin, mesh.spin()).sin_cos();
         let extent = if b.distance == 0.0 { mesh.sensor.range } else { b.distance };
-        assert_eq!(b.end, [b.origin[0] + dx * extent, b.origin[1] + dy * extent], "bin {bin}");
+        assert_eq!(b.end, [b.origin[0] + dx * extent, b.origin[1] + dy * extent, 0.088], "bin {bin}");
         let t = (4.0 - b.origin[0]) / dx;
         if dx > 0.2 && t <= mesh.sensor.range && (0.0..=5.0).contains(&(b.origin[1] + dy * t)) {
             // Both see the wall at x = 4 m; the level beam never meets
@@ -799,4 +799,19 @@ fn skirting_changes_placement_but_not_the_laser_return() {
     assert!(scan.ir_clear(0, [0., 0., 0.08], [0., -1.995, 0.08]));
     assert!(!scan.can_place([0., -1.82, 0.], 0.175));
     assert!(scan.can_place([0., -1.80, 0.], 0.175));
+}
+
+#[test]
+fn a_ray_carries_the_height_of_its_lens_and_of_where_it_ends() {
+    // A plain grid's beam is level at the lens's height.
+    let at = Placement { scanner_z: 0.088, ..Placement::level([0.0; 3], 0.031) };
+    let ray = walled(false).sample(0, 0, [1.0, 2.5, PHASE], &at);
+    assert_eq!((ray.origin[2], ray.end[2]), (0.088, 0.088));
+    // Nose down by 5 degrees over a mesh, the beam ahead meets the floor.
+    let at = Placement { tilt: [0.0, 5.0_f64.to_radians()], ..at };
+    // Bin 262 points within half a degree of the heading.
+    let ray = walled(true).sample(0, 262, [1.0, 2.5, 0.0], &at);
+    assert!(ray.origin[2] < 0.092 && ray.origin[2] > 0.084, "{:?}", ray.origin);
+    near(ray.end[2], 0.0);
+    assert!(ray.distance > 0.9 && ray.distance < 1.1, "{}", ray.distance);
 }

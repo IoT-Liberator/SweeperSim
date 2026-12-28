@@ -125,12 +125,13 @@ impl Marks {
         self.band
             .push([x as f32, y as f32, z as f32, 0., 0., 0., r, g, b, opacity]);
     }
-    /// A ray as its light went, from `clear` m beyond the lens, and its echo,
-    /// at the height `z`; `px` is one pixel in metres.
-    fn ray(&mut self, ray: &RayRow, clear: f64, z: f64, px: f64) {
-        let at = |[x, y]: [f64; 2]| [x, y, z];
+    /// A ray as its light went, from `clear` m beyond the lens, and its echo;
+    /// `px` is one pixel in metres.
+    fn ray(&mut self, ray: &RayRow, clear: f64, px: f64) {
+        // Just off what it ends on, so that the floor does not cut through it.
+        let at = |[x, y, z]: [f64; 3]| [x, y, z + 0.002];
         let turned = mirrored(ray);
-        let ([x, y], [a, b]) = (ray.from, *turned.first().unwrap_or(&ray.to));
+        let ([x, y, z], [a, b, c]) = (ray.from, *turned.first().unwrap_or(&ray.to));
         // Start outside the body: hundreds of rays meeting at the turret
         // would otherwise cover the robot.
         let length = (a - x).hypot(b - y);
@@ -138,8 +139,8 @@ impl Marks {
             let k = clear / length;
             let width = if ray.metres > 0. { 0.8 } else { 0.3 };
             self.line(
-                at([x + (a - x) * k, y + (b - y) * k]),
-                at([a, b]),
+                at([x + (a - x) * k, y + (b - y) * k, z + (c - z) * k]),
+                at([a, b, c]),
                 width * px,
                 Ink::Ray,
             );
@@ -219,7 +220,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Over
     }
     if f.rays {
         for ray in s.active_rays() {
-            m.ray(ray, CLEAR, plane, px);
+            m.ray(ray, CLEAR, px);
         }
     }
     // In the isometric view the robot's map lies at the height its scanner
@@ -309,6 +310,30 @@ mod tests {
             0. => (v[1].abs() - 0.11).abs() < 1e-6,
             o => o == BAND && v[1].abs() == 0.1,
         }));
+    }
+
+    #[test]
+    fn a_ray_is_drawn_from_the_lens_down_to_where_it_ends() {
+        let mut m = Marks {
+            vertices: Vec::new(),
+            band: Vec::new(),
+            dark: false,
+        };
+        let ray = RayRow {
+            from: [0., 0., 0.09],
+            to: [1., 0., 0.],
+            metres: 1.0,
+            ..RayRow::default()
+        };
+        m.ray(&ray, 0.2, 0.001);
+        let height = |v: &[f32; 9]| ((v[2] - 0.002) * 1000.).round() as i32;
+        // The line, from 0.2 m out, then the echo's disc.
+        assert!(m.vertices[..6].iter().all(|v| match v[0] < 0.5 {
+            true => height(v) == 72,
+            false => height(v) == 0,
+        }));
+        assert!(m.vertices[6..].iter().all(|v| height(v) == 0));
+        assert_eq!(m.vertices.len(), 6 + 16 * 3);
     }
 
     #[test]

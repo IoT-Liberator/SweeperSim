@@ -37,8 +37,12 @@ Layers differ:
 | App | Layers |
 | --- | --- |
 | macOS | Trail, main brush, side brush, lidar, robot map. |
-| Windows | Trail, LiDAR rays, contacts, zones, brush coverage, robot map |
-| Fedora | Robot trail, LiDAR rays, contacts, zones, brush coverage |
+| Windows | Trail, LiDAR rays, contacts, zones, brush coverage, robot map, point cloud |
+| Fedora | Robot trail, LiDAR rays, contacts, zones, brush coverage, point cloud |
+
+A scanner's rays are drawn as they run: from the lens's own height, tilted with the robot, to where they end, on a floor, a rug or a sill where the beam dips to it. In a scene without a mesh the beam is level.
+
+**Point cloud** (off at the start) shows every place the scanner's light has come back from since the start of the run, one dot for each 5 mm of surface, hidden by walls and furniture like the rest. It can be turned and zoomed while the run goes on, waits or is over, until the next one starts. A point seen by way of glass is where the light really ended, in the mirrored rays' colour. It holds at most 4,194,304 points.
 
 A scanner's ray that a pane of glass mirrors is drawn as the light goes: to the pane, and from there in another colour (magenta over a light floor, lemon over a dark one) to the surface it really comes from, with its point there. The robot takes that surface to be behind the pane, and so do its map and the lidar scope. A ray that brings nothing back is drawn thinner, without a point, to where something stopped its light.
 

@@ -19,7 +19,8 @@ LAYOUT(sweepersim_truth_v1, 128);
 LAYOUT(sweepersim_live_v1, 168);
 LAYOUT(sweepersim_physics_v1, 216);
 LAYOUT(sweepersim_triangle_v1, 40);
-LAYOUT(sweepersim_ray_v1, 128);
+LAYOUT(sweepersim_ray_v1, 176);
+LAYOUT(sweepersim_cloud_point_v1, 16);
 LAYOUT(sweepersim_map_v1, 160);
 LAYOUT(sweepersim_room_v1, 16);
 LAYOUT(sweepersim_progress_v1, 40);
@@ -40,8 +41,10 @@ AT(sweepersim_physics_v1, flags, 208);
 AT(sweepersim_map_v1, left, 40);
 AT(sweepersim_map_v1, angle, 88);
 AT(sweepersim_ray_v1, preview, 12);
-AT(sweepersim_ray_v1, turns, 56);
-AT(sweepersim_ray_v1, path, 64);
+AT(sweepersim_ray_v1, to, 40);
+AT(sweepersim_ray_v1, turns, 72);
+AT(sweepersim_ray_v1, path, 80);
+AT(sweepersim_cloud_point_v1, kind, 12);
 AT(sweepersim_mcu_v1, lamp_pct, 80);
 AT(sweepersim_mcu_v1, pose, 120);
 AT(sweepersim_mcu_v1, why, 288);
@@ -60,5 +63,6 @@ const uint32_t session_layout_kinds[] = {
     SWEEPERSIM_READ_TRUTH, SWEEPERSIM_READ_LIVE, SWEEPERSIM_READ_PHYSICS, SWEEPERSIM_READ_SOFT_SKIN,
     SWEEPERSIM_READ_SCAN, SWEEPERSIM_READ_ROBOT_MAP, SWEEPERSIM_READ_ROBOT_PATH, SWEEPERSIM_READ_PROGRESS,
     SWEEPERSIM_READ_COUNTERS, SWEEPERSIM_READ_MCU, SWEEPERSIM_READ_REGISTERS, SWEEPERSIM_READ_REPORTS,
-    SWEEPERSIM_READ_DERIVED,
+    SWEEPERSIM_READ_DERIVED, SWEEPERSIM_READ_CLOUD,
 };
+_Static_assert(SWEEPERSIM_CLOUD_POINTS == 4194304u && SWEEPERSIM_CLOUD_BATCH == 65536u, "the cloud");
