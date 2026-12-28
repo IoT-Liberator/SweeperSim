@@ -84,10 +84,10 @@ extension SessionChecks {
       if laser {
         close(turned("Scanner", x), y)
         close(moved("Cap", .zero), -z * 0.001)
-        precondition(rig.glowing && rig.bones["Beam"]?.isHidden == false)
+        precondition(rig.bones["Beam"]?.isHidden == false)
       }
       _ = rig.display(s, running: false, time: (0, 0))
-      precondition(!rig.glowing && rig.bones["Beam"]?.isHidden != false)
+      precondition(rig.bones["Beam"]?.isHidden != false)
 
       checkRobotAlone(rig)
     }

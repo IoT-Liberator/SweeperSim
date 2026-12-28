@@ -56,16 +56,15 @@ extension SessionChecks {
     let before = lowest(RobotMapPalette(.dark).believed, over: SceneBackdrop.meshSurfaces)
     report.append(String(format: "(before: dark window over the mesh %.2f)", before))
     // The brushes' paint over the same surfaces: the look the scene picks for
-    // the backdrop (light paint over night's floors only), first pass and full.
+    // the backdrop (light paint over night's floors only).
     for (name, theme) in [("night", SceneTheme.night), ("day", SceneTheme.day)] {
       for mesh in [false, true] {
         let backdrop = SceneBackdrop(theme: theme, mesh: mesh)
         let look = BrushFloor.Look(dark: backdrop.isDark, overhead: false)
         var lowestBrush = Double.infinity
         for side in [true, false] {
-          let pixel = look.colours(side: side)[side ? 255 : 1]
-          let alpha = Double(pixel >> 24) / 255
-          let paint = SIMD3(Double(pixel & 255), Double(pixel >> 8 & 255), Double(pixel >> 16 & 255)) / 255
+          let alpha = look.opacity(side: side)
+          let paint = SIMD3<Double>(look.colour(side: side)) * alpha
           for floor in backdrop.surfaces {
             let bg = SIMD3(Double(floor >> 16), Double(floor >> 8 & 255), Double(floor & 255)) / 255
             func lum(_ c: SIMD3<Double>) -> Double {

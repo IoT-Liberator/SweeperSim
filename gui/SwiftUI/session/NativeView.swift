@@ -27,11 +27,20 @@ import Foundation
     var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride), tick: UInt64 = 0
     var ax: Float = 0, ay: Float = 0, az: Float = 0
     var bx: Float = 0, by: Float = 0, bz: Float = 0
-    var tx: Float = 0, ty: Float = 0, tz: Float = 0
-    var join: UInt32 = 0
+    /// Six places of three floats; the first `blades` are where the side
+    /// brush's blades end.
+    var tips: (Float, Float, Float, Float, Float, Float, Float, Float, Float,
+               Float, Float, Float, Float, Float, Float, Float, Float, Float)
+      = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    var blades: UInt32 = 0, join: UInt32 = 0
     var a: SIMD3<Double> { SIMD3(Double(ax), Double(ay), Double(az)) }
     var b: SIMD3<Double> { SIMD3(Double(bx), Double(by), Double(bz)) }
-    var tip: SIMD3<Double> { SIMD3(Double(tx), Double(ty), Double(tz)) }
+    func tip(_ blade: Int) -> SIMD3<Double> {
+      withUnsafeBytes(of: tips) { bytes in
+        let at = bytes.bindMemory(to: Float.self)
+        return SIMD3(Double(at[3 * blade]), Double(at[3 * blade + 1]), Double(at[3 * blade + 2]))
+      }
+    }
   }
 
   struct SweepRange {
