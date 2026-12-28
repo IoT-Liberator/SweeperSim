@@ -140,8 +140,8 @@ impl SceneCanvas {
         f.solid = solid;
         drawing::scene(&mut Fluent(p, dark), s, f, w, h, solid);
         if !self.error.is_empty() {
+            drawing::scene_notice(&mut Fluent(p, dark), s, f, &self.error, w, h);
             p.set_opacity(1.);
-            p.text(&self.error, Point::new(14., h - 40.), 12., ink);
         }
     }
 }
