@@ -206,6 +206,8 @@ extension SessionChecks {
     try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
     let bundled = BundledImages(firmware: nil, linuxRoot: nil, frameworks: libraries)
+    try await checkCloudInPause(
+      bundled: bundled, scene: scene, runtime: runtime, into: scratch.appendingPathComponent("recordings"))
     for board in [false, true] {
       let run = RobotRun(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
@@ -241,8 +243,6 @@ extension SessionChecks {
       }
       print("PROFILE_DEMO_OK", profile.value, board ? "board" : "firmware", run.scanBeams.count)
     }
-    try await checkCloudInPause(
-      bundled: bundled, scene: scene, runtime: runtime, into: scratch.appendingPathComponent("recordings"))
     // Every robot of the list drives on the example.
     for robot in RobotChoice.all {
       let run = RobotRun(bundled: bundled)
