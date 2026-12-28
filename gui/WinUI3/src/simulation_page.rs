@@ -38,7 +38,7 @@ impl Screen {
 }
 impl Screen {
     /// The robot\x27s card and the telemetry tiles.
-    pub(crate) fn show_simulation(&self) -> Result<()> {
+    pub(crate) fn show_robot_column(&self) -> Result<()> {
         use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
         // The sensor drawing grows with the robot's labels.
         get::<FrameworkElement>(&self.root, "Twin")?

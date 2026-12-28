@@ -20,7 +20,7 @@ What a hand can take off the robot (dust bin, mop cloth, water tank) is a checka
 
 - **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
 - **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
-- **Mechanics.** The 3D robot and dock: orbit, zoom, top, underside and label views, brush preview. Robots and their models are listed in [`robots/`](../robots/README.md).
+- **Mechanics.** The 3D robot, without its station: orbit, zoom, top, underside and label views, brush preview. The right column of Simulation is beside it, with the joints' positions. Robots and their models are listed in [`robots/`](../robots/README.md).
 
 A console line longer than 200 characters, such as a robot's map, shows its beginning and an ellipsis. A recording has the whole line. With the MCU alone, which has no recording, a long line goes on in the next one.
 

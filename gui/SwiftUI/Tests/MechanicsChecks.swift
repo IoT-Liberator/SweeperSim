@@ -25,7 +25,7 @@ extension SessionChecks {
       let mesh = try RobotMesh.read(record.description, library: runtime)
       let rig = try MechanicsRig(mesh: mesh, dark: !laser, library: runtime)
       precondition(abs(rig.radius - radius) < 1e-6 && [rig.mainRPM, rig.sideRPM] == rpm, "\(folder): \(rig.radius) \(rig.mainRPM) \(rig.sideRPM)")
-      precondition(rig.station != nil && rig.hasScanner == laser && (rig.bones["Cap"] != nil) == laser)
+      precondition(mesh.station != nil && rig.hasScanner == laser && (rig.bones["Cap"] != nil) == laser)
       precondition(rig.sideBrushes == (folder == "mjstg1" ? 2 : 1))
       precondition((rig.plate != nil) == (folder == "s50"))
       func pivotOf(_ bone: String) -> V {
@@ -89,50 +89,25 @@ extension SessionChecks {
       _ = rig.display(s, running: false, time: (0, 0))
       precondition(!rig.glowing && rig.bones["Beam"]?.isHidden != false)
 
-      let stage = MechanicsStage(robot: rig, dark: false)
-      let dock = stage.scene.rootNode.childNode(withName: "dock_stand", recursively: false)!
-      let bounds = dock.childNodes[0].boundingBox
-      precondition((bounds.max.z - bounds.min.z) > 70 && (bounds.max.z - bounds.min.z) < 130)
-      stage.frame(OrbitCamera(), .robot, aspect: 1.6)
-      precondition(dock.isHidden)
-      stage.frame(OrbitCamera(), .dock, aspect: 1.6)
-      precondition(!dock.isHidden && rig.root.parent!.isHidden)
-      stage.frame(OrbitCamera(), .pair, aspect: 1.6)
-      precondition(!dock.isHidden && !rig.root.parent!.isHidden)
+      checkRobotAlone(rig)
     }
-    print("MECHANICS_OK 3 meshes, 3 docks, drive, suspension, castor, bumper, cap, scanner, brushes, rest")
-    try checkStationsInView(runtime: runtime)
+    print("MECHANICS_OK 3 meshes, drive, suspension, castor, bumper, cap, scanner, brushes, rest")
   }
 
-  /// Every station is in the picture as a whole, whatever its size.
-  @MainActor private static func checkStationsInView(runtime: URL) throws {
-    var stations = 0
-    for record in RobotRecord.all {
-      let mesh = try RobotMesh.read(record.description, library: runtime)
-      let rig = try MechanicsRig(mesh: mesh, dark: false, library: runtime)
-      guard let station = rig.station else { continue }
-      stations += 1
-      let stage = MechanicsStage(robot: rig, dark: false)
-      let (low, high) = station.boundingBox
-      for subject in [MechanicsSubject.pair, .dock] {
-        for camera in [OrbitCamera(), .overhead(subject, underside: false), .overhead(subject, underside: true)] {
-          for aspect in [1.0, 1.6, 2.2] {
-            stage.frame(camera, subject, aspect: aspect)
-            let half = tan(Double(stage.lens.camera!.fieldOfView) * .pi / 360)
-            for corner in 0..<8 {
-              let at = V(Float(corner & 1 == 0 ? low.x : high.x), Float(corner & 2 == 0 ? low.y : high.y),
-                Float(corner & 4 == 0 ? low.z : high.z))
-              let world = station.simdConvertPosition(at, to: nil)
-              let seen = stage.lens.simdTransform.inverse * SIMD4(world, 1)
-              precondition(Double(abs(seen.y / seen.z)) <= half && Double(abs(seen.x / seen.z)) <= half * aspect,
-                "\(record.directory): the station leaves the picture, \(subject), aspect \(aspect), at \(at)")
-            }
-          }
-        }
-      }
+  /// The studio holds the robot and nothing else that has a shape but its
+  /// shadow, with the camera on it in every standard view.
+  @MainActor private static func checkRobotAlone(_ rig: MechanicsRig) {
+    let stage = MechanicsStage(robot: rig, dark: false)
+    let shaped = stage.scene.rootNode.childNodes.filter { node in
+      node === rig.root || node.geometry != nil || !node.childNodes { child, _ in child.geometry != nil }.isEmpty
     }
-    precondition(stations == RobotRecord.all.count)
-    print("STATIONS_OK \(stations) stations whole in every standard view")
+    let shadows = shaped.filter { $0.geometry is SCNPlane }
+    precondition(shaped.count == 2 && shadows.count == 1, "more than the robot and its shadow: \(shaped)")
+    for camera in [OrbitCamera(), .overhead(underside: false), .overhead(underside: true)] {
+      stage.frame(camera, aspect: 1.6)
+      let seen = stage.lens.simdTransform.inverse * SIMD4(V(0, 0, rig.centre), 1)
+      precondition(abs(seen.x / seen.z) < 0.05 && abs(seen.y / seen.z) < 0.05 && !rig.root.isHidden, "\(camera)")
+    }
   }
 
   /// A robot of the user's own is drawn as itself: from the collision shapes of
@@ -149,7 +124,7 @@ extension SessionChecks {
     let choice = RobotChoice.resolve(file.path)
     precondition(choice.description.path == file.path, "drawn from \(choice.description.path)")
     let rig = try MechanicsRig(mesh: RobotMesh.read(choice.description, library: runtime), dark: false, library: runtime)
-    precondition(abs(rig.radius - 0.19) < 1e-6 && rig.station == nil, "drawn with radius \(rig.radius)")
+    precondition(abs(rig.radius - 0.19) < 1e-6, "drawn with radius \(rig.radius)")
     var reach: CGFloat = 0
     rig.bones["Bumper"]!.enumerateChildNodes { node, _ in reach = max(reach, node.boundingBox.max.x) }
     precondition(abs(reach - 190.3) < 1, "the bumper reaches \(reach) mm")
@@ -215,7 +190,7 @@ extension SessionChecks {
       let mesh = try RobotMesh.read(file, library: runtime)
       let rig = try MechanicsRig(mesh: mesh, dark: true, library: runtime)
       _ = MechanicsStage(robot: rig, dark: true)
-      precondition(rig.station == nil && rig.bones["Scanner"] != nil, "\(name): not drawn from its shapes")
+      precondition(rig.bones["Scanner"] != nil, "\(name): not drawn from its shapes")
       precondition(mesh.fault?.contains("scene.json") == true, "\(name): \(mesh.fault ?? "nothing said")")
     }
     print("BROKEN_MESH_OK drawn from shapes, each file named")

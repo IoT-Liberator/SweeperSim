@@ -17,7 +17,7 @@ Every app has **Simulation**, **MCU Focus** and **Mechanics**, and session setti
 | --- | --- | --- | --- |
 | Screen switch | Segmented control in the toolbar | `NavigationView` | `AdwViewSwitcher` |
 | Session settings | Sheet | Page over the window | Dialog |
-| Side column | Inspector, on Simulation | Sidebar | Overlay sidebar |
+| Side column, on Simulation and Mechanics (joint values in Mechanics) | Inspector | Sidebar | Overlay sidebar |
 | Consoles and analyzer | Dock, height adjustable | Dock of fixed height; in a small window it can be hidden | Resizable pane |
 | Narrow window | Window at least 1100 × 700. The dock becomes tabs when it is under 880 wide or 190 high | Window at least 1100 × 700, less on a smaller screen. Below 1110 wide the sidebar moves under the scene; dock becomes pages, also below 735 high | Window at least 790 × 640. Below 1090 wide the sidebar folds, the switcher moves to the bottom and the dock becomes tabs |
 
@@ -47,7 +47,7 @@ The interface is English. Every text of the three apps, and of the engine's refu
 | --- | --- |
 | macOS | Labels and values on the scene, telemetry tiles, sensor callouts, analyzer channels and diagram nodes; decorative drawings hidden; adjustable dock divider; "out of sync" is announced; sync state has a symbol as well as a colour; keyboard control of the physics timeline; buttons for orbit and zoom in Mechanics |
 | Windows | Automation names on controls and drawing surfaces; a spoken sensor summary; access keys on the command bar; settings messages are a polite live region |
-| Fedora | Accessible labels on drawing areas; a spoken sensor summary; tooltips; the 3D view takes arrows, `+`, `-` and Home; Escape closes the Mechanics selectors |
+| Fedora | Accessible labels on drawing areas; a spoken sensor summary; tooltips; the 3D view takes arrows, `+`, `-` and Home; Escape closes the Mechanics selector |
 
 What is missing is in [known limits](known-limits.md#apps).
 

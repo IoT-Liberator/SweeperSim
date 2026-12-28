@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
-/// The right column: the robot twin, the physical buttons and the telemetry.
+/// The right column of the Simulation and Mechanics screens: the robot twin,
+/// the physical buttons and the telemetry; in Mechanics, the joint positions too.
 struct InspectorColumn: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
@@ -28,6 +29,7 @@ struct InspectorColumn: View {
           PhysicalButtons(ui: ui, run: run)
         }
         Telemetry(tiles: readings.tiles)
+        if ui.screen == .mechanics { JointPositions(history: run.physics) }
       }
       .padding(16)
     }

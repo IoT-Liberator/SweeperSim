@@ -94,6 +94,7 @@ main.rs|start WinUI
 setup.rs|Example
 stage.rs|Direct3D floor probe did not reproduce the test triangle
 window.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
+window.rs|<!-- SCENES: one item per packaged scene, filled in when loaded. -->
 window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 inspector.rs|XYZ          µT
@@ -118,6 +119,7 @@ self_test.rs|Incorrect combo box selection
 self_test.rs|Detached windows did not open
 self_test.rs|Dock did not collapse to pages
 self_test.rs|Missing settings
+self_test.rs|Mechanics lacks the robot's column
 self_test.rs|Example
 self_test.rs|STM32 bench 1 ms and 1 µs steps, pose, drive, brake
 self_test.rs|external worker, UART0 echo, USART1, pause, resume, TLM2 and shutdown

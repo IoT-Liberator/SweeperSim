@@ -11,7 +11,7 @@ use sweepersim_gui_shared::Settings;
 pub struct SelfTest {
     mode: String,
     models: Choice,
-    subjects: Choice,
+    joints: gtk::Box,
     play: gtk::Button,
     start: gtk::Button,
     pages: adw::ViewStack,
@@ -29,7 +29,7 @@ impl SelfTest {
     pub fn new(
         mode: String,
         models: Choice,
-        subjects: Choice,
+        joints: gtk::Box,
         play: gtk::Button,
         start: gtk::Button,
         pages: adw::ViewStack,
@@ -46,7 +46,7 @@ impl SelfTest {
         Self {
             mode,
             models,
-            subjects,
+            joints,
             play,
             start,
             pages,
@@ -158,8 +158,7 @@ impl SelfTest {
                 13 => "g1",
                 16 => "s50",
                 36 => "label",
-                38 => "dock",
-                40 => "compact",
+                38 => "compact",
                 _ => "",
             };
             if !name.is_empty() && self.captured != Some(self.step) {
@@ -183,6 +182,7 @@ impl SelfTest {
                 self.next()
             }
             3 if frames > 1 => {
+                assert!(self.joints.is_visible(), "no joint values beside the robot");
                 self.play.emit_clicked();
                 self.next()
             }
@@ -218,29 +218,19 @@ impl SelfTest {
             }
             36 => {
                 assert!(s.borrow().camera.plate);
-                self.subjects.button.emit_clicked();
-                self.next()
-            }
-            37 => {
-                self.subjects.rows[2].emit_clicked();
-                self.next()
-            }
-            38 => {
-                assert_eq!(s.borrow().camera.subject, 2);
-                self.subjects.rows[1].emit_clicked();
                 win.set_default_size(850, 650);
                 self.next()
             }
-            39 => {
+            37 => {
                 self.pages.set_visible_child_name("sim");
                 self.play.emit_clicked();
                 self.next()
             }
-            40 if !paused && ticks > self.held => {
+            38 if !paused && ticks > self.held => {
                 self.stop.emit_clicked();
                 self.next()
             }
-            41 if stopped => {
+            39 if stopped => {
                 s.borrow_mut()
                     .run
                     .as_mut()
@@ -251,12 +241,12 @@ impl SelfTest {
                 ui.restart(Settings::example());
                 self.next();
             }
-            42 if !stopped && history > 5 && scanned => {
+            40 if !stopped && history > 5 && scanned => {
                 self.stop.emit_clicked();
                 self.next();
             }
-            43 if stopped => {
-                println!("PASS native GTK Rust, 3 tabs, 10 selections, label, dock, pause, resume, stop and restart");
+            41 if stopped => {
+                println!("PASS native GTK Rust, 3 tabs, 10 selections, label, pause, resume, stop and restart");
                 win.close();
             }
             _ => {}

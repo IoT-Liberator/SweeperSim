@@ -114,6 +114,15 @@ impl Screen {
                     }
                 }
                 self.shown = self.stage.frames;
+                let column = ["RobotPanel", "Telemetry", "JointsPanel"];
+                for name in column.iter().filter(|_| step > 2) {
+                    let panel =
+                        get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, name)?;
+                    if panel.Visibility()? != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
+                    {
+                        return Err(fail("Mechanics lacks the robot's column"));
+                    }
+                }
                 let id = picks[(step - 2) as usize].min(3);
                 pick.SetSelectedIndex(id)?;
                 if pick.SelectedIndex()? != id {
@@ -131,13 +140,9 @@ impl Screen {
                 self.shown = self.stage.frames;
             }
             13 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
-                get::<ComboBox>(&self.root, "Subject")?.SetSelectedIndex(2)?;
-                self.shown = self.stage.frames;
-            }
-            14 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
                 self.click("Play")?
             }
-            15 if !s.paused => {
+            14 if !s.paused => {
                 if self.detached_plot().is_none() || self.inspector.is_none() {
                     return Err(fail("Detached windows did not open"));
                 }
@@ -145,7 +150,7 @@ impl Screen {
                 self.click("Focus")?;
                 self.click("Stop")?;
             }
-            16 if !s.running() => {
+            15 if !s.running() => {
                 self.sim.verify_recording(false).map_err(fail)?;
                 stage::Stage::check_scene().map_err(fail)?;
                 self.arrange(true, true)?;
@@ -165,7 +170,7 @@ impl Screen {
                     return Err(fail("Missing settings"));
                 }
                 self.click("Cancel")?;
-                println!("PASS Rust WinUI 3, TLM1, settings, detached inspector and analyzer, 10 selections, D3D11 room resize and three models, label, dock, native session, scans, motion, pause, resume, stop, {} 3D frames",self.stage.frames);
+                println!("PASS Rust WinUI 3, TLM1, settings, detached inspector and analyzer, 10 selections, D3D11 room resize and three models, label, native session, scans, motion, pause, resume, stop, {} 3D frames",self.stage.frames);
                 return Ok(true);
             }
             _ => return Ok(false),

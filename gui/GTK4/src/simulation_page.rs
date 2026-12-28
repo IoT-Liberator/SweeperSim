@@ -218,6 +218,49 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     }
 }
 
+/// `content` with the robot's column at its end. The column itself is one: the
+/// page in front holds it, and the pages show and fold it as one.
+pub(crate) fn beside(
+    one: &adw::OverlaySplitView,
+    content: &impl IsA<gtk::Widget>,
+) -> adw::OverlaySplitView {
+    let split = column_split(content);
+    for property in ["show-sidebar", "collapsed"] {
+        one.bind_property(property, &split, property)
+            .bidirectional()
+            .sync_create()
+            .build();
+    }
+    split
+}
+
+pub(crate) fn column_split(content: &impl IsA<gtk::Widget>) -> adw::OverlaySplitView {
+    adw::OverlaySplitView::builder()
+        .content(content)
+        .sidebar_position(gtk::PackType::End)
+        .min_sidebar_width(430.)
+        .max_sidebar_width(440.)
+        .sidebar_width_fraction(0.32)
+        .build()
+}
+
+/// The joint values, in the column while the Mechanics page is in front.
+pub(crate) fn joints_card(details: &gtk::Box) -> (gtk::Box, gtk::Label) {
+    let card = bx(V, 4);
+    card.add_css_class("card");
+    pad(&card, 10);
+    let title = label(&s::inspector_page_chassis(), "heading");
+    let values = label("", "monospace");
+    values.set_selectable(true);
+    values.set_wrap(true);
+    values.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    card.append(&title);
+    card.append(&values);
+    card.set_visible(false);
+    details.append(&card);
+    (card, values)
+}
+
 pub(crate) struct TelemetryCard {
     pub(crate) titles: Vec<gtk::Label>,
     pub(crate) values: Vec<(gtk::Label, gtk::Label)>,

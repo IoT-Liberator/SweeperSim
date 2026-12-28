@@ -19,7 +19,7 @@ robots/NAME/
 
 The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved: never use it.
 
-The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The K10+'s drawing is an original parametric model shaped by measurements and a phone scan; that of its station is estimated from published pictures and manuals.
+The S6 Pure and the MJSTG1 have a station mesh but no `dock.sdf`: nothing simulates their stations. The K10+'s drawing is an original parametric model shaped by measurements and a phone scan; that of its station is estimated from published pictures and manuals.
 
 A station's description has box collisions: `plate`, the floor the robot drives onto, `upright`, and as many more as its shape needs. All but `plate` are walls, to the robot's body and to its scanner.
 
@@ -167,7 +167,7 @@ A mesh is a few files, described below, so any 3D tool with a script for them wi
 
 1. Model the robot in millimetres, +X forward, +Y left, +Z up, with the origin of its description, all joints at rest. Give each part the bone it moves with (under "Bones"), and put each moving part where its link is in the description: that point is its pivot.
 2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/` for a station, with every part on the bone `Dock`).
-3. Look at it in an app, under Mechanics. A built-in robot's meshes also pass the two checks below.
+3. Look at it in an app, under Mechanics, which shows the robot alone. A built-in robot's meshes also pass the two checks below.
 
 ## Meshes, version 1
 

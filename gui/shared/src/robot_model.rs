@@ -218,7 +218,6 @@ pub struct Camera {
     pub yaw: f32,
     pub tilt: f32,
     pub zoom: f32,
-    pub subject: usize,
     pub model: u32,
     pub plate: bool,
 }
@@ -228,7 +227,6 @@ impl Default for Camera {
             yaw: -0.83,
             tilt: 0.59,
             zoom: 1.,
-            subject: 1,
             model: 0,
             plate: false,
         }
@@ -237,13 +235,8 @@ impl Default for Camera {
 impl Camera {
     pub fn preset(&mut self, mode: u32) {
         self.plate = mode == 3;
-        if self.plate {
-            self.subject = 0;
-        }
         self.yaw = if mode == 0 {
             -0.83
-        } else if self.subject == 2 {
-            -1.42
         } else if mode == 1 {
             -PI
         } else {
@@ -281,58 +274,23 @@ impl Camera {
         time: [f64; 2],
         gl_depth: bool,
     ) -> Result<Frame> {
-        let mut c = self;
-        if model.station.is_none() {
-            c.subject = 0;
-        }
         let plate = model
             .plate
             .map_or(Vec3::ZERO, |p| Vec3::from_array(p.center));
         let (poses, beam) = model.pose(p, live, time)?;
-        let (s, k) = c.yaw.sin_cos();
+        let (s, k) = self.yaw.sin_cos();
         let right = Vec3::new(-s, k, 0.);
         let front = Vec3::new(k, s, 0.);
-        let eye = front * c.tilt.cos() + Vec3::Z * c.tilt.sin();
-        let (a, b) = (c.tilt.cos().abs(), c.tilt.sin().abs());
-        let (w, h, z) = match c.subject {
-            1 => (640., 209. * a + 460. * b, 45.),
-            0 => (
-                model.figures.radius * 2.7,
-                138. * a + model.figures.radius * 2.46 * b,
-                model.figures.height / 2.,
-            ),
-            _ => (244., 151. * a + 245. * b, 48.),
+        let eye = front * self.tilt.cos() + Vec3::Z * self.tilt.sin();
+        let (a, b) = (self.tilt.cos().abs(), self.tilt.sin().abs());
+        let w = model.figures.radius * 2.7;
+        let h = 138. * a + model.figures.radius * 2.46 * b;
+        let height = (w / aspect).max(h).max(140.) / self.zoom;
+        let target = if self.plate {
+            plate
+        } else {
+            Vec3::Z * (model.figures.height / 2.)
         };
-        let stand = Mat4::from_translation(if c.subject == 1 {
-            -right * 106.
-        } else {
-            Vec3::ZERO
-        });
-        let dock = Mat4::from_translation(if c.subject == 1 {
-            right * 196. - front * 88.
-        } else {
-            Vec3::ZERO
-        }) * Mat4::from_rotation_z(PI - 1.42);
-        let mut height = (w / aspect).max(h).max(140.);
-        let mut target = if c.plate { plate } else { Vec3::Z * z };
-        if let Some(station) = model.station.filter(|_| c.subject != 0 && !c.plate) {
-            // The picture's height that holds the station, seen from 1300 mm.
-            let need = |target: Vec3| {
-                (0..8).fold(0f32, |most, corner| {
-                    let at = std::array::from_fn(|k| station[corner >> k & 1][k]);
-                    let from = dock.transform_point3(Vec3::from_array(at)) - target;
-                    let across = from.dot(right).abs() / aspect;
-                    let along = from.dot(eye.cross(right)).abs().max(across);
-                    most.max(2. * along * 1300. / (1300. - from.dot(eye)))
-                }) * 1.05
-            };
-            // One that does not fit is looked at higher up, and from as far as it needs.
-            if need(target) > height {
-                target.z = target.z.max(station[1].z / 2.);
-                height = height.max(need(target));
-            }
-        }
-        let height = height / c.zoom;
         let projection = if gl_depth {
             Mat4::perspective_rh_gl
         } else {
@@ -340,14 +298,9 @@ impl Camera {
         };
         let camera = projection(2. * (height / 2600.).atan(), aspect, 300., 3200.)
             * Mat4::look_at_rh(target + eye * 1300., target, eye.cross(right));
+        // The station's parts, on joint 12, are not the robot's.
         let links = std::array::from_fn(|j| {
-            if (c.subject != 1 && (j == 12) != (c.subject == 2)) || (!beam && matches!(j, 4 | 15)) {
-                None
-            } else if j == 12 {
-                Some(dock)
-            } else {
-                Some(stand * poses[j])
-            }
+            (j != 12 && (beam || !matches!(j, 4 | 15))).then_some(poses[j])
         });
         Ok(Frame { camera, eye, links })
     }
@@ -356,10 +309,7 @@ impl Model {
     /// The joints of the robot where the run has it in its scene: each from the
     /// model's millimetres to the scene's metres, none for what is not there.
     pub fn in_scene(&self, s: &crate::Session) -> Result<[Option<Mat4>; 18]> {
-        let robot = Camera {
-            subject: 0,
-            ..Default::default()
-        };
+        let robot = Camera::default();
         let seconds = s.motion.stats().brush_seconds;
         let frame = robot.frame(self, 1., &s.motion.latest, s.running(), seconds, false)?;
         let [x, y, yaw] = s.live.pose.map(|v| v as f32);
@@ -459,64 +409,6 @@ mod tests {
         assert!(shipped.station.is_some() && shipped.plate.is_some() && !shipped.images.is_empty());
         for bone in ["Bumper", "Scanner", "Left", "Right", "SideA", "Main"] {
             assert!(k10.parts.iter().any(|p| p.bone == bone), "no {bone}");
-        }
-    }
-
-    fn shipped_model(dir: &str) -> Model {
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../robots")
-            .join(dir)
-            .join("robot.sdf");
-        Model::load(file.to_str().unwrap()).unwrap()
-    }
-
-    #[test]
-    fn every_view_holds_the_station_whole() {
-        for robot in &ROBOTS {
-            let model = shipped_model(robot.dir);
-            if model.station.is_none() {
-                continue;
-            }
-            for (subject, mode, aspect) in [1, 2]
-                .iter()
-                .flat_map(|&s| [0, 1, 2].map(move |m| (s, m)))
-                .flat_map(|(s, m)| [1., 1.6, 2.2].map(move |a| (s, m, a)))
-            {
-                let mut camera = Camera {
-                    subject,
-                    ..Default::default()
-                };
-                camera.preset(mode);
-                let frame = camera
-                    .frame(&model, aspect, &Default::default(), false, [0.; 2], false)
-                    .unwrap();
-                for part in model
-                    .parts
-                    .iter()
-                    .filter(|p| ["Dock", "Case"].contains(&p.bone.as_str()))
-                {
-                    let joint = BONES.iter().position(|b| *b == part.bone).unwrap();
-                    let Some(link) = frame.links[joint] else {
-                        continue;
-                    };
-                    let place = frame.camera * link;
-                    let start = part.first_index * 4;
-                    for index in model.indices[start..start + part.index_count * 4].chunks_exact(4)
-                    {
-                        let at = u32::from_le_bytes(index.try_into().unwrap()) as usize * 32;
-                        let point = std::array::from_fn(|k| {
-                            let from = at + 4 * k;
-                            f32::from_le_bytes(model.vertices[from..from + 4].try_into().unwrap())
-                        });
-                        let seen = place.project_point3(Vec3::from_array(point));
-                        assert!(
-                            seen.x.abs() <= 1. && seen.y.abs() <= 1.,
-                            "{}: subject {subject}, view {mode}, aspect {aspect}: {seen}",
-                            robot.name
-                        );
-                    }
-                }
-            }
         }
     }
 

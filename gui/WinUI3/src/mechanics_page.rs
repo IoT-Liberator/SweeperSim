@@ -23,17 +23,10 @@ impl Screen {
             )
             .nth(choice)
             .unwrap_or(sweepersim_gui_shared::robot_model::MAX_ID);
-        let subject = get::<ComboBox>(&self.root, "Subject")?
-            .SelectedIndex()?
-            .clamp(0, 2) as usize;
         if self.stage.camera.model != idx {
             self.stage.camera.model = idx;
             self.stage.camera.preset(0);
             self.preview.reset();
-        }
-        if self.stage.camera.subject != subject {
-            self.stage.camera.subject = subject;
-            self.stage.camera.preset(0);
         }
         self.preview.advance(self.stage.camera, &self.sim, delta);
         Ok(())
@@ -54,9 +47,7 @@ impl Screen {
         let c = self.stage.camera;
         self.show(
             "BrushPreview",
-            sweepersim_gui_shared::robot_model::Preview::active(c, &self.sim)
-                && c.subject != 2
-                && !self.chart,
+            sweepersim_gui_shared::robot_model::Preview::active(c, &self.sim) && !self.chart,
         )?;
         self.preview.enabled = [self.checked("MainRoll")?, self.checked("SideRoll")?];
         self.preview.slow = self.checked("SlowRoll")?;
