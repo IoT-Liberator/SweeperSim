@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robot's motion as the views keep it: the physics steps, and the floor its
 //! brushes have swept.
+use crate::brush_floor::BrushFloor;
 use std::collections::VecDeque;
 use sweepersim_engine::{
     host::PhysicsRow,
@@ -22,6 +23,8 @@ pub struct Motion {
     pub latest: PhysicsRow,
     /// Left, right.
     pub marks: [VecDeque<Sweep3>; 2],
+    /// The same floor as triangles, kept for the whole run.
+    pub floor: BrushFloor,
     layers: [Layer; 2],
 }
 
@@ -36,6 +39,7 @@ impl Motion {
     /// Where the robot stands, which the brushes sweep as it moves on.
     pub(crate) fn observe(&mut self, seconds: f64, [x, y, yaw]: [f64; 3], pose: [f64; 3]) {
         self.view.observe(seconds, x, y, yaw, pose);
+        self.floor.take(&self.view);
     }
 
     pub fn stats(&self) -> Stats {
@@ -54,6 +58,7 @@ impl Motion {
 
     /// Bring the brush marks up to the MCU tick.
     pub fn coverage(&mut self, tick: u64) {
+        self.floor.upto = tick;
         for side in 0..2 {
             let (range, _) = self.view.sweeps(tick, side as u32, u64::MAX);
             let old = &self.layers[side];
@@ -77,5 +82,6 @@ impl Motion {
 
     pub fn clear_coverage(&mut self) {
         self.view.clear_coverage();
+        self.floor.take(&self.view);
     }
 }

@@ -47,13 +47,29 @@ Fragment dots(float3 position : POSITION, uint kind : BLENDINDICES0, uint corner
   o.pos=mul(float4(position,1),vp);
   o.pos.xy+=(float2(corner&1,corner>>1)-.5)*pad*o.pos.w;
   o.pos.z-=metal*o.pos.w;
-  o.color=float4(kind!=0 ? glow : paint.rgb,-1);
+  o.color=float4(kind!=0 ? glow : paint.rgb,1);
   return o;
+}
+// What lies over a scene's mesh, and a mesh of flat triangles.
+Fragment loose(float3 position : POSITION, float4 color : COLOR0) {
+  Fragment o=(Fragment)0;
+  o.pos=mul(float4(position,1),vp);
+  o.color=color;
+  return o;
+}
+// The floor the brushes have swept: the colour in paint, how far off moves a
+// corner in metal, and how much of the opacity it takes in rough.
+Fragment swept(float3 position : POSITION, float2 off : TEXCOORD0) {
+  Fragment o=(Fragment)0;
+  o.pos=mul(float4(position.xy+off*metal,position.z,1),vp);
+  o.color=float4(paint.rgb,paint.a*(1-rough*dot(off,off)));
+  return o;
+}
+float4 unlit(Fragment input) : SV_TARGET {
+  return input.color;
 }
 float4 ps(Fragment input) : SV_TARGET {
   float3 base=input.color.rgb;
-  // Unlit: the opacity is kept below zero.
-  if (input.color.a < 0) return float4(base,-input.color.a);
   float opacity=lengthOfPart>0 ? input.color.a : 1;
   if (image>=0) {
     float4 sampleColor=decal.Sample(filtered,input.uv);

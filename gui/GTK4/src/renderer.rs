@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! OpenGL presentation only. Joint transforms and scene validation live in the shared runtime.
-use crate::{dots::Dots, Shared};
+use crate::{dots::Dots, floor::Floor, Shared};
 use adw::prelude::*;
 use gtk::glib;
 use std::cell::RefCell;
@@ -15,7 +15,7 @@ use sweepersim_gui_shared::{
     point_cloud,
     robot_model::{self, Mat4, Model, Part, Vec3},
     scene::Display,
-    scene_overlay,
+    scene_overlay::{self, Vertex},
     scene_view::{Projection, SceneView},
     PhysicsRow, Result, Session,
 };
@@ -49,8 +49,14 @@ pub struct Renderer {
     loaded: String,
     locations: HashMap<&'static str, i32>,
     mesh_version: u64,
-    /// The point cloud's, in the renderer of a scene.
+    /// The point cloud's and the brushes' floor, in the renderer of a scene.
     dots: Option<Dots>,
+    floor: Option<Floor>,
+    /// What lies over a scene's mesh, made anew for each picture, and the
+    /// vertex array and buffer that show it.
+    loose: Vec<Vertex>,
+    loose_vao: u32,
+    loose_vbo: u32,
     pub frames: u64,
 }
 unsafe fn shader(kind: u32, src: &str) -> Result<u32> {
@@ -103,7 +109,11 @@ impl Renderer {
             let dots = scene
                 .then(|| Dots::new(prefix, area.api() != gtk::gdk::GLAPI::GLES))
                 .transpose()?;
+            let floor = scene.then(|| Floor::new(prefix)).transpose()?;
             let (mut vao, mut vbo, mut ebo) = (0, 0, 0);
+            let (mut loose_vao, mut loose_vbo) = (0, 0);
+            gl::GenVertexArrays(1, &mut loose_vao);
+            gl::GenBuffers(1, &mut loose_vbo);
             gl::GenVertexArrays(1, &mut vao);
             gl::GenBuffers(1, &mut vbo);
             gl::GenBuffers(1, &mut ebo);
@@ -128,6 +138,10 @@ impl Renderer {
                 frames: 0,
                 mesh_version: 0,
                 dots,
+                floor,
+                loose: Vec::new(),
+                loose_vao,
+                loose_vbo,
             })
         }
     }
@@ -139,6 +153,11 @@ impl Renderer {
             if let Some(mut dots) = self.dots.take() {
                 dots.release();
             }
+            if let Some(mut floor) = self.floor.take() {
+                floor.release();
+            }
+            gl::DeleteBuffers(1, &self.loose_vbo);
+            gl::DeleteVertexArrays(1, &self.loose_vao);
             gl::DeleteBuffers(1, &self.vbo);
             gl::DeleteBuffers(1, &self.ebo);
             gl::DeleteVertexArrays(1, &self.vao);
@@ -209,7 +228,7 @@ impl Renderer {
         let projection = Projection::new(run, view, w, h);
         let camera = projection.deep();
         let dark = adw::StyleManager::default().is_dark();
-        let over = scene_overlay::triangles(run, view, &projection, dark);
+        scene_overlay::triangles(run, view, &projection, dark, &mut self.loose);
         unsafe {
             self.begin();
             self.matrix("vp", camera);
@@ -242,10 +261,12 @@ impl Renderer {
                 }
                 Ok(read)
             });
+            if let Some(floor) = self.floor.as_mut().filter(|_| view.coverage) {
+                floor.draw(&run.motion.floor, camera, 1. / projection.z, dark);
+            }
             self.bind();
-            self.band(&over.band);
             gl::Disable(gl::BLEND);
-            self.stream(&over.solid, 3);
+            self.draw_loose();
             if let Some(dots) = self.dots.as_mut().filter(|_| view.cloud) {
                 dots.draw(&run.cloud, camera, point_cloud::DOT * scale);
                 self.bind();
@@ -257,35 +278,23 @@ impl Renderer {
             drawn
         }
     }
-    /// Uploads `vertices` for one frame and draws them.
-    unsafe fn stream<const N: usize>(&self, vertices: &[[f32; N]], last: i32) {
-        gl::BindBuffer(gl::ARRAY_BUFFER, self.ebo);
+    /// Uploads what lies over the mesh and draws it, unlit: its normal is zero.
+    unsafe fn draw_loose(&self) {
+        gl::BindVertexArray(self.loose_vao);
+        gl::BindBuffer(gl::ARRAY_BUFFER, self.loose_vbo);
         gl::BufferData(
             gl::ARRAY_BUFFER,
-            size_of_val(vertices) as isize,
-            vertices.as_ptr().cast(),
+            size_of_val(self.loose.as_slice()) as isize,
+            self.loose.as_ptr().cast(),
             gl::STREAM_DRAW,
         );
-        self.attributes(last);
-        gl::DrawArrays(gl::TRIANGLES, 0, vertices.len() as i32);
-    }
-    /// The see-through band: each pixel once, which the stencil buffer counts,
-    /// and no depth written.
-    unsafe fn band(&self, vertices: &[[f32; 10]]) {
-        gl::Enable(gl::BLEND);
-        gl::BlendFuncSeparate(
-            gl::SRC_ALPHA,
-            gl::ONE_MINUS_SRC_ALPHA,
-            gl::ONE,
-            gl::ONE_MINUS_SRC_ALPHA,
-        );
-        gl::DepthMask(gl::FALSE);
-        gl::Enable(gl::STENCIL_TEST);
-        gl::StencilFunc(gl::EQUAL, 0, 0xff);
-        gl::StencilOp(gl::KEEP, gl::KEEP, gl::INCR);
-        self.stream(vertices, 4);
-        gl::Disable(gl::STENCIL_TEST);
-        gl::DepthMask(gl::TRUE);
+        let stride = size_of::<Vertex>() as i32;
+        gl::EnableVertexAttribArray(0);
+        gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE, stride, ptr::null());
+        gl::EnableVertexAttribArray(2);
+        gl::VertexAttribPointer(2, 4, gl::UNSIGNED_BYTE, gl::TRUE, stride, 12 as *const _);
+        gl::DrawArrays(gl::TRIANGLES, 0, self.loose.len() as i32);
+        gl::BindVertexArray(self.vao);
     }
     /// False while the model is still being read. `run` is the drawn robot's
     /// own, where it has one.

@@ -5,7 +5,7 @@ use sweepersim_gui_shared::{
     drawing::{self, Ink, Surface, P},
     point_cloud,
     scene::Display,
-    scene_overlay,
+    scene_overlay::{self, Vertex},
     scene_view::{Projection, SceneView},
 };
 
@@ -58,6 +58,8 @@ pub struct SceneCanvas {
     stage: stage::Stage,
     mesh: Display,
     cache: Option<(Vec<u8>, Bitmap)>,
+    /// What lies over the mesh, made anew for each picture.
+    over: Vec<Vertex>,
     error: String,
 }
 impl SceneCanvas {
@@ -91,23 +93,8 @@ impl SceneCanvas {
             let mat = pr.direct3d();
             let scale = density.min(3200. / w).min(2000. / h);
             let (x, y) = (((scale * w) as u32).max(1), ((scale * h) as u32).max(1));
-            // Unlit vertices: the opacity below zero, and no texture coordinates.
-            let over = scene_overlay::triangles(s, f, &pr, dark);
-            let bytes = |point: &[f32], colour: &[f32], opacity: f32| {
-                let values = point.iter().chain(colour).copied();
-                let values = values.chain([-opacity, 0., 0., 0.]);
-                values.flat_map(f32::to_le_bytes).collect::<Vec<_>>()
-            };
-            let band: Vec<u8> = over
-                .band
-                .iter()
-                .flat_map(|v| bytes(&v[..6], &v[6..9], v[9]))
-                .collect();
-            let solid: Vec<u8> = over
-                .solid
-                .iter()
-                .flat_map(|v| bytes(&v[..6], &v[6..], 1.))
-                .collect();
+            scene_overlay::triangles(s, f, &pr, dark, &mut self.over);
+            let floor = f.coverage.then_some(1. / pr.z);
             let r = s.live;
             let eye = pr.eye().extend(0.).to_array();
             let mut key = Vec::new();
@@ -124,14 +111,20 @@ impl SceneCanvas {
             let dots = f.cloud.then(|| (point_cloud::DOT * scale) as f32);
             key.extend_from_slice(&dots.unwrap_or_default().to_le_bytes());
             if dots.is_some() {
-                key.extend_from_slice(&s.cloud.began.to_le_bytes());
-                key.extend_from_slice(&s.cloud.len().to_le_bytes());
+                key.extend_from_slice(&s.cloud.points.began.to_le_bytes());
+                key.extend_from_slice(&s.cloud.points.len().to_le_bytes());
             }
             key.push(u8::from(dark));
             key.extend(s.fitted().map(u8::from));
-            key.extend_from_slice(&(band.len() as u64).to_le_bytes());
-            key.extend_from_slice(&band);
-            key.extend_from_slice(&solid);
+            key.push(u8::from(f.coverage));
+            if f.coverage {
+                for layer in s.motion.floor.layers(1. / pr.z, dark) {
+                    key.extend_from_slice(&layer.corners.began.to_le_bytes());
+                    key.extend_from_slice(&layer.shown.to_le_bytes());
+                }
+            }
+            key.extend_from_slice(&self.over.len().to_le_bytes());
+            key.extend_from_slice(&scene_overlay::digest(&self.over).to_le_bytes());
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
                 match self.stage.scene(
                     &self.mesh,
@@ -142,7 +135,8 @@ impl SceneCanvas {
                     dark,
                     Some(s),
                     dots,
-                    [&band, &solid],
+                    floor,
+                    &self.over,
                 ) {
                     Ok(bitmap) => {
                         // Drawn without the robot: not to be kept.

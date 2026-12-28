@@ -72,7 +72,7 @@ impl Shown {
             counts: s.transfers.counts,
             last_event: s.transfers.events.back().map(|e| e.0),
             rays: (s.rays.len(), s.rays.iter().map(|ray| ray.ns).max()),
-            cloud: (s.cloud.began, s.cloud.len()),
+            cloud: (s.cloud.points.began, s.cloud.points.len()),
             trail: (
                 s.trail.len(),
                 s.trail.last().map(|p| (p[0].to_bits(), p[1].to_bits())),

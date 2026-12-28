@@ -2,12 +2,11 @@
 //! The run's point cloud as far as the window has it. A thread of its own
 //! reads it while the choice is on, so that nothing is copied otherwise, and
 //! holds the run, so that the cloud can be asked for after the run has ended.
-use crate::drawing::Ink;
+use crate::{chunks::Chunks, drawing::Ink};
 use std::{
     cell::Cell,
     io,
     sync::{
-        atomic::{AtomicU64, Ordering},
         mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender},
         Arc,
     },
@@ -36,13 +35,10 @@ pub fn colours() -> [[f32; 3]; 2] {
 /// A read: whether the cloud began anew with it, and its points.
 type Batch = (bool, Vec<CloudRow>);
 
-/// The points in the order they were seen. They only grow while `began` stays,
-/// so that a renderer adds to its buffers what it does not have yet.
+/// The points in the order they were seen. They only grow while the list stays
+/// the same, so that a renderer adds to its buffers what it does not have yet.
 pub struct PointCloud {
-    /// Each of [`CHUNK`] points but the last.
-    pub chunks: Vec<Vec<CloudRow>>,
-    /// Which cloud this is, of all the runs: 0 before the first point.
-    pub began: u64,
+    pub points: Chunks<CloudRow, CHUNK>,
     wanted: Sender<bool>,
     news: Receiver<Batch>,
     on: Cell<bool>,
@@ -57,22 +53,11 @@ impl PointCloud {
             .name("sweepersim-cloud".into())
             .spawn(move || follow(&run, &asked, &tell))?;
         Ok(Self {
-            chunks: Vec::new(),
-            began: 0,
+            points: Chunks::default(),
             wanted,
             news,
             on: Cell::new(false),
         })
-    }
-
-    pub fn len(&self) -> usize {
-        self.chunks
-            .last()
-            .map_or(0, |last| (self.chunks.len() - 1) * CHUNK + last.len())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.chunks.is_empty()
     }
 
     /// Whether the window shows the cloud.
@@ -89,21 +74,11 @@ impl PointCloud {
         }
     }
 
-    fn add(&mut self, anew: bool, mut rows: &[CloudRow]) {
+    fn add(&mut self, anew: bool, rows: &[CloudRow]) {
         if anew {
-            self.chunks.clear();
-            static BEGUN: AtomicU64 = AtomicU64::new(1);
-            self.began = BEGUN.fetch_add(1, Ordering::Relaxed);
+            self.points.clear();
         }
-        while !rows.is_empty() {
-            if self.chunks.last().is_none_or(|c| c.len() == CHUNK) {
-                self.chunks.push(Vec::with_capacity(CHUNK));
-            }
-            let last = self.chunks.last_mut().expect("just made");
-            let (now, rest) = rows.split_at(rows.len().min(CHUNK - last.len()));
-            last.extend_from_slice(now);
-            rows = rest;
-        }
+        self.points.extend(rows);
     }
 }
 
@@ -146,23 +121,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_fill_the_chunks_and_a_cloud_begun_anew_drops_them() {
+    fn a_cloud_begun_anew_drops_the_points() {
         let (wanted, _asked) = channel();
         let (_tell, news) = sync_channel(1);
         let mut cloud = PointCloud {
-            chunks: Vec::new(),
-            began: 0,
+            points: Chunks::default(),
             wanted,
             news,
             on: Cell::new(false),
         };
         let rows = |n| vec![CloudRow::default(); n];
         cloud.add(true, &rows(CHUNK - 1));
-        let began = cloud.began;
+        let began = cloud.points.began;
         cloud.add(false, &rows(3));
-        assert_eq!((cloud.chunks.len(), cloud.len()), (2, CHUNK + 2));
+        assert_eq!(cloud.points.len(), CHUNK + 2);
         cloud.add(true, &rows(5));
-        assert_eq!((cloud.chunks.len(), cloud.len()), (1, 5));
-        assert_ne!(cloud.began, began);
+        assert_eq!(cloud.points.len(), 5);
+        assert_ne!(cloud.points.began, began);
     }
 }

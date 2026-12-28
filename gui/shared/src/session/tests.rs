@@ -179,7 +179,7 @@ fn the_cloud_is_whole_when_it_is_asked_for_after_the_run() {
     let mut s = Session::start(libraries()).unwrap();
     wait(&mut s, Session::has_scanned);
     end(&mut s);
-    assert!(s.cloud.is_empty());
+    assert!(s.cloud.points.is_empty());
     s.refresh_view(
         crate::scene_view::SceneView {
             cloud: true,
@@ -187,7 +187,7 @@ fn the_cloud_is_whole_when_it_is_asked_for_after_the_run() {
         },
         0,
     );
-    wait(&mut s, |s| !s.cloud.is_empty());
+    wait(&mut s, |s| !s.cloud.points.is_empty());
 }
 
 #[test]

@@ -5,6 +5,7 @@ use naui_core::{Bitmap, Painter, Rect};
 use std::sync::Arc;
 use sweepersim_gui_shared::robot_model::Image;
 use sweepersim_gui_shared::scene::Display;
+use sweepersim_gui_shared::scene_overlay::Vertex;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
     robot_model::{self, Camera, Mat4, Model},
@@ -213,13 +214,17 @@ impl Stage {
                 if triangles.is_empty() || triangles.len() > 5_100_000 {
                     return Err(s::fault_invalid_floor_geometry());
                 }
-                let mut vertex = Vec::with_capacity(triangles.len() * 52);
-                for v in triangles {
-                    for f in v.iter().copied().chain([-1., 0., 0., 0.]) {
-                        vertex.extend_from_slice(&f.to_le_bytes());
-                    }
-                }
-                renderer.upload(&vertex, &[], Vec::new(), &[]).map_err(dx)?;
+                let vertices: Vec<_> = triangles
+                    .iter()
+                    .map(|v| {
+                        let byte = |i: usize| (v[i] * 255.).round() as u8;
+                        Vertex {
+                            at: [v[0], v[1], v[2]],
+                            colour: [byte(6), byte(7), byte(8), 255],
+                        }
+                    })
+                    .collect();
+                renderer.upload_flat(&vertices).map_err(dx)?;
             }
             Display::Drawing(model) => {
                 let (bytes, groups, images) = prepare(model, 0.);
@@ -274,7 +279,8 @@ impl Stage {
         dark: bool,
         run: Option<&Session>,
         dots: Option<f32>,
-        overlay: [&[u8]; 2],
+        floor: Option<f64>,
+        overlay: &[Vertex],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
             self.gpu = Some(self.house(geometry)?);
@@ -312,6 +318,8 @@ impl Stage {
         self.pixels.resize((w * h * 4) as usize, 0);
         let gpu = self.gpu.as_mut().unwrap();
         gpu.show_cloud(run.map(|run| &run.cloud).zip(dots))
+            .map_err(dx)?;
+        gpu.show_floor(run.map(|run| &run.motion.floor).zip(floor), dark)
             .map_err(dx)?;
         let (solid, glass) = match &self.drawing {
             Some([solid, glass]) => (solid.as_slice(), Some(glass.as_slice())),
@@ -360,7 +368,8 @@ impl Stage {
                 true,
                 None,
                 None,
-                [&[], &[]],
+                None,
+                &[],
             )?;
             let mid = (((h / 2) * w + w / 2) * 4) as usize;
             if stage.pixels[mid..mid + 4] != [255, 0, 0, 255] || stage.pixels[0] > 64 {

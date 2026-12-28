@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native GTK4 front end. Simulation, telemetry and session state live in Rust outside the toolkit.
+mod appended;
 mod controls;
 mod dock;
 mod dots;
 mod draw;
+mod floor;
 mod inspector;
 mod mcu_page;
 mod mechanics_page;
