@@ -75,7 +75,7 @@ fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn Robot>, String> {
 }
 
 const fn class(open: fn(Setup) -> Result<Box<dyn Robot>, String>) -> Class {
-    Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open }
+    Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open, link: |_| None }
 }
 const RUNS: Class = class(|setup| fake(setup, FakeFault::Nothing));
 const FAILS_TO_LOAD: Class = class(|_| Err("cannot load".into()));
@@ -662,10 +662,59 @@ fn a_virtualised_processor_offers_its_keys_and_no_cap_fault() {
     let mut virtualised = config(None);
     let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
     virtualised.slots = [(SlotId("linux".into()), flash)].into();
-    let capabilities = super::images_for(&virtualised, &["start", "dock"]);
+    let capabilities = super::images_for(&virtualised, &k10());
     assert!(!capabilities.fault_kinds.contains("cap_pressed"));
     assert!(capabilities.fault_kinds.contains("bin_removed"), "{:?}", capabilities.fault_kinds);
     assert_eq!(capabilities.buttons, ["dock", "start"].map(String::from).into());
+}
+
+fn k10() -> crate::description::Robot {
+    crate::description::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf")).unwrap()
+}
+
+/// The commands and the console of the radio link are those of a run of a
+/// flash image of a robot whose description wires the link.
+#[test]
+fn a_flash_image_takes_commands_over_the_radio_link() {
+    let mut run = config(None);
+    let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
+    run.slots = [(SlotId("linux".into()), flash)].into();
+    let with = super::images_for(&run, &k10());
+    assert_eq!(with.commands.iter().map(|command| command.id).collect::<Vec<_>>(), ["clean", "dock"]);
+    let console = with.mcu_console.clone().unwrap();
+    assert_eq!(console.0, "linux.radio_link");
+    assert!(with.channels.iter().any(|channel| channel.id == console && !channel.can_inject));
+    assert!(with.supports_input(&Input::Command { id: "clean".into() }.target()));
+
+    let mut unwired = k10();
+    unwired.wires.remove("radio_link");
+    let kernel = ImageArtifacts::Kernel { image: "Image".into(), tree: "dtb".into(), initrd: None };
+    let mut own = run.clone();
+    own.slots = [(SlotId("linux".into()), SlotImage::Custom { artifacts: kernel })].into();
+    for capabilities in [super::images_for(&run, &unwired), super::images_for(&own, &k10())] {
+        assert!(capabilities.commands.is_empty());
+        assert_eq!(capabilities.mcu_console, None);
+        assert!(!capabilities.channels.iter().any(|channel| channel.id == console));
+    }
+    // Firmware libraries have no link to stand in for.
+    let library = super::native_for(&k10());
+    assert!(library.commands.is_empty() && library.mcu_console.is_none());
+}
+
+#[test]
+fn a_command_is_taken_by_name_and_only_where_the_run_has_it() {
+    let command = |id: &str| Injection { when: Landing::NextBoundary, input: Input::Command { id: id.into() } };
+    let none = handle(native_capabilities(None).unwrap(), Some(1000), false);
+    assert!(matches!(none.inject(key(0), command("clean")), Err(SessionError::Unsupported { .. })));
+    let mut run = config(None);
+    let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
+    run.slots = [(SlotId("linux".into()), flash)].into();
+    let session = handle(super::images_for(&run, &k10()), Some(1000), false);
+    session.start(key(0)).unwrap();
+    let refused = SessionError::InvalidArgument { detail: "no command named pause".into() };
+    assert_eq!(session.inject(key(0), command("pause")), Err(refused));
+    assert!(session.inject(key(0), command("clean")).is_ok());
+    session.stop(key(0)).unwrap();
 }
 
 #[test]

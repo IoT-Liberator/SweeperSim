@@ -159,7 +159,8 @@ fn reply(session: &AppSession, state: &RunState) -> Value {
         SessionState::Stopped => "stopped",
         SessionState::Failed => "failed",
     };
-    json!({"state": name, "robot": session.robot(), "ns": state.ns, "error": state.error})
+    json!({"state": name, "robot": session.robot(), "ns": state.ns, "error": state.error,
+        "commands": super::catalog::commands(session.commands()), "mcu_console": session.mcu_console()})
 }
 
 fn command(session: &AppSession, command: &Value) -> Result<Value, String> {
@@ -202,6 +203,13 @@ fn input(session: &AppSession, value: &Value) -> Result<(), String> {
         let id = button["id"].as_str().ok_or("a button has a name")?.into();
         let hold = button["hold_ms"].as_u64().unwrap_or(250);
         return session.input(Input::Button { id, hold: VirtualDuration(hold * 1_000_000) });
+    }
+    if let Some(command) = value.get("command") {
+        let id: String = command["id"].as_str().ok_or("a command has a name")?.into();
+        if command.get("values").is_some_and(|values| *values != json!({})) {
+            return Err(format!("the command {id} takes no values"));
+        }
+        return session.input(Input::Command { id });
     }
     if let Some(&[forward_m_s, yaw_rad_s]) = value.get("drive").and_then(numbers).as_deref() {
         return session.input(Input::Drive { forward_m_s, yaw_rad_s });

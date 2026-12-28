@@ -73,6 +73,15 @@ pub enum FaultValue {
     Text(String),
 }
 
+/// A command that the phone app gives a robot through its radio processor. It
+/// is not a panel button.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RobotCommand {
+    pub id: &'static str,
+    /// Its name for a user; the message's code is its key in the string table.
+    pub title: crate::messages::Message<'static>,
+}
+
 /// Inputs applied to simulated hardware or the simulated world.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
@@ -91,6 +100,10 @@ pub enum Input {
     Drive {
         forward_m_s: f64,
         yaw_rad_s: f64,
+    },
+    /// One of the robot's [`RobotCommand`]s.
+    Command {
+        id: String,
     },
 }
 
@@ -125,6 +138,7 @@ impl Input {
             Self::Bus { channel, .. } => InjectionTarget::Bus(channel.clone()),
             Self::Fault(fault) => InjectionTarget::Fault(fault.kind.clone()),
             Self::Drive { .. } => InjectionTarget::Drive,
+            Self::Command { .. } => InjectionTarget::Command,
         }
     }
 }

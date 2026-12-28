@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{
     Milestone,
-    ChannelDescriptor, ChannelId, ChannelKind, Direction, SignalDescriptor, SlotId, StampTiming,
+    ChannelDescriptor, ChannelId, ChannelKind, Direction, RobotCommand, SignalDescriptor, SlotId, StampTiming,
     StepUnit, VirtualDuration, VirtualTime,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +31,7 @@ pub enum InjectionTarget {
     Bus(ChannelId),
     Fault(String),
     Drive,
+    Command,
 }
 
 /// Session operations an adapter implements for a backend. Operations
@@ -102,6 +103,11 @@ pub struct Capabilities {
     pub drive: bool,
     /// What a run can wait for.
     pub milestones: BTreeSet<Milestone>,
+    /// The commands the run takes.
+    pub commands: &'static [RobotCommand],
+    /// The channel of the console that stands beside the Linux one, in a run
+    /// that has it: the MCU's, or that of a link to a processor stood in for.
+    pub mcu_console: Option<ChannelId>,
 }
 
 impl Capabilities {
@@ -128,6 +134,7 @@ impl Capabilities {
             }),
             InjectionTarget::Fault(kind) => self.fault_kinds.contains(kind),
             InjectionTarget::Drive => self.drive,
+            InjectionTarget::Command => !self.commands.is_empty(),
         }
     }
 }

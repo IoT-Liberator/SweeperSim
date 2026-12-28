@@ -48,7 +48,8 @@ typedef struct sweepersim_session sweepersim_session;
    {"version":1,"robots":[...]} once.
    A robot: name, sdf, geometry, profile, libraries_only (why it takes no
    emulated processor, or null), buttons (the panel keys it has, of start,
-   dock and spot), library_robot_map (a run of firmware libraries tells the
+   dock and spot), commands (those of the phone app that a run of its flash
+   image takes: [{"id", "title": key in the string table}]), library_robot_map (a run of firmware libraries tells the
    robot's own map and path), removable (the parts a hand can take off it: id of bin,
    cloth or tank; fitted, when a run starts; and libraries, whether a
    firmware library is told of it), processors, choices and offered:
@@ -107,6 +108,9 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
      {"step": ns}               run that long and return when paused
      {"pace": "real_time" | "maximum" | factor}   a factor of 1 is real time
      {"input": {"button": {"id": "start"|"dock"|"spot"|"cap", "hold_ms": n}}}
+     {"input": {"command": {"id": "clean", "values": {}}}}
+                                a command of the robot's phone app, one of the
+                                reply's "commands"; none takes a value yet
      {"input": {"drive": [m_per_s, rad_per_s]}}
      {"input": {"place": [x_m, y_m, yaw_rad]}}
      {"input": {"console": "bytes for the Linux console, in hexadecimal"}}
@@ -117,7 +121,9 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
      "info"
      "stop"                     end the run and close its files
    The reply is {"state": "created"|"paused"|"running"|"stopped"|"failed",
-   "robot": name, "ns": virtual time reached, "error": sentence or null}.
+   "robot": name, "ns": virtual time reached, "error": sentence or null,
+   "commands": [{"id", "title": key in the string table}],
+   "mcu_console": the channel of the run's MCU console, or null}.
    "error" says why the run failed, or, in the reply to "stop" and after, why
    its recording is not whole. An MCU alone whose chip stops on a fault does
    not fail: it pauses, and sweepersim_mcu_v1 says why. */

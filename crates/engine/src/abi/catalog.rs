@@ -3,7 +3,7 @@
 
 use crate::host::{EngineHost, HostSettings};
 use crate::description::ImageKind;
-use crate::session::{Geometry, RangerKind, RobotDescriptor, SessionHost};
+use crate::session::{Geometry, RangerKind, RobotCommand, RobotDescriptor, SessionHost};
 use serde_json::{json, Value};
 use std::{
     ffi::{c_char, c_int, c_void, CStr},
@@ -92,7 +92,12 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
         .collect();
     json!({"name": r.model.id, "sdf": r.model.sdf.to_string_lossy(), "geometry": geometry(&r.geometry),
         "profile": r.profile, "processors": processors, "choices": choices,
-        "libraries_only": r.libraries_only, "library_robot_map": r.library_robot_map, "buttons": r.buttons, "removable": removable, "offered": offered})
+        "libraries_only": r.libraries_only, "library_robot_map": r.library_robot_map, "buttons": r.buttons, "commands": commands(r.commands), "removable": removable, "offered": offered})
+}
+
+/// Commands as the apps list them, each with the key of its title.
+pub(super) fn commands(commands: &[RobotCommand]) -> Vec<Value> {
+    commands.iter().map(|c| json!({"id": c.id, "title": c.title.code()})).collect()
 }
 
 fn geometry(g: &Geometry) -> Value {

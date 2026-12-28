@@ -27,8 +27,8 @@ use crate::{
     processor::{Inspect, Inspected},
     description::Robot as Description,
     session::{
-        Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, SceneState, SessionError, SlotId, SlotImage, StampTiming,
-        VirtualTime,
+        Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, RobotCommand, SceneState, SessionError, SlotId, SlotImage,
+        StampTiming, VirtualTime,
     },
 };
 use std::{
@@ -228,6 +228,21 @@ pub(crate) enum SessionOption {
     TimedPress,
 }
 
+/// The serial link to a processor that the class stands in for, over which a
+/// run of a flash image takes commands.
+pub(crate) struct CommandLink {
+    pub commands: &'static [RobotCommand],
+    /// The slot of the processor that the link's wire names.
+    pub slot: String,
+    /// The channel of the console that shows what goes over the link.
+    pub console: String,
+}
+
+/// The [`Class::link`] of a robot that takes no commands.
+pub(crate) fn no_link(_: &Description) -> Option<CommandLink> {
+    None
+}
+
 /// What the program knows of a model: the one place that chooses by a board.
 pub(crate) struct Class {
     /// The `sim:board` of its descriptions.
@@ -241,6 +256,8 @@ pub(crate) struct Class {
     /// on every board ([`library::TAKES`]).
     pub takes: fn(&Description, &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption],
     pub open: fn(Setup) -> Result<Box<dyn Robot>, String>,
+    /// The command link of a robot of this description, if it has one.
+    pub link: fn(&Description) -> Option<CommandLink>,
 }
 
 const CLASSES: [&Class; 4] =

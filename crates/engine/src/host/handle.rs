@@ -897,6 +897,11 @@ impl Session for Handle {
                 return invalid(format!("no button named {id}"));
             }
         }
+        if let Input::Command { id } = &request.input {
+            if !self.capabilities.commands.iter().any(|command| command.id == id) {
+                return invalid(format!("no command named {id}"));
+            }
+        }
         let mut control = lock(&self.control);
         let mut status = self.check(key)?;
         let at = match request.when {

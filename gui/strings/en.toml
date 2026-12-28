@@ -779,6 +779,10 @@ mixed_firmware_library = "Firmware libraries cannot be combined with emulated pr
 coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a register library." }
 coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a register library." }
 
+[engine.command]
+clean = "Start cleaning"
+dock = "Return to station"
+
 [engine.library]
 outdated = { args = { file = "str" }, text = "{file} was built for a firmware interface that SweeperSim no longer has. See docs/moving-older-firmware.md for the rebuild steps." }
 recording_outdated = "This recording has a format that SweeperSim no longer reads. Record the run again."

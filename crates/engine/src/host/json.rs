@@ -468,6 +468,8 @@ pub fn capabilities(caps: &Capabilities) -> String {
         .raw("slots", &slots.finish())
         .opt("focus_mcu", caps.focus_mcu.as_ref().map(|s| quoted(&s.0)))
         .raw("buttons", &array(caps.buttons.iter().map(|b| quoted(b))))
+        .raw("commands", &array(caps.commands.iter().map(|c| quoted(c.id))))
+        .opt("mcu_console", caps.mcu_console.as_ref().map(|c| quoted(&c.0)))
         .raw(
             "channels",
             &array(caps.channels.iter().map(|c| {
