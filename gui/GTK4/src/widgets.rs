@@ -279,7 +279,13 @@ impl Log {
                 self.touched.set(None);
             }
         }
-        if update_text(&self.view, text) || !at_end {
+        let update = update_text(&self.view, text);
+        if update == Update::Replaced {
+            // What the reader had scrolled to is gone, as when a run begins.
+            self.follows.set(true);
+            self.touched.set(None);
+        }
+        if update != Update::None || !at_end {
             self.go_on();
         }
     }
@@ -316,15 +322,24 @@ fn may_scroll(event: &gdk::Event) -> bool {
     }
 }
 
-/// Shows `text`, and says whether it is new. Lines that stay are left as they
+/// What new text did to the text shown.
+#[derive(PartialEq)]
+pub(crate) enum Update {
+    None,
+    /// Some of its lines stayed.
+    WentOn,
+    Replaced,
+}
+
+/// Shows `text`, and says what that changed. Lines that stay are left as they
 /// are: GTK lays out each line it is given, and a whole console ten times a
 /// second is more than it gets done beside a moving run.
-pub(crate) fn update_text(w: &gtk::TextView, text: &str) -> bool {
+pub(crate) fn update_text(w: &gtk::TextView, text: &str) -> Update {
     let b = w.buffer();
     let (a, z) = b.bounds();
     let shown = b.text(&a, &z, false);
     if shown == text {
-        return false;
+        return Update::None;
     }
     if let Some((gone, new)) = consoles::moved_on(&shown, text) {
         b.set_enable_undo(false);
@@ -332,10 +347,11 @@ pub(crate) fn update_text(w: &gtk::TextView, text: &str) -> bool {
             b.delete(&mut b.start_iter(), &mut first);
         }
         b.insert(&mut b.end_iter(), new);
+        Update::WentOn
     } else {
         b.set_text(text);
+        Update::Replaced
     }
-    true
 }
 
 pub(crate) fn horizontal(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
