@@ -3,14 +3,12 @@ import AppKit
 import SceneKit
 import simd
 
-/// A robot as a SceneKit subtree in SDF metres (+X forward, +Y left, +Z up),
-/// with its station. The engine poses its joints.
+/// A robot as a SceneKit subtree in SDF metres (+X forward, +Y left, +Z up).
+/// The engine poses its joints.
 @MainActor final class MechanicsRig {
   private typealias V = SIMD3<Float>
   let profile: UInt32
   let root = SCNNode()
-  /// Nil for a robot without a station mesh.
-  let station: SCNNode?
   /// Metres: the shell's radius, and half the height of the robot.
   let radius, centre: Float
   let mainRPM, sideRPM: Double
@@ -49,19 +47,7 @@ import simd
     bones = body.bones
     root.simdScale = V(repeating: 0.001)
     for node in body.bones.values { root.addChildNode(node) }
-    var lamps = body.lamps
-    if let half = mesh.station {
-      let nodes = RobotNodes(half, fittedAtStart: mesh.fittedAtStart, accent: accent, artwork: nil)
-      let station = SCNNode()
-      station.name = "station"
-      station.simdScale = V(repeating: 0.001)
-      for node in nodes.bones.values { station.addChildNode(node) }
-      self.station = station
-      lamps += nodes.lamps
-    } else {
-      station = nil
-    }
-    self.lamps = lamps
+    lamps = body.lamps
     guard let presentation = RigPresentation(library: library, bones: body.bones, pivots: manifest.pivots)
     else { throw RobotMesh.Failure(errorDescription: L.errorModel) }
     self.presentation = presentation

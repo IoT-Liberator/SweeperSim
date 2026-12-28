@@ -188,7 +188,7 @@ private struct SceneContent: View {
     return ZStack {
       if let dock = sceneFile.dock {
         FollowShift(source: source, camera: camera, sample: at) { shifted in
-          Label(L.mechDock, systemImage: "bolt.fill")
+          Label(L.sceneDock, systemImage: "bolt.fill")
             .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
             .position(shifted.project(dock[0], dock[1], 0.1))

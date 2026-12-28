@@ -54,7 +54,6 @@ impl Screen {
             for (i, key) in VIEWS.iter().enumerate() {
                 if self.view != i && sel == get::<IInspectable>(&self.root, key)? {
                     self.view = i;
-                    get::<ComboBox>(&self.root, "Inspector")?.SetSelectedIndex([1, 4, 0][i])?;
                     self.show("Extras", false)?;
                     focus_play_after_the_click()?;
                 }
@@ -108,7 +107,7 @@ impl Screen {
             twin.Clear()?;
             mini.Append(&detail)?
         }
-        if self.view == 0 && twin.Size()? == 0 {
+        if self.view != 1 && twin.Size()? == 0 {
             mini.Clear()?;
             twin.Append(&detail)?
         }
@@ -122,12 +121,13 @@ impl Screen {
         let width = self.root.ActualWidth()?;
         self.show("FloorBar", sim)?;
         self.show("DiagramTitle", focus)?;
-        self.show("StatsPanel", mech)?;
+        self.show("JointsPanel", mech)?;
         if mech {
             self.show_preview_controls()?;
         }
-        self.show("RobotPanel", sim)?;
-        self.show("Telemetry", sim)?;
+        // The robot's column is the same in Simulation and in Mechanics.
+        self.show("RobotPanel", !focus)?;
+        self.show("Telemetry", !focus)?;
         self.show("Activity", focus)?;
         self.show("BenchStep", self.sim.config.bench())?;
         let map = parts.map_mode(self.pick("MapMode")? as u32);
@@ -145,8 +145,8 @@ impl Screen {
         self.show("DockMcu", parts.motor_controller)?;
         self.show("DockAnalyzer", parts.motor_controller)?;
         self.show("RobotLayer", parts.robot_map)?;
-        if sim {
-            self.show_simulation()?;
+        if !focus {
+            self.show_robot_column()?;
         }
         if focus {
             self.show_processor()?;
@@ -222,17 +222,11 @@ impl Screen {
             },
         ))?;
         get::<AppBarButton>(&self.root, "Play")?.SetLabel(&HSTRING::from(title))?;
-        let inspector = self.pick("Inspector")? as u32;
-        if inspector == 5 {
-            if let Err(e) = self.sim.electrical() {
-                self.problem = e;
-            }
-        }
         self.history = self
             .sim
             .history_tick(get::<Slider>(&self.root, "Seek")?.Value()? / 1000.);
         if mech {
-            self.block("Stats", &self.sim.report(inspector, self.history))?;
+            self.block("Joints", &self.sim.report(0, self.history))?;
         }
         if self.view != 2 {
             self.show_dock()?;

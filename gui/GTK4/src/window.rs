@@ -7,7 +7,8 @@ use crate::menu::{menu, PartsMenu};
 use crate::refresh::Choices;
 use crate::self_test;
 use crate::simulation_page::{
-    robot_card, scene_view, scope_controls, telemetry_card, RobotCard, ScenePane, TelemetryCard,
+    column_split, joints_card, robot_card, scene_view, scope_controls, telemetry_card, RobotCard,
+    ScenePane, TelemetryCard,
 };
 use crate::widgets::{action, bx, combo, label, pad, scroll, strs, update_text};
 use crate::{Shared, State};
@@ -52,18 +53,14 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
     let maps = scope_controls(&state, &win, &pane.extra);
-    let sidebar = adw::OverlaySplitView::builder()
-        .content(&pane.card)
-        .sidebar(&scroll(&card.details))
-        .sidebar_position(gtk::PackType::End)
-        .min_sidebar_width(430.)
-        .max_sidebar_width(440.)
-        .sidebar_width_fraction(0.32)
-        .build();
+    let joints = joints_card(&card.details);
+    let column = scroll(&card.details);
+    let sidebar = column_split(&pane.card);
+    sidebar.set_sidebar(Some(&column));
     pane.page.append(&sidebar);
 
     let focus = focus_page(&state, &win, pages, &mut areas);
-    let mech = mechanics_page(&state, &win, pages, &mut areas);
+    let mech = mechanics_page(&state, &win, pages, &mut areas, &sidebar);
     let consoles = consoles(&state);
     let analyzer = analyzer(&state, &mut areas);
     let dock = dock();
@@ -102,6 +99,8 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
         card,
         telemetry,
         sidebar,
+        column,
+        joints,
         focus,
         mech,
         consoles,
@@ -161,6 +160,10 @@ pub(crate) struct Ui {
     card: RobotCard,
     telemetry: TelemetryCard,
     sidebar: adw::OverlaySplitView,
+    /// The robot's column, which the Simulation and Mechanics pages share.
+    column: gtk::ScrolledWindow,
+    /// Its section of joint values: the card and what it says.
+    joints: (gtk::Box, gtk::Label),
     focus: Focus,
     mech: Mechanics,
     consoles: Consoles,
@@ -184,7 +187,7 @@ impl Ui {
             self_test::SelfTest::new(
                 mode,
                 self.mech.models.clone(),
-                self.mech.subjects.clone(),
+                self.joints.0.clone(),
                 self.shell.play.clone(),
                 self.card.key_buttons[0].clone(),
                 self.shell.pages.clone(),
@@ -279,12 +282,11 @@ impl Ui {
     /// The controls after a session was replaced.
     fn new_session(&self, state: &Shared) {
         let area = &self.pane.mesh_area;
-        let (models, subjects) = (&self.mech.models.button, &self.mech.subjects.button);
+        let models = &self.mech.models.button;
         let (seek, review) = (&self.mech.seek, &self.analyzer.review);
         let pages = &self.shell.pages;
         area.set_visible(!state.borrow().mesh.is_empty());
         models.set_label(&format!("{}  ▾", s::mech_follow()));
-        subjects.set_label(&format!("{}  ▾", s::mech_robot_and_dock()));
         seek.set_value(1.);
         review.set_value(1.);
         if state.borrow().settings.bench() {
@@ -302,7 +304,7 @@ impl Ui {
     /// Wide or narrow layout, and what the visible page needs.
     fn arrange(&self, win: &adw::ApplicationWindow, compact: &Cell<Option<bool>>) {
         let pages = &self.shell.pages;
-        let (models, subjects) = (&self.mech.models.button, &self.mech.subjects.button);
+        let models = &self.mech.models.button;
         let diagram = &self.focus.diagram;
         let Dock {
             dock,
@@ -332,8 +334,27 @@ impl Ui {
         dock.set_visible(!mech);
         if !mech {
             models.set_active(false);
-            subjects.set_active(false);
         }
+        self.move_column(mech);
+    }
+
+    /// The column goes to the page in front, with the joint values in Mechanics.
+    fn move_column(&self, mech: bool) {
+        let split = |page: &gtk::Box| {
+            page.first_child()
+                .and_downcast::<adw::OverlaySplitView>()
+                .expect("a page with the column")
+        };
+        let (to, from) = if mech {
+            (split(&self.mech.page), &self.sidebar)
+        } else {
+            (self.sidebar.clone(), &split(&self.mech.page))
+        };
+        if to.sidebar().is_none() {
+            from.set_sidebar(gtk::Widget::NONE);
+            to.set_sidebar(Some(&self.column));
+        }
+        self.joints.0.set_visible(mech);
     }
 
     /// Which controls work with this board; the MCU's trace follows what shows it.
@@ -422,7 +443,6 @@ impl Ui {
             ..
         } = &self.focus;
         let Mechanics {
-            joints,
             rollers,
             plate,
             caption,
@@ -461,7 +481,9 @@ impl Ui {
                 sweepersim_gui_shared::drawing::twin_height(&e.geometry) as i32
             );
             twin.update_property(&[gtk::accessible::Property::Label(&e.sensor_summary())]);
-            joints.set_label(&e.report(0, s.cursor));
+            if self.joints.0.is_visible() {
+                self.joints.1.set_label(&e.report(0, s.cursor));
+            }
             title.set_label(&format!(
                 "{}  ·  {}",
                 robot_model::name_of(e.config.robot_value()),
@@ -484,8 +506,8 @@ impl Ui {
             }
             recent.set_label(&e.transfers(s.bus));
             let preview = robot_model::Preview::active(s.camera, e);
-            rollers.set_visible(preview && s.camera.subject != 2);
-            plate.set_sensitive(s.plate && s.camera.subject != 2);
+            rollers.set_visible(preview);
+            plate.set_sensitive(s.plate);
             caption.set_label(&format!(
                 "{}   ·   {}   ·   {}   ·   {}",
                 if preview {

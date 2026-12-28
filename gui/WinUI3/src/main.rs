@@ -225,14 +225,10 @@ impl Screen {
                 self.show("Placement", false)?;
                 self.problem.clear();
             }
-            "InspectWindow" | "FullCpu" | "MechInspector" => {
+            "InspectWindow" | "FullCpu" => {
                 self.open_panel(false)?;
                 if let Some(panel) = &self.inspector {
-                    panel.choose_inspector(match cmd {
-                        "FullCpu" => 4,
-                        "InspectWindow" => 1,
-                        _ => self.pick("Inspector")?,
-                    })?;
+                    panel.choose_inspector(if cmd == "FullCpu" { 4 } else { 1 })?;
                 }
             }
             "OpenScene" => self.click("Sim")?,
@@ -274,10 +270,7 @@ impl Screen {
             }
             "Top" => self.stage.camera.preset(1),
             "Under" => self.stage.camera.preset(2),
-            "Label" if self.stage.has_plate() => {
-                get::<ComboBox>(&self.root, "Subject")?.SetSelectedIndex(0)?;
-                self.stage.camera.preset(3);
-            }
+            "Label" if self.stage.has_plate() => self.stage.camera.preset(3),
             "Fit" => self.stage.camera.preset(0),
             "Sim" | "Focus" | "Mech" => {
                 self.view = match cmd {
@@ -286,7 +279,6 @@ impl Screen {
                     _ => 2,
                 };
                 self.select_view()?;
-                get::<ComboBox>(&self.root, "Inspector")?.SetSelectedIndex([1, 4, 0][self.view])?;
                 self.update_panels()?;
             }
             _ => self.settings_action(cmd)?,

@@ -66,7 +66,7 @@ struct RobotCommands: Commands {
         ui.inspectorShown.toggle()
       }
       .keyboardShortcut("0", modifiers: [.command, .option])
-      .disabled(ui.screen != .simulation)
+      .disabled(ui.screen == .mcuFocus)
       Toggle(L.menuShowMcuChannels, isOn: $analyzer.showMCU)
         .keyboardShortcut("m", modifiers: [.command, .option])
         .disabled(!run.motorController)

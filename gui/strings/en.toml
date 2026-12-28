@@ -206,6 +206,7 @@ options = "Scene options and scopes"
 more = "More scene controls"
 
 [scene]
+dock = "Dock"
 name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
 loading = "Loading the scene…"
 pose = { args = { x = "str", y = "str", deg = "str" }, text = "X {x} m · Y {y} m · yaw {deg}°" }
@@ -576,17 +577,12 @@ attitude = "Body roll and pitch · °"
 
 [mech]
 preview = "Model preview"
-subject = "Show in Mechanics"
-robot = "Robot"
-robot_and_dock = "Robot and dock"
-dock = "Dock"
 neutral = "Neutral pose"
 live = "Live"
 last = "Last pose"
 top = "Top"
 underside = "Underside"
 label = "Label"
-dock_preview = "Charging dock preview"
 view_3d = "3D robot mechanics"
 main_brush = "Main brush"
 side_brush = "Side brush"

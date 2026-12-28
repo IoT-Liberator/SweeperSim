@@ -4,8 +4,9 @@
 use crate::draw;
 use crate::inspector::inspector_action;
 use crate::renderer::gl_area;
+use crate::simulation_page::beside;
 use crate::widgets::{
-    action, area, button, bx, check_button, combo, flex, gestures, label, pad, scroll, slider,
+    action, area, button, bx, check_button, combo, flex, gestures, label, slider,
 };
 use crate::window::page;
 use crate::{Shared, State};
@@ -19,11 +20,11 @@ use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::HZ;
 
 pub(crate) struct Mechanics {
+    /// The page, whose first child holds the robot's column beside it.
+    pub(crate) page: gtk::Box,
     pub(crate) stage: gtk::GLArea,
-    pub(crate) joints: gtk::Label,
     pub(crate) seek: gtk::Scale,
     pub(crate) models: Choice,
-    pub(crate) subjects: Choice,
     pub(crate) plate: gtk::Button,
     pub(crate) rollers: gtk::Box,
     pub(crate) caption: gtk::Label,
@@ -35,8 +36,11 @@ pub(crate) fn mechanics_page(
     win: &adw::ApplicationWindow,
     pages: &adw::ViewStack,
     areas: &mut Vec<gtk::DrawingArea>,
+    sidebar: &adw::OverlaySplitView,
 ) -> Mechanics {
-    let mech = page(pages, "mechanics", &s::screen_mechanics());
+    let mech = bx(V, 6);
+    let frame = page(pages, "mechanics", &s::screen_mechanics());
+    frame.append(&beside(sidebar, &mech));
     let stack = gtk::Stack::builder()
         .vexpand(true)
         .hhomogeneous(false)
@@ -49,22 +53,12 @@ pub(crate) fn mechanics_page(
     stage_shell.append(&stage);
     stack.add_titled(&stage_shell, Some("model"), "3D model");
     let charts = bx(V, 6);
-    let chartrow = bx(H, 8);
     let history = area(state, &s::physics_history(), |s, e, c, w, h| {
         draw::history(c, e, w, h, s.cursor, s.plot_span)
     });
     areas.push(history.clone());
     history.add_css_class("card");
-    chartrow.append(&history);
-    let joints = label("", "monospace");
-    joints.set_selectable(true);
-    pad(&joints, 12);
-    let jq = scroll(&joints);
-    jq.set_min_content_width(345);
-    // As wide as its longest line, where the window has the room.
-    jq.set_propagate_natural_width(true);
-    chartrow.append(&jq);
-    charts.append(&chartrow);
+    charts.append(&history);
     let ch = bx(H, 6);
     ch.append(&combo(
         state,
@@ -106,41 +100,17 @@ pub(crate) fn mechanics_page(
             s.camera.zoom = 1.;
         },
     );
-    let subjects = Choice::new(
-        &[
-            &s::robot_title(),
-            &s::mech_robot_and_dock(),
-            &s::mech_dock(),
-        ],
-        1,
-        state,
-        |s, i| {
-            s.camera.subject = i;
-            s.camera.plate = false;
-            s.camera.zoom = 1.;
-        },
-    );
-    models.link(&subjects);
-    subjects.link(&models);
     tools.append(&models.button);
-    tools.append(&subjects.button);
     tools.append(&flex());
     tools.append(&gtk::StackSwitcher::builder().stack(&stack).build());
     mech.append(&tools);
     let under = gtk::Overlay::builder().vexpand(true).child(&stack).build();
     under.add_overlay(&models.panel);
-    under.add_overlay(&subjects.panel);
-    subjects.panel.set_margin_start(218);
     mech.append(&under);
     let bar = bx(H, 4);
     bar.append(&action(state, &s::view_top(), |s| s.camera.preset(1)));
     bar.append(&action(state, &s::mech_underside(), |s| s.camera.preset(2)));
-    let subject = subjects.rows[0].clone();
-    let st = state.clone();
-    let plate = button(&s::mech_label(), move || {
-        subject.emit_clicked();
-        st.borrow_mut().camera.preset(3);
-    });
+    let plate = action(state, &s::mech_label(), |s| s.camera.preset(3));
     bar.append(&plate);
     bar.append(&inspector_action(state, win));
     bar.append(&flex());
@@ -165,11 +135,10 @@ pub(crate) fn mechanics_page(
     let caption = label("", "caption");
     stage_shell.append(&caption);
     Mechanics {
+        page: frame,
         stage,
-        joints,
         seek,
         models,
-        subjects,
         plate,
         rollers,
         caption,
@@ -241,15 +210,5 @@ impl Choice {
             panel: list,
             rows,
         }
-    }
-    pub fn link(&self, other: &Self) {
-        let weak = other.button.downgrade();
-        self.button.connect_toggled(move |b| {
-            if b.is_active() {
-                if let Some(other) = weak.upgrade() {
-                    other.set_active(false);
-                }
-            }
-        });
     }
 }
