@@ -409,10 +409,11 @@ mod tests {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes");
         for (name, file) in &offered {
             let file = checkout.join(file.strip_prefix(root().join("scenes")).unwrap());
-            assert_eq!(
-                crate::scene::Scene::read(&file).unwrap().name.as_ref(),
-                Some(name)
-            );
+            let scene = crate::scene::Scene::read(&file).unwrap();
+            assert_eq!(scene.name.as_ref(), Some(name));
+            // Packaging copies folders, so only this notices a missing drawing.
+            let drawn = crate::scene::mesh(&file, &scene).unwrap();
+            assert_eq!(drawn.is_empty(), scene.mesh.is_none(), "{name}");
         }
         assert_eq!(Settings::default_scene().scene, offered[0].1);
     }
