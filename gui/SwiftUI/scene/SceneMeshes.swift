@@ -70,19 +70,16 @@ func makeMeshNode(_ view: MeshView) -> SCNNode {
 /// not hide the room behind it. What is seen through comes after everything
 /// solid and hides nothing.
 @MainActor func makeDrawingNode(_ drawing: RobotMesh.Half) -> SCNNode {
-  let lit = 4
   let root = SCNNode()
   for node in RobotNodes(drawing, fittedAtStart: [], accent: .white, artwork: nil).bones.values {
     root.addChildNode(node)
   }
   root.enumerateHierarchy { node, _ in
-    node.categoryBitMask = lit
     if let material = node.geometry?.firstMaterial, material.transparency < 1 {
       material.writesToDepthBuffer = false
       node.renderingOrder = SceneOrder.seeThrough
     }
   }
-  SceneRobot.lights(lit, in: root)
   return root
 }
 

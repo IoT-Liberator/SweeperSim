@@ -268,7 +268,7 @@ extension SessionChecks {
   @MainActor static func checkRobotOverFloor(runtime: URL) throws {
     let robot = sceneRobot(nil)
     let mesh = try RobotMesh.read(RobotRecord.all[0].description, library: runtime)
-    try SceneRobot.stand(mesh, in: robot.childNodes[0], lights: SCNNode(), dark: false, library: runtime)
+    try SceneRobot.stand(mesh, in: robot.childNodes[0], dark: false, library: runtime)
     let brushes = BrushLayer()
     brushes.roller.band(SIMD3(0.25, 0.25, 0), SIMD3(0.25, 0.5, 0), SIMD3(0.75, 0.5, 0), SIMD3(0.75, 0.25, 0))
     brushes.tips.stroke(SIMD3(0.25, 0.25, 0), SIMD3(0.3, 0.25, 0), tick: 1)

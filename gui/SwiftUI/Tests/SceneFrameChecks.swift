@@ -46,6 +46,9 @@ extension SessionChecks {
             $0.renderingOrder == SceneOrder.echo && $0.geometry != nil
           }
           precondition(echoes.count == 2, "The mirrored echo is not drawn apart: \(echoes.count)")
+          let lights = renderer.scene!.rootNode.childNodes { node, _ in node.light != nil }.compactMap(\.light)
+          precondition(lights.filter { $0.type == .ambient }.count == 1, "The scene is lit twice")
+          precondition(lights.reduce(0) { $0 + $1.intensity } <= 1100)
           frames += 1
         }
       }

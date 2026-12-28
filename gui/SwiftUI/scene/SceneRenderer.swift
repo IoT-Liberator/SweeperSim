@@ -280,6 +280,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     let root = scene!.rootNode
     root.addChildNode(lens)
     pointOfView = lens
+    SceneRobot.lights(in: root)
     sceneNode = makeSceneNode(sceneFile, theme)
     root.addChildNode(sceneNode)
     skins.show(sceneFile.softPreview, in: root)
@@ -292,7 +293,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     root.addChildNode(chassis)
     root.addChildNode(robotMap.root)
     if let robot, let library, let place = chassis.childNodes.first {
-      SceneRobot.show(robot, in: place, lights: root, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] model, fault in
+      SceneRobot.show(robot, in: place, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] model, fault in
         self?.robotModel = model
         _ = model.fit(self?.changedParts ?? [:])
         self?.driver.stand(ScenePose(model.presentation))
