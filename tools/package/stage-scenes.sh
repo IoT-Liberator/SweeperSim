@@ -9,6 +9,7 @@ mkdir -p "$1"
 install -m 644 "$scenes/packaged.txt" "$1/"
 grep -v '^#' "$scenes/packaged.txt" | while IFS= read -r scene; do
   [ -n "$scene" ] || continue
+  [ -f "$scenes/$scene" ] || { echo "scenes/packaged.txt lists $scene, which is missing" >&2; exit 1; }
   from=$scene
   case $scene in */*) from=${scene%/*} ;; esac
   (cd "$scenes" && find "$from" -type f ! -name '.*') | while IFS= read -r file; do
