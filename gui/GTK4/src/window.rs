@@ -40,7 +40,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark)
     }
     let css = gtk::CssProvider::new();
-    css.load_from_string(".secondary {color: alpha(@window_fg_color,0.82);} .tile { background-color: alpha(@window_fg_color,0.045); padding: 5px 8px; border-radius: 6px; } .inset { padding: 10px 12px; } .console {font-size:0.88em;} .card togglebutton:checked {background-color:@accent_bg_color;color:@accent_fg_color;} ");
+    css.load_from_string(".secondary {color: alpha(@window_fg_color,0.82);} .tile { background-color: alpha(@window_fg_color,0.045); padding: 5px 8px; border-radius: 6px; } .inset { padding: 10px 12px; } .console {font-size:0.88em;} .over-scene {background-color:@popover_bg_color;color:@popover_fg_color;} .card togglebutton:checked {background-color:@accent_bg_color;color:@accent_fg_color;} ");
     gtk::style_context_add_provider_for_display(
         &gtk::prelude::WidgetExt::display(&win),
         &css,

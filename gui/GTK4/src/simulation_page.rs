@@ -85,6 +85,7 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     scene_tools.append(&layers);
     let angles = bx(H, 0);
     angles.add_css_class("card");
+    angles.add_css_class("over-scene");
     let iso_btn = toggle(state, &s::view_iso(), iso, |s, v| s.view.iso = v);
     let top = gtk::ToggleButton::with_label(&s::view_top());
     top.set_group(Some(&iso_btn));
@@ -97,6 +98,7 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     scene_tools.append(&angles);
     let zoom = bx(H, 0);
     zoom.add_css_class("card");
+    zoom.add_css_class("over-scene");
     let percent = label("100%", "caption");
     percent.add_css_class("numeric");
     let minus = action(state, "−", |s| {
