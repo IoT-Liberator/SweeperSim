@@ -12,7 +12,7 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
-    robot_model::{self, Mat4, Model, Part, SeeThrough, Vec3},
+    robot_model::{self, Mat4, Model, Part, Vec3},
     scene::Display,
     scene_overlay,
     scene_view::{Projection, SceneView},
@@ -197,6 +197,8 @@ impl Renderer {
             self.matrix("vp", camera);
             match mesh {
                 Display::Flat(vertices) => {
+                    house.forget();
+                    self.bind();
                     gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
                     if self.mesh_version != version {
                         gl::BufferData(
@@ -290,6 +292,20 @@ impl Renderer {
         });
         gl::DepthMask(gl::TRUE);
         gl::Disable(gl::CULL_FACE);
+    }
+    /// Lets go of the model it holds, if it holds one.
+    unsafe fn forget(&mut self) {
+        if self.model.take().is_none() {
+            return;
+        }
+        self.bind();
+        for (_, id) in self.images.drain() {
+            gl::DeleteTextures(1, &id);
+        }
+        gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
+        gl::BufferData(gl::ARRAY_BUFFER, 0, ptr::null(), gl::STATIC_DRAW);
+        gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, self.ebo);
+        gl::BufferData(gl::ELEMENT_ARRAY_BUFFER, 0, ptr::null(), gl::STATIC_DRAW);
     }
     /// Puts `model` in this renderer's buffers, which must be bound.
     unsafe fn put(&mut self, model: Arc<Model>) {
