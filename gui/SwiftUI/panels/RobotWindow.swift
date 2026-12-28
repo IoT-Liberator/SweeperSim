@@ -243,7 +243,8 @@ struct BenchStepMenuItems: View {
 
 /// Rapier / MCU / Linux with a check mark or a warning, the real-time factor
 /// and the offset. Only one gap exists in the engine's output, so MCU and
-/// Linux share one verdict and Rapier has no signal.
+/// Linux share one verdict and Rapier has no signal. The marks say "out of
+/// sync" without the words, for which the narrowest toolbar has no room.
 struct SyncChip: View {
   let run: RobotRun
 
@@ -298,7 +299,6 @@ struct SyncChip: View {
       element(L.statusSyncRapier, nil)
       element(L.termMcu, verdict)
       element(L.termLinuxCpu, verdict)
-      if verdict == .lagging { Text(L.statusSyncLagging).foregroundStyle(Theme.danger) }
       if run.running {
         if let speed = run.shownSpeed {
           Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
