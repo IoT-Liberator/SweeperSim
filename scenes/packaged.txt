@@ -2,4 +2,5 @@
 # directory; the first is the default. A scene in a folder of its own is packaged
 # with everything in that folder. Its title is its "name".
 default/house.json
+bathroom/bathroom.json
 room.json

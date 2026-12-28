@@ -1,0 +1,15 @@
+<surface width="380" height="380" cell="0.01">
+  <!-- Tiles 600 x 1200 mm with joints 3 mm wide and 2 mm deep. The tyre does not reach into them: a
+       30 mm wheel sinks 3^2 / (8 x 30) = 0.038 mm, with the tread's give about 0.05 mm. -->
+  <tiles zones="A" x="0.872" y="0.822" dx="0.6" dy="1.2" stagger="0" depth="0.00005" span="0.006"/>
+  <tiles zones="B" x="2.020" y="3.190" dx="0.6" dy="1.2" stagger="0" depth="0.00005" span="0.006"/>
+  <!-- The shower's glass: the fixed pane and, behind it, the open sliding door. -->
+  <glass x="2.089" y="2.072" x2="2.705" y2="2.072" bottom="0.009" height="1.941" width="0.008"/>
+  <glass x="2.145" y="2.057" x2="2.762" y2="2.057" bottom="0.009" height="1.941" width="0.008"/>
+  <!-- Friction by the robot model's surfaces. The sill is rubber: low_pile_carpet is the nearest
+       to the 0.9 assumed for it. -->
+  <region surface="dry_tile" x="0.210" y="0.189" width="3.449" height="1.861"/>
+  <region surface="dry_tile" x="2.074" y="2.080" width="1.260" height="1.409"/>
+  <region surface="low_pile_carpet" x="2.074" y="2.050" width="1.260" height="0.030"/>
+  <region surface="low_pile_carpet" x="2.900" y="1.520" width="0.600" height="0.440"/>
+</surface>

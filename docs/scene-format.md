@@ -269,3 +269,18 @@ run seated on it unless the run says where it starts.
 | `furniture.xml` | the beanbag (`sack`) and the sofa (`upholstery`) |
 
 The strip sizes and all soft material values are estimates, not measurements.
+
+## The bathroom
+
+[scenes/bathroom](../scenes/bathroom) is a room of 3.3 × 1.5 m with a shower, a
+tight and difficult place for a robot. It has no dock.
+
+| File | Content |
+|---|---|
+| `bathroom.json` | the scene: grid, pose and the files below |
+| `bathroom.mesh` | floor and obstacles, among them the shower's 7 mm sill and the cabinet's panel, with a 10 mm slot below it |
+| `bathroom.xml` | tile joints, floor regions and the shower's two panes of [glass](physics-models.md#glass) |
+| `drawing/` | the textured drawing for the apps; walls, glass and door are cut low to see in |
+
+The room is taken from a real one. Its lengths were measured; the thickness of
+the panel and the panes and the friction of the sill are estimates.
