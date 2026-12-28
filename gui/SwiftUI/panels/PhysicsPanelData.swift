@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// Live views follow their own source. A pinned cursor remains valid on
-/// both timelines, even if a silent bus has no transfer at the latest step.
-func analyzerLastTick(
-  transfer: UInt64?, physics: UInt64?, cursor: UInt64?, followingPhysics: Bool
-) -> UInt64 {
-  if cursor != nil { return max(transfer ?? 0, physics ?? 0) }
-  return followingPhysics ? physics ?? transfer ?? 0 : transfer ?? 0
-}
-
 /// A physics lane is entirely a projection of one engine sample. Keep the
 /// drive's sign and the castor's whole turns. Inward bumper travel is positive.
 enum PhysicsLane: CaseIterable {

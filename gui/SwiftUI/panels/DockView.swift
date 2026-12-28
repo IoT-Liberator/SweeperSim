@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
-/// The bottom dock: the two consoles and the logic analyzer side by side, or
-/// as three tabs when the window is too narrow or too low for that.
+/// The bottom dock: the consoles and, for a run that has one, the logic
+/// analyzer side by side, or as tabs when the window is too narrow or too low
+/// for that.
 struct DockView: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
@@ -14,11 +15,18 @@ struct DockView: View {
       switch self {
       case .linux: run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
       case .mcu: run.hasBoard ? L.panelMcuConsole : L.termMcu
-      case .analyzer: run.motorController ? L.analyzerTitle : L.screenPhysics
+      case .analyzer: L.analyzerTitle
       }
     }
   }
   @State private var tab = Tab.analyzer
+
+  /// The panels this run has.
+  private var tabs: [Tab] {
+    Tab.allCases.filter { ($0 != .mcu || run.motorController) && ($0 != .analyzer || run.hasMCUViews) }
+  }
+  /// The chosen tab, or the first one where the run does not have that.
+  private var shown: Tab { tabs.contains(tab) ? tab : .linux }
 
   var body: some View {
     GeometryReader { geometry in
@@ -26,30 +34,35 @@ struct DockView: View {
       Group {
         if compact {
           VStack(spacing: 0) {
-            Picker(L.panelDock, selection: $tab) {
-              ForEach(Tab.allCases.filter { $0 != .mcu || run.motorController }) { t in Text(t.title(run)).tag(t) }
+            if tabs.count > 1 {
+              Picker(L.panelDock, selection: Binding(get: { shown }, set: { tab = $0 })) {
+                ForEach(tabs) { t in Text(t.title(run)).tag(t) }
+              }
+              .pickerStyle(.segmented).labelsHidden().padding(6)
             }
-            .pickerStyle(.segmented).labelsHidden().padding(6)
-            switch tab {
+            switch shown {
             case .linux: LinuxConsolePanel(run: run)
-            case .mcu: if run.motorController { McuConsolePanel(run: run) } else { LinuxConsolePanel(run: run) }
+            case .mcu: McuConsolePanel(run: run)
             case .analyzer: AnalyzerPanel(ui: ui, run: run, state: ui.analyzer)
             }
           }
         } else {
-          let console = min(340, max(230, geometry.size.width * 0.23))
+          // The analyzer takes what the consoles leave; without it they share the dock.
+          let console = run.hasMCUViews ? min(340, max(230, geometry.size.width * 0.23)) : nil
           HStack(spacing: 0) {
             LinuxConsolePanel(run: run).frame(width: console)
-            Divider()
             if run.motorController {
-              McuConsolePanel(run: run).frame(width: console)
               Divider()
+              McuConsolePanel(run: run).frame(width: console)
             }
-            AnalyzerPanel(ui: ui, run: run, state: ui.analyzer)
+            if run.hasMCUViews {
+              Divider()
+              AnalyzerPanel(ui: ui, run: run, state: ui.analyzer)
+            }
           }
         }
       }
-      .onChange(of: !compact || tab == .analyzer, initial: true) { _, visible in
+      .onChange(of: run.hasMCUViews && (!compact || tab == .analyzer), initial: true) { _, visible in
         ui.analyzerVisible = visible
       }
     }

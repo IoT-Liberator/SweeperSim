@@ -26,7 +26,7 @@ repository = "SweeperSim on GitHub"
 simulation = "Simulation"
 mcu_focus = { text = "MCU focus", title = "MCU Focus" }
 mechanics = "Mechanics"
-physics = { text = "Physics", comment = "Analyzer tab and chart view" }
+physics = { text = "Physics", comment = "View of the Mechanics screen: the graphs" }
 picker = { text = "Screen", comment = "Accessibility name of the screen picker" }
 
 [cmd]

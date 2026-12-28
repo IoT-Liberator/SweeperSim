@@ -8,19 +8,17 @@ import SwiftUI
 struct RobotWindow: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
-  @ObservedObject var analyzer: AnalyzerState
 
   init(ui: RobotUI) {
     self.ui = ui
     self.run = ui.run
-    self.analyzer = ui.analyzer
   }
 
   /// The analyzer records the MCU's pins only while something shows them.
   private var wantsTrace: Bool {
     TraceGaps.wanted(
       focusScreen: ui.screen == .mcuFocus, simulationScreen: ui.screen == .simulation,
-      analyzerShown: ui.analyzerVisible, physicsTab: analyzer.tab == .physics)
+      analyzerShown: ui.analyzerVisible)
   }
 
   var body: some View {
@@ -36,7 +34,7 @@ struct RobotWindow: View {
         if ui.screen == .mcuFocus {
           McuFocusScreen(ui: ui, run: run)
         } else if ui.screen == .mechanics {
-          MechanicsScreen(run: run)
+          MechanicsScreen(ui: ui, run: run, physics: ui.physics)
         }
       }
       Divider()
@@ -80,7 +78,11 @@ struct RobotWindow: View {
       if width < 560 && ui.inspectorShown { ui.inspectorShown = false }
     }
     .onAppear { ui.loadScene() }
-    .onChange(of: run.running) { _, started in if started { ui.analyzer.cursor = nil } }
+    .onChange(of: run.running) { _, started in
+      guard started else { return }
+      ui.analyzer.cursor = nil
+      ui.physics.cursor = nil
+    }
     .onChange(of: wantsTrace, initial: true) { _, wanted in run.viewNeedsTrace = wanted }
   }
 

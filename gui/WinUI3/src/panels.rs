@@ -143,7 +143,7 @@ impl Screen {
         self.show("MapMode", parts.robot_map)?;
         self.show("McuDomain", parts.motor_controller)?;
         self.show("DockMcu", parts.motor_controller)?;
-        self.show("DockAnalyzer", parts.motor_controller)?;
+        self.show("DockAnalyzer", parts.logic_analyzer)?;
         self.show("RobotLayer", parts.robot_map)?;
         if !focus {
             self.show_robot_column()?;
@@ -162,7 +162,8 @@ impl Screen {
         // Record the MCU's transfers only while something shows them: the
         // dock's analyzer (or its detached window) and the MCU Focus counts.
         let tabs = self.root.ActualWidth()? < 1110. || self.root.ActualHeight()? < 735.;
-        let docked = self.view == 0 && (!tabs || self.pick("DockPage")? == 2);
+        let docked =
+            parts.logic_analyzer && self.view == 0 && (!tabs || self.pick("DockPage")? == 2);
         self.sim
             .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
 

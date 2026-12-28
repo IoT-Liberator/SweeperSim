@@ -3,8 +3,11 @@ import QuartzCore
 import SceneKit
 import SwiftUI
 
+/// The Mechanics screen: the robot's 3D model or its physics graphs.
 struct MechanicsScreen: View {
+  @ObservedObject var ui: RobotUI
   let run: RobotRun
+  @ObservedObject var physics: PhysicsViewState
   @ObservedObject private var history: PhysicsHistory
   @Environment(\.colorScheme) private var scheme
   @State private var preview: RobotChoice?
@@ -16,8 +19,10 @@ struct MechanicsScreen: View {
   @State private var loaded: String?
   @State private var failed = false
 
-  init(run: RobotRun) {
+  init(ui: RobotUI, run: RobotRun, physics: PhysicsViewState) {
+    self.ui = ui
     self.run = run
+    self.physics = physics
     history = run.physics
   }
 
@@ -43,8 +48,42 @@ struct MechanicsScreen: View {
   }
 
   var body: some View {
+    VStack(spacing: 0) {
+      viewBar
+      Divider()
+      switch ui.mechanicsView {
+      case .model: model
+      case .physics:
+        PhysicsPanel(history: history, cursor: $physics.cursor, span: physics.span)
+      }
+    }
+    .background(Theme.panel)
+    .onChange(of: run.running) { _, running in if running { preview = nil } }
+    .onChange(of: run.robot) { preview = nil }
+    .onChange(of: shown.value) {
+      if camera.label { camera = .overhead(underside: true) }
+    }
+    .task(id: "\(shown.value) \(scheme) \(run.robotReadings)") { await load() }
+  }
+
+  /// The switch between the two views, with what the graphs add beside it.
+  private var viewBar: some View {
+    HStack(spacing: 8) {
+      Picker(L.mechView, selection: $ui.mechanicsView) {
+        ForEach(MechanicsView.allCases) { view in Text(view.title).tag(view) }
+      }
+      .pickerStyle(.segmented).labelsHidden().fixedSize()
+      Spacer(minLength: 4)
+      if ui.mechanicsView == .physics {
+        TimeSpanMenu(span: $physics.span)
+        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .padding(.horizontal, 10).frame(height: 34)
+  }
+
+  private var model: some View {
     ZStack {
-      Theme.panel
       if let rig, loaded == shown.value {
         MechanicsScene(rig: rig, camera: $camera, dark: scheme == .dark,
           changedParts: shown == run.robot ? run.changedParts : [:],
@@ -80,42 +119,59 @@ struct MechanicsScreen: View {
           controls
         }
         Spacer(minLength: 0)
-        HStack {
+        // Beside the robot's column the bar may not have the room for one row.
+        ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) {
-            Button(L.mechTop) { camera = .overhead(underside: false) }
-            Button(L.mechUnderside) { camera = .overhead(underside: true) }
-            if rig?.plate != nil && RatingPlate.artwork != nil {
-              Button(L.mechLabel) {
-                camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
-              }
-            }
-          }
-          if brushPreview, let rig, !camera.label {
-            brushControl(L.mechMainBrush, $spinning.main, rig.mainRPM)
-            brushControl(rig.sideBrushes == 2 ? L.mechSideBrushes : L.mechSideBrush, $spinning.side, rig.sideRPM)
-            Toggle(L.mechSlowMotion, isOn: $slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
-          } else if run.running, !run.paused, let sample,
-            run.brushes.moving(at: sample) {
-            Label(L.mechEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
-          }
-          Spacer()
-          if let s = sample, s.hasHead {
-            Label(Units.rpm(s.rpm) + " rpm", systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
-              .monospacedDigit().accessibilityLabel(Text(L.sensorLidar)).accessibilityValue(Text(Units.rpm(s.rpm) + " rpm"))
+            cameraButtons
+            brushControls
             Spacer()
+            scannerSpeed
+            Spacer()
+            Text(L.viewHint)
           }
-          Text(L.viewHint)
+          .fixedSize(horizontal: false, vertical: true)
+          VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+              cameraButtons
+              Spacer()
+              scannerSpeed
+            }
+            HStack(spacing: 10) { brushControls }
+          }
         }
+        .lineLimit(1)
         .font(.callout).foregroundStyle(.secondary)
       }
       .padding(12)
     }
-    .onChange(of: run.running) { _, running in if running { preview = nil } }
-    .onChange(of: run.robot) { preview = nil }
-    .onChange(of: shown.value) {
-      if camera.label { camera = .overhead(underside: true) }
+  }
+
+  @ViewBuilder private var cameraButtons: some View {
+    Button(L.mechTop) { camera = .overhead(underside: false) }
+    Button(L.mechUnderside) { camera = .overhead(underside: true) }
+    if rig?.plate != nil && RatingPlate.artwork != nil {
+      Button(L.mechLabel) {
+        camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
+      }
     }
-    .task(id: "\(shown.value) \(scheme) \(run.robotReadings)") { await load() }
+  }
+
+  /// The preview's brush switches, or during a run how its motion is known.
+  @ViewBuilder private var brushControls: some View {
+    if brushPreview, let rig, !camera.label {
+      brushControl(L.mechMainBrush, $spinning.main, rig.mainRPM)
+      brushControl(rig.sideBrushes == 2 ? L.mechSideBrushes : L.mechSideBrush, $spinning.side, rig.sideRPM)
+      Toggle(L.mechSlowMotion, isOn: $slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
+    } else if run.running, !run.paused, let sample, run.brushes.moving(at: sample) {
+      Label(L.mechEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
+    }
+  }
+
+  @ViewBuilder private var scannerSpeed: some View {
+    if let s = sample, s.hasHead {
+      Label(Units.rpm(s.rpm) + " rpm", systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
+        .monospacedDigit().accessibilityLabel(Text(L.sensorLidar)).accessibilityValue(Text(Units.rpm(s.rpm) + " rpm"))
+    }
   }
 
   private func brushControl(_ title: String, _ active: Binding<Bool>, _ rpm: Double) -> some View {
