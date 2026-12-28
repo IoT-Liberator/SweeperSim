@@ -30,6 +30,19 @@ The robot probably changes the file while it runs: choose a copy, and keep the o
 
 From a terminal: `sweepersim run --robot switchbot_k10_plus --scene ROOM.json --flash COPY`. In a build from source, `sweepersim` runs the image through `sweepersim-hypervisor-worker` beside it, which you build and, on a Mac, sign yourself: [how](../../crates/hypervisor-worker/README.md#running-it).
 
+## The link to the radio processor
+
+The phone app talks to the robot's Bluetooth processor (RTL8762C), which hands what it is asked to the programs on the Linux processor over its `UART0` (`/dev/ttyS0`), 115200 baud, 8N1. The simulator does not emulate that processor and stands in for it on this port. It sends the two commands below when asked, nothing by itself, and shows each frame of the link in the MCU console.
+
+| Command | Payload | Bluetooth command it ends |
+| --- | --- | --- |
+| `clean`, start cleaning, as the start button does | `04 ff ff 70 01` | `57 0f 5a 00 ff ff 70 01` |
+| `dock`, return to the station | `04 ff ff 70 02` | `57 0f 5a 00 ff ff 70 02` |
+
+A frame is `68 01`, the payload's length (16 bits, big endian, 1 to 4096), the payload, CRC-16/MODBUS over all before it (big endian) and `97`, which is counted but not checked. The robot answers a command with the payload `50`, and a frame with a bad checksum with `06`.
+
+Source: watching the robot's running programs on this port in the simulator, and the public Bluetooth commands (pySwitchbot, protocol version 1). Nothing that belongs to pairing, accounts or encryption is part of it.
+
 ## Method
 
 1. **Parts.** Photograph the board and look its chips up in their data sheets. The maker's specification gives mass, size, battery and suction.

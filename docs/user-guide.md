@@ -26,7 +26,7 @@ A console line longer than 200 characters, such as a robot's map, shows its begi
 
 Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
 
-A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU console, MCU lanes or MCU clock, and its keys are the ones its description names. The robot map and typing at the Linux console need a run that offers them. A run of firmware libraries alone, without an emulated board, the S50's emulated Linux and the K10+'s emulated Linux give a map. The S50's emulated Linux takes typing, the K10+'s does not.
+A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU lanes or MCU clock, and its keys are the ones its description names. It has no MCU console either, except that a K10+ run from its flash image shows there, read only, what goes over the [link to its radio processor](../robots/k10-plus/README.md#the-link-to-the-radio-processor), one line for each frame. The robot map and typing at the Linux console need a run that offers them. A run of firmware libraries alone, without an emulated board, the S50's emulated Linux and the K10+'s emulated Linux give a map. The S50's emulated Linux takes typing, the K10+'s does not.
 
 ### Scene controls
 
@@ -135,7 +135,12 @@ Recordings can contain data from your firmware and your home. Keep them private.
 
 ## Command-line options
 
-The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [firmware interface](firmware-interface.md).
+The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [firmware interface](firmware-interface.md). Beside the panel keys, a K10+ run from its flash image takes the commands of its phone app:
+
+| `sweepersim run` | |
+| --- | --- |
+| `--command-at TIME ID` | Give the command `clean` or `dock` at a virtual time, such as `--command-at 2m clean`; repeatable. A command given before the robot's programs listen is lost |
+| `commands = ["2m clean"]` | The same in a `--config` file, under `[run]` |
 
 ### macOS
 
