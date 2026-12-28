@@ -38,6 +38,38 @@ fn dock_front_stops_the_laser_and_bumper_in_grid_and_mesh_scenes() {
     }
 }
 
+/// The K10+'s bay is more than its `upright`: beside the middle it stops the
+/// scanner, a placed body and the physics.
+#[test]
+fn every_wall_of_a_station_reaches_the_scanner_placement_and_physics() {
+    let mut ground = crate::dock::fixture([2., 1.45, -FRAC_PI_2]);
+    ground.dock.as_mut().unwrap().file =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/k10-plus/dock.sdf");
+    let scan = sack_room().with_ground(&ground).unwrap();
+    // A point of the station's own frame, in the world.
+    let upright = scan.dock.as_ref().unwrap().walls[0].pose;
+    let at = |x: f64, y: f64, z: f64| {
+        let p = upright.transform_point([x - 0.072, y, z - 0.0575].into());
+        [p.x, p.y, p.z]
+    };
+    for y in [-0.1, 0.1] {
+        let (from, to) = (at(1., y, 0.083), at(0., y, 0.083));
+        let towards = std::array::from_fn(|i| to[i] - from[i]);
+        let out = 1. - scan.dock_ray(from, towards, 2.).unwrap();
+        assert!((out - 0.189).abs() < 0.002, "scanner at {y} m aside: {out}");
+        let [x, side, _] = at(0.32, y, 0.);
+        assert!(!scan.can_place([x, side, 0.], 0.12025), "placed into the bay's wall at {y} m aside");
+    }
+    let [x, side, _] = at(0.2786, 0., 0.);
+    assert!(scan.can_place([x, side, 0.], 0.12025), "the seated place");
+    let mut w = Worker::new();
+    w.handle(Request::LoadLidar(Box::new(scan)));
+    for y in [-0.1, 0.1] {
+        let gap = w.dynamics.obstacle_distance(at(0.21, y, 0.05));
+        assert!(gap < 0.03, "no wall in the physics at {y} m aside: {gap}");
+    }
+}
+
 #[test]
 fn beacon_visibility_uses_the_pose_at_the_transmitted_bit() {
     let scan = lidar::Lidar::new(60, 60, 0.05, &room(60, 60), [1.6, 1.5, PI], 0, [0.; 3])

@@ -99,8 +99,9 @@
          read, and the station's clock is taken to run that much slower, pause
          of 100 steps and all.
 
-         Places, axes and apertures are estimates: the emitters stand behind
-         the wall of the bay at the height of the receivers, L and R wide
+         Places, axes and apertures are estimates: the emitters stand at the
+         face of the bay's wall in its middle, 145 mm out and so just in front
+         of it, at the height of the receivers, L and R wide
          and turned outwards, CL and CR narrow and crossing over, so that a
          robot passing in front sees L, L and CL, CL, CL and CR, CR, CR and R,
          then R. L is on the left of a robot that faces the station. -->
