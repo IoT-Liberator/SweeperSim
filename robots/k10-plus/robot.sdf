@@ -410,11 +410,11 @@
         <limit>
           <lower>-10000000000000000</lower>
           <upper>10000000000000000</upper>
-          <effort>0.45</effort>
-          <velocity>11.3333</velocity>
+          <effort>0.9</effort>
+          <velocity>14.7692</velocity>
         </limit>
         <dynamics>
-          <damping>0.039706</damping>
+          <damping>0.056875</damping>
           <friction>0.06</friction>
         </dynamics>
       </axis>
@@ -496,11 +496,11 @@
         <limit>
           <lower>-10000000000000000</lower>
           <upper>10000000000000000</upper>
-          <effort>0.45</effort>
-          <velocity>11.3333</velocity>
+          <effort>0.9</effort>
+          <velocity>14.7692</velocity>
         </limit>
         <dynamics>
-          <damping>0.039706</damping>
+          <damping>0.056875</damping>
           <friction>0.06</friction>
         </dynamics>
       </axis>
@@ -807,12 +807,14 @@
         </sim:electrical_channels>
       </sim:docking_ir_system>
     </sim:sensors>
-    <!-- The wheel motors with their gears, seen from the axle: unconfirmed,
-         chosen to give the 0.45 Nm and 11.33 rad/s above at 14.4 V. -->
+    <!-- The wheel motors with their gears, seen from the axle. The back EMF and
+         the friction above follow from the duty a K10+ needs at each speed: see
+         README.md. The resistance is the one with which a wheel held against a
+         wall draws no more than the robot's logs show. -->
     <sim:wheel_motor>
-      <sim:resistance_ohm>40.7</sim:resistance_ohm>
-      <sim:back_emf_v_per_rad_s>1.27</sim:back_emf_v_per_rad_s>
-      <sim:torque_nm_per_a>1.27</sim:torque_nm_per_a>
+      <sim:resistance_ohm>14.56</sim:resistance_ohm>
+      <sim:back_emf_v_per_rad_s>0.91</sim:back_emf_v_per_rad_s>
+      <sim:torque_nm_per_a>0.91</sim:torque_nm_per_a>
       <sim:reference_v>14.4</sim:reference_v>
     </sim:wheel_motor>
     <!-- Motor currents reach the converter's 1.8 V through full scales in mA.
@@ -821,7 +823,7 @@
          0.3 V, the main brush 0.1 V and the side brush 0.06 V at any duty. The
          tachometer is an estimate too. -->
     <sim:motor_feedback>
-      <sim:current_ma>850 850 6000 9000 4400</sim:current_ma>
+      <sim:current_ma>1186 1186 6000 9000 4400</sim:current_ma>
       <sim:fan_counts>683 683</sim:fan_counts>
       <sim:main_brush_counts>228 228</sim:main_brush_counts>
       <sim:side_brush_counts>137 137</sim:side_brush_counts>

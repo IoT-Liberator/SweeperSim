@@ -101,7 +101,7 @@ fn the_mcu_half_echoes_alone() {
     let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
     let mut half = McuThread::open(&image, None, crate::description::s50().clone(), &scene, None, Default::default()).unwrap();
     std::fs::remove_file(image).unwrap();
-    let still = Table { driven: false, rpm: 0.0 };
+    let still = Table { driven: false, rpm: 0.0, start: None };
     half.step(72_000, ApInputs::default(), still).unwrap();
     let mut sent = ApInputs::default();
     sent.byte(0, b'x');

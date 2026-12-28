@@ -94,7 +94,7 @@ fn enter(world: &mut World, now: u64, out: &dyn Outputs) -> Readings {
 /// A turntable told to stand stands also in the next room.
 #[test]
 fn the_scanner_keeps_its_turntable_in_a_new_room() {
-    let still = lidar::Table { driven: false, rpm: 0. };
+    let still = lidar::Table { driven: false, rpm: 0., start: None };
     let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Forward);
     world.turn_scanner(0, still);

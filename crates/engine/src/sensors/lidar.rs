@@ -139,6 +139,10 @@ impl Sensor {
 pub struct Table {
     pub driven: bool,
     pub rpm: f64,
+    /// For a module that counts its angles from where it was supplied: the
+    /// board tick at which the head was at a bin, and that bin. Without it
+    /// the head stands wherever it has turned to.
+    pub start: Option<(u64, u64)>,
 }
 
 impl Table {
@@ -517,6 +521,15 @@ impl Lidar {
             let gap = self.sensor.due(self.total + 1) - self.sensor.due(self.total);
             let into = self.tick.saturating_sub(before) as f64;
             self.turn = self.total as f64 + if gap == 0 { 0.0 } else { into / gap as f64 };
+        }
+        if let Some((since, bin)) = table.start {
+            let bins = self.sensor.bins;
+            let head = (bin as f64 + table.rate(bins) * self.tick.saturating_sub(since) as f64) % bins as f64;
+            // The samples already taken stay counted: the head's place is
+            // the next one onwards with this bin.
+            let ahead = (head - self.turn).rem_euclid(bins as f64);
+            self.turn += ahead;
+            self.total = self.turn as u64;
         }
         self.table = Some(table);
     }

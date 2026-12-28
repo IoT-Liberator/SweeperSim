@@ -35,7 +35,7 @@ fn observe_transfers_only_new_rays_in_scene_coordinates() {
 #[test]
 fn the_table_sets_the_pace_of_the_next_observation() {
     let mut worker = Worker::new();
-    let table = |rpm| lidar::Table { driven: true, rpm };
+    let table = |rpm| lidar::Table { driven: true, rpm, start: None };
     // Without a scene the request is harmless.
     worker.handle(Request::SetTable { at: 0, table: table(300.0) });
     let scan = lidar::Lidar::new(1, 1, 1.0, ".", [0.5, 0.5, 0.0], 0, [0.0; 3]).unwrap();

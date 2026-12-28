@@ -89,7 +89,7 @@ impl Scene {
     /// The turntable as of the last `spin`, as handed to the ray source.
     pub(super) fn table(&mut self) -> Table {
         self.tabled = true;
-        Table { driven: self.spindle.driven, rpm: self.spindle.rpm }
+        Table { driven: self.spindle.driven, rpm: self.spindle.rpm, start: None }
     }
 
     /// Moves the turntable to `now` and reports what changed.

@@ -112,6 +112,7 @@ fn packet_events(
         lidar.set_table(Table {
             driven: true,
             rpm: f64::from(rpm),
+            start: None,
         });
         end += 60 * AP_HZ / u64::from(rpm);
         lidar.advance(end * 3, |tick| placement(at((tick + 1) / 3), g));

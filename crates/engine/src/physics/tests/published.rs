@@ -11,7 +11,7 @@ fn the_true_state_is_published_at_every_step_and_changes_nothing() {
         if publish {
             w.truth = true_pose::Writer::begin(slot.clone());
         }
-        w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0 } });
+        w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0, start: None } });
         let (mut now, mut seen, mut heads) = (0, Vec::new(), Vec::new());
         for _ in 0..80 {
             w.step(now, [0.3, 0.3]);
@@ -56,7 +56,7 @@ fn robot_live_counts_measured_bearings_across_drain_stop_and_restart() {
         let now = k * SPAN;
         if k == 81 || k == 83 {
             let rpm = if k == 81 { 0. } else { 300. };
-            w.handle(Request::SetTable { at: now, table: lidar::Table { driven: rpm > 0., rpm } });
+            w.handle(Request::SetTable { at: now, table: lidar::Table { driven: rpm > 0., rpm, start: None } });
             w.handle(Request::LidarClearDelta);
             rays = 0;
         }
@@ -195,7 +195,7 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         if viewed {
             start_viewer(&mut w, &readouts, false);
         }
-        w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0 } });
+        w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0, start: None } });
         let mut replies = Vec::new();
         for k in 0..160 {
             let now = k * SPAN;

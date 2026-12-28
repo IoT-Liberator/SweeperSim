@@ -241,6 +241,68 @@ fn a_supplied_scanner_is_given_the_room() {
     }
 }
 
+/// The distance in a packet's point is the one the head measured when it was
+/// there, as on the real module: the robot's software takes each point for a
+/// measurement of the moment it arrives, so on a turning robot an old one puts
+/// the walls off by the turn made since.
+#[test]
+fn a_turning_robot_s_scan_is_as_fresh_as_its_packets() {
+    let (mut class, script) = open();
+    let mut part = sweepersim_parts::CamsenseX2::new();
+    let ms = tick::PER_MS;
+    let (mut headings, mut points): (Vec<f64>, Vec<(u64, f64, f64)>) = (Vec::new(), Vec::new());
+    for at in 1..=3000 {
+        if at == 100 {
+            script.put("GPIO1_A2", Value::Level(true));
+        }
+        if at == 300 {
+            drive(&script, -0.5, 0.5);
+        }
+        while class.now() < at * ms {
+            class.run(at * ms, &mut Vec::new()).unwrap();
+        }
+        headings.push(class.truth().pose[2]);
+        part.set_power(script.seen("GPIO1_A2") == Value::Level(true));
+        let ranges = match script.seen("scanner.ranges") {
+            Value::Numbers(ranges) => ranges,
+            _ => Vec::new(),
+        };
+        let sent = part.advance(at * 1_000_000, |angle| {
+            ranges.get((angle / 0.9).round() as usize % 400).filter(|&&mm| mm > 0.0).map(|&mm| mm as u16)
+        });
+        // Packets of 36 bytes: the first angle, then eight points of three.
+        for packet in sent.chunks(36) {
+            let first = f64::from(u16::from_le_bytes([packet[6], packet[7]]) - 0xa000) / 64.0;
+            for (i, point) in packet[8..32].chunks(3).enumerate() {
+                if at > 1000 && point[1] & 0x80 == 0 {
+                    let mm = u16::from_le_bytes([point[0], point[1] & 0x3f]);
+                    points.push((at, first + 0.9 * i as f64, f64::from(mm) / 1000.0));
+                }
+            }
+        }
+    }
+    for i in 1..headings.len() {
+        let turn = (headings[i] - headings[i - 1]).rem_euclid(std::f64::consts::TAU);
+        headings[i] = headings[i - 1] + if turn > std::f64::consts::PI { turn - std::f64::consts::TAU } else { turn };
+    }
+    assert!((headings[2999] - headings[999]).abs() > 2.0, "the robot turns");
+    // The distance from the scanner to the room's walls along a bearing
+    // clockwise from its zero, the robot heading `yaw`.
+    let wall = |yaw: f64, angle: f64| {
+        let (sin, cos) = (yaw - (angle + 124.4).to_radians()).sin_cos();
+        let (x, y) = (2.0 + 0.01 * yaw.cos(), 1.5 + 0.01 * yaw.sin());
+        let along = |from: f64, to: f64, step: f64| if step > 0.0 { (to - from) / step } else { (0.05 - from) / step };
+        along(x, 3.95, cos).min(along(y, 2.95, sin))
+    };
+    // How long ago the robot headed as the points say.
+    let misfit = |age: u64| {
+        points.iter().map(|&(at, angle, m)| (m - wall(headings[(at - age) as usize - 1], angle)).abs().min(0.2)).sum::<f64>()
+    };
+    let age = (0..300).min_by(|&a, &b| misfit(a).total_cmp(&misfit(b))).unwrap();
+    assert!(points.len() > 3000, "{}", points.len());
+    assert!(age <= 30, "the points are {age} ms old");
+}
+
 #[test]
 fn a_wall_ahead_closes_the_bumper() {
     let (mut class, script) = open();
