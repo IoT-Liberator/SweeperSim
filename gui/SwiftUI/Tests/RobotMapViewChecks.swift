@@ -155,14 +155,13 @@ extension SessionChecks {
   /// Which views make the MCU's transfers be recorded, and how the spans
   /// without are kept.
   static func checkTraceDemand() {
-    func wanted(_ focus: Bool, _ simulation: Bool, _ shown: Bool, _ physics: Bool) -> Bool {
-      TraceGaps.wanted(focusScreen: focus, simulationScreen: simulation, analyzerShown: shown, physicsTab: physics)
+    func wanted(_ focus: Bool, _ simulation: Bool, _ shown: Bool) -> Bool {
+      TraceGaps.wanted(focusScreen: focus, simulationScreen: simulation, analyzerShown: shown)
     }
-    precondition(wanted(true, false, false, false), "MCU Focus draws the counts")
-    precondition(wanted(false, true, true, false), "the analyzer or bytes tab on screen")
-    precondition(!wanted(false, true, true, true), "the Physics tab needs no transfers")
-    precondition(!wanted(false, true, false, false), "a console tab of the narrow dock")
-    precondition(!wanted(false, false, true, false), "Mechanics covers the dock")
+    precondition(wanted(true, false, false), "MCU Focus draws the counts")
+    precondition(wanted(false, true, true), "the analyzer or bytes tab on screen")
+    precondition(!wanted(false, true, false), "a console tab of the narrow dock, or no analyzer")
+    precondition(!wanted(false, false, true), "Mechanics covers the dock")
     var spans = TraceGaps()
     spans.start(at: 5)
     precondition(spans.isEmpty)

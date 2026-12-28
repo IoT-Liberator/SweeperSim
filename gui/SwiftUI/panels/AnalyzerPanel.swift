@@ -84,22 +84,12 @@ struct AnalyzerPanel: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
   @ObservedObject var state: AnalyzerState
-  /// Its newest sample can be the end of the time axis.
-  @ObservedObject private var history: PhysicsHistory
-
-  init(ui: RobotUI, run: RobotRun, state: AnalyzerState) {
-    self.ui = ui
-    self.run = run
-    self.state = state
-    history = run.physics
-  }
 
   private var recording: Recording { run.mcuRecording }
 
   // MARK: Model
 
   private var lanes: [Lane] {
-    guard run.hasMCUViews else { return [] }
     var result = [Lane]()
     for (domain, specs) in laneSpecs {
       guard (domain == "mcu" && state.showMCU) || (domain == "linux" && state.showLinux)
@@ -125,11 +115,7 @@ struct AnalyzerPanel: View {
     return result
   }
 
-  private var last: UInt64 {
-    analyzerLastTick(
-      transfer: recording.all.last?.tick, physics: history.latest?.ticks,
-      cursor: state.cursor, followingPhysics: false)
-  }
+  private var last: UInt64 { recording.all.last?.tick ?? 0 }
   private var end: UInt64 { min(state.cursor ?? last, max(last, 1)) }
   private var start: UInt64 { end > state.span ? end - state.span : 0 }
   private let rowHeight = 15.0
@@ -148,17 +134,11 @@ struct AnalyzerPanel: View {
     VStack(spacing: 0) {
       AnalyzerHeader(run: run, state: state)
       Divider()
-      if !run.hasMCUViews || state.tab == .physics {
-        PhysicsPanel(
-          history: history, cursor: $state.cursor, span: state.span,
-          transfer: recording.all.last?.tick, nameWidth: nameWidth, rowHeight: rowHeight)
-      } else {
-        if state.tab == .logic { logic(lanes) } else { bytes(lanes) }
-        Divider()
-        AnalyzerPlayback(
-          cursor: $state.cursor, span: state.span, last: last,
-          empty: recording.all.isEmpty ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
-      }
+      if state.tab == .logic { logic(lanes) } else { bytes(lanes) }
+      Divider()
+      AnalyzerPlayback(
+        cursor: $state.cursor, span: state.span, last: last,
+        empty: recording.all.isEmpty ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
     }
   }
 
@@ -252,49 +232,51 @@ private struct AnalyzerHeader: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      Picker(L.analyzerView, selection: run.hasMCUViews ? $state.tab : .constant(.physics)) {
-        if run.hasMCUViews {
-          Text(L.analyzerTitle).tag(AnalyzerTab.logic)
-          Text(L.analyzerBytes).tag(AnalyzerTab.bytes)
-        }
-        Text(L.screenPhysics).tag(AnalyzerTab.physics)
+      Picker(L.analyzerView, selection: $state.tab) {
+        Text(L.analyzerTitle).tag(AnalyzerTab.logic)
+        Text(L.analyzerBytes).tag(AnalyzerTab.bytes)
       }
       .pickerStyle(.segmented).labelsHidden().fixedSize()
       Spacer(minLength: 4)
-      Menu {
-        Picker(L.analyzerTimeSpan, selection: $state.span) {
-          ForEach(SharedData.analyzerSpansMS, id: \.self) { n in
-            Text(spanText(n * ticksPerMS)).tag(n * ticksPerMS)
-          }
+      TimeSpanMenu(span: $state.span)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) {
+          Toggle(isOn: $state.showMCU) { Text(L.termMcu) }
+            .toggleStyle(ChipToggleStyle(tint: Theme.mcuDomain, symbol: "cpu"))
+            .help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
+          Toggle(isOn: $state.showLinux) { Text(L.termLinuxCpu) }
+            .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain, symbol: "terminal"))
+            .help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L")).disabled(run.isBench)
+        }.fixedSize()
+        Menu {
+          Toggle(L.termMcu, isOn: $state.showMCU).help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
+          Toggle(L.termLinuxCpu, isOn: $state.showLinux).help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L"))
+        } label: {
+          Label(L.analyzerChannels, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
         }
-      } label: {
-        Text(spanText(state.span))
-      }
-      .menuStyle(.borderlessButton).fixedSize().help(L.analyzerTimeSpan)
-      .accessibilityLabel(Text(L.analyzerTimeSpan))
-      if !run.hasMCUViews || state.tab == .physics {
-        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
-      } else {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 8) {
-            Toggle(isOn: $state.showMCU) { Text(L.termMcu) }
-              .toggleStyle(ChipToggleStyle(tint: Theme.mcuDomain, symbol: "cpu"))
-              .help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
-            Toggle(isOn: $state.showLinux) { Text(L.termLinuxCpu) }
-              .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain, symbol: "terminal"))
-              .help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L")).disabled(run.isBench)
-          }.fixedSize()
-          Menu {
-            Toggle(L.termMcu, isOn: $state.showMCU).help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
-            Toggle(L.termLinuxCpu, isOn: $state.showLinux).help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L"))
-          } label: {
-            Label(L.analyzerChannels, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
-          }
-          .menuStyle(.borderlessButton).fixedSize().help(L.analyzerChannels)
-        }
+        .menuStyle(.borderlessButton).fixedSize().help(L.analyzerChannels)
       }
     }
     .padding(.horizontal, 10).frame(height: 34)
+  }
+}
+
+/// The width of a timeline's time window, as a menu.
+struct TimeSpanMenu: View {
+  @Binding var span: UInt64
+
+  var body: some View {
+    Menu {
+      Picker(L.analyzerTimeSpan, selection: $span) {
+        ForEach(SharedData.analyzerSpansMS, id: \.self) { n in
+          Text(spanText(n * ticksPerMS)).tag(n * ticksPerMS)
+        }
+      }
+    } label: {
+      Text(spanText(span))
+    }
+    .menuStyle(.borderlessButton).fixedSize().help(L.analyzerTimeSpan)
+    .accessibilityLabel(Text(L.analyzerTimeSpan))
   }
 }
 
@@ -527,12 +509,11 @@ extension AnalyzerPanel {
   }
 }
 
-/// The same playback control and optional cursor drive all three tabs.
+/// The playback control of a timeline: its optional cursor over the window.
 struct AnalyzerPlayback: View {
   @Binding var cursor: UInt64?
   let span, last: UInt64
   let empty: String?
-  var physics = false
   private var end: UInt64 { min(cursor ?? last, max(last, 1)) }
 
   var body: some View {

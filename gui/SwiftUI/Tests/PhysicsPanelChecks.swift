@@ -4,16 +4,6 @@ import Foundation
 /// Deliberately unequal sides, opposite signs and a nonzero spring preload
 /// make a left/right swap or a travel-for-compression substitution visible.
 func checkPhysicsPanel() {
-  for physicsTab in [false, true] {
-    let live = analyzerLastTick(transfer: 10, physics: 20, cursor: nil, followingPhysics: physicsTab)
-    precondition(live == (physicsTab ? 20 : 10))
-    for (transfer, physics) in [(UInt64(10), UInt64(20)), (20, 10)] {
-      let last = analyzerLastTick(
-        transfer: transfer, physics: physics, cursor: 15, followingPhysics: physicsTab)
-      precondition(last == 20)
-    }
-  }
-  precondition(analyzerLastTick(transfer: nil, physics: 30, cursor: nil, followingPhysics: true) == 30)
   var row = PhysicsV1()
   row.run = 2
   row.sequence = 4

@@ -18,7 +18,8 @@ Every app has **Simulation**, **MCU Focus** and **Mechanics**, and session setti
 | Screen switch | Segmented control in the toolbar | `NavigationView` | `AdwViewSwitcher` |
 | Session settings | Sheet | Page over the window | Dialog |
 | Side column, on Simulation and Mechanics (joint values in Mechanics) | Inspector | Sidebar | Overlay sidebar |
-| Consoles and analyzer | Dock, height adjustable | Dock of fixed height; in a small window it can be hidden | Resizable pane |
+| Mechanics views, 3D model and Physics | Segmented control | `ComboBox` | `GtkStackSwitcher` |
+| Consoles and analyzer (no analyzer where the run has none) | Dock, height adjustable | Dock of fixed height; in a small window it can be hidden | Resizable pane |
 | Narrow window | Window at least 1100 × 700. The dock becomes tabs when it is under 880 wide or 190 high | Window at least 1100 × 700, less on a smaller screen. Below 1110 wide the sidebar moves under the scene; dock becomes pages, also below 735 high | Window at least 790 × 640. Below 1090 wide the sidebar folds, the switcher moves to the bottom and the dock becomes tabs |
 
 ## Values and states

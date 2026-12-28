@@ -30,8 +30,8 @@ struct TraceGaps: Equatable, Sendable {
   }
 
   /// The views that draw MCU transfers, and whether one is on screen: the MCU
-  /// Focus screen, or the Simulation screen's analyzer on any tab but Physics.
-  static func wanted(focusScreen: Bool, simulationScreen: Bool, analyzerShown: Bool, physicsTab: Bool) -> Bool {
-    focusScreen || (simulationScreen && analyzerShown && !physicsTab)
+  /// Focus screen, or the Simulation screen's analyzer.
+  static func wanted(focusScreen: Bool, simulationScreen: Bool, analyzerShown: Bool) -> Bool {
+    focusScreen || (simulationScreen && analyzerShown)
   }
 }
