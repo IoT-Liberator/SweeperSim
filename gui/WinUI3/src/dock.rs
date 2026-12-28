@@ -110,7 +110,7 @@ impl Screen {
         })?;
         let tabs = compact || short;
         let parts = self.sim.parts;
-        let shown = [true, parts.motor_controller, parts.motor_controller];
+        let shown = [true, parts.motor_controller, parts.logic_analyzer];
         // A chosen page that the run does not have gives way to the first one.
         let mut page = self.pick("DockPage")?;
         if shown.get(page) == Some(&false) {
@@ -126,7 +126,13 @@ impl Screen {
         {
             let item = element(key)?;
             Grid::SetColumn(&item, if tabs { 0 } else { i as i32 })?;
-            Grid::SetColumnSpan(&item, if tabs { 3 } else { 1 })?;
+            // A panel takes the columns of those the run lacks after it.
+            let span = match i {
+                0 if !shown[1] && !shown[2] => 3,
+                1 if !shown[2] => 2,
+                _ => 1,
+            };
+            Grid::SetColumnSpan(&item, if tabs { 3 } else { span })?;
             self.show(key, shown[i] && (!tabs || i == page))?;
         }
         Ok(())

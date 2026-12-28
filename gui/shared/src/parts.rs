@@ -6,9 +6,11 @@ pub use sweepersim_engine::session::Removable;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Parts {
-    /// A processor that only drives, with its console, diagram, clock and the
-    /// logic analyzer.
+    /// A processor that only drives, with its console, diagram and clock.
     pub motor_controller: bool,
+    /// The logic analyzer, of that processor's pins: on an emulated board and
+    /// on the MCU bench.
+    pub logic_analyzer: bool,
     /// The run tells the robot's own map and the path it believes.
     pub robot_map: bool,
     /// The Linux console takes what is typed.
@@ -49,6 +51,7 @@ impl Default for Parts {
     fn default() -> Self {
         Self {
             motor_controller: true,
+            logic_analyzer: true,
             robot_map: true,
             console_input: true,
             keys: [true; 3],
@@ -94,6 +97,7 @@ impl Parts {
                 })
             }),
             motor_controller,
+            logic_analyzer: motor_controller && (board || config.bench()),
             // A board's map is told by its image, a run of firmware libraries
             // by those.
             robot_map: if board || config.bench() {
@@ -138,6 +142,15 @@ mod tests {
         // A firmware library tells its map, and adds no motor controller.
         let library = of("switchbot_k10_plus", "");
         assert!(library.robot_map && !library.motor_controller);
+        assert!(!k10.logic_analyzer && !library.logic_analyzer);
+    }
+
+    #[test]
+    fn the_logic_analyzer_needs_an_emulated_board() {
+        assert!(of("roborock_s50", "an-image").logic_analyzer);
+        // Firmware libraries run without the MCU's pins.
+        let library = of("roborock_s50", "");
+        assert!(library.motor_controller && !library.logic_analyzer);
     }
 
     #[test]
@@ -181,6 +194,7 @@ mod tests {
         // Where the image is of the robot's own Linux. Only the bin comes off.
         let removable = s50.removable;
         assert_eq!(s50, Parts { removable, ..has });
+        assert!(s50.logic_analyzer);
         assert!(of("roborock_s50", "").robot_map, "libraries tell their map");
     }
 }
