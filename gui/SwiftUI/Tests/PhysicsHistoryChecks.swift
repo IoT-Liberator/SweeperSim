@@ -61,7 +61,7 @@ extension SessionChecks {
       preconditionFailure("Missing common desktop view")
     }
     precondition(MemoryLayout<NativeView.Stats>.stride == 64)
-    precondition(MemoryLayout<NativeView.Sweep>.stride == 56)
+    precondition(MemoryLayout<NativeView.Sweep>.stride == 120)
     precondition(MemoryLayout<NativeView.SweepRange>.stride == 32)
     var row = PhysicsV1()
     row.abi = 1
@@ -93,10 +93,10 @@ extension SessionChecks {
       let n = view.readSweeps(through: .max, side: side, after: 0, into: &buf, range: &range)
       precondition(n == batch.count && range.end == n && range.first == 0)
       precondition(buf.prefix(n).map(\.tick) == batch.map(\.ticks))
-      precondition(buf[0].tip != buf[1].tip)
+      precondition(buf[0].tip(0) != buf[1].tip(0))
       let last = buf[n - 1]
       precondition(last.tick == row.ticks && last.join == 3 && last.a.z > last.b.z && last.b.z > 0.1)
-      if side == 0 { tip = last.tip } else { precondition(tip != last.tip) }
+      if side == 0 { tip = last.tip(0) } else { precondition(tip != last.tip(0)) }
       let next = view.readSweeps(through: .max, side: side, after: range.end, into: &buf, range: &range)
       precondition(next == 0)
     }
