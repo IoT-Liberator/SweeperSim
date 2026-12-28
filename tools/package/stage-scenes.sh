@@ -3,7 +3,7 @@
 # Copy the packaged scenes (scenes/packaged.txt, and the list itself) to a
 # scenes directory. A scene in a folder of its own takes the whole folder.
 #   tools/package/stage-scenes.sh DESTINATION [SCENES]
-set -eu
+set -euo pipefail
 scenes=${2:-"$(dirname "$0")/../../scenes"}
 mkdir -p "$1"
 install -m 644 "$scenes/packaged.txt" "$1/"

@@ -5,7 +5,8 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot\..\..\..").Path
 'scenes\packaged.txt'
 foreach($scene in Get-Content -LiteralPath "$root\scenes\packaged.txt" | Where-Object { $_ -and $_ -notmatch '^#' }){
-    $from = if($scene.Contains('/')){ Split-Path -Parent $scene } else { $scene }
-    Get-ChildItem -LiteralPath "$root\scenes\$from" -File -Recurse |
+    if(!$scene.Contains('/')){ "scenes\$scene"; continue }
+    Get-ChildItem -LiteralPath "$root\scenes\$(Split-Path -Parent $scene)" -File -Recurse |
+        Where-Object { $_.Name -notlike '.*' } |
         ForEach-Object { $_.FullName.Substring($root.Length+1) }
 }

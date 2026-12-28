@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$app" in *.app) ;; *) echo "--app must name a .app bundle" >&2; exit 2 ;; esac
-packaged_scene="$PWD/scenes/$(grep -v '^#' scenes/packaged.txt | head -1)"
+packaged_scene="$PWD/scenes/$(grep -v -e '^#' -e '^$' scenes/packaged.txt | head -1)"
 scene=${scene:-$SWEEPERSIM_SCENE}
 for file in "$scene" ${extras[@]+"${extras[@]}"}; do
   [ -f "$file" ] || { echo "scene $file does not exist" >&2; exit 2; }
