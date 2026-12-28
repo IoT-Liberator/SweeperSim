@@ -286,7 +286,7 @@
        <StackPanel Padding="16" Spacing="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
         <TextBlock Text="$(settings.scene_heading)" FontWeight="SemiBold"/>
         <ComboBox x:Name="House" AutomationProperties.Name="$(settings.scene)" HorizontalAlignment="Stretch" SelectedIndex="0">
-          <ComboBoxItem Content="$(settings.scene_default)"/><ComboBoxItem Content="$(settings.scene_room)"/><ComboBoxItem Content="$(settings.scene_other)"/>
+          <!-- SCENES: one item per packaged scene, filled in when loaded. --><ComboBoxItem Content="$(settings.scene_other)"/>
         </ComboBox>
  <Grid x:Name="SceneRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox AutomationProperties.Name="$(settings.scene_file)" x:Name="ScenePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickScene" Content="$(btn.browse)"/></Grid>

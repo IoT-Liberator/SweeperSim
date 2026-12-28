@@ -6,6 +6,7 @@
 use super::world::{self, Area, Chassis, Packaged, Plan};
 use serde_json::{json, Value};
 use sweepersim_engine::derived::FloorPlan;
+use sweepersim_engine::PACKAGED_SCENES;
 use std::{
     path::{Component, Path, PathBuf},
 };
@@ -192,12 +193,7 @@ pub struct Scene {
     marks: Vec<(char, Area)>,
 }
 
-const ROOM: &str = text!("scenes/room.json");
 const DOCK_ROOM: &str = text!("scenes/dock-room.json");
-const HOUSE: &str = text!("scenes/default/house.json");
-const HOUSE_MESH: &str = text!("scenes/default/house.mesh");
-const HOUSE_SURFACES: &str = text!("scenes/default/surfaces.xml");
-const HOUSE_FURNITURE: &str = text!("scenes/default/furniture.xml");
 
 fn pose(value: &Value) -> Option<[f64; 3]> {
     let a = value.as_array()?;
@@ -222,29 +218,25 @@ impl Scene {
             form: Value::Null, no_go: Vec::new(), marks: Vec::new() })
     }
 
-    fn builtin(id: &str, description: &str, class: &'static str, text: &str, edit: impl Fn(&mut Value)) -> Scene {
+    /// A scene of the simulator's own: `text`, and the files beside it that
+    /// the engine reads.
+    fn builtin(
+        id: &str,
+        description: &str,
+        class: &'static str,
+        text: &str,
+        beside: [Option<(&'static str, &'static str)>; 3],
+        edit: impl Fn(&mut Value),
+    ) -> Scene {
         let mut doc: Value = serde_json::from_str(text).expect("packaged scene");
         edit(&mut doc);
         let mut scene = Self::from_json(id, description, class, &doc).unwrap_or_else(|_| panic!("packaged scene {id}"));
-        let packaged = Packaged {
-            doc: &doc,
-            mesh: doc.get("mesh").map(|_| HOUSE_MESH),
-            surfaces: doc.get("surface").map(|_| HOUSE_SURFACES),
-            soft: doc.get("soft").map(|_| HOUSE_FURNITURE),
-        };
+        let [mesh, surfaces, soft] = beside.map(|file| file.map(|(_, text)| text));
+        let packaged = Packaged { doc: &doc, mesh, surfaces, soft };
         let (form, marks) = world::describe(scene.plan(), &scene.grid, scene.start, scene.dock, &packaged);
         scene.form = form;
         scene.marks = marks;
-        let mut files = Vec::new();
-        if doc.get("mesh").is_some() {
-            files.push(("house.mesh", HOUSE_MESH.to_owned()));
-        }
-        if doc.get("surface").is_some() {
-            files.push(("surfaces.xml", HOUSE_SURFACES.to_owned()));
-        }
-        if doc.get("soft").is_some() {
-            files.push(("furniture.xml", HOUSE_FURNITURE.to_owned()));
-        }
+        let mut files: Vec<_> = beside.into_iter().flatten().map(|(name, text)| (name, text.to_owned())).collect();
         if let Some(object) = doc.as_object_mut() {
             object.remove("view");
         }
@@ -257,19 +249,28 @@ impl Scene {
         scene
     }
 
+    /// The packaged scenes, the default one also with its dock standing, and a
+    /// room with a dock.
     pub fn builtins() -> Vec<Scene> {
-        vec![
-            Self::builtin("room", "4 x 3 m walled room with a box, a wall stub and a floor drop.", "synthetic", ROOM, |_| {}),
-            Self::builtin("dock_room", "5 x 5 m walled room with a charging dock at the left wall; starts in front of it.", "synthetic", DOCK_ROOM, |_| {}),
-            Self::builtin("house", "The default house: rooms, furniture and floor surfaces. Starts near the dock position (no dock body).", "default_house", HOUSE, |_| {}),
-            Self::builtin("house_dock", "The default house with the charging dock standing.", "default_house", HOUSE, |doc| {
-                doc["dockFile"] = json!("dock.sdf");
-                // Clear of the dock body, on its axis.
-                if let Some([x, y, yaw]) = pose(&doc["dock"]) {
-                    doc["dockApproach"] = json!([x + 0.232 * yaw.cos(), y + 0.232 * yaw.sin(), yaw]);
-                }
-            }),
-        ]
+        let dock_room = "5 x 5 m walled room with a charging dock at the left wall; starts in front of it.";
+        let mut scenes = vec![Self::builtin("dock_room", dock_room, "synthetic", DOCK_ROOM, [None; 3], |_| {})];
+        for (i, p) in PACKAGED_SCENES.iter().enumerate() {
+            let beside = [p.mesh, p.surface, p.soft];
+            let class = if i == 0 { "default_house" } else { "synthetic" };
+            scenes.push(Self::builtin(p.id, p.description, class, p.json, beside, |_| {}));
+            if i == 0 {
+                let id = format!("{}_dock", p.id);
+                let description = format!("{} With the charging dock standing.", p.description);
+                scenes.push(Self::builtin(&id, &description, class, p.json, beside, |doc| {
+                    doc["dockFile"] = json!("dock.sdf");
+                    // Clear of the dock body, on its axis.
+                    if let Some([x, y, yaw]) = pose(&doc["dock"]) {
+                        doc["dockApproach"] = json!([x + 0.232 * yaw.cos(), y + 0.232 * yaw.sin(), yaw]);
+                    }
+                }));
+            }
+        }
+        scenes
     }
 
     /// A client's scene, from a grid or from rectangles, with what

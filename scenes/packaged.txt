@@ -1,0 +1,5 @@
+# The scenes that come with the simulator, one per line, relative to this
+# directory; the first is the default. A scene in a folder of its own is packaged
+# with everything in that folder. Its title is its "name".
+default/house.json
+room.json

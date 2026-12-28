@@ -29,9 +29,9 @@ struct SceneViewport: NSViewRepresentable {
   var brushes: BrushLayer?
   var showMainBrush = false, showSideBrush = false
   /// The robot's map over the scene: what is behind it, not the window's appearance.
-  var mapColour: Int { SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).map }
+  var mapColour: Int { SceneBackdrop(theme: theme, mesh: sceneFile.hasDisplay).map }
   /// Whether the map's room tints go on dark paint.
-  var mapBackdropDark: Bool { SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).isDark }
+  var mapBackdropDark: Bool { SceneBackdrop(theme: theme, mesh: sceneFile.hasDisplay).isDark }
   @Environment(\.colorScheme) private var colorScheme
 
   private var theme: SceneTheme {

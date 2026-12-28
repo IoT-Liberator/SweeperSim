@@ -25,6 +25,10 @@ pub struct Renderer {
     filter: ID3D11SamplerState,
     blend: ID3D11BlendState,
     raster: ID3D11RasterizerState,
+    /// For a scene's drawing: no faces turned away, and no depth written by
+    /// what is seen through.
+    one_sided: ID3D11RasterizerState,
+    depth_kept: ID3D11DepthStencilState,
     scene: ID3D11Buffer,
     group: ID3D11Buffer,
     mesh: Option<Mesh>,
@@ -167,6 +171,25 @@ impl Renderer {
             MultisampleEnable: true.into(),
             ..Default::default()
         };
+        let one_sided = D3D11_RASTERIZER_DESC {
+            CullMode: D3D11_CULL_BACK,
+            FrontCounterClockwise: true.into(),
+            ..raster
+        };
+        let keep = D3D11_DEPTH_STENCILOP_DESC {
+            StencilFailOp: D3D11_STENCIL_OP_KEEP,
+            StencilDepthFailOp: D3D11_STENCIL_OP_KEEP,
+            StencilPassOp: D3D11_STENCIL_OP_KEEP,
+            StencilFunc: D3D11_COMPARISON_ALWAYS,
+        };
+        let depth_kept = D3D11_DEPTH_STENCIL_DESC {
+            DepthEnable: true.into(),
+            DepthWriteMask: D3D11_DEPTH_WRITE_MASK_ZERO,
+            DepthFunc: D3D11_COMPARISON_LESS,
+            FrontFace: keep,
+            BackFace: keep,
+            ..Default::default()
+        };
         let mut blend = D3D11_BLEND_DESC::default();
         blend.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
             BlendEnable: true.into(),
@@ -186,6 +209,8 @@ impl Renderer {
                 filter: output(|p| device.CreateSamplerState(&sampler, Some(p)))?,
                 blend: output(|p| device.CreateBlendState(&blend, Some(p)))?,
                 raster: output(|p| device.CreateRasterizerState(&raster, Some(p)))?,
+                one_sided: output(|p| device.CreateRasterizerState(&one_sided, Some(p)))?,
+                depth_kept: output(|p| device.CreateDepthStencilState(&depth_kept, Some(p)))?,
                 scene: buffer(
                     &device,
                     D3D11_BIND_CONSTANT_BUFFER,
@@ -384,14 +409,15 @@ impl Renderer {
         shown: &[bool],
         pixels: &mut [u8],
     ) -> Result<()> {
-        self.render(w, h, scene, shown, None, &[], pixels)
+        self.render(w, h, scene, shown, None, None, &[], pixels)
     }
 
     /// Draw the main mesh, then the robot with its own joints, then loose
     /// triangles (`overlay`, vertices in the space of `scene`), all sharing one
     /// depth buffer so that each hides what lies behind it. `shown` says for
     /// each group of the main mesh, and `robot` for each of the robot's,
-    /// whether it is drawn.
+    /// whether it is drawn. A main mesh that is a scene's drawing names in
+    /// `glass` its groups that are seen through: they are drawn last.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -399,6 +425,7 @@ impl Renderer {
         h: u32,
         scene: &Uniforms,
         shown: &[bool],
+        glass: Option<&[bool]>,
         robot: Option<(&Uniforms, &[bool])>,
         overlay: &[u8],
         pixels: &mut [u8],
@@ -441,7 +468,11 @@ impl Renderer {
             c.PSSetConstantBuffers(0, Some(&buffers));
             c.PSSetSamplers(0, Some(&[Some(self.filter.clone())]));
             c.OMSetBlendState(&self.blend, None, u32::MAX);
+            if glass.is_some() {
+                c.RSSetState(&self.one_sided);
+            }
             self.pass(mesh, shown);
+            c.RSSetState(&self.raster);
             if let Some(((joints, shown), mesh)) = robot {
                 c.UpdateSubresource(
                     &self.scene,
@@ -456,6 +487,13 @@ impl Renderer {
             if let Some(mesh) = &extra {
                 c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
                 self.pass(mesh, &[]);
+            }
+            if let Some(glass) = glass {
+                c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
+                c.RSSetState(&self.one_sided);
+                c.OMSetDepthStencilState(&self.depth_kept, 0);
+                self.pass(mesh, glass);
+                c.OMSetDepthStencilState(None, 0);
             }
             if let Some(resolved) = &target.resolved {
                 c.ResolveSubresource(resolved, 0, &target.color, 0, COLOR);

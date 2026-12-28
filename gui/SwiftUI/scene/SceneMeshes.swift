@@ -65,11 +65,33 @@ func makeMeshNode(_ view: MeshView) -> SCNNode {
   return root
 }
 
+/// The scene's drawing: a mesh as the robots have them, in map metres, lit as a
+/// robot is. Faces turned away are not drawn, so that a wall with one face does
+/// not hide the room behind it. What is seen through comes after everything
+/// solid and hides nothing.
+@MainActor func makeDrawingNode(_ drawing: RobotMesh.Half) -> SCNNode {
+  let lit = 4
+  let root = SCNNode()
+  for node in RobotNodes(drawing, fittedAtStart: [], accent: .white, artwork: nil).bones.values {
+    root.addChildNode(node)
+  }
+  root.enumerateHierarchy { node, _ in
+    node.categoryBitMask = lit
+    if let material = node.geometry?.firstMaterial, material.transparency < 1 {
+      material.writesToDepthBuffer = false
+      node.renderingOrder = SceneOrder.seeThrough
+    }
+  }
+  SceneRobot.lights(lit, in: root)
+  return root
+}
+
 /// Static cutaway mesh: a grid scene gives occupancy only. All displayed elevations,
 /// finishes and the floor grid are presentation choices, separate from sensing.
-/// A scene whose mesh has a display file matching its grid shows that mesh
-/// instead.
-func makeSceneNode(_ sceneFile: SceneFile, _ theme: SceneTheme) -> SCNNode {
+/// A scene whose mesh has a drawing, or a display file matching its grid,
+/// shows that instead.
+@MainActor func makeSceneNode(_ sceneFile: SceneFile, _ theme: SceneTheme) -> SCNNode {
+  if let drawing = sceneFile.drawing { return makeDrawingNode(drawing) }
   if let view = sceneFile.meshView { return makeMeshNode(view) }
   let root = SCNNode()
   let cells = Array(sceneFile.grid.utf8)

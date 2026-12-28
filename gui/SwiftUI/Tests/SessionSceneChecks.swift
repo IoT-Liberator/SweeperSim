@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import Foundation
+import AppKit
+import SceneKit
 
 extension SessionChecks {
   /// Scene files as the app reads them: optional members, a mesh named
@@ -63,6 +64,7 @@ extension SessionChecks {
     let viewed = try SceneFile.read(from: viewedScene)
     precondition(viewed.name == "Named house" && viewed.viewFile?.lastPathComponent == "taller.view")
     precondition(viewed.meshView?.groups["12345"] == triangle)
+    try checkDrawing(directory, runtime: runtime, grid: members)
     // Without a mesh a view draws nothing: the grid is what the engine simulates.
     let viewOnly = try SceneFile.read(
       from: try write("view-only.json", "{" + members + #","view":"views/taller.view"}"#))
@@ -122,5 +124,73 @@ extension SessionChecks {
     defer { UserDefaults.standard.removePersistentDomain(forName: suite + ".empty") }
     precondition(paths(fallback) == [meshScene.path] && fallback.current?.path == meshScene.path)
     print("SCENES_OK optional members, relative mesh, its view or a named one, engine command, placed start, list with names remembered")
+  }
+
+  /// A `view` that names a drawing in the robots' mesh format, here a made-up
+  /// 2 x 1 m floor with a red texture: over its left half a blue pane seen
+  /// through, over its right half a green face turned down, which is not drawn.
+  @MainActor private static func checkDrawing(_ directory: URL, runtime: URL, grid: String) throws {
+    let fm = FileManager.default
+    let folder = directory.appendingPathComponent("drawn")
+    try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+    let material = { (color: String, texture: String) in
+      #"{"color":\#(color),"emission":[0,0,0],"metalness":0,"roughness":1,"specular":0,"texture":\#(texture)}"#
+    }
+    let materials = [material("[1,1,1,1]", #""floor.png""#), material("[0,0,1,0.5]", "null"), material("[0,1,0,1]", "null")]
+    let part = { (i: Int) in #"{"bone":"Case","material":\#(i),"firstIndex":\#(6 * i),"indexCount":6}"# }
+    let manifest = #"{"version":1,"id":0,"vertexCount":12,"indexCount":18,"parts":[\#((0..<3).map(part).joined(separator: ","))],"materials":[\#(materials.joined(separator: ","))],"pivots":{"Case":[0,0,0]}}"#
+    try Data(manifest.utf8).write(to: folder.appendingPathComponent("scene.json"))
+    var data = Data()
+    func quad(_ x: Float, _ width: Float, _ z: Float, down: Bool) {
+      var corners: [(Float, Float)] = [(x, 0), (x + width, 0), (x + width, 1), (x, 1)]
+      if down { corners.reverse() }
+      for (px, py) in corners {
+        for value: Float in [px, py, z, 0, 0, down ? -1 : 1, 0, 0] { withUnsafeBytes(of: value) { data.append(contentsOf: $0) } }
+      }
+    }
+    quad(0, 2, 0, down: false)
+    quad(0, 1, 1, down: false)
+    quad(1, 1, 1, down: true)
+    for face: UInt32 in [0, 4, 8] {
+      for index in [0, 1, 2, 0, 2, 3] { withUnsafeBytes(of: face + UInt32(index)) { data.append(contentsOf: $0) } }
+    }
+    try data.write(to: folder.appendingPathComponent("mesh.bin"))
+    let red = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 8, bitsPerPixel: 32)!
+    for i in 0..<4 { red.setColor(NSColor(deviceRed: 0.8, green: 0, blue: 0, alpha: 1), atX: i % 2, y: i / 2) }
+    try red.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("floor.png"))
+
+    let file = directory.appendingPathComponent("drawn.json")
+    try Data(("{" + grid + #","mesh":"meshes/room.mesh","view":"drawn"}"#).utf8).write(to: file)
+    let scene = try SceneFile.read(from: file, runtime: runtime)
+    precondition(scene.hasDisplay && scene.meshView == nil && scene.meshViewProblem == nil)
+    precondition(scene.drawing?.textures["floor.png"]?.width == 2)
+
+    let world = SCNScene()
+    world.rootNode.addChildNode(makeSceneNode(scene, .night))
+    let lens = SCNNode()
+    lens.camera = SCNCamera()
+    lens.camera?.usesOrthographicProjection = true
+    lens.camera?.orthographicScale = 0.5
+    lens.simdPosition = SIMD3(1, 0.5, 5)
+    world.rootNode.addChildNode(lens)
+    if let device = MTLCreateSystemDefaultDevice() {
+      let renderer = SCNRenderer(device: device)
+      renderer.scene = world
+      renderer.pointOfView = lens
+      let picture = renderer.snapshot(atTime: 0, with: CGSize(width: 200, height: 100), antialiasingMode: .none)
+      let pixels = NSBitmapImageRep(data: picture.tiffRepresentation!)!
+      let at = { (x: Double) in
+        pixels.colorAt(x: Int(Double(pixels.pixelsWide) * x), y: pixels.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
+      }
+      let left = at(0.25), right = at(0.75)
+      precondition(left.redComponent > 0.2 && left.blueComponent > 0.2, "the floor is seen through the pane: \(left)")
+      precondition(right.redComponent > 0.4 && right.greenComponent < 0.2, "a face turned away is not drawn: \(right)")
+    }
+
+    // A broken drawing is not drawn, and says which file and why.
+    try Data("short".utf8).write(to: folder.appendingPathComponent("mesh.bin"))
+    let broken = try SceneFile.read(from: file, runtime: runtime)
+    precondition(!broken.hasDisplay && broken.meshViewProblem?.contains("mesh.bin has 5 bytes") == true)
   }
 }

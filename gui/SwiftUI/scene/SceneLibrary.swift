@@ -4,8 +4,8 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// The scenes the app offers and the one in use. Configured into the bundle
-/// at build time: `DefaultScene` (the default) and the optional
-/// `SceneReferences` list. Added at run time with Open Scene…, remembered
+/// at build time: `DefaultScene` (the default), the packaged scenes of
+/// `scenes/packaged.txt` and the optional `SceneReferences` list. Added at run time with Open Scene…, remembered
 /// between launches in the app's defaults, as is the choice. A copy of the
 /// app run outside a bundle (the command-line checks) takes `SWEEPERSIM_SCENE`
 /// as its default scene.
@@ -52,13 +52,22 @@ import UniformTypeIdentifiers
       add(path)
     } else {
       add(environment["SWEEPERSIM_SCENE"])
-      add(bundle.url(forResource: "house", withExtension: "json", subdirectory: "scenes/default")?.path)
     }
+    for url in Self.packaged(bundle) { add(url.path) }
     for path in bundle.object(forInfoDictionaryKey: "SceneReferences") as? [String] ?? [] { add(path) }
     configured = list
     rebuild()
     let remembered = defaults.string(forKey: Self.currentKey).map { URL(fileURLWithPath: $0, isDirectory: false) }
     current = remembered.flatMap { url in entries.contains { $0.url == url } ? url : nil } ?? configured.first
+  }
+
+  /// The scene files of the bundle's `scenes/packaged.txt`, the default first.
+  private static func packaged(_ bundle: Bundle) -> [URL] {
+    guard let list = bundle.url(forResource: "packaged", withExtension: "txt", subdirectory: "scenes"),
+      let text = try? String(contentsOf: list, encoding: .utf8)
+    else { return [] }
+    return text.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
+      .map { list.deletingLastPathComponent().appendingPathComponent(String($0)) }
   }
 
   private var opened: [URL] {

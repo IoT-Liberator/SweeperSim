@@ -404,8 +404,13 @@ fn load_board(file: &std::path::Path) -> Result<Settings, String> {
 /// The house's picker.
 fn house_picker(form: &gtk::Box) -> gtk::DropDown {
     let houses = sweepersim_gui_shared::scenes();
-    let house =
-        gtk::DropDown::from_strings(&[&houses[0].0, &houses[1].0, &s::settings_scene_other()]);
+    let other = s::settings_scene_other();
+    let names: Vec<&str> = houses
+        .iter()
+        .map(|house| house.0.as_str())
+        .chain([other.as_str()])
+        .collect();
+    let house = gtk::DropDown::from_strings(&names);
     form.append(&label(&s::settings_scene_heading(), "heading"));
     form.append(&house);
     house

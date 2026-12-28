@@ -3,6 +3,7 @@ use super::*;
 use naui_core::Bitmap;
 use sweepersim_gui_shared::{
     drawing::{self, Ink, Surface, P},
+    scene::Display,
     scene_overlay,
     scene_view::{Projection, SceneView},
 };
@@ -54,7 +55,7 @@ impl Surface for Fluent<'_> {
 #[derive(Default)]
 pub struct SceneCanvas {
     stage: stage::Stage,
-    mesh: Vec<[f32; 9]>,
+    mesh: Display,
     cache: Option<(Vec<u8>, Bitmap)>,
     error: String,
 }
@@ -62,7 +63,7 @@ impl SceneCanvas {
     pub fn loaded(&self) -> bool {
         !self.mesh.is_empty() && self.cache.is_some() && self.error.is_empty()
     }
-    pub fn load(&mut self, mesh: std::result::Result<Vec<[f32; 9]>, String>) {
+    pub fn load(&mut self, mesh: std::result::Result<Display, String>) {
         *self = Self::default();
         match mesh {
             Ok(m) => self.mesh = m,

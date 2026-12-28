@@ -83,6 +83,14 @@ pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
     })
 }
 
+/// A scene's drawing, in the format of a robot's mesh: the directory, or its
+/// `scene.json`. Its vertices are map metres.
+pub fn scene_drawing(path: &Path) -> Result<Mesh, String> {
+    let manifest = path.file_name().is_some_and(|name| name == "scene.json");
+    let folder = if manifest { path.parent().unwrap_or(Path::new("")) } else { path };
+    Mesh::read(folder, 0, &[])
+}
+
 type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 /// Hands over a model: first a JSON text with `profile`, `radius`, `height`,
@@ -120,14 +128,7 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
         Err(_) => return 1,
     };
     let meshes: Vec<&Mesh> = std::iter::once(&model.robot).chain(&model.station).collect();
-    let described: Vec<Value> = meshes
-        .iter()
-        .map(|mesh| {
-            let mut value = serde_json::to_value(&mesh.manifest).unwrap_or_default();
-            value["textures"] = json!(mesh.textures.keys().collect::<Vec<_>>());
-            value
-        })
-        .collect();
+    let described: Vec<Value> = meshes.iter().map(|mesh| described(mesh)).collect();
     let fitted: Vec<&str> = Removable::ALL
         .into_iter()
         .filter(|&part| model.fitted_at_start[part as usize])
@@ -137,10 +138,60 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
                       "rpm": model.rpm, "fitted": fitted, "fault": model.fault, "meshes": described});
     give(head.to_string().as_bytes());
     for mesh in meshes {
-        give(&mesh.data);
-        for image in mesh.textures.values() {
-            give(&image.file);
-        }
+        give_files(mesh, &give);
     }
     0
+}
+
+/// The fields of `scene.json` with `textures`, the file names.
+fn described(mesh: &Mesh) -> Value {
+    let mut value = serde_json::to_value(&mesh.manifest).unwrap_or_default();
+    value["textures"] = json!(mesh.textures.keys().collect::<Vec<_>>());
+    value
+}
+
+/// The vertices with the indices, then the file of each texture, in the order of
+/// the names.
+fn give_files(mesh: &Mesh, give: &impl Fn(&[u8])) {
+    give(&mesh.data);
+    for image in mesh.textures.values() {
+        give(&image.file);
+    }
+}
+
+/// Hands over a scene's drawing as [`sweepersim_native_view_model_v1`] hands
+/// over one mesh: the JSON text of its `scene.json` with `textures`, the
+/// vertices with their indices, and the file of each texture. Returns 0, or 1
+/// after handing over why there is none.
+///
+/// # Safety
+/// `path` must be a C string and `output` must accept `user`. The bytes are
+/// valid only during the call that hands them over.
+#[no_mangle]
+pub unsafe extern "C" fn sweepersim_native_view_drawing_v1(
+    path: *const c_char,
+    output: Option<Output>,
+    user: *mut c_void,
+) -> i32 {
+    let Some(output) = output else { return 1 };
+    let give = |bytes: &[u8]| unsafe { output(user, bytes.as_ptr(), bytes.len()) };
+    let read = catch_unwind(AssertUnwindSafe(|| {
+        if path.is_null() {
+            return Err("no drawing is named".to_string());
+        }
+        let path = unsafe { CStr::from_ptr(path) }.to_str().map_err(|e| e.to_string())?;
+        scene_drawing(Path::new(path))
+    }));
+    match read {
+        Ok(Ok(mesh)) => {
+            give(described(&mesh).to_string().as_bytes());
+            give_files(&mesh, &give);
+            0
+        }
+        Ok(Err(why)) => {
+            give(why.as_bytes());
+            1
+        }
+        Err(_) => 1,
+    }
 }

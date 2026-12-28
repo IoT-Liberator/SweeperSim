@@ -26,7 +26,6 @@ private typealias V = SIMD3<Float>
         componentsPerVector: components, bytesPerComponent: 4, dataOffset: offset, dataStride: 32)
     }
     let sources = [source(.vertex, 0, 3), source(.normal, 12, 3), source(.texcoord, 24, 2)]
-    let images = half.textures.compactMapValues { NSImage(data: $0) }
     var materials = [String: SCNMaterial]()
     for part in manifest.parts {
       if part.plate == true, artwork != nil { continue }
@@ -35,7 +34,7 @@ private typealias V = SIMD3<Float>
       let bristles = part.bristles == true
       let key = "\(part.material) \(beam) \(bristles)"
       let material = materials[key] ?? {
-        let made = Self.material(described, image: described.texture.flatMap { images[$0] })
+        let made = Self.material(described, image: described.texture.flatMap { half.textures[$0] })
         if beam {
           made.diffuse.contents = accent
           made.emission.contents = accent
@@ -111,7 +110,7 @@ private typealias V = SIMD3<Float>
     return NSColor(srgbRed: CGFloat(rgb[0]), green: CGFloat(rgb[1]), blue: CGFloat(rgb[2]), alpha: CGFloat(alpha))
   }
 
-  private static func material(_ described: RobotMesh.Material, image: NSImage?) -> SCNMaterial {
+  private static func material(_ described: RobotMesh.Material, image: CGImage?) -> SCNMaterial {
     let m = SCNMaterial()
     m.lightingModel = .blinn
     let alpha = described.color.count == 4 ? described.color[3] : 1

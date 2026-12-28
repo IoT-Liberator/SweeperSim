@@ -29,7 +29,11 @@ fn discovery_needs_no_repository() {
     let mut c = Client::new(&[]);
     let catalog = c.ok("sim_catalog", json!({}));
     assert_eq!(catalog["permissions"]["client_code"], false);
-    assert_eq!(catalog["scenes"].as_array().unwrap().len(), 4);
+    // The packaged scenes, the default also with its dock, and the dock room.
+    let scenes = catalog["scenes"].as_array().unwrap();
+    assert_eq!(scenes.len(), sweepersim_engine::PACKAGED_SCENES.len() + 2);
+    let room = scenes.iter().find(|s| s["id"] == catalog["scene"]).unwrap();
+    assert_eq!(room["class"], catalog["class"]);
     let listed = c.rpc("resources/list", json!({}))["result"]["resources"].as_array().unwrap().clone();
     assert!(listed.len() >= 16);
     for resource in &listed {

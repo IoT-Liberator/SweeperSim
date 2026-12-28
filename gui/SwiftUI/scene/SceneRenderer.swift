@@ -11,6 +11,8 @@ enum SceneOrder {
   static let mainBrush = 1, sideBrush = 2, trail = 3, roomTint = 4, map = 5
   static let robot = 6
   static let fan = 7, rayOld = 8, rayNear = 9, rayNewest = 10, ring = 11, echo = 12
+  /// The panes of a scene's drawing: seen through what lies under them.
+  static let seeThrough = 13
 }
 
 /// World-space presentation only. The run's trail is already thinned by shape
@@ -225,7 +227,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     chassis = sceneRobot(geometry)
     self.sceneFile = sceneFile
     self.theme = theme
-    materials = Self.layerMaterials(theme, mesh: sceneFile.meshView != nil)
+    materials = Self.layerMaterials(theme, mesh: sceneFile.hasDisplay)
     driver = FrameDriver(chassis: chassis, lens: lens, ring: layers[6], tail: tail, beam: beam)
     super.init(
       frame: .zero,
@@ -280,10 +282,10 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   /// trail starts again.
   func show(_ newSceneFile: SceneFile) {
     guard newSceneFile.source != sceneFile.source else { return }
-    let meshChanged = (sceneFile.meshView != nil) != (newSceneFile.meshView != nil)
+    let meshChanged = sceneFile.hasDisplay != newSceneFile.hasDisplay
     sceneFile = newSceneFile
     // The other kind of scene has other floors behind the trail.
-    if meshChanged { materials = Self.layerMaterials(theme, mesh: sceneFile.meshView != nil) }
+    if meshChanged { materials = Self.layerMaterials(theme, mesh: sceneFile.hasDisplay) }
     let root = scene!.rootNode
     skins.show(sceneFile.softPreview, in: root)
     sceneNode.removeFromParentNode()
@@ -311,7 +313,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     sceneNode.removeFromParentNode()
     sceneNode = makeSceneNode(sceneFile, new)
     root.insertChildNode(sceneNode, at: 0)
-    materials = Self.layerMaterials(new, mesh: sceneFile.meshView != nil)
+    materials = Self.layerMaterials(new, mesh: sceneFile.hasDisplay)
     for chunk in trailChunks { chunk.node.removeFromParentNode() }
     trailChunks = []
     trailWidth = nil
@@ -473,7 +475,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
       if let brushes { scene?.rootNode.addChildNode(brushes.root) }
     }
     // Dark paint only over a dark floor: a mesh scene stays light in both appearances.
-    brushes?.display(.init(dark: SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).isDark, overhead: depth.overhead),
+    brushes?.display(.init(dark: SceneBackdrop(theme: theme, mesh: sceneFile.hasDisplay).isDark, overhead: depth.overhead),
                      main: view.showMainBrush, side: view.showSideBrush)
     var lines = Array(repeating: Mesh(), count: layers.count)
     let last = view.history.last?.bin

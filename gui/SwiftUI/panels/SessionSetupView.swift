@@ -32,12 +32,19 @@ struct SessionSetupSheet: View {
 
   private var chosenScene: URL? { scene ?? scenes.current }
 
-  private var house: Binding<House> {
+  /// The scenes that come with the app, and those it was built with.
+  private var houses: [SceneLibrary.Entry] { scenes.entries.filter(\.configured) }
+
+  /// The path of one of `houses`; nil is "Other scene file".
+  private var house: Binding<String?> {
     Binding(
-      get: { choosingOther ? .other : House.of(chosenScene) },
+      get: {
+        let path = chosenScene?.path
+        return choosingOther || !houses.contains { $0.url.path == path } ? nil : path
+      },
       set: { next in
-        choosingOther = next == .other
-        if let url = next.url() { scene = url }
+        choosingOther = next == nil
+        if let next { scene = URL(fileURLWithPath: next, isDirectory: false) }
       })
   }
 
@@ -51,12 +58,10 @@ struct SessionSetupSheet: View {
       Form {
         Section(L.settingsSceneHeading) {
           Picker(L.settingsScene, selection: house) {
-            ForEach(House.allCases, id: \.self) { house in
-              Text(house.title).tag(house)
-                .selectionDisabled(house != .other && house.url() == nil)
-            }
+            ForEach(houses) { Text($0.title).tag(String?.some($0.url.path)) }
+            Text(L.settingsSceneOther).tag(String?.none)
           }
-          if house.wrappedValue == .other {
+          if house.wrappedValue == nil {
             row(L.settingsSceneFile, chosenScene?.path ?? L.statusNoScene) {
               Button(L.btnBrowse) { browse(L.settingsSceneFile, type: .json) { scene = $0; choosingOther = false } }
                 .accessibilityLabel(Text(L.btnBrowseFor(field: L.settingsSceneFile)))

@@ -19,6 +19,7 @@ use gtk::{gio, glib};
 use renderer::Camera;
 use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{play, robot_model, Opened, Opening, Play, Session, Settings, HZ};
 
@@ -34,7 +35,7 @@ pub(crate) struct State {
     pub(crate) closing: bool,
     pub(crate) problem: String,
     pub(crate) version: u64,
-    pub(crate) mesh: Vec<[f32; 9]>,
+    pub(crate) mesh: Display,
     pub(crate) preview: robot_model::Preview,
     pub(crate) step: u64,
     pub(crate) cursor: u64,
@@ -66,7 +67,7 @@ impl State {
             closing: false,
             problem: String::new(),
             version: 0,
-            mesh: vec![],
+            mesh: Display::default(),
             preview: Default::default(),
             step: sweepersim_gui_shared::choices::STEPS[3],
             cursor: u64::MAX,
@@ -98,7 +99,7 @@ impl State {
     fn opened(&mut self, cfg: Settings, opened: Result<Opened, String>) {
         self.opening = None;
         self.settings = cfg.repeat();
-        self.mesh.clear();
+        self.mesh = Display::default();
         self.version += 1;
         self.cursor = u64::MAX;
         self.review = u64::MAX;
@@ -112,7 +113,7 @@ impl State {
             Ok(opened) => {
                 match opened.mesh {
                     Ok(mesh) => self.mesh = mesh,
-                    Err(_) => self.problem = s::error_mesh_unavailable(),
+                    Err(why) => self.problem = format!("{} {why}", s::error_mesh_unavailable()),
                 }
                 self.run = Some(opened.session);
             }

@@ -5,7 +5,7 @@ import Foundation
 /// what is preselected, a robot change and what persists. No image is read and
 /// nothing is run.
 extension SessionChecks {
-  @MainActor static func checkSessionSetup() throws {
+  @MainActor static func checkSessionSetup() async throws {
     let fm = FileManager.default
     let scratch = fm.temporaryDirectory.appendingPathComponent("setup \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
@@ -267,30 +267,32 @@ extension SessionChecks {
     run.apply(next)
     precondition(run.robot == pure && !run.hasBoard)
 
-    // Houses: recognised by path, the scene choice being the library's alone.
-    let resources = scratch.appendingPathComponent("Resources", isDirectory: true)
-    for path in ["scenes/default/house.json", "scenes/room.json"] {
-      let file = resources.appendingPathComponent(path)
-      try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data("{}".utf8).write(to: file)
+    // The packaged scenes of a bundle are offered under their names, the first
+    // the default: a second one is there once the list names it.
+    let app = scratch.appendingPathComponent("Packaged.bundle", isDirectory: true)
+    let resources = app.appendingPathComponent("Contents/Resources/scenes", isDirectory: true)
+    try fm.createDirectory(at: resources.appendingPathComponent("made"), withIntermediateDirectories: true)
+    let bundleID = ["CFBundleIdentifier": "org.iot-liberator.sweepersim.packaged-checks"]
+    try PropertyListSerialization.data(fromPropertyList: bundleID, format: .xml, options: 0)
+      .write(to: app.appendingPathComponent("Contents/Info.plist"))
+    for (path, name) in [("made/house.json", "First"), ("second.json", "Second")] {
+      try Data(#"{"name":"\#(name)"}"#.utf8).write(to: resources.appendingPathComponent(path))
     }
-    let standard = House.standard.url(resources: resources)!
-    let room = House.smallRoom.url(resources: resources)!
-    precondition(House.of(standard, resources: resources) == .standard)
-    precondition(House.of(room, resources: resources) == .smallRoom)
-    precondition(House.of(own, resources: resources) == .other && House.other.url() == nil)
-    // Without a bundled copy, the checkout's.
-    precondition(House.smallRoom.url(resources: nil)!.path.hasSuffix("scenes/room.json"))
+    try Data("# comment\nmade/house.json\nsecond.json\n".utf8)
+      .write(to: resources.appendingPathComponent("packaged.txt"))
+    let standard = resources.appendingPathComponent("made/house.json").standardizedFileURL
+    let room = resources.appendingPathComponent("second.json").standardizedFileURL
 
     // Persistence: a house picked here is remembered as any opened scene.
     let suite = "org.iot-liberator.sweepersim.setup-checks.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     func reopened() -> SceneLibrary {
-      SceneLibrary(bundle: Bundle(for: SceneLibrary.self), defaults: defaults,
-                   environment: ["SWEEPERSIM_SCENE": standard.path])
+      SceneLibrary(bundle: Bundle(url: app)!, defaults: defaults, environment: [:])
     }
     let scenes = reopened()
+    await scenes.refresh?.value
+    precondition(scenes.entries.map(\.title) == ["First", "Second"] && scenes.entries.allSatisfy(\.configured))
     precondition(scenes.current?.path == standard.path)
     scenes.open(room)
     precondition(reopened().current?.path == room.path)

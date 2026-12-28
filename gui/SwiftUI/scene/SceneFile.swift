@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// The display geometry of a scene's mesh: the file the scene's `view` member
+/// The flat display geometry of a scene's mesh: the file the scene's `view` member
 /// names, else `<mesh>.view` beside the mesh. Triangles in map metres, nine coordinates each,
 /// grouped by colour (decimal RGB). The app draws it; the engine never reads
 /// it. Only the comparison reads the original mesh in the app.
@@ -66,13 +66,18 @@ struct SceneFile: Sendable {
   let meshViewProblem: String?
   /// Rest geometry for the scene view, read by the engine from this file.
   var softPreview: NativeRuntime.SoftPreview? = nil
+  /// The mesh's drawing, where `viewFile` names one instead of a display file.
+  var drawing: RobotMesh.Half? = nil
   let comparison = ReferenceScanCache()
+
+  /// The mesh is drawn, by its drawing or its display file.
+  var hasDisplay: Bool { drawing != nil || meshView != nil }
 
   /// The grid's step edge, unless a mesh replaces the grid's floor: the
   /// engine then simulates the mesh's real floor and ignores the edge.
   var edge: [Double]? { mesh == nil ? drop : nil }
 
-  /// Read a scene file and, when it names a mesh, the mesh's display file.
+  /// Read a scene file and, when it names a mesh, the mesh's drawing or display file.
   /// Members the app does not use (`surface`, `origin`, …) are left to the
   /// engine.
   static func read(
@@ -92,8 +97,14 @@ struct SceneFile: Sendable {
     let mesh = file.mesh.map(named)
     let viewFile = mesh.map { mesh in file.view.map(named) ?? URL(fileURLWithPath: mesh.path + ".view") }
     var view: MeshView?
+    var drawing: RobotMesh.Half?
     var problem: String?
-    if let display = viewFile {
+    var isDirectory: ObjCBool = false
+    if let display = viewFile,
+      FileManager.default.fileExists(atPath: display.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        || display.lastPathComponent == "scene.json" {
+      do { drawing = try RobotMesh.drawing(display, library: runtime) } catch { problem = error.localizedDescription }
+    } else if let display = viewFile {
       do {
         let decoded = try JSONDecoder().decode(MeshView.self, from: Data(contentsOf: display))
         if decoded.grid != file.grid {
@@ -114,6 +125,7 @@ struct SceneFile: Sendable {
       drop: drop, wall: pose(file.wall), stairs: pose(file.stairs), segments: file.segments ?? [],
       dock: pose(file.dock), dockApproach: pose(file.dockApproach),
       mesh: mesh, viewFile: viewFile, meshView: view, meshViewProblem: problem,
-      softPreview: try file.soft.map { try NativeRuntime.SoftPreview(library: runtime, file: named($0)) })
+      softPreview: try file.soft.map { try NativeRuntime.SoftPreview(library: runtime, file: named($0)) },
+      drawing: drawing)
   }
 }

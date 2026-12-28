@@ -25,8 +25,9 @@ ignores members it does not know.
 | `mesh` | [static mesh](#static-mesh) | engine, apps |
 | `surface` | [floor relief and regions](#surface-xml) | engine |
 | `soft` | [soft bodies](#soft-body-xml) | engine, apps |
-| `view` | [display file](#display-file) of the mesh; `<mesh>.view` if absent | apps |
+| `view` | what the apps draw for the mesh: a [display file](#display-file), or a [drawing](#drawing); `<mesh>.view` if absent | apps |
 | `name` | name shown in the apps; else the file name | apps |
+| `description` | one sentence on a [packaged scene](#packaged-scenes), for the MCP server; else its name | MCP server |
 | `segments` | rooms: `id`, `name`, `x`, `y` | apps |
 | `start` | `[x, y, yaw]`, where the [MCU bench](user-guide.md#mcu-bench) of the Mac app places the robot; else `dockApproach`, else the middle of the grid | Mac app |
 | `wall`, `stairs` | poses `[x, y, yaw]` from which the checks of the Mac app drive the MCU bench into a wall and over a step | Mac app |
@@ -90,6 +91,42 @@ What the apps draw for a mesh. The engine never reads it.
 `grid` must equal the scene's grid. Each group is a flat list of triangle
 corners, keyed by a decimal RGB colour. Its heights may differ from the mesh,
 for example to cut walls down.
+
+## Drawing
+
+In place of a display file, `view` may name a drawing in the mesh format of the
+robots ([robots/README.md](../robots/README.md#meshes-version-1)): the directory
+that holds `scene.json`, `mesh.bin` and the textures, or that `scene.json`. So
+`"view": "drawing"` beside the scene file. One reader serves robots and scenes,
+with the same limits and errors.
+
+What differs from a robot's mesh:
+
+- Vertices are map metres, not millimetres. z = 0 is the floor.
+- `id` is 0. A scene does not move: every part is on the bone `Case`, and
+  `pivots` is `{"Case": [0, 0, 0]}`. No part has `with` or `without`.
+- Faces turned away from the camera are not drawn. The camera looks from above,
+  straight down or at a slant. Give a wall that stands 2.4 m high as one face
+  turned into the room, and the walls in front of the room do not hide it; or cut
+  solid walls down. A pane needs a face for each side.
+- A material whose `color` has an alpha below 1 is seen through: it is drawn
+  after everything solid and hides nothing. A texture's own transparency does
+  not make its material one of these.
+- The macOS app shows a textured material's texture as it is; the others also
+  multiply it by `color`. Give a textured material the colour white.
+
+The drawing has no `grid`: it is only a picture, which the scene names itself.
+The mesh that physics and sensors use keeps its check.
+
+## Packaged scenes
+
+[scenes/packaged.txt](../scenes/packaged.txt) lists the scenes that come with the
+apps and the MCP server, one scene file per line relative to `scenes/`; the first
+is the default. A scene in a folder of its own is packaged with everything in
+that folder, one directly in `scenes/` with its file alone. A packaged scene has
+a `name`, which is its title in the apps, and a `dockApproach`; the files that
+its `mesh`, `surface` and `soft` name lie beside it. To add a scene, put its
+files in place, add its line and build.
 
 ## Surface XML
 
