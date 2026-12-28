@@ -123,6 +123,7 @@ private struct SceneContent: View {
             changedParts: run.changedParts,
             meshFault: { [value = run.robot.value] in run.drew(value, meshFault: $0) },
             robotMap: ui.showRobotMap && run.tellsMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
+            cloud: ui.showCloud ? run.cloud : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )
           .id("\(run.robot.value) \(run.robotReadings)")
@@ -347,6 +348,8 @@ private struct LayerChips: View {
 
   @ViewBuilder private var otherLayers: some View {
     Toggle(L.layerLidar, isOn: $ui.showLidar)
+    Toggle(L.layerCloud, isOn: $ui.showCloud)
+      .help(L.layerCloudHelp).accessibilityHint(Text(L.layerCloudHelp))
   }
 
   @ViewBuilder private var mapLayer: some View {

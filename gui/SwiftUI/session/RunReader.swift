@@ -29,6 +29,10 @@ struct RunUpdate: Sendable {
   /// Rows of everything else told that were lost, the engine's own included.
   var eventsLost = 0
   var progress: sweepersim_progress_v1?
+  /// Points the cloud has beyond those handed before, a read's in each.
+  var cloud = [[sweepersim_cloud_point_v1]]()
+  /// The cloud began anew: what was handed before is to be dropped.
+  var cloudBegan = false
   var bench: BenchState?
   /// The last of the run, with where it then stood.
   var ended: Result<SessionReply, Error>?
@@ -47,7 +51,7 @@ struct RunTranslation {
   private var trailRevision: UInt64 = 0, truthRevision: UInt64 = 0, liveRevision: UInt64 = 0
   private var scanRevision: UInt64 = 0, mapRevision: UInt64 = 0, pathRevision: UInt64 = 0
   private var progressRevision: UInt64 = 0, mcuRevision: UInt64 = 0, registerRevision: UInt64 = 0
-  private var skinRevision: UInt64 = 0
+  private var skinRevision: UInt64 = 0, cloudCursor: UInt64 = 0
 
   private var nameRows = [sweepersim_name_v1](repeating: .init(), count: 64)
   private var poseRows = [sweepersim_pose_v1](repeating: .init(), count: 256)
@@ -66,6 +70,7 @@ struct RunTranslation {
   private var mapBlock = [UInt8]()
   private var pathRows = [sweepersim_point_v1]()
   private var skinRows = [sweepersim_triangle_v1]()
+  private var cloudRows = [sweepersim_cloud_point_v1]()
 
   private var bench: BenchState?
   private var map = RobotMapModel()
@@ -105,7 +110,9 @@ struct RunTranslation {
 
   /// Everything the run has told since the last call, but for what `refresh`
   /// takes.
-  mutating func collect(_ session: EngineSession, into snapshots: Snapshots, _ update: inout RunUpdate) throws {
+  mutating func collect(
+    _ session: EngineSession, into snapshots: Snapshots, _ update: inout RunUpdate, last: Bool = false
+  ) throws {
     try collectPoses(session, &update)
     try collectPhysics(session, snapshots, &update)
     var signalled = [sweepersim_signal_v1]()
@@ -126,6 +133,20 @@ struct RunTranslation {
     take(pins: pins, lost: pinsLost, &update)
     take(console: lines, &update)
     try collectStates(session, snapshots, &update)
+    // The session goes with the reading thread: after its last read the cloud
+    // cannot be asked for.
+    if last || snapshots.wantsCloud { try collectCloud(session, &update) }
+  }
+
+  private mutating func collectCloud(_ session: EngineSession, _ update: inout RunUpdate) throws {
+    if cloudRows.isEmpty { cloudRows = Array(repeating: .init(), count: Int(SWEEPERSIM_CLOUD_BATCH)) }
+    try session.stream(SWEEPERSIM_READ_CLOUD, &cloudCursor, &cloudRows) { rows, began in
+      if began {
+        update.cloud = []
+        update.cloudBegan = true
+      }
+      if !rows.isEmpty { update.cloud.append(Array(rows)) }
+    }
   }
 
   mutating func take(names rows: ArraySlice<sweepersim_name_v1>) {
@@ -245,9 +266,11 @@ struct RunTranslation {
   {
     if let rows = try session.latest(SWEEPERSIM_READ_SCAN, &scanRevision, &scanRows) {
       update.beams = rows.map {
-        Beam(
-          tick: mcuTicks(ns: $0.ns), bin: Int($0.bin), ox: $0.from.0, oy: $0.from.1, x: $0.to.0, y: $0.to.1,
-          distance: $0.metres, mirrored: Beam.mirrored($0.path, turns: $0.turns))
+        let path = rowArray($0.path, of: Double.self)
+        return Beam(
+          tick: mcuTicks(ns: $0.ns), bin: Int($0.bin), ox: $0.from.0, oy: $0.from.1, oz: $0.from.2,
+          x: $0.to.0, y: $0.to.1, z: $0.to.2, distance: $0.metres,
+          mirrored: Beam.mirrored(turns: $0.turns) { SIMD3(path[3 * $0], path[3 * $0 + 1], path[3 * $0 + 2]) })
       }
       update.previewScan = rows.first?.preview == 1
     }
@@ -331,7 +354,7 @@ struct RunReader {
     update.ended = end()
     do {
       try translation.refresh(session, into: snapshots, &update)
-      try translation.collect(session, into: snapshots, &update)
+      try translation.collect(session, into: snapshots, &update, last: true)
     } catch {
       update.failure = update.failure ?? error.localizedDescription
     }

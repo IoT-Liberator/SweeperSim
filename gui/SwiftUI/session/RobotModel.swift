@@ -89,6 +89,10 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var showMainBrush = false
   @Published var showSideBrush = false
   @Published var showLidar = true
+  /// Every lidar point of the run.
+  @Published var showCloud = false {
+    didSet { run.wantsCloud = showCloud }
+  }
   /// The robot's own map laid over the scene (off: the scene shows reality).
   @Published var showRobotMap = false
   @Published var mapInsetExpanded = true
@@ -142,6 +146,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     }
     guard sceneFile?.source != url else { return }
     run.brushes.clear()
+    run.clearCloud()
     sceneFile = nil
     planProblem = nil
     Task {

@@ -22,13 +22,16 @@ struct Mesh {
   mutating func stroke(
     _ x: Double, _ y: Double, _ ex: Double, _ ey: Double, _ width: Double, _ z: Double
   ) {
-    let x1 = ex - x
-    let y1 = ey - y
+    stroke(SIMD3(x, y, z), SIMD3(ex, ey, z), width)
+  }
+  /// A ribbon from `a` to `b`, level across, each end at its own height.
+  mutating func stroke(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ width: Double) {
+    let x1 = b.x - a.x
+    let y1 = b.y - a.y
     let len = hypot(x1, y1)
     if len == 0 { return }
-    let dx = -y1 * width / (2 * len)
-    let dy = x1 * width / (2 * len)
-    quad(vec(x + dx, y + dy, z), vec(x - dx, y - dy, z), vec(ex - dx, ey - dy, z), vec(ex + dx, ey + dy, z))
+    let side = SIMD3(-y1, x1, 0) * (width / (2 * len))
+    quad(vec(a + side), vec(a - side), vec(b - side), vec(b + side))
   }
   func geometry(_ mat: SCNMaterial? = nil) -> SCNGeometry? {
     guard !vertices.isEmpty else { return nil }

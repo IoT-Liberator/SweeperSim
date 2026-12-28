@@ -11,18 +11,14 @@ extension SessionChecks {
     let trace = TraceLibrary.load(runtime)
     let packaged = try SceneFile.read(from: URL(fileURLWithPath: "scenes/bathroom/bathroom.json"), runtime: runtime)
     precondition(packaged.hasDisplay)
-    let grid = SceneFile(
-      source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 40, height: 40, cell: 0.05,
-      grid: String(repeating: ".", count: 1600), start: [1, 1, 0],
-      drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
-      mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
+    let grid = madeUpScene()
     let history = ScanHistory(api: trace)
     history.setBeams((0..<360).map { bin in
       let angle = Double(bin) * .pi / 180
       let x = 1 + 0.8 * cos(angle), y = 1 + 0.8 * sin(angle)
       return Beam(
         tick: UInt64(bin + 1), bin: bin, ox: 1, oy: 1, x: x, y: y, distance: 0.8,
-        mirrored: bin == 100 ? [SIMD2(1, 1.5), SIMD2(0.6, 1.2)] : [])
+        mirrored: bin == 100 ? [SIMD3(1, 1.5, 0), SIMD3(0.6, 1.2, 0)] : [])
     })
     history.setTrail([CGPoint(x: 0.5, y: 0.5), CGPoint(x: 1, y: 1)])
     precondition(history.beams.contains { !$0.mirrored.isEmpty })
@@ -56,17 +52,80 @@ extension SessionChecks {
     print("SCENE_FRAMES_OK \(frames) frames, grid and meshed scenes, both appearances, a mirrored ray")
   }
 
+  /// A tilted robot's rays, the fan, the echoes, the mirrored path and the
+  /// live beam go where the light went, not level at the lens's height.
+  @MainActor static func checkTiltedRays(runtime: URL) throws {
+    let history = ScanHistory(api: TraceLibrary.load(runtime))
+    // Ahead the lens looks down and the rays end on the floor.
+    history.setBeams((0..<9).map { bin in
+      Beam(tick: UInt64(bin + 1), bin: bin, ox: 1, oy: 1, oz: 0.1, x: 1.8, y: 1 + Double(bin) * 0.02, z: 0,
+           distance: 0.806, mirrored: bin == 4 ? [SIMD3(1.8, 1.08, 0.05), SIMD3(1.5, 1.4, 0.05)] : [])
+    })
+    let scene = madeUpScene()
+    let renderer = MapRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: nil)
+    renderer.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    defer { renderer.show(onScreen: false) }
+    let snapshots = Snapshots(), source = PoseSource()
+    source.attach(snapshots)
+    // Nose down by 0.07 rad, the head ahead.
+    snapshots.tell(truth: BrushTruth(run: 1, sequence: 1, ticks: 1, x: 1, y: 1, pitch: 0.07, scannerX: 1, scannerY: 1,
+                                     scannerZ: 0.1, flags: 1, bins: 9))
+    let camera = SceneProjection(
+      sceneFile: scene, size: CGSize(width: 800, height: 600), pose: [1, 1, 0], quarter: 0, overhead: false,
+      zoom: 1, pan: .zero, follow: false)
+    renderer.drawFrame(SceneViewport(
+      sceneFile: scene, camera: camera, pose: [1, 1, 0], history: history, emitted: 9,
+      showRays: true, showHits: true, showTrail: false, source: source, changedParts: [:]))
+    _ = renderer.snapshot()
+    func heights(_ order: Int) -> (low: Float, high: Float) {
+      var z = [Float]()
+      renderer.scene!.rootNode.enumerateHierarchy { node, _ in
+        if node.renderingOrder == order, let geometry = node.geometry { z += vertices(geometry).map(\.z) }
+      }
+      precondition(!z.isEmpty, "nothing drawn at order \(order)")
+      return (z.min()!, z.max()!)
+    }
+    for (name, order) in [("rays", SceneOrder.rayNear), ("fan", SceneOrder.fan)] {
+      let z = heights(order)
+      precondition(z.low < 0.03 && z.high > 0.06, "\(name) from \(z.low) to \(z.high)")
+    }
+    // Echoes on the floor, the mirrored one above it.
+    precondition(heights(SceneOrder.echo).high < 0.08, "echoes at \(heights(SceneOrder.echo))")
+    // The live beam: 0.8 m down the robot's plane from the lens.
+    let beam = heights(SceneOrder.rayNewest)
+    precondition(beam.high - beam.low > 0.035 && beam.high - beam.low < 0.06, "beam \(beam)")
+    print("SCENE_TILTED_OK rays, fan, echoes and the live beam at their own heights")
+  }
+
+  static func vertices(_ geometry: SCNGeometry) -> [SIMD3<Float>] {
+    let source = geometry.sources(for: .vertex)[0]
+    return source.data.withUnsafeBytes { bytes in
+      (0..<source.vectorCount).map {
+        let at = source.dataOffset + $0 * source.dataStride
+        return SIMD3(
+          bytes.loadUnaligned(fromByteOffset: at, as: Float.self),
+          bytes.loadUnaligned(fromByteOffset: at + 4, as: Float.self),
+          bytes.loadUnaligned(fromByteOffset: at + 8, as: Float.self))
+      }
+    }
+  }
+
+  /// A room of 2 m by 2 m without a wall.
+  static func madeUpScene(_ grid: String = String(repeating: ".", count: 1600)) -> SceneFile {
+    SceneFile(
+      source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 40, height: 40, cell: 0.05,
+      grid: grid, start: [1, 1, 0],
+      drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
+      mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
+  }
+
   /// The robot in the house is posed from the run: its brushes turn between two
   /// physics samples, never by more than the eye can follow, hold while the run
   /// stands still, and the model is neutral again once the run is cleared.
   @MainActor static func checkSceneRobot(runtime: URL) async throws {
     let record = RobotRecord.all.first { $0.directory == "k10-plus" }!
     let mesh = try RobotMesh.read(record.description, library: runtime)
-    let grid = SceneFile(
-      source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 40, height: 40, cell: 0.05,
-      grid: String(repeating: ".", count: 1600), start: [1, 1, 0],
-      drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
-      mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
+    let grid = madeUpScene()
     let renderer = MapRenderer(sceneFile: grid, theme: .day, geometry: nil, robot: record.description,
                                library: runtime)
     defer { renderer.show(onScreen: false) }
