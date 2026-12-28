@@ -124,12 +124,10 @@ pub(super) fn summary(p: &mut impl Surface, s: &Session, left: f64, right: f64, 
         return;
     }
     let text = s.scope_summary(false);
-    let lift = if left + p.width(&text, 12.) < right {
-        24.
-    } else {
-        50.
-    };
-    p.label(left, h - lift, &text, Text)
+    let width = p.width(&text, 12.) + 14.;
+    let lift = if left + width < right { 32. } else { 58. };
+    p.plate((left, h - lift), width, 25., Overlay);
+    p.label(left + 7., h - lift + 5., &text, Text)
 }
 
 /// Where the robot map inset lies in a scene of this size.
