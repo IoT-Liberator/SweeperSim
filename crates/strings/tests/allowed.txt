@@ -94,6 +94,7 @@ main.rs|start WinUI
 setup.rs|Example
 stage.rs|Direct3D floor probe did not reproduce the test triangle
 window.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
+window.rs|<!-- SCENES: one item per packaged scene, filled in when loaded. -->
 window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 inspector.rs|XYZ          µT
