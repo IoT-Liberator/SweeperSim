@@ -22,7 +22,8 @@ impl Screen {
     pub(crate) fn console(&mut self, index: usize, key: &str, value: String) -> Result<()> {
         let view = get::<ScrollViewer>(&self.root, &format!("{key}Scroll"))?;
         let (offset, end) = (view.VerticalOffset()?, view.ScrollableHeight()?);
-        let follow = offset >= self.console_end[index] - 24.;
+        // A larger window brings the end nearer.
+        let follow = offset >= self.console_end[index].min(end) - 24.;
         let target = get::<TextBlock>(&self.root, key)?;
         let value = HSTRING::from(value);
         let changed = target.Text()? != value;
