@@ -336,6 +336,11 @@ typedef struct {
                          turntable stands at the start or after a placing */
     double from[2], to[2];  /* where the light left and ended */
     double metres;         /* 0 without an echo */
+    uint32_t turns; /* times a pane of glass turned the light, at most 3 */
+    uint32_t reserved;
+    double path[4][2]; /* with turns: the turning places and, after them, where
+                          the light really ended (`to` is where the scanner
+                          takes it to have); zero beyond, and without turns */
 } sweepersim_ray_v1;
 
 /* Latest state, in bytes: a sweepersim_map_v1, then width * height pairs of

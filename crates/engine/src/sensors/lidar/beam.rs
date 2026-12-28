@@ -30,17 +30,19 @@ pub struct Beam {
 /// from the axis: the middles of seven equal shares of the light.
 const SPOT: [f64; 7] = [-1.4652, -0.7916, -0.3661, 0.0, 0.3661, 0.7916, 1.4652];
 
-/// A return: its strength, in units of a wall head on at 1 m, and the length
-/// of its way, m.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A return: its strength, in units of a wall head on at 1 m, the length of
+/// its way, m, and the path panes gave it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Echo {
     pub(super) strength: f64,
     pub(super) distance: f64,
+    pub(super) bend: Bend,
 }
 
-/// The distance the receiver reads from `echoes`, in order of distance after
-/// this; none without an echo.
-pub(super) fn received(echoes: &mut [Echo], merge: f64) -> Option<f64> {
+/// What the receiver reads from `echoes`, in order of distance after this:
+/// the strongest echo of the spot it takes, at the distance read; none
+/// without an echo.
+pub(super) fn received(echoes: &mut [Echo], merge: f64) -> Option<Echo> {
     echoes.sort_by(|a, b| a.distance.total_cmp(&b.distance));
     echoes
         .chunk_by(|a, b| b.distance - a.distance <= merge * b.distance)
@@ -48,10 +50,13 @@ pub(super) fn received(echoes: &mut [Echo], merge: f64) -> Option<f64> {
             let light: f64 = spot.iter().map(|e| e.strength).sum();
             // The place on the detector goes with one over the distance.
             let place: f64 = spot.iter().map(|e| e.strength / e.distance).sum();
-            (light, light / place)
+            (light, light / place, spot)
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, distance)| distance)
+        .and_then(|(_, distance, spot)| {
+            let strongest = spot.iter().max_by(|a, b| a.strength.total_cmp(&b.strength))?;
+            Some(Echo { distance, ..*strongest })
+        })
 }
 
 impl Lidar {
@@ -66,7 +71,7 @@ impl Lidar {
         }
         let spread = beam.map_or(0.0, |b| b.divergence / 4.0);
         let offsets: &[f64] = if beam.is_some() { &SPOT } else { &[0.0] };
-        let mut echoes = [Echo { strength: 0.0, distance: 0.0 }; SPOT.len()];
+        let mut echoes = [Echo::default(); SPOT.len()];
         let (mut count, mut glass) = (0, false);
         for offset in offsets {
             let (s, c) = (offset * spread).sin_cos();
@@ -83,12 +88,15 @@ impl Lidar {
         }
         let read = received(&mut echoes[..count], beam.map_or(0.0, |b| b.merge));
         // The scanner takes every echo to come from straight ahead.
-        let extent = read.unwrap_or(range);
+        let extent = read.map_or(range, |echo| echo.distance);
         ray.origin = [origin[0], origin[1]];
         ray.end = [origin[0] + dir[0] * extent, origin[1] + dir[1] * extent];
         ray.distance = if read.is_some() && extent >= self.sensor.range_min { extent } else { 0.0 };
         if read.is_some() && self.cap.returning(ray.bin, &self.sensor, self.spin(), extent) {
             (ray.blocked, ray.end, ray.distance) = (true, ray.origin, 0.0);
+        }
+        if let Some(echo) = read.filter(|echo| echo.bend.turns > 0 && ray.distance > 0.0) {
+            ray.bend = echo.bend;
         }
     }
 }

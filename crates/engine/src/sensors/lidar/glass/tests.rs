@@ -42,6 +42,13 @@ fn room(boxes: &[[f64; 4]], panes: &str, mesh: bool) -> Lidar {
         .unwrap()
 }
 
+/// The way along the places the light of `ray` went, m.
+fn way(ray: &Ray) -> f64 {
+    let mut at = ray.origin;
+    let places = &ray.bend.places[..=ray.bend.turns as usize];
+    places.iter().map(|&p| (p[0] - at[0]).hypot(p[1] - std::mem::replace(&mut at, p)[1])).sum()
+}
+
 /// A pane along x = `x`, from y = `y0` to `y1`, 1 cm thick and 50 cm high.
 fn pane(x: f64, y0: f64, y1: f64) -> String {
     format!(r#"<glass x="{x}" y="{y0}" x2="{x}" y2="{y1}" bottom="0" height=".5" width=".01"/>"#)
@@ -95,6 +102,14 @@ fn a_mirror_image_stands_at_the_unfolded_distance_behind_the_pane() {
     close(ray.end[0], from[0] + distance * a.cos());
     close(ray.end[1], 2.2);
     assert!(ray.end[0] > 2.0, "the image lies behind the pane: {:?}", ray.end);
+    // The light turned at the pane's near face and ended on the block itself.
+    assert_eq!(ray.bend.turns, 1);
+    let [turn, real, ..] = ray.bend.places;
+    close(turn[0], 1.995);
+    close(turn[1], from[1] + (1.995 - from[0]) * a.tan());
+    close(real[0], 2. * 1.995 - ray.end[0]);
+    close(real[1], 2.2);
+    close(way(&ray), distance);
     // Without the pane the same beam runs to the far wall.
     let open = room(&[[1.6, 2.2, 1.95, 2.35]], "", false);
     assert!(beam(&open, from, 80.).distance > 2.6);
@@ -130,10 +145,40 @@ fn two_panes_facing_each_other_end_the_beam() {
     let map = room(&[], &(pane(1., 0.3, 2.7) + &pane(2., 0.3, 2.7)), false);
     close(beam(&map, [1.5, 1.5], 0.).distance, 0.495);
     close(beam(&map, [1.5, 1.5], 180.).distance, 0.495);
+    let mut most = 0;
     for degrees in 0..360 {
         let ray = beam(&map, [1.5, 1.5], degrees as f64 + 0.3);
         assert!(ray.distance < 8., "{degrees}: {}", ray.distance);
+        if ray.bend.turns > 0 {
+            close(way(&ray), ray.distance);
+        }
+        most = most.max(ray.bend.turns);
     }
+    assert!((2..=3).contains(&most), "{most}");
+}
+
+#[test]
+fn only_a_mirrored_reading_has_a_bend() {
+    let map = room(&[], &pane(2., 0.5, 2.5), false);
+    // The pane's own echo head on, and nothing but the room behind.
+    for degrees in [0., 180.] {
+        assert_eq!(beam(&map, [1., 1.5], degrees).bend, Bend::default());
+    }
+    // Through the pane to the wall behind.
+    let map = room(&[[1.8, 0.5, 2.0, 2.5]], &pane(1.5, 0.5, 2.5), false);
+    assert_eq!(beam(&map, [1., 1.2], 30.).bend, Bend::default());
+    // Nothing comes back: no path either.
+    let map = room(&[], &pane(1.5, 0.5, 2.5), false);
+    assert_eq!(beam(&map, [1., 0.6], 50.).bend, Bend::default());
+}
+
+#[test]
+fn a_wide_beam_tells_the_path_of_its_strongest_ray() {
+    let mut map = room(&[[1.6, 2.2, 1.95, 2.35]], &pane(2., 0.5, 2.5), false);
+    map.sensor.beam = Some(Beam { wavelength: 800., divergence: 0.004, merge: 0.2 });
+    let ray = beam(&map, [1.8, 0.3], 80.);
+    assert_eq!(ray.bend.turns, 1);
+    assert!((ray.bend.places[1][1] - 2.2).abs() < 1e-6, "{:?}", ray.bend);
 }
 
 #[test]

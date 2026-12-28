@@ -71,9 +71,10 @@ fn a_beam_of_the_same_inputs_reads_the_same() {
 
 #[test]
 fn the_receiver_takes_the_centroid_of_a_spot_and_the_strongest_spot() {
-    let echo = |strength, distance| Echo { strength, distance };
-    assert_eq!(received(&mut [], 0.2), None);
-    let one = received(&mut [echo(1., 1.1), echo(1., 1.0)], 0.2).unwrap();
+    let echo = |strength, distance| Echo { strength, distance, ..Echo::default() };
+    let read = |echoes: &mut [Echo]| received(echoes, 0.2).map(|e| e.distance);
+    assert_eq!(read(&mut []), None);
+    let one = read(&mut [echo(1., 1.1), echo(1., 1.0)]).unwrap();
     assert!((one - 2. / (1. + 1. / 1.1)).abs() < 1e-12, "{one}");
-    assert_eq!(received(&mut [echo(1., 2.0), echo(3., 1.0), echo(1.5, 2.0)], 0.2), Some(1.0));
+    assert_eq!(read(&mut [echo(1., 2.0), echo(3., 1.0), echo(1.5, 2.0)]), Some(1.0));
 }

@@ -9,15 +9,17 @@ type Handle = *mut c_void;
 struct Ray {
     tick: u64,
     bin: u32,
-    reserved: u32,
+    turns: u32,
     points: [f64; 5],
+    path: [[f64; 2]; 4],
 }
 fn ray(tick: u64, bin: u32, distance: f64) -> Ray {
     Ray {
         tick,
         bin,
-        reserved: 0,
+        turns: 0,
         points: [0., 0., 1., 0., distance],
+        path: [[0.; 2]; 4],
     }
 }
 #[repr(C)]
@@ -155,4 +157,14 @@ fn rendered_sweep_snapshot_never_mix_or_retain_deleted_bins() {
     assert!(unsafe { sweepersim_native_view_bench_scan_v1(b.0, 1, 0., 0., &bad, 1, &mut out) } < 0);
     assert_eq!(b.update(0, 0., &[]).count, 1);
     assert_eq!(b.update(2, 0., &[]).flags, 0);
+}
+
+#[test]
+fn a_mirrored_ray_keeps_its_path() {
+    let b = Bench::new();
+    let mut mirrored = ray(1, 3, 2.0);
+    (mirrored.turns, mirrored.path[0], mirrored.path[1]) = (1, [2., 1.], [1.5, 2.]);
+    let scan = b.update(2, 0., &[mirrored]);
+    let kept = unsafe { *scan.beams };
+    assert_eq!((kept.turns, kept.path), (1, mirrored.path));
 }

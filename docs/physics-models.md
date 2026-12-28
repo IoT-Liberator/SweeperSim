@@ -93,6 +93,13 @@ The constants 3° and 0.14, and that a pane head on returns as much as a wall,
 are fitted on scans of a K10+ in a bathroom with a shower pane: one scanner and
 one pane. That pane lets much less through than clean glass would.
 
+The reading of a mirrored return, behind the pane, is all the firmware and the
+robot's own map get. Besides it, a ray carries the path its light took: up to
+three places where a pane turned it, and where it really ended. With a wide
+beam it is the path of the strongest ray of the spot that is read. The app's
+scene draws that path (`sweepersim_ray_v1` in `session.h`); recordings and MCP
+tell the reading only.
+
 ## Soft bodies
 
 Each 2.5 ms step tests the robot's collision shapes against the rest shape of

@@ -26,6 +26,9 @@ fn merge(held: &mut Vec<RayRow>, rays: &[Ray], preview: bool, ns: impl Fn(u64) -
             from: ray.origin,
             to: ray.end,
             metres: ray.distance,
+            turns: ray.bend.turns,
+            reserved: 0,
+            path: ray.bend.places,
         };
         match held.binary_search_by_key(&row.bin, |held| held.bin) {
             Ok(i) if held[i].ns >= row.ns => continue,
@@ -426,6 +429,16 @@ impl Posted {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_carries_the_path_of_a_mirrored_ray() {
+        let mut bend = crate::sensors::lidar::Bend::default();
+        (bend.turns, bend.places[0], bend.places[1]) = (1, [2., 1.], [1.5, 2.]);
+        let ray = Ray { tick: 0, bin: 7, origin: [1., 0.], end: [3., 2.], distance: 2.8, bend, blocked: false };
+        let mut held = Vec::new();
+        merge(&mut held, &[ray], false, |tick| tick);
+        assert_eq!((held[0].turns, held[0].path, held[0].to), (1, bend.places, [3., 2.]));
+    }
 
     /// The believed map is the scene turned by a right angle and shifted;
     /// a shorter path is another map's.
