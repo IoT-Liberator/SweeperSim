@@ -32,7 +32,7 @@ impl ToldMap {
         let (mut pose, mut grid) = (None, None);
         match told {
             FirmwareLine::Pose(told) => {
-                self.drive([told[0], told[1]]);
+                drive(&mut self.path, [told[0], told[1]]);
                 pose = Some(told);
             }
             FirmwareLine::Map(map) => {
@@ -50,21 +50,21 @@ impl ToldMap {
             ..MapRead::state(ns, self.status, self.why)
         });
     }
+}
 
-    /// Adds a place to the believed path; a full path keeps every other one.
-    fn drive(&mut self, to: [f64; 2]) {
-        if self.path.last() == Some(&to) {
-            return;
-        }
-        if self.path.len() == PATH_POINTS {
-            let mut kept = false;
-            self.path.retain(|_| {
-                kept = !kept;
-                kept
-            });
-        }
-        self.path.push(to);
+/// Adds a place to a believed path; a full path keeps every other one.
+pub(super) fn drive(path: &mut Vec<[f64; 2]>, to: [f64; 2]) {
+    if path.last() == Some(&to) {
+        return;
     }
+    if path.len() == PATH_POINTS {
+        let mut kept = false;
+        path.retain(|_| {
+            kept = !kept;
+            kept
+        });
+    }
+    path.push(to);
 }
 
 /// The box of `map`'s known cells as the robot's own map has them; none while

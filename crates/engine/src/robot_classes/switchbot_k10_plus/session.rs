@@ -205,7 +205,7 @@ impl Robot for Running {
         }
         let now = self.class.now();
         let at = VirtualTime(tick::ns(now));
-        self.map.at(now, at.0);
+        self.map.at(now, at.0, self.class.truth().pose);
         let body = self.class.sensed();
         for (i, side) in ["left", "right"].into_iter().enumerate() {
             if body.bumpers[i] != before.bumpers[i] {

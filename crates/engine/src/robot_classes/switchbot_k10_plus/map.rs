@@ -13,6 +13,7 @@
 //! lie in a 2 MiB or 1 GiB block; a record in one is not found, as the search
 //! climbs from a record's page through tables of pages only.
 
+use super::pose;
 use crate::{
     host::{MapGrid, MapRead, MAP_EMPTY, MAP_NONE, MAP_OK, MAP_UNPLACED},
     observe::readouts::Readouts,
@@ -34,14 +35,14 @@ use std::{
 /// writing.
 pub(super) type Ram = [AtomicU64];
 
-const PAGE: u64 = 4096;
+pub(super) const PAGE: u64 = 4096;
 /// The bits of a page table's entry that give an address, and those that say it
 /// leads to a table or a page.
 const ADDRESS: u64 = 0x0000_ffff_ffff_f000;
 const LEADS_ON: u64 = 3;
 /// What an entry above the last level says that is itself a block of memory.
 const BLOCK: u64 = 1;
-const CELL_M: f64 = 0.05;
+pub(super) const CELL_M: f64 = 0.05;
 /// The words of a record, and the widest and largest grid taken for one.
 const RECORD_WORDS: usize = 6;
 const SIDES: std::ops::RangeInclusive<u64> = 8..=2000;
@@ -50,12 +51,15 @@ const MOST_CELLS: u64 = 1 << 20;
 const RECORDS: usize = 64;
 const PARENTS: usize = 16;
 /// Between the two reads that must agree.
-const SETTLE: Duration = Duration::from_millis(2);
+pub(super) const SETTLE: Duration = Duration::from_millis(2);
 /// Reads that show no change before the grid is searched for again: the one
 /// held may be a left-over.
 const UNCHANGED: u32 = 20;
 /// Reads left out after a search that found nothing.
 const PAUSE: u32 = 4;
+/// The longest time between two reads of the pose: the path is told point by
+/// point, the grid only as often as asked.
+const POSE_TICKS: u64 = tick::PER_SECOND / 2;
 
 /// Where a record is: the page of its program's top table, and its address in
 /// that program.
@@ -275,17 +279,81 @@ impl Finder {
     }
 }
 
-/// Has the grid read on a thread of its own, every so often while an app asks
-/// for the robot's map, and posts what it finds: neither the guest nor the body
-/// waits. The program's pose is not read, so the map lies in no known place of
-/// the scene.
+/// What the reads so far have told.
+struct Reader {
+    grid: Finder,
+    pose: pose::Finder,
+    track: pose::Track,
+    status: u32,
+    /// Whether a pose is held to be the program's.
+    placed: bool,
+}
+
+impl Default for Reader {
+    fn default() -> Self {
+        let status = MAP_NONE;
+        Self { grid: Default::default(), pose: Default::default(), track: Default::default(), status, placed: false }
+    }
+}
+
+impl Reader {
+    /// What memory tells at `due`; the grid only where it is due too.
+    fn read(&mut self, ram: &Ram, due: Due) -> Option<MapRead> {
+        let grid = due.grid.then(|| self.grid.read(ram)).flatten();
+        if let Some(grid) = &grid {
+            self.status = if grid.is_some() { MAP_OK } else { MAP_EMPTY };
+        }
+        let (mut pose, mut path, mut restarted) = (None, None, false);
+        match self.pose.read(ram) {
+            Some(Some(believed)) => {
+                self.placed = true;
+                let step = self.track.take(believed, due.truth);
+                restarted = step.restarted;
+                if let Some((believed, way)) = step.moved {
+                    (pose, path) = (Some((true, believed)), Some(way));
+                }
+            }
+            Some(None) if self.placed => {
+                (self.placed, self.track, restarted) = (false, Default::default(), true);
+                pose = Some((false, [0.0; 3]));
+            }
+            _ => {}
+        }
+        if grid.is_none() && pose.is_none() && !restarted {
+            return None;
+        }
+        let why = if self.placed { "" } else { MAP_UNPLACED };
+        Some(MapRead {
+            grid: grid.flatten(),
+            truth: path.as_ref().map(|_| [due.truth[0], due.truth[1]]),
+            pose,
+            path,
+            restarted,
+            ..MapRead::state(due.ns, self.status, why)
+        })
+    }
+}
+
+/// A read to be made: the run's time, where the robot truly is then, and
+/// whether the grid is wanted with the pose.
+#[derive(Clone, Copy)]
+struct Due {
+    ns: u64,
+    truth: pose::Pose,
+    grid: bool,
+}
+
+/// Has the grid and the pose read on a thread of its own, every so often while
+/// an app asks for the robot's map, and posts what it finds: neither the guest
+/// nor the body waits.
 pub(super) struct Reading {
     request: MapRequest,
-    /// The period asked for, and when the next read is due, in ticks.
+    /// The period asked for, and when the next read of the grid and of the
+    /// pose are due, in ticks.
     every: Option<u64>,
     next: u64,
-    /// The run's time of a read that is due, in ns.
-    due: SyncSender<u64>,
+    next_pose: u64,
+    due: SyncSender<Due>,
 }
 
 impl Reading {
@@ -293,31 +361,35 @@ impl Reading {
         ram: impl Deref<Target = Ram> + Send + 'static, request: MapRequest, readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         let (due, reads) = sync_channel(1);
-        readouts.posted.map(&MapRead::state(0, MAP_NONE, MAP_UNPLACED));
+        // Another run's map and fit are not this one's.
+        readouts.posted.map(&MapRead { restarted: true, ..MapRead::state(0, MAP_NONE, MAP_UNPLACED) });
         let thread = std::thread::Builder::new().name("k10-map".into());
         let spawned = thread.spawn(move || {
-            let mut finder = Finder::default();
-            for ns in reads {
-                if let Some(grid) = finder.read(&ram) {
-                    let status = if grid.is_some() { MAP_OK } else { MAP_EMPTY };
-                    readouts.posted.map(&MapRead { grid, ..MapRead::state(ns, status, MAP_UNPLACED) });
+            let mut reader = Reader::default();
+            for due in reads {
+                if let Some(read) = reader.read(&ram, due) {
+                    readouts.posted.map(&read);
                 }
             }
         });
         spawned.map_err(|e| format!("the map's reader: {e}"))?;
-        Ok(Self { request, every: None, next: 0, due })
+        Ok(Self { request, every: None, next: 0, next_pose: 0, due })
     }
 
-    /// The run stands at tick `now`, `ns` on its clock.
-    pub(super) fn at(&mut self, now: u64, ns: u64) {
+    /// The run stands at tick `now`, `ns` on its clock, and the robot truly at
+    /// `truth`.
+    pub(super) fn at(&mut self, now: u64, ns: u64, truth: pose::Pose) {
         if let Some(period) = self.request.take() {
             self.every = period.map(|seconds| ((seconds * tick::PER_SECOND as f64) as u64).max(1));
-            self.next = now;
+            (self.next, self.next_pose) = (now, now);
         }
-        if let Some(every) = self.every.filter(|_| now >= self.next) {
+        let Some(every) = self.every.filter(|_| now >= self.next_pose) else { return };
+        let grid = now >= self.next;
+        // A read still under way stands for this one, but not for the grid.
+        let sent = self.due.try_send(Due { ns, truth, grid }).is_ok();
+        self.next_pose = now + every.min(POSE_TICKS);
+        if grid && sent {
             self.next = now + every;
-            // A read still under way stands for this one.
-            let _ = self.due.try_send(ns);
         }
     }
 }
@@ -530,11 +602,11 @@ mod tests {
             assert!(head.why.starts_with(b"unplaced\0"));
             (head.status, head.width, head.pose_valid, head.fitted)
         };
-        reading.at(0, 0);
+        reading.at(0, 0, [0.0; 3]);
         std::thread::sleep(Duration::from_millis(20));
         assert_eq!(posted(), (MAP_NONE, 0, 0, 0));
         request.ask(Some(2.0));
-        reading.at(1, 1);
+        reading.at(1, 1, [0.0; 3]);
         let started = std::time::Instant::now();
         while posted().0 != MAP_OK {
             assert!(started.elapsed() < Duration::from_secs(10));
@@ -543,8 +615,46 @@ mod tests {
         assert_eq!(posted(), (MAP_OK, 40, 0, 0));
         assert_eq!(reading.next, 1 + 2 * tick::PER_SECOND);
         request.ask(None);
-        reading.at(reading.next, 3);
+        reading.at(reading.next, 3, [0.0; 3]);
         assert_eq!(reading.every, None);
+    }
+
+    /// The robot drives along x, its map's frame the scene's shifted.
+    #[test]
+    fn a_pose_in_memory_lays_the_map_over_the_scene() {
+        let mut guest = Guest::new();
+        guest.grid(RECORD, CELLS, 90, [0.0; 2], &room());
+        let readouts = Readouts::default();
+        readouts.posted.keep();
+        let mut reader = Reader::default();
+        let mut block = vec![0; 1 << 16];
+        let mut read = |guest: &mut Guest, step: u32, described: bool| {
+            let believed = [step as f32 * 0.1, 0.0, 0.0];
+            let mut bytes = Vec::new();
+            for word in [40f32.to_bits(), 40f32.to_bits(), 800 * u32::from(described), 800] {
+                bytes.extend(word.to_le_bytes());
+            }
+            bytes.extend(believed.into_iter().flat_map(f32::to_le_bytes));
+            guest.write(0x5_0200_004c, &bytes);
+            let truth = [1.0 + f64::from(believed[0]), 2.0, 0.0];
+            let ns = u64::from(step) * 500_000_000;
+            if let Some(read) = reader.read(&guest.ram, Due { ns, truth, grid: true }) {
+                readouts.posted.map(&read);
+            }
+            let taken = readouts.posted.read_map(0, &mut block).unwrap();
+            MapHead::split(&block[..taken.count]).unwrap().0
+        };
+        for step in 0..12 {
+            read(&mut guest, step, true);
+        }
+        let head = read(&mut guest, 12, true);
+        assert_eq!((head.status, head.width, head.pose_valid, head.fitted), (MAP_OK, 40, 1, 1));
+        assert!((head.tx - 1.0).abs() < 1e-6 && (head.ty - 2.0).abs() < 1e-6 && head.angle.abs() < 1e-6, "{head:?}");
+        assert!(head.why.starts_with(b"\0"));
+        // The description is gone: no pose, and no fit of it left.
+        let head = read(&mut guest, 13, false);
+        assert_eq!((head.width, head.pose_valid, head.pairs, head.fitted), (40, 0, 0, 0));
+        assert!(head.why.starts_with(b"unplaced\0"));
     }
 
     #[test]

@@ -9,6 +9,7 @@
 //! then applied at once.
 
 mod map;
+mod pose;
 mod radio;
 mod session;
 #[cfg(test)]

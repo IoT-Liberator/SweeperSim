@@ -43,7 +43,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - Its processor is given one core; the RK3308 has four. With four, as virtualised, the kernel's infrared timer runs late and its receivers decode nothing.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.
 - Its original programs run only on a Mac with Apple silicon: the Linux and Windows packages carry no virtualisation helper, and the KVM backend for ARM64 Linux has never been run ([what works](../crates/hypervisor-worker/README.md#what-works)).
-- The robot map of its original programs is read from the processor's memory while they run. It has no pose, path or rooms and is not laid over the house: the programs' pose is not read. It relies on how the programs keep their map; another version of them may show none.
+- The robot map of its original programs is read from the processor's memory while they run. Its pose is read the same way, and the map is laid over the house by fitting the believed places to the true ones: not before the robot has driven, and anew after it places itself elsewhere. It has no rooms. It relies on how the programs keep their map and pose; another version of them may show none.
 - The console of its original programs takes no typing and their transfers are not traced.
 - Two runs of the same input differ: its processor runs on the computer's own cores, in real time.
 
