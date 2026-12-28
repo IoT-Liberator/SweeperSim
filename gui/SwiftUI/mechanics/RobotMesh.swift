@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import ImageIO
 
 /// A robot as the engine says to draw it (`sweepersim_native_view_model_v1`):
 /// the mesh files beside its description, else a mesh made from its collision
@@ -48,8 +49,8 @@ struct RobotMesh: Sendable {
     let manifest: Manifest
     /// The vertices, then the indices, as `mesh.bin` has them.
     let data: Data
-    /// The contents of each texture, by its file name.
-    let textures: [String: Data]
+    /// Each texture, decoded, by its file name.
+    let textures: [String: CGImage]
   }
 
   /// The number the run's samples of this robot carry.
@@ -83,41 +84,57 @@ struct RobotMesh: Sendable {
     let meshes: [Manifest]
   }
 
-  /// Reads files: never on the thread that draws.
+  /// Reads files and decodes textures: never on the thread that draws.
   static func read(_ description: URL, library: URL) throws -> RobotMesh {
-    guard let handle = AppLibrary.handle(library) else {
-      throw Failure(errorDescription: dlerror().map { String(cString: $0) })
-    }
-    guard let address = dlsym(handle, "sweepersim_native_view_model_v1") else {
+    var replies = try replies("sweepersim_native_view_model_v1", to: description, library: library)
+    let head = try JSONDecoder().decode(Head.self, from: try next(&replies))
+    let halves = try head.meshes.map { try half($0, from: &replies) }
+    guard let robot = halves.first, head.rpm.count == 2 else { throw Failure(errorDescription: L.errorModel) }
+    return RobotMesh(profile: head.profile, radius: head.radius, height: head.height, rpm: head.rpm,
+      fittedAtStart: head.fitted, robot: robot, station: halves.dropFirst().first, fault: head.fault)
+  }
+
+  /// A scene's drawing in the format of a robot's mesh: its directory or its
+  /// `scene.json`. Its vertices are map metres. Reads files, as `read` does.
+  static func drawing(_ url: URL, library: URL) throws -> Half {
+    var replies = try replies("sweepersim_native_view_drawing_v1", to: url, library: library)
+    return try half(try JSONDecoder().decode(Manifest.self, from: try next(&replies)), from: &replies)
+  }
+
+  /// What the engine's `symbol` hands over for `url`, else why it hands over nothing.
+  private static func replies(_ symbol: String, to url: URL, library: URL) throws -> ArraySlice<Data> {
+    guard let handle = AppLibrary.handle(library), let address = dlsym(handle, symbol) else {
       throw Failure(errorDescription: dlerror().map { String(cString: $0) })
     }
     let call = unsafeBitCast(address, to: Call.self)
     var replies = [Data]()
     let status = withUnsafeMutablePointer(to: &replies) { replies in
-      description.path.withCString { path in
+      url.path.withCString { path in
         call(path, { user, bytes, count in
           guard let bytes else { return }
           user?.assumingMemoryBound(to: [Data].self).pointee.append(Data(bytes: bytes, count: count))
         }, replies)
       }
     }
-    guard status == 0, let first = replies.first else {
+    guard status == 0 else {
       throw Failure(errorDescription: replies.first.map { String(decoding: $0, as: UTF8.self) })
     }
-    let head = try JSONDecoder().decode(Head.self, from: first)
-    var files = replies.dropFirst().makeIterator()
-    func next() throws -> Data {
-      guard let data = files.next() else { throw Failure(errorDescription: L.errorModel) }
-      return data
+    return replies[...]
+  }
+
+  private static func next(_ replies: inout ArraySlice<Data>) throws -> Data {
+    guard let data = replies.popFirst() else { throw Failure(errorDescription: L.errorModel) }
+    return data
+  }
+
+  private static func half(_ manifest: Manifest, from replies: inout ArraySlice<Data>) throws -> Half {
+    let data = try next(&replies)
+    var textures = [String: CGImage]()
+    for name in manifest.textures {
+      let now = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+      let source = CGImageSourceCreateWithData(try next(&replies) as CFData, nil)
+      textures[name] = source.flatMap { CGImageSourceCreateImageAtIndex($0, 0, now) }
     }
-    let halves = try head.meshes.map { manifest -> Half in
-      let data = try next()
-      var textures = [String: Data]()
-      for name in manifest.textures { textures[name] = try next() }
-      return Half(manifest: manifest, data: data, textures: textures)
-    }
-    guard let robot = halves.first, head.rpm.count == 2 else { throw Failure(errorDescription: L.errorModel) }
-    return RobotMesh(profile: head.profile, radius: head.radius, height: head.height, rpm: head.rpm,
-      fittedAtStart: head.fitted, robot: robot, station: halves.dropFirst().first, fault: head.fault)
+    return Half(manifest: manifest, data: data, textures: textures)
   }
 }

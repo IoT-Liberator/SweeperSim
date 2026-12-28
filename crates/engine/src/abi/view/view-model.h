@@ -19,6 +19,14 @@ extern "C" {
  */
 int32_t sweepersim_native_view_model_v1(const char *description,
     void (*output)(void *user, const uint8_t *bytes, size_t count), void *user);
+
+/* A scene's drawing in the mesh format of a robot (docs/scene-format.md):
+ * `path` is its directory or its scene.json. `output` is called with the JSON
+ * text of one mesh, then its vertices followed by its indices, then the file of
+ * each texture. Returns 0; 1 after handing over why there is no drawing.
+ */
+int32_t sweepersim_native_view_drawing_v1(const char *path,
+    void (*output)(void *user, const uint8_t *bytes, size_t count), void *user);
 #ifdef __cplusplus
 }
 #endif

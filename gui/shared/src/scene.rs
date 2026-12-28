@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A scene file and its display mesh.
+#[cfg(test)]
+use crate::robot_model::SeeThrough;
+use crate::robot_model::{triangle, Figures, Model};
 use crate::strings as s;
-use crate::{err, robot_model::triangle, Result};
+use crate::{err, Result};
 use serde::Deserialize;
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
+use sweepersim_engine::view::scene_drawing;
 
 #[derive(serde::Deserialize)]
 pub struct Scene {
@@ -45,22 +49,46 @@ impl Scene {
     }
 }
 #[derive(Deserialize)]
-struct Display {
+struct DisplayFile {
     grid: String,
     groups: BTreeMap<String, Vec<f32>>,
 }
-pub fn mesh(file: &Path, scene: &Scene) -> Result<Vec<[f32; 9]>> {
+/// What a scene's mesh is drawn from.
+pub enum Display {
+    /// The triangles of a display file: position, normal and colour.
+    Flat(Vec<[f32; 9]>),
+    /// A drawing in the robots' mesh format, in map metres.
+    Drawing(Arc<Model>),
+}
+impl Default for Display {
+    fn default() -> Self {
+        Self::Flat(Vec::new())
+    }
+}
+impl Display {
+    /// There is nothing to draw: the floor plan stands for the scene.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Flat(vertices) if vertices.is_empty())
+    }
+}
+/// Reads files: not on the thread that draws.
+pub fn mesh(file: &Path, scene: &Scene) -> Result<Display> {
     let Some(mesh) = &scene.mesh else {
-        return Ok(vec![]);
+        return Ok(Display::default());
     };
     let display = file
         .parent()
         .unwrap_or(Path::new("."))
         .join(scene.view.clone().unwrap_or_else(|| format!("{mesh}.view")));
+    if display.is_dir() || display.file_name().is_some_and(|n| n == "scene.json") {
+        let drawing = scene_drawing(&display)?;
+        let model = Model::new(0, drawing, None, Figures::default(), None);
+        return Ok(Display::Drawing(Arc::new(model)));
+    }
     if fs::metadata(&display).map_err(err)?.len() > 256 * 1024 * 1024 {
         return Err(s::fault_display_mesh_too_large());
     }
-    let m: Display = serde_json::from_slice(&fs::read(display).map_err(err)?).map_err(err)?;
+    let m: DisplayFile = serde_json::from_slice(&fs::read(display).map_err(err)?).map_err(err)?;
     if m.grid != scene.grid || m.groups.values().map(Vec::len).sum::<usize>() > 9000000 {
         return Err(s::fault_inconsistent_display_geometry());
     }
@@ -75,5 +103,119 @@ pub fn mesh(file: &Path, scene: &Scene) -> Result<Vec<[f32; 9]>> {
             triangle(&mut data, tri, rgb);
         }
     }
-    Ok(data)
+    Ok(Display::Flat(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A made-up 2 x 1 m room in the robots' mesh format, metres: a textured
+    /// floor and a glass pane, in that order of materials and the other in the
+    /// file.
+    fn room(folder: &Path) {
+        std::fs::create_dir_all(folder.join("drawn")).unwrap();
+        std::fs::write(
+            folder.join("scene.json"),
+            r#"{"width":2,"height":1,"cell":1,"grid":"..","mesh":"room.mesh","view":"drawn"}"#,
+        )
+        .unwrap();
+        let manifest = r#"{"version": 1, "id": 0, "vertexCount": 8, "indexCount": 12,
+            "parts": [{"bone": "Case", "material": 0, "firstIndex": 0, "indexCount": 6},
+                      {"bone": "Case", "material": 1, "firstIndex": 6, "indexCount": 6}],
+            "materials": [
+              {"color": [0.8, 0.9, 1, 0.3], "emission": [0, 0, 0], "metalness": 0, "roughness": 1, "texture": null},
+              {"color": [1, 1, 1, 1], "emission": [0, 0, 0], "metalness": 0, "roughness": 1, "texture": "floor.png"}],
+            "pivots": {"Case": [0, 0, 0]}}"#;
+        std::fs::write(folder.join("drawn/scene.json"), manifest).unwrap();
+        let mut data = Vec::new();
+        let pane = [[1., 0., 0.], [1., 1., 0.], [1., 1., 2.4], [1., 0., 2.4]];
+        let floor = [[0., 0., 0.], [2., 0., 0.], [2., 1., 0.], [0., 1., 0.]];
+        for (corners, normal) in [(pane, [1., 0., 0.]), (floor, [0., 0., 1.])] {
+            for at in corners {
+                let vertex: [f32; 3] = at;
+                data.extend(
+                    vertex
+                        .into_iter()
+                        .chain(normal)
+                        .chain([0., 0.])
+                        .flat_map(f32::to_le_bytes),
+                );
+            }
+        }
+        for i in [0u32, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7] {
+            data.extend(i.to_le_bytes());
+        }
+        std::fs::write(folder.join("drawn/mesh.bin"), data).unwrap();
+        let file = std::fs::File::create(folder.join("drawn/floor.png")).unwrap();
+        let mut encoder = png::Encoder::new(file, 2, 2);
+        encoder.set_color(png::ColorType::Rgb);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&[200, 0, 0, 0, 200, 0, 0, 0, 200, 9, 9, 9])
+            .unwrap();
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("sweepersim-{name}-{}", std::process::id()));
+        room(&folder);
+        folder
+    }
+
+    fn read(folder: &Path) -> Result<Display> {
+        let file = folder.join("scene.json");
+        mesh(&file, &Scene::read(&file).unwrap())
+    }
+
+    #[test]
+    fn a_view_may_name_a_drawing_in_the_robots_mesh_format() {
+        let folder = folder("drawing");
+        let by_folder = read(&folder);
+        let scene = std::fs::read_to_string(folder.join("scene.json")).unwrap();
+        std::fs::write(
+            folder.join("scene.json"),
+            scene.replace("\"drawn\"", "\"drawn/scene.json\""),
+        )
+        .unwrap();
+        let by_file = read(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+        for display in [by_folder, by_file] {
+            let Ok(Display::Drawing(model)) = display else {
+                panic!("no drawing");
+            };
+            assert_eq!(model.parts.len(), 2);
+            assert_eq!(model.images[&1].width, 2);
+            assert!(model.materials[0].see_through() && !model.materials[1].see_through());
+        }
+    }
+
+    #[test]
+    fn a_broken_drawing_names_its_file_and_reason() {
+        let folder = folder("broken-drawing");
+        std::fs::write(folder.join("drawn/mesh.bin"), b"short").unwrap();
+        let why = read(&folder).err().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(why.contains("mesh.bin") && why.contains("5 bytes"), "{why}");
+    }
+
+    #[test]
+    fn a_display_file_is_still_flat_triangles() {
+        let folder = folder("flat");
+        std::fs::write(
+            folder.join("scene.json"),
+            r#"{"width":2,"height":1,"cell":1,"grid":"..","mesh":"room.mesh"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("room.mesh.view"),
+            r#"{"grid":"..","groups":{"255":[0,0,0,1,0,0,0,1,0]}}"#,
+        )
+        .unwrap();
+        let display = read(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let Ok(Display::Flat(vertices)) = display else {
+            panic!("no triangles");
+        };
+        assert_eq!(vertices.len(), 3);
+    }
 }

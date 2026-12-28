@@ -12,7 +12,8 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
-    robot_model::{self, Mat4, Model, Vec3},
+    robot_model::{self, Mat4, Model, Part, SeeThrough, Vec3},
+    scene::Display,
     scene_overlay,
     scene_view::{Projection, SceneView},
     PhysicsRow, Result, Session,
@@ -174,14 +175,16 @@ impl Renderer {
         }
     }
     /// The scene: its mesh, the run's robot standing in it, drawn with `robot`,
-    /// and what lies and moves over the mesh, all sharing one depth buffer.
-    /// False while the robot's model is still being read.
+    /// and what lies and moves over the mesh, all sharing one depth buffer. A
+    /// mesh that is a drawing is drawn with `house`. False while the robot's
+    /// model is still being read.
     pub fn scene(
         &mut self,
         robot: &mut Renderer,
+        house: &mut Renderer,
         run: &Session,
         version: u64,
-        mesh: &[[f32; 9]],
+        mesh: &Display,
         view: SceneView,
         (w, h): (f64, f64),
     ) -> Result<bool> {
@@ -192,24 +195,30 @@ impl Renderer {
         unsafe {
             self.begin();
             self.matrix("vp", camera);
-            gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
-            if self.mesh_version != version {
-                gl::BufferData(
-                    gl::ARRAY_BUFFER,
-                    size_of_val(mesh) as isize,
-                    mesh.as_ptr().cast(),
-                    gl::STATIC_DRAW,
-                );
-                self.mesh_version = version;
+            match mesh {
+                Display::Flat(vertices) => {
+                    gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
+                    if self.mesh_version != version {
+                        gl::BufferData(
+                            gl::ARRAY_BUFFER,
+                            size_of_val(vertices.as_slice()) as isize,
+                            vertices.as_ptr().cast(),
+                            gl::STATIC_DRAW,
+                        );
+                        self.mesh_version = version;
+                    }
+                    self.attributes(true);
+                    gl::DrawArrays(gl::TRIANGLES, 0, vertices.len() as i32);
+                }
+                Display::Drawing(model) => house.drawing(model, camera, projection.eye(), false),
             }
-            self.attributes(true);
-            gl::DrawArrays(gl::TRIANGLES, 0, mesh.len() as i32);
             robot.bind();
             // A robot that cannot be drawn leaves the house as it is.
             let drawn = robot.load(run.config.robot_value()).and_then(|read| {
                 if let Some(model) = robot.model.as_ref().filter(|_| read) {
                     let fitted = model.fitted(Some(run));
-                    robot.draw(camera, projection.eye(), &model.in_scene(run)?, fitted);
+                    let links = model.in_scene(run)?;
+                    robot.draw(camera, projection.eye(), &links, |part| part.drawn(fitted));
                 }
                 Ok(read)
             });
@@ -224,6 +233,9 @@ impl Renderer {
             );
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, over.len() as i32);
+            if let Display::Drawing(model) = mesh {
+                house.drawing(model, camera, projection.eye(), true);
+            }
             self.end();
             drawn
         }
@@ -246,7 +258,10 @@ impl Renderer {
             let read = self.load(robot)?;
             if let Some(model) = self.model.as_ref().filter(|_| read) {
                 let frame = c.frame(model, aspect, p, live, time, true)?;
-                self.draw(frame.camera, frame.eye, &frame.links, model.fitted(run));
+                let fitted = model.fitted(run);
+                self.draw(frame.camera, frame.eye, &frame.links, |part| {
+                    part.drawn(fitted)
+                });
             }
             self.end();
             Ok(read)
@@ -258,10 +273,32 @@ impl Renderer {
         let Some(model) = robot_model::shared(value) else {
             return Ok(self.model.is_some() && self.loaded == value);
         };
-        let model = model?;
-        let held = self.model.as_ref().filter(|_| self.loaded == value);
-        if held.is_some_and(|held| Arc::ptr_eq(held, &model)) {
-            return Ok(true);
+        self.put(model?);
+        self.loaded = value.to_string();
+        Ok(true)
+    }
+    /// Draws a scene's drawing: its solid parts, or those seen through, which
+    /// come last and leave the depth buffer as it is. Faces turned away are not
+    /// drawn, so that a wall with one face does not hide the room behind it.
+    unsafe fn drawing(&mut self, model: &Arc<Model>, camera: Mat4, eye: Vec3, see_through: bool) {
+        self.bind();
+        self.put(model.clone());
+        gl::Enable(gl::CULL_FACE);
+        gl::DepthMask(u8::from(!see_through));
+        self.draw(camera, eye, &[Some(Mat4::IDENTITY); 18], |part| {
+            model.materials[part.material].see_through() == see_through
+        });
+        gl::DepthMask(gl::TRUE);
+        gl::Disable(gl::CULL_FACE);
+    }
+    /// Puts `model` in this renderer's buffers, which must be bound.
+    unsafe fn put(&mut self, model: Arc<Model>) {
+        if self
+            .model
+            .as_ref()
+            .is_some_and(|held| Arc::ptr_eq(held, &model))
+        {
+            return;
         }
         gl::ActiveTexture(gl::TEXTURE0);
         gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
@@ -304,12 +341,16 @@ impl Renderer {
             gl::GenerateMipmap(gl::TEXTURE_2D);
         }
         self.model = Some(model);
-        self.loaded = value.to_string();
-        Ok(true)
     }
-    /// Draws the loaded robot's parts where `links` puts its joints, with
-    /// the removable parts `fitted` on it.
-    unsafe fn draw(&self, camera: Mat4, eye: Vec3, links: &[Option<Mat4>; 18], fitted: [bool; 3]) {
+    /// Draws the loaded model's parts that `shown` names where `links` puts its
+    /// joints.
+    unsafe fn draw(
+        &self,
+        camera: Mat4,
+        eye: Vec3,
+        links: &[Option<Mat4>; 18],
+        shown: impl Fn(&Part) -> bool,
+    ) {
         let Some(model) = &self.model else { return };
         gl::ActiveTexture(gl::TEXTURE0);
         let u = &self.locations;
@@ -323,7 +364,7 @@ impl Renderer {
         self.matrix("camera", camera);
         gl::Uniform3fv(u["eye"], 1, eye.to_array().as_ptr());
         gl::Uniform1i(u["decal"], 0);
-        for part in model.parts.iter().filter(|part| part.drawn(fitted)) {
+        for part in model.parts.iter().filter(|part| shown(part)) {
             let j = part.joint;
             let Some(transform) = links[j] else {
                 continue;
@@ -353,16 +394,17 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
         .vexpand(true)
         .auto_render(false)
         .build();
-    // The view's renderer and, in the scene, the one of the robot standing there.
-    let renderer = Rc::new(RefCell::new(None::<(Renderer, Option<Renderer>)>));
+    // The view's renderer and, in the scene, those of the robot standing there
+    // and of the scene's drawing.
+    let renderer = Rc::new(RefCell::new(None::<(Renderer, Option<[Renderer; 2]>)>));
     let store = renderer.clone();
     a.connect_unrealize(move |a| {
         a.make_current();
-        if let Some((mut view, robot)) = store.take() {
+        if let Some((mut view, standing)) = store.take() {
             if a.error().is_none() {
                 view.release();
-                if let Some(mut robot) = robot {
-                    robot.release();
+                for mut renderer in standing.into_iter().flatten() {
+                    renderer.release();
                 }
             }
         }
@@ -372,8 +414,11 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
         let mut st = s.borrow_mut();
         let mut storage = renderer.borrow_mut();
         if storage.is_none() {
-            let robot = scene.then(|| Renderer::new(a, false)).transpose();
-            match Renderer::new(a, scene).and_then(|view| Ok((view, robot?))) {
+            let stage = || Renderer::new(a, false);
+            let standing = scene
+                .then(|| Ok::<_, String>([stage()?, stage()?]))
+                .transpose();
+            match Renderer::new(a, scene).and_then(|view| Ok((view, standing?))) {
                 Ok(r) => *storage = Some(r),
                 Err(e) => {
                     st.problem = e;
@@ -381,14 +426,14 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                 }
             }
         }
-        let (renderer, robot) = storage.as_mut().unwrap();
+        let (renderer, standing) = storage.as_mut().unwrap();
         let w = a.width().max(1);
         let h = a.height().max(1);
         let mut read = true;
-        if let Some(robot) = robot {
+        if let Some([robot, house]) = standing {
             if let Some(run) = &st.run {
                 let size = (w as f64, h as f64);
-                match renderer.scene(robot, run, st.version, &st.mesh, st.view, size) {
+                match renderer.scene(robot, house, run, st.version, &st.mesh, st.view, size) {
                     Ok(robot_read) => {
                         read = robot_read;
                         st.mesh_frames += 1;

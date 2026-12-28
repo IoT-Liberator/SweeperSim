@@ -6,7 +6,7 @@ use sweepersim_engine::host::stuck_library;
 /// A session that has started, and the display mesh of its scene.
 pub struct Opened {
     pub session: Session,
-    pub mesh: Result<Vec<[f32; 9]>>,
+    pub mesh: Result<scene::Display>,
 }
 
 /// What a click on Run and Pause does.

@@ -2,8 +2,8 @@
 import AppKit
 import SceneKit
 
-/// The robot's model standing in the house, in the neutral pose. The house is
-/// painted unlit: the lights here fall on the robot alone.
+/// The robot's model standing in the house, in the neutral pose. The house's
+/// paint is unlit: the lights here fall on the robot alone.
 @MainActor enum SceneRobot {
   private static let lit = 2
 
@@ -33,11 +33,17 @@ import SceneKit
       node.renderingOrder = SceneOrder.robot
     }
     place.addChildNode(model)
+    lights(lit, in: world)
+    return nodes
+  }
+
+  /// The studio's two lights on the nodes of `category`.
+  static func lights(_ category: Int, in world: SCNNode) {
     func light(_ kind: SCNLight.LightType, _ power: CGFloat, _ from: SIMD3<Float>) {
       let source = SCNLight()
       source.type = kind
       source.intensity = power
-      source.categoryBitMask = lit
+      source.categoryBitMask = category
       let node = SCNNode()
       node.light = source
       node.simdOrientation = simd_quatf(from: SIMD3(0, 0, 1), to: simd_normalize(from))
@@ -45,6 +51,5 @@ import SceneKit
     }
     light(.ambient, 520, SIMD3(0, 0, 1))
     light(.directional, 520, SIMD3(-0.4, 0.5, 0.75))
-    return nodes
   }
 }

@@ -168,6 +168,8 @@ A mesh is a few files, described below, so any 3D tool with a script for them wi
 
 ## File layout
 
+A scene's drawing uses the same format, with a few differences ([scene format](../docs/scene-format.md#drawing)).
+
 Each mesh directory numbers its vertices, materials and textures by itself. One reader serves all three apps (`crates/engine/src/description/mesh_file.rs`); it loads `robot/` and, if it exists, `dock/`.
 
 - `scene.json` is an object with `version` (1), `id`, `vertexCount`, `indexCount`, `parts`, `materials` and `pivots`, and optionally `plate` and `backdrop`. Any other key is refused, there as in a part or a material. `id` is the robot's `sim:profile`, 0 for a description without one.

@@ -3,7 +3,8 @@
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
 use std::sync::Arc;
-use sweepersim_gui_shared::robot_model::Image;
+use sweepersim_gui_shared::robot_model::{Image, SeeThrough};
+use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
     robot_model::{self, Camera, Mat4, Model},
@@ -45,6 +46,9 @@ pub struct Stage {
     pub waiting: bool,
     /// Why the scene last drawn has no robot.
     pub problem: Option<String>,
+    /// Which groups of the scene's drawing are solid and which are seen
+    /// through; none for a scene of flat triangles.
+    drawing: Option<[Vec<bool>; 2]>,
     pixels: Vec<u8>,
     pub camera: Camera,
     pub drawn: u32,
@@ -197,6 +201,37 @@ impl Stage {
     }
 }
 impl Stage {
+    /// A renderer with the scene's mesh in it.
+    fn house(&mut self, geometry: &Display) -> Result<Renderer> {
+        let mut renderer = Renderer::new().map_err(dx)?;
+        match geometry {
+            Display::Flat(triangles) => {
+                if triangles.is_empty() || triangles.len() > 5_100_000 {
+                    return Err(s::fault_invalid_floor_geometry());
+                }
+                let mut vertex = Vec::with_capacity(triangles.len() * 52);
+                for v in triangles {
+                    for f in v.iter().copied().chain([-1., 0., 0., 0.]) {
+                        vertex.extend_from_slice(&f.to_le_bytes());
+                    }
+                }
+                renderer.upload(&vertex, &[], Vec::new(), &[]).map_err(dx)?;
+            }
+            Display::Drawing(model) => {
+                let (bytes, groups, images) = prepare(model);
+                renderer
+                    .upload(&bytes, &model.indices, groups, &images)
+                    .map_err(dx)?;
+                self.drawing = Some([false, true].map(|through| {
+                    let parts = model.parts.iter();
+                    parts
+                        .map(|p| model.materials[p.material].see_through() == through)
+                        .collect()
+                }));
+            }
+        }
+        Ok(renderer)
+    }
     /// The robot's joints in the scene and which of its groups are drawn,
     /// once its model is read.
     fn robot(&mut self, s: &Session) -> Result<Option<([[f32; 16]; 32], Vec<bool>)>> {
@@ -227,7 +262,7 @@ impl Stage {
     #[allow(clippy::too_many_arguments)]
     pub fn scene(
         &mut self,
-        geometry: &[[f32; 9]],
+        geometry: &Display,
         camera: Mat4,
         eye: [f32; 4],
         w: u32,
@@ -237,18 +272,7 @@ impl Stage {
         overlay: &[u8],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
-            if geometry.is_empty() || geometry.len() > 5_100_000 {
-                return Err(s::fault_invalid_floor_geometry());
-            }
-            let mut vertex = Vec::with_capacity(geometry.len() * 52);
-            for v in geometry {
-                for f in v.iter().copied().chain([-1., 0., 0., 0.]) {
-                    vertex.extend_from_slice(&f.to_le_bytes());
-                }
-            }
-            let mut renderer = Renderer::new().map_err(dx)?;
-            renderer.upload(&vertex, &[], Vec::new(), &[]).map_err(dx)?;
-            self.gpu = Some(renderer);
+            self.gpu = Some(self.house(geometry)?);
         }
         let mut world = Uniforms {
             projection: camera.to_cols_array(),
@@ -281,6 +305,10 @@ impl Stage {
         });
         world.joints = [Mat4::IDENTITY.to_cols_array(); 32];
         self.pixels.resize((w * h * 4) as usize, 0);
+        let (solid, glass) = match &self.drawing {
+            Some([solid, glass]) => (solid.as_slice(), Some(glass.as_slice())),
+            None => (&[][..], None),
+        };
         self.gpu
             .as_mut()
             .unwrap()
@@ -288,7 +316,8 @@ impl Stage {
                 w,
                 h,
                 &world,
-                &[],
+                solid,
+                glass,
                 robot
                     .as_ref()
                     .map(|(uniforms, shown)| (uniforms, shown.as_slice())),
@@ -312,6 +341,7 @@ impl Stage {
             [0.8, -0.8, 0.5, 0., 0., 1., 1., 0., 0.],
             [0.0, 0.8, 0.5, 0., 0., 1., 1., 0., 0.],
         ];
+        let geometry = Display::Flat(geometry.to_vec());
         for (w, h) in [(97, 65), (132, 77)] {
             stage.scene(
                 &geometry,
