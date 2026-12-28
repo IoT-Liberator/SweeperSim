@@ -26,16 +26,17 @@ unsafe extern "C" {
 pub use sweepersim_gui_shared::robot_model::Camera;
 const SCENE_V: &str = r#"layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
-layout(location=2) in vec3 color;
+// Opaque where a buffer gives three numbers.
+layout(location=2) in vec4 color;
 uniform mat4 vp;
-out vec3 tint;
+out vec4 tint;
 void main(){
  gl_Position=vp*vec4(point,1.);
  float light=.70+.32*abs(dot(normal,normalize(vec3(.33,-.53,.81))));
  // A zero normal marks what is drawn unlit.
- tint=color*(normal==vec3(0.)?1.:light);
+ tint=vec4(color.rgb*(normal==vec3(0.)?1.:light),color.a);
 }"#;
-const SCENE_F: &str = "in vec3 tint;out vec4 outColor;void main(){outColor=vec4(tint,1.);}";
+const SCENE_F: &str = "in vec4 tint;out vec4 outColor;void main(){outColor=tint;}";
 pub struct Renderer {
     program: u32,
     vao: u32,
@@ -144,7 +145,7 @@ impl Renderer {
         } else {
             gl::ClearColor(0.966, 0.969, 0.976, 1.)
         }
-        gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
+        gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT | gl::STENCIL_BUFFER_BIT);
     }
     unsafe fn end(&mut self) {
         gl::BindTexture(gl::TEXTURE_2D, 0);
@@ -161,15 +162,16 @@ impl Renderer {
             m.to_cols_array().as_ptr(),
         );
     }
-    unsafe fn attributes(&self, scene: bool) {
-        for (i, d) in [3, 3, if scene { 3 } else { 2 }].iter().enumerate() {
+    /// Position, normal and `last` numbers more: a colour, or a texture's place.
+    unsafe fn attributes(&self, last: i32) {
+        for (i, d) in [3, 3, last].iter().enumerate() {
             gl::EnableVertexAttribArray(i as u32);
             gl::VertexAttribPointer(
                 i as u32,
                 *d,
                 gl::FLOAT,
                 gl::FALSE,
-                if scene { 36 } else { 32 },
+                (6 + last) * 4,
                 (12 * i) as *const c_void,
             );
         }
@@ -209,7 +211,7 @@ impl Renderer {
                         );
                         self.mesh_version = version;
                     }
-                    self.attributes(true);
+                    self.attributes(3);
                     gl::DrawArrays(gl::TRIANGLES, 0, vertices.len() as i32);
                 }
                 Display::Drawing(model) => house.drawing(model, camera, projection.eye(), false),
@@ -225,22 +227,45 @@ impl Renderer {
                 Ok(read)
             });
             self.bind();
+            self.band(&over.band);
             gl::Disable(gl::BLEND);
-            gl::BindBuffer(gl::ARRAY_BUFFER, self.ebo);
-            gl::BufferData(
-                gl::ARRAY_BUFFER,
-                size_of_val(over.as_slice()) as isize,
-                over.as_ptr().cast(),
-                gl::STREAM_DRAW,
-            );
-            self.attributes(true);
-            gl::DrawArrays(gl::TRIANGLES, 0, over.len() as i32);
+            self.stream(&over.solid, 3);
             if let Display::Drawing(model) = mesh {
                 house.drawing(model, camera, projection.eye(), true);
             }
             self.end();
             drawn
         }
+    }
+    /// Uploads `vertices` for one frame and draws them.
+    unsafe fn stream<const N: usize>(&self, vertices: &[[f32; N]], last: i32) {
+        gl::BindBuffer(gl::ARRAY_BUFFER, self.ebo);
+        gl::BufferData(
+            gl::ARRAY_BUFFER,
+            size_of_val(vertices) as isize,
+            vertices.as_ptr().cast(),
+            gl::STREAM_DRAW,
+        );
+        self.attributes(last);
+        gl::DrawArrays(gl::TRIANGLES, 0, vertices.len() as i32);
+    }
+    /// The see-through band: each pixel once, which the stencil buffer counts,
+    /// and no depth written.
+    unsafe fn band(&self, vertices: &[[f32; 10]]) {
+        gl::Enable(gl::BLEND);
+        gl::BlendFuncSeparate(
+            gl::SRC_ALPHA,
+            gl::ONE_MINUS_SRC_ALPHA,
+            gl::ONE,
+            gl::ONE_MINUS_SRC_ALPHA,
+        );
+        gl::DepthMask(gl::FALSE);
+        gl::Enable(gl::STENCIL_TEST);
+        gl::StencilFunc(gl::EQUAL, 0, 0xff);
+        gl::StencilOp(gl::KEEP, gl::KEEP, gl::INCR);
+        self.stream(vertices, 4);
+        gl::Disable(gl::STENCIL_TEST);
+        gl::DepthMask(gl::TRUE);
     }
     /// False while the model is still being read. `run` is the drawn robot's
     /// own, where it has one.
@@ -331,7 +356,7 @@ impl Renderer {
             model.indices.as_ptr().cast(),
             gl::STATIC_DRAW,
         );
-        self.attributes(false);
+        self.attributes(2);
         for (_, id) in self.images.drain() {
             gl::DeleteTextures(1, &id);
         }
@@ -406,6 +431,7 @@ impl Renderer {
 pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
     let a = gtk::GLArea::builder()
         .has_depth_buffer(true)
+        .has_stencil_buffer(true)
         .hexpand(true)
         .vexpand(true)
         .auto_render(false)

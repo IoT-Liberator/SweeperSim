@@ -116,6 +116,10 @@ pub struct SideBrush {
     /// Its speed driving, and following a wall.
     pub rpm_normal: f64,
     pub rpm_wall_follow: f64,
+    /// How many evenly spaced blades, and the yaw of one of their tips before
+    /// the brush has turned, radians. The second brush of a pair mirrors it.
+    pub blades: u8,
+    pub blade_yaw: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

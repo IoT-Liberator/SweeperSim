@@ -148,7 +148,9 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
                     p.polygon(&[at(a.a), at(a.b), at(b.b), at(b.a)], Sea)
                 }
                 if b.join & JOIN_SIDE != 0 {
-                    p.line(at(a.tip), at(b.tip), Gold, 1.);
+                    for (&from, &to) in a.tips[..b.blades as usize].iter().zip(&b.tips) {
+                        p.line(at(from), at(to), Gold, 1.);
+                    }
                 }
             }
         }

@@ -739,3 +739,18 @@ fn a_wire_on_a_missing_processor_is_refused() {
     assert_ne!(wrong, BUILT_IN);
     assert_eq!(Robot::parse(&wrong).unwrap_err(), "sim:wires: encoder_left: there is no processor motor");
 }
+
+/// A side brush's blades: the built-in robots say how many and where, and a
+/// description may not give more than a mark can hold.
+#[test]
+fn side_brushes_say_their_blades() {
+    for entry in sweepersim_robot_catalog::ROBOTS {
+        assert!(entry.sdf.contains("<sim:blades>") && entry.sdf.contains("<sim:blade_yaw>"), "{}", entry.dir);
+    }
+    let brush = &Robot::parse(BUILT_IN).unwrap().model.side_brushes[0];
+    assert_eq!((brush.blades, brush.blade_yaw), (3, -0.42));
+    for wrong in ["7", "0", "2.5"] {
+        let text = BUILT_IN.replace("<sim:blades>3<", &format!("<sim:blades>{wrong}<"));
+        assert!(Robot::parse(&text).unwrap_err().contains("1 to 6 blades"), "{wrong}");
+    }
+}

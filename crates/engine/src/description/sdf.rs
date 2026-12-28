@@ -357,8 +357,9 @@ fn main_brush(model: &Element) -> Option<crate::session::MainBrush> {
 }
 
 /// The side brushes: one of `sim:side_brush`, or a pair of `sim:side_brushes`.
-fn side_brushes(model: &Element) -> Vec<crate::session::SideBrush> {
-    let Ok(tools) = model.sim("cleaning_mechanisms") else { return Vec::new() };
+/// Without `sim:blades` a brush has three, one of them ahead.
+fn side_brushes(model: &Element) -> Result<Vec<crate::session::SideBrush>, String> {
+    let Ok(tools) = model.sim("cleaning_mechanisms") else { return Ok(Vec::new()) };
     let mut brushes = Vec::new();
     for brush in ["side_brush", "side_brushes"].iter().filter_map(|tag| tools.sim(tag).ok()) {
         let positive = |tag| brush.sim_num(tag).ok().filter(|n| *n > 0.0);
@@ -367,13 +368,26 @@ fn side_brushes(model: &Element) -> Vec<crate::session::SideBrush> {
         else {
             continue;
         };
+        let blades = match brush.sim("blades") {
+            Ok(item) => {
+                let n = item.number()?;
+                if n.fract() != 0.0 || !(1.0..=crate::view::BLADES as f64).contains(&n) {
+                    return Err(format!("{}: a side brush has 1 to {} blades", item.path, crate::view::BLADES));
+                }
+                n as u8
+            }
+            Err(_) => 3,
+        };
+        let blade_yaw = brush.sim("blade_yaw").map_or(Ok(0.0), |item| item.number())?;
         for place in ["position", "left_position", "right_position"] {
             if let Some(position) = brush.sim(place).ok().and_then(|p| p.numbers().ok()) {
-                brushes.push(crate::session::SideBrush { position, sweep_radius, rpm_normal, rpm_wall_follow });
+                brushes.push(crate::session::SideBrush {
+                    position, sweep_radius, rpm_normal, rpm_wall_follow, blades, blade_yaw,
+                });
             }
         }
     }
-    brushes
+    Ok(brushes)
 }
 
 /// The two speed limits of `sim:actuators_and_dynamics`, where it gives both.
@@ -693,7 +707,7 @@ impl Model {
             encoder_rate,
             dock_receivers: dock_receivers(&model)?,
             main_brush: main_brush(&model),
-            side_brushes: side_brushes(&model),
+            side_brushes: side_brushes(&model)?,
             lds_cap_trigger,
             floor_friction: floor_friction(&model)?,
         })

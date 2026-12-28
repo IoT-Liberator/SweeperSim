@@ -252,8 +252,9 @@ impl Model {
             pivot(bone, at);
             let hub = Frame::at(at);
             mesh.cylinder(bone, BRUSH, hub, 0.012, 0.006);
-            for arm in 0..3 {
-                let a = TAU * f64::from(arm) / 3.0;
+            let mirror = if side == 0 { 1.0 } else { -1.0 };
+            for arm in 0..brush.blades {
+                let a = mirror * brush.blade_yaw + TAU * f64::from(arm) / f64::from(brush.blades);
                 let turn = [[a.cos(), -a.sin(), 0.0], [a.sin(), a.cos(), 0.0], [0.0, 0.0, 1.0]];
                 let length = brush.sweep_radius;
                 let arm = Frame { centre: at, turn };

@@ -653,6 +653,8 @@
         <sim:sweep_radius>0.075</sim:sweep_radius> <!-- m [draft, extends the sweeping radius about 35 mm beyond the shell] -->
         <sim:rpm_normal>130</sim:rpm_normal> <!-- rpm driving straight [draft] -->
         <sim:rpm_wall_follow>330</sim:rpm_wall_follow> <!-- rpm when following walls and in corners [draft] -->
+        <sim:blades>5</sim:blades>
+        <sim:blade_yaw>-0.045</sim:blade_yaw> <!-- rad, a blade's tip as the mesh has it, unturned -->
       </sim:side_brush>
       <sim:mop_module>
         <sim:attached>false</sim:attached> <!-- configurable flag in the simulation; no mop in the base configuration -->

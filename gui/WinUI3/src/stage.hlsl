@@ -42,7 +42,8 @@ Fragment vs(Vertex v) {
 }
 float4 ps(Fragment input) : SV_TARGET {
   float3 base=input.color.rgb;
-  if (input.color.a < 0) return float4(base,1);
+  // Unlit: the opacity is kept below zero.
+  if (input.color.a < 0) return float4(base,-input.color.a);
   float opacity=lengthOfPart>0 ? input.color.a : 1;
   if (image>=0) {
     float4 sampleColor=decal.Sample(filtered,input.uv);
