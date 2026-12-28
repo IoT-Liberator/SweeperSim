@@ -135,6 +135,7 @@ impl Session {
         let (mut capture, record) = Capture::create(&config)?;
         let run = Arc::new(AppSession::open(asked, host, record)?);
         let news = reading::start(run.clone(), scene.soft.is_some()).map_err(err)?;
+        let commands = run.commands();
         let consoles = Consoles {
             mcu: run.mcu_console().map(String::from),
             ..Consoles::default()
@@ -155,7 +156,10 @@ impl Session {
             Ok(())
         })?;
         capture.started = true;
-        let parts = Parts::of(&robot, &config);
+        let parts = Parts {
+            commands,
+            ..Parts::of(&robot, &config)
+        };
         Ok(Self {
             engine,
             news,
@@ -312,6 +316,11 @@ impl Session {
             id: button.into(),
             hold: KEY_HOLD,
         }));
+    }
+
+    /// Give the robot one of [`Parts::commands`], as its phone app would.
+    pub fn command(&mut self, id: &str) {
+        self.send(Command::Input(Input::Command { id: id.into() }));
     }
 
     /// The robot's removable parts, in the order of [`Removable::ALL`].

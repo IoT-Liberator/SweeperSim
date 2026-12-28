@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    AppBarButton, CommandBar, Control, ICommandBarElement, NavigationView, Primitives::ToggleButton,
+    AppBarButton, Button, CommandBar, Control, ICommandBarElement, MenuFlyout, MenuFlyoutItem,
+    NavigationView, Primitives::ToggleButton,
 };
-use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, FocusState, UIElement, Visibility};
+use naui_winui3::Microsoft::UI::Xaml::{
+    ElementTheme, FocusState, RoutedEventHandler, UIElement, Visibility,
+};
+use sweepersim_gui_shared::parts::{command_title, RobotCommand};
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
 /// The menu items of the removable parts, in the order of [`sweepersim_gui_shared::parts::Removable::ALL`].
@@ -84,6 +89,32 @@ impl Screen {
             }
         }
         Ok(())
+    }
+
+    /// Fill the drop-down of the phone app's commands, and hide it while there
+    /// are none.
+    fn show_commands(&self, commands: &[RobotCommand]) -> Result<()> {
+        let menu = get::<Button>(&self.root, "PhoneCommands")?
+            .Flyout()?
+            .cast::<MenuFlyout>()?
+            .Items()?;
+        if menu.Size()? as usize != commands.len() {
+            menu.Clear()?;
+            for command in commands {
+                let item = MenuFlyoutItem::new()?;
+                item.SetText(&HSTRING::from(command_title(command)))?;
+                let id = command.id;
+                item.Click(&RoutedEventHandler::new(move |_, _| {
+                    access(|s| {
+                        s.sim.command(id);
+                        Ok(())
+                    })?;
+                    refresh_now()
+                }))?;
+                menu.Append(&item)?;
+            }
+        }
+        self.show("PhoneCommands", !commands.is_empty())
     }
 
     pub fn show(&self, name: &str, show: bool) -> Result<()> {
@@ -190,6 +221,7 @@ impl Screen {
             self.show(name, parts.console_input)?;
         }
         self.show_removable()?;
+        self.show_commands(parts.commands)?;
         let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
@@ -200,6 +232,7 @@ impl Screen {
             ("Start", !bench && running),
             ("Home", !bench && running),
             ("Spot", !bench && running),
+            ("PhoneCommands", running),
             ("Speed", !board),
             ("Label", self.stage.has_plate()),
         ] {

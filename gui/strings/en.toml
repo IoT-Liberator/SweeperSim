@@ -337,6 +337,9 @@ bin = { text = "Dust bin", title = "Dust Bin", comment = "Menu item, checked whi
 cloth = { text = "Mop cloth", title = "Mop Cloth", comment = "Menu item, checked while the part is on the robot" }
 tank = { text = "Water tank", title = "Water Tank", comment = "Menu item, checked while the part is on the robot" }
 
+[commands]
+menu = { text = "Commands", comment = "The drop-down of what the robot's phone app can ask of it; apart from the physical buttons" }
+
 [keys]
 title = "Physical buttons"
 software = "Software keys"

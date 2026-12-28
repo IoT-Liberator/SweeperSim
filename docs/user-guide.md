@@ -135,7 +135,7 @@ Recordings can contain data from your firmware and your home. Keep them private.
 
 ## Command-line options
 
-The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [firmware interface](firmware-interface.md). Beside the panel keys, a K10+ run from its flash image takes the commands of its phone app:
+The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [firmware interface](firmware-interface.md). Beside the panel keys, a K10+ run from its flash image takes the commands of its phone app. In the apps they are in the **Commands** drop-down under the physical buttons; a run that takes none shows no drop-down. From a terminal:
 
 | `sweepersim run` | |
 | --- | --- |

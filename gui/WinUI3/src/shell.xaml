@@ -146,6 +146,8 @@
 <Button x:Name="Home" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
 <Button x:Name="Spot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
     </StackPanel>
+    <!-- A drop-down, so that no command is taken for a physical key. -->
+    <DropDownButton x:Name="PhoneCommands" Content="$(commands.menu)" Margin="10,0,10,8" Visibility="Collapsed"><DropDownButton.Flyout><MenuFlyout/></DropDownButton.Flyout></DropDownButton>
    </StackPanel>
    <StackPanel x:Name="Telemetry" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,8" Spacing="4">
     <Grid><TextBlock Text="$(telemetry.title)" VerticalAlignment="Center" Margin="4,0" FontWeight="SemiBold"/>

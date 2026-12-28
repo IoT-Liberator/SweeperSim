@@ -28,6 +28,7 @@ struct InspectorColumn: View {
         } else {
           PhysicalButtons(ui: ui, run: run)
         }
+        if !run.commands.isEmpty { PhoneCommandMenu(run: run) }
         Telemetry(tiles: readings.tiles)
         if ui.screen == .mechanics { JointPositions(history: run.physics) }
       }
@@ -71,6 +72,22 @@ struct PhysicalButtons: View {
           }
         }
     }
+  }
+}
+
+/// The commands of the robot's phone app: a drop-down, so that none is taken
+/// for a physical button.
+struct PhoneCommandMenu: View {
+  let run: RobotRun
+
+  var body: some View {
+    Menu(L.commandsMenu) {
+      ForEach(run.commands) { command in
+        Button(L.engine(command.title, [:]) ?? command.title) { run.sendCommand(command.id) }
+      }
+    }
+    .fixedSize()
+    .disabled(!run.running || run.paused)
   }
 }
 

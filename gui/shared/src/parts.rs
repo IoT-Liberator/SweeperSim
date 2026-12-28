@@ -2,7 +2,7 @@
 //! What of the window a run has. A view of something that the robot or the
 //! chosen forms of its processors do not have is not shown.
 use crate::{catalog::Robot, settings::Settings, strings as s};
-pub use sweepersim_engine::session::Removable;
+pub use sweepersim_engine::session::{Removable, RobotCommand};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Parts {
@@ -17,6 +17,8 @@ pub struct Parts {
     pub keys: [bool; 3],
     /// The robot's removable parts, in the order of [`Removable::ALL`].
     pub removable: [Option<Slot>; 3],
+    /// The commands of the robot's phone app that the run takes.
+    pub commands: &'static [RobotCommand],
 }
 
 /// What a run has of one removable part.
@@ -44,6 +46,12 @@ pub fn label(part: Removable) -> String {
     }
 }
 
+/// A command's name for the user.
+pub fn command_title(command: &RobotCommand) -> String {
+    let title = &command.title;
+    s::engine(title.code(), &[]).unwrap_or_else(|| title.text())
+}
+
 impl Default for Parts {
     /// Before a run: everything, as no robot has been run.
     fn default() -> Self {
@@ -53,6 +61,7 @@ impl Default for Parts {
             console_input: true,
             keys: [true; 3],
             removable: [None; 3],
+            commands: &[],
         }
     }
 }
@@ -94,6 +103,8 @@ impl Parts {
                 })
             }),
             motor_controller,
+            // The run says which it takes.
+            commands: &[],
             // A board's map is told by its image, a run of firmware libraries
             // by those.
             robot_map: if board || config.bench() {
@@ -122,6 +133,15 @@ mod tests {
             &crate::catalog::robot(config.robot_value()).unwrap(),
             &config,
         )
+    }
+
+    #[test]
+    fn a_command_is_named_by_the_string_table() {
+        use sweepersim_engine::{host::EngineHost, session::SessionHost};
+        let robots = EngineHost::new(Default::default()).catalog(&[]).unwrap();
+        let k10 = robots.iter().find(|r| r.model.id == "switchbot_k10_plus");
+        let titles: Vec<String> = k10.unwrap().commands.iter().map(command_title).collect();
+        assert_eq!(titles, ["Start cleaning", "Return to station"]);
     }
 
     #[test]

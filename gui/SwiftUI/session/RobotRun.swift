@@ -228,6 +228,9 @@ final class RobotRun {
     }
   }
 
+  /// The commands of the robot's phone app that this run takes.
+  private(set) var commands: [PhoneCommand] = []
+
   /// The lamp's brightness as this run's MCU drives it, percent; nil until it
   /// has been told.
   private(set) var liveLedPwmPct: Double?
@@ -253,6 +256,7 @@ final class RobotRun {
     linuxConsole = ShownConsole()
     mcuConsole = ShownConsole()
     changedParts = [:]
+    commands = []
     if !running {
       rawOutputURL = nil
     }
@@ -603,6 +607,7 @@ final class RobotRun {
       brushes.attach(physics.shared)
     }
     read(opened.session, opened.snapshots, link: link)
+    send(.info, reply: { [self] reply in commands = reply.commands })
   }
 
   /// The run's rows, read on a thread of their own and taken from there.
@@ -740,6 +745,12 @@ final class RobotRun {
   func sendRobotKey(_ key: String) {
     guard commandable, !isBenchRun, let button = panelKeys.first(where: { $0.key == key })?.id else { return }
     send(.button(button))
+  }
+
+  /// Give the robot one of `commands`, as its phone app would.
+  func sendCommand(_ id: String) {
+    guard commandable else { return }
+    send(.command(id))
   }
 
   func sendUART0(_ text: String) {
