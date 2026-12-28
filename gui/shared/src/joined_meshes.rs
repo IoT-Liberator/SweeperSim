@@ -24,15 +24,6 @@ pub struct Model {
     /// Why a mesh file is not drawn.
     pub fault: Option<String>,
 }
-/// Seen through: drawn after everything solid, and hides nothing drawn later.
-pub trait SeeThrough {
-    fn see_through(&self) -> bool;
-}
-impl SeeThrough for Material {
-    fn see_through(&self) -> bool {
-        self.color[3] < 1.
-    }
-}
 /// What a drawing takes from the robot's description beside its mesh.
 #[derive(Clone, Copy, Default)]
 pub struct Figures {

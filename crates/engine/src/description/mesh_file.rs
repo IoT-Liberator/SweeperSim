@@ -49,6 +49,13 @@ pub struct Material {
     pub lamp: Option<[f32; 3]>,
 }
 
+impl Material {
+    /// Seen through: drawn after everything solid, and hides nothing drawn later.
+    pub fn see_through(&self) -> bool {
+        self.color[3] < 1.0
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Part {

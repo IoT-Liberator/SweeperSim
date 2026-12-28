@@ -3,7 +3,7 @@
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
 use std::sync::Arc;
-use sweepersim_gui_shared::robot_model::{Image, SeeThrough};
+use sweepersim_gui_shared::robot_model::Image;
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{

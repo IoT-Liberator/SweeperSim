@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A scene file and its display mesh.
-#[cfg(test)]
-use crate::robot_model::SeeThrough;
 use crate::robot_model::{triangle, Figures, Model};
 use crate::strings as s;
 use crate::{err, Result};
