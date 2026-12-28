@@ -8,7 +8,7 @@
 //! cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
 //! cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --ignored
 //! ```
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::Path;
 use sweep_client::sim::{Session, Setup};
 use sweep_client::Paths;
@@ -51,7 +51,7 @@ fn it_cleans_returns_and_charges_and_the_recording_replays() {
 #[ignore = "needs the sweepersim server built into the same target directory"]
 fn a_lost_link_and_a_halted_processor_stop_the_robot() {
     let mut server = paths("faults").server().unwrap();
-    let mut s = Session::create(&mut server, &Setup::scene("room")).unwrap();
+    let mut s = Session::create(&mut server, &Setup::scene("bathroom")).unwrap();
     s.press("start").unwrap();
     s.run(8_000).unwrap();
     assert!(!s.stays_put(1_000).unwrap(), "not driving before the fault");
@@ -78,11 +78,14 @@ fn a_lost_link_and_a_halted_processor_stop_the_robot() {
 fn a_drop_is_not_met_again_and_again_and_the_map_arrives() {
     let paths = paths("drops");
     let mut server = paths.server().unwrap();
-    let mut s = Session::create(&mut server, &Setup::scene("room")).unwrap();
+    // 4 x 3 m with a step down along a part of the upper wall.
+    let scene = json!({"width_m": 4, "height_m": 3, "start_pose": [0.8, 1.2, 0], "drop": [0.3, 2.6, 1.6, 2.6]});
+    server.tool("scene_register", json!({"id": "step", "scene": scene})).unwrap();
+    let mut s = Session::create(&mut server, &Setup::scene("step")).unwrap();
     s.press("start").unwrap();
     s.run(600_000).unwrap();
     let cliffs = s.metrics().unwrap()["cliff_events"].as_u64().unwrap();
-    assert!(cliffs < 20, "{cliffs} cliff events");
+    assert!((1..20).contains(&cliffs), "{cliffs} cliff events");
     s.picture("map", "out/map.png").unwrap();
     s.close().unwrap();
 }

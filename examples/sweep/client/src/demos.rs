@@ -121,7 +121,7 @@ const TRIALS: [Trial; 7] = [
 pub fn tour(server: &mut Server) -> Result<()> {
     let mut failed = 0;
     for t in &TRIALS {
-        let mut s = Session::create(server, &Setup::scene("room"))?;
+        let mut s = Session::create(server, &Setup::scene("bathroom"))?;
         s.press("start")?;
         s.run(10_000)?;
         s.fault(t.fault, t.target, t.lasts_ms, Value::Null)?;
@@ -137,7 +137,7 @@ pub fn tour(server: &mut Server) -> Result<()> {
         );
         s.close()?;
     }
-    let mut s = Session::create(server, &Setup::scene("room"))?;
+    let mut s = Session::create(server, &Setup::scene("bathroom"))?;
     s.fault("link_drop", "link_both", None, json!({"probability": 0.1}))?;
     s.press("start")?;
     s.run(30_000)?;
