@@ -29,6 +29,8 @@ pub struct Renderer {
     /// what is seen through.
     one_sided: ID3D11RasterizerState,
     depth_kept: ID3D11DepthStencilState,
+    /// For what is see-through and painted once: the stencil counts the pixel.
+    once: ID3D11DepthStencilState,
     scene: ID3D11Buffer,
     group: ID3D11Buffer,
     mesh: Option<Mesh>,
@@ -190,6 +192,19 @@ impl Renderer {
             BackFace: keep,
             ..Default::default()
         };
+        let first = D3D11_DEPTH_STENCILOP_DESC {
+            StencilPassOp: D3D11_STENCIL_OP_INCR_SAT,
+            StencilFunc: D3D11_COMPARISON_EQUAL,
+            ..keep
+        };
+        let once = D3D11_DEPTH_STENCIL_DESC {
+            StencilEnable: true.into(),
+            StencilReadMask: 0xff,
+            StencilWriteMask: 0xff,
+            FrontFace: first,
+            BackFace: first,
+            ..depth_kept
+        };
         let mut blend = D3D11_BLEND_DESC::default();
         blend.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
             BlendEnable: true.into(),
@@ -211,6 +226,7 @@ impl Renderer {
                 raster: output(|p| device.CreateRasterizerState(&raster, Some(p)))?,
                 one_sided: output(|p| device.CreateRasterizerState(&one_sided, Some(p)))?,
                 depth_kept: output(|p| device.CreateDepthStencilState(&depth_kept, Some(p)))?,
+                once: output(|p| device.CreateDepthStencilState(&once, Some(p)))?,
                 scene: buffer(
                     &device,
                     D3D11_BIND_CONSTANT_BUFFER,
@@ -409,12 +425,13 @@ impl Renderer {
         shown: &[bool],
         pixels: &mut [u8],
     ) -> Result<()> {
-        self.render(w, h, scene, shown, None, None, &[], pixels)
+        self.render(w, h, scene, shown, None, None, [&[], &[]], pixels)
     }
 
     /// Draw the main mesh, then the robot with its own joints, then loose
     /// triangles (`overlay`, vertices in the space of `scene`), all sharing one
-    /// depth buffer so that each hides what lies behind it. `shown` says for
+    /// depth buffer so that each hides what lies behind it. The first of the
+    /// overlay is see-through and paints each pixel once; the second is opaque. `shown` says for
     /// each group of the main mesh, and `robot` for each of the robot's,
     /// whether it is drawn. A main mesh that is a scene's drawing names in
     /// `glass` its groups that are seen through: they are drawn last.
@@ -427,7 +444,7 @@ impl Renderer {
         shown: &[bool],
         glass: Option<&[bool]>,
         robot: Option<(&Uniforms, &[bool])>,
-        overlay: &[u8],
+        overlay: [&[u8]; 2],
         pixels: &mut [u8],
     ) -> Result<()> {
         if w == 0 || h == 0 || w > 4096 || h > 4096 || pixels.len() != (w * h * 4) as usize {
@@ -439,11 +456,12 @@ impl Renderer {
             .mesh
             .as_ref()
             .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
-        let extra = if overlay.is_empty() {
-            None
-        } else {
-            Some(self.build(overlay, &[], Vec::new(), &[])?)
+        let loose = |data: &[u8]| {
+            (!data.is_empty())
+                .then(|| self.build(data, &[], Vec::new(), &[]))
+                .transpose()
         };
+        let [band, extra] = [loose(overlay[0])?, loose(overlay[1])?];
         let robot = robot.zip(self.robot.as_ref());
         let c = &self.context;
         // The sizes of both constant buffers are checked against the shader layout in stage.rs.
@@ -451,7 +469,12 @@ impl Renderer {
             c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
             c.OMSetRenderTargets(Some(&[Some(target.view.clone())]), &target.depth);
             c.ClearRenderTargetView(&target.view, &scene.background);
-            c.ClearDepthStencilView(&target.depth, D3D11_CLEAR_DEPTH.0 as u32, 1., 0);
+            c.ClearDepthStencilView(
+                &target.depth,
+                (D3D11_CLEAR_DEPTH.0 | D3D11_CLEAR_STENCIL.0) as u32,
+                1.,
+                0,
+            );
             c.RSSetViewports(Some(&[D3D11_VIEWPORT {
                 Width: w as f32,
                 Height: h as f32,
@@ -484,8 +507,13 @@ impl Renderer {
                 );
                 self.pass(mesh, shown);
             }
+            c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
+            if let Some(mesh) = &band {
+                c.OMSetDepthStencilState(&self.once, 0);
+                self.pass(mesh, &[]);
+                c.OMSetDepthStencilState(None, 0);
+            }
             if let Some(mesh) = &extra {
-                c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
                 self.pass(mesh, &[]);
             }
             if let Some(glass) = glass {

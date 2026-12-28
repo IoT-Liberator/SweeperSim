@@ -21,7 +21,7 @@ fn the_marks_lie_under_the_drawn_blades() {
         let matrices = rig_pose(entry.id, &row, true, &pivots, model.rpm, [0., SECONDS]).unwrap().0;
         let vertex = |i: usize| {
             let at = |byte: usize| <[u8; 4]>::try_from(&model.robot.data[byte..byte + 4]).unwrap();
-            let index = u32::from_le_bytes(at(manifest.vertex_count as usize * 32 + i * 4)) as usize;
+            let index = u32::from_le_bytes(at(manifest.vertex_count * 32 + i * 4)) as usize;
             Vec3::from_array(std::array::from_fn(|k| f32::from_le_bytes(at(index * 32 + k * 4))))
         };
         for (side, bone) in ["SideA", "SideB"].into_iter().enumerate().take(entry.side_brushes.into()) {
@@ -32,7 +32,7 @@ fn the_marks_lie_under_the_drawn_blades() {
                 .iter()
                 .filter(|part| part.bone == bone)
                 .flat_map(|part| part.first_index..part.first_index + part.index_count)
-                .map(|i| vertex(i as usize))
+                .map(|i| vertex(i))
                 .collect();
             let reach = drawn.iter().map(|&v| (v - hub).truncate().length()).fold(0., f32::max);
             let mark = view.sweeps(1, side as u32, 0).1[0];
