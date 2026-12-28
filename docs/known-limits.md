@@ -56,7 +56,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - It takes the direction of a wheel from the motor command.
 - Resuming after a charge is tested on the desk only. The K10+ target has no client of its own.
 - On the K10+ it does not read the battery's voltage: in the default house the pack runs empty after about 68 minutes, and it says `motor_fault` where it stands.
-- On the K10+ a wheel can spin while the robot is caught, on the edge of a rug for one. The encoders cannot tell: in six runs in the default house the place it believed it was in went up to 16 cm wrong.
+- On the K10+ a wheel can spin while the robot is caught, on the edge of a rug for one. The encoders cannot tell: in nine runs in the default house the place it believed it was in went up to 75 cm wrong for some seconds, until it matched its scanner's picture again, and in one it stayed 30 cm off.
 
 ## Linux examples
 
