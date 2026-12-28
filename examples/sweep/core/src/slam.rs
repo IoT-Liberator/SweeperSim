@@ -35,6 +35,8 @@ pub struct Slam {
     pub quality: f32,
     pub bad_scans: u32,
     pub travelled: f32,
+    /// Smoothed acceleration on x and y, mm/s².
+    lean: (f32, f32),
     pub tilt: f32,
 }
 
@@ -92,9 +94,11 @@ impl Slam {
         self.pose.y += ds * sinf(mid);
         self.pose.th += dth;
         self.travelled += fabsf(ds);
-        // Gravity showing on x or y means the body is pitched or rolled.
-        let tilt = hypotf(s.accel_mm_s2[0] as f32, s.accel_mm_s2[1] as f32) / 9810.0;
-        self.tilt += (tilt - self.tilt) * 0.1;
+        // Gravity showing on x or y means the body is pitched or rolled. Each
+        // axis is smoothed on its own, so that shaking cancels out.
+        self.lean.0 += (s.accel_mm_s2[0] as f32 - self.lean.0) * 0.1;
+        self.lean.1 += (s.accel_mm_s2[1] as f32 - self.lean.1) * 0.1;
+        self.tilt = hypotf(self.lean.0, self.lean.1) / 9810.0;
     }
 
     /// Store new rays. True when a revolution's worth is ready.

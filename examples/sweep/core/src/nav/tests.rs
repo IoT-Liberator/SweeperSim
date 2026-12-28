@@ -435,3 +435,19 @@ fn a_robot_fenced_in_by_its_own_marks_forgets_them_and_cleans_on() {
     let events = said(&mut ap);
     assert!(events.contains(&"room") && !events.contains(&"stuck"), "{events:?}");
 }
+
+#[test]
+fn shaking_is_not_taken_for_a_tilted_body() {
+    let mut b = Bench::new();
+    // 1 m/s² either way, as a body shakes whose wheels slip against an obstacle
+    for i in 0..100 {
+        let a = if i % 2 == 0 { 1.0 } else { -1.0 };
+        b.pins.accel = [a, a, 9.81];
+        b.run(10);
+    }
+    assert!(b.ap.slam.tilt < 0.02, "{}", b.ap.slam.tilt);
+    // gravity on one axis, the same every time, is a lean
+    b.pins.accel = [1.0, 0.0, 9.76];
+    b.run(1000);
+    assert!(b.ap.slam.tilt > 0.09, "{}", b.ap.slam.tilt);
+}
