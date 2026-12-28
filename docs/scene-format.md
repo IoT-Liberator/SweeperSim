@@ -27,6 +27,7 @@ ignores members it does not know.
 | `soft` | [soft bodies](#soft-body-xml) | engine, apps |
 | `view` | what the apps draw for the mesh: a [display file](#display-file), or a [drawing](#drawing); `<mesh>.view` if absent | apps |
 | `name` | name shown in the apps; else the file name | apps |
+| `description` | one sentence on a [packaged scene](#packaged-scenes), for the MCP server; else its name | MCP server |
 | `segments` | rooms: `id`, `name`, `x`, `y` | apps |
 | `start` | `[x, y, yaw]`, where the [MCU bench](user-guide.md#mcu-bench) of the Mac app places the robot; else `dockApproach`, else the middle of the grid | Mac app |
 | `wall`, `stairs` | poses `[x, y, yaw]` from which the checks of the Mac app drive the MCU bench into a wall and over a step | Mac app |
@@ -116,6 +117,16 @@ What differs from a robot's mesh:
 
 The drawing has no `grid`: it is only a picture, which the scene names itself.
 The mesh that physics and sensors use keeps its check.
+
+## Packaged scenes
+
+[scenes/packaged.txt](../scenes/packaged.txt) lists the scenes that come with the
+apps and the MCP server, one scene file per line relative to `scenes/`; the first
+is the default. A scene in a folder of its own is packaged with everything in
+that folder, one directly in `scenes/` with its file alone. A packaged scene has
+a `name`, which is its title in the apps, and a `dockApproach`; the files that
+its `mesh`, `surface` and `soft` name lie beside it. To add a scene, put its
+files in place, add its line and build.
 
 ## Surface XML
 

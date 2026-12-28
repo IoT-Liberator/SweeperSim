@@ -50,7 +50,7 @@ struct SessionChecks {
     if args.count >= 2 { try checkPhysicsHistory(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkSoftSkin(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try await checkScenes(runtime: URL(fileURLWithPath: args[1])) }
-    try checkSessionSetup()
+    try await checkSessionSetup()
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
     if let viewLibrary { try await checkRecordedFailures(runtime: viewLibrary) }

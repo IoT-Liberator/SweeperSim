@@ -57,13 +57,13 @@ try {
     & "$PSScriptRoot\draw-dialog-images.ps1" -Icon "$job\SweeperSim.ico" -OutputDirectory $job
 
     $libraries = Get-Content -LiteralPath "$root\examples\packaged-libraries.txt" | Where-Object { $_ -and $_ -notmatch '^#' }
-    $defaultScene = Get-Content -LiteralPath "$root\scenes\packaged-files.txt"
+    $sceneFiles = & "$PSScriptRoot\scene-files.ps1"
     $required = @('SweeperSim.exe',
             'Microsoft.ui.xaml.dll','resources.pri','naui-winappsdk.manifest',
             'sweepersim-unicorn-worker.exe','worker\unicorn.dll','worker\timer.dll','vcruntime140.dll',
-            'Viewer\telemetry-view.html','Viewer\telemetry-view.js','scenes\room.json',
+            'Viewer\telemetry-view.html','Viewer\telemetry-view.js',
             'robots\s50\robot.sdf','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Licenses\WindowsAppSDK-LICENSE.txt')
-    $required += @($libraries | ForEach-Object { "$_.dll" }) + @($defaultScene | ForEach-Object { "scenes\default\$_" })
+    $required += @($libraries | ForEach-Object { "$_.dll" }) + @($sceneFiles)
     foreach ($old in 'RobotStage.dll','SweeperSim.dll','SweeperSim.runtimeconfig.json','MainWindow.xbf') {
         if (Test-Path -LiteralPath "$payload\$old") { throw "Legacy UI file $old in payload" }
     }

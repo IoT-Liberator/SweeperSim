@@ -8,6 +8,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use sweepersim_engine::PACKAGED_SCENES;
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -46,12 +47,13 @@ pub struct Settings {
     #[serde(skip)]
     pub offer: bool,
 }
-/// The scenes that ship with the simulator.
-pub fn scenes() -> [(String, PathBuf); 2] {
-    [
-        (s::settings_scene_default(), house()),
-        (s::settings_scene_room(), example()),
-    ]
+/// The scenes that ship with the simulator, each with its title, the default
+/// first.
+pub fn scenes() -> Vec<(String, PathBuf)> {
+    let scenes = PACKAGED_SCENES.iter();
+    scenes
+        .map(|scene| (scene.name.to_string(), packaged(scene.file)))
+        .collect()
 }
 /// The entry of the house list that stands for `path`: the house's place in
 /// `houses`, or the one after them, which is "Other scene file".
@@ -75,10 +77,11 @@ pub fn house_path<'a>(
         .filter(|_| other)
         .map(|house| house.1.as_path())
 }
-/// The scene a session opens with. Its parts are joined one by one, so that the
-/// path reads in the platform's own way.
-fn house() -> PathBuf {
-    root().join("scenes").join("default").join("house.json")
+/// A packaged scene's file. Its parts are joined one by one, so that the path
+/// reads in the platform's own way.
+fn packaged(file: &str) -> PathBuf {
+    let folder = root().join("scenes");
+    file.split('/').fold(folder, |path, part| path.join(part))
 }
 impl Settings {
     /// What the engine is given for the chosen robot.
@@ -92,7 +95,7 @@ impl Settings {
     /// The default scene, the robot with the firmware it is offered.
     pub fn default_scene() -> Self {
         Self {
-            scene: house(),
+            scene: packaged(PACKAGED_SCENES[0].file),
             offer: true,
             ..Self::default()
         }
@@ -397,6 +400,21 @@ mod tests {
         // "Other scene file" writes nothing.
         form.choose(2);
         assert_eq!(form.path, "one/house.json");
+    }
+
+    #[test]
+    fn every_packaged_scene_is_offered_and_the_first_is_the_default() {
+        let offered = scenes();
+        assert_eq!(offered.len(), PACKAGED_SCENES.len());
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes");
+        for (name, file) in &offered {
+            let file = checkout.join(file.strip_prefix(root().join("scenes")).unwrap());
+            assert_eq!(
+                crate::scene::Scene::read(&file).unwrap().name.as_ref(),
+                Some(name)
+            );
+        }
+        assert_eq!(Settings::default_scene().scene, offered[0].1);
     }
 
     #[test]

@@ -54,7 +54,7 @@ The robot map is the map the robot's software builds: the S50's own Linux applic
 
 Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS) or the main menu (Fedora). Nothing changes until **Start session**.
 
-1. **Scene:** Default scene, Small room (example) or another scene file ([scene format](scene-format.md)).
+1. **Scene:** a scene that comes with the app, such as Default scene or Small room (example), or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
    - A robot with one processor (the K10+'s RK3308): a firmware library, or **Emulated, from a flash image**, on a Mac with Apple silicon. It has no MCU file.
@@ -72,7 +72,7 @@ A session starts once every file its choices need is chosen.
 | **Map saving** on the emulated R16 (the robot keeps its map) | Yes | Yes |
 | Record to a chosen file | No, runs are recorded automatically | Yes |
 
-macOS also has **File > Open Scene…** and a list of opened scenes. The scene cannot be changed while a session runs.
+macOS also has **File > Open Scene…** and a list of the packaged and opened scenes. The scene cannot be changed while a session runs.
 
 ### Saved paths
 

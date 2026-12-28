@@ -25,23 +25,29 @@ use windows_core::IInspectable;
 use windows_core::Interface;
 use windows_core::Result;
 use windows_core::HSTRING;
-/// The window's markup with the robots of the registry in the preview's list.
+/// The window's markup with the robots of the registry in the preview's list
+/// and the packaged scenes in the session's.
 fn shell_markup() -> String {
-    let items: String = sweepersim_gui_shared::robot_model::ROBOTS
-        .iter()
-        .map(|r| {
-            let title = r
-                .title
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('"', "&quot;");
-            format!("<ComboBoxItem Content=\"{title}\"/>")
-        })
-        .collect();
-    filled(s::xaml(include_str!("shell.xaml"))).replace(
-        "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
-        &items,
-    )
+    let item = |title: &str| {
+        let title = title
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('"', "&quot;");
+        format!("<ComboBoxItem Content=\"{title}\"/>")
+    };
+    let robots = sweepersim_gui_shared::robot_model::ROBOTS.iter();
+    let robots: String = robots.map(|r| item(r.title)).collect();
+    let scenes = sweepersim_gui_shared::scenes();
+    let scenes: String = scenes.iter().map(|(name, _)| item(name)).collect();
+    filled(s::xaml(include_str!("shell.xaml")))
+        .replace(
+            "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
+            &robots,
+        )
+        .replace(
+            "<!-- SCENES: one item per packaged scene, filled in when loaded. -->",
+            &scenes,
+        )
 }
 
 /// The markup with the shared lists in the pickers that offer them, and the

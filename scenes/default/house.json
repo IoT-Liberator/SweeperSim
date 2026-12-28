@@ -1,5 +1,6 @@
 {
   "name": "Default scene",
+  "description": "The default house: rooms, furniture and floor surfaces.",
   "width": 208,
   "height": 255,
   "cell": 0.05,

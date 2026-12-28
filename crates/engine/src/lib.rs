@@ -47,6 +47,7 @@ pub(crate) use robot_classes::roborock_s50::mcu::USART2;
 pub(crate) use processor::stm32f103::FLASH;
 
 // The library's Rust interface keeps its short paths.
+pub use scene::packaged::{PackagedScene, PACKAGED_SCENES};
 pub use observe::latest_io as robot_live;
 pub use observe::physics_history;
 pub use observe::readouts::Readouts;

@@ -408,35 +408,3 @@ struct SessionSetup: Equatable {
     } catch { return error.localizedDescription }
   }
 }
-
-/// The houses that come with the simulator; any other scene file is "other".
-enum House: CaseIterable {
-  case standard, smallRoom, other
-
-  var title: String {
-    switch self {
-    case .standard: L.settingsSceneDefault
-    case .smallRoom: L.settingsSceneRoom
-    case .other: L.settingsSceneOther
-    }
-  }
-
-  /// The copy in the app bundle, else the checkout's.
-  func url(resources: URL? = Bundle.main.resourceURL) -> URL? {
-    let paths: (bundle: String, checkout: String)
-    switch self {
-    case .standard: paths = ("scenes/default/house.json", "scenes/default/house.json")
-    case .smallRoom:
-      paths = ("scenes/room.json", "scenes/room.json")
-    case .other: return nil
-    }
-    let candidates = [resources?.appendingPathComponent(paths.bundle), URL(fileURLWithPath: paths.checkout)]
-    return candidates.compactMap { $0?.standardizedFileURL }
-      .first { FileManager.default.fileExists(atPath: $0.path) }
-  }
-
-  static func of(_ scene: URL?, resources: URL? = Bundle.main.resourceURL) -> House {
-    guard let path = scene?.standardizedFileURL.path else { return .other }
-    return [standard, smallRoom].first { $0.url(resources: resources)?.path == path } ?? .other
-  }
-}

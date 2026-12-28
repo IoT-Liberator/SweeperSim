@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$app" in *.app) ;; *) echo "--app must name a .app bundle" >&2; exit 2 ;; esac
-packaged_scene="$PWD/scenes/default/house.json"
+packaged_scene="$PWD/scenes/$(grep -v '^#' scenes/packaged.txt | head -1)"
 scene=${scene:-$SWEEPERSIM_SCENE}
 for file in "$scene" ${extras[@]+"${extras[@]}"}; do
   [ -f "$file" ] || { echo "scene $file does not exist" >&2; exit 2; }
@@ -86,12 +86,9 @@ xcrun actool gui/SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --p
 
 xcrun xcstringstool compile "$PWD/.work/strings/Localizable.xcstrings" --output-directory "$app/Contents/Resources"
 
-mkdir -p "$app/Contents/Resources/scenes/default"
-while IFS= read -r asset; do
-  install -m 644 "scenes/default/$asset" "$app/Contents/Resources/scenes/default/"
-done < scenes/packaged-files.txt
-# "Small room (example)" of the session screen.
-install -m 644 scenes/room.json "$app/Contents/Resources/scenes/"
+# A reused bundle is emptied of the scenes it had.
+rm -rf "$app/Contents/Resources/scenes"
+bash tools/package/stage-scenes.sh "$app/Contents/Resources/scenes"
 # The robot descriptions keep their places under robots/: the default scene
 # names its station as ../../robots/s50/dock.sdf. A reused bundle is emptied
 # of them first. Beside each description lie its mesh files, which the app draws.

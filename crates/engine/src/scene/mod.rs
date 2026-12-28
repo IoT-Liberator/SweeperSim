@@ -8,3 +8,4 @@ pub(crate) mod grid_boxes;
 // The scene file the desktop apps and the tests load.
 pub(crate) mod json;
 pub(crate) mod mesh;
+pub(crate) mod packaged;

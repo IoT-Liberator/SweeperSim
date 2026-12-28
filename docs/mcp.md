@@ -246,7 +246,8 @@ processor link.
 ## Scenes
 
 `room` (4 x 3 m), `dock_room` (5 x 5 m with a dock), `house` (the default
-house), `house_dock`. Every scene can be read two ways:
+house), `house_dock`, and every other [packaged scene](scene-format.md#packaged-scenes)
+under its file's name. Every scene can be read two ways:
 
 - `sweepersim://scene/<id>`: a text drawing. `#` wall, `.` floor, `?` outside,
   `S` start, `D` dock, `c` carpet, `t` tile, `m` other floor material, `=` strip
