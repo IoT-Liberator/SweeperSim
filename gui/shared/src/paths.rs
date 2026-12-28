@@ -35,7 +35,7 @@ pub fn output() -> PathBuf {
         .to_owned()
 }
 pub fn example() -> PathBuf {
-    root().join("scenes").join("room.json")
+    root().join("scenes").join("bathroom").join("bathroom.json")
 }
 /// The example firmware libraries the apps bring; the engine says which of
 /// them a robot is offered.

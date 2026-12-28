@@ -100,7 +100,7 @@ fn each_robot_is_offered_the_faults_of_its_own_parts() {
 fn actuators_and_faults_reach_the_pins() {
     let ws = Scratch::new("faults");
     let mut c = server(&ws, &[]);
-    let mut b = Bench::open(&mut c, "room", json!({}));
+    let mut b = Bench::open(&mut c, "bathroom", json!({}));
     b.press("start");
     b.run(1500);
     assert_eq!(b.board("fan.duty"), 0.6);
@@ -179,7 +179,7 @@ fn actuators_and_faults_reach_the_pins() {
     assert_eq!(b.board("wheel.left.hanging"), 1.0);
     assert_eq!(b.board("wheel.right.hanging"), 1.0);
     assert_eq!(b.state()["sensors"]["cliff_side_right.drop"]["no_floor"], true);
-    let to = [1.0, 2.0];
+    let to = [2.0, 1.3];
     b.fault("place", "robot", json!({"values":{"x":to[0],"y":to[1],"yaw":1.0}}));
     b.run(1000);
     assert!(apart(b.position(), to) < 0.03, "{:?}", b.position());
@@ -314,7 +314,7 @@ fn only_an_image_the_owner_declared_can_be_read_back() {
     c.register_libraries(&ws);
     c.ok("firmware_register", json!({"id":"other","kind":"mcu_image","path":"other.bin"}));
     for (mcu, allowed) in [("owner_mcu_image", true), ("other", false)] {
-        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","duration_ms":1000,"sync":"serial",
+        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","duration_ms":1000,"sync":"serial",
             "slots":{"ap":"ap_registers","mcu":mcu}}));
         let key = json!({"session":made["session"],"generation":made["generation"]});
         c.ok("sim_run", with(&key, json!({"for_ms":100})));

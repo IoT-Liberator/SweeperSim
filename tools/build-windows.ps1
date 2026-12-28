@@ -43,7 +43,7 @@ try {
             }
             Invoke-BuildStep 'cargo.exe' (@('test','-p','sweepersim-unicorn-worker') + $flags + @('--','--ignored','--test-threads=1'))
             $lib = "$root\target\winui\minimal_universal.dll"
-            Invoke-BuildStep "$root\target\release\sweepersim.exe" @('run','--scene','scenes/room.json',
+            Invoke-BuildStep "$root\target\release\sweepersim.exe" @('run','--scene','scenes/bathroom/bathroom.json',
                 '--processor',"all=library:$lib",'--for','3s','--press-start-at','1s','--pace','max','--output',"$root\target\windows-smoke.ndjson")
             $summary = Get-Content "$root\target\windows-smoke.ndjson" -Tail 1 | ConvertFrom-Json
             if ($summary.record -ne 'summary' -or $summary.virtual_s -ne 3 -or $summary.exit_code -ne 0 -or

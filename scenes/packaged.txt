@@ -3,4 +3,3 @@
 # with everything in that folder. Its title is its "name".
 default/house.json
 bathroom/bathroom.json
-room.json

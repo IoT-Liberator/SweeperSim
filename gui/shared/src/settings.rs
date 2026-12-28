@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn a_robot_with_one_processor_needs_no_microcontroller_file() {
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let scene = repository.join("scenes/room.json");
+        let scene = repository.join("crates/engine/tests/fixtures/room.json");
         let k10 = Settings {
             robot: repository
                 .join("robots/k10-plus/robot.sdf")
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn a_file_the_run_does_not_take_may_be_gone() {
         let mut bench = fixture("bench").unwrap();
-        bench.scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+        bench.scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/engine/tests/fixtures/room.json");
         bench.whole = "no-such-file".into();
         bench.check().unwrap();
     }

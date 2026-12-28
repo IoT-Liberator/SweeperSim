@@ -178,7 +178,7 @@ extension SessionChecks {
     translation.take(marks: [mark], &told)
     precondition(told.eventsLost == 5 && told.samplesLost == 0, "\(told.eventsLost) events, \(told.samplesLost) samples")
 
-    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
     let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
     let request = SessionRequest(
       kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 60)

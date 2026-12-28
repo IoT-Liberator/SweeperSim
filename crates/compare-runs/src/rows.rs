@@ -40,7 +40,7 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
     let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
     let text = |path: &Path| path.to_string_lossy().into_owned();
     let lib = |name| text(&library(Path::new("{build}"), name));
-    let room = text(&repo.join("scenes/room.json"));
+    let room = text(&repo.join("crates/engine/tests/fixtures/room.json"));
     let echo_bin = text(&out.join("echo.bin"));
     fs::write(&echo_bin, echo::echo())?;
     // A walled 4 x 3 m room with the S50's station, the robot facing it.

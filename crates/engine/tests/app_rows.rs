@@ -15,7 +15,7 @@ use sweepersim_engine::host::{AppSession, DerivedRow, HostSettings, MapHead, Tak
 use sweepersim_engine::session::*;
 
 fn library_run(library: PathBuf, trace_bytes: u64) -> AppSession {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let slots = [(SlotId("all".into()), SlotImage::FirmwareLibrary { path: library })].into();
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();
     config.pace = Pace::Maximum;
@@ -192,7 +192,7 @@ fn assert_rows_in_the_runs_time(mut config: SessionConfig, host: HostSettings) {
 }
 
 fn config(slots: &[(&str, SlotImage)]) -> SessionConfig {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let slots = slots.iter().map(|(slot, image)| (SlotId((*slot).into()), image.clone())).collect();
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();
     config.pace = Pace::Maximum;
@@ -318,7 +318,7 @@ fn a_virtualised_processors_rows_are_in_the_runs_time() {
     std::env::set_var("SWEEPERSIM_HYPERVISOR_WORKER", &worker);
     let robot = repository.join("robots/k10-plus/robot.sdf");
     let slots = [(SlotId("linux".into()), SlotImage::Custom { artifacts: kernel })].into();
-    let config = AppSession::config(robot.to_str().unwrap(), repository.join("scenes/room.json"), slots).unwrap();
+    let config = AppSession::config(robot.to_str().unwrap(), repository.join("crates/engine/tests/fixtures/room.json"), slots).unwrap();
     let session = AppSession::open(config, HostSettings::default(), None).unwrap();
     session.start().unwrap();
     session.resume().unwrap();

@@ -142,7 +142,7 @@ fn the_default_house_can_be_read() {
         assert!(plan.contains(mark), "no {mark}\n{drawn}");
     }
     // Every built-in scene can be registered again from what is read.
-    for id in ["room", "dock_room", "house", "house_dock"] {
+    for id in ["bathroom", "dock_room", "house", "house_dock"] {
         let data = scene_data(&mut c, id);
         c.ok("scene_register", json!({"id":format!("copy_{id}"),"scene":data["scene"]}));
     }
@@ -228,12 +228,12 @@ fn parallel_batches_equal_sequential_ones_and_pin_the_build() {
     let ws = Scratch::new("parallel");
     let mut c = server(&ws, &["good", "crash"]);
     let scenarios = json!([
-        {"name":"room","scene":"room","duration_ms":3000,"inputs":[{"at_ms":500,"button":"start"}],
+        {"name":"room","scene":"bathroom","duration_ms":3000,"inputs":[{"at_ms":500,"button":"start"}],
          "assert":[{"metric":"distance_m","op":">","value":100}]},
         {"name":"house","scene":"house","duration_ms":2000,"inputs":[
             {"at_ms":200,"kind":"fault","fault":"push","target":"robot","values":{"force_x":2},"for_ms":100},
             {"at_ms":900,"button":"dock","hold":"50ms"}]},
-        {"name":"faulted","scene":"room","duration_ms":2000,"faults":[{"fault":"lift","target":"robot","at_ms":100}],
+        {"name":"faulted","scene":"bathroom","duration_ms":2000,"faults":[{"fault":"lift","target":"robot","at_ms":100}],
          "assert":[{"event":"disturbance","value":1}]},
         {"name":"seeded","scene":"dock_room","duration_ms":1500,"seed":4},
     ]);
@@ -257,13 +257,13 @@ fn parallel_batches_equal_sequential_ones_and_pin_the_build() {
         assert_eq!(same["identical"], true, "{i}: {same}");
     }
     c.fails("batch_run", json!({"slots":slots,"scenarios":scenarios,"parallel":10000}), "limit_exceeded");
-    c.fails("batch_run", json!({"slots":slots,"scenarios":[{"scene":"room","duration_ms":100,"inputs":[{"at_ms":10,"kind":"uart","text":"x"}]}]}), "unsupported");
+    c.fails("batch_run", json!({"slots":slots,"scenarios":[{"scene":"bathroom","duration_ms":100,"inputs":[{"at_ms":10,"kind":"uart","text":"x"}]}]}), "unsupported");
     for bad in [
         json!({"at_ms":10,"button":"start","for_ms":5}),
         json!({"at_ms":10,"kind":"fault","fault":"lift","target":"robot","button":"start"}),
         json!({"at_ms":500,"button":"start"}),
     ] {
-        c.fails("batch_run", json!({"slots":slots,"scenarios":[{"scene":"room","duration_ms":100,"inputs":[bad]}]}), "invalid_argument");
+        c.fails("batch_run", json!({"slots":slots,"scenarios":[{"scene":"bathroom","duration_ms":100,"inputs":[bad]}]}), "invalid_argument");
     }
 
     // A rebuild while the batch runs does not reach its later scenarios.
@@ -298,7 +298,7 @@ fn the_template_builds_offline_and_drives() {
         .unwrap();
     assert!(status.success(), "the starter crate must build as written");
     c.ok("firmware_register", template["register"].clone());
-    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"all":"mine"}}));
+    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"all":"mine"}}));
     let key = json!({"session":made["session"],"generation":made["generation"]});
     c.ok("input_send", with(&key, json!({"kind":"button","button":"start","hold":"200ms"})));
     c.ok("sim_run", with(&key, json!({"for_ms":8000})));
@@ -358,7 +358,7 @@ fn every_tool_refuses_arguments_it_does_not_use() {
             let value = match (property["type"].as_str(), property["enum"].as_array()) {
                 (_, Some(choices)) => choices[0].clone(),
                 (Some("object"), _) if required == "slots" => json!({"ap":"good"}),
-                (Some("array"), _) => json!([{"scene":"room","duration_ms":1}]),
+                (Some("array"), _) => json!([{"scene":"bathroom","duration_ms":1}]),
                 _ => json!("0"),
             };
             args.insert(required.into(), value);
@@ -370,11 +370,11 @@ fn every_tool_refuses_arguments_it_does_not_use() {
     }
 
     // Members of the schema that the chosen mode does not use.
-    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"good","mcu":"good"}}));
+    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"good","mcu":"good"}}));
     let key = json!({"session":made["session"],"generation":made["generation"]});
-    let create = json!({"model":"roborock_s50","scene":"room","slots":{"ap":"good","mcu":"good"}});
+    let create = json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"good","mcu":"good"}});
     let batch = |scenario: Value| {
-        json!({"slots":{"ap":"good","mcu":"good"},"scenarios":[with(&json!({"scene":"room","duration_ms":100}), scenario)]})
+        json!({"slots":{"ap":"good","mcu":"good"},"scenarios":[with(&json!({"scene":"bathroom","duration_ms":100}), scenario)]})
     };
     c.ok("session_close", key.clone());
     for args in [

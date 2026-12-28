@@ -72,7 +72,7 @@ fn configurations(temp: &Scratch, robot: &Value, choice: &Value) -> Vec<Value> {
         true => json!({}),
         false => json!({"unicorn_library": file(temp, "unicorn"), "shim_dir": temp.0}),
     };
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     sets.into_iter()
         .map(|slots| {
             let mut config = json!({"robot": robot["name"], "scene": scene, "slots": slots,
@@ -121,7 +121,7 @@ fn every_choice_opens_with_its_own_robot() {
 /// Nobody reads anything, and every command returns.
 #[test]
 fn a_run_nobody_reads_is_commanded_all_the_same() {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = files::built(&files::build_dir(), "minimal_universal");
     let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum",
         "slots": {"all": {"firmware_library": library}}});
@@ -144,7 +144,7 @@ fn a_run_nobody_reads_is_commanded_all_the_same() {
 /// One thread that waits and reads gets every pose and is told of the end.
 #[test]
 fn a_reader_that_waits_needs_no_polling() {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = files::built(&files::build_dir(), "minimal_universal");
     let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum", "end_ns": 2_000_000_000u64,
         "slots": {"all": {"firmware_library": library}}});
@@ -184,7 +184,7 @@ struct Pose {
 
 #[test]
 fn a_pose_keeps_its_precision() {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = files::built(&files::build_dir(), "minimal_universal");
     let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum",
         "slots": {"all": {"firmware_library": library}}});
@@ -206,7 +206,7 @@ fn a_pose_keeps_its_precision() {
 #[test]
 fn a_traced_run_is_read_as_histories() {
     use sweepersim_engine::host::{MarkRow, NameRow, PinRow, SignalRow, CHANNEL_NAMES, SIGNAL_NAMES};
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = files::built(&files::build_dir(), "minimal_universal");
     let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum", "end_ns": 2_000_000_000u64,
         "slots": {"all": {"firmware_library": library}}});
@@ -253,7 +253,7 @@ fn latest<T: Copy>(session: &Session, kind: u32, empty: T, capacity: usize) -> V
 fn a_library_run_is_read_as_latest_states() {
     use sweepersim_engine::host::{DerivedRow, ProgressRow, RayRow, ValueRow};
     use sweepersim_engine::host::{LiveRow, PhysicsRow, TruthRow};
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = files::built(&files::build_dir(), "minimal_universal");
     let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum", "end_ns": 3_000_000_000u64,
         "slots": {"all": {"firmware_library": library}}});

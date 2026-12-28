@@ -10,7 +10,7 @@ To build them: macOS in the [README](../README.md), [Windows](build-windows.md),
 | --- | --- | --- |
 | At launch | Nothing runs. Choose **Run**. | A session is already running. |
 | Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The S50 sweep example library, for both processors |
-| Scene | Default scene | Default scene |
+| Scene | House | House |
 
 Then press **A · Start / Clean**. The physical keys work only while a session runs.
 
@@ -54,7 +54,7 @@ The robot map is the map the robot's software builds: the S50's own Linux applic
 
 Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS) or the main menu (Fedora). Nothing changes until **Start session**.
 
-1. **Scene:** a scene that comes with the app, such as Default scene or Small room (example), or another scene file ([scene format](scene-format.md)).
+1. **Scene:** a scene that comes with the app, such as House or Bathroom, or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
    - A robot with one processor (the K10+'s RK3308): a firmware library, or **Emulated, from a flash image**, on a Mac with Apple silicon. It has no MCU file.
@@ -120,7 +120,7 @@ The STM32 runs alone, without Linux. A stand-in on its serial link plays the Lin
 
 ```sh
 cargo run --release -p sweepersim-engine --bin sweepersim -- run --custom-firmware mcu.bin \
-  --scene scenes/room.json --for 2s --trace --send mcu.usart1.rx=68656c70@1s --registers
+  --scene scenes/bathroom/bathroom.json --for 2s --trace --send mcu.usart1.rx=68656c70@1s --registers
 ```
 
 With `--trace` the recording holds the bytes on the serial ports, the SPI words, the data-ready pin and the encoder edges. `--send` puts bytes on the service console (`mcu.usart1.rx`, once the firmware has set its baud rate) or on the link (`mcu.usart2.rx`, beside the stand-in's own). `--no-stand-in` leaves the link to you: nothing asks the firmware for its version or drives it, and the link carries only what `--send` puts there. `--registers` records the core's registers and those of the serial ports and the SPI when the run ends, for an image given with `--custom-firmware`. To stop, step and look in between, use [MCP](mcp.md) (`mcu_inspect` reads registers and memory).

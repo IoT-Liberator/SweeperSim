@@ -14,7 +14,7 @@ use sweepersim_engine::host::*;
 use sweepersim_engine::session::*;
 
 fn config(slot: &str, image: SlotImage) -> SessionConfig {
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let slots = [(SlotId(slot.into()), image)].into();
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();
     config.pace = Pace::Maximum;

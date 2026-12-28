@@ -311,7 +311,7 @@ extension SessionChecks {
     let file = scratch.appendingPathComponent("file")
     try Data("x".utf8).write(to: file)
     let library = try NativeRuntime.open(library: runtime)
-    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
     let bundled = BundledImages(
       firmware: file.path, linuxRoot: scratch.appendingPathComponent("linux").path,
       frameworks: runtime.deletingLastPathComponent())

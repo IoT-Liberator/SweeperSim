@@ -123,7 +123,7 @@ impl Minimal {
 
     // First wheel turn.
     let whole = |c: &mut Client| {
-        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"all":"mine"}}));
+        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"all":"mine"}}));
         json!({"session":made["session"],"generation":made["generation"]})
     };
     let key = whole(&mut c);
@@ -161,11 +161,11 @@ impl Minimal {
     // Pressing Start moves the robot in both scenes. Without Start it waits.
     let press_start = json!([{"at_ms":0,"button":"start","hold_ms":200}]);
     let suite = c.ok("batch_run", json!({"slots":{"all":"mine"},"scenarios":[
-        {"name":"room moves","scene":"room","duration_ms":30000,"inputs":press_start,
+        {"name":"room moves","scene":"bathroom","duration_ms":30000,"inputs":press_start,
          "assert":[{"metric":"distance_m","op":">","value":2},{"metric":"odometry.max_m","op":"<","value":1}]},
         {"name":"house moves","scene":"house","duration_ms":30000,"inputs":press_start,
          "assert":[{"metric":"coverage.fraction","op":">","value":0.004}]},
-        {"name":"waits for start","scene":"room","duration_ms":2000,
+        {"name":"waits for start","scene":"bathroom","duration_ms":2000,
          "assert":[{"metric":"distance_m","op":"<","value":0.01}]}]}));
     assert_eq!(suite["passed"], true, "{suite}");
 

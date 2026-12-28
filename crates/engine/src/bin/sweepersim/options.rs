@@ -6,7 +6,7 @@
 //! robot = "roborock_s50"
 //! seed = 7
 //! [scene]
-//! file = "scenes/room.json"
+//! file = "scenes/bathroom/bathroom.json"
 //! start = [0.8, 1.2, 0.0]          # optional, x y yaw; default: the scene's
 //! # magnetic_field_ut = [20, 0, -44]  # optional override for the emulated AP
 //! [processors.all]                       # the whole robot

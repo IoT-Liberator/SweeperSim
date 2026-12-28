@@ -280,7 +280,7 @@ extension SessionChecks {
     let image = temp.appendingPathComponent("mcu.bin")
     try Data([0, 0, 1, 0x20, 9, 0, 0, 8, 0, 0x20, 0, 0x47]).write(to: image)
 
-    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
     let hung = SessionRequest(
       kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 1)
     let next = SessionRequest(

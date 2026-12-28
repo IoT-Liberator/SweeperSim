@@ -42,7 +42,7 @@ fn example_library() -> PathBuf {
 }
 
 fn room() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json")
 }
 
 fn scratch(name: &str) -> PathBuf {

@@ -271,7 +271,7 @@ fn a_run_an_app_starts_goes_on_until_it_is_stopped() {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let robot = repository.join("robots/k10-plus/robot.sdf");
     let slots = [(SlotId("linux".into()), SlotImage::Custom { artifacts: kernel })];
-    let config = AppSession::config(robot.to_str().unwrap(), repository.join("scenes/room.json"), slots.into()).unwrap();
+    let config = AppSession::config(robot.to_str().unwrap(), repository.join("crates/engine/tests/fixtures/room.json"), slots.into()).unwrap();
     std::env::set_var("SWEEPERSIM_HYPERVISOR_WORKER", worker());
     let run = std::sync::Arc::new(AppSession::open(config, Default::default(), None).unwrap());
     run.start().unwrap();

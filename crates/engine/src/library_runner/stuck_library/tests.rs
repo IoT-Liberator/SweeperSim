@@ -47,7 +47,7 @@ fn a_load_of_a_session_begins_when_the_threads_beside_it_are_ready() {
     let library = not_a_library("session");
     let telemetry = library.with_extension("tlm");
     let lines = until_the_load(|| {
-        let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+        let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
         let slot = SlotImage::FirmwareLibrary { path: library.clone() };
         let mut config = AppSession::config("roborock_s50", scene, [(SlotId("all".into()), slot)].into()).unwrap();
         config.pace = Pace::Maximum;
