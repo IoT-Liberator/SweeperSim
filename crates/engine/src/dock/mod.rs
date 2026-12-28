@@ -45,7 +45,9 @@ pub(crate) struct Dock {
     pub beacon: Option<crate::dock::ir_paths::Beacon>,
     /// The robot's shell centre ahead of its axle.
     shell_x: f64,
-    pub upright: Block,
+    /// Every collision of the station but its plate: what stops the robot's
+    /// shell and what the scanner sees. `upright` is the first.
+    pub walls: Vec<Block>,
     pub plate: Block,
     pub supply: [f64; 2],
     pilot: Option<Pilot>,
@@ -143,11 +145,12 @@ impl Dock {
         let [x, y, yaw] = placement.at;
         // A two-dimensional scene pose puts the dock on the attachment floor.
         let base = world_in_map.inverse() * pose([x, y, world_in_map.translation.z, 0., 0., yaw]);
-        let block = |name| -> Result<Block, String> {
-            let item = root
-                .descendants()
-                .find(|n| n.has_tag_name("collision") && n.attribute("name") == Some(name))
-                .ok_or_else(|| format!("missing dock {name}"))?;
+        let collisions = || root.descendants().filter(|n| n.has_tag_name("collision"));
+        let named = |name| {
+            let found = collisions().find(|n| n.attribute("name") == Some(name));
+            found.ok_or_else(|| format!("missing dock {name}"))
+        };
+        let block = |item: Node<'_, '_>| -> Result<Block, String> {
             let shape = item
                 .descendants()
                 .find(|n| n.has_tag_name("box"))
@@ -161,6 +164,11 @@ impl Dock {
                 size,
             })
         };
+        let mut walls = vec![block(named("upright")?)?];
+        let others = collisions().filter(|n| !matches!(n.attribute("name"), Some("upright" | "plate")));
+        for item in others {
+            walls.push(block(item)?);
+        }
         let contacts = contacts(root)?;
         let supply = numbers(root, "supply")?;
         let beacon = root.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "beacon")));
@@ -169,8 +177,8 @@ impl Dock {
             board: robot.charging.clone(),
             beacon: beacon.then(|| crate::dock::ir_paths::Beacon::parse(root, base, robot.shell_x)).transpose()?,
             shell_x: robot.shell_x,
-            upright: block("upright")?,
-            plate: block("plate")?,
+            walls,
+            plate: block(named("plate")?)?,
             springs: springs(contacts)?,
             size: numbers(contacts, "size")?,
             travel: numbers::<1>(contacts, "travel")?[0],

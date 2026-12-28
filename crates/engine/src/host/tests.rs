@@ -822,7 +822,7 @@ fn a_robot_with_a_station_of_its_own_starts_seated_unless_it_is_placed() {
     };
     let placed = StartPose::World(Pose { position_m: [0.5, 0.5, 0.], rpy_rad: [0.; 3] });
     let seated = start("switchbot_k10_plus", "station", &StartPose::Dock);
-    assert!((seated[0] - 1.2086).abs() < 1e-4 && seated[1] == 2. && seated[2] == 0., "{seated:?}");
+    assert!((seated[0] - 1.2786).abs() < 1e-4 && seated[1] == 2. && seated[2] == 0., "{seated:?}");
     assert_eq!(start("switchbot_k10_plus", "station", &placed), [0.5, 0.5, 0.]);
     assert_eq!(start("switchbot_k10_plus", "none", &StartPose::Dock), [0.5, 0.5, 0.]);
     assert_eq!(start("roborock_s50", "station", &StartPose::Dock), [0.5, 0.5, 0.]);

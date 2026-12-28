@@ -200,14 +200,14 @@ fn a_robot_backs_onto_the_station_of_its_own() {
         pose: [1., y, yaw],
         ..Body::default()
     };
-    assert!(station.seated(&at(2.2095, PI / 2.)));
-    assert!(!station.seated(&at(2.2095, -PI / 2.)));
-    assert!(!station.seated(&at(2.24, PI / 2.)));
+    assert!(station.seated(&at(2.2795, PI / 2.)));
+    assert!(!station.seated(&at(2.2795, -PI / 2.)));
+    assert!(!station.seated(&at(2.31, PI / 2.)));
     // Upright bars also meet with the body tilted back onto its castor.
     assert!(station.seated(&Body {
         z: 0.0018,
         pitch: 0.024,
-        ..at(2.2095, PI / 2.)
+        ..at(2.2795, PI / 2.)
     }));
 }
 
@@ -217,6 +217,35 @@ fn k10_station() -> (Dock, std::sync::Arc<description::Robot>) {
     let robot = std::sync::Arc::new(description::Robot::parse(text).unwrap());
     let station = Dock::load_for(&fixture([0.; 3]), Pose::IDENTITY, &robot).unwrap().unwrap();
     (station, robot)
+}
+
+/// The K10+ backs into a round bay, which is what its scanner sees of the
+/// station: deeper along the middle than at the sides, and clear of the shell
+/// of the seated robot.
+#[test]
+fn the_k10_station_is_hollow_round_the_seated_robot() {
+    let (station, _) = k10_station();
+    // How far out from the station's origin the first wall is, along a level
+    // ray towards the station at the height of the scanner.
+    let ray = |from: [f64; 2], towards: [f64; 2]| {
+        use rapier3d_f64::prelude::{Cuboid, Ray, RayCast, Vector};
+        let ray = Ray::new([from[0], from[1], 0.083].into(), [towards[0], towards[1], 0.].into());
+        let walls = station.walls.iter();
+        let hits = walls.filter_map(|b| Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, 2., true));
+        hits.fold(f64::INFINITY, f64::min)
+    };
+    for (y, depth) in [(0., 0.144), (0.05, 0.154), (0.1, 0.189)] {
+        for y in [y, -y] {
+            let found = 1. - ray([1., y], [-1., 0.]);
+            assert!((found - depth).abs() < 0.002, "at {y} m aside: {found}");
+        }
+    }
+    // The robot's shell, 124 mm round its middle, seated 278.6 mm out.
+    for degrees in 90..=270 {
+        let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+        let clear = ray([0.2786, 0.], [cos, sin]) - 0.124;
+        assert!(clear > 0.005, "{degrees} degrees: {clear} m to the wall");
+    }
 }
 
 /// The K10+ station's emitters, as bits of a mask.
@@ -286,7 +315,7 @@ fn a_robot_crossing_in_front_of_the_k10_station_sees_the_zones_in_order() {
         // The front receivers, ahead of the centre and to one side of it.
         for (receiver, left_of_centre) in [(0, 0.015), (2, -0.015)] {
             // Across 17 degrees to each side of the emitters, a millimetre a step.
-            let half = (300. * (x - 0.121 - 0.07)) as i32;
+            let half = (300. * (x - 0.121 - 0.145)) as i32;
             let mut zones: Vec<u8> = Vec::new();
             for millimetres in -half..=half {
                 // The robot faces the station: its left is the station's -Y.

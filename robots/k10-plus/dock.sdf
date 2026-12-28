@@ -1,31 +1,84 @@
 <?xml version="1.0"?>
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <!-- The station of the K10+. Every figure here is an estimate: none was
-       measured on a station. The footprint and height are those of the drawn
-       station (dock/), itself taken from published pictures.
+       measured on a station. The footprint, the height and the round bay the
+       robot backs into are those of the drawn station (dock/), itself taken
+       from published pictures. The bay is what the robot's scanner sees of the
+       station: its walls, flat pieces along the drawn curve, stand 144 mm from
+       the rear in the middle and reach the front, 209 mm out, at the sides.
+       The tower above the bay, from 115 mm up, is drawn
+       but has no collision: nothing of the robot or its scanner reaches it.
        Origin on floor at centre of rear edge. +X into room. The robot backs
-       onto the plate and stands with its rear to the upright, its two bars
+       onto the plate and stands with its rear in the bay, its two bars
        against the two springs. -->
   <model name="switchbot_k10_plus_dock">
     <static>true</static>
     <link name="base">
       <collision name="upright">
-        <pose>0.04 0 0.1615 0 0 0</pose>
-        <geometry><box><size>0.08 0.261 0.323</size></box></geometry>
+        <pose>0.072 0 0.0575 0 0 0</pose>
+        <geometry><box><size>0.144 0.261 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_left_1">
+        <pose>0.14252 0.01286 0.0575 0 0 1.45137</pose>
+        <geometry><box><size>0.02518 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_left_2">
+        <pose>0.14761 0.03831 0.0575 0 0 1.29779</pose>
+        <geometry><box><size>0.02596 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_left_3">
+        <pose>0.15838 0.06397 0.0575 0 0 1.06031</pose>
+        <geometry><box><size>0.02865 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_left_4">
+        <pose>0.1762 0.08943 0.0575 0 0 0.872137</pose>
+        <geometry><box><size>0.03265 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_left_5">
+        <pose>0.19666 0.11437 0.0575 0 0 0.896055</pose>
+        <geometry><box><size>0.03202 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="side_left">
+        <pose>0.1045 0.128 0.0575 0 0 0</pose>
+        <geometry><box><size>0.209 0.005 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_right_1">
+        <pose>0.14252 -0.01286 0.0575 0 0 -1.45137</pose>
+        <geometry><box><size>0.02518 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_right_2">
+        <pose>0.14761 -0.03831 0.0575 0 0 -1.29779</pose>
+        <geometry><box><size>0.02596 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_right_3">
+        <pose>0.15838 -0.06397 0.0575 0 0 -1.06031</pose>
+        <geometry><box><size>0.02865 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_right_4">
+        <pose>0.1762 -0.08943 0.0575 0 0 -0.872137</pose>
+        <geometry><box><size>0.03265 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="bay_right_5">
+        <pose>0.19666 -0.11437 0.0575 0 0 -0.896055</pose>
+        <geometry><box><size>0.03202 0.006 0.115</size></box></geometry>
+      </collision>
+      <collision name="side_right">
+        <pose>0.1045 -0.128 0.0575 0 0 0</pose>
+        <geometry><box><size>0.209 0.005 0.115</size></box></geometry>
       </collision>
       <collision name="plate">
         <pose>0.145 0 0.0005 0 0 0</pose>
         <geometry><box><size>0.13 0.261 0.001</size></box></geometry>
       </collision>
     </link>
-    <!-- Upright springs in front of the upright, mating with the robot's left
+    <!-- Upright springs in front of the bay's wall, mating with the robot's left
          and right bars: each faces the bar it meets (x y z at free length,
          then radians from +X), and gives way along that line. Width and height
          of the face, maximum stroke and minimum compression in metres.
          Require a quarter of each spring face in contact (m²). -->
     <sim:contacts>
-      <sim:left>0.11 0.0675 0.025 -0.575959</sim:left>
-      <sim:right>0.11 -0.0675 0.025 0.575959</sim:right>
+      <sim:left>0.18 0.0675 0.025 -0.575959</sim:left>
+      <sim:right>0.18 -0.0675 0.025 0.575959</sim:right>
       <sim:size>0.012 0.012</sim:size>
       <sim:travel>0.009</sim:travel>
       <sim:min_compression>0.001</sim:min_compression>
@@ -47,7 +100,7 @@
          of 100 steps and all.
 
          Places, axes and apertures are estimates: the emitters stand behind
-         the front of the upright at the height of the receivers, L and R wide
+         the wall of the bay at the height of the receivers, L and R wide
          and turned outwards, CL and CR narrow and crossing over, so that a
          robot passing in front sees L, L and CL, CL, CL and CR, CR, CR and R,
          then R. L is on the left of a robot that faces the station. -->
@@ -55,7 +108,7 @@
       <sim:timing_us>3500 700 2800 98000</sim:timing_us>
       <sim:inner_left>
         <sim:code>4</sim:code>
-        <sim:position>0.07 -0.002 0.05</sim:position>
+        <sim:position>0.145 -0.002 0.05</sim:position>
         <sim:yaw_rad>-0.078540</sim:yaw_rad>
         <sim:fov_rad>0.261799</sim:fov_rad>
         <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>
@@ -63,7 +116,7 @@
       </sim:inner_left>
       <sim:inner_right>
         <sim:code>2</sim:code>
-        <sim:position>0.07 0.002 0.05</sim:position>
+        <sim:position>0.145 0.002 0.05</sim:position>
         <sim:yaw_rad>0.078540</sim:yaw_rad>
         <sim:fov_rad>0.261799</sim:fov_rad>
         <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>
@@ -71,7 +124,7 @@
       </sim:inner_right>
       <sim:outer_left>
         <sim:code>16</sim:code>
-        <sim:position>0.07 -0.006 0.05</sim:position>
+        <sim:position>0.145 -0.006 0.05</sim:position>
         <sim:yaw_rad>-0.584685</sim:yaw_rad>
         <sim:fov_rad>0.925025</sim:fov_rad>
         <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>
@@ -79,7 +132,7 @@
       </sim:outer_left>
       <sim:outer_right>
         <sim:code>8</sim:code>
-        <sim:position>0.07 0.006 0.05</sim:position>
+        <sim:position>0.145 0.006 0.05</sim:position>
         <sim:yaw_rad>0.584685</sim:yaw_rad>
         <sim:fov_rad>0.925025</sim:fov_rad>
         <sim:vertical_fov_rad>0.698132</sim:vertical_fov_rad>

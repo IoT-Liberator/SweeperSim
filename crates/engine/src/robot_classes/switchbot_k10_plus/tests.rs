@@ -400,7 +400,7 @@ fn a_bin_is_had_by_its_wire_or_by_the_switches() {
 /// it: its rear to the station.
 fn open_seated() -> (SwitchbotK10Plus, Script) {
     let dock = crate::dock::fixture([0.1, 1.5, 0.]).dock;
-    open_at([0.3086, 1.5, 0.], Vec::new(), Default::default(), crate::scene::geometry_files::GroundSpec { dock, ..Default::default() })
+    open_at([0.3786, 1.5, 0.], Vec::new(), Default::default(), crate::scene::geometry_files::GroundSpec { dock, ..Default::default() })
 }
 
 #[test]

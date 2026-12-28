@@ -31,7 +31,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - The bumper's rubber lip grips a wall no more than plastic would: two surfaces in contact take the lower friction, the wall's.
 - Its inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
 - Its software may read a full pack as low, and then refuse to start.
-- The original software does not get back onto the station. After cleaning by itself it drives to the station and comes in facing it, centred, its front receivers counting the station's codes, but it drives on until its bumper closes on the station instead of turning round to back onto it, and after several tries it gives up. What tells it to turn is not known.
+- The original software does not get back onto the station. It drives to it, comes in facing it, centred, finds the station's round bay with its scanner and turns round, but it takes the bay to be turned by some 40 degrees from where it is, so it backs off at an angle and gives up. A real station has two targets on the wall of its bay, shown in the maker's manual, which would tell the scanner which way the station faces; what they look like to the scanner is not known, so they are not modelled.
 - After the home key the robot pauses, and sent on it tries to localise itself again without end.
 - The station's infrared is modelled with estimated places and apertures, and without reflections.
 - The station's shape and contact places, the charge current and the reading of the station's voltage are estimates.

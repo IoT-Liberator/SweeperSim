@@ -408,7 +408,7 @@ fn a_k10_session_starts_seated_on_a_scenes_station() {
     let reply = c.ok("session_create", json!({"model":"switchbot_k10_plus","scene":"dock_room","slots":{"linux":"fw"}}));
     // The station is at x 0.1, y 2.5, facing along x.
     let start: Vec<f64> = reply["start_pose"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-    assert!((start[0] - 0.3086).abs() < 1e-4 && start[1] == 2.5 && start[2] == 0.0, "{start:?}");
+    assert!((start[0] - 0.3786).abs() < 1e-4 && start[1] == 2.5 && start[2] == 0.0, "{start:?}");
     let key = json!({"session":reply["session"],"generation":reply["generation"]});
     run(&mut c, &key, 500);
     let dock = c.ok("robot_state", json!({"session":key["session"]}))["dock"].clone();

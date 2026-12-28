@@ -126,7 +126,7 @@ The ranges are estimates of what real furniture gives.
 
 ## Charging dock
 
-The upright is a wall-like body. The plate is floor: the castor rides onto it.
+The upright, and any further box a station has, is a wall-like body. The plate is floor: the castor rides onto it.
 A robot with a station of its own (`sim:station`) meets that one wherever a
 scene stands a station. A robot without a charging description gets these bodies only, with no contacts
 and no beacon.

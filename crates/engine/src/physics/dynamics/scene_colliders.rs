@@ -47,11 +47,12 @@ impl Dynamics {
         self.obstacles.push(handle);
     }
 
-    /// Both pieces are removed on the next scene change, even for a mesh.
+    /// All its pieces are removed on the next scene change, even for a mesh.
     /// The low plate supports the caster and reflects cliff rays, without
     /// counting as a wall contact when a wheel runs over it.
     pub(crate) fn add_dock(&mut self, dock: &crate::dock::Dock, wall_friction: f64) {
-        for (block, floor) in [(&dock.upright, false), (&dock.plate, true)] {
+        let walls = dock.walls.iter().map(|wall| (wall, false));
+        for (block, floor) in walls.chain([(&dock.plate, true)]) {
             let [x, y, z] = block.size.map(|v| v * 0.5);
             let collider = ColliderBuilder::cuboid(x, y, z)
                 .position(block.pose)

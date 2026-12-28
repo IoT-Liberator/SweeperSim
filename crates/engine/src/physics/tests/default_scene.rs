@@ -119,8 +119,12 @@ fn default_scene_loads_for_every_public_robot() {
     let spec = spec();
     // The default robot has the tests around this one.
     for entry in &sweepersim_robot_catalog::ROBOTS[1..] {
-        let robot = description::Robot::parse(entry.sdf).unwrap();
-        for at in [[6.775, 4.775, 0.0], spec.start] {
+        let robot = description::resolve_value(entry.name).unwrap().robot;
+        // As a session starts it: a robot with a station of its own seats on
+        // that one.
+        let mut own = self::spec();
+        crate::host::seat(&mut own, &robot, &crate::session::StartPose::Dock).unwrap();
+        for at in [[6.775, 4.775, 0.0], own.start] {
             let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
                 .unwrap()
                 .with_sensor(robot.scanner())

@@ -580,14 +580,15 @@ impl Lidar {
     pub(crate) fn can_place_for(&self, pose: [f64; 3], radius: f64, model: &crate::description::Model) -> bool {
         let [x, y, _] = map_pose(self.start, pose);
         if let Some(dock) = &self.dock {
-            // The caster rides onto the plate. Only the upright blocks
-            // the shell, so the seated pose remains a legal placement.
-            let block = &dock.upright;
-            let p = block.pose.inverse_transform_point([pose[0], pose[1], 0.].into());
-            let dx = p.x.abs() - block.size[0] * 0.5;
-            let dy = p.y.abs() - block.size[1] * 0.5;
-            if dx.max(0.).hypot(dy.max(0.)) < radius || (dx < 0. && dy < 0.) {
-                return false;
+            // The caster rides onto the plate. Only the walls block the
+            // shell, so the seated pose remains a legal placement.
+            for block in &dock.walls {
+                let p = block.pose.inverse_transform_point([pose[0], pose[1], 0.].into());
+                let dx = p.x.abs() - block.size[0] * 0.5;
+                let dy = p.y.abs() - block.size[1] * 0.5;
+                if dx.max(0.).hypot(dy.max(0.)) < radius || (dx < 0. && dy < 0.) {
+                    return false;
+                }
             }
         }
         if !self.furnishings.is_empty() {
@@ -693,7 +694,7 @@ impl Lidar {
         use rapier3d_f64::prelude::{Cuboid, Ray, RayCast, Vector};
         let dock = self.dock.as_ref()?;
         let ray = Ray::new(origin.into(), dir.into());
-        [&dock.upright, &dock.plate].into_iter().filter_map(|b| {
+        dock.walls.iter().chain([&dock.plate]).filter_map(|b| {
             Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, max, true)
         }).reduce(f64::min)
     }
