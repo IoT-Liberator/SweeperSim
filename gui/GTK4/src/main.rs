@@ -2,6 +2,7 @@
 //! Native GTK4 front end. Simulation, telemetry and session state live in Rust outside the toolkit.
 mod controls;
 mod dock;
+mod dots;
 mod draw;
 mod inspector;
 mod mcu_page;

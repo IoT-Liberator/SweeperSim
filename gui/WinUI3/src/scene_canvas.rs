@@ -3,6 +3,7 @@ use super::*;
 use naui_core::Bitmap;
 use sweepersim_gui_shared::{
     drawing::{self, Ink, Surface, P},
+    point_cloud,
     scene::Display,
     scene_overlay,
     scene_view::{Projection, SceneView},
@@ -120,16 +121,29 @@ impl SceneCanvas {
             key.extend_from_slice(&x.to_le_bytes());
             key.extend_from_slice(&y.to_le_bytes());
             key.extend_from_slice(&s.motion.latest.sequence.to_le_bytes());
+            let dots = f.cloud.then(|| (point_cloud::DOT * scale) as f32);
+            key.extend_from_slice(&dots.unwrap_or_default().to_le_bytes());
+            if dots.is_some() {
+                key.extend_from_slice(&s.cloud.began.to_le_bytes());
+                key.extend_from_slice(&s.cloud.len().to_le_bytes());
+            }
             key.push(u8::from(dark));
             key.extend(s.fitted().map(u8::from));
             key.extend_from_slice(&(band.len() as u64).to_le_bytes());
             key.extend_from_slice(&band);
             key.extend_from_slice(&solid);
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
-                match self
-                    .stage
-                    .scene(&self.mesh, mat, eye, x, y, dark, Some(s), [&band, &solid])
-                {
+                match self.stage.scene(
+                    &self.mesh,
+                    mat,
+                    eye,
+                    x,
+                    y,
+                    dark,
+                    Some(s),
+                    dots,
+                    [&band, &solid],
+                ) {
                     Ok(bitmap) => {
                         // Drawn without the robot: not to be kept.
                         if self.stage.waiting {

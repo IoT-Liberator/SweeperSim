@@ -97,7 +97,7 @@
       <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Trail" Content="$(layer.trail)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="LiDAR" Content="$(layer.lidar)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Contacts" Content="$(layer.contacts)" IsChecked="True" FontSize="12" Padding="10,4"/></StackPanel>
      </Border>
      <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
-      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Zones" Content="$(layer.zones)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Brushes" Content="$(layer.brush)" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="RobotLayer" Content="$(map.title)" IsChecked="False" FontSize="12" Padding="10,4"/></StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Zones" Content="$(layer.zones)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Brushes" Content="$(layer.brush)" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="RobotLayer" Content="$(map.title)" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Cloud" Content="$(layer.cloud)" ToolTipService.ToolTip="$(layer.cloud_help)" IsChecked="False" FontSize="12" Padding="10,4"/></StackPanel>
      </Border>
     </StackPanel>
     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Spacing="6">

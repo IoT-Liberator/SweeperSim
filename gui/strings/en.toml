@@ -182,6 +182,8 @@ zones = "Zones"
 trail_long = "Robot trail"
 choose = "Choose map layers"
 brush = "Brush coverage"
+cloud = "Point cloud"
+cloud_help = "Every point the scanner has seen since the start of the run. A point seen by way of glass has the colour of a mirrored ray."
 
 [view]
 label = "View"
