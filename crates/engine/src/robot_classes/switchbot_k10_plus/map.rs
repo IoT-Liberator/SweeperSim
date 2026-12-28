@@ -57,9 +57,9 @@ pub(super) const SETTLE: Duration = Duration::from_millis(2);
 const UNCHANGED: u32 = 20;
 /// Reads left out after a search that found nothing.
 const PAUSE: u32 = 4;
-/// The longest time between two reads of the pose: the path is told point by
-/// point, the grid only as often as asked.
-const POSE_TICKS: u64 = tick::PER_SECOND / 2;
+/// The longest time between two reads of the pose, in which the robot drives
+/// some 5 cm; the grid is read only as often as asked.
+const POSE_TICKS: u64 = tick::PER_SECOND / 5;
 
 /// Where a record is: the page of its program's top table, and its address in
 /// that program.

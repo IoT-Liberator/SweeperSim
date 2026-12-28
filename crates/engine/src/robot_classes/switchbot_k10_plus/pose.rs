@@ -22,7 +22,7 @@ const SIDE_M: std::ops::RangeInclusive<f32> = 5.0..=200.0;
 const MOST: usize = 16;
 /// Reads that show no change before the description is searched for again: the
 /// one held may be a left-over.
-const UNCHANGED: u32 = 20;
+const UNCHANGED: u32 = 50;
 /// Reads left out after a search that found none.
 const PAUSE: u32 = 4;
 /// What the believed and the true robot may differ by in one step, before the
