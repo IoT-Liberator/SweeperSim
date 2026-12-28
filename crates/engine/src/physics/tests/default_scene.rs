@@ -82,14 +82,15 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
     // Relative, so the same file works in the tree and in every package,
     // where robots/ lies beside scenes/.
     assert!(scene.contains(r#""dockFile": "../../robots/s50/dock.sdf""#));
-    for (id, room) in (16..).zip(["Bedroom", "Office", "Entrance", "Living Room", "Kitchen", "Bathroom"]) {
+    let rooms = ["Bedroom", "Office", "Entrance", "Living Room", "Kitchen", "Bathroom", "Sauna", "Garage", "Stairs"];
+    for (id, room) in [16, 17, 18, 19, 20, 21, 22, 24, 25].into_iter().zip(rooms) {
         let entry = format!("\"id\": {id},\n      \"name\": \"{room}\"");
         assert!(scene.contains(&entry), "room {id} {room}");
     }
-    assert_eq!(scene.matches("\"id\":").count(), 6);
+    assert_eq!(scene.matches("\"id\":").count(), 9);
 
     let surfaces = std::fs::read_to_string(folder.join("surfaces.xml")).unwrap();
-    for (surface, count) in [("laminate_wood", 5), ("dry_tile", 8), ("low_pile_carpet", 2), ("metal", 4)] {
+    for (surface, count) in [("laminate_wood", 5), ("dry_tile", 11), ("low_pile_carpet", 2), ("metal", 4), ("concrete", 4)] {
         assert_eq!(surfaces.matches(&format!("surface=\"{surface}\"")).count(), count, "{surface}");
     }
 
@@ -99,7 +100,7 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
     let spec = spec();
     let robot = description::s50();
     // The bench's `start`, then the start of a run, on the station.
-    for at in [[6.775, 4.775, 0.0], spec.start] {
+    for at in [[11.225, 4.775, 0.0], spec.start] {
         let scan = scan(&spec, at);
         assert!(scan.can_place(robot.shell([0.0; 3]), robot.radius), "{at:?} is not clear");
         assert!(scan.dock.is_some());
@@ -107,7 +108,7 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
     }
     // Under the television table, back to the living room wall.
     let under_tv = crate::dock::Placement {
-        at: [6.94, 3.101, std::f64::consts::FRAC_PI_2],
+        at: [11.39, 3.101, std::f64::consts::FRAC_PI_2],
         file: spec.ground.dock.as_ref().unwrap().file.clone(),
     };
     let placed = spec.ground.dock.as_ref().unwrap();
@@ -124,7 +125,7 @@ fn default_scene_loads_for_every_public_robot() {
         // that one.
         let mut own = self::spec();
         crate::host::seat(&mut own, &robot, &crate::session::StartPose::Dock).unwrap();
-        for at in [[6.775, 4.775, 0.0], own.start] {
+        for at in [[11.225, 4.775, 0.0], own.start] {
             let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
                 .unwrap()
                 .with_sensor(robot.scanner())
@@ -157,9 +158,9 @@ fn default_scene_sofa_and_beanbag_give_way_trip_the_bumper_and_recover() {
     use std::f64::consts::FRAC_PI_2;
     // Body order of furniture.xml: the beanbag, then the sofa.
     for (name, at, index, least_dent, left_over) in [
-        ("sofa", [7.6, 5.3, FRAC_PI_2], 1, 0.005, 0.001),
+        ("sofa", [12.05, 5.3, FRAC_PI_2], 1, 0.005, 0.001),
         // The beanbag's filling keeps part of the dent (`retained`).
-        ("beanbag", [9.3, 5.25, FRAC_PI_2], 0, 0.040, 0.045),
+        ("beanbag", [13.75, 5.25, FRAC_PI_2], 0, 0.040, 0.045),
     ] {
         let mut robot = Drive::new(at);
         robot.run(0.3, 0.0);
@@ -185,9 +186,9 @@ fn default_scene_sofa_and_beanbag_give_way_trip_the_bumper_and_recover() {
 /// line y and the x on which a robot clears the open leaf, map metres. Their
 /// sizes are estimates (surfaces.xml).
 const PROFILES: [(&str, [f64; 2], f64, f64); 3] = [
-    ("Bathroom", [1.60, 2.40], 8.65, 2.05),
-    ("Bedroom", [2.30, 3.05], 6.75, 2.65),
-    ("Kitchen", [5.45, 6.20], 8.65, 5.78),
+    ("Bathroom", [6.05, 6.85], 8.65, 6.50),
+    ("Bedroom", [6.75, 7.50], 6.75, 7.10),
+    ("Kitchen", [9.90, 10.65], 8.65, 10.23),
 ];
 const PROFILE_WIDTH: f64 = 0.035;
 
@@ -217,11 +218,11 @@ fn default_scene_keeps_its_door_profiles() {
         }
     }
     // The bathroom starts level with the hall's tile and falls to the drain.
-    assert!((0.0005..0.0011).contains(&height(2.0, 8.668)), "{}", height(2.0, 8.668));
+    assert!((0.0005..0.0011).contains(&height(6.45, 8.668)), "{}", height(6.45, 8.668));
     let by_drain = -0.030 * (12.45 - 10.9) / 1.7;
-    assert!((height(1.8, 10.9) - by_drain).abs() < 1e-5, "{}", height(1.8, 10.9));
+    assert!((height(6.25, 10.9) - by_drain).abs() < 1e-5, "{}", height(6.25, 10.9));
     // No hall tile ends over the bathroom floor beside the door.
-    let edge = height(1.45, 9.348) - height(1.45, 9.352);
+    let edge = height(5.90, 9.348) - height(5.90, 9.352);
     assert!(edge.abs() < 0.0003, "tile edge of {edge} m");
 }
 
@@ -314,9 +315,32 @@ fn default_scene_door_profiles_are_crossed_both_ways() {
 fn default_scene_bathroom_floor_beside_the_door_is_left_in_reverse() {
     let spec = spec();
     let north = std::f64::consts::FRAC_PI_2;
-    let start = [1.45, 9.20, north];
+    let start = [5.90, 9.20, north];
     let mut run = mats::Run::new(&spec, &ground(&spec), start);
     run.drive(1.0, 0.2, 0.2);
     let (gone, _) = travel(&mut run, start, -north, -0.2, 0.12);
     assert!(gone >= 0.12, "{gone} m back");
+}
+
+/// The floor levels away from the hall's, and the sauna's bench, closed down to
+/// its floor: what a scanner or a bumper meets below the seat is its front.
+#[test]
+fn default_scene_keeps_its_steps_and_the_closed_sauna_bench() {
+    let spec = spec();
+    let mesh = MeshScene::load(&folder().join("house.mesh"), spec.width, spec.height, spec.cell, &spec.grid).unwrap();
+    for (place, x, y, level) in [
+        ("hall", 2.8, 9.4, 0.001),
+        ("sauna's anteroom", 2.0, 9.4, -0.069),
+        ("sauna", 1.3, 10.5, -0.069),
+        ("step down to the garage", 3.7, 7.9, -0.17),
+        ("garage", 2.4, 5.5, -0.388),
+    ] {
+        let height = mesh.floor_height(x, y).unwrap();
+        assert!((height - level).abs() < 1e-4, "{place}: {height}");
+    }
+    for above in [0.035, 0.08, 0.105] {
+        let back = mesh.ray([1.2, 11.5, above - 0.07], [0.0, 1.0, 0.0], 3.0).unwrap();
+        let side = mesh.ray([1.2, 11.0, above - 0.07], [-1.0, 0.0, 0.0], 3.0).unwrap();
+        assert!((back - 0.5).abs() < 0.01 && (side - 0.45).abs() < 0.01, "at {above} m");
+    }
 }

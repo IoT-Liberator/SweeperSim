@@ -139,7 +139,7 @@ fn the_default_scene_bath_mat_is_crossed() {
     let ground = Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, description::s50())
         .unwrap()
         .expect("a scene with ground");
-    let start = [1.6953, 11.5049, 3.162];
+    let start = [6.1453, 11.5049, 3.162];
     let mut run = Run::new(&spec, &ground, start);
     for (seconds, left, right) in [(1.0, 0.27, 0.27), (1.15, 0.19, -0.19), (4.0, 0.2, 0.2)] {
         run.drive(seconds, left, right);
