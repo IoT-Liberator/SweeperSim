@@ -18,7 +18,8 @@ use std::fmt;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::Ordering::*;
+use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long a waiting host sleeps between checks that its worker lives.
@@ -171,6 +172,26 @@ fn require_capabilities(available: u64, required: u64) -> Result<(), IpcError> {
     )))
 }
 
+/// Guest RAM as words read atomically, from [`Host::ram_words`]. It keeps the
+/// memory mapped.
+pub struct RamWords {
+    _map: Arc<Mapping>,
+    first: *const AtomicU64,
+    words: usize,
+}
+
+// SAFETY: it only reads, atomically, memory that `_map` keeps mapped.
+unsafe impl Send for RamWords {}
+
+impl std::ops::Deref for RamWords {
+    type Target = [AtomicU64];
+
+    fn deref(&self) -> &[AtomicU64] {
+        // SAFETY: within the mapping, which lives as long as `self`.
+        unsafe { std::slice::from_raw_parts(self.first, self.words) }
+    }
+}
+
 /// The host's end: owns the segment, the worker process and its pipes.
 pub struct Host {
     // Ring ends first: they point into `map`, which is dropped last.
@@ -195,8 +216,9 @@ pub struct Host {
     stall_reported: bool,
     stall_report: Duration,
     stall_sink: Box<dyn Write + Send>,
-    // Owns the memory every field above points into; dropped last.
-    _map: Mapping,
+    // Owns the memory every field above points into; dropped last, or with the
+    // last [`RamWords`].
+    map: Arc<Mapping>,
 }
 
 // Preserve the two existing CLI spellings. WaitOnAddress cannot cross
@@ -307,7 +329,7 @@ impl Host {
             stall_reported: false,
             stall_report: opts.stall_report,
             stall_sink: Box::new(std::io::stderr()),
-            _map: map,
+            map: Arc::new(map),
         };
         let ready = host.await_ready(opts.ready_timeout);
         // From here on the object lives exactly as long as a mapping does.
@@ -441,6 +463,14 @@ impl Host {
     pub fn ram(&self) -> &[u8] {
         assert!(self.open.is_none(), "guest RAM read while a command runs");
         unsafe { std::slice::from_raw_parts(self.region.ram(), self.region.ram_len()) }
+    }
+
+    /// Guest RAM for a reader that does not wait for the guest to stand still:
+    /// it may be written while read, and what is read need not agree with
+    /// itself.
+    pub fn ram_words(&self) -> RamWords {
+        // The RAM is page aligned and whole pages long.
+        RamWords { _map: self.map.clone(), first: self.region.ram().cast(), words: self.region.ram_len() / 8 }
     }
 
     pub fn ram_mut(&mut self) -> &mut [u8] {

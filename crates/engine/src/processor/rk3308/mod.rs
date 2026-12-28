@@ -20,6 +20,7 @@ use sweepersim_chip_rockchip_rk3308::{
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{power, QuantumRequest, ShortValue, QUANTUM_SETS, WATCHED_POINTS};
 use sweepersim_worker_link::ring::{GUEST_POWER, UART_TX};
+use sweepersim_worker_link::RamWords;
 use sweepersim_worker_link::Profile;
 
 /// The counter the worker's protocol counts in.
@@ -111,6 +112,11 @@ impl Rk3308 {
             base: 0,
             idle: false,
         })
+    }
+
+    /// The memory as the guest writes it, from address 0.
+    pub(crate) fn live_ram(&self) -> RamWords {
+        self.client.ram_words()
     }
 
     fn circuit_point(&self, name: &str) -> Option<u32> {

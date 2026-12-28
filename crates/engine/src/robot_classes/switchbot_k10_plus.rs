@@ -8,6 +8,7 @@
 //! host's hardware runs may stop a little later; what was due in between is
 //! then applied at once.
 
+mod map;
 mod session;
 #[cfg(test)]
 mod tests;

@@ -30,7 +30,7 @@ pub use event_file::{verdict, Closing, EventFile};
 pub use history::Taken;
 pub use rows::*;
 pub(crate) use posted::{MapGrid, MapRead, Posted};
-pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
+pub(crate) use crate::robot_classes::MapRequest;
 pub(crate) use session_loop::Manner;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
@@ -729,6 +729,7 @@ impl EngineHost {
                     battery_soc,
                     trace: false,
                     telemetry: None,
+                    map_request: Default::default(),
                     pace: Pace::Maximum,
                     scheduled: Vec::new(),
                     options: Default::default(),
@@ -751,7 +752,7 @@ impl EngineHost {
                     && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
             {
                 let robot = Arc::new(choice.robot);
-                self.build_images(config, robot, mode, spec, scene_state, start)
+                self.build_images(config, robot, mode, spec, scene_state, start, attach.robot_map.clone())
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
                 let map = attach.robot_map.clone();
@@ -769,6 +770,7 @@ impl EngineHost {
         spec: crate::library_runner::engine::SceneSpec,
         scene_state: Arc<SceneState>,
         start: Pose,
+        robot_map: MapRequest,
     ) -> SessionResult<Built> {
         let names = board_slots(&robot);
         // The board's MCU without its Linux processor.
@@ -819,6 +821,7 @@ impl EngineHost {
             battery_soc,
             trace: false,
             telemetry: None,
+            map_request: robot_map.clone(),
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: if alone {
@@ -938,10 +941,10 @@ impl EngineHost {
                 battery_soc,
                 trace: false,
                 telemetry: None,
+                map_request: robot_map.clone(),
                 pace: Pace::Maximum,
                 scheduled: Vec::new(),
                 options: ClassOptions::RoborockS50(roborock_s50::Options {
-                    robot_map: robot_map.clone(),
                     scene: scene.clone(),
                     unicorn: unicorn.clone(),
                     shim: shim.clone(),

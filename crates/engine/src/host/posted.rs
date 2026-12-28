@@ -73,6 +73,47 @@ pub(crate) struct MapGrid {
     pub cells: Vec<u8>,
 }
 
+impl MapGrid {
+    /// The box of the known cells of a grid of rooms unknown: `cells` row by
+    /// row from the lowest, `width` to a row, the outer corner of the first at
+    /// `origin`; `class` gives a cell's class, 0 for unknown. None while no
+    /// cell is known.
+    pub(crate) fn of_known(
+        origin: [f64; 2], cell: f64, width: usize, cells: &[u8], class: impl Fn(u8) -> u8,
+    ) -> Option<Self> {
+        let (mut x0, mut x1, mut y0, mut y1) = (width, 0, 0, 0);
+        for (y, row) in cells.chunks_exact(width).enumerate() {
+            let first = row.iter().position(|&cell| class(cell) != 0);
+            let last = row.iter().rposition(|&cell| class(cell) != 0);
+            if let (Some(first), Some(last)) = (first, last) {
+                y0 = if x0 == width { y } else { y0 };
+                (x0, x1, y1) = (x0.min(first), x1.max(last), y);
+            }
+        }
+        if x0 == width {
+            return None;
+        }
+        let boxed = (y0..=y1).flat_map(|y| &cells[y * width + x0..=y * width + x1]);
+        let corner = |axis: usize, cells: usize| origin[axis] + cells as f64 * cell;
+        Some(Self {
+            left: corner(0, x0),
+            bottom: corner(1, y0),
+            cell,
+            width: (x1 - x0 + 1) as u32,
+            height: (y1 - y0 + 1) as u32,
+            cells: boxed.flat_map(|&cell| [class(cell), 0]).collect(),
+        })
+    }
+}
+
+impl MapRead {
+    /// What is known at `ns` where neither the pose nor the cells are told:
+    /// the state of the map alone.
+    pub(crate) fn state(ns: u64, status: u32, why: &str) -> Self {
+        Self { ns, status, why: why.into(), pose: None, grid: None, path: None, truth: None, restarted: false }
+    }
+}
+
 pub(crate) struct State {
     pins: History<PinRow>,
     reports: History<ReportRow>,

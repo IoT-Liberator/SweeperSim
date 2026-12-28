@@ -9,8 +9,8 @@ use crate::{
     processor::{allwinner_r16::AP_CLOCK, Inspect, Inspected},
     robot_classes::{
         image_lock::ImageLock,
-        roborock_s50::{MapRequest, Options},
-        Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup,
+        roborock_s50::Options,
+        Advanced, ClassOptions, Happening, InputError, MapRequest, Observed, Processors, Robot, Setup,
     },
     robot_classes::roborock_s50::linux::{self, BootSource, Config, Listener, Publish, Report},
     session::*,
@@ -203,7 +203,7 @@ impl Running {
             unreachable!("config read them")
         };
         let publish = Publish {
-            robot_map: options.robot_map.take().flatten(),
+            robot_map: setup.map_request.take().flatten(),
             record_slam: options.record_slam.take(),
             board_view: options.board_view,
             battery_soc: setup.battery_soc,
@@ -244,7 +244,7 @@ impl Running {
             },
             opening: Vec::new(),
             end: setup.end,
-            map_request: options.robot_map.clone(),
+            map_request: setup.map_request.clone(),
             closed: false,
             failed: false,
             _image: image,

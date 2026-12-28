@@ -18,22 +18,8 @@ impl ToldMap {
     /// Posts that no map has been made yet.
     pub(super) fn new(posted: &Posted) -> Self {
         let told = Self { status: MAP_NONE, why: "", path: Vec::new() };
-        posted.map(&told.read(0));
+        posted.map(&MapRead::state(0, told.status, told.why));
         told
-    }
-
-    /// What is known at `ns`, with nothing new of the pose or the cells.
-    fn read(&self, ns: u64) -> MapRead {
-        MapRead {
-            ns,
-            status: self.status,
-            why: self.why.into(),
-            pose: None,
-            grid: None,
-            path: None,
-            truth: None,
-            restarted: false,
-        }
     }
 
     /// Takes a console line printed at `ns`, when the robot truly stood at
@@ -61,7 +47,7 @@ impl ToldMap {
             path: pose.map(|_| self.path.clone()),
             truth: pose.map(|_| truth),
             grid,
-            ..self.read(ns)
+            ..MapRead::state(ns, self.status, self.why)
         });
     }
 
@@ -84,35 +70,10 @@ impl ToldMap {
 /// The box of `map`'s known cells as the robot's own map has them; none while
 /// no cell is known.
 fn known_box(map: &FirmwareMap) -> Option<MapGrid> {
-    let class = |cell: u8| match cell {
+    MapGrid::of_known(map.origin, map.cell, map.width, &map.cells, |cell| match cell {
         b'#' => 1,
         b'.' => 2,
         _ => 0,
-    };
-    let (mut x0, mut x1, mut y0, mut y1) = (map.width, 0, map.height, 0);
-    for (y, row) in map.cells.chunks_exact(map.width).enumerate() {
-        let first = row.iter().position(|&cell| class(cell) != 0);
-        let last = row.iter().rposition(|&cell| class(cell) != 0);
-        if let (Some(first), Some(last)) = (first, last) {
-            (x0, x1, y0, y1) = (x0.min(first), x1.max(last), y0.min(y), y);
-        }
-    }
-    if x0 == map.width {
-        return None;
-    }
-    // A cell and no room.
-    let cells = (y0..=y1)
-        .flat_map(|y| &map.cells[y * map.width + x0..=y * map.width + x1])
-        .flat_map(|&cell| [class(cell), 0])
-        .collect();
-    let corner = |axis: usize, cells: usize| map.origin[axis] + cells as f64 * map.cell;
-    Some(MapGrid {
-        left: corner(0, x0),
-        bottom: corner(1, y0),
-        cell: map.cell,
-        width: (x1 - x0 + 1) as u32,
-        height: (y1 - y0 + 1) as u32,
-        cells,
     })
 }
 

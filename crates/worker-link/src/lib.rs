@@ -19,7 +19,7 @@ pub mod ring;
 pub mod shm;
 pub mod wake;
 
-pub use endpoint::{Host, IpcError, SpawnOptions, Worker};
+pub use endpoint::{Host, IpcError, RamWords, SpawnOptions, Worker};
 pub use layout::{Header, Layout, Profile, Region};
 pub use proto::{Envelope, Payload};
 pub use ring::{Consumer, Drainer, Event, Producer, PushError, Pusher};

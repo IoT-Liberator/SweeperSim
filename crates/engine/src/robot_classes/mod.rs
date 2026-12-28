@@ -31,7 +31,10 @@ use crate::{
         VirtualTime,
     },
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 /// Why an emulated MCU does not take another kind of image.
 pub(crate) const RAW_MCU_IMAGE_ONLY: &str = "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet";
@@ -50,6 +53,22 @@ pub(crate) enum Processors {
     },
 }
 
+/// What an app asks of a run while it goes: the robot's map every so many
+/// virtual seconds, or no more.
+#[derive(Clone, Default)]
+pub(crate) struct MapRequest(Arc<Mutex<Option<Option<f64>>>>);
+
+impl MapRequest {
+    pub(crate) fn ask(&self, period: Option<f64>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(period);
+    }
+
+    /// What was asked since the last look.
+    pub(crate) fn take(&self) -> Option<Option<f64>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
 /// What a session gives its robot.
 pub(crate) struct Setup {
     pub processors: Processors,
@@ -65,6 +84,8 @@ pub(crate) struct Setup {
     pub trace: bool,
     /// Where telemetry is recorded.
     pub telemetry: Option<Recorder>,
+    /// Where an app asks for the robot's own map.
+    pub map_request: MapRequest,
     /// The wall-clock pace asked for, for a robot that holds it by itself.
     pub pace: Pace,
     /// Presses the robot makes by itself at their time, with their tickets:

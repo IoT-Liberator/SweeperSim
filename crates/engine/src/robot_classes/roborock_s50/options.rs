@@ -2,10 +2,7 @@
 //! How the S50's emulated chips are run: what a session or a command line chose.
 
 use crate::{processor::allwinner_r16::ApSpeed, scene::grid_boxes::MagneticField};
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::path::PathBuf;
 
 #[derive(Default)]
 pub(crate) struct Options {
@@ -29,23 +26,6 @@ pub(crate) struct Options {
     /// Write what the Linux processor receives to this file, under this name of
     /// the scene.
     pub record_slam: Option<(PathBuf, String)>,
-    pub robot_map: MapRequest,
     /// The MCU alone: nothing stands in for the Linux processor on its link.
     pub without_stand_in: bool,
-}
-
-/// What an app asks of a run while it goes: the robot's map every so many
-/// virtual seconds, or no more.
-#[derive(Clone, Default)]
-pub(crate) struct MapRequest(Arc<Mutex<Option<Option<f64>>>>);
-
-impl MapRequest {
-    pub(crate) fn ask(&self, period: Option<f64>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(period);
-    }
-
-    /// What was asked since the last look.
-    pub(crate) fn take(&self) -> Option<Option<f64>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
-    }
 }

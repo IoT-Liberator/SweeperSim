@@ -1,6 +1,6 @@
 ## What is new
 
-- **SwitchBot K10+.** A fourth built-in robot, drawn in all three apps, with firmware libraries on every system and a target in the demo firmware. On a Mac with Apple silicon it also runs the robot's original programs from a flash image of your own.
+- **SwitchBot K10+.** A fourth built-in robot, drawn in all three apps, with firmware libraries on every system and a target in the demo firmware. On a Mac with Apple silicon it also runs the robot's original programs from a flash image of your own, and shows the map they build.
 - **Session startup.** The apps prepare the next run in the background so you can keep using the window while the engine loads.
 - **Windows that answer.** A window hands its work to other threads instead of waiting for the engine, a file or a library. A firmware library that does not finish loading is named after 30 s; restart SweeperSim then.
 - **Recordings that say what happened.** A run's events are typed records with exact times and full poses. The apps write the same event file as the command line, and what a reader lost is counted.
@@ -88,7 +88,7 @@ No firmware is included. The packages hold the desktop app; build the command li
 
 ## Known limits
 
-The K10+ starts on its station and charges there, but it does not yet get back onto it by itself, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/known-limits.md).
+The K10+ starts on its station and charges there, but it does not yet get back onto it by itself, the map of its original programs is not laid over the house, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/known-limits.md).
 
 ## Packages
 

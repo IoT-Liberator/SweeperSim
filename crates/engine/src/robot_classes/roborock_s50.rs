@@ -15,7 +15,7 @@ mod session;
 pub(crate) mod wiring;
 mod peripheral_words;
 
-pub(crate) use options::{MapRequest, Options};
+pub(crate) use options::Options;
 
 use super::{library::LibraryRobot, Class, Processors, Robot, SessionOption, Setup};
 use crate::{

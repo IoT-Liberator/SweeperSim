@@ -26,7 +26,7 @@ A console line longer than 200 characters, such as a robot's map, shows its begi
 
 Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
 
-A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU console, MCU lanes or MCU clock, and its keys are the ones its description names. The robot map and typing at the Linux console need a run that offers them. A run of firmware libraries alone, without an emulated board, and the S50's emulated Linux give a map, the K10+'s emulated Linux does not. The S50's emulated Linux takes typing, the K10+'s does not.
+A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU console, MCU lanes or MCU clock, and its keys are the ones its description names. The robot map and typing at the Linux console need a run that offers them. A run of firmware libraries alone, without an emulated board, the S50's emulated Linux and the K10+'s emulated Linux give a map. The S50's emulated Linux takes typing, the K10+'s does not.
 
 ### Scene controls
 
@@ -40,7 +40,7 @@ Layers differ:
 | Windows | Trail, LiDAR rays, contacts, zones, brush coverage, robot map |
 | Fedora | Robot trail, LiDAR rays, contacts, zones, brush coverage |
 
-The robot map is the map the robot's software builds: the S50's own Linux application on the emulated R16, or, in a run of firmware libraries alone, without an emulated board, libraries that [print their map](firmware-interface.md#console-and-evaluation). macOS and Windows can show it over the house and compare the two side by side. Fedora opens it in a separate **Map window** and also has a **LiDAR scope** window.
+The robot map is the map the robot's software builds: the S50's own Linux application on the emulated R16, the K10+'s own programs on the emulated RK3308, or, in a run of firmware libraries alone, without an emulated board, libraries that [print their map](firmware-interface.md#console-and-evaluation). macOS and Windows can show it over the house and compare the two side by side; the K10+'s map has [no place in the house yet](known-limits.md#switchbot-k10). Fedora opens it in a separate **Map window** and also has a **LiDAR scope** window.
 
 ### Separate windows and exports
 

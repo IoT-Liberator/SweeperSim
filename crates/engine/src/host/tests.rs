@@ -97,6 +97,7 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
             battery_soc: None,
             trace: false,
             telemetry: None,
+            map_request: Default::default(),
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: Default::default(),
@@ -766,7 +767,7 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
     let forms = k10.processors[0].images;
     if crate::description::virtualises_arm64() {
         assert_eq!(forms.len(), 1);
-        assert_eq!((forms[0].files, forms[0].robot_map, forms[0].console_input), (&["flash_image"][..], false, false));
+        assert_eq!((forms[0].files, forms[0].robot_map, forms[0].console_input), (&["flash_image"][..], true, false));
         assert_eq!(k10.libraries_only, None);
     } else {
         assert!(forms.is_empty());

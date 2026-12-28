@@ -11,7 +11,7 @@ use sweepersim_worker_link::proto::{
     caps, op, status, BoardStatus, BoardText, Envelope, PointValue, QuantumReply, QuantumRequest, Value,
     WATCHED_POINTS,
 };
-use sweepersim_worker_link::{Event, Host, Profile, PushError};
+use sweepersim_worker_link::{Event, Host, Profile, PushError, RamWords};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -141,8 +141,8 @@ impl Client {
     }
 
     fn load_and_init(&mut self) -> Result<(), String> {
-        let ram = self.host.ram_mut();
         for (offset, bytes) in &self.loads {
+            let ram = self.host.ram_mut();
             let end = offset.checked_add(bytes.len()).filter(|&end| end <= ram.len());
             let end = end.ok_or_else(|| format!("RAM load out of bounds at {offset:#x}"))?;
             ram[*offset..end].copy_from_slice(bytes);
@@ -201,6 +201,11 @@ impl Client {
 
     pub fn ram(&self) -> &[u8] {
         self.host.ram()
+    }
+
+    /// The guest's RAM for a reader on a thread of its own.
+    pub fn ram_words(&self) -> RamWords {
+        self.host.ram_words()
     }
 
     /// Append a byte to serial port `port`'s receiver before the next quantum.

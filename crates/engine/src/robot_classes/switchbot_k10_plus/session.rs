@@ -3,7 +3,7 @@
 //! flash image, and what the body does told as events. The processor runs on
 //! the host's own cores, so two runs of one input differ.
 
-use super::{SwitchbotK10Plus, Told, Truth};
+use super::{map, SwitchbotK10Plus, Told, Truth};
 use crate::{
     physics::{disturbances::Disturbance, SPAN},
     processor::{rk3308, Inspect, Inspected},
@@ -44,6 +44,8 @@ pub(super) fn bootargs(robot: &Description, slot: &str) -> Result<String, String
 
 pub(super) struct Running {
     class: SwitchbotK10Plus,
+    /// The mapping program's grid, for an app that asks for it.
+    map: map::Reading,
     /// The processor's slot, as the description calls it.
     slot: String,
     scene: Arc<SceneState>,
@@ -78,6 +80,7 @@ impl Running {
             circuits: robot.circuits.iter().filter(|(of, _)| *of == slot).map(|(_, c)| c.clone()).collect(),
             end: setup.end,
         })?;
+        let map = map::Reading::start(chip.live_ram(), setup.map_request.clone(), setup.readouts.clone())?;
         let mut class = SwitchbotK10Plus::open(
             robot.clone(), Box::new(chip), &slot, &setup.scene.room(), setup.battery_soc, setup.readouts.clone(),
         )?;
@@ -85,6 +88,7 @@ impl Running {
         let sample_step = setup.sample_ms.max(1) * tick::PER_MS;
         Ok(Self {
             class,
+            map,
             slot,
             scene: setup.scene_state,
             sample_step,
@@ -193,6 +197,7 @@ impl Robot for Running {
         }
         let now = self.class.now();
         let at = VirtualTime(tick::ns(now));
+        self.map.at(now, at.0);
         let body = self.class.sensed();
         for (i, side) in ["left", "right"].into_iter().enumerate() {
             if body.bumpers[i] != before.bumpers[i] {
