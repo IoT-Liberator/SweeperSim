@@ -111,7 +111,7 @@ extension SessionChecks {
       }
       // A marker is a square facing the camera, at one depth, 2 radii wide.
       let r = 1 / 155.0 * 2.5
-      let corners = depth.marker(x: 3.2, y: 7.1, radius: r, right: right, up: up)
+      let corners = depth.marker(at: SIMD3(3.2, 7.1, 0.088), radius: r, right: right, up: up)
       precondition(corners.count == 4)
       let depths = corners.map { simd_dot($0, back) }
       precondition(depths.allSatisfy { abs($0 - depths[0]) < 1e-12 })
@@ -139,7 +139,7 @@ extension SessionChecks {
     precondition(LidarDepth.isOverhead(elevation: .pi / 2) && !LidarDepth.isOverhead(elevation: e))
     let top = LidarDepth(height: 0.088, toCamera: SIMD3(0, 0, 1), overhead: true)
     precondition(!top.testsPoints)
-    let flat = top.marker(x: 1, y: 2, radius: 0.01, right: SIMD3(1, 0, 0), up: SIMD3(0, 1, 0))
+    let flat = top.marker(at: SIMD3(1, 2, 0.088), radius: 0.01, right: SIMD3(1, 0, 0), up: SIMD3(0, 1, 0))
     precondition(flat.map { $0.x } == [0.99, 1.01, 1.01, 0.99] && flat.map { $0.y } == [1.99, 1.99, 2.01, 2.01])
     precondition(flat.allSatisfy { $0.z > 0.088 })
     print("LIDAR_DEPTH_OK height choice, bias along the view, markers in front of faces, top view flat")

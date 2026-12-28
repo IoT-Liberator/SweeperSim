@@ -26,6 +26,8 @@ struct SceneViewport: NSViewRepresentable {
   /// Gets why a mesh file of `robot` is not drawn.
   var meshFault: (@MainActor (String?) -> Void)?
   var robotMap: RobotMapLayer.Input?
+  /// The run's point cloud, while it is shown.
+  var cloud: PointCloud?
   var brushes: BrushLayer?
   var showMainBrush = false, showSideBrush = false
   /// The robot's map over the scene: what is behind it, not the window's appearance.

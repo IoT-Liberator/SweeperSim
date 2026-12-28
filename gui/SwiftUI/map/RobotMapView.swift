@@ -147,6 +147,9 @@ struct SceneBackdrop {
   /// magenta over a light one; apart from the rays, the trail and the robot's map
   /// also without red and green.
   var mirrored: Int { isDark ? 0xfff000 : 0x800070 }
+  /// The point cloud: a teal, as the rays that found the points, light over a
+  /// dark floor and deep over a light one.
+  var cloud: Int { isDark ? 0x8ff5e4 : 0x00423d }
   /// The true trail: the theme's blue, a deep blue over the mesh's surfaces.
   var trail: Int { mesh ? Self.deepBlue : theme.trail }
 

@@ -49,15 +49,20 @@ extension SessionChecks {
     precondition(stationary.last?.bin == 0 && stationary.last?.tick == 370)
     precondition(stationary.beams[0].distance == 2)
     print("LIDAR_STATIONARY_OK 359 -> 0, newer tick retained")
-    // A mirrored ray's path survives the projection; a straight one has none.
-    let path = [SIMD2(2.0, 1.0), SIMD2(1.5, 2.0)]
-    stationary.setBeams([Beam(tick: 1, bin: 0, ox: 0, oy: 0, x: 3, y: 2, distance: 3.6, mirrored: path), beam(2, 1)])
-    precondition(stationary.beams[0].mirrored == path && stationary.beams[1].mirrored.isEmpty)
-    precondition(stationary.beams[0].straightEnd == path[0] && stationary.beams[0].end == path[1])
-    precondition(stationary.beams[1].end == SIMD2(1, 0))
+    // A mirrored ray's path and every height survive the projection; a
+    // straight one has none.
+    let path = [SIMD3(2.0, 1.0, 0.07), SIMD3(1.5, 2.0, 0.01)]
+    stationary.setBeams([
+      Beam(tick: 1, bin: 0, ox: 0, oy: 0, oz: 0.09, x: 3, y: 2, z: 0.05, distance: 3.6, mirrored: path), beam(2, 1),
+    ])
+    let turned = stationary.beams[0]
+    precondition(turned.mirrored == path && stationary.beams[1].mirrored.isEmpty)
+    precondition(turned.origin == SIMD3(0, 0, 0.09) && turned.z == 0.05)
+    precondition(turned.straightEnd == path[0] && turned.end == path[1])
+    precondition(stationary.beams[1].end == SIMD3(1, 0, 0))
     // As a row has it: four places, of which a turn fills the first two.
-    let row = ((2.0, 1.0), (1.5, 2.0), (0.0, 0.0), (0.0, 0.0))
-    precondition(Beam.mirrored(row, turns: 1) == path && Beam.mirrored(row, turns: 0).isEmpty)
+    let places = path + [.zero, .zero]
+    precondition(Beam.mirrored(turns: 1) { places[$0] } == path && Beam.mirrored(turns: 0) { places[$0] }.isEmpty)
     print("LIDAR_MIRRORED_OK")
   }
 

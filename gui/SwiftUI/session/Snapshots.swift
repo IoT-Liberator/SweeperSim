@@ -40,6 +40,7 @@ final class Snapshots: @unchecked Sendable {
   private var skinRevision = 0
   private var hurried = false
   private var skinWanted = false
+  private var cloudWanted = false
   /// Where the floor's brushes collect the true poses.
   private var brushes: BrushSamples?
   /// The runtime the run loaded, for the preview of its scene.
@@ -89,6 +90,11 @@ final class Snapshots: @unchecked Sendable {
   var wantsSkin: Bool {
     get { locked { skinWanted } }
     set { locked { skinWanted = newValue } }
+  }
+
+  var wantsCloud: Bool {
+    get { locked { cloudWanted } }
+    set { locked { cloudWanted = newValue } }
   }
 
   /// The soft bodies' triangles, ten floats each, if the run has told them.

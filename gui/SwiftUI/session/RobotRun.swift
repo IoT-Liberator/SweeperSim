@@ -160,6 +160,20 @@ final class RobotRun {
     didSet { if scanBeamCount != scanBeams.count { scanBeamCount = scanBeams.count } }
   }
   private(set) var scanBeamCount = 0
+  /// Every place the scanner's light has come back from in the run, as far as
+  /// it has been read.
+  private(set) var cloud = PointCloud()
+  /// The point cloud is shown: only then is it read while the run goes on.
+  var wantsCloud = false {
+    didSet {
+      guard wantsCloud != oldValue else { return }
+      snapshots?.wantsCloud = wantsCloud
+      // Wakes the reader of a paused run.
+      if wantsCloud { send(.info) }
+    }
+  }
+  /// Drop what was read: a point of one scene has no meaning in another.
+  func clearCloud() { cloud.clear() }
   /// Nil until the board reports its scanner; a run without Linux never does.
   private(set) var scanner: ScannerState?
   /// Ask the robot's own MCU, the one that runs in step with Linux, for every
@@ -275,6 +289,7 @@ final class RobotRun {
     livePose = nil
     poseTrail = []
     scanBeams = []
+    clearCloud()
     scanner = nil
     recording = RobotRun.emptyRecording(recording.api)
     mcuTransfers = 0
@@ -610,6 +625,7 @@ final class RobotRun {
     guard self.link === link else { return }
     physics.attach(library: library)
     snapshots = opened.snapshots
+    opened.snapshots.wantsCloud = wantsCloud
     rawOutputURL = opened.recording
     recording = RobotRun.emptyRecording(opened.api)
     if !isBenchRun {
@@ -623,15 +639,16 @@ final class RobotRun {
 
   /// The run's rows, read on a thread of their own and taken from there.
   private func read(_ session: EngineSession, _ snapshots: Snapshots, link: SessionLink) {
-    let control = control
+    let control = control, run = runs
     var reader = RunReader(session: session, snapshots: snapshots, translation: RunTranslation(run: runs, byteTerminal: isBenchRun, mcuConsole: mcuChannel))
     let thread = Thread { [weak self] in
       reader.read {
         // Once nothing more comes, ask how the run did.
         control.sync { Result { try session.command(.stop) } }
       } show: { [weak self] update in
-        guard let self, self.link === link else { return }
-        self.apply(update)
+        guard let self, self.runs == run else { return }
+        // A bench that was stopped is let go at once; its cloud still comes.
+        if self.link === link { self.apply(update) } else if self.link == nil { self.take(cloudOf: update) }
       }
     }
     thread.name = "sweepersim-rows"
@@ -671,6 +688,11 @@ final class RobotRun {
       : (problem != nil ? L.phaseError : (stopping ? L.phaseStopped : L.phaseFinished))
   }
 
+  private func take(cloudOf update: RunUpdate) {
+    if update.cloudBegan { clearCloud() }
+    for batch in update.cloud { cloud.append(batch) }
+  }
+
   /// Show what the run's reader hands over.
   func apply(_ update: RunUpdate) {
     // A call that changes nothing would still rebuild the console's view.
@@ -692,6 +714,7 @@ final class RobotRun {
       scanBeams = beams
       if isBenchRun { recording.scan.setBeams(beams, preview: update.previewScan) }
     }
+    take(cloudOf: update)
     if let led = update.led, liveLedPwmPct != led { liveLedPwmPct = led }
     if let scanner = update.scanner, scanner != self.scanner { self.scanner = scanner }
     if let map = update.map, map != robotMap { robotMap = map }

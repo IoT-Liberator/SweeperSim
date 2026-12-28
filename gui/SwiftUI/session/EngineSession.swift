@@ -244,6 +244,20 @@ final class EngineSession: @unchecked Sendable {
     return lost
   }
 
+  /// What an append-only stream has beyond the cursor, read on while a read
+  /// gives rows. `began` is true where the stream began anew, so that what was
+  /// taken before is to be dropped.
+  func stream<Row>(_ kind: UInt32, _ cursor: inout UInt64, _ buffer: inout [Row],
+                   _ take: (ArraySlice<Row>, _ began: Bool) -> Void) throws {
+    for _ in 0..<64 {
+      let before = cursor
+      let count = try read(kind, &cursor, &buffer).count
+      let began = cursor != before &+ UInt64(count)
+      if count > 0 || began { take(buffer[..<count], began) }
+      if count == 0 { break }
+    }
+  }
+
   /// A latest state if it has changed since `revision`: its rows, none
   /// included; nil while it has not.
   func latest<Row>(_ kind: UInt32, _ revision: inout UInt64, _ buffer: inout [Row]) throws -> ArraySlice<Row>? {

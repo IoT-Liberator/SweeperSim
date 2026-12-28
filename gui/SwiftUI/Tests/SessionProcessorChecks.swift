@@ -241,6 +241,8 @@ extension SessionChecks {
       }
       print("PROFILE_DEMO_OK", profile.value, board ? "board" : "firmware", run.scanBeams.count)
     }
+    try await checkCloudInPause(
+      bundled: bundled, scene: scene, runtime: runtime, into: scratch.appendingPathComponent("recordings"))
     // Every robot of the list drives on the example.
     for robot in RobotChoice.all {
       let run = RobotRun(bundled: bundled)
@@ -258,7 +260,36 @@ extension SessionChecks {
         format: "ROBOT_DEMO %@ moved %.3f m, rays %d, beams %d, hits %d, scanner %@", robot.value, moved,
         run.scanBeams.count, hits, String(describing: run.scanner)))
       precondition(moved > 0.05, "\(robot.value) does not drive")
+      // The cloud was not shown: it is taken as the run ends.
+      precondition(hits == 0 || run.cloud.count > 0, "\(robot.value): echoes and no cloud")
     }
+  }
+
+  /// Nothing of the cloud is read while it is not shown; switched on, also in a
+  /// pause, it brings all since the start.
+  @MainActor private static func checkCloudInPause(bundled: BundledImages, scene: URL, runtime: URL, into: URL)
+    async throws
+  {
+    let run = RobotRun(bundled: bundled)
+    run.apply(SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled))
+    var job = try run.setup.request(scene: scene, bundled: bundled)
+    job.seconds = 60
+    run.launch(job, library: runtime, recordings: into)
+    run.sendRobotKey("A")
+    try await until(within: 120) { (run.virtualSeconds ?? 0) > 3 && run.scanBeams.contains { $0.distance > 0 } }
+    run.togglePause()
+    try await Task.sleep(for: .milliseconds(500))
+    precondition(run.paused && run.cloud.count == 0, "read while not shown: \(run.cloud.count)")
+    run.wantsCloud = true
+    try await until(within: 20) { run.cloud.count > 100 }
+    let held = run.cloud.count
+    run.wantsCloud = false
+    run.stop()
+    try await until(within: 120) { !run.running }
+    precondition(run.cloud.count >= held, "\(held) then \(run.cloud.count)")
+    run.clear()
+    precondition(run.cloud.count == 0)
+    print("CLOUD_RUN_OK \(held) points on switching on in a pause")
   }
 
   /// A firmware library that never returns from its constructor is named, and no

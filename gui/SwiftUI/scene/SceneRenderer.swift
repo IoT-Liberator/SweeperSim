@@ -9,10 +9,53 @@ import simd
 /// after it they would lie on it.
 enum SceneOrder {
   static let mainBrush = 1, sideBrush = 2, trail = 3, roomTint = 4, map = 5
-  static let robot = 6
-  static let fan = 7, rayOld = 8, rayNear = 9, rayNewest = 10, ring = 11, echo = 12
+  /// Over everything from above, so before the robot.
+  static let cloud = 6
+  static let robot = 7
+  static let fan = 8, rayOld = 9, rayNear = 10, rayNewest = 11, ring = 12, echo = 13
   /// The panes of a scene's drawing: seen through what lies under them.
-  static let seeThrough = 13
+  static let seeThrough = 14
+}
+
+/// What the lidar, the trail and the ring are drawn into: each with its place
+/// in the drawing order and its material.
+private enum SceneLayer: CaseIterable {
+  case rayOld, rayNear, rayNewest, echo, trail, fan, ring
+  /// What a pane of glass turned: rays and echo points.
+  case mirroredRay, mirroredEcho
+
+  var order: Int {
+    switch self {
+    case .rayOld: SceneOrder.rayOld
+    case .rayNear, .mirroredRay: SceneOrder.rayNear
+    case .rayNewest: SceneOrder.rayNewest
+    case .echo, .mirroredEcho: SceneOrder.echo
+    case .trail: SceneOrder.trail
+    case .fan: SceneOrder.fan
+    case .ring: SceneOrder.ring
+    }
+  }
+
+  /// The colours of the trail and of mirrored rays follow what is behind them.
+  func material(_ t: SceneTheme, _ backdrop: SceneBackdrop) -> SCNMaterial {
+    let m: SCNMaterial
+    switch self {
+    case .rayOld: m = surface(t.rayOld, t.rayOldAlpha)
+    case .rayNear: m = surface(t.rayNear, t.rayNearAlpha)
+    case .rayNewest: m = surface(t.rayNewest)
+    case .echo: m = surface(t.hit)
+    case .trail: m = surface(backdrop.trail)
+    case .fan: m = surface(t.fan, t.fanAlpha)
+    case .ring: m = surface(t.ring)
+    case .mirroredRay, .mirroredEcho: m = surface(backdrop.mirrored)
+    }
+    // The ring is drawn over everything. The echo points read the depth
+    // buffer in the oblique view (drawFrame switches that off from above) and
+    // write none; they were drawn over everything before.
+    if [.echo, .mirroredRay, .mirroredEcho, .ring].contains(self) { m.writesToDepthBuffer = false }
+    if self == .ring { m.readsFromDepthBuffer = false }
+    return m
+  }
 }
 
 /// World-space presentation only. The run's trail is already thinned by shape
@@ -173,14 +216,10 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     var beamMesh = Mesh()
     if c.showBeam, let head = shown?.head, head.bins > 0, !c.lengths.isEmpty {
       let length = Double(c.lengths[min(c.lengths.count - 1, Int(head.bin.rounded()) % head.bins)])
-      let bearing = shown.map { $0.yaw + head.bearing } ?? 0
-      let (dy, dx) = sin_cos(bearing)
-      if length > 0.15 {
-        beamMesh.stroke(
-          head.x + 0.15 * dx + c.lift.x, head.y + 0.15 * dy + c.lift.y,
-          head.x + length * dx + c.lift.x, head.y + length * dy + c.lift.y,
-          c.beamWidth, (shown?.lensZ ?? c.lensHeight) + c.lift.z)
-      }
+      // The head turns in the robot's own plane, which tilts with it.
+      let along = SIMD3<Double>(chassis.simdOrientation.act(Vec(Float(cos(head.bearing)), Float(sin(head.bearing)), 0)))
+      let lens = SIMD3(head.x, head.y, shown?.lensZ ?? c.lensHeight) + c.lift
+      if length > 0.15 { beamMesh.stroke(lens + along * 0.15, lens + along * length, c.beamWidth) }
     }
     beam.geometry = c.beamMaterial.flatMap { beamMesh.geometry($0) }
     let jointsMoving = pose?.draw(c.feed, truth: shown?.truth, live: shown?.live == true, at: now) ?? false
@@ -198,8 +237,6 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   }
 }
 
-private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
-
 @MainActor final class MapRenderer: SCNView {
   private let lens = SCNNode(), chassis: SCNNode
   private let robotMap = RobotMapLayer()
@@ -208,41 +245,21 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   /// The robot's model, once read, and what a hand has changed of it.
   private var robotModel: MechanicsRig?
   private var changedParts = [String: Bool]()
-  /// What each layer is drawn after; its material has the same place in `layerMaterials`.
-  private static let layerOrders = [
-    SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.rayNewest, SceneOrder.echo, SceneOrder.trail, SceneOrder.fan,
-    SceneOrder.ring, SceneOrder.rayNear, SceneOrder.echo,
-  ]
-  private let layers = layerOrders.map { order in
+  private let layers = Dictionary(uniqueKeysWithValues: SceneLayer.allCases.map { layer in
     let node = SCNNode()
-    node.renderingOrder = order
-    return node
-  }
-  private var materials: [SCNMaterial]
+    node.renderingOrder = layer.order
+    return (layer, node)
+  })
+  private var materials: [SceneLayer: SCNMaterial]
+  private let cloud = CloudLayer()
   private var theme: SceneTheme
   private var sceneFile: SceneFile
   private var sceneNode = SCNNode()
   private var dockMarker: SCNNode?
 
-  /// The colours of the trail and of mirrored rays follow what is behind
-  /// them (`SceneBackdrop`). Layers 7 and 8 are what glass mirrored: rays
-  /// and echo points.
-  private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [SCNMaterial] {
+  private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [SceneLayer: SCNMaterial] {
     let backdrop = SceneBackdrop(theme: t, mesh: mesh)
-    let m = [
-      surface(t.rayOld, t.rayOldAlpha), surface(t.rayNear, t.rayNearAlpha), surface(t.rayNewest),
-      surface(t.hit), surface(backdrop.trail), surface(t.fan, t.fanAlpha), surface(t.ring),
-      surface(backdrop.mirrored), surface(backdrop.mirrored),
-    ]
-    // The ring is drawn over everything. The echo points read the depth
-    // buffer in the oblique view (drawFrame switches that off from above) and
-    // write none; they were drawn over everything before.
-    m[3].writesToDepthBuffer = false
-    m[7].writesToDepthBuffer = false
-    m[8].writesToDepthBuffer = false
-    m[6].readsFromDepthBuffer = false
-    m[6].writesToDepthBuffer = false
-    return m
+    return Dictionary(uniqueKeysWithValues: SceneLayer.allCases.map { ($0, $0.material(t, backdrop)) })
   }
   private struct TrailChunk {
     let node = SCNNode()
@@ -264,7 +281,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     self.sceneFile = sceneFile
     self.theme = theme
     materials = Self.layerMaterials(theme, mesh: sceneFile.hasDisplay)
-    driver = FrameDriver(chassis: chassis, lens: lens, ring: layers[6], tail: tail, beam: beam)
+    driver = FrameDriver(chassis: chassis, lens: lens, ring: layers[.ring]!, tail: tail, beam: beam)
     super.init(
       frame: .zero,
       options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
@@ -300,12 +317,13 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
         self?.needsDisplay = true
       }
     }
-    for node in layers { root.addChildNode(node) }
+    root.addChildNode(cloud.root)
+    for layer in SceneLayer.allCases { root.addChildNode(layers[layer]!) }
     // The end of the trail and the live beam are drawn by the frame driver.
-    tail.renderingOrder = layers[4].renderingOrder
-    layers[4].addChildNode(tail)
-    beam.renderingOrder = layers[2].renderingOrder
-    layers[2].addChildNode(beam)
+    tail.renderingOrder = SceneLayer.trail.order
+    layers[.trail]!.addChildNode(tail)
+    beam.renderingOrder = SceneLayer.rayNewest.order
+    layers[.rayNewest]!.addChildNode(beam)
   }
   required init?(coder: NSCoder) { fatalError("Use init(sceneFile:theme:geometry:)") }
 
@@ -366,8 +384,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     }
     while trailChunks.count < count {
       let chunk = TrailChunk()
-      chunk.node.renderingOrder = layers[4].renderingOrder
-      layers[4].addChildNode(chunk.node)
+      chunk.node.renderingOrder = SceneLayer.trail.order
+      layers[.trail]!.addChildNode(chunk.node)
       trailChunks.append(chunk)
     }
 
@@ -384,7 +402,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
         mesh.stroke(a.x, a.y, b.x, b.y, width, 0.018)
       }
       trailChunks[i].points = Array(samples)
-      trailChunks[i].node.geometry = mesh.geometry(materials[4])
+      trailChunks[i].node.geometry = mesh.geometry(materials[.trail])
     }
   }
 
@@ -463,7 +481,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     if live, let bins = shown?.head?.bins, bins > 0 {
       lengths = Array(repeating: 0, count: bins)
       for r in view.history.beams where r.bin >= 0 && r.bin < bins {
-        lengths[r.bin] = Float(simd_distance(r.straightEnd, SIMD2(r.ox, r.oy)))
+        lengths[r.bin] = Float(simd_distance(r.straightEnd, r.origin))
       }
     }
     // The sweep's height, and the move that lifts what is drawn a little
@@ -476,8 +494,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     let lift = depth.lift(LidarDepth.lineBias)
     let right = SIMD3(Double(m.columns.0.x), Double(m.columns.0.y), Double(m.columns.0.z))
     let up = SIMD3(Double(m.columns.1.x), Double(m.columns.1.y), Double(m.columns.1.z))
-    materials[3].readsFromDepthBuffer = depth.testsPoints
-    materials[8].readsFromDepthBuffer = depth.testsPoints
+    materials[.echo]!.readsFromDepthBuffer = depth.testsPoints
+    materials[.mirroredEcho]!.readsFromDepthBuffer = depth.testsPoints
     var frame = FrameDriver.Config()
     frame.configured = true
     frame.brushSamples = view.brushes?.samples
@@ -488,12 +506,12 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     frame.follows = cam.follows && view.source != nil
     frame.sample = SIMD2(pose[0], pose[1])
     frame.trailWidth = max(0.017, scale * 2.7)
-    frame.tailMaterial = materials[4]
+    frame.tailMaterial = materials[.trail]
     if view.showTrail, shown?.live == true, let end = view.history.trail.last {
       frame.tailStart = SIMD2(Double(end.x), Double(end.y))
     }
     frame.showBeam = live
-    frame.beamMaterial = materials[2]
+    frame.beamMaterial = materials[.rayNewest]
     frame.beamWidth = 2.2 * scale
     frame.lengths = lengths
     driver.configure(frame, source: view.source) { [weak self] in
@@ -513,9 +531,11 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
       if let brushes { scene?.rootNode.addChildNode(brushes.root) }
     }
     // Dark paint only over a dark floor: a mesh scene stays light in both appearances.
-    brushes?.display(.init(dark: SceneBackdrop(theme: theme, mesh: sceneFile.hasDisplay).isDark, overhead: depth.overhead),
+    let backdrop = SceneBackdrop(theme: theme, mesh: sceneFile.hasDisplay)
+    cloud.update(view.cloud, depth: depth, backdrop: backdrop)
+    brushes?.display(.init(dark: backdrop.isDark, overhead: depth.overhead),
                      main: view.showMainBrush, side: view.showSideBrush)
-    var lines = Array(repeating: Mesh(), count: layers.count)
+    var lines = Dictionary(uniqueKeysWithValues: SceneLayer.allCases.map { ($0, Mesh()) })
     let last = view.history.last?.bin
     let points = view.history.beams
     let bins = max(1, shown?.head?.bins ?? 360)
@@ -525,48 +545,42 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
         // Glass mirrors only a few of a turn's rays: they are all drawn, and do not fade.
         if age <= 20 || r.bin % 4 == 0 || !r.mirrored.isEmpty {
           // The newest sample's ray is white, unless the live beam is.
-          let level = age == 0 && !live ? 2 : age <= 20 ? 1 : 0
-          let end = r.straightEnd
-          let dx = end.x - r.ox
-          let dy = end.y - r.oy
-          let d = hypot(dx, dy)
+          let level: SceneLayer = age == 0 && !live ? .rayNewest : age <= 20 ? .rayNear : .rayOld
+          let from = r.origin, end = r.straightEnd
+          let d = simd_distance(from, end)
           if d > 0.15 {
-            lines[level].stroke(
-              r.ox + 0.15 * dx / d + lift.x, r.oy + 0.15 * dy / d + lift.y, end.x + lift.x, end.y + lift.y,
-              // Thinner where nothing came back.
-              (r.distance > 0 ? (level == 2 ? 2.2 : 1.05) : 0.4) * scale, depth.height + lift.z)
+            // Thinner where nothing came back.
+            let width = (r.distance > 0 ? (level == .rayNewest ? 2.2 : 1.05) : 0.4) * scale
+            lines[level]!.stroke(from + (end - from) * (0.15 / d) + lift, end + lift, width)
           }
           for (from, to) in zip(r.mirrored, r.mirrored.dropFirst()) {
-            lines[7].stroke(
-              from.x + lift.x, from.y + lift.y, to.x + lift.x, to.y + lift.y, 1.4 * scale, depth.height + lift.z)
+            lines[.mirroredRay]!.stroke(from + lift, to + lift, 1.4 * scale)
           }
         }
         if index > 0 && points[index - 1].distance > 0 && r.distance > 0 {
           let prev = points[index - 1]
-          let z = depth.height + lift.z
-          let end = r.straightEnd, before = prev.straightEnd
-          lines[5].quad(
-            vec(r.ox + lift.x, r.oy + lift.y, z), vec(end.x + lift.x, end.y + lift.y, z),
-            vec(before.x + lift.x, before.y + lift.y, z), vec(prev.ox + lift.x, prev.oy + lift.y, z))
+          lines[.fan]!.quad(
+            vec(r.origin + lift), vec(r.straightEnd + lift), vec(prev.straightEnd + lift), vec(prev.origin + lift))
         }
       }
       if view.showHits && r.distance > 0 {
         let radius = scale * (age < 16 ? 2.5 : 1.65)
-        let corners = depth.marker(x: r.end.x, y: r.end.y, radius: radius, right: right, up: up)
-        lines[r.mirrored.isEmpty ? 3 : 8].quad(vec(corners[0]), vec(corners[1]), vec(corners[2]), vec(corners[3]))
+        let corners = depth.marker(at: r.end, radius: radius, right: right, up: up)
+        lines[r.mirrored.isEmpty ? .echo : .mirroredEcho]!
+          .quad(vec(corners[0]), vec(corners[1]), vec(corners[2]), vec(corners[3]))
       }
     }
     let ring = 0.205 + scale * 2
     for i in 0..<56 {
       let phi = Double(i) * Double.pi / 28
       let end = Double(i + 1) * Double.pi / 28
-      lines[6].stroke(
+      lines[.ring]!.stroke(
         ring * cos(phi), ring * sin(phi), ring * cos(end), ring * sin(end), scale * 1.6, 0.035)
     }
     updateTrail(view.showTrail ? view.history.trail : [], scale: scale)
-    // Layer 4 owns persistent trail chunks, independent of LiDAR redraws.
-    for i in layers.indices where i != 4 {
-      layers[i].geometry = lines[i].geometry(materials[i])
+    // The trail's layer owns persistent chunks, independent of LiDAR redraws.
+    for layer in SceneLayer.allCases where layer != .trail {
+      layers[layer]!.geometry = lines[layer]!.geometry(materials[layer])
     }
     SCNTransaction.commit()
     // The frame driver places the robot, the camera, the tail and the beam in

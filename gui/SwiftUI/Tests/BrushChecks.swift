@@ -278,7 +278,7 @@ extension SessionChecks {
     let over = drawn(robot).map(\.renderingOrder)
     precondition(floor.count > 2 && over.count > 1)
     precondition(floor.max()! < over.min()!, "the floor is drawn over the robot: \(floor.max()!) \(over.min()!)")
-    precondition(SceneOrder.trail < SceneOrder.robot)
+    precondition(SceneOrder.trail < SceneOrder.robot && SceneOrder.cloud < SceneOrder.robot)
     precondition([SceneOrder.fan, SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.rayNewest, SceneOrder.ring,
                   SceneOrder.echo].allSatisfy { $0 > SceneOrder.robot })
     print("ROBOT_OVER_FLOOR_OK")
