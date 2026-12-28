@@ -89,6 +89,13 @@ struct SessionReply: Decodable, Sendable {
   /// Why the run failed.
   let error: String?
   let commands: [PhoneCommand]
+  /// The channel of the run's MCU console.
+  let mcuConsole: String?
+
+  private enum CodingKeys: String, CodingKey {
+    case state, ns, error, commands
+    case mcuConsole = "mcu_console"
+  }
 }
 
 /// A command of `session.h`.

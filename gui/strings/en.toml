@@ -26,7 +26,7 @@ repository = "SweeperSim on GitHub"
 simulation = "Simulation"
 mcu_focus = { text = "MCU focus", title = "MCU Focus" }
 mechanics = "Mechanics"
-physics = { text = "Physics", comment = "Analyzer tab and chart view" }
+physics = { text = "Physics", comment = "View of the Mechanics screen: the graphs" }
 picker = { text = "Screen", comment = "Accessibility name of the screen picker" }
 
 [cmd]
@@ -338,7 +338,8 @@ cloth = { text = "Mop cloth", title = "Mop Cloth", comment = "Menu item, checked
 tank = { text = "Water tank", title = "Water Tank", comment = "Menu item, checked while the part is on the robot" }
 
 [commands]
-menu = { text = "Commands", comment = "The drop-down of what the robot's phone app can ask of it; apart from the physical buttons" }
+title = { text = "Commands", comment = "Heading over what the robot's phone app can ask of it; apart from the physical buttons" }
+choose = "Choose a command"
 
 [keys]
 title = "Physical buttons"

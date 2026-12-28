@@ -81,13 +81,16 @@ struct PhoneCommandMenu: View {
   let run: RobotRun
 
   var body: some View {
-    Menu(L.commandsMenu) {
-      ForEach(run.commands) { command in
-        Button(L.engine(command.title, [:]) ?? command.title) { run.sendCommand(command.id) }
+    VStack(alignment: .leading, spacing: 8) {
+      PanelHeader(title: L.commandsTitle) { EmptyView() }
+      Menu(L.commandsChoose) {
+        ForEach(run.commands) { command in
+          Button(L.engine(command.title, [:]) ?? command.title) { run.sendCommand(command.id) }
+        }
       }
+      .fixedSize()
+      .disabled(!run.running || run.paused)
     }
-    .fixedSize()
-    .disabled(!run.running || run.paused)
   }
 }
 

@@ -29,9 +29,29 @@ enum McuPeripheral: String, CaseIterable, Identifiable {
   }
 }
 
-enum AnalyzerTab: String, CaseIterable, Identifiable {
-  case logic, bytes, physics
+/// What the Mechanics screen shows of the robot.
+enum MechanicsView: String, CaseIterable, Identifiable {
+  case model, physics
   var id: String { rawValue }
+  var title: String {
+    switch self {
+    case .model: L.mechModel
+    case .physics: L.screenPhysics
+    }
+  }
+}
+
+enum AnalyzerTab: String, CaseIterable, Identifiable {
+  case logic, bytes
+  var id: String { rawValue }
+}
+
+/// What the physics graphs show; kept beside the window, as the analyzer's.
+@MainActor final class PhysicsViewState: ObservableObject {
+  /// The width of the time window, in MCU ticks (72 MHz).
+  @Published var span: UInt64 = 1000 * ticksPerMS
+  /// The end of the visible window; nil follows the latest sample.
+  @Published var cursor: UInt64?
 }
 
 /// What the logic analyzer shows. It lives next to the window, not in the
@@ -55,6 +75,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   let scenes: SceneLibrary
 
   @Published var screen = RobotScreen.simulation
+  @Published var mechanicsView = MechanicsView.model
   @Published var inspectorShown = true
   @Published var showSettings = false
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
@@ -88,6 +109,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
   let lens = SceneCamera()
   let analyzer = AnalyzerState()
+  let physics = PhysicsViewState()
 
   static let defaultDockHeight = 282.0
   private static let dockHeightKey = "dockHeight"

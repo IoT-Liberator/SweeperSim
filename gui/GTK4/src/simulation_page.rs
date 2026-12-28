@@ -155,7 +155,7 @@ pub(crate) struct RobotCard {
     pub(crate) title: gtk::Label,
     pub(crate) key_buttons: Vec<gtk::Button>,
     /// The drop-down of the phone app's commands and what it lists.
-    pub(crate) commands: gtk::MenuButton,
+    pub(crate) commands: gtk::Box,
     pub(crate) command_list: gio::Menu,
 }
 
@@ -227,13 +227,12 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
 
 /// A drop-down, so that no command is taken for a physical key; hidden while
 /// it lists none.
-fn command_menu(state: &Shared) -> (gtk::MenuButton, gio::Menu) {
+fn command_menu(state: &Shared) -> (gtk::Box, gio::Menu) {
     let list = gio::Menu::new();
     let menu = gtk::MenuButton::builder()
-        .label(s::commands_menu())
+        .label(s::commands_choose())
         .menu_model(&list)
         .halign(gtk::Align::Start)
-        .visible(false)
         .build();
     let send = gio::SimpleAction::new("send", Some(glib::VariantTy::STRING));
     let state = state.clone();
@@ -246,7 +245,13 @@ fn command_menu(state: &Shared) -> (gtk::MenuButton, gio::Menu) {
     let actions = gio::SimpleActionGroup::new();
     actions.add_action(&send);
     menu.insert_action_group("commands", Some(&actions));
-    (menu, list)
+    let section = bx(V, 4);
+    section.set_visible(false);
+    let title = label(&s::commands_title(), "heading");
+    title.set_halign(gtk::Align::Start);
+    section.append(&title);
+    section.append(&menu);
+    (section, list)
 }
 
 /// `content` with the robot's column at its end. The column itself is one: the

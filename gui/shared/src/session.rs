@@ -156,9 +156,11 @@ impl Session {
             Ok(())
         })?;
         capture.started = true;
+        let of_the_robot = Parts::of(&robot, &config);
         let parts = Parts {
+            mcu_console: of_the_robot.mcu_console || consoles.mcu.is_some(),
             commands,
-            ..Parts::of(&robot, &config)
+            ..of_the_robot
         };
         Ok(Self {
             engine,

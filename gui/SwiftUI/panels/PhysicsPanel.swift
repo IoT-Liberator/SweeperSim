@@ -43,21 +43,21 @@ private extension PhysicsLane {
   }
 }
 
-/// One observer for the selected tab. Changing the span or moving the cursor
-/// on either analyzer uses its existing binding, including while paused.
+/// The physics graphs, a lane for each quantity, over the whole height they
+/// are given. The span and the cursor are the caller's, and work while paused.
 struct PhysicsPanel: View {
   @ObservedObject var history: PhysicsHistory
   @Binding var cursor: UInt64?
   let span: UInt64
-  let transfer: UInt64?
-  let nameWidth, rowHeight: Double
-  var trailing: Double = 8
   @FocusState private var focused: Bool
+
+  private let nameWidth = 132.0
+  /// A lane is no lower than this; below it the lanes scroll.
+  private let minRowHeight = 15.0
 
   var body: some View {
     let latest = history.latest?.ticks
-    let last = analyzerLastTick(
-      transfer: transfer, physics: latest, cursor: cursor, followingPhysics: true)
+    let last = latest ?? 0
     let window = PhysicsWindow(end: min(cursor ?? last, last), span: span)
     let samples = history.samples(from: window.firstTick, through: window.end)
     VStack(spacing: 0) {
@@ -98,7 +98,7 @@ struct PhysicsPanel: View {
       Divider()
       AnalyzerPlayback(
         cursor: $cursor, span: span, last: last,
-        empty: latest == nil && transfer == nil ? L.sensorValueNoSignal : nil, physics: true)
+        empty: latest == nil ? L.sensorValueNoSignal : nil)
     }
   }
 
@@ -115,36 +115,39 @@ struct PhysicsPanel: View {
     let current = window.current(samples)
     let scales = PhysicsWindow.scales(samples)
     let ruler = AnalyzerRuler(start: window.start, span: window.span)
-    return ScrollView(.vertical) {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          Text(L.physicsLegend).foregroundStyle(.secondary)
-          losses
-        }
-        .font(.caption).padding(.leading, 6).padding(.vertical, 3)
-        .help(L.physicsHelp).accessibilityHint(Text(L.physicsHelp))
-        HStack(alignment: .top, spacing: 0) {
-          VStack(spacing: 0) {
-            Text(L.physicsAtCursor).font(.caption).foregroundStyle(.secondary)
-              .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6).frame(height: 18)
-            ForEach(PhysicsLane.allCases, id: \.self) { lane in
-              row(lane, current: current, scale: scales[lane.scaleGroup] ?? 1)
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        Text(L.physicsLegend).foregroundStyle(.secondary)
+        losses
+      }
+      .font(.caption).padding(.leading, 6).padding(.vertical, 3)
+      .help(L.physicsHelp).accessibilityHint(Text(L.physicsHelp))
+      GeometryReader { geometry in
+        let rowHeight = max(minRowHeight, (geometry.size.height - 18) / Double(PhysicsLane.allCases.count))
+        ScrollView(.vertical) {
+          HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+              Text(L.physicsAtCursor).font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6).frame(height: 18)
+              ForEach(PhysicsLane.allCases, id: \.self) { lane in
+                row(lane, height: rowHeight, current: current, scale: scales[lane.scaleGroup] ?? 1)
+              }
+            }
+            .frame(width: nameWidth)
+            VStack(spacing: 0) {
+              ruler.frame(height: 18)
+              timeline(samples, rowHeight: rowHeight, window: window, scales: scales, ruler: ruler)
+                .frame(height: rowHeight * Double(PhysicsLane.allCases.count))
             }
           }
-          .frame(width: nameWidth)
-          VStack(spacing: 0) {
-            ruler.frame(height: 18)
-            timeline(samples, window: window, scales: scales, ruler: ruler)
-              .frame(height: rowHeight * Double(PhysicsLane.allCases.count))
-          }
+          .padding(.trailing, 8)
         }
       }
-      .padding(.trailing, trailing)
     }
     .background(Theme.wellBackground)
   }
 
-  private func row(_ lane: PhysicsLane, current: PhysicsV1?, scale: Double) -> some View {
+  private func row(_ lane: PhysicsLane, height: Double, current: PhysicsV1?, scale: Double) -> some View {
     let reading = current.map(lane.readout) ?? L.sensorValueNoSignal
     let range = lane.digital ? "" : " · ±" + String(format: "%.4g", scale)
     return HStack(spacing: 3) {
@@ -155,7 +158,7 @@ struct PhysicsPanel: View {
         .foregroundStyle(current == nil ? Color.secondary : Color.primary)
         .fixedSize()
     }
-    .padding(.horizontal, 4).frame(height: rowHeight)
+    .padding(.horizontal, 4).frame(height: height)
     .help(lane.title + " · " + reading + range)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(lane.title))
@@ -164,7 +167,8 @@ struct PhysicsPanel: View {
   }
 
   private func timeline(
-    _ samples: [PhysicsV1], window: PhysicsWindow, scales: [PhysicsLane: Double], ruler: AnalyzerRuler
+    _ samples: [PhysicsV1], rowHeight: Double, window: PhysicsWindow, scales: [PhysicsLane: Double],
+    ruler: AnalyzerRuler
   ) -> some View {
     Canvas { g, size in
       let w = size.width

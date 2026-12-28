@@ -44,6 +44,11 @@ final class RobotRun {
   /// A processor of its own drives, with its console, clock and diagram. A
   /// view of something the robot does not have is not shown.
   var motorController: Bool { robot.motion != nil }
+  /// There is an MCU console: that processor's, or what goes over the link to
+  /// one that the run stands in for.
+  var hasMcuConsole: Bool { motorController || mcuChannel != nil }
+  /// The channel that feeds it, as this run names it.
+  private(set) var mcuChannel: String?
   /// The emulated board has that processor, and the views of it.
   var hasMCUViews: Bool { hasBoard && motorController }
   private var linuxForm: RobotCatalog.Form? { hasLinux ? setup.linuxOption.form : nil }
@@ -257,6 +262,7 @@ final class RobotRun {
     mcuConsole = ShownConsole()
     changedParts = [:]
     commands = []
+    mcuChannel = nil
     if !running {
       rawOutputURL = nil
     }
@@ -515,6 +521,8 @@ final class RobotRun {
     /// The bench keeps none: its states have no end.
     let recording: URL?
     let snapshots: Snapshots
+    /// What the run is, as it says before its start.
+    let info: SessionReply
   }
 
   /// Start one run from explicit locations. `start()` supplies the app
@@ -561,7 +569,9 @@ final class RobotRun {
         let session = try EngineSession(runtime, configuration: request.configuration(pace: pace, record: files))
         files?.close()
         link.session = session
-        let opened = Opened(session: session, api: trace, recording: files?.events, snapshots: snapshots)
+        let opened = Opened(
+          session: session, api: trace, recording: files?.events, snapshots: snapshots,
+          info: try session.command(.info))
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self?.opened(opened, link: link, library: library) }
         }
@@ -606,14 +616,15 @@ final class RobotRun {
       robotLive.attach(opened.snapshots)
       brushes.attach(physics.shared)
     }
+    commands = opened.info.commands
+    mcuChannel = opened.info.mcuConsole
     read(opened.session, opened.snapshots, link: link)
-    send(.info, reply: { [self] reply in commands = reply.commands })
   }
 
   /// The run's rows, read on a thread of their own and taken from there.
   private func read(_ session: EngineSession, _ snapshots: Snapshots, link: SessionLink) {
     let control = control
-    var reader = RunReader(session: session, snapshots: snapshots, translation: RunTranslation(run: runs, byteTerminal: isBenchRun))
+    var reader = RunReader(session: session, snapshots: snapshots, translation: RunTranslation(run: runs, byteTerminal: isBenchRun, mcuConsole: mcuChannel))
     let thread = Thread { [weak self] in
       reader.read {
         // Once nothing more comes, ask how the run did.

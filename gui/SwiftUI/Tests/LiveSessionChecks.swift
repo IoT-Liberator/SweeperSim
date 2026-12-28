@@ -246,13 +246,21 @@ extension SessionChecks {
     tell(String(repeating: "y", count: 4096) + "\n")
     precondition(run.mcuLog.count == 4 && run.mcuLog[2].utf8.count == 4096 && run.mcuLog[3] == "yyyyy", "\(run.mcuLog.count)")
 
-    var board = RunTranslation(run: 2)
+    var board = RunTranslation(run: 2, mcuConsole: "mcu.usart1.tx")
     board.take(names: [name("mcu.usart1.tx")][...])
     let boardRun = RobotRun()
     var update = RunUpdate()
     board.take(console: [line("ab", ends: false), line("cd\r\n", ends: true), line("ef", ends: false)], &update)
     boardRun.apply(update)
     precondition(boardRun.mcuLog == ["abcd"], "\(boardRun.mcuLog)")
+    // The run names the channel of its MCU console: a link's, for one.
+    var link = RunTranslation(run: 3, mcuConsole: "linux.radio_link")
+    link.take(names: [name("linux.radio_link")][...])
+    let linkRun = RobotRun()
+    var told = RunUpdate()
+    link.take(console: [line("to the robot: dock", ends: true)], &told)
+    linkRun.apply(told)
+    precondition(linkRun.mcuLog == ["to the robot: dock"] && linkRun.log.isEmpty, "\(linkRun.log)")
     // A map on one line shows its start.
     var long = RunUpdate()
     let row = String(repeating: "#", count: 48)

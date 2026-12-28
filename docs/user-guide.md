@@ -18,15 +18,15 @@ What a hand can take off the robot (dust bin, mop cloth, water tank) is a checka
 
 ## Screens
 
-- **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
+- **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console and, for a robot and run that have them, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
 - **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
-- **Mechanics.** The 3D robot, without its station: orbit, zoom, top, underside and label views, brush preview. The right column of Simulation is beside it, with the joints' positions. Robots and their models are listed in [`robots/`](../robots/README.md).
+- **Mechanics.** Two views. **3D model** is the robot without its station: orbit, zoom, top, underside and label views, brush preview. **Physics** is the physics history. The right column of Simulation is beside both, with the joints' positions. Robots and their models are listed in [`robots/`](../robots/README.md).
 
 A console line longer than 200 characters, such as a robot's map, shows its beginning and an ellipsis. A recording has the whole line. With the MCU alone, which has no recording, a long line goes on in the next one.
 
-Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
+The physics history (wheel speed, suspension, wheel load, roll and pitch and more, sampled at 400 Hz) is recorded whichever screen is in front.
 
-A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU lanes or MCU clock, and its keys are the ones its description names. It has no MCU console either, except that a K10+ run from its flash image shows there, read only, what goes over the [link to its radio processor](../robots/k10-plus/README.md#the-link-to-the-radio-processor), one line for each frame. The robot map and typing at the Linux console need a run that offers them. A run of firmware libraries alone, without an emulated board, the S50's emulated Linux and the K10+'s emulated Linux give a map. The S50's emulated Linux takes typing, the K10+'s does not.
+A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, logic analyzer or MCU clock, and its keys are the ones its description names. It has no MCU console either, except that a K10+ run from its flash image shows there, read only, what goes over the [link to its radio processor](../robots/k10-plus/README.md#the-link-to-the-radio-processor), one line for each frame. The robot map and typing at the Linux console need a run that offers them. A run of firmware libraries alone, without an emulated board, the S50's emulated Linux and the K10+'s emulated Linux give a map. The S50's emulated Linux takes typing, the K10+'s does not.
 
 ### Scene controls
 
