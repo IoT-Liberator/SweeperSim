@@ -10,7 +10,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
-use sweepersim_gui_shared::drawing;
+use sweepersim_gui_shared::{consoles, drawing};
 use windows::Foundation::IReference;
 use windows::Foundation::PropertyValue;
 use windows_core::Interface;
@@ -46,33 +46,47 @@ impl Followed {
 
 impl Screen {
     /// A console follows its newest line until the reader scrolls away from it,
-    /// and follows again once scrolled back to the end.
+    /// and follows again once scrolled back to the end. The lines being read stay
+    /// where they are.
     pub(crate) fn console(&mut self, index: usize, key: &str, value: String) -> Result<()> {
         let view = get::<ScrollViewer>(&self.root, &format!("{key}Scroll"))?;
         let (offset, end) = (view.VerticalOffset()?, view.ScrollableHeight()?);
         let follow = self.followed[index].goes_on(offset, end);
         let target = get::<TextBlock>(&self.root, key)?;
-        let value = HSTRING::from(value);
-        let changed = target.Text()? != value;
-        if changed {
-            target.SetText(&value)?;
+        let old = target.Text()?;
+        let new = HSTRING::from(&value);
+        // How far the lines being read move up, as others go at the text's start.
+        let mut up = 0.;
+        if old != new {
+            if !follow {
+                let old = old.to_string();
+                let gone = consoles::moved_on(&old, &value).map_or(0, |(gone, _)| gone);
+                up = gone as f64 * target.ActualHeight()? / old.split('\n').count() as f64;
+            }
+            target.SetText(&new)?;
             view.UpdateLayout()?;
         }
+        let scroll = |to: f64| {
+            view.ChangeViewWithOptionalAnimation(
+                None::<&IReference<f64>>,
+                &PropertyValue::CreateDouble(to)?.cast::<IReference<f64>>()?,
+                None::<&IReference<f32>>,
+                true,
+            )
+        };
         self.followed[index] = if follow {
             let end = view.ScrollableHeight()?;
             if offset < end - 0.5 {
-                view.ChangeViewWithOptionalAnimation(
-                    None::<&IReference<f64>>,
-                    &PropertyValue::CreateDouble(end)?.cast::<IReference<f64>>()?,
-                    None::<&IReference<f32>>,
-                    true,
-                )?;
+                scroll(end)?;
             }
             Followed {
                 from: offset,
                 to: end,
             }
         } else {
+            if up > 0. {
+                scroll((offset - up).max(0.))?;
+            }
             Followed::NOT
         };
         Ok(())
