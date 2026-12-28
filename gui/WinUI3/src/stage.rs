@@ -22,7 +22,10 @@ pub(crate) struct Group {
     pub(crate) emission: [f32; 3],
     pub(crate) metal: f32,
     pub(crate) rough: f32,
-    pub(crate) pad: [f32; 3],
+    /// 1 for a robot, whose dark parts a dark window lifts; 0 for a house,
+    /// whose colours come out as they are.
+    pub(crate) lift: f32,
+    pub(crate) pad: [f32; 2],
 }
 #[repr(C)]
 pub(crate) struct Uniforms {
@@ -56,7 +59,7 @@ pub struct Stage {
     pub variation: usize,
 }
 /// The model as the renderer takes it: vertices, draw ranges and images.
-fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
+fn prepare(model: &Model, lift: f32) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
     let n = model.vertices.len() / 32;
     let mut bytes = Vec::with_capacity(n * 52);
     for v in model.vertices.chunks_exact(32) {
@@ -84,7 +87,8 @@ fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
                 emission: mat.emission,
                 metal: mat.metalness,
                 rough: mat.roughness,
-                pad: [0.; 3],
+                lift,
+                pad: [0.; 2],
             }
         })
         .collect();
@@ -119,7 +123,7 @@ impl Stage {
         if self.gpu.is_none() {
             self.gpu = Some(Renderer::new().map_err(dx)?);
         }
-        let (bytes, groups, images) = prepare(&model);
+        let (bytes, groups, images) = prepare(&model, 1.);
         self.gpu
             .as_mut()
             .unwrap()
@@ -218,7 +222,7 @@ impl Stage {
                 renderer.upload(&vertex, &[], Vec::new(), &[]).map_err(dx)?;
             }
             Display::Drawing(model) => {
-                let (bytes, groups, images) = prepare(model);
+                let (bytes, groups, images) = prepare(model, 0.);
                 renderer
                     .upload(&bytes, &model.indices, groups, &images)
                     .map_err(dx)?;
@@ -240,7 +244,7 @@ impl Stage {
             return Ok(None);
         };
         if lacks {
-            let (bytes, groups, images) = prepare(&model);
+            let (bytes, groups, images) = prepare(&model, 1.);
             self.gpu
                 .as_mut()
                 .unwrap()
