@@ -138,7 +138,7 @@ mod tests {
                 k10.robot_map,
                 k10.console_input
             ),
-            (false, false, false, false)
+            (false, false, true, false)
         );
         assert_eq!(k10.keys, [true, true, false]);
         // With a firmware library the analyzer has its keys and bumpers, and
@@ -173,8 +173,12 @@ mod tests {
 
     #[test]
     fn a_map_mode_holds_only_where_the_run_tells_a_map() {
-        assert_eq!(of("switchbot_k10_plus", "an-image").map_mode(1), 0);
-        assert_eq!(of("roborock_s50", "an-image").map_mode(1), 1);
+        let without = Parts {
+            robot_map: false,
+            ..Parts::default()
+        };
+        assert_eq!(without.map_mode(1), 0);
+        assert_eq!(of("switchbot_k10_plus", "an-image").map_mode(1), 1);
     }
 
     #[test]

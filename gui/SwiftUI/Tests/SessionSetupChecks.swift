@@ -387,7 +387,7 @@ extension SessionChecks {
       let request = try one.request(scene: image, bundled: full)
       precondition(request.kind == .board && request.slots == [k10.linux!.slot: .flashImage(image)])
       run.apply(one)
-      precondition(run.hasBoard && !run.hasMCUViews && !run.tellsMap && !run.consoleTakesInput)
+      precondition(run.hasBoard && !run.hasMCUViews && run.tellsMap && !run.consoleTakesInput)
     } else {
       precondition(k10.engine?.librariesOnly != nil && one.apOptions.count == 1)
     }

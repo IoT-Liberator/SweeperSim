@@ -187,7 +187,9 @@ struct RobotMapComparison: View {
       HStack {
         if let sceneFile, sceneFile.mesh == nil || scan != nil {
           VStack(alignment: .leading, spacing: 3) {
-            Text(RobotMapText.orientation(run.robotMap.fit)).monospacedDigit()
+            if !run.robotMap.unplaced {
+              Text(RobotMapText.orientation(run.robotMap.fit)).monospacedDigit()
+            }
             if scan != nil { Text(L.mapIdealLegend) }
           }
           .font(.callout).foregroundStyle(.secondary)

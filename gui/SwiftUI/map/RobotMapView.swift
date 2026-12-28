@@ -50,6 +50,7 @@ enum RobotMapText {
 
   /// How well the robot's map lines up with the scene, or why it does not yet.
   static func alignment(_ map: RobotMapModel) -> String {
+    if map.unplaced { return L.mapUnplaced }
     if let fit = map.fit {
       return L.mapAligned(
         n: fit.pairs, rms: String(format: "%.1f", fit.rms * 100), peak: String(format: "%.1f", fit.peak * 100),

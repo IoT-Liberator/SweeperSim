@@ -171,6 +171,6 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     } else if s.map.fitted() {
         map(p, s, Some(&pr), (0., 0.), w, h, true, None)
     } else {
-        p.center(w / 2., h / 2. - 8., &s::map_move_further(), Muted)
+        p.paragraph(w / 2., h / 2. - 8., w - 16., &s.map.unfitted(), Muted)
     }
 }

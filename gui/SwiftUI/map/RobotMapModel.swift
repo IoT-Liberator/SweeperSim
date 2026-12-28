@@ -114,6 +114,8 @@ struct RobotMapModel: Equatable, Sendable {
   var path = [SIMD2<Double>]()
   var pairCount = 0
   var fit: RobotMapFit?
+  /// The map comes without a pose: it never gets a fit.
+  var unplaced = false
   /// Virtual seconds of the newest change.
   var time: Double?
 
@@ -126,6 +128,7 @@ struct RobotMapModel: Equatable, Sendable {
     withUnsafeMutableBytes(of: &head) { $0.copyBytes(from: block[..<headSize]) }
     let t = Double(head.ns) / 1e9
     time = t
+    unplaced = rowText(head.why) == "unplaced"
     switch head.status {
     case SWEEPERSIM_MAP_OK: status = .ok
     case SWEEPERSIM_MAP_EMPTY: status = .empty

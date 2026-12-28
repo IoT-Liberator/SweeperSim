@@ -90,6 +90,19 @@ extension SessionChecks {
 
   /// A synthetic division into two rooms, into the model, the pictures and
   /// the map layer.
+  /// A map that says it comes without a pose is not waited for.
+  static func checkUnplacedMap() {
+    var head = sweepersim_map_v1()
+    head.status = SWEEPERSIM_MAP_NONE
+    var map = RobotMapModel()
+    map.take(block: mapBlock(head, cells: []))
+    precondition(!map.unplaced && RobotMapText.alignment(map) != L.mapUnplaced)
+    withUnsafeMutableBytes(of: &head.why) { $0.copyBytes(from: "unplaced".utf8) }
+    map.take(block: mapBlock(head, cells: []))
+    precondition(map.unplaced && RobotMapText.alignment(map) == L.mapUnplaced)
+    print("UNPLACED_MAP_OK says that it has no pose")
+  }
+
   @MainActor static func checkRooms() {
     var head = sweepersim_map_v1()
     head.status = SWEEPERSIM_MAP_OK

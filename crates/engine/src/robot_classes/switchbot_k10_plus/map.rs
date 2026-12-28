@@ -9,10 +9,12 @@
 //! (64 bits each) at which the cells begin, end, and their room ends. The cells
 //! are width x height bytes, row by row from the lowest y: 0 free, 100 wall,
 //! 255 unknown. The addresses are the program's own: the guest's page tables
-//! (4 KiB pages, three levels) say which memory is behind them.
+//! (4 KiB pages, three levels) say which memory is behind them. The cells may
+//! lie in a 2 MiB or 1 GiB block; a record in one is not found, as the search
+//! climbs from a record's page through tables of pages only.
 
 use crate::{
-    host::{MapGrid, MapRead, MAP_EMPTY, MAP_NONE, MAP_OK},
+    host::{MapGrid, MapRead, MAP_EMPTY, MAP_NONE, MAP_OK, MAP_UNPLACED},
     observe::readouts::Readouts,
     robot_classes::MapRequest,
     tick,
@@ -37,6 +39,8 @@ const PAGE: u64 = 4096;
 /// leads to a table or a page.
 const ADDRESS: u64 = 0x0000_ffff_ffff_f000;
 const LEADS_ON: u64 = 3;
+/// What an entry above the last level says that is itself a block of memory.
+const BLOCK: u64 = 1;
 const CELL_M: f64 = 0.05;
 /// The words of a record, and the widest and largest grid taken for one.
 const RECORD_WORDS: usize = 6;
@@ -95,6 +99,10 @@ fn translate(ram: &Ram, table: u64, address: u64) -> Option<u64> {
     let mut at = table.checked_mul(PAGE)?;
     for shift in [30, 21, 12] {
         let entry = word(ram, at + (address >> shift & 511) * 8)?;
+        if shift > 12 && entry & LEADS_ON == BLOCK {
+            let within = (1 << shift) - 1;
+            return Some((entry & ADDRESS & !within) + (address & within));
+        }
         if entry & LEADS_ON != LEADS_ON {
             return None;
         }
@@ -285,14 +293,14 @@ impl Reading {
         ram: impl Deref<Target = Ram> + Send + 'static, request: MapRequest, readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         let (due, reads) = sync_channel(1);
-        readouts.posted.map(&MapRead::state(0, MAP_NONE, ""));
+        readouts.posted.map(&MapRead::state(0, MAP_NONE, MAP_UNPLACED));
         let thread = std::thread::Builder::new().name("k10-map".into());
         let spawned = thread.spawn(move || {
             let mut finder = Finder::default();
             for ns in reads {
                 if let Some(grid) = finder.read(&ram) {
                     let status = if grid.is_some() { MAP_OK } else { MAP_EMPTY };
-                    readouts.posted.map(&MapRead { grid, ..MapRead::state(ns, status, "") });
+                    readouts.posted.map(&MapRead { grid, ..MapRead::state(ns, status, MAP_UNPLACED) });
                 }
             }
         });
@@ -481,6 +489,32 @@ mod tests {
         assert_eq!(found(&guest, &mut finder).width, 40);
     }
 
+    /// The first 2 MiB of the memory mapped as one block, then as the start of
+    /// a block of 1 GiB.
+    #[test]
+    fn cells_in_a_block_are_followed() {
+        for (shift, cells_at) in [(21, 0x5_0200_0000u64), (30, 0x7_0000_0000)] {
+            let mut guest = Guest::new();
+            let mut table = TOP * PAGE;
+            if shift == 21 {
+                guest.entry(cells_at);
+                table = guest.word(table + (cells_at >> 30 & 511) * 8) & !(PAGE - 1);
+            }
+            guest.set_word(table + (cells_at >> shift & 511) * 8, BLOCK);
+            // Memory the guest's pages are not handed out from.
+            let held = 0x10_0000;
+            guest.grid(RECORD, CELLS, 90, [0.0; 2], &room());
+            for (at, eight) in (held..).step_by(8).zip(room().chunks(8)) {
+                guest.set_word(at, u64::from_le_bytes(std::array::from_fn(|i| eight.get(i).copied().unwrap_or(0))));
+            }
+            let record = guest.physical(RECORD);
+            for (i, address) in [cells_at + held, cells_at + held + 9000, cells_at + held + 9000].iter().enumerate() {
+                guest.set_word(record + 24 + i as u64 * 8, *address);
+            }
+            assert_eq!(found(&guest, &mut Finder::default()).width, 40, "block of 1 << {shift}");
+        }
+    }
+
     #[test]
     fn the_map_is_posted_only_while_it_is_asked_for() {
         let mut guest = Guest::new();
@@ -493,6 +527,7 @@ mod tests {
         let mut posted = || {
             let taken = readouts.posted.read_map(0, &mut block).unwrap();
             let (head, ..) = MapHead::split(&block[..taken.count]).unwrap();
+            assert!(head.why.starts_with(b"unplaced\0"));
             (head.status, head.width, head.pose_valid, head.fitted)
         };
         reading.at(0, 0);

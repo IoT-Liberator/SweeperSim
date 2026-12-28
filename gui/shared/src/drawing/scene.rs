@@ -35,7 +35,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         if s.map.fitted() {
             map(p, s, Some(&pr), (0., 0.), w, h, false, under)
         } else {
-            p.label(14., h - 26., &s::map_move_further(), Muted)
+            p.label(14., h - 26., &s.map.unfitted(), Muted)
         }
     } else if f.robot && s.map.fitted() && !(f.solid && f.iso) {
         map(p, s, Some(&pr), (0., 0.), w, h, true, under)

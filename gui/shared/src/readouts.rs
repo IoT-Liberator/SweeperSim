@@ -289,7 +289,7 @@ impl Session {
                 &format!("{:.2}", m.head.peak * 100.),
             )
         } else {
-            s::map_move_further()
+            m.unfitted()
         };
         format!(
             "{}   ·   {fit}",

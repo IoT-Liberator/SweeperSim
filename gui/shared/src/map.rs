@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The map and the path the robot itself believes in, and how they lie in the
 //! scene. Metres of the robot's own map.
-use sweepersim_engine::{derived::RoomLabel, host::MapHead};
+use crate::strings as s;
+use sweepersim_engine::{
+    derived::RoomLabel,
+    host::{MapHead, MAP_UNPLACED},
+};
 
 #[derive(Default)]
 pub struct RobotMap {
@@ -46,6 +50,15 @@ impl RobotMap {
         self.head.fitted == 1
     }
 
+    /// Why the map does not lie in the scene, while it does not.
+    pub fn unfitted(&self) -> String {
+        if self.head.why.starts_with(MAP_UNPLACED.as_bytes()) {
+            s::map_unplaced()
+        } else {
+            s::map_move_further()
+        }
+    }
+
     /// Where the believed place `(x, y)` lies in the scene.
     pub fn place(&self, x: f64, y: f64) -> (f64, f64) {
         let (sn, cs) = self.head.angle.sin_cos();
@@ -67,6 +80,14 @@ impl RobotMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_without_a_pose_is_not_waited_for() {
+        let mut map = RobotMap::default();
+        assert_eq!(map.unfitted(), s::map_move_further());
+        map.head.why[..MAP_UNPLACED.len()].copy_from_slice(MAP_UNPLACED.as_bytes());
+        assert_eq!(map.unfitted(), s::map_unplaced());
+    }
 
     #[test]
     fn a_block_of_bytes_is_cells_rooms_and_labels() {

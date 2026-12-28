@@ -228,6 +228,7 @@ waiting = "Waiting for the robot's map…"
 not_created = "The robot has not made a map yet"
 poses_wanted = { args = { n = "int", m = "int" }, plural = "m", one = "Waiting for alignment: {n} of {m} pose", other = "Waiting for alignment: {n} of {m} poses" }
 move_further = "Waiting for alignment: move the robot further"
+unplaced = "This map has no pose, so it is not laid over the house."
 aligned = { args = { n = "int", rms = "str", peak = "str", deg = "str" }, plural = "n", one = "Aligned from {n} pose · error {rms} cm RMS, {peak} cm peak · rotation {deg}°", other = "Aligned from {n} poses · error {rms} cm RMS, {peak} cm peak · rotation {deg}°" }
 computing = "Computing the ideal scan…"
 ideal_failed = "The ideal scan cannot be computed for this scene and robot."

@@ -29,6 +29,7 @@ struct SessionChecks {
     checkSceneCamera()
     checkMapLayer()
     checkRooms()
+    checkUnplacedMap()
     checkTraceDemand()
     checkMiddleMap()
     try checkReferenceScan(runtime: viewLibrary)

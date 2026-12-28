@@ -361,7 +361,9 @@ typedef struct {
     uint32_t rooms, reserved;
     double angle, tx, ty; /* true = rotate(believed, angle) + (tx, ty) */
     double rms, peak;     /* how far the paired poses stay apart, m */
-    char why[32];         /* UTF-8, ended by a zero byte: why it is unreadable */
+    char why[32];         /* UTF-8, ended by a zero byte: why it is unreadable,
+                             or, with any other status, "unplaced": the map
+                             comes without a pose and never gets a fit */
 } sweepersim_map_v1;
 typedef struct {
     uint32_t id;

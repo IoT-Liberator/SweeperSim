@@ -142,6 +142,8 @@ pub const MAP_OK: u32 = 0;
 pub const MAP_EMPTY: u32 = 1;
 pub const MAP_NONE: u32 = 2;
 pub const MAP_UNREADABLE: u32 = 3;
+/// Why a map is never laid over the scene: it comes without a pose.
+pub const MAP_UNPLACED: &str = "unplaced";
 
 /// The head of the robot's own map. `width * height` pairs of bytes follow, a
 /// cell's class and its room, row by row from the lowest, and then `rooms`

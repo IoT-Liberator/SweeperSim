@@ -467,7 +467,8 @@ impl Host {
 
     /// Guest RAM for a reader that does not wait for the guest to stand still:
     /// it may be written while read, and what is read need not agree with
-    /// itself.
+    /// itself. No restart happens while it is held: the K10+'s host, which
+    /// takes it, ends its run at a guest's reset.
     pub fn ram_words(&self) -> RamWords {
         // The RAM is page aligned and whole pages long.
         RamWords { _map: self.map.clone(), first: self.region.ram().cast(), words: self.region.ram_len() / 8 }
