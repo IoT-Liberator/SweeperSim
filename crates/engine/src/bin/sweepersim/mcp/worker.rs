@@ -621,9 +621,12 @@ impl Worker {
             },
             None => match command["forward_m_s"].as_f64() {
                 Some(forward_m_s) => Input::Drive { forward_m_s, yaw_rad_s: command["yaw_rad_s"].as_f64().unwrap_or(0.0) },
-                None => Input::Button {
-                    id: command["button"].as_str().unwrap_or("").into(),
-                    hold: VirtualDuration(command["hold_ns"].as_u64().unwrap_or(0)),
+                None => match command["command"].as_str() {
+                    Some(id) => Input::Command { id: id.into() },
+                    None => Input::Button {
+                        id: command["button"].as_str().unwrap_or("").into(),
+                        hold: VirtualDuration(command["hold_ns"].as_u64().unwrap_or(0)),
+                    },
                 },
             },
         };

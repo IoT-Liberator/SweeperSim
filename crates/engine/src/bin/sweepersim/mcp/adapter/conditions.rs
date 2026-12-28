@@ -47,6 +47,7 @@ pub(super) fn build_input(
         Some("fault") => &["fault", "target", "values", "active", "at_ms", "for_ms"],
         Some("uart") => &["port", "text", "bytes_hex", "at_ms"],
         Some("drive") => &["forward_m_s", "yaw_rad_s", "at_ms"],
+        Some("command") => &["command", "at_ms"],
         _ => &["button", "hold", "at_ms"],
     };
     let unused = args.as_object().into_iter().flatten().map(|(k, _)| k.as_str())
@@ -67,6 +68,16 @@ pub(super) fn build_input(
             input["port"] = port.clone();
         }
         input
+    } else if args["kind"] == "command" {
+        let id = args["command"].as_str().ok_or_else(|| invalid("A command input needs command."))?;
+        if !board || !robot.commands.iter().any(|command| command.id == id) {
+            let ids: Vec<&str> = robot.commands.iter().map(|command| command.id).collect();
+            return Err(Fail::new("unsupported", "This session takes no such command.").hint(match ids[..] {
+                [] => "This robot takes none.".into(),
+                _ => format!("A flash image of this robot takes: {}.", ids.join(", ")),
+            }));
+        }
+        json!({"command":id})
     } else if args["kind"] == "drive" {
         if !board {
             return Err(Fail::new("unsupported", "Firmware libraries drive their own wheels.")

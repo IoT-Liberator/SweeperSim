@@ -114,3 +114,24 @@ fn a_misspelt_option_names_the_nearest_one() {
     assert_eq!(said(&["--zzzzzzzz=1"]), "unknown option --zzzzzzzz");
     assert_eq!(said(&["--for"]), "--for needs a value");
 }
+
+#[test]
+fn commands_come_from_the_flag_or_the_file_in_their_order() {
+    let at = |ms: u64, id: &str| TimedCommand { at: VirtualTime(ms * 1_000_000), id: id.into() };
+    let args = ["--command-at", "2m", "clean", "--trace", "--command-at", "250s", "dock"].map(String::from);
+    let spec = parse(&args).unwrap();
+    assert!(spec.trace);
+    assert_eq!(spec.commands, [at(120_000, "clean"), at(250_000, "dock")]);
+    assert_eq!(parse(&["--command-at=1500ms dock".into()]).unwrap().commands, [at(1500, "dock")]);
+    let mut from_file = RunSpec::default();
+    for (key, value) in toml("[run]\ncommands = [\"2m clean\", \"250s dock\"]\n").unwrap() {
+        set(&mut from_file, &key, value, Path::new("")).unwrap();
+    }
+    assert_eq!(from_file.commands, spec.commands);
+    for bad in [&["--command-at", "1s"][..], &["--command-at", "soon", "clean"], &["--command-at=clean"]] {
+        let args: Vec<String> = bad.iter().map(|word| word.to_string()).collect();
+        assert!(parse(&args).is_err(), "{bad:?}");
+    }
+    let valued = parse(&["--command-at", "1s", "clean:room=2"].map(String::from)).unwrap_err();
+    assert!(valued.contains("the command clean takes no values"), "{valued}");
+}

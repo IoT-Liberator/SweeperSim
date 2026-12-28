@@ -63,6 +63,8 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --pace realtime|max|N      host pacing (default max); emulated: realtime or max
   --press-start-at TIME      press Start/Clean at a virtual time (emulated: 120s only)
   --press-hold DURATION      how long the button is held (default 250ms)
+  --command-at TIME ID       give a command of the phone app at a virtual time, repeatable: clean
+                             or dock, on the K10+ run from a flash image
   --trace                    optional producers: MCU bus events (emulated), lidar frames (firmware libraries)
   --send CHANNEL=HEX[@TIME]  bytes for a serial port, repeatable; the MCU alone takes them on
                              mcu.usart1.rx (service console; with a time, as the firmware has
