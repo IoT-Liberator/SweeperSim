@@ -127,9 +127,12 @@ mod tests {
     #[test]
     fn a_robot_without_a_motor_controller_has_none_of_its_views() {
         let k10 = of("switchbot_k10_plus", "an-image");
+        // Its image tells a map where this computer can run it.
+        let robot = crate::catalog::robot("switchbot_k10_plus").unwrap();
+        let runs = robot.processors.iter().any(|p| !p.images.is_empty());
         assert_eq!(
             (k10.motor_controller, k10.robot_map, k10.console_input),
-            (false, true, false)
+            (false, runs, false)
         );
         assert_eq!(k10.keys, [true, true, false]);
         // A firmware library tells its map, and adds no motor controller.
@@ -168,7 +171,7 @@ mod tests {
             ..Parts::default()
         };
         assert_eq!(without.map_mode(1), 0);
-        assert_eq!(of("switchbot_k10_plus", "an-image").map_mode(1), 1);
+        assert_eq!(of("roborock_s50", "an-image").map_mode(1), 1);
     }
 
     #[test]
