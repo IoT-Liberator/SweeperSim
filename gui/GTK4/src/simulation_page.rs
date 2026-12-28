@@ -284,7 +284,7 @@ pub(crate) fn column_split(content: &impl IsA<gtk::Widget>) -> adw::OverlaySplit
         .build()
 }
 
-/// The joint values, in the column while the Mechanics page is in front.
+/// The joint values, in the column beside the model and the graphs.
 pub(crate) fn joints_card(details: &gtk::Box) -> (gtk::Box, gtk::Label) {
     let card = bx(V, 4);
     card.add_css_class("card");

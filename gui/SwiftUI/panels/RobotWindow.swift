@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 // The main window: title, toolbar, inspector and status bar around the
-// Simulation, MCU Focus and Mechanics screens.
+// Simulation, MCU Focus, 3D Model and Physics screens.
 
 struct RobotWindow: View {
   @ObservedObject var ui: RobotUI
@@ -31,10 +31,11 @@ struct RobotWindow: View {
           .opacity(ui.screen == .simulation ? 1 : 0)
           .disabled(ui.screen != .simulation)
           .accessibilityHidden(ui.screen != .simulation)
-        if ui.screen == .mcuFocus {
-          McuFocusScreen(ui: ui, run: run)
-        } else if ui.screen == .mechanics {
-          MechanicsScreen(ui: ui, run: run, physics: ui.physics)
+        switch ui.screen {
+        case .simulation: EmptyView()
+        case .mcuFocus: McuFocusScreen(ui: ui, run: run)
+        case .model: ModelScreen(run: run, state: ui.modelView)
+        case .physics: PhysicsScreen(run: run, state: ui.physics)
         }
       }
       Divider()
@@ -80,14 +81,16 @@ struct RobotWindow: View {
     .onAppear { ui.loadScene() }
     .onChange(of: run.running) { _, started in
       guard started else { return }
+      ui.modelView.preview = nil
       ui.analyzer.cursor = nil
       ui.physics.cursor = nil
     }
+    .onChange(of: run.robot) { ui.modelView.preview = nil }
     .onChange(of: wantsTrace, initial: true) { _, wanted in run.viewNeedsTrace = wanted }
   }
 
-  /// The inspector belongs to the Simulation and Mechanics screens; MCU Focus
-  /// has none, and its open state is kept for the way back.
+  /// The inspector belongs to every screen but MCU Focus, which has none; its
+  /// open state is kept for the way back.
   private var inspectorBinding: Binding<Bool> {
     Binding(
       get: { ui.screen != .mcuFocus && ui.inspectorShown },
@@ -165,14 +168,16 @@ struct RobotToolbar: ToolbarContent {
     .sharedBackgroundVisibility(.hidden)
 
     ToolbarItem(placement: .principal) {
+      let screens = RobotScreen.offered(mcuViews: run.hasMCUViews)
       Picker("", selection: $ui.screen) {
-        ForEach(RobotScreen.allCases.filter { $0 != .mcuFocus || run.hasMCUViews }) { screen in
+        ForEach(screens) { screen in
           Text(screen.title).tag(screen)
         }
       }
       .pickerStyle(.segmented).labelsHidden()
-      .frame(width: 316)
-      .help(screenTip)
+      // As wide as its segments, and no wider.
+      .fixedSize()
+      .help(screenTip(screens))
       .accessibilityLabel(Text(L.screenPicker))
     }
 
@@ -191,8 +196,8 @@ struct RobotToolbar: ToolbarContent {
 
 private func speedTitle(_ speed: Double) -> String { String(format: "%g×", speed) }
 
-private var screenTip: String {
-  zip(RobotScreen.allCases, 1...).map { L.cmdTip(action: $0.title, shortcut: "⌘\($1)") }.joined(separator: ", ")
+private func screenTip(_ screens: [RobotScreen]) -> String {
+  screens.map { L.cmdTip(action: $0.title, shortcut: "⌘\($0.shortcut)") }.joined(separator: ", ")
 }
 
 /// The scene and the run's phase in lower case; the phase alone without a scene.

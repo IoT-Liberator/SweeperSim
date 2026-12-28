@@ -161,7 +161,7 @@ extension SessionChecks {
     precondition(wanted(true, false, false), "MCU Focus draws the counts")
     precondition(wanted(false, true, true), "the analyzer or bytes tab on screen")
     precondition(!wanted(false, true, false), "a console tab of the narrow dock, or no analyzer")
-    precondition(!wanted(false, false, true), "Mechanics covers the dock")
+    precondition(!wanted(false, false, true), "3D Model covers the dock")
     var spans = TraceGaps()
     spans.start(at: 5)
     precondition(spans.isEmpty)

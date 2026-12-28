@@ -11,14 +11,13 @@ Rules the three apps follow. What a user sees is described in the [user guide](u
 
 ## Screens and layout
 
-Every app has **Simulation**, **MCU Focus** and **Mechanics**, and session settings. A running session continues when you change screen or open the settings.
+Every app has **Simulation**, **MCU Focus**, **3D Model** and **Physics**, and session settings. A running session continues when you change screen or open the settings.
 
 | | macOS | Windows | Fedora |
 | --- | --- | --- | --- |
 | Screen switch | Segmented control in the toolbar | `NavigationView` | `AdwViewSwitcher` |
 | Session settings | Sheet | Page over the window | Dialog |
-| Side column, on Simulation and Mechanics (joint values in Mechanics) | Inspector | Sidebar | Overlay sidebar |
-| Mechanics views, 3D model and Physics | Segmented control | `ComboBox` | `GtkStackSwitcher` |
+| Side column, on every screen but MCU Focus (joint values on 3D Model and Physics) | Inspector | Sidebar | Overlay sidebar |
 | Consoles and analyzer (no analyzer where the run has none) | Dock, height adjustable | Dock of fixed height; in a small window it can be hidden | Resizable pane |
 | Narrow window | Window at least 1100 × 700. The dock becomes tabs when it is under 880 wide or 190 high | Window at least 1100 × 700, less on a smaller screen. Below 1110 wide the sidebar moves under the scene; dock becomes pages, also below 735 high | Window at least 790 × 640. Below 1090 wide the sidebar folds, the switcher moves to the bottom and the dock becomes tabs |
 
@@ -46,9 +45,9 @@ The interface is English. Every text of the three apps, and of the engine's refu
 
 | | What is done |
 | --- | --- |
-| macOS | Labels and values on the scene, telemetry tiles, sensor callouts, analyzer channels and diagram nodes; decorative drawings hidden; adjustable dock divider; "out of sync" is announced; sync state has a symbol as well as a colour; keyboard control of the physics timeline; buttons for orbit and zoom in Mechanics |
+| macOS | Labels and values on the scene, telemetry tiles, sensor callouts, analyzer channels and diagram nodes; decorative drawings hidden; adjustable dock divider; "out of sync" is announced; sync state has a symbol as well as a colour; keyboard control of the physics timeline; buttons for orbit and zoom on 3D Model |
 | Windows | Automation names on controls and drawing surfaces; a spoken sensor summary; access keys on the command bar; settings messages are a polite live region |
-| Fedora | Accessible labels on drawing areas; a spoken sensor summary; tooltips; the 3D view takes arrows, `+`, `-` and Home; Escape closes the Mechanics selector |
+| Fedora | Accessible labels on drawing areas; a spoken sensor summary; tooltips; the 3D view takes arrows, `+`, `-` and Home; Escape closes the 3D Model selector |
 
 What is missing is in [known limits](known-limits.md#apps).
 
@@ -62,7 +61,7 @@ What is missing is in [known limits](known-limits.md#apps).
 | ⌘. | Stop |
 | ⌘→ | Step (MCU bench) |
 | ⌘R | Reset (MCU bench) |
-| ⌘1, ⌘2, ⌘3 | Simulation, MCU Focus, Mechanics |
+| ⌘1, ⌘2, ⌘3, ⌘4 | Simulation, MCU Focus, 3D Model, Physics |
 | ⌥⌘0 | Show or hide the inspector |
 | ⌥⌘M, ⌥⌘L | Show or hide MCU, Linux channels |
 | ⌘O | Open scene (while stopped) |
@@ -80,7 +79,7 @@ What is missing is in [known limits](known-limits.md#apps).
 | Ctrl+. | Stop |
 | Ctrl+R | Restart the session |
 | F8 | Step |
-| Ctrl+1, Ctrl+2, Ctrl+3 | Simulation, MCU Focus, Mechanics |
+| Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4 | Simulation, MCU Focus, 3D Model, Physics |
 | Ctrl+O | Session settings |
 | Alt+A, Alt+B, Alt+C | Physical keys |
 | Alt+V | Speed |
@@ -99,7 +98,7 @@ A focused control handles its keys first.
 | Ctrl+. | Stop |
 | Ctrl+R | Restart the session |
 | F8 | Step |
-| Ctrl+1, Ctrl+2, Ctrl+3 | Simulation, MCU Focus, Mechanics |
+| Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4 | Simulation, MCU Focus, 3D Model, Physics |
 | Ctrl+O | Open scene (restarts the session) |
 | Ctrl+, | Session settings |
 | Ctrl+I | Robot sidebar |

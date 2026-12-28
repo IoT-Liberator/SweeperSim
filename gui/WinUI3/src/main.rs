@@ -6,14 +6,16 @@ mod dock;
 mod gpu;
 mod input;
 mod mcu_page;
-mod mechanics_page;
+mod model_page;
 mod panels;
+mod physics_page;
 mod scene_canvas;
 mod self_test;
 mod setup;
 mod simulation_page;
 mod stage;
 mod window;
+use crate::panels::{MODEL, PHYSICS};
 use crate::window::{build, density, filled, set_icon};
 use naui_core::{Color, Painter, Point, Rect};
 use naui_windows::{Canvas, Ui, Window};
@@ -88,7 +90,6 @@ pub(crate) struct Screen {
     pub(crate) setup_options: RefCell<[(String, Vec<String>); 3]>,
     /// The house last seen on the settings page.
     pub(crate) setup_house: std::cell::Cell<usize>,
-    pub(crate) chart: bool,
     pub(crate) history: u64,
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
@@ -272,12 +273,11 @@ impl Screen {
             "Under" => self.stage.camera.preset(2),
             "Label" if self.stage.has_plate() => self.stage.camera.preset(3),
             "Fit" => self.stage.camera.preset(0),
-            "Sim" | "Focus" | "Mech" => {
-                self.view = match cmd {
-                    "Sim" => 0,
-                    "Focus" => 1,
-                    _ => 2,
-                };
+            "Sim" | "Focus" | "Model" | "Physics" => {
+                self.view = panels::VIEWS
+                    .iter()
+                    .position(|view| *view == cmd)
+                    .expect("a view");
                 self.select_view()?;
                 self.update_panels()?;
             }
@@ -290,12 +290,12 @@ impl Screen {
             self.wiring(p);
             return;
         }
-        if self.view == 2 && self.chart {
+        if self.view == PHYSICS {
             self.history_plots(p);
             return;
         }
         let s = &self.sim;
-        if self.view == 2 {
+        if self.view == MODEL {
             let dark = self
                 .root
                 .ActualTheme()
@@ -315,7 +315,7 @@ impl Screen {
         self.sim.poll();
         let delta = self.last.elapsed().as_secs_f64().min(0.1);
         self.last = Instant::now();
-        if self.view == 2 {
+        if self.view == MODEL {
             self.update_preview(delta)?;
         }
         if self.closing && !self.busy() {
@@ -333,7 +333,7 @@ impl Screen {
     }
     /// The panels, the other windows and the title, as they are now.
     pub(crate) fn show_changes(&mut self) -> Result<()> {
-        if self.view == 2 {
+        if self.view == MODEL {
             self.update_preview(0.)?;
         }
         self.refresh = Instant::now();

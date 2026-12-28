@@ -3,32 +3,26 @@ import QuartzCore
 import SceneKit
 import SwiftUI
 
-/// The Mechanics screen: the robot's 3D model or its physics graphs.
-struct MechanicsScreen: View {
-  @ObservedObject var ui: RobotUI
+/// The 3D Model screen: a robot's model, its camera and its brushes.
+struct ModelScreen: View {
   let run: RobotRun
-  @ObservedObject var physics: PhysicsViewState
+  @ObservedObject var state: ModelViewState
   @ObservedObject private var history: PhysicsHistory
   @Environment(\.colorScheme) private var scheme
-  @State private var preview: RobotChoice?
-  @State private var camera = OrbitCamera()
-  @State private var spinning = BrushDrive(main: true, side: true)
-  @State private var slow = false
   @State private var rig: MechanicsRig?
   /// The robot `rig` was read for, and whether reading it failed.
   @State private var loaded: String?
   @State private var failed = false
 
-  init(ui: RobotUI, run: RobotRun, physics: PhysicsViewState) {
-    self.ui = ui
+  init(run: RobotRun, state: ModelViewState) {
     self.run = run
-    self.physics = physics
+    self.state = state
     history = run.physics
   }
 
   /// The session's robot; at rest, any other can be looked at, never animated
   /// with another robot's samples.
-  private var shown: RobotChoice { run.running ? run.robot : preview ?? run.robot }
+  private var shown: RobotChoice { run.running ? run.robot : state.preview ?? run.robot }
 
   private var choices: [RobotChoice] {
     RobotChoice.all + (run.robot.file == nil ? [] : [run.robot])
@@ -42,58 +36,23 @@ struct MechanicsScreen: View {
   private var brushPreview: Bool { !run.running && sample == nil }
 
   private var status: String {
-    guard sample != nil else { return run.running ? L.sensorValueNoSignal : L.mechNeutral }
-    guard run.running else { return L.mechLast }
-    return run.paused ? L.phasePaused : L.mechLive
+    guard sample != nil else { return run.running ? L.sensorValueNoSignal : L.modelNeutral }
+    guard run.running else { return L.modelLast }
+    return run.paused ? L.phasePaused : L.modelLive
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      viewBar
-      Divider()
-      switch ui.mechanicsView {
-      case .model: model
-      case .physics:
-        PhysicsPanel(history: history, cursor: $physics.cursor, span: physics.span)
-      }
-    }
-    .background(Theme.panel)
-    .onChange(of: run.running) { _, running in if running { preview = nil } }
-    .onChange(of: run.robot) { preview = nil }
-    .onChange(of: shown.value) {
-      if camera.label { camera = .overhead(underside: true) }
-    }
-    .task(id: "\(shown.value) \(scheme) \(run.robotReadings)") { await load() }
-  }
-
-  /// The switch between the two views, with what the graphs add beside it.
-  private var viewBar: some View {
-    HStack(spacing: 8) {
-      Picker(L.mechView, selection: $ui.mechanicsView) {
-        ForEach(MechanicsView.allCases) { view in Text(view.title).tag(view) }
-      }
-      .pickerStyle(.segmented).labelsHidden().fixedSize()
-      Spacer(minLength: 4)
-      if ui.mechanicsView == .physics {
-        TimeSpanMenu(span: $physics.span)
-        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
-      }
-    }
-    .padding(.horizontal, 10).frame(height: 34)
-  }
-
-  private var model: some View {
     ZStack {
       if let rig, loaded == shown.value {
-        MechanicsScene(rig: rig, camera: $camera, dark: scheme == .dark,
+        ModelScene(rig: rig, camera: $state.camera, dark: scheme == .dark,
           changedParts: shown == run.robot ? run.changedParts : [:],
           sample: sample, brushes: run.brushes,
-          previewDrive: brushPreview && !camera.label ? spinning : .off, slow: slow,
+          previewDrive: brushPreview && !state.camera.label ? state.spinning : .off, slow: state.slow,
           reader: run.running && !run.paused && sample != nil ? run.snapshots : nil,
           running: run.running && !run.paused)
           .id(ObjectIdentifier(rig))
           .accessibilityElement(children: .ignore)
-          .accessibilityLabel(Text(L.mechView3d))
+          .accessibilityLabel(Text(L.modelView3d))
           .accessibilityValue(Text(status))
           .accessibilityHint(Text(L.viewHint))
       } else {
@@ -105,12 +64,12 @@ struct MechanicsScreen: View {
             if run.running {
               Text(shown.title).font(.headline)
             } else {
-              Picker(L.mechPreview, selection: Binding(get: { shown }, set: { preview = $0 == run.robot ? nil : $0 })) {
+              Picker(L.modelPreview, selection: Binding(get: { shown }, set: { state.preview = $0 == run.robot ? nil : $0 })) {
                 ForEach(choices, id: \.self) { robot in
                   Text(robot.title).tag(robot)
                 }
               }
-              .labelsHidden().fixedSize().accessibilityLabel(Text(L.mechPreview))
+              .labelsHidden().fixedSize().accessibilityLabel(Text(L.modelPreview))
             }
             Text(status).font(.callout).foregroundStyle(.secondary)
           }
@@ -144,26 +103,31 @@ struct MechanicsScreen: View {
       }
       .padding(12)
     }
+    .background(Theme.panel)
+    .onChange(of: shown.value) {
+      if state.camera.label { state.camera = .overhead(underside: true) }
+    }
+    .task(id: "\(shown.value) \(scheme) \(run.robotReadings)") { await load() }
   }
 
   @ViewBuilder private var cameraButtons: some View {
-    Button(L.mechTop) { camera = .overhead(underside: false) }
-    Button(L.mechUnderside) { camera = .overhead(underside: true) }
+    Button(L.modelTop) { state.camera = .overhead(underside: false) }
+    Button(L.modelUnderside) { state.camera = .overhead(underside: true) }
     if rig?.plate != nil && RatingPlate.artwork != nil {
-      Button(L.mechLabel) {
-        camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
+      Button(L.modelLabel) {
+        state.camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
       }
     }
   }
 
   /// The preview's brush switches, or during a run how its motion is known.
   @ViewBuilder private var brushControls: some View {
-    if brushPreview, let rig, !camera.label {
-      brushControl(L.mechMainBrush, $spinning.main, rig.mainRPM)
-      brushControl(rig.sideBrushes == 2 ? L.mechSideBrushes : L.mechSideBrush, $spinning.side, rig.sideRPM)
-      Toggle(L.mechSlowMotion, isOn: $slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
+    if brushPreview, let rig, !state.camera.label {
+      brushControl(L.modelMainBrush, $state.spinning.main, rig.mainRPM)
+      brushControl(rig.sideBrushes == 2 ? L.modelSideBrushes : L.modelSideBrush, $state.spinning.side, rig.sideRPM)
+      Toggle(L.modelSlowMotion, isOn: $state.slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
     } else if run.running, !run.paused, let sample, run.brushes.moving(at: sample) {
-      Label(L.mechEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
+      Label(L.modelEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
     }
   }
 
@@ -199,17 +163,17 @@ struct MechanicsScreen: View {
 
   private var controls: some View {
     HStack(spacing: 2) {
-      icon("rotate.left", L.viewRotateLeft) { camera.orbit(-.pi / 8, 0) }
-      icon("rotate.right", L.viewRotateRight) { camera.orbit(.pi / 8, 0) }
-      icon("chevron.up", L.viewTiltUp) { camera.orbit(0, .pi / 8) }
-      icon("chevron.down", L.viewTiltDown) { camera.orbit(0, -.pi / 8) }
+      icon("rotate.left", L.viewRotateLeft) { state.camera.orbit(-.pi / 8, 0) }
+      icon("rotate.right", L.viewRotateRight) { state.camera.orbit(.pi / 8, 0) }
+      icon("chevron.up", L.viewTiltUp) { state.camera.orbit(0, .pi / 8) }
+      icon("chevron.down", L.viewTiltDown) { state.camera.orbit(0, -.pi / 8) }
       Divider().frame(height: 16)
-      icon("minus", L.viewZoomOut) { camera.scale(1 / 1.25) }
-      Text(camera.zoom, format: .percent.precision(.fractionLength(0)))
+      icon("minus", L.viewZoomOut) { state.camera.scale(1 / 1.25) }
+      Text(state.camera.zoom, format: .percent.precision(.fractionLength(0)))
         .font(.callout.monospacedDigit()).frame(minWidth: 48)
-      icon("plus", L.viewZoomIn) { camera.scale(1.25) }
+      icon("plus", L.viewZoomIn) { state.camera.scale(1.25) }
       Divider().frame(height: 16)
-      icon("scope", L.viewResetCamera) { camera = OrbitCamera() }
+      icon("scope", L.viewResetCamera) { state.camera = OrbitCamera() }
     }
     .padding(4).glassEffect(.regular, in: Capsule())
   }
@@ -222,7 +186,7 @@ struct MechanicsScreen: View {
   }
 }
 
-private struct MechanicsScene: NSViewRepresentable {
+private struct ModelScene: NSViewRepresentable {
   let rig: MechanicsRig
   @Binding var camera: OrbitCamera
   let dark: Bool
@@ -234,22 +198,22 @@ private struct MechanicsScene: NSViewRepresentable {
   let reader: Snapshots?
   let running: Bool
 
-  func makeNSView(context: Context) -> MechanicsRenderer {
-    MechanicsRenderer(rig: rig, camera: $camera, dark: dark, brushes: brushes)
+  func makeNSView(context: Context) -> ModelRenderer {
+    ModelRenderer(rig: rig, camera: $camera, dark: dark, brushes: brushes)
   }
 
-  func updateNSView(_ view: MechanicsRenderer, context: Context) {
+  func updateNSView(_ view: ModelRenderer, context: Context) {
     view.update(camera: camera, changedParts: changedParts, sample: sample,
       reader: reader, running: running, previewDrive: previewDrive, slow: slow)
   }
 
-  static func dismantleNSView(_ view: MechanicsRenderer, coordinator: ()) { view.detach() }
+  static func dismantleNSView(_ view: ModelRenderer, coordinator: ()) { view.detach() }
 }
 
 /// Render on demand. A display link samples the newest complete snapshot
 /// while the visible rig moves. Once it settles the history drain alone
 /// watches for motion. No render-thread mutation or per-step SwiftUI work.
-@MainActor private final class MechanicsRenderer: SCNView {
+@MainActor private final class ModelRenderer: SCNView {
   private let rig: MechanicsRig
   private let stage: MechanicsStage
   private let brushes: BrushLayer

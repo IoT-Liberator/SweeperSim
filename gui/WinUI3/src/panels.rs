@@ -11,7 +11,10 @@ use naui_winui3::Microsoft::UI::Xaml::{
 };
 use sweepersim_gui_shared::parts::{command_title, RobotCommand};
 use windows::Foundation::{IReference, PropertyValue};
-pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
+pub const VIEWS: [&str; 4] = ["Sim", "Focus", "Model", "Physics"];
+/// The places of the views that the robot's column and its joints stand beside.
+pub const MODEL: usize = 2;
+pub const PHYSICS: usize = 3;
 /// The menu items of the removable parts, in the order of [`sweepersim_gui_shared::parts::Removable::ALL`].
 pub const PARTS: [&str; 3] = ["PartBin", "PartCloth", "PartTank"];
 /// Space runs and pauses, not the menu item. NavigationView focuses the item
@@ -65,6 +68,10 @@ impl Screen {
             }
         }
         Ok(())
+    }
+    /// The 3D Model and Physics pages, which have no dock.
+    pub fn beside_column(&self) -> bool {
+        matches!(self.view, MODEL | PHYSICS)
     }
     pub fn pick(&self, name: &str) -> Result<usize> {
         Ok(get::<ComboBox>(&self.root, name)?.SelectedIndex()?.max(0) as usize)
@@ -148,15 +155,16 @@ impl Screen {
             self.view = 0;
             self.select_view()?;
         }
-        let (sim, focus, mech) = (self.view == 0, self.view == 1, self.view == 2);
+        let (sim, focus) = (self.view == 0, self.view == 1);
+        let (model, joints) = (self.view == MODEL, self.beside_column());
         let width = self.root.ActualWidth()?;
         self.show("FloorBar", sim)?;
         self.show("DiagramTitle", focus)?;
-        self.show("JointsPanel", mech)?;
-        if mech {
+        self.show("JointsPanel", joints)?;
+        if model {
             self.show_preview_controls()?;
         }
-        // The robot's column is the same in Simulation and in Mechanics.
+        // The robot's column is the same on every page but MCU Focus.
         self.show("RobotPanel", !focus)?;
         self.show("Telemetry", !focus)?;
         self.show("Activity", focus)?;
@@ -184,8 +192,8 @@ impl Screen {
             self.show_processor()?;
         }
         self.show("FocusBar", self.view == 1)?;
-        self.show("MechanicsBar", self.view == 2)?;
-        self.show("Seek", self.view == 2)?;
+        self.show("ModelBar", model)?;
+        self.show("Seek", self.view == PHYSICS)?;
         self.arrange(
             self.root.ActualWidth()? < 1110.,
             self.root.ActualHeight()? < 735.,
@@ -199,7 +207,6 @@ impl Screen {
         self.sim
             .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
 
-        self.chart = self.pick("ChartMode")? == 1;
         self.scene_view.map = map;
         self.scene_view.iso = self.checked("Iso")?;
         self.scene_view.trail = self.checked("Trail")?;
@@ -260,10 +267,10 @@ impl Screen {
         self.history = self
             .sim
             .history_tick(get::<Slider>(&self.root, "Seek")?.Value()? / 1000.);
-        if mech {
+        if joints {
             self.block("Joints", &self.sim.report(0, self.history))?;
         }
-        if self.view != 2 {
+        if !joints {
             self.show_dock()?;
         }
         Ok(())

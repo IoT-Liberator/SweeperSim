@@ -2,8 +2,9 @@
 //! The main window: its pages and what the timer refreshes in them.
 use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
 use crate::mcu_page::{focus_page, Focus};
-use crate::mechanics_page::{mechanics_page, Mechanics};
 use crate::menu::{menu, PartsMenu};
+use crate::model_page::{model_page, ModelPage};
+use crate::physics_page::{physics_page, PhysicsPage};
 use crate::refresh::Choices;
 use crate::self_test;
 use crate::simulation_page::{
@@ -60,7 +61,8 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     pane.page.append(&sidebar);
 
     let focus = focus_page(&state, &win, pages, &mut areas);
-    let mech = mechanics_page(&state, &win, pages, &mut areas, &sidebar);
+    let model = model_page(&state, &win, pages, &sidebar);
+    let physics = physics_page(&state, pages, &mut areas, &sidebar);
     let consoles = consoles(&state);
     let analyzer = analyzer(&state, &mut areas);
     let dock = dock();
@@ -102,7 +104,8 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
         column,
         joints,
         focus,
-        mech,
+        model,
+        physics,
         consoles,
         analyzer,
         dock,
@@ -160,12 +163,13 @@ pub(crate) struct Ui {
     card: RobotCard,
     telemetry: TelemetryCard,
     sidebar: adw::OverlaySplitView,
-    /// The robot's column, which the Simulation and Mechanics pages share.
+    /// The robot's column, which every page but MCU Focus shares.
     column: gtk::ScrolledWindow,
     /// Its section of joint values: the card and what it says.
     joints: (gtk::Box, gtk::Label),
     focus: Focus,
-    mech: Mechanics,
+    model: ModelPage,
+    physics: PhysicsPage,
     consoles: Consoles,
     analyzer: Analyzer,
     dock: Dock,
@@ -186,13 +190,13 @@ impl Ui {
         let mut self_test = check.map(|mode| {
             self_test::SelfTest::new(
                 mode,
-                self.mech.models.clone(),
+                self.model.models.clone(),
                 self.joints.0.clone(),
                 self.shell.play.clone(),
                 self.card.key_buttons[0].clone(),
                 self.shell.pages.clone(),
                 self.shell.stop.clone(),
-                self.mech.plate.clone(),
+                self.model.plate.clone(),
             )
         });
         let rest = Rest::default();
@@ -232,7 +236,7 @@ impl Ui {
                 let turning = Some(s.preview);
                 if due.scene || preview != turning {
                     preview = turning;
-                    self.mech.stage.queue_render();
+                    self.model.stage.queue_render();
                 }
                 if due.rest {
                     for area in &self.areas {
@@ -282,11 +286,11 @@ impl Ui {
     /// The controls after a session was replaced.
     fn new_session(&self, state: &Shared) {
         let area = &self.pane.mesh_area;
-        let models = &self.mech.models.button;
-        let (seek, review) = (&self.mech.seek, &self.analyzer.review);
+        let models = &self.model.models.button;
+        let (seek, review) = (&self.physics.seek, &self.analyzer.review);
         let pages = &self.shell.pages;
         area.set_visible(!state.borrow().mesh.is_empty());
-        models.set_label(&format!("{}  ▾", s::mech_follow()));
+        models.set_label(&format!("{}  ▾", s::model_follow()));
         seek.set_value(1.);
         review.set_value(1.);
         if state.borrow().settings.bench() {
@@ -304,7 +308,7 @@ impl Ui {
     /// Wide or narrow layout, and what the visible page needs.
     fn arrange(&self, win: &adw::ApplicationWindow, compact: &Cell<Option<bool>>) {
         let pages = &self.shell.pages;
-        let models = &self.mech.models.button;
+        let models = &self.model.models.button;
         let diagram = &self.focus.diagram;
         let Dock {
             dock,
@@ -330,31 +334,40 @@ impl Ui {
             wide.set_visible(!small);
             narrow.set_visible(small);
         }
-        let mech = pages.visible_child_name().as_deref() == Some("mechanics");
-        dock.set_visible(!mech);
-        if !mech {
+        let front = pages.visible_child_name();
+        let front = front.as_deref();
+        dock.set_visible(!matches!(front, Some("model" | "physics")));
+        if front != Some("model") {
             models.set_active(false);
         }
-        self.move_column(mech);
+        self.move_column(front);
     }
 
-    /// The column goes to the page in front, with the joint values in Mechanics.
-    fn move_column(&self, mech: bool) {
+    /// The column goes to the page in front, with the joint values beside the
+    /// model and the graphs.
+    fn move_column(&self, front: Option<&str>) {
         let split = |page: &gtk::Box| {
             page.first_child()
                 .and_downcast::<adw::OverlaySplitView>()
                 .expect("a page with the column")
         };
-        let (to, from) = if mech {
-            (split(&self.mech.page), &self.sidebar)
-        } else {
-            (self.sidebar.clone(), &split(&self.mech.page))
+        let [sim, model, physics] = [
+            self.sidebar.clone(),
+            split(&self.model.page),
+            split(&self.physics.page),
+        ];
+        let to = match front {
+            Some("model") => &model,
+            Some("physics") => &physics,
+            _ => &sim,
         };
         if to.sidebar().is_none() {
-            from.set_sidebar(gtk::Widget::NONE);
+            for from in [&sim, &model, &physics] {
+                from.set_sidebar(gtk::Widget::NONE);
+            }
             to.set_sidebar(Some(&self.column));
         }
-        self.joints.0.set_visible(mech);
+        self.joints.0.set_visible(to != &sim);
     }
 
     /// Which controls work with this board; the MCU's trace follows what shows it.
@@ -453,12 +466,12 @@ impl Ui {
             recent,
             ..
         } = &self.focus;
-        let Mechanics {
+        let ModelPage {
             rollers,
             plate,
             caption,
             ..
-        } = &self.mech;
+        } = &self.model;
         let Consoles {
             linux,
             linux_lines,
@@ -522,13 +535,13 @@ impl Ui {
             caption.set_label(&format!(
                 "{}   ·   {}   ·   {}   ·   {}",
                 if preview {
-                    s::mech_preview()
+                    s::model_preview()
                 } else {
                     phase.clone()
                 },
                 s::view_zoom_value((s.camera.zoom * 100.).round() as u64),
                 s::view_hint(),
-                s::mech_estimated_motion()
+                s::model_estimated_motion()
             ));
             linux_lines.set_label(&e.console_count(true));
             stm_lines.set_label(&e.console_count(false));
@@ -671,7 +684,8 @@ pub(crate) fn page(pages: &adw::ViewStack, id: &str, title: &str) -> gtk::Box {
         match id {
             "sim" => "view-grid-symbolic",
             "focus" => "applications-engineering-symbolic",
-            _ => "preferences-system-symbolic",
+            "model" => "applications-graphics-symbolic",
+            _ => "applications-science-symbolic",
         },
     );
     b
