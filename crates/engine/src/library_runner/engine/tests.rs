@@ -50,7 +50,7 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
 fn a_ray_out_of_the_scanners_range_is_refused() {
     let ray = |bin: u64, distance: f64| lidar::Ray {
         blocked: false,
-        tick: 40_000 * (bin + 1), bin, origin: [0.0; 2], end: [1.0, 0.0], distance,
+        tick: 40_000 * (bin + 1), bin, origin: [0.0; 2], end: [1.0, 0.0], distance, bend: Default::default(),
     };
     let beams = |rays: &[lidar::Ray]| super::beams(rays, lidar::Sensor::REFERENCE, 0.0, &mut Vec::new());
     beams(&vec![ray(1, 1.0); 9]).unwrap();

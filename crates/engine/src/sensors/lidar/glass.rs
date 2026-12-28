@@ -10,6 +10,9 @@
 //! the end of a way is left out: the recordings the model is fitted on are
 //! told no better with a cosine of it.
 //!
+//! The scanner takes every return to come from straight ahead. Where panes
+//! turned the light, the ray also tells its true path (`Bend`).
+//!
 //! Three constants are fitted on scans of a K10+ in a bathroom with a shower
 //! pane (incidence 0 to 80 degrees, up to 3.5 m): the echo's strength head on
 //! equals that of a wall at the same distance, its fall with the angle is
@@ -30,7 +33,34 @@ const CLARITY: f64 = 0.14;
 /// infrared such scanners work in.
 const WAVELENGTH: f64 = 800.0;
 /// Panes one path may meet.
-const BOUNCES: u32 = 3;
+const BOUNCES: usize = 3;
+
+/// Where panes turned a return's light on its way, and where it ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bend {
+    /// Times a pane turned it.
+    pub turns: u32,
+    /// The `turns` turning places and then the true end, in the map; zero
+    /// beyond. All zero for a ray that was not turned.
+    pub places: [[f64; 2]; BOUNCES + 1],
+}
+
+impl Bend {
+    /// Straight to `end`.
+    fn to(end: [f64; 2]) -> Self {
+        let mut bend = Self::default();
+        bend.places[0] = end;
+        bend
+    }
+
+    /// This path, turned into its direction at `place`.
+    fn after(mut self, place: [f64; 2]) -> Self {
+        self.places.rotate_right(1);
+        self.places[0] = place;
+        self.turns += 1;
+        self
+    }
+}
 
 /// Refractive index of clear soda-lime glass at `wavelength` nm (M. Rubin,
 /// Solar Energy Materials 12, 1985).
@@ -63,7 +93,7 @@ struct Leg {
     share: f64,
     /// The pane the piece starts on.
     from: Option<usize>,
-    bounces: u32,
+    bounces: usize,
 }
 
 /// Where a piece of a path meets a pane.
@@ -112,16 +142,19 @@ impl Lidar {
         if leg.gone > 0.0 && leg.share / (leg.gone * leg.gone) <= floor {
             return None;
         }
-        let of = |share: f64, distance: f64| {
+        // A return from `ahead` of this leg's start.
+        let of = |share: f64, ahead: f64| {
+            let distance = leg.gone + ahead;
             let strength = share / (distance * distance);
-            (strength > floor).then_some(Echo { strength, distance })
+            let end = std::array::from_fn(|i| leg.origin[i] + leg.dir[i] * ahead);
+            (strength > floor).then(|| Echo { strength, distance, bend: Bend::to(end) })
         };
         let (surface, hit) = self.first_surface(leg.tick, leg.origin, leg.dir, self.sensor.range);
         let Some(pane) = self.meet(leg.origin, leg.dir, surface, leg.from) else {
-            return hit.then(|| of(leg.share, leg.gone + surface)).flatten();
+            return hit.then(|| of(leg.share, surface)).flatten();
         };
         let gone = leg.gone + pane.distance;
-        let own = of(leg.share * (-(pane.cos.acos() / LOBE).powi(2)).exp(), gone);
+        let own = of(leg.share * (-(pane.cos.acos() / LOBE).powi(2)).exp(), pane.distance);
         if leg.bounces == 0 {
             return own;
         }
@@ -132,7 +165,8 @@ impl Lidar {
         };
         let reflected = reflectance(pane.cos, self.sensor.beam.map_or(WAVELENGTH, |b| b.wavelength));
         let through = next(leg.dir, CLARITY * (1.0 - reflected).powi(2));
-        let image = next(pane.mirrored, reflected * reflected);
+        let image = next(pane.mirrored, reflected * reflected)
+            .map(|e| Echo { bend: e.bend.after([point[0], point[1]]), ..e });
         [own, through, image].into_iter().flatten().max_by(|a, b| a.strength.total_cmp(&b.strength))
     }
 
@@ -142,7 +176,8 @@ impl Lidar {
     pub(super) fn look(&self, tick: u64, origin: [f64; 3], dir: [f64; 3]) -> (Option<Echo>, bool) {
         let (surface, hit) = self.first_surface(tick, origin, dir, self.sensor.range);
         if self.meet(origin, dir, surface, None).is_none() {
-            return (hit.then(|| Echo { strength: surface.powi(-2), distance: surface }), false);
+            let echo = || Echo { strength: surface.powi(-2), distance: surface, bend: Bend::default() };
+            return (hit.then(echo), false);
         }
         let leg = Leg { tick, origin, dir, gone: 0.0, share: 1.0, from: None, bounces: BOUNCES };
         (self.echo(leg), true)

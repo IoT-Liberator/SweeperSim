@@ -187,23 +187,34 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   /// The robot's model, once read, and what a hand has changed of it.
   private var robotModel: RobotNodes?
   private var changedParts = [String: Bool]()
-  private let layers = (0..<7).map { _ in SCNNode() }
+  private let layers = (0..<10).map { _ in SCNNode() }
   private var materials: [SCNMaterial]
   private var theme: SceneTheme
   private var sceneFile: SceneFile
   private var sceneNode = SCNNode()
   private var dockMarker: SCNNode?
 
-  /// The trail's colour follows what is behind it (`SceneBackdrop`).
+  /// The colours of the trail and of mirrored rays follow what is behind
+  /// them (`SceneBackdrop`). Layers 7 to 9 are what glass mirrored: older
+  /// rays, recent rays, echo points.
   private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [SCNMaterial] {
+    let backdrop = SceneBackdrop(theme: t, mesh: mesh)
     let m = [
       surface(t.rayOld, t.rayOldAlpha), surface(t.rayNear, t.rayNearAlpha), surface(t.rayNewest),
-      surface(t.hit), surface(SceneBackdrop(theme: t, mesh: mesh).trail), surface(t.fan, t.fanAlpha), surface(t.ring),
+      surface(t.hit), surface(backdrop.trail), surface(t.fan, t.fanAlpha), surface(t.ring),
+      surface(backdrop.mirrored), surface(backdrop.mirrored), surface(backdrop.mirrored),
     ]
+    // Faded as the rays are, by the material's transparency: a translucent
+    // colour comes out near white on a light floor, where these are to be seen.
+    for (i, alpha) in [(7, t.rayOldAlpha), (8, t.rayNearAlpha)] {
+      m[i].transparency = alpha
+      m[i].writesToDepthBuffer = false
+    }
     // The ring is drawn over everything. The echo points read the depth
     // buffer in the oblique view (drawFrame switches that off from above) and
     // write none; they were drawn over everything before.
     m[3].writesToDepthBuffer = false
+    m[9].writesToDepthBuffer = false
     m[6].readsFromDepthBuffer = false
     m[6].writesToDepthBuffer = false
     return m
@@ -266,7 +277,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     for (i, n) in layers.enumerated() {
       n.renderingOrder = [
         SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.rayNewest, SceneOrder.echo, SceneOrder.trail, SceneOrder.fan,
-        SceneOrder.ring,
+        SceneOrder.ring, SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.echo,
       ][i]
       root.addChildNode(n)
     }
@@ -427,7 +438,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     if live, let bins = shown?.head?.bins, bins > 0 {
       lengths = Array(repeating: 0, count: bins)
       for r in view.history.beams where r.bin >= 0 && r.bin < bins {
-        lengths[r.bin] = Float(hypot(r.x - r.ox, r.y - r.oy))
+        lengths[r.bin] = Float(simd_distance(r.straightEnd, SIMD2(r.ox, r.oy)))
       }
     }
     // The sweep's height, and the move that lifts what is drawn a little
@@ -441,6 +452,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     let right = SIMD3(Double(m.columns.0.x), Double(m.columns.0.y), Double(m.columns.0.z))
     let up = SIMD3(Double(m.columns.1.x), Double(m.columns.1.y), Double(m.columns.1.z))
     materials[3].readsFromDepthBuffer = depth.testsPoints
+    materials[9].readsFromDepthBuffer = depth.testsPoints
     var frame = FrameDriver.Config()
     frame.configured = true
     frame.brushSamples = view.brushes?.samples
@@ -487,27 +499,34 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
         if age <= 20 || r.bin % 4 == 0 {
           // The newest sample's ray is white, unless the live beam is.
           let level = age == 0 && !live ? 2 : age <= 20 ? 1 : 0
-          let dx = r.x - r.ox
-          let dy = r.y - r.oy
+          let end = r.straightEnd
+          let dx = end.x - r.ox
+          let dy = end.y - r.oy
           let d = hypot(dx, dy)
           if d > 0.15 {
             lines[level].stroke(
-              r.ox + 0.15 * dx / d + lift.x, r.oy + 0.15 * dy / d + lift.y, r.x + lift.x, r.y + lift.y,
-              (level == 2 ? 2.2 : 1.05) * scale, depth.height + lift.z)
+              r.ox + 0.15 * dx / d + lift.x, r.oy + 0.15 * dy / d + lift.y, end.x + lift.x, end.y + lift.y,
+              // Thinner where nothing came back.
+              (r.distance > 0 ? (level == 2 ? 2.2 : 1.05) : 0.4) * scale, depth.height + lift.z)
+          }
+          for (from, to) in zip(r.mirrored, r.mirrored.dropFirst()) {
+            lines[level == 0 ? 7 : 8].stroke(
+              from.x + lift.x, from.y + lift.y, to.x + lift.x, to.y + lift.y, 1.4 * scale, depth.height + lift.z)
           }
         }
         if index > 0 && points[index - 1].distance > 0 && r.distance > 0 {
           let prev = points[index - 1]
           let z = depth.height + lift.z
+          let end = r.straightEnd, before = prev.straightEnd
           lines[5].quad(
-            vec(r.ox + lift.x, r.oy + lift.y, z), vec(r.x + lift.x, r.y + lift.y, z),
-            vec(prev.x + lift.x, prev.y + lift.y, z), vec(prev.ox + lift.x, prev.oy + lift.y, z))
+            vec(r.ox + lift.x, r.oy + lift.y, z), vec(end.x + lift.x, end.y + lift.y, z),
+            vec(before.x + lift.x, before.y + lift.y, z), vec(prev.ox + lift.x, prev.oy + lift.y, z))
         }
       }
       if view.showHits && r.distance > 0 {
         let radius = scale * (age < 16 ? 2.5 : 1.65)
-        let corners = depth.marker(x: r.x, y: r.y, radius: radius, right: right, up: up)
-        lines[3].quad(vec(corners[0]), vec(corners[1]), vec(corners[2]), vec(corners[3]))
+        let corners = depth.marker(x: r.end.x, y: r.end.y, radius: radius, right: right, up: up)
+        lines[r.mirrored.isEmpty ? 3 : 9].quad(vec(corners[0]), vec(corners[1]), vec(corners[2]), vec(corners[3]))
       }
     }
     let ring = 0.205 + scale * 2

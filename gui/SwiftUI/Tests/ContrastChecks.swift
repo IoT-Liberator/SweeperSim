@@ -41,6 +41,7 @@ extension SessionChecks {
         let backdrop = SceneBackdrop(theme: theme, mesh: mesh)
         let kind = mesh ? "mesh" : name
         require("scene \(kind) map", backdrop.map, backdrop.surfaces)
+        require("scene \(kind) mirrored ray", backdrop.mirrored, backdrop.surfaces)
         // The night theme's blue is the scene's old look on its dark floors:
         // 2:1 to 3:1 there, reported, not required.
         if mesh || theme.background == SceneTheme.day.background {

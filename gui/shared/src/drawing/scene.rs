@@ -8,11 +8,13 @@ use super::{
 };
 use crate::{
     geometry::Drawn,
+    readouts::mirrored,
     reference::Reference,
     scene_view::{Projection, SceneView},
     strings as s, Session,
 };
 use std::f64::consts::{PI, TAU};
+use sweepersim_engine::host::RayRow;
 use sweepersim_engine::view::{JOIN_MAIN, JOIN_SIDE};
 
 pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
@@ -143,17 +145,29 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
         }
     }
     if f.rays {
-        for ray in s.active_rays() {
-            let ([x, y], [a, b], d) = (ray.from, ray.to, ray.metres);
-            p.line(flat(x, y), flat(a, b), Ray, 0.55);
-            if d > 0. {
-                p.disc(flat(a, b), 1.2, Gold)
-            }
-        }
+        rays(p, s.active_rays(), flat);
     }
     if f.trail {
         for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
             p.line(flat(x, y), flat(u, v), Blue, 2.4)
+        }
+    }
+}
+
+/// The scanner's rays as their light went, each with its echo.
+fn rays<'a>(p: &mut impl Surface, rays: impl Iterator<Item = &'a RayRow>, flat: impl Fn(f64, f64) -> P) {
+    let flat = |[x, y]: [f64; 2]| flat(x, y);
+    for ray in rays {
+        let turned = mirrored(ray);
+        let straight = *turned.first().unwrap_or(&ray.to);
+        // Thinner where nothing came back.
+        p.line(flat(ray.from), flat(straight), Ray, if ray.metres > 0. { 0.55 } else { 0.25 });
+        for pair in turned.windows(2) {
+            p.line(flat(pair[0]), flat(pair[1]), Mirror, 0.9);
+        }
+        if ray.metres > 0. {
+            let (end, ink) = turned.last().map_or((ray.to, Gold), |&end| (end, Mirror));
+            p.disc(flat(end), 1.2, ink)
         }
     }
 }
@@ -223,6 +237,45 @@ fn robot(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection, w: f6
     }
 }
 
+/// Why something of the scene is not drawn, on a plate of its own low in the
+/// picture: beside the robot's map, above the scale bar, in as many lines as
+/// it takes.
+pub fn scene_notice(p: &mut impl Surface, s: &Session, f: SceneView, text: &str, w: f64, h: f64) {
+    let beside = inset(s, w, h).filter(|_| s.parts.map_mode(f.map) == 0);
+    let left = beside.map_or(14., |(left, _, width, _)| left + width + 12.);
+    let lines = wrapped(p, text, (w - left - 34.).max(60.));
+    let width = lines.iter().map(|line| p.width(line, 12.)).fold(0., f64::max);
+    let top = (h - 46. - 17. * lines.len() as f64).max(4.);
+    p.plate((left, top), width + 20., 17. * lines.len() as f64 + 10., Overlay);
+    for (i, line) in lines.iter().enumerate() {
+        p.text((left + 10., top + 6. + 17. * i as f64), line, 12., Text, 0.)
+    }
+}
+
+/// `text` in lines no wider than `room`, broken after a space or a step of a
+/// path, and inside a word only where the word alone is too wide.
+fn wrapped(p: &mut impl Surface, text: &str, room: f64) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_inclusive([' ', '/', '\\']) {
+        let line = lines.last_mut().expect("one line at least");
+        if p.width(&format!("{line}{word}"), 12.) <= room {
+            line.push_str(word);
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(String::new());
+        }
+        for c in word.chars() {
+            let line = lines.last_mut().expect("one line at least");
+            if !line.is_empty() && p.width(&format!("{line}{c}"), 12.) > room {
+                lines.push(String::new());
+            }
+            lines.last_mut().expect("one line at least").push(c);
+        }
+    }
+    lines
+}
+
 /// Returns where its plate begins.
 fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) -> f64 {
     let scale = [2., 1., 0.5, 0.25, 0.1, 0.05]
@@ -261,5 +314,57 @@ fn map_inset(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
             false,
             None,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drawing::Ink;
+
+    /// The lines of a drawing and, as lines of no length, its discs.
+    #[derive(Default)]
+    struct Recorded(Vec<(Ink, P, P)>);
+    impl Surface for Recorded {
+        fn line(&mut self, a: P, b: P, ink: Ink, _: f64) {
+            self.0.push((ink, a, b));
+        }
+        fn disc(&mut self, at: P, _: f64, ink: Ink) {
+            self.0.push((ink, at, at));
+        }
+        fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+        fn polygon(&mut self, _: &[P], _: Ink) {}
+        fn text(&mut self, _: P, _: &str, _: f64, _: Ink, _: f64) {}
+        fn width(&mut self, text: &str, _: f64) -> f64 {
+            text.chars().count() as f64 * 6.
+        }
+    }
+
+    #[test]
+    fn a_long_message_is_wrapped_at_spaces_and_path_steps() {
+        let wrapped = |text| wrapped(&mut Recorded::default(), text, 90.);
+        let lines = wrapped("cannot read /a/folder/drawing/mesh.bin: it is short");
+        assert_eq!(lines, ["cannot read /a/", "folder/drawing/", "mesh.bin: it ", "is short"]);
+        assert_eq!(wrapped("abcdefghijklmnopqrst"), ["abcdefghijklmno", "pqrst"]);
+    }
+
+    #[test]
+    fn a_mirrored_ray_turns_at_the_pane_and_changes_colour() {
+        let drawn = |ray: &RayRow| {
+            let mut seen = Recorded::default();
+            rays(&mut seen, std::iter::once(ray), |x, y| (x, y));
+            seen.0
+        };
+        let mut ray = RayRow { to: [3., 0.], metres: 3., ..RayRow::default() };
+        assert_eq!(drawn(&ray), [(Ray, (0., 0.), (3., 0.)), (Gold, (3., 0.), (3., 0.))]);
+        (ray.turns, ray.path) = (1, [[2., 0.], [1.5, 0.5], [0.; 2], [0.; 2]]);
+        assert_eq!(drawn(&ray), [
+            (Ray, (0., 0.), (2., 0.)),
+            (Mirror, (2., 0.), (1.5, 0.5)),
+            (Mirror, (1.5, 0.5), (1.5, 0.5)),
+        ]);
+        // Without an echo there is no point.
+        ray.metres = 0.;
+        assert_eq!(drawn(&ray).len(), 2);
     }
 }

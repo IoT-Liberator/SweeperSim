@@ -3,7 +3,7 @@
 use crate::choices;
 
 pub type Rgb = [u8; 3];
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ink {
     Text,
     Muted,
@@ -26,6 +26,9 @@ pub enum Ink {
     White,
     Sea,
     Ray,
+    /// The part of a ray that a pane of glass turned: plum and lemon, apart
+    /// from the ray, the trail and the robot's map also without red and green.
+    Mirror,
     Body,
     /// The tint of the robot's room of this number (from 1).
     Room(u8),
@@ -61,6 +64,7 @@ impl Ink {
             White => ([253, 254, 255], [235, 240, 246]),
             Sea => ([157, 225, 209], [39, 109, 106]),
             Ray => ([10, 122, 112], [68, 196, 182]),
+            Mirror => ([72, 0, 72], [255, 240, 0]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
                 let tints = choices::palette();
@@ -103,7 +107,7 @@ mod tests {
                 for fg in [Text, Muted, Blue, Green, Gold, Red] {
                     text = text.min(contrast(fg));
                 }
-                for fg in [Edge, Wall, Ray] {
+                for fg in [Edge, Wall, Ray, Mirror] {
                     graphics = graphics.min(contrast(fg));
                 }
             }

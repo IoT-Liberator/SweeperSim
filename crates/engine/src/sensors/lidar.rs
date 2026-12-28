@@ -12,6 +12,7 @@ mod glass;
 mod spindle;
 pub(crate) use spindle::*;
 pub use beam::Beam;
+pub use glass::Bend;
 use std::{f64::consts::TAU, sync::Arc};
 
 /// The angle, clockwise, from the scanner's zero direction (the robot's
@@ -257,6 +258,8 @@ pub struct Ray {
     pub origin: [f64; 2],
     pub end: [f64; 2],
     pub distance: f64,
+    /// Where `end` is only the reading: the path panes gave the light.
+    pub bend: Bend,
     /// The cover interrupted transmission or reception. The LDS wire
     /// adapter distinguishes these samples from ordinary missing echoes.
     pub(crate) blocked: bool,
@@ -816,13 +819,14 @@ impl Lidar {
             [x + off[0], y + off[1]]
         };
         if self.blocked(bin) {
-            return Ray { tick, bin, origin, end: origin, distance: 0., blocked: true };
+            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
         }
         let (extent, hit) = self.cast(origin, [dx, dy]);
         if hit && self.cap.returning(bin, &self.sensor, self.spin(), extent) {
-            return Ray { tick, bin, origin, end: origin, distance: 0., blocked: true };
+            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
         }
         Ray {
+            bend: Bend::default(),
             blocked: false,
             tick,
             bin,
@@ -858,7 +862,7 @@ impl Lidar {
             self.receive(&mut ray, scanner, at);
         }
         if self.dark {
-            (ray.blocked, ray.distance, ray.end) = (true, 0.0, ray.origin);
+            (ray.blocked, ray.distance, ray.end, ray.bend) = (true, 0.0, ray.origin, Bend::default());
         }
         ray
     }
@@ -937,14 +941,15 @@ impl Lidar {
         let (origin, dir) = self.aim(bin, scanner, at);
         if self.blocked(bin) {
             let origin = [origin[0], origin[1]];
-            return Ray { tick, bin, origin, end: origin, distance: 0., blocked: true };
+            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
         }
         let (extent, hit) = self.first_surface(tick, origin, dir, self.sensor.range);
         if hit && self.cap.returning(bin, &self.sensor, self.spin(), extent) {
             let origin = [origin[0], origin[1]];
-            return Ray { tick, bin, origin, end: origin, distance: 0., blocked: true };
+            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
         }
         Ray {
+            bend: Bend::default(),
             blocked: false,
             tick,
             bin,

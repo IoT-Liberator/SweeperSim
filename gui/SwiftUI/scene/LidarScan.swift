@@ -5,19 +5,38 @@ struct Beam: Equatable, Sendable {
   let tick: UInt64
   let bin: Int
   let ox, oy, x, y, distance: Double
-  init(tick: UInt64, bin: Int, ox: Double, oy: Double, x: Double, y: Double, distance: Double) {
+  /// Where panes of glass turned the light, and after that where it really
+  /// ended (`x`, `y` is where the scanner takes it to have). Empty without a turn.
+  let mirrored: [SIMD2<Double>]
+  init(tick: UInt64, bin: Int, ox: Double, oy: Double, x: Double, y: Double, distance: Double,
+       mirrored: [SIMD2<Double>] = []) {
     (self.tick, self.bin, self.ox, self.oy, self.x, self.y, self.distance) = (tick, bin, ox, oy, x, y, distance)
+    self.mirrored = mirrored
+  }
+  /// Where the part of the ray from the lens ends, and where its light did.
+  var straightEnd: SIMD2<Double> { mirrored.first ?? SIMD2(x, y) }
+  var end: SIMD2<Double> { mirrored.last ?? SIMD2(x, y) }
+
+  /// `mirrored` from a row's four places of two doubles.
+  static func mirrored<Path>(_ path: Path, turns: UInt32) -> [SIMD2<Double>] {
+    guard turns > 0 else { return [] }
+    return withUnsafeBytes(of: path) { raw in
+      let v = raw.bindMemory(to: Double.self)
+      return (0...min(Int(turns), v.count / 2 - 1)).map { SIMD2(v[2 * $0], v[2 * $0 + 1]) }
+    }
   }
 
   init(_ ray: LiveRay) {
     tick = ray.tick; bin = Int(ray.bin)
     ox = ray.ox; oy = ray.oy; x = ray.x; y = ray.y; distance = ray.distance
+    mirrored = Self.mirrored(ray.path, turns: ray.turns)
   }
 }
 /// A sample as the sweep projection takes it.
 struct LiveRay {
-  var tick: UInt64, bin: UInt32, reserved: UInt32
+  var tick: UInt64, bin: UInt32, turns: UInt32
   var ox, oy, x, y, distance: Double
+  var path: (Double, Double, Double, Double, Double, Double, Double, Double) = (0, 0, 0, 0, 0, 0, 0, 0)
 }
 
 /// One sweep as the scene draws it and the bench exports it. Tick selection,
@@ -49,8 +68,10 @@ final class ScanHistory {
     guard let api, let bench else { return }
     let input = measurements.compactMap { ray -> LiveRay? in
       guard let bin = UInt32(exactly: ray.bin) else { return nil }
-      return LiveRay(tick: ray.tick, bin: bin, reserved: 0, ox: ray.ox, oy: ray.oy,
-                     x: ray.x, y: ray.y, distance: ray.distance)
+      var row = LiveRay(tick: ray.tick, bin: bin, turns: UInt32(max(0, ray.mirrored.count - 1)),
+                        ox: ray.ox, oy: ray.oy, x: ray.x, y: ray.y, distance: ray.distance)
+      withUnsafeMutableBytes(of: &row.path) { out in ray.mirrored.withUnsafeBytes { out.copyMemory(from: $0) } }
+      return row
     }
     var data = Summary()
     let status = input.withUnsafeBytes {

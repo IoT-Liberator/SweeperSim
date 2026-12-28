@@ -12,7 +12,8 @@ cbuffer Group : register(b1) {
   float3 glow;
   float metal;
   float rough;
-  float3 pad;
+  float lift;
+  float2 pad;
 };
 Texture2D decal : register(t0);
 SamplerState filtered : register(s0);
@@ -64,7 +65,7 @@ float4 ps(Fragment input) : SV_TARGET {
   float strip=smoothstep(.78,.93,abs(reflection.y))*.22;
   float3 c=base*light+lerp(float3(.84,.91,1),base,metal)*((.038+.28*gloss)*spec+rim*(.065+.075*gloss)+strip*gloss);
   c+=float3(.012,.017,.024)*saturate(n.z);
-  float night=1-smoothstep(.15,.55,background.g);
+  float night=lift*(1-smoothstep(.15,.55,background.g));
   float graphite=1-smoothstep(.06,.48,max(base.r,max(base.g,base.b)));
   float sheen=pow(saturate(dot(normalize(float3(-.25,.42,.27)+v),n)),9);
   c+=night*graphite*float3(.84,.9,1)*(.076+.12*rim+.075*sheen+.09*gloss);

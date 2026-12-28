@@ -159,6 +159,14 @@ private struct SceneContent: View {
         GeometryReader { proxy in labels(sceneFile, camera(sceneFile, proxy.size)) }
           .clipped().allowsHitTesting(false)
       }
+      .overlay(alignment: .bottom) {
+        if let why = sceneFile.meshViewProblem {
+          Label("\(L.errorMeshUnavailable) \(why)", systemImage: "exclamationmark.triangle")
+            .font(.callout).textSelection(.enabled).padding(10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .padding(16)
+        }
+      }
     } else if let problem = ui.planProblem {
       ContentUnavailableView {
         Label(L.statusNoScene, systemImage: "house.slash")

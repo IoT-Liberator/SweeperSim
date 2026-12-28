@@ -302,6 +302,16 @@ impl Session {
     }
 }
 
+/// Where panes turned the light of `ray`, and after that where it really
+/// ended: the mirrored part to draw, starting where the straight part stops.
+/// Empty for a ray that went straight, which stops at `ray.to`.
+pub fn mirrored(ray: &RayRow) -> &[[f64; 2]] {
+    match ray.turns {
+        0 => &[],
+        turns => &ray.path[..ray.path.len().min(turns as usize + 1)],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

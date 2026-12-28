@@ -247,7 +247,7 @@ struct RunTranslation {
       update.beams = rows.map {
         Beam(
           tick: mcuTicks(ns: $0.ns), bin: Int($0.bin), ox: $0.from.0, oy: $0.from.1, x: $0.to.0, y: $0.to.1,
-          distance: $0.metres)
+          distance: $0.metres, mirrored: Beam.mirrored($0.path, turns: $0.turns))
       }
       update.previewScan = rows.first?.preview == 1
     }

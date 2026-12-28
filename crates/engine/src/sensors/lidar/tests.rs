@@ -287,6 +287,7 @@ fn a_zero_offset_reproduces_the_plain_ray_bit_for_bit() {
                 origin: [pose[0], pose[1]],
                 end: [pose[0] + dx * extent, pose[1] + dy * extent],
                 distance: if hit { extent } else { 0.0 },
+                bend: Default::default(),
             };
             assert_eq!(map.ray(5, bin, pose), plain);
         }

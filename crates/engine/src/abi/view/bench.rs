@@ -10,8 +10,10 @@ use std::{ffi::c_void, fmt::Write, mem::size_of, slice};
 pub struct Ray {
     tick: u64,
     bin: u32,
-    reserved: u32,
+    /// Times a pane turned the light, and then its `path` (see `session.h`).
+    turns: u32,
     points: [f64; 5],
+    path: [[f64; 2]; 4],
 }
 impl Ray {
     /// One authoritative sample at each bearing for every presentation.
@@ -86,7 +88,7 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     };
     if input
         .iter()
-        .any(|r| r.points.iter().any(|v| !v.is_finite()))
+        .any(|r| r.points.iter().chain(r.path.as_flattened()).any(|v| !v.is_finite()))
     {
         return -1;
     }
