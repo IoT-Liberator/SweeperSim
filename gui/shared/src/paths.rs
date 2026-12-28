@@ -19,12 +19,14 @@ pub fn root() -> PathBuf {
     })
     .clone()
 }
-/// The installed application tree is read-only under Flatpak.
+/// Where checks write: the build tree's `target`, or for an installed program
+/// the temporary folder, since an uninstall would leave them in its own.
 pub fn check_output() -> PathBuf {
-    if cfg!(target_os = "linux") && Path::new("/.flatpak-info").exists() {
-        std::env::temp_dir().join("sweepersim-probes")
+    let build = root().join("target");
+    if std::env::current_exe().unwrap().starts_with(&build) {
+        build
     } else {
-        root().join("target")
+        std::env::temp_dir().join("sweepersim-probes")
     }
 }
 pub fn output() -> PathBuf {

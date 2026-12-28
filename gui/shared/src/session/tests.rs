@@ -964,3 +964,53 @@ fn the_maps_figures_are_written_once_and_clear_of_the_inset() {
         assert_eq!(written(&|p| compare(p, &s, pane, w, h)).len(), 1, "{pane}");
     }
 }
+
+/// The names of rooms that lie close together in a small drawing do not cover
+/// each other; a large one has them all.
+#[test]
+fn room_names_do_not_cover_each_other() {
+    use crate::drawing::{scene, Ink, Surface};
+    use crate::scene::Room;
+    use crate::scene_view::SceneView;
+    type P = (f64, f64);
+    struct Names(Vec<P>);
+    impl Surface for Names {
+        fn line(&mut self, _: P, _: P, _: Ink, _: f64) {}
+        fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+        fn disc(&mut self, _: P, _: f64, _: Ink) {}
+        fn polygon(&mut self, _: &[P], _: Ink) {}
+        fn text(&mut self, at: P, text: &str, _: f64, _: Ink, _: f64) {
+            if text.starts_with("Room") {
+                self.0.push(at);
+            }
+        }
+        fn width(&mut self, _: &str, _: f64) -> f64 {
+            40.
+        }
+    }
+    let mut s = bench();
+    end(&mut s);
+    let (w, h) = s.scene.extent();
+    s.scene.segments = Some(
+        (0..9)
+            .map(|i| Room {
+                name: format!("Room {i}"),
+                x: w * (0.2 + 0.3 * f64::from(i % 3)),
+                y: h * (0.2 + 0.3 * f64::from(i / 3)),
+            })
+            .collect(),
+    );
+    let written = |w, h| {
+        let mut names = Names(Vec::new());
+        scene(&mut names, &s, SceneView::default(), w, h, false);
+        names.0
+    };
+    assert_eq!(written(1200., 900.).len(), 9);
+    let few = written(150., 110.);
+    assert!(!few.is_empty() && few.len() < 9, "{few:?}");
+    for (i, a) in few.iter().enumerate() {
+        for b in &few[..i] {
+            assert!((a.0 - b.0).abs() >= 54. || (a.1 - b.1).abs() >= 21.);
+        }
+    }
+}

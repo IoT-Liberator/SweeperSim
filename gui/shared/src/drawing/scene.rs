@@ -115,10 +115,19 @@ fn floor(p: &mut impl Surface, s: &Session, mode: u32, pr: &Projection, w: f64, 
     }
 }
 
+/// The rooms' names, without those that would lie on one already written: a
+/// small drawing has no place for them all.
 fn room_names(p: &mut impl Surface, s: &Session, pr: &Projection) {
+    let mut written: Vec<(f64, f64, f64)> = Vec::new();
     for zone in s.scene.segments.iter().flatten() {
         let (x, y) = pr.at(zone.x, zone.y, 0.);
         let width = p.width(&zone.name, 12.) + 14.;
+        let covers =
+            |&(u, v, w): &(f64, f64, f64)| (x - u).abs() < (width + w) / 2. && (y - v).abs() < 21.;
+        if written.iter().any(covers) {
+            continue;
+        }
+        written.push((x, y, width));
         p.plate((x - width / 2., y - 3.), width, 21., Veil);
         p.text((x, y), &zone.name, 12., Text, 0.5)
     }

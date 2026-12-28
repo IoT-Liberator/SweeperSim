@@ -59,6 +59,7 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     let layers = gtk::MenuButton::builder()
         .label(&s::layer_group())
         .tooltip_text(&s::layer_choose())
+        .css_classes(["over-scene"])
         .build();
     let popover = gtk::Popover::new();
     let choices = bx(V, 4);
@@ -122,6 +123,7 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     let options = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text(&s::view_options())
+        .css_classes(["over-scene"])
         .build();
     let pop = gtk::Popover::new();
     let extra = bx(V, 5);
@@ -286,7 +288,7 @@ pub(crate) fn column_split(content: &impl IsA<gtk::Widget>) -> adw::OverlaySplit
 pub(crate) fn joints_card(details: &gtk::Box) -> (gtk::Box, gtk::Label) {
     let card = bx(V, 4);
     card.add_css_class("card");
-    pad(&card, 10);
+    card.add_css_class("inset");
     let title = label(&s::inspector_page_chassis(), "heading");
     let values = label("", "monospace");
     values.set_selectable(true);

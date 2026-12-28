@@ -86,7 +86,7 @@ impl Session {
             ),
         ];
         format!(
-            "T+{:.4} s  ·  {}   {}{}\n\n{}\n\n{:14}{:>7}{:>10}\n{}",
+            "T+{:.4} s\n{}   {}{}\n\n{}\n\n{:14}{:>7}{:>10}\n{}",
             p.ns as f64 / 1e9,
             s::physics_samples(self.motion.stats().count.into()),
             s::physics_samples_lost(self.samples_lost.into()),
