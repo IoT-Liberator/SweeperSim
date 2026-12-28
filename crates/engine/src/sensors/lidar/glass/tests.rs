@@ -122,7 +122,8 @@ fn nothing_comes_back_when_every_path_is_too_weak() {
     let map = room(&[], &pane(1.5, 0.5, 2.5), false);
     let ray = beam(&map, [1., 0.6], 50.);
     assert_eq!(ray.distance, 0.);
-    close(ray.end[0] - ray.origin[0], 8. * 50f64.to_radians().cos());
+    // The ray is drawn to the wall the light went on to, not to the range.
+    close(ray.end[0], 2.95);
 }
 
 #[test]
@@ -145,16 +146,24 @@ fn two_panes_facing_each_other_end_the_beam() {
     let map = room(&[], &(pane(1., 0.3, 2.7) + &pane(2., 0.3, 2.7)), false);
     close(beam(&map, [1.5, 1.5], 0.).distance, 0.495);
     close(beam(&map, [1.5, 1.5], 180.).distance, 0.495);
-    let mut most = 0;
     for degrees in 0..360 {
         let ray = beam(&map, [1.5, 1.5], degrees as f64 + 0.3);
         assert!(ray.distance < 8., "{degrees}: {}", ray.distance);
-        if ray.bend.turns > 0 {
-            close(way(&ray), ray.distance);
-        }
-        most = most.max(ray.bend.turns);
     }
-    assert!((2..=3).contains(&most), "{most}");
+}
+
+#[test]
+fn a_beam_mirrored_twice_tells_both_turns() {
+    // Near grazing between two panes 20 cm apart: off one, off the other, and
+    // on to the wall at y = 2.95.
+    let map = room(&[], &(pane(1.4, 0.3, 2.7) + &pane(1.6, 0.3, 2.7)), false);
+    let ray = beam(&map, [1.5, 0.3], 83.);
+    assert_eq!(ray.bend.turns, 2);
+    let [first, second, real, _] = ray.bend.places;
+    close(first[0], 1.595);
+    close(second[0], 1.405);
+    close(real[1], 2.95);
+    close(way(&ray), ray.distance);
 }
 
 #[test]

@@ -87,8 +87,9 @@ impl Lidar {
             return;
         }
         let read = received(&mut echoes[..count], beam.map_or(0.0, |b| b.merge));
-        // The scanner takes every echo to come from straight ahead.
-        let extent = read.map_or(range, |echo| echo.distance);
+        // The scanner takes every echo to come from straight ahead. A sample
+        // without one ends where something stopped the light.
+        let extent = read.map_or_else(|| self.first_surface(ray.tick, origin, dir, range).0, |echo| echo.distance);
         ray.origin = [origin[0], origin[1]];
         ray.end = [origin[0] + dir[0] * extent, origin[1] + dir[1] * extent];
         ray.distance = if read.is_some() && extent >= self.sensor.range_min { extent } else { 0.0 };

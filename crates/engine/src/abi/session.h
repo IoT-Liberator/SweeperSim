@@ -334,7 +334,8 @@ typedef struct {
     uint32_t bin; /* the bearing: which sample of the turn */
     uint32_t preview; /* 1: of the full turn an MCU alone shows while its
                          turntable stands at the start or after a placing */
-    double from[2], to[2];  /* where the light left and ended */
+    double from[2], to[2];  /* where the light left and ended; without an
+                               echo, where something stopped it, if anything did */
     double metres;         /* 0 without an echo */
     uint32_t turns; /* times a pane of glass turned the light, at most 3 */
     uint32_t reserved;
