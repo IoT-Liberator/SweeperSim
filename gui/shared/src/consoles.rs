@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The two consoles an app shows: the Linux console and the MCU's service
-//! terminal, put together from the rows of their channels.
+//! The two consoles an app shows: the Linux console and the MCU console, put
+//! together from the rows of their channels.
 use std::{borrow::Cow, collections::VecDeque};
 use sweepersim_engine::host::{ConsoleRow, PinRow};
 
@@ -87,23 +87,25 @@ impl Console {
 pub(crate) struct Consoles {
     pub linux: Console,
     pub stm: Console,
+    /// The channel that feeds `stm`, as the run names it.
+    pub mcu: Option<String>,
     /// Grows whenever a console's text does.
     pub revision: u64,
 }
 
 impl Consoles {
-    /// The console fed by the channel `name`, which is `slot.pin` or the pin
-    /// alone.
+    /// The console fed by the channel `name`: the MCU's by the run's name of
+    /// it, the Linux one by its pin, `slot.pin` or the pin alone.
     fn of(&mut self, name: &str) -> Option<&mut Console> {
         let pin = |pin: &str| {
             name.strip_suffix(pin)
                 .is_some_and(|slot| slot.is_empty() || slot.ends_with('.'))
         };
-        // A processor's console by its pin, or by itself.
-        if pin("uart0.tx") || pin("console") {
-            Some(&mut self.linux)
-        } else if pin("usart1.tx") {
+        if self.mcu.as_deref() == Some(name) {
             Some(&mut self.stm)
+        } else if pin("uart0.tx") || pin("console") {
+            // A processor's console by its pin, or by itself.
+            Some(&mut self.linux)
         } else {
             None
         }
@@ -170,7 +172,10 @@ mod tests {
         };
         let channels =
             ["engine", "ap.uart0.tx", "mcu.usart1.tx", "linux.console"].map(String::from);
-        let mut consoles = Consoles::default();
+        let mut consoles = Consoles {
+            mcu: Some("mcu.usart1.tx".into()),
+            ..Consoles::default()
+        };
         consoles.take(
             &[
                 row(1, b"ab", 0),
@@ -188,6 +193,27 @@ mod tests {
             (shown(&consoles.linux), shown(&consoles.stm)),
             (vec!["abcd".into(), "k".into()], vec!["m".into()])
         );
+    }
+
+    #[test]
+    fn the_mcu_console_is_the_channel_the_run_names() {
+        let row = |channel| ConsoleRow {
+            channel,
+            length: 1,
+            ends: 1,
+            ..ConsoleRow::default()
+        };
+        let channels = ["linux.console", "linux.radio_link"].map(String::from);
+        let lengths = |mcu: Option<&str>| {
+            let mut consoles = Consoles {
+                mcu: mcu.map(String::from),
+                ..Consoles::default()
+            };
+            consoles.take(&[row(0), row(1)], &channels);
+            (consoles.linux.len(), consoles.stm.len())
+        };
+        assert_eq!(lengths(Some("linux.radio_link")), (1, 1));
+        assert_eq!(lengths(None), (1, 0));
     }
 
     #[test]
@@ -222,7 +248,10 @@ mod tests {
                     ..PinRow::default()
                 })
                 .collect();
-            let mut consoles = Consoles::default();
+            let mut consoles = Consoles {
+                mcu: Some("mcu.usart1.tx".into()),
+                ..Consoles::default()
+            };
             consoles.take_bytes(&rows, &["mcu.usart1.tx".into()]);
             let lines = consoles.stm.lines().map(Cow::into_owned);
             lines.collect::<Vec<_>>()

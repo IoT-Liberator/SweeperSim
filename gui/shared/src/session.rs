@@ -135,6 +135,10 @@ impl Session {
         let (mut capture, record) = Capture::create(&config)?;
         let run = Arc::new(AppSession::open(asked, host, record)?);
         let news = reading::start(run.clone(), scene.soft.is_some()).map_err(err)?;
+        let consoles = Consoles {
+            mcu: run.mcu_console().map(String::from),
+            ..Consoles::default()
+        };
         let engine = EngineRun::start(run, |run| {
             if !bench {
                 run.set_trace(true)?;
@@ -173,7 +177,7 @@ impl Session {
             soft: Vec::new(),
             map: RobotMap::default(),
             power: Power::default(),
-            consoles: Consoles::default(),
+            consoles,
             transfers: Transfers::default(),
             rays: Vec::new(),
             trail: Vec::new(),
@@ -695,11 +699,11 @@ impl Session {
         if !console.is_empty() {
             return console.lines().collect::<Vec<_>>().join("\n");
         }
-        match (linux, self.config.board(), self.config.bench()) {
-            (true, true, _) => s::console_waiting_linux(),
-            (true, _, _) => s::console_linux_inactive(),
-            (false, false, false) => s::console_no_mcu_console(),
-            _ => s::console_waiting(),
+        match (linux, self.config.board()) {
+            (true, true) => s::console_waiting_linux(),
+            (true, false) => s::console_linux_inactive(),
+            (false, _) if self.consoles.mcu.is_none() => s::console_no_mcu_console(),
+            (false, _) => s::console_waiting(),
         }
         .into()
     }
