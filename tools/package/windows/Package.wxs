@@ -5,7 +5,7 @@
            Language="1033" InstallerVersion="500" Scope="perUser" Compressed="yes">
     <SummaryInformation Description="SweeperSim desktop simulator for Windows x64"/>
     <MajorUpgrade DowngradeErrorMessage="A newer SweeperSim is already installed."
-                  Schedule="afterInstallInitialize" />
+                  Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" />
     <Property Id="OSBUILD">
       <RegistrySearch Id="CurrentBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
                       Name="CurrentBuildNumber" Type="raw" Bitness="always64"/>
