@@ -128,9 +128,9 @@ impl Marks {
     /// A ray as its light went, from `clear` m beyond the lens, and its echo,
     /// at the height `z`; `px` is one pixel in metres.
     fn ray(&mut self, ray: &RayRow, clear: f64, z: f64, px: f64) {
-        let at = |[x, y]: [f64; 2]| [x, y, z];
+        let at = |[x, y, _]: [f64; 3]| [x, y, z];
         let turned = mirrored(ray);
-        let ([x, y], [a, b]) = (ray.from, *turned.first().unwrap_or(&ray.to));
+        let ([x, y, _], [a, b, _]) = (ray.from, *turned.first().unwrap_or(&ray.to));
         // Start outside the body: hundreds of rays meeting at the turret
         // would otherwise cover the robot.
         let length = (a - x).hypot(b - y);
@@ -138,8 +138,8 @@ impl Marks {
             let k = clear / length;
             let width = if ray.metres > 0. { 0.8 } else { 0.3 };
             self.line(
-                at([x + (a - x) * k, y + (b - y) * k]),
-                at([a, b]),
+                at([x + (a - x) * k, y + (b - y) * k, z]),
+                at([a, b, z]),
                 width * px,
                 Ink::Ray,
             );

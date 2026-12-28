@@ -243,7 +243,7 @@ impl Session {
         if rays {
             let mut s = String::from("bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n");
             for r in &self.rays {
-                let ([a, b], [c, d]) = (r.from, r.to);
+                let ([a, b, _], [c, d, _]) = (r.from, r.to);
                 s += &format!(
                     "{},{},{a},{b},{c},{d},{}\n",
                     r.bin,
@@ -305,7 +305,7 @@ impl Session {
 /// Where panes turned the light of `ray`, and after that where it really
 /// ended: the mirrored part to draw, starting where the straight part stops.
 /// Empty for a ray that went straight, which stops at `ray.to`.
-pub fn mirrored(ray: &RayRow) -> &[[f64; 2]] {
+pub fn mirrored(ray: &RayRow) -> &[[f64; 3]] {
     match ray.turns {
         0 => &[],
         turns => &ray.path[..ray.path.len().min(turns as usize + 1)],

@@ -171,7 +171,7 @@ fn init_is_replaced_in_place_and_other_members_keep_their_bytes() {
 }
 
 fn ray(bin: u64, distance: f64) -> RaySample {
-    RaySample { tick: bin, bin, origin: [0.0; 2], end: [0.0; 2], distance, bend: Default::default(), blocked: false }
+    RaySample { tick: bin, bin, origin: [0.0; 3], end: [0.0; 3], distance, bend: Default::default(), blocked: false }
 }
 
 #[test]

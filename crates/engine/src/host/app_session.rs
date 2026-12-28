@@ -353,6 +353,13 @@ impl AppSession {
         self.readouts.posted.read_scan(after, out)
     }
 
+    /// Every point the scanner's light has come back from in the run, one for
+    /// each cell of 5 mm: a history, at most [`CLOUD_BATCH`](crate::host::CLOUD_BATCH)
+    /// a read. It began anew where `next - count` is not `after`.
+    pub fn cloud(&self, after: u64, out: &mut [CloudRow]) -> Option<Taken> {
+        self.readouts.posted.read_cloud(after, out)
+    }
+
     /// The robot's own map, a [`MapHead`] and its cells as bytes: a latest
     /// state. An emulated Linux tells it while
     /// [`tell_robot_map`](Self::tell_robot_map) asks for it, firmware

@@ -340,12 +340,13 @@ typedef struct {
     uint32_t bin; /* the bearing: which sample of the turn */
     uint32_t preview; /* 1: of the full turn an MCU alone shows while its
                          turntable stands at the start or after a placing */
-    double from[2], to[2];  /* where the light left and ended; without an
-                               echo, where something stopped it, if anything did */
+    double from[3], to[3];  /* x, y and height where the light left and ended;
+        without an echo, where something stopped it, if anything did. A plain
+        grid scene's beam is level */
     double metres;         /* 0 without an echo */
     uint32_t turns; /* times a pane of glass turned the light, at most 3 */
     uint32_t reserved;
-    double path[4][2]; /* with turns: the turning places and, after them, where
+    double path[4][3]; /* with turns: the turning places and, after them, where
                           the light really ended (`to` is where the scanner
                           takes it to have); zero beyond, and without turns */
 } sweepersim_ray_v1;
@@ -465,6 +466,23 @@ typedef struct {
     double covered_m2, reachable_m2; /* floor under the body */
     double dock_m, dock_rad;         /* from seated; -1 without a station */
 } sweepersim_derived_v1;
+
+/* History of sweepersim_cloud_point_v1: every place the scanner's light came
+   back from since the run began, the first echo of each cell of 5 mm; no point
+   without an echo, none of the preview's turn. It stays through pauses and
+   after the stop, and begins anew with a run. At most SWEEPERSIM_CLOUD_BATCH
+   rows a read: read on while a read gives rows. *next - rows returned is
+   `after`, unless the cloud began anew: then what the reader holds is dropped,
+   and the rows are its first. At most SWEEPERSIM_CLOUD_POINTS points; it is
+   full, and takes no more, once the low 32 bits of *next reach that. */
+#define SWEEPERSIM_READ_CLOUD 22u
+#define SWEEPERSIM_CLOUD_POINTS 4194304u
+#define SWEEPERSIM_CLOUD_BATCH 65536u
+#define SWEEPERSIM_CLOUD_MIRRORED 1u /* seen by way of a pane of glass */
+typedef struct {
+    float x, y, z; /* the scene's metres, z up */
+    uint32_t kind; /* 0 or SWEEPERSIM_CLOUD_MIRRORED */
+} sweepersim_cloud_point_v1;
 
 /* Fill rows with up to capacity rows of `kind` from the
    cursor `after`, and store the next cursor or the revision in *next, as

@@ -214,7 +214,7 @@ pub fn laser(p: &mut impl Surface, s: &Session, w: f64, h: f64, range: f64) {
     }
     let (sn, cs) = s.live.pose[2].sin_cos();
     for ray in s.active_rays() {
-        let ([a, b], [u, v], d) = (ray.from, ray.to, ray.metres);
+        let ([a, b, _], [u, v, _], d) = (ray.from, ray.to, ray.metres);
         if d <= 0. {
             continue;
         }
