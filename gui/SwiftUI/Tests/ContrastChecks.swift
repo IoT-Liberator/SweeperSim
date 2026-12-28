@@ -55,26 +55,25 @@ extension SessionChecks {
     // before this change was the palette's, light amber.
     let before = lowest(RobotMapPalette(.dark).believed, over: SceneBackdrop.meshSurfaces)
     report.append(String(format: "(before: dark window over the mesh %.2f)", before))
-    // The brushes' paint over the same surfaces: the look the scene picks for
-    // the backdrop (light paint over night's floors only).
+    // The side brush's arcs over the same surfaces: the look the scene picks for
+    // the backdrop (light paint over night's floors only). The main brush's band
+    // is a wash that shows the floor.
     for (name, theme) in [("night", SceneTheme.night), ("day", SceneTheme.day)] {
       for mesh in [false, true] {
         let backdrop = SceneBackdrop(theme: theme, mesh: mesh)
         let look = BrushFloor.Look(dark: backdrop.isDark, overhead: false)
         var lowestBrush = Double.infinity
-        for side in [true, false] {
-          let alpha = look.opacity(side: side)
-          let paint = SIMD3<Double>(look.colour(side: side)) * alpha
-          for floor in backdrop.surfaces {
-            let bg = SIMD3(Double(floor >> 16), Double(floor >> 8 & 255), Double(floor & 255)) / 255
-            func lum(_ c: SIMD3<Double>) -> Double {
-              func f(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-              return 0.2126 * f(c.x) + 0.7152 * f(c.y) + 0.0722 * f(c.z)
-            }
-            let base = lum(bg)
-            let result = lum(bg * (1 - alpha) + paint)
-            lowestBrush = min(lowestBrush, (max(base, result) + 0.05) / (min(base, result) + 0.05))
+        let alpha = look.opacity(side: true)
+        let paint = SIMD3<Double>(look.colour(side: true)) * alpha
+        for floor in backdrop.surfaces {
+          let bg = SIMD3(Double(floor >> 16), Double(floor >> 8 & 255), Double(floor & 255)) / 255
+          func lum(_ c: SIMD3<Double>) -> Double {
+            func f(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * f(c.x) + 0.7152 * f(c.y) + 0.0722 * f(c.z)
           }
+          let base = lum(bg)
+          let result = lum(bg * (1 - alpha) + paint)
+          lowestBrush = min(lowestBrush, (max(base, result) + 0.05) / (min(base, result) + 0.05))
         }
         let kind = mesh ? "mesh" : name
         worst = min(worst, lowestBrush)

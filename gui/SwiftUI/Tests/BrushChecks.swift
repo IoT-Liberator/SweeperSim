@@ -178,18 +178,18 @@ extension SessionChecks {
     }
     for look in [iso, top] {
       let theme: SceneTheme = look.dark ? .night : .day
-      for side in [true, false] {
-        let alpha = look.opacity(side: side)
-        precondition(0 < alpha && alpha < 1)
-        let paint = P(look.colour(side: side)) * alpha
-        for room in theme.rooms + [theme.defaultRoom, theme.background] {
-          let bg = P(Double(room >> 16), Double(room >> 8 & 255), Double(room & 255)) / 255
-          let base = luminance(bg)
-          // Both sRGB and linear-light compositing.
-          for result in [luminance(bg * (1 - alpha) + paint),
-                         base * (1 - alpha) + luminance(paint / alpha) * alpha] {
-            worst = min(worst, (max(base, result) + 0.05) / (min(base, result) + 0.05))
-          }
+      // Of the main brush's band more than half is floor.
+      precondition((0.2..<0.5).contains(look.opacity(side: false)))
+      let alpha = look.opacity(side: true)
+      precondition(0 < alpha && alpha < 1)
+      let paint = P(look.colour(side: true)) * alpha
+      for room in theme.rooms + [theme.defaultRoom, theme.background] {
+        let bg = P(Double(room >> 16), Double(room >> 8 & 255), Double(room & 255)) / 255
+        let base = luminance(bg)
+        // Both sRGB and linear-light compositing.
+        for result in [luminance(bg * (1 - alpha) + paint),
+                       base * (1 - alpha) + luminance(paint / alpha) * alpha] {
+          worst = min(worst, (max(base, result) + 0.05) / (min(base, result) + 0.05))
         }
       }
     }

@@ -141,7 +141,7 @@ final class BrushFloor {
   static let lineBias = 0.006
   /// An arc is left out where an earlier one already is, to this many metres;
   /// so what is drawn is bounded by the floor, not by the length of the run.
-  static let lineSpacing = 0.005
+  static let lineSpacing = 0.0025
   /// Arcs drawn from one mesh.
   static let chunk = 2048
   let root = SCNNode()
@@ -153,8 +153,8 @@ final class BrushFloor {
   }
   private var chunks = [Chunk]()
   private var stale = 0
-  /// Per square, the tick at which an arc first reached each of its cells.
-  private var inked = [Key: [UInt64]]()
+  /// Per square, the tenth of a second in which an arc first reached each of its cells.
+  private var inked = [Key: [UInt32]]()
   private var grid = [UInt8]()
   private var columns = 0
   private var cell = 1.0
@@ -268,37 +268,29 @@ final class BrushFloor {
     let x = Int(floor(p.x / Self.lineSpacing)), y = Int(floor(p.y / Self.lineSpacing))
     let key = Key(x >= 0 ? x / n : (x + 1) / n - 1, y >= 0 ? y / n : (y + 1) / n - 1)
     let k = (y - key.y * n) * n + x - key.x * n
-    if inked[key] == nil { inked[key] = [UInt64](repeating: .max, count: n * n) }
-    let first = inked[key]![k]
+    if inked[key] == nil { inked[key] = [UInt32](repeating: .max, count: n * n) }
+    let first = inked[key]![k], now = UInt32(clamping: tick / 7_200_000)
     if first == .max {
-      inked[key]![k] = tick
+      inked[key]![k] = now
       return false
     }
-    // A tenth of a second: the next pieces of the same arc meet their own ink.
-    return tick > first && tick - first > 7_200_000
+    // The next pieces of the same arc meet their own ink.
+    return now > first && now - first > 1
   }
 
   struct Look: Equatable {
     let dark, overhead: Bool
 
-    /// The translucent wash of an active control is the amount of floor left
-    /// visible, plus a second wash on the covered area.
-    var wash: Double { dark ? 0.18 : 0.12 }
-    func opacity(side: Bool) -> Double {
-      let extra = dark ? 0.10 : wash  // mac.dark.btn, mac.light.btnon
-      return side ? 1 - wash : 1 - wash - extra
-    }
+    /// The main brush's band lets the floor show through, as in the other
+    /// apps; the fine arcs stand out from it.
+    func opacity(side: Bool) -> Double { side ? (dark ? 0.82 : 0.88) : 0.4 }
 
     /// Red, green and blue in sRGB.
     func colour(side: Bool) -> SIMD3<Float> {
       var environment = EnvironmentValues()
       environment.colorScheme = dark ? .dark : .light
-      // Mix the green token towards label ink to retain at least 3:1
-      // against the scene's room palette even through the wash.
-      let label = Color.primary.resolve(in: environment)
-      let ok = Theme.ok.resolve(in: environment)
-      let weight: Float = side ? 1 : (dark ? 0.65 : 0.55)
-      return SIMD3(ok.red, ok.green, ok.blue) * (1 - weight) + SIMD3(label.red, label.green, label.blue) * weight
+      let colour = (side ? Color.primary : Theme.ok).resolve(in: environment)
+      return SIMD3(colour.red, colour.green, colour.blue)
     }
   }
 
