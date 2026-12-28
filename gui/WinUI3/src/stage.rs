@@ -273,7 +273,7 @@ impl Stage {
         h: u32,
         dark: bool,
         run: Option<&Session>,
-        overlay: &[u8],
+        overlay: [&[u8]; 2],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
             self.gpu = Some(self.house(geometry)?);
@@ -355,7 +355,7 @@ impl Stage {
                 h,
                 true,
                 None,
-                &[],
+                [&[], &[]],
             )?;
             let mid = (((h / 2) * w + w / 2) * 4) as usize;
             if stage.pixels[mid..mid + 4] != [255, 0, 0, 255] || stage.pixels[0] > 64 {

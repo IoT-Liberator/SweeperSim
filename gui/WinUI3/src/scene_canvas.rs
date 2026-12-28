@@ -90,13 +90,23 @@ impl SceneCanvas {
             let mat = pr.direct3d();
             let scale = density.min(3200. / w).min(2000. / h);
             let (x, y) = (((scale * w) as u32).max(1), ((scale * h) as u32).max(1));
-            // Unlit vertices: an alpha below zero and no texture coordinates.
-            let mut overlay = Vec::new();
-            for v in scene_overlay::triangles(s, f, &pr, dark) {
-                for value in v.into_iter().chain([-1., 0., 0., 0.]) {
-                    overlay.extend_from_slice(&value.to_le_bytes());
-                }
-            }
+            // Unlit vertices: the opacity below zero, and no texture coordinates.
+            let over = scene_overlay::triangles(s, f, &pr, dark);
+            let bytes = |point: &[f32], colour: &[f32], opacity: f32| {
+                let values = point.iter().chain(colour).copied();
+                let values = values.chain([-opacity, 0., 0., 0.]);
+                values.flat_map(f32::to_le_bytes).collect::<Vec<_>>()
+            };
+            let band: Vec<u8> = over
+                .band
+                .iter()
+                .flat_map(|v| bytes(&v[..6], &v[6..9], v[9]))
+                .collect();
+            let solid: Vec<u8> = over
+                .solid
+                .iter()
+                .flat_map(|v| bytes(&v[..6], &v[6..], 1.))
+                .collect();
             let r = s.live;
             let eye = pr.eye().extend(0.).to_array();
             let mut key = Vec::new();
@@ -112,11 +122,13 @@ impl SceneCanvas {
             key.extend_from_slice(&s.motion.latest.sequence.to_le_bytes());
             key.push(u8::from(dark));
             key.extend(s.fitted().map(u8::from));
-            key.extend_from_slice(&overlay);
+            key.extend_from_slice(&(band.len() as u64).to_le_bytes());
+            key.extend_from_slice(&band);
+            key.extend_from_slice(&solid);
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
                 match self
                     .stage
-                    .scene(&self.mesh, mat, eye, x, y, dark, Some(s), &overlay)
+                    .scene(&self.mesh, mat, eye, x, y, dark, Some(s), [&band, &solid])
                 {
                     Ok(bitmap) => {
                         // Drawn without the robot: not to be kept.

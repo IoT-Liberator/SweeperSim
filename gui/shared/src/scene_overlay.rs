@@ -3,6 +3,7 @@
 //! buffer, so that walls and furniture hide it: the soft bodies, the brush
 //! marks, the trail, the dock, the rays, the robot's own map and its contacts.
 //! Each vertex is a point in scene metres, a zero normal (drawn unlit) and a colour.
+//! The main brush's band is kept apart: it is see-through.
 use crate::{
     drawing::Ink,
     geometry::Drawn,
@@ -10,12 +11,31 @@ use crate::{
     scene_view::{Projection, SceneView},
     Session,
 };
+use std::collections::VecDeque;
 use std::f64::consts::{FRAC_PI_2, TAU};
 use sweepersim_engine::host::RayRow;
-use sweepersim_engine::view::{JOIN_MAIN, JOIN_SIDE};
+use sweepersim_engine::view::{Sweep3, JOIN_MAIN, JOIN_SIDE};
+
+/// How much of the floor the main brush's band hides.
+const BAND: f32 = 0.4;
+/// An end of the brush moves this far, m, before the band gets its next quad:
+/// marks follow each other much closer, and each would cost 18 vertices.
+const BAND_STEP: f64 = 0.01;
+
+/// The triangles over a scene's mesh, in the order they are drawn.
+pub struct Overlay {
+    /// The main brush's band, each vertex with an opacity after its colour.
+    /// A pixel is painted by the first of these triangles that covers it and by
+    /// no other, so that passes do not pile up: the body of the band comes
+    /// first, then the soft edges round it.
+    pub band: Vec<[f32; 10]>,
+    /// Everything else, opaque.
+    pub solid: Vec<[f32; 9]>,
+}
 
 struct Marks {
     vertices: Vec<[f32; 9]>,
+    band: Vec<[f32; 10]>,
     dark: bool,
 }
 impl Marks {
@@ -52,6 +72,58 @@ impl Marks {
             ],
             ink,
         );
+    }
+    /// The floor the brushes of each side have swept: the main brush's band,
+    /// its long edges fading over `px`, and an arc for each side brush blade.
+    fn brushed(&mut self, marks: &[VecDeque<Sweep3>; 2], px: f64) {
+        let at = |q: [f32; 3], lift: f64| [q[0] as f64, q[1] as f64, q[2] as f64 + lift];
+        let mut edges = Vec::new();
+        for (i, marks) in marks.iter().enumerate() {
+            // Where the band has got to.
+            let mut reached = None;
+            let mut pairs = marks.iter().zip(marks.iter().skip(1)).peekable();
+            while let Some((a, b)) = pairs.next() {
+                if i == 0 && b.join & JOIN_MAIN != 0 {
+                    let from: &Sweep3 = reached.unwrap_or(a);
+                    let moved =
+                        |p: [f32; 3], q: [f32; 3]| f64::from((p[0] - q[0]).hypot(p[1] - q[1]));
+                    let last = pairs
+                        .peek()
+                        .is_none_or(|(_, next)| next.join & JOIN_MAIN == 0);
+                    if last || moved(from.a, b.a).max(moved(from.b, b.b)) >= BAND_STEP {
+                        let [a0, a1, b0, b1] = [from.a, from.b, b.a, b.b].map(|q| at(q, 0.002));
+                        for p in [a0, a1, b1, a0, b1, b0] {
+                            self.shade(p, BAND);
+                        }
+                        // Each long edge fades away from the other.
+                        for (from, to, other) in [(a0, b0, a1), (a1, b1, a0)] {
+                            let (dx, dy) = (from[0] - other[0], from[1] - other[1]);
+                            let k = px / dx.hypot(dy).max(f64::MIN_POSITIVE);
+                            let out = |[x, y, z]: [f64; 3]| [x + dx * k, y + dy * k, z];
+                            let (far, near) = ((out(from), 0.), (out(to), 0.));
+                            edges.extend([(from, BAND), (to, BAND), near, (from, BAND), near, far]);
+                        }
+                        reached = (!last).then_some(b);
+                    } else {
+                        reached = Some(from);
+                    }
+                }
+                if b.join & JOIN_SIDE != 0 {
+                    let blades = b.blades as usize;
+                    for (&from, &to) in a.tips[..blades].iter().zip(&b.tips) {
+                        self.line(at(from, 0.003), at(to, 0.003), px, Ink::Gold);
+                    }
+                }
+            }
+        }
+        for (p, opacity) in edges {
+            self.shade(p, opacity);
+        }
+    }
+    fn shade(&mut self, [x, y, z]: [f64; 3], opacity: f32) {
+        let [r, g, b] = Ink::Sea.rgb(self.dark).map(|v| f32::from(v) / 255.);
+        self.band
+            .push([x as f32, y as f32, z as f32, 0., 0., 0., r, g, b, opacity]);
     }
     /// A ray as its light went, from `clear` m beyond the lens, and its echo,
     /// at the height `z`; `px` is one pixel in metres.
@@ -93,12 +165,13 @@ impl Marks {
     }
 }
 
-pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<[f32; 9]> {
+pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Overlay {
     /// Above the rugs of a scene, below anything that stands on the floor.
     const TRAIL: f64 = 0.018;
     const CLEAR: f64 = 0.2;
     let mut m = Marks {
         vertices: Vec::new(),
+        band: Vec::new(),
         dark,
     };
     // The scanner's plane; without a scanner the map lies with the trail.
@@ -132,27 +205,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
         m.coloured(tri, cloth.map(|v| (f64::from(v) * shade) as u8));
     }
     if f.coverage {
-        let at = |q: [f32; 3]| [q[0] as f64, q[1] as f64, q[2] as f64 + 0.002];
-        for (i, marks) in s.motion.marks.iter().enumerate() {
-            for (a, b) in marks
-                .iter()
-                .zip(marks.iter().skip(1))
-                .filter(|(_, b)| b.join != 0)
-            {
-                if i == 0 && b.join & JOIN_MAIN != 0 {
-                    m.quad([at(a.a), at(a.b), at(b.b), at(b.a)], Ink::Sea)
-                }
-                if b.join & JOIN_SIDE != 0 {
-                    let lift = |q: [f32; 3]| {
-                        let [x, y, z] = at(q);
-                        [x, y, z + 0.001]
-                    };
-                    for (&from, &to) in a.tips[..b.blades as usize].iter().zip(&b.tips) {
-                        m.line(lift(from), lift(to), px, Ink::Gold);
-                    }
-                }
-            }
-        }
+        m.brushed(&s.motion.marks, px);
     }
     if f.trail {
         for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
@@ -209,5 +262,78 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
             m.line(at(i as f64), at((i + 1) as f64), 4. * px, Ink::Red)
         }
     }
-    m.vertices
+    Overlay {
+        band: m.band,
+        solid: m.vertices,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Three marks of a robot going ahead with three blades.
+    fn marks() -> [VecDeque<Sweep3>; 2] {
+        let mark = |x: f32, join| {
+            let mut mark = Sweep3::default();
+            (mark.a, mark.b, mark.join, mark.blades) = ([x, 0.1, 0.], [x, -0.1, 0.], join, 3);
+            mark.tips[..3].copy_from_slice(&[[x, 1., 0.], [x, 2., 0.], [x, 3., 0.]]);
+            mark
+        };
+        let both = JOIN_MAIN | JOIN_SIDE;
+        [
+            [mark(0., 0), mark(1., both), mark(2., both)].into(),
+            VecDeque::new(),
+        ]
+    }
+
+    #[test]
+    fn a_line_for_every_blade_and_a_see_through_band_with_soft_edges() {
+        let mut m = Marks {
+            vertices: Vec::new(),
+            band: Vec::new(),
+            dark: false,
+        };
+        m.brushed(&marks(), 0.01);
+        // Two steps of three blades, a quad each.
+        assert_eq!(m.vertices.len(), 2 * 3 * 6);
+        let at = |v: &[f32; 9]| (v[1] * 10.).round() / 10.;
+        assert!([1., 2., 3.]
+            .iter()
+            .all(|&y| m.vertices.iter().any(|v| at(v) == y)));
+        // The body of both steps comes before any edge.
+        let (body, edges) = m.band.split_at(2 * 6);
+        assert!(body.iter().all(|v| v[9] == BAND && v[1].abs() == 0.1));
+        assert_eq!(edges.len(), 2 * 2 * 6);
+        assert!(edges.iter().all(|v| match v[9] {
+            0. => (v[1].abs() - 0.11).abs() < 1e-6,
+            o => o == BAND && v[1].abs() == 0.1,
+        }));
+    }
+
+    #[test]
+    fn marks_close_together_share_a_quad_of_the_band() {
+        let mut m = Marks {
+            vertices: Vec::new(),
+            band: Vec::new(),
+            dark: false,
+        };
+        // Ten marks 3 mm apart: a quad where 12, 24 and 27 mm are reached.
+        let close = (0..10).map(|i| {
+            let mut mark = Sweep3::default();
+            let x = 0.003 * i as f32;
+            (mark.a, mark.b, mark.join) = ([x, 0.1, 0.], [x, -0.1, 0.], JOIN_MAIN);
+            mark
+        });
+        m.brushed(&[close.collect(), VecDeque::new()], 0.01);
+        let quads = &m.band[..3 * 6];
+        assert_eq!(m.band.len(), 3 * 18);
+        let mut far: Vec<i32> = quads
+            .iter()
+            .map(|v| (v[0] * 1000.).round() as i32)
+            .collect();
+        far.sort_unstable();
+        far.dedup();
+        assert_eq!(far, [0, 12, 24, 27]);
+    }
 }
