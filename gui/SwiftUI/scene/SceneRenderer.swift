@@ -44,7 +44,7 @@ enum TrailPresentation {
 }
 
 /// Places what moves with the robot, once per rendered frame: the chassis,
-/// the ring round it, the end of the trail, the follow camera and the
+/// the joints of its model, the ring round it, the end of the trail, the follow camera and the
 /// scanner's beam. It is SceneKit's render-loop delegate and `apply` runs only
 /// from `renderer(_:updateAtTime:)`, on the render thread, for every frame
 /// SceneKit draws (continuous or on demand): it is the one writer of these
@@ -59,6 +59,8 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     /// The camera as the view computed it, for the pose it was sampled at.
     var camera = matrix_identity_float4x4
     var brushSamples: BrushSamples?
+    /// What the robot's joints are posed from.
+    var feed: RigFeed?
     var follows = false
     var sample = SIMD2<Double>.zero
     /// The last stored trail point, to draw the trail on to the robot.
@@ -84,6 +86,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   private var config = Config()
   private var source: PoseSource?
   private var settling = false
+  private var pose: ScenePose?
   private var onSettle: (@Sendable () -> Void)?
 
   init(chassis: SCNNode, lens: SCNNode, ring: SCNNode, tail: SCNNode, beam: SCNNode) {
@@ -110,6 +113,22 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     lock.unlock()
   }
 
+  /// The robot's model has been read: it is posed from now on.
+  func stand(_ new: ScenePose) {
+    lock.lock()
+    pose = new
+    settling = false
+    lock.unlock()
+  }
+
+  /// Whether the joints have something new to show, for a view that is idle.
+  func turning(_ truth: BrushTruth?) -> Bool {
+    lock.lock()
+    let pose = pose, feed = config.feed
+    lock.unlock()
+    return pose?.turning(truth, feed: feed) ?? false
+  }
+
   /// Put everything in its place for `now`; whether anything still moves.
   /// Called only by `renderer(_:updateAtTime:)` (the render thread), never
   /// from the main thread, and not under a lock: the main thread's
@@ -119,6 +138,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     lock.lock()
     let c = config
     let source = source
+    let pose = pose
     lock.unlock()
     if !c.configured { return source?.moving(at: now, beam: c.showBeam) ?? false }
     // One presented state feeds every layer of the frame, and the overlays
@@ -163,8 +183,9 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
       }
     }
     beam.geometry = c.beamMaterial.flatMap { beamMesh.geometry($0) }
+    let jointsMoving = pose?.draw(c.feed, truth: shown?.truth, live: shown?.live == true, at: now) ?? false
     SCNTransaction.commit()
-    return source?.moving(at: now, beam: c.showBeam) ?? false
+    return source?.moving(at: now, beam: c.showBeam) == true || jointsMoving
   }
 
   func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
@@ -185,7 +206,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private let skins = SoftSkinLayer()
   private weak var brushes: BrushLayer?
   /// The robot's model, once read, and what a hand has changed of it.
-  private var robotModel: RobotNodes?
+  private var robotModel: MechanicsRig?
   private var changedParts = [String: Bool]()
   /// What each layer is drawn after; its material has the same place in `layerMaterials`.
   private static let layerOrders = [
@@ -238,7 +259,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private var watch: Timer?
 
   init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?, robot: URL?,
-       meshFault: (@MainActor (String?) -> Void)? = nil) {
+       library: URL? = ViewRuntime.bundled, meshFault: (@MainActor (String?) -> Void)? = nil) {
     chassis = sceneRobot(geometry)
     self.sceneFile = sceneFile
     self.theme = theme
@@ -270,10 +291,11 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     }
     root.addChildNode(chassis)
     root.addChildNode(robotMap.root)
-    if let robot, let library = ViewRuntime.bundled, let place = chassis.childNodes.first {
+    if let robot, let library, let place = chassis.childNodes.first {
       SceneRobot.show(robot, in: place, lights: root, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] model, fault in
         self?.robotModel = model
-        model.fit(self?.changedParts ?? [:])
+        _ = model.fit(self?.changedParts ?? [:])
+        self?.driver.stand(ScenePose(model.presentation))
         meshFault?(fault)
         self?.needsDisplay = true
       }
@@ -380,18 +402,23 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   /// something started moving in the meantime.
   private func settle() {
     guard continuous else { return }
-    if source?.moving(beam: beamShown) == true {
+    if moving {
       driver.rearm()
       return
     }
     setContinuous(false)
   }
 
+  private var moving: Bool {
+    guard let source else { return false }
+    return source.moving(beam: beamShown) || driver.turning(source.shown()?.truth)
+  }
+
   /// A cheap look, 20 times a second, at whether the run began to move the
-  /// robot (or turn the beam) while the view was idle.
+  /// robot, its joints or the beam while the view was idle.
   private func poll() {
     if onScreen, skins.refresh(), !continuous { needsDisplay = true }
-    guard onScreen, !continuous, source?.moving(beam: beamShown) == true else { return }
+    guard onScreen, !continuous, moving else { return }
     setContinuous(true)
   }
 
@@ -454,6 +481,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     var frame = FrameDriver.Config()
     frame.configured = true
     frame.brushSamples = view.brushes?.samples
+    frame.feed = view.brushes?.feed
     frame.lensHeight = depth.height
     frame.lift = lift
     frame.camera = cam.matrix
@@ -474,7 +502,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     SCNTransaction.begin()
     SCNTransaction.disableActions = true
     changedParts = view.changedParts
-    robotModel?.fit(changedParts)
+    _ = robotModel?.fit(changedParts)
     // The camera's place is the frame driver's (it follows the presented
     // robot); only its scale is set here.
     lens.camera?.orthographicScale = cam.span / 2

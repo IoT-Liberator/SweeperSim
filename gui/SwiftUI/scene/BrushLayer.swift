@@ -9,6 +9,8 @@ import SceneKit
   var controls: BrushControls?
   let roller = BrushFloor(side: false), tips = BrushFloor(side: true)
   private(set) var samples = BrushSamples()
+  /// What the robot in the scene is posed from.
+  let feed = RigFeed()
   private var world: (UInt32, UInt32)?
   private var shared: SharedSweeps?
 
@@ -24,15 +26,15 @@ import SceneKit
   }
 
   func fit(_ sceneFile: SceneFile) {
-    let size = SIMD2(Double(sceneFile.width), Double(sceneFile.height)) * sceneFile.cell
     let grid = sceneFile.mesh == nil ? Array(sceneFile.grid.utf8) : []
     for layer in [roller, tips] {
-      layer.fit(size, grid: grid, columns: sceneFile.width, cell: sceneFile.cell)
+      layer.fit(grid: grid, columns: sceneFile.width, cell: sceneFile.cell)
     }
   }
 
   func clear() {
     samples = BrushSamples()
+    feed.set(nil)
     world = nil
     clearFloor()
   }
@@ -46,7 +48,9 @@ import SceneKit
   /// Drain after the physics history, using only matching worker, epoch
   /// and tick. The display, not the 5 Hz POSE text, supplies the path.
   func collect(_ physics: PhysicsHistory) {
-    guard controls != nil, let shared, let last = physics.latest else { return }
+    guard let last = physics.latest else { return }
+    feed.set(rigSample(last))
+    guard controls != nil, let shared else { return }
     let batch = samples.take(through: last)
     let id = (last.run, last.epoch)
     if world.map({ $0 != id }) ?? true {
@@ -70,14 +74,26 @@ import SceneKit
     return (controls?.main == true ? seconds.x : 0, controls?.side == true ? seconds.y : 0)
   }
 
-  /// Use the native motor-on clock for the UI's estimated-motion badge.
-  func moving(at frame: PhysicsV1) -> Bool {
-    guard frame.ticks > 0 else { return false }
+  private func rigSample(_ frame: PhysicsV1) -> RigFeed.Sample {
+    let time = brushTimes(at: frame)
+    let turns = turning(at: frame)
+    return .init(frame: frame, seconds: SIMD2(time.main, time.side), on: SIMD2(turns.main ? 1 : 0, turns.side ? 1 : 0))
+  }
+
+  /// Which brushes' motors were driven in the step of `frame`.
+  private func turning(at frame: PhysicsV1) -> (main: Bool, side: Bool) {
+    guard frame.ticks > 0 else { return (false, false) }
     let now = brushTimes(at: frame)
     var before = frame
     before.ticks -= 1
     let then = brushTimes(at: before)
-    return now.main > then.main || now.side > then.side
+    return (now.main > then.main, now.side > then.side)
+  }
+
+  /// Use the native motor-on clock for the UI's estimated-motion badge.
+  func moving(at frame: PhysicsV1) -> Bool {
+    let turns = turning(at: frame)
+    return turns.main || turns.side
   }
 
   func suspend() { look = nil }
@@ -91,7 +107,7 @@ import SceneKit
   }
 }
 
-/// Retain rasterized floor tiles when the native ring evicts older geometry.
+/// Retain the floor's marks when the native ring evicts older geometry.
 /// A reset starts a new revision. A missing interval only breaks the join.
 @MainActor private final class SharedSweeps {
   private var previous = [NativeView.Sweep?](repeating: nil, count: 2)
@@ -129,7 +145,7 @@ import SceneKit
         for mark in buffer.prefix(n) {
           if let last = previous[side] {
             if side == 0, mark.join & 1 != 0 { layer.roller.band(last.a, last.b, mark.b, mark.a) }
-            if mark.join & 2 != 0 { layer.tips.stroke(last.tip, mark.tip) }
+            if mark.join & 2 != 0 { layer.tips.stroke(last.tip, mark.tip, tick: mark.tick) }
           }
           previous[side] = mark
         }

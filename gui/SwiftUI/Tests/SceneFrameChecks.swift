@@ -51,4 +51,74 @@ extension SessionChecks {
     }
     print("SCENE_FRAMES_OK \(frames) frames, grid and meshed scenes, both appearances, a mirrored ray")
   }
+
+  /// The robot in the house is posed from the run: its brushes turn between two
+  /// physics samples, never by more than the eye can follow, hold while the run
+  /// stands still, and the model is neutral again once the run is cleared.
+  @MainActor static func checkSceneRobot(runtime: URL) async throws {
+    let record = RobotRecord.all.first { $0.directory == "k10-plus" }!
+    let mesh = try RobotMesh.read(record.description, library: runtime)
+    let grid = SceneFile(
+      source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 40, height: 40, cell: 0.05,
+      grid: String(repeating: ".", count: 1600), start: [1, 1, 0],
+      drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
+      mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
+    let renderer = MapRenderer(sceneFile: grid, theme: .day, geometry: nil, robot: record.description,
+                               library: runtime)
+    defer { renderer.show(onScreen: false) }
+
+    // The brush flags of the physics steps reach the feed with their time.
+    let history = PhysicsHistory()
+    history.attach(library: runtime, packaged: runtime)
+    var step = PhysicsV1(abi: 1, run: 1, sequence: 1, ticks: PhysicsV1.stepTicks, flags: 1 << 7 | 1 << 8,
+                         model: mesh.profile)
+    history.append([step], lost: 0)
+    step.sequence = 2
+    step.ticks += 72_000_000
+    history.append([step], lost: 0)
+    let brushes = BrushLayer()
+    brushes.controls = BrushControls(try RobotCatalog.robot(record.name).geometry)
+    brushes.attach(history.shared)
+    brushes.collect(history)
+    let fed = brushes.feed.sample!
+    precondition(fed.on == SIMD2(1, 1) && abs(fed.seconds.y - 1) < 1e-9, "\(fed)")
+
+    let snapshots = Snapshots()
+    let source = PoseSource()
+    source.attach(snapshots)
+    let camera = SceneProjection(
+      sceneFile: grid, size: CGSize(width: 800, height: 600), pose: [1, 1, 0], quarter: 0, overhead: false,
+      zoom: 1, pan: .zero, follow: false)
+    let view = SceneViewport(
+      sceneFile: grid, camera: camera, pose: [1, 1, 0], history: ScanHistory(api: TraceLibrary.load(runtime)!),
+      emitted: 0, showRays: false, showHits: false, showTrail: false, source: source, changedParts: [:],
+      brushes: brushes)
+    renderer.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    for _ in 0..<500 where renderer.scene!.rootNode.childNode(withName: "SideA", recursively: true) == nil {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let brush = renderer.scene!.rootNode.childNode(withName: "SideA", recursively: true)!
+    func angle() -> Float { atan2(brush.simdTransform.columns.0.y, brush.simdTransform.columns.0.x) }
+    func frame(_ sequence: UInt64, ticks: UInt64) -> Float {
+      snapshots.tell(truth: BrushTruth(run: 1, sequence: sequence, ticks: ticks, x: 1, y: 1))
+      renderer.drawFrame(view)
+      _ = renderer.snapshot()
+      return angle()
+    }
+    // 60 frames a second of simulated time, then 20: only the first is within
+    // what a brush may turn in a frame.
+    var ticks = step.ticks
+    var last = frame(1, ticks: ticks)
+    for (n, advance) in [(2, 1_200_000), (3, 1_200_000), (4, 3_600_000), (5, 3_600_000)] as [(UInt64, UInt64)] {
+      ticks += advance
+      let now = frame(n, ticks: ticks)
+      let turned = abs(atan2(sin(now - last), cos(now - last)))
+      precondition(turned > 0.1 && turned <= Float(ScenePose.step) + 1e-4, "frame \(n): turned \(turned)")
+      last = now
+    }
+    precondition(frame(5, ticks: ticks) == last, "a brush turned while the run stood still")
+    brushes.clear()
+    precondition(abs(frame(6, ticks: ticks)) < 1e-4, "the brush is not back after a reset")
+    print("SCENE_ROBOT_OK brushes turn between samples, hold when paused, neutral after a reset")
+  }
 }
