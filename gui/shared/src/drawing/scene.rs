@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The scene drawn flat: floor, walls, traces, the dock and the robot.
-use super::{cells, inset, robot_map::map, Ink::*, Surface, P};
+use super::{
+    cells, inset,
+    robot_map::{map, summary},
+    Ink::*,
+    Surface, P,
+};
 use crate::{
     geometry::Drawn,
     reference::Reference,
@@ -21,7 +26,11 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     let pr = Projection::new(s, f, w, h);
     if f.map == 1 {
         p.rect((0., 0.), w, h, Tile);
-        return map(p, s, None, (0., 0.), w, h, false, None);
+        map(p, s, None, (0., 0.), w, h, false, None);
+        if f.map_summary {
+            summary(p, s, 16., w, w, h);
+        }
+        return;
     }
     if !mesh || f.map == 3 {
         floor(p, s, f.map, &pr, w, h);
@@ -31,13 +40,14 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         let [x, y, yaw] = s.live.pose;
         (s.geometry.shell_centre(x, y, yaw), s.geometry.radius)
     });
+    let walls = f.robot && !(f.solid && f.iso);
     if f.map >= 2 {
         if s.map.fitted() {
             map(p, s, Some(&pr), (0., 0.), w, h, false, under)
         } else {
             p.label(14., h - 26., &s.map.unfitted(), Muted)
         }
-    } else if f.robot && s.map.fitted() && !(f.solid && f.iso) {
+    } else if walls && s.map.fitted() {
         map(p, s, Some(&pr), (0., 0.), w, h, true, under)
     }
     if f.segments {
@@ -49,9 +59,14 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     }
     dock(p, s, f.solid, &pr);
     robot(p, s, f, &pr, w, h);
-    scale_bar(p, &pr, w, h);
+    let scale_left = scale_bar(p, &pr, w, h);
     if f.map == 0 {
         map_inset(p, s, w, h);
+    }
+    if f.map_summary && s.map.fitted() && (f.map >= 2 || walls) {
+        let beside_inset = inset(s, w, h).filter(|_| f.map == 0);
+        let left = beside_inset.map_or(16., |(left, _, width, _)| left + width + 12.);
+        summary(p, s, left, scale_left, w, h);
     }
 }
 
@@ -208,7 +223,8 @@ fn robot(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection, w: f6
     }
 }
 
-fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) {
+/// Returns where its plate begins.
+fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) -> f64 {
     let scale = [2., 1., 0.5, 0.25, 0.1, 0.05]
         .into_iter()
         .find(|q| q * pr.z < w * 0.18)
@@ -220,6 +236,7 @@ fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) {
         p.line((x, h - 23.), (x, h - 15.), Text, 1.)
     }
     p.label(w - 51., h - 27., &format!("{scale} m"), Text);
+    origin - 7.
 }
 
 /// The robot's own map in its corner of the scene.

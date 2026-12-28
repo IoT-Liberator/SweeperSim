@@ -18,6 +18,9 @@ pub struct SceneView {
     pub map: u32,
     /// Lay the robot's walls and path over the scene.
     pub robot: bool,
+    /// Write the figures of the robot's map into the drawing; off where the
+    /// view has a line of its own for them.
+    pub map_summary: bool,
     /// The renderer draws the trail, rays and robot itself, with depth.
     pub solid: bool,
 }
@@ -36,6 +39,7 @@ impl Default for SceneView {
             segments: true,
             map: 0,
             robot: false,
+            map_summary: true,
             solid: false,
         }
     }

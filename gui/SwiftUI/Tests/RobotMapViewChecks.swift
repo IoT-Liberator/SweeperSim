@@ -88,8 +88,6 @@ extension SessionChecks {
     print("MAP_LAYER_OK registered walls, other, path, pose, four views, depth, flat top, geometry reuse")
   }
 
-  /// A synthetic division into two rooms, into the model, the pictures and
-  /// the map layer.
   /// A map that says it comes without a pose is not waited for.
   static func checkUnplacedMap() {
     var head = sweepersim_map_v1()
@@ -103,6 +101,8 @@ extension SessionChecks {
     print("UNPLACED_MAP_OK says that it has no pose")
   }
 
+  /// A synthetic division into two rooms, into the model, the pictures and
+  /// the map layer.
   @MainActor static func checkRooms() {
     var head = sweepersim_map_v1()
     head.status = SWEEPERSIM_MAP_OK

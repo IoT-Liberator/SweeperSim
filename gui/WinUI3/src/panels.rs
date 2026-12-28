@@ -143,7 +143,7 @@ impl Screen {
         self.show("MapMode", parts.robot_map)?;
         self.show("McuDomain", parts.motor_controller)?;
         self.show("DockMcu", parts.motor_controller)?;
-        self.show("DockAnalyzer", parts.analyzer)?;
+        self.show("DockAnalyzer", parts.motor_controller)?;
         self.show("RobotLayer", parts.robot_map)?;
         if sim {
             self.show_simulation()?;
@@ -201,6 +201,7 @@ impl Screen {
             ("Home", !bench && running),
             ("Spot", !bench && running),
             ("Speed", !board),
+            ("Label", self.stage.has_plate()),
         ] {
             get::<naui_winui3::Microsoft::UI::Xaml::Controls::Control>(&self.root, name)?
                 .SetIsEnabled(enabled)?;

@@ -188,6 +188,8 @@ fn a_run_of_one_processor_says_nothing_of_a_motor_controller() {
     for line in [s.status_line(), s.sync_line(), s.clock_line()] {
         assert!(!line.contains(&mcu) && !line.contains("MHz"), "{line}");
     }
+    // Its library tells its keys: no lane of them is one of an MCU.
+    assert!(s.lanes(u64::MAX, 0.02, true, true).iter().all(|l| l.linux));
     end(&mut s);
     assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
 }
@@ -830,6 +832,26 @@ fn a_step_of_a_waiting_run_is_shown_at_once() {
     end(&mut s);
 }
 
+/// An ended run of the bench with walls in every cell of 2 m round the robot,
+/// and a path across it.
+fn mapped() -> Session {
+    let mut s = bench();
+    end(&mut s);
+    let [x, y, _] = [1.0, 1.0, 0.0];
+    s.live.pose = [x, y, 0.0];
+    s.map.head.width = 40;
+    s.map.head.height = 40;
+    s.map.head.cell = 0.05;
+    s.map.head.fitted = 1;
+    s.map.head.pose_valid = 1;
+    s.map.head.x = x;
+    s.map.head.y = y;
+    s.map.grid = vec![1; 1600];
+    s.map.path = (0..=40).map(|i| [f64::from(i) * 0.05, y]).collect();
+    s.parts.robot_map = true;
+    s
+}
+
 /// From above over a mesh the robot's own map is drawn flat over the picture:
 /// none of it lies on the robot.
 #[test]
@@ -862,21 +884,8 @@ fn the_robots_map_is_not_drawn_over_the_robot() {
             text.chars().count() as f64 * size * 0.55
         }
     }
-    let mut s = bench();
-    end(&mut s);
-    // Walls in every cell of 2 m round the robot, and a path across it.
-    let [x, y, _] = [1.0, 1.0, 0.0];
-    s.live.pose = [x, y, 0.0];
-    s.map.head.width = 40;
-    s.map.head.height = 40;
-    s.map.head.cell = 0.05;
-    s.map.head.fitted = 1;
-    s.map.head.pose_valid = 1;
-    s.map.head.x = x;
-    s.map.head.y = y;
-    s.map.grid = vec![1; 1600];
-    s.map.path = (0..=40).map(|i| [f64::from(i) * 0.05, y]).collect();
-    s.parts.robot_map = true;
+    let s = mapped();
+    let [x, y, _] = s.live.pose;
     let view = SceneView {
         robot: true,
         solid: true,
@@ -902,5 +911,56 @@ fn the_robots_map_is_not_drawn_over_the_robot() {
         let near = (centre.0.clamp(left, right), centre.1.clamp(top, bottom));
         let distance = (near.0 - centre.0).hypot(near.1 - centre.1);
         assert!(distance > radius / 2., "drawn over the robot: {shape:?}");
+    }
+}
+
+/// The figures of the robot's map are written once in a drawing, beside the
+/// inset of a scene that has one, and not where a view has them elsewhere.
+#[test]
+fn the_maps_figures_are_written_once_and_clear_of_the_inset() {
+    use crate::drawing::{compare, inset, scene, Ink, Surface};
+    use crate::scene_view::SceneView;
+    type P = (f64, f64);
+    struct Texts(Vec<(P, String)>);
+    impl Surface for Texts {
+        fn line(&mut self, _: P, _: P, _: Ink, _: f64) {}
+        fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+        fn disc(&mut self, _: P, _: f64, _: Ink) {}
+        fn polygon(&mut self, _: &[P], _: Ink) {}
+        fn text(&mut self, at: P, text: &str, _: f64, _: Ink, _: f64) {
+            self.0.push((at, text.to_owned()));
+        }
+        fn width(&mut self, text: &str, size: f64) -> f64 {
+            text.chars().count() as f64 * size * 0.55
+        }
+    }
+    let s = mapped();
+    let summary = s.scope_summary(false);
+    let (w, h) = (900., 600.);
+    let written = |draw: &dyn Fn(&mut Texts)| {
+        let mut drawn = Texts(Vec::new());
+        draw(&mut drawn);
+        let at = drawn.0.iter().filter(|t| t.1 == summary).map(|t| t.0);
+        at.collect::<Vec<_>>()
+    };
+    let view = |map, robot, map_summary| SceneView {
+        map,
+        robot,
+        map_summary,
+        ..SceneView::default()
+    };
+    for (map, robot) in [(0, true), (1, false), (2, false)] {
+        let at = written(&|p| scene(p, &s, view(map, robot, true), w, h, false));
+        assert_eq!(at.len(), 1, "map mode {map}");
+        if map == 0 {
+            let (left, _, width, _) = inset(&s, w, h).unwrap();
+            assert!(at[0].0 > left + width, "under the inset: {at:?}");
+        }
+        let none = written(&|p| scene(p, &s, view(map, robot, false), w, h, false));
+        assert!(none.is_empty(), "map mode {map}");
+    }
+    assert!(written(&|p| scene(p, &s, view(0, false, true), w, h, false)).is_empty());
+    for pane in [1, 2] {
+        assert_eq!(written(&|p| compare(p, &s, pane, w, h)).len(), 1, "{pane}");
     }
 }

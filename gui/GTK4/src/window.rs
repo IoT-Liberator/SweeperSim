@@ -378,12 +378,12 @@ impl Ui {
         if !motor && pages.visible_child_name().as_deref() == Some("focus") {
             pages.set_visible_child_name("sim");
         }
-        for (i, shown) in [(1, motor), (2, parts.analyzer)] {
+        for (i, shown) in [(1, motor), (2, motor)] {
             narrow.page(&slots[i]).set_visible(shown);
             bins[i].set_visible(shown);
         }
         self.consoles.mp.set_visible(motor);
-        self.analyzer.logic.set_visible(parts.analyzer);
+        self.analyzer.logic.set_visible(motor);
         self.analyzer.mcu.set_visible(motor);
         for widget in &self.maps {
             widget.set_visible(parts.robot_map);

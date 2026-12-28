@@ -115,9 +115,21 @@ pub(super) fn map(
     if m.head.pose_valid == 1 && !hidden(m.head.x, m.head.y) {
         p.disc(at(m.head.x, m.head.y), 4., Gold)
     }
-    if w > 400. {
-        p.label(16., h - 24., &s.scope_summary(false), Text)
+}
+
+/// The figures of the robot's map along the bottom of a wide enough drawing,
+/// from `left`; a line higher where they would not end before `right`.
+pub(super) fn summary(p: &mut impl Surface, s: &Session, left: f64, right: f64, w: f64, h: f64) {
+    if w <= 400. || s.map.is_empty() {
+        return;
     }
+    let text = s.scope_summary(false);
+    let lift = if left + p.width(&text, 12.) < right {
+        24.
+    } else {
+        50.
+    };
+    p.label(left, h - lift, &text, Text)
 }
 
 /// Where the robot map inset lies in a scene of this size.
@@ -142,7 +154,8 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     }
     p.rect((0., 0.), w, h, Backdrop);
     if pane == 1 {
-        return map(p, s, None, (0., 0.), w, h, false, None);
+        map(p, s, None, (0., 0.), w, h, false, None);
+        return summary(p, s, 16., w, w, h);
     }
     let f = SceneView {
         map: 1,
@@ -169,7 +182,8 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     if pane == 0 {
         p.disc(flat(s.live.pose[0], s.live.pose[1]), 4., Green)
     } else if s.map.fitted() {
-        map(p, s, Some(&pr), (0., 0.), w, h, true, None)
+        map(p, s, Some(&pr), (0., 0.), w, h, true, None);
+        summary(p, s, 16., w, w, h)
     } else {
         p.paragraph(w / 2., h / 2. - 8., w - 16., &s.map.unfitted(), Muted)
     }

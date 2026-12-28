@@ -137,10 +137,9 @@ impl Session {
             let inputs = i == 8 || i == 9;
             let available = if i >= 10 {
                 linux && self.config.board()
-            } else if self.parts.motor_controller {
-                mcu && (self.config.board() || self.config.bench() || inputs)
             } else {
-                mcu && inputs && !self.config.board()
+                mcu && self.parts.motor_controller
+                    && (self.config.board() || self.config.bench() || inputs)
             };
             if !available {
                 continue;

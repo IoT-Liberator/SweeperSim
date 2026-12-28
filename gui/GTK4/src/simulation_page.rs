@@ -364,6 +364,7 @@ pub fn scope_button(
                     SceneView {
                         map: view.selected() + 1,
                         rays: false,
+                        map_summary: false,
                         ..SceneView::default()
                     },
                     w,

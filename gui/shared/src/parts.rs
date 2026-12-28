@@ -6,10 +6,9 @@ pub use sweepersim_engine::session::Removable;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Parts {
-    /// A processor that only drives, with its console, diagram and clock.
+    /// A processor that only drives, with its console, diagram, clock and the
+    /// logic analyzer.
     pub motor_controller: bool,
-    /// The logic analyzer has lanes to draw.
-    pub analyzer: bool,
     /// The run tells the robot's own map and the path it believes.
     pub robot_map: bool,
     /// The Linux console takes what is typed.
@@ -50,7 +49,6 @@ impl Default for Parts {
     fn default() -> Self {
         Self {
             motor_controller: true,
-            analyzer: true,
             robot_map: true,
             console_input: true,
             keys: [true; 3],
@@ -96,8 +94,6 @@ impl Parts {
                 })
             }),
             motor_controller,
-            // Firmware libraries tell their keys and bumpers.
-            analyzer: motor_controller || !board,
             // A board's map is told by its image, a run of firmware libraries
             // by those.
             robot_map: if board || config.bench() {
@@ -132,19 +128,13 @@ mod tests {
     fn a_robot_without_a_motor_controller_has_none_of_its_views() {
         let k10 = of("switchbot_k10_plus", "an-image");
         assert_eq!(
-            (
-                k10.motor_controller,
-                k10.analyzer,
-                k10.robot_map,
-                k10.console_input
-            ),
-            (false, false, true, false)
+            (k10.motor_controller, k10.robot_map, k10.console_input),
+            (false, true, false)
         );
         assert_eq!(k10.keys, [true, true, false]);
-        // With a firmware library the analyzer has its keys and bumpers, and
-        // the library tells its map.
+        // A firmware library tells its map, and adds no motor controller.
         let library = of("switchbot_k10_plus", "");
-        assert!(library.analyzer && library.robot_map && !library.motor_controller);
+        assert!(library.robot_map && !library.motor_controller);
     }
 
     #[test]
