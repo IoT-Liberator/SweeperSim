@@ -12,7 +12,7 @@ mod wiring;
 pub use ink::*;
 pub use plots::{history, laser, logic};
 pub use robot_map::{compare, inset};
-pub use scene::scene;
+pub use scene::{scene, scene_notice};
 pub use sensors::{twin, twin_height};
 use surface::cells;
 pub use surface::{Surface, P};

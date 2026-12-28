@@ -6,10 +6,12 @@
 use crate::{
     drawing::Ink,
     geometry::Drawn,
+    readouts::mirrored,
     scene_view::{Projection, SceneView},
     Session,
 };
 use std::f64::consts::{FRAC_PI_2, TAU};
+use sweepersim_engine::host::RayRow;
 use sweepersim_engine::view::{JOIN_MAIN, JOIN_SIDE};
 
 struct Marks {
@@ -18,7 +20,10 @@ struct Marks {
 }
 impl Marks {
     fn triangle(&mut self, points: [[f64; 3]; 3], ink: Ink) {
-        self.coloured(points, ink.rgb(self.dark));
+        // What these lie over is pale in both appearances: a mirrored ray
+        // stands out on it in its deep colour only.
+        let dark = self.dark && !matches!(ink, Ink::Mirror);
+        self.coloured(points, ink.rgb(dark));
     }
     fn coloured(&mut self, points: [[f64; 3]; 3], rgb: [u8; 3]) {
         let [r, g, b] = rgb.map(|v| f32::from(v) / 255.);
@@ -47,6 +52,28 @@ impl Marks {
             ],
             ink,
         );
+    }
+    /// A ray as its light went, from `clear` m beyond the lens, and its echo,
+    /// at the height `z`; `px` is one pixel in metres.
+    fn ray(&mut self, ray: &RayRow, clear: f64, z: f64, px: f64) {
+        let at = |[x, y]: [f64; 2]| [x, y, z];
+        let turned = mirrored(ray);
+        let ([x, y], [a, b]) = (ray.from, *turned.first().unwrap_or(&ray.to));
+        // Start outside the body: hundreds of rays meeting at the turret
+        // would otherwise cover the robot.
+        let length = (a - x).hypot(b - y);
+        if length > clear {
+            let k = clear / length;
+            let width = if ray.metres > 0. { 0.8 } else { 0.3 };
+            self.line(at([x + (a - x) * k, y + (b - y) * k]), at([a, b]), width * px, Ink::Ray);
+        }
+        for pair in turned.windows(2) {
+            self.line(at(pair[0]), at(pair[1]), 1.2 * px, Ink::Mirror);
+        }
+        if ray.metres > 0. {
+            let (end, ink) = turned.last().map_or((ray.to, Ink::Gold), |&end| (end, Ink::Mirror));
+            self.disc(at(end), 1.4 * px, ink)
+        }
     }
     fn disc(&mut self, [x, y, z]: [f64; 3], r: f64, ink: Ink) {
         let p = |i: f64| {
@@ -130,18 +157,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
     }
     if f.rays {
         for ray in s.active_rays() {
-            let ([x, y], [a, b], d) = (ray.from, ray.to, ray.metres);
-            // Start outside the body: hundreds of rays meeting at the turret
-            // would otherwise cover the robot.
-            let length = (a - x).hypot(b - y);
-            if length > CLEAR {
-                let k = CLEAR / length;
-                let from = [x + (a - x) * k, y + (b - y) * k, plane];
-                m.line(from, [a, b, plane], 0.8 * px, Ink::Ray);
-            }
-            if d > 0. {
-                m.disc([a, b, plane], 1.4 * px, Ink::Gold)
-            }
+            m.ray(ray, CLEAR, plane, px);
         }
     }
     // In the isometric view the robot's map lies at the height its scanner
