@@ -61,11 +61,10 @@ import simd
   /// changing the scene's lighting, materials or depth policy.
   private static func geometry(_ data: [Float]) -> SCNGeometry? {
     guard !data.isEmpty else { return nil }
-    func rgb(_ colour: NSColor) -> Vec {
-      let c = colour.usingColorSpace(.sRGB) ?? .gray
-      return Vec(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent))
-    }
-    let sack = rgb(.systemBrown), foam = rgb(.systemGray)
+    // Dark blue sack or teal upholstery, as the other apps draw them. Vertex
+    // colours are linear: these are the squares of the sRGB values, nearly.
+    func linear(_ r: Float, _ g: Float, _ b: Float) -> Vec { Vec(pow(r / 255, 2.2), pow(g / 255, 2.2), pow(b / 255, 2.2)) }
+    let sack = linear(58, 80, 116), foam = linear(72, 106, 120)
     let light = simd_normalize(Vec(-0.4, -0.65, 1))
     var vertices = [Vec](), colours = [SIMD4<Float>]()
     vertices.reserveCapacity(data.count / 10 * 3)
