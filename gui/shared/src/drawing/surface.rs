@@ -21,33 +21,15 @@ pub trait Surface {
         }
     }
     /// One rounded polygon, so that a translucent fill is painted only once.
-    fn plate(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
-        let r = (w.min(h) * 0.45).clamp(0., 8.);
-        let corners = [
-            (x + w - r, y + r, -0.25),
-            (x + w - r, y + h - r, 0.),
-            (x + r, y + h - r, 0.25),
-            (x + r, y + r, 0.5),
-        ];
-        let outline: Vec<P> = corners
-            .iter()
-            .flat_map(|&(cx, cy, from)| {
-                (0..=5).map(move |i| {
-                    let a = TAU * (from + 0.05 * i as f64);
-                    (cx + r * a.cos(), cy + r * a.sin())
-                })
-            })
-            .collect();
-        self.polygon(&outline, c)
+    fn plate(&mut self, at: P, w: f64, h: f64, c: Ink) {
+        self.polygon(&rounded_outline(at, w, h), c)
     }
     /// A translucent card with a hairline edge, for panels over the scene.
     fn panel(&mut self, x: f64, y: f64, w: f64, h: f64, outline: Ink) {
         self.plate((x, y), w, h, Overlay);
-        let r = 8_f64.min(w.min(h) * 0.45);
-        self.line((x + r, y), (x + w - r, y), outline, 1.);
-        self.line((x + r, y + h), (x + w - r, y + h), outline, 1.);
-        self.line((x, y + r), (x, y + h - r), outline, 1.);
-        self.line((x + w, y + r), (x + w, y + h - r), outline, 1.);
+        let mut edge = rounded_outline((x, y), w, h);
+        edge.push(edge[0]);
+        self.polyline(&edge, outline, 1.);
     }
     fn label(&mut self, x: f64, y: f64, s: &str, c: Ink) {
         self.text((x, y), s, 12., c, 0.)
@@ -113,6 +95,26 @@ pub trait Surface {
     }
 }
 
+/// The corners of a rectangle, rounded, clockwise from the top right.
+fn rounded_outline((x, y): P, w: f64, h: f64) -> Vec<P> {
+    let r = (w.min(h) * 0.45).clamp(0., 8.);
+    let corners = [
+        (x + w - r, y + r, -0.25),
+        (x + w - r, y + h - r, 0.),
+        (x + r, y + h - r, 0.25),
+        (x + r, y + r, 0.5),
+    ];
+    corners
+        .iter()
+        .flat_map(|&(cx, cy, from)| {
+            (0..=5).map(move |i| {
+                let a = TAU * (from + 0.05 * i as f64);
+                (cx + r * a.cos(), cy + r * a.sin())
+            })
+        })
+        .collect()
+}
+
 /// Fill the runs of equal cells of a grid, in the ink `col` gives each value.
 pub(super) fn cells(
     p: &mut impl Surface,
@@ -138,6 +140,40 @@ pub(super) fn cells(
                     ink,
                 )
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Lines(Vec<(P, P)>);
+    impl Surface for Lines {
+        fn line(&mut self, a: P, b: P, _: Ink, _: f64) {
+            self.0.push((a, b));
+        }
+        fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+        fn disc(&mut self, _: P, _: f64, _: Ink) {}
+        fn polygon(&mut self, _: &[P], _: Ink) {}
+        fn text(&mut self, _: P, _: &str, _: f64, _: Ink, _: f64) {}
+        fn width(&mut self, _: &str, _: f64) -> f64 {
+            0.
+        }
+    }
+
+    #[test]
+    fn a_panels_edge_goes_round_its_corners() {
+        let mut drawn = Lines::default();
+        drawn.panel(10., 20., 200., 100., Edge);
+        let edge = drawn.0;
+        for (i, &(_, end)) in edge.iter().enumerate() {
+            let (next, _) = edge[(i + 1) % edge.len()];
+            assert!(
+                (end.0 - next.0).hypot(end.1 - next.1) < 1e-9,
+                "a gap at {end:?}"
+            );
         }
     }
 }
