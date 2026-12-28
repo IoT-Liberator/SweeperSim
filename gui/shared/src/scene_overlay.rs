@@ -147,7 +147,9 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
                         let [x, y, z] = at(q);
                         [x, y, z + 0.001]
                     };
-                    m.line(lift(a.tip), lift(b.tip), px, Ink::Gold);
+                    for (&from, &to) in a.tips[..b.blades as usize].iter().zip(&b.tips) {
+                        m.line(lift(from), lift(to), px, Ink::Gold);
+                    }
                 }
             }
         }

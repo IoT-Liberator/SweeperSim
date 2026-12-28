@@ -741,6 +741,8 @@
         <sim:sweep_radius>0.062</sim:sweep_radius>
         <sim:rpm_normal>140</sim:rpm_normal>
         <sim:rpm_wall_follow>310</sim:rpm_wall_follow>
+        <sim:blades>3</sim:blades>
+        <sim:blade_yaw>0.41</sim:blade_yaw> <!-- rad, a blade's tip as the mesh has it, unturned -->
       </sim:side_brush>
       <sim:mop_module>
         <sim:attached>false</sim:attached>

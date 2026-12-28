@@ -624,6 +624,8 @@
         <sim:sweep_radius>0.072</sim:sweep_radius> <!-- The MJSTG1 has TWO symmetric side brushes (left and right) [official]. m -->
         <sim:rpm_normal>130</sim:rpm_normal> <!-- rpm -->
         <sim:rpm_wall_follow>280</sim:rpm_wall_follow> <!-- rpm -->
+        <sim:blades>3</sim:blades>
+        <sim:blade_yaw>0.242</sim:blade_yaw> <!-- rad, a tip of the left brush's blades as the mesh has it, unturned; the right brush mirrors it -->
         <sim:left_position>0.094 0.108 0.008</sim:left_position> <!-- [x, y, z] [drawing] -->
         <sim:right_position>0.094 -0.108 0.008</sim:right_position> <!-- [x, y, z] -->
       </sim:side_brushes>
