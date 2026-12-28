@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import CoreGraphics
 import SceneKit
+import simd
 
 extension SessionChecks {
   /// The scene's view draws whole frames, as when the app opens: from above
@@ -119,6 +120,42 @@ extension SessionChecks {
     precondition(frame(5, ticks: ticks) == last, "a brush turned while the run stood still")
     brushes.clear()
     precondition(abs(frame(6, ticks: ticks)) < 1e-4, "the brush is not back after a reset")
+    try checkBladeTraces(runtime: runtime, model: mesh.profile, controls: brushes.controls!)
     print("SCENE_ROBOT_OK brushes turn between samples, hold when paused, neutral after a reset")
+  }
+
+  /// The engine's marks reach the floor as one trace for every blade.
+  @MainActor private static func checkBladeTraces(runtime: URL, model: UInt32, controls: BrushControls) throws {
+    precondition(MemoryLayout<NativeView.Sweep>.stride == 120, "not the engine's mark")
+    let history = PhysicsHistory()
+    history.attach(library: runtime, packaged: runtime)
+    var step = PhysicsV1(abi: 1, run: 1, sequence: 1, ticks: PhysicsV1.stepTicks, flags: 1 << 8, model: model)
+    history.append([step], lost: 0)
+    let brushes = BrushLayer()
+    brushes.controls = controls
+    brushes.attach(history.shared)
+    // A quarter of a turn of the brush, the robot moving 4 cm.
+    for n in 0...3 {
+      step.sequence += 1
+      step.ticks += 1_200_000
+      history.append([step], lost: 0)
+      brushes.samples.record(BrushTruth(run: 1, sequence: UInt64(n + 1), ticks: step.ticks,
+                                        x: 1 + Double(n) * 0.013, y: 1))
+      brushes.collect(history)
+    }
+    var marks = [NativeView.Sweep](repeating: .init(), count: 256), range = NativeView.SweepRange()
+    let count = history.shared!.readSweeps(through: step.ticks, side: 0, after: 0, into: &marks, range: &range)
+    precondition(count > 2)
+    let blades = Int(marks[0].blades)
+    precondition(blades > 1, "one blade")
+    // Each blade's end is where the engine has it, apart from the others.
+    let tips = (0..<blades).map { marks[0].tip($0) }
+    for i in 0..<blades {
+      for j in 0..<i { precondition(simd_distance(tips[i], tips[j]) > 0.02) }
+    }
+    brushes.display(.init(dark: false, overhead: true), main: false, side: true)
+    let drawn = brushes.tips.root.childNodes.reduce(0) { $0 + ($1.geometry?.elements[0].primitiveCount ?? 0) }
+    let joined = marks[1..<count].filter { $0.join & 2 != 0 }.count
+    precondition(drawn == 2 * blades * joined, "\(drawn) triangles for \(blades) blades, \(joined) marks")
   }
 }
