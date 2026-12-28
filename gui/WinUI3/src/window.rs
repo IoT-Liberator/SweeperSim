@@ -417,7 +417,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         preview: Default::default(),
         last: Instant::now(),
         problem: String::new(),
-        console_end: [0.; 2],
+        followed: [crate::dock::Followed::START; 2],
         compare,
     };
     screen.scene_canvas.load(opened.mesh);

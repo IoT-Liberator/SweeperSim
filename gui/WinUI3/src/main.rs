@@ -104,8 +104,7 @@ pub(crate) struct Screen {
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
     pub(crate) last: Instant,
     pub(crate) problem: String,
-    /// The end each console had when it last followed its newest line.
-    pub(crate) console_end: [f64; 2],
+    pub(crate) followed: [dock::Followed; 2],
     pub(crate) compare: [Canvas; 3],
 }
 thread_local! {static SCREEN: RefCell<Option<Screen>>=const{RefCell::new(None)};}

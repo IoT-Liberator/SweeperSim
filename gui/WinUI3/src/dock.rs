@@ -16,14 +16,41 @@ use windows::Foundation::PropertyValue;
 use windows_core::Interface;
 use windows_core::Result;
 use windows_core::HSTRING;
+
+/// Where a console was when it last followed its newest line, and the end it
+/// was sent to.
+#[derive(Clone, Copy)]
+pub(crate) struct Followed {
+    from: f64,
+    to: f64,
+}
+
+impl Followed {
+    /// The reader has scrolled away: only the end itself is followed again.
+    const NOT: Self = Self {
+        from: f64::INFINITY,
+        to: f64::INFINITY,
+    };
+    pub(crate) const START: Self = Self { from: 0., to: 0. };
+    /// Less than any step of a wheel, and more than what rounding takes.
+    const NEAR: f64 = 2.;
+
+    /// Whether a console at `offset`, which now ends at `end`, still follows.
+    fn goes_on(self, offset: f64, end: f64) -> bool {
+        // A larger window brings the end nearer.
+        let there = offset >= self.to.min(end) - Self::NEAR;
+        let on_its_way = (offset - self.from).abs() < Self::NEAR;
+        there || on_its_way
+    }
+}
+
 impl Screen {
     /// A console follows its newest line until the reader scrolls away from it,
     /// and follows again once scrolled back to the end.
     pub(crate) fn console(&mut self, index: usize, key: &str, value: String) -> Result<()> {
         let view = get::<ScrollViewer>(&self.root, &format!("{key}Scroll"))?;
         let (offset, end) = (view.VerticalOffset()?, view.ScrollableHeight()?);
-        // A larger window brings the end nearer.
-        let follow = offset >= self.console_end[index].min(end) - 24.;
+        let follow = self.followed[index].goes_on(offset, end);
         let target = get::<TextBlock>(&self.root, key)?;
         let value = HSTRING::from(value);
         let changed = target.Text()? != value;
@@ -31,7 +58,7 @@ impl Screen {
             target.SetText(&value)?;
             view.UpdateLayout()?;
         }
-        if follow {
+        self.followed[index] = if follow {
             let end = view.ScrollableHeight()?;
             if offset < end - 0.5 {
                 view.ChangeViewWithOptionalAnimation(
@@ -41,10 +68,13 @@ impl Screen {
                     true,
                 )?;
             }
-            self.console_end[index] = end;
+            Followed {
+                from: offset,
+                to: end,
+            }
         } else {
-            self.console_end[index] = end.max(self.console_end[index]);
-        }
+            Followed::NOT
+        };
         Ok(())
     }
     pub(crate) fn text(&self, key: &str, value: String) -> Result<()> {
