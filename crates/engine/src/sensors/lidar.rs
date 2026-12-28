@@ -7,9 +7,11 @@
 //! offset).
 
 use crate::scene::geometry_files::{Ground, GroundSpec};
+mod beam;
 mod glass;
 mod spindle;
 pub(crate) use spindle::*;
+pub use beam::Beam;
 use std::{f64::consts::TAU, sync::Arc};
 
 /// The angle, clockwise, from the scanner's zero direction (the robot's
@@ -39,6 +41,8 @@ pub struct Sensor {
     /// Time in seconds the robot's software assumes between two steps
     /// within a sector of a frame (interoperability analysis). Zero applies no sector timing.
     pub sector_time: f64,
+    /// The width of the laser's beam. None: a line.
+    pub beam: Option<Beam>,
 }
 
 impl Sensor {
@@ -52,6 +56,7 @@ impl Sensor {
         bins: 360,
         lens: [0.0; 2],
         sector_time: 0.0,
+        beam: None,
     };
     /// Board tick of sample `n` after the scene's epoch. The sample rate
     /// need not divide the board clock.
@@ -836,8 +841,8 @@ impl Lidar {
         } else {
             self.ray_3d(tick, bin, scanner, at)
         };
-        if !self.panes().is_empty() && !self.blocked(bin) {
-            self.glaze(&mut ray, scanner, at);
+        if (self.sensor.beam.is_some() || !self.panes().is_empty()) && !self.blocked(bin) {
+            self.receive(&mut ray, scanner, at);
         }
         if self.dark {
             (ray.blocked, ray.distance, ray.end) = (true, 0.0, ray.origin);

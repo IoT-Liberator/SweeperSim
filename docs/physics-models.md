@@ -54,6 +54,22 @@ The LiDAR casts each sample from the lens along the beam as the body's roll and
 pitch tilt it. A start pose that overlaps the mesh, the dock upright or a soft
 body is refused.
 
+## The beam
+
+A scanner whose description has no [`sim:beam`](../robots/README.md#the-scanner)
+casts one ray a sample. With one, the beam has a Gaussian profile,
+`exp(-2 r²/w²)`, in the scan plane, taken as seven rays with a seventh of the
+light each, at the middles of equal shares of it. The lens is a point and the
+beam is focused there: its width is the divergence times the way.
+
+Each ray's return has a strength of `1 / d²`, or what [glass](#glass) leaves of
+it. The receiver sees a return at a place that goes with `1 / d`. Returns whose
+distances differ by less than `merge_step` of the farther one make one spot,
+read at its centroid; of spots farther apart it takes the brightest. So an edge
+in front of a near background reads between the two over the width of the beam,
+and one far in front of it reads as one or the other. There is no noise, and the
+receiver's own view is not shadowed by what stands before it.
+
 ## Glass
 
 A ray that meets a `<glass>` pane before anything else can come back three
@@ -67,7 +83,7 @@ for a way of length `d` and incidence `θ` on the pane:
 | what the pane mirrors | `R² / d²` | behind the pane, as far as the way through the mirror is long |
 
 `R` is the reflectance of the pane's two faces for unpolarised light (Fresnel),
-with the index of soda-lime glass at 800 nm.
+with the index of soda-lime glass at the beam's wavelength (800 nm without one).
 The strongest return above `1 / range²` wins, `range` being the scanner's; else
 nothing comes back. A path meets at most three panes. A ray that meets no pane
 is cast as without glass. The incidence on the surface at the end of a way is

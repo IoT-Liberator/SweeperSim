@@ -293,6 +293,21 @@ fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lid
         (cap.radius <= lens[0] || cap.receiver.is_some_and(|[x, y]| x.hypot(y) >= cap.radius)) {
         return Err("LiDAR transmitter and receiver must lie inside the support circle".into());
     }
+    let beam = sensor.sim("beam").ok().map(|e| {
+        let beam = lidar::Beam {
+            wavelength: e.sim_num("wavelength_nm")?,
+            divergence: e.sim_num("divergence_deg")?.to_radians(),
+            merge: e.sim_num("merge_step")?,
+        };
+        let valid = (400.0..=1600.0).contains(&beam.wavelength)
+            && (0.0..0.1).contains(&beam.divergence)
+            && (0.0..1.0).contains(&beam.merge);
+        valid.then_some(beam).ok_or_else(|| {
+            format!("{}: expected a wavelength of 400..1600 nm, a divergence under 5.7 degrees and a merge step under 1", e.path)
+        })
+    });
+    // A beam of no divergence is the line.
+    let beam = beam.transpose()?.filter(|b| b.divergence > 0.0);
     if !(0.0..0.01).contains(&sector_time) {
         return Err("LiDAR sector time must be under 10 ms".into());
     }
@@ -305,6 +320,7 @@ fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lid
         bins: bins as u64,
         lens,
         sector_time,
+        beam,
     })
 }
 

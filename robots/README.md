@@ -107,6 +107,20 @@ The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM
 
 The S50's board needs the first three beside its motion processor. A pin that a wire or another circuit has already is refused.
 
+## The scanner
+
+The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's own elements. Beside them, all optional: `sim:lens_offset` (the lens's distance from the turning axis, m, and its angle), `sim:blind_bins` or `sim:blind_sector_deg` with `sim:cap_radius` and `sim:receiver_xy` (what the cover hides), `sim:sector_time` (s), and `sim:beam`, the width of the laser's beam:
+
+```xml
+<sim:beam>
+  <sim:wavelength_nm>793</sim:wavelength_nm>
+  <sim:divergence_deg>1.4</sim:divergence_deg>
+  <sim:merge_step>0.1</sim:merge_step>
+</sim:beam>
+```
+
+`divergence_deg` is the angle in the scan plane between the directions where the light has 1/e² of its strength on the axis, as a reading shows it: what the head turns during a sample is in it. Returns nearer to each other than `merge_step` of their distance are read as one, at their centroid ([physics](../docs/physics-models.md#the-beam)). The wavelength sets the index of glass. Without `sim:beam`, or with no divergence, the beam is a line.
+
 ## Processors by model
 
 | Model | Processors | Basis |
