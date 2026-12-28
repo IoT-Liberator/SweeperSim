@@ -175,7 +175,7 @@ fn rays<'a>(
     rays: impl Iterator<Item = &'a RayRow>,
     flat: impl Fn(f64, f64) -> P,
 ) {
-    let flat = |[x, y]: [f64; 2]| flat(x, y);
+    let flat = |[x, y, _]: [f64; 3]| flat(x, y);
     for ray in rays {
         let turned = mirrored(ray);
         let straight = *turned.first().unwrap_or(&ray.to);
@@ -403,7 +403,7 @@ mod tests {
             seen.0
         };
         let mut ray = RayRow {
-            to: [3., 0.],
+            to: [3., 0., 0.],
             metres: 3.,
             ..RayRow::default()
         };
@@ -411,7 +411,7 @@ mod tests {
             drawn(&ray),
             [(Ray, (0., 0.), (3., 0.)), (Gold, (3., 0.), (3., 0.))]
         );
-        (ray.turns, ray.path) = (1, [[2., 0.], [1.5, 0.5], [0.; 2], [0.; 2]]);
+        (ray.turns, ray.path) = (1, [[2., 0., 0.], [1.5, 0.5, 0.], [0.; 3], [0.; 3]]);
         assert_eq!(
             drawn(&ray),
             [

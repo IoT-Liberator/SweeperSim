@@ -255,8 +255,10 @@ impl Cover {
 pub struct Ray {
     pub tick: u64,
     pub bin: u64,
-    pub origin: [f64; 2],
-    pub end: [f64; 2],
+    /// Where the light left the lens and where it ended, in the map: x, y and
+    /// height. A plain grid scene's beam is level.
+    pub origin: [f64; 3],
+    pub end: [f64; 3],
     pub distance: f64,
     /// Where `end` is only the reading: the path panes gave the light.
     pub bend: Bend,
@@ -819,21 +821,29 @@ impl Lidar {
             [x + off[0], y + off[1]]
         };
         if self.blocked(bin) {
-            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
+            return level(tick, bin, origin);
         }
         let (extent, hit) = self.cast(origin, [dx, dy]);
         if hit && self.cap.returning(bin, &self.sensor, self.spin(), extent) {
-            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
+            return level(tick, bin, origin);
         }
         Ray {
             bend: Bend::default(),
             blocked: false,
             tick,
             bin,
-            origin,
-            end: [origin[0] + dx * extent, origin[1] + dy * extent],
+            origin: [origin[0], origin[1], 0.0],
+            end: [origin[0] + dx * extent, origin[1] + dy * extent, 0.0],
             distance: if hit && extent >= self.sensor.range_min { extent } else { 0.0 },
         }
+    }
+
+    /// [`Self::ray`] at the height of the lens.
+    fn flat_ray(&self, tick: u64, bin: u64, scanner: [f64; 3], at: &Placement) -> Ray {
+        let mut ray = self.ray(tick, bin, scanner);
+        ray.origin[2] = at.scanner_z + self.ground_z;
+        ray.end[2] = ray.origin[2];
+        ray
     }
 
     /// The sample of the bin whose beam points nearest to the heading, from
@@ -854,7 +864,7 @@ impl Lidar {
 
     fn sample(&self, tick: u64, bin: u64, scanner: [f64; 3], at: &Placement) -> Ray {
         let mut ray = if self.mesh().is_none() && self.skins.is_empty() && self.dock.is_none() {
-            self.ray(tick, bin, scanner)
+            self.flat_ray(tick, bin, scanner, at)
         } else {
             self.ray_3d(tick, bin, scanner, at)
         };
@@ -935,26 +945,24 @@ impl Lidar {
     /// bin, beam angle and lens, from the lens's position in space along the
     /// beam, against every layer of the mesh. On a level body the beam's plan
     /// direction is exactly the grid ray's. The ray reports the lens and the
-    /// point hit (or the end of the range) in plan, and the distance along the
-    /// beam.
+    /// point hit (or the end of the range), and the distance along the beam.
     fn ray_3d(&self, tick: u64, bin: u64, scanner: [f64; 3], at: &Placement) -> Ray {
         let (origin, dir) = self.aim(bin, scanner, at);
+        let covered = Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
         if self.blocked(bin) {
-            let origin = [origin[0], origin[1]];
-            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
+            return covered;
         }
         let (extent, hit) = self.first_surface(tick, origin, dir, self.sensor.range);
         if hit && self.cap.returning(bin, &self.sensor, self.spin(), extent) {
-            let origin = [origin[0], origin[1]];
-            return Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true };
+            return covered;
         }
         Ray {
             bend: Bend::default(),
             blocked: false,
             tick,
             bin,
-            origin: [origin[0], origin[1]],
-            end: [origin[0] + dir[0] * extent, origin[1] + dir[1] * extent],
+            origin,
+            end: std::array::from_fn(|i| origin[i] + dir[i] * extent),
             distance: if hit && extent >= self.sensor.range_min { extent } else { 0.0 },
         }
     }
@@ -1074,6 +1082,12 @@ pub(crate) fn body_band(model: &crate::description::Model) -> [f64; 2] {
         band = [band[0].min(z - half), band[1].max(z + half)];
     }
     band
+}
+
+/// The sample of a covered bin of the flat grid, its height still to be given.
+fn level(tick: u64, bin: u64, [x, y]: [f64; 2]) -> Ray {
+    let origin = [x, y, 0.0];
+    Ray { tick, bin, origin, end: origin, distance: 0., bend: Bend::default(), blocked: true }
 }
 
 fn map_pose([x, y, yaw]: [f64; 3], [u, v, angle]: [f64; 3]) -> [f64; 3] {

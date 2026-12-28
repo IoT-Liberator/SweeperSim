@@ -19,7 +19,7 @@ fn observe_transfers_only_new_rays_in_scene_coordinates() {
     assert_eq!((rays[1].tick, rays[1].bin), (80_000, 1));
     // The turntable 31 mm ahead of the axle; the settled chassis leans
     // forward by a few hundredths of a degree and rolls by less.
-    let [x, y] = rays[0].origin;
+    let [x, y, _] = rays[0].origin;
     assert!((x - 0.531).abs() < 1e-4 && (y - 0.5).abs() < 1e-6, "{:?}", rays[0].origin);
     let Reply::Observation { rays, .. } = worker.handle(Request::Observe(80_000)) else {
         panic!("expected observation");

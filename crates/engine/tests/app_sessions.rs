@@ -259,7 +259,7 @@ fn latest<T: Copy>(session: &Session, kind: u32, empty: T, capacity: usize) -> V
 
 #[test]
 fn a_library_run_is_read_as_latest_states() {
-    use sweepersim_engine::host::{DerivedRow, ProgressRow, RayRow, ValueRow};
+    use sweepersim_engine::host::{CloudRow, DerivedRow, ProgressRow, RayRow, ValueRow};
     use sweepersim_engine::host::{LiveRow, PhysicsRow, TruthRow};
     let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let library = files::built(&files::build_dir(), "minimal_universal");
@@ -279,6 +279,9 @@ fn a_library_run_is_read_as_latest_states() {
     let progress = latest(&session, 16, ProgressRow::default(), 1)[0];
     let counters = latest(&session, 17, ValueRow::default(), 256);
     let derived = latest(&session, 21, DerivedRow::default(), 1)[0];
+    // The cloud is a history that stays after the run has ended.
+    let cloud: Vec<CloudRow> = session.history(22, CloudRow::default());
+    assert!(cloud.len() > 100 && cloud.iter().all(|point| point.kind == 0 && (point.z - truth.scanner_z as f32).abs() < 0.01), "{}", cloud.len());
     assert!(truth.sequence > 0 && live.sequence > 0);
     // One time base: nanoseconds of virtual time, in every row.
     let last = steps.last().unwrap();

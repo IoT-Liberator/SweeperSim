@@ -90,8 +90,8 @@ impl Lidar {
         // The scanner takes every echo to come from straight ahead. A sample
         // without one ends where something stopped the light.
         let extent = read.map_or_else(|| self.first_surface(ray.tick, origin, dir, range).0, |echo| echo.distance);
-        ray.origin = [origin[0], origin[1]];
-        ray.end = [origin[0] + dir[0] * extent, origin[1] + dir[1] * extent];
+        ray.origin = origin;
+        ray.end = std::array::from_fn(|i| origin[i] + dir[i] * extent);
         ray.distance = if read.is_some() && extent >= self.sensor.range_min { extent } else { 0.0 };
         if read.is_some() && self.cap.returning(ray.bin, &self.sensor, self.spin(), extent) {
             (ray.blocked, ray.end, ray.distance) = (true, ray.origin, 0.0);
