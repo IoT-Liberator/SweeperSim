@@ -154,7 +154,7 @@ struct RobotTwin: View {
 
   private func color(_ state: TwinReading.State) -> Color {
     switch state {
-    case .normal: return .accentColor
+    case .normal: return .primary
     case .alert: return Theme.danger
     case .noSignal, .notModelled: return .secondary
     }
