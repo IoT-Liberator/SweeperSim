@@ -9,7 +9,11 @@ mod model;
 mod rig;
 mod scan;
 mod signals;
+#[cfg(test)]
+mod tests;
 mod trace;
+use crate::description::Robot;
+use crate::session::{MainBrush, SideBrush};
 use crate::tick;
 use crate::host::PhysicsRow;
 use crate::observe::physics_history::{PhysicsV1, MAIN_BRUSH, SIDE_BRUSH, SIZE};
@@ -30,6 +34,8 @@ const SWEEPS: usize = 36_000;
 /// reach from the mark before to this one.
 pub const JOIN_MAIN: u32 = 1;
 pub const JOIN_SIDE: u32 = 2;
+/// The most blades a mark can hold the tips of.
+pub const BLADES: usize = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -54,7 +60,9 @@ pub struct Sweep3 {
     pub tick: u64,
     pub a: [f32; 3],
     pub b: [f32; 3],
-    pub tip: [f32; 3],
+    /// Where each blade of the side brush ends; the first `blades` are set.
+    pub tips: [[f32; 3]; BLADES],
+    pub blades: u32,
     pub join: u32,
 }
 #[repr(C)]
@@ -142,7 +150,7 @@ impl View {
         }
         let geometry = brush(model);
         let [main, side] = driven(&self.rows[i]);
-        let on = [main && geometry.main.is_some(), side && geometry.side.is_some()];
+        let on = [main && geometry.main.is_some(), side && !geometry.side.is_empty()];
         if on == [false; 2] {
             self.last_time = None;
             return;
@@ -155,8 +163,8 @@ impl View {
             let dt = t - start;
             let join = u32::from(was[0] && on[0]) * JOIN_MAIN | u32::from(was[1] && on[1]) * JOIN_SIDE;
             if join != 0 && dt <= 0.25 && (x - a[0]).hypot(y - a[1]) < 0.30 {
-                let turning = geometry.side.as_ref().filter(|_| join & JOIN_SIDE != 0);
-                let arc = (yaw - a[2]).abs() + dt * turning.map_or(0., |side| side.rpm) * std::f64::consts::PI / 30.;
+                let turning = geometry.side.first().filter(|_| join & JOIN_SIDE != 0);
+                let arc = (yaw - a[2]).abs() + dt * turning.map_or(0., |side| side.rpm_normal) * std::f64::consts::PI / 30.;
                 let steps = (arc / std::f64::consts::PI * 18.).ceil().clamp(1., 128.) as usize;
                 for j in 1..=steps {
                     let f = j as f64 / steps as f64;
@@ -191,24 +199,32 @@ impl View {
         };
         let geometry = brush(model);
         let (a, b) = geometry.main.as_ref().map_or_else(Default::default, |main| {
-            (world(main.x, main.y + main.half), world(main.x, main.y - main.half))
+            let [x, y, _] = main.position;
+            (world(x, y + main.width / 2.), world(x, y - main.width / 2.))
         });
-        let side = geometry.side.as_ref();
-        let draw = |hub: Option<[f64; 2]>| {
-            let tip = hub.zip(side).map_or_else(Default::default, |([sx, sy], side)| {
-                let rate = if sy > 0. { -side.rpm } else { side.rpm };
-                let (s, c) = (side_seconds * rate * std::f64::consts::PI / 30.).sin_cos();
-                world(sx + c * side.radius, sy + s * side.radius)
-            });
-            Sweep3 { abi: 1, tick, size: size_of::<Sweep3>() as u32, a, b, tip, join }
+        // The second brush of a pair is the mirror image of the first.
+        let draw = |nth: usize, mirror: f64| {
+            let mut mark = Sweep3 { abi: 1, size: size_of::<Sweep3>() as u32, tick, a, b, join, ..Default::default() };
+            if let Some(brush) = geometry.side.get(nth) {
+                let [hx, hy, _] = brush.position;
+                // As the rig turns the drawn brush.
+                let rate = if hy > 0. { -brush.rpm_normal } else { brush.rpm_normal };
+                let turned = side_seconds * rate * std::f64::consts::PI / 30.;
+                mark.blades = u32::from(brush.blades);
+                for (i, tip) in mark.tips[..usize::from(brush.blades)].iter_mut().enumerate() {
+                    let apart = i as f64 * std::f64::consts::TAU / f64::from(brush.blades);
+                    let (s, c) = (mirror * brush.blade_yaw + apart + turned).sin_cos();
+                    *tip = world(hx + c * brush.sweep_radius, hy + s * brush.sweep_radius);
+                }
+            }
+            mark
         };
         if self.sweeps.len() == SWEEPS {
             self.sweeps.pop_front();
             self.first += 1;
         }
-        let other = side.and_then(|side| side.other);
-        self.sweeps
-            .push_back((tick, draw(side.map(|side| side.hub)), other.map(|hub| draw(Some(hub)))));
+        let other = (geometry.side.len() > 1).then(|| draw(1, -1.));
+        self.sweeps.push_back((tick, draw(0, 1.), other));
     }
 }
 
@@ -289,58 +305,18 @@ impl View {
     }
 }
 
-struct MainBrush {
-    x: f64,
-    y: f64,
-    half: f64,
-}
-struct SideBrushes {
-    hub: [f64; 2],
-    other: Option<[f64; 2]>,
-    radius: f64,
-    rpm: f64,
-}
 /// The brushes a model has.
 struct Brush {
     main: Option<MainBrush>,
-    side: Option<SideBrushes>,
+    side: Vec<SideBrush>,
 }
 fn brush(model: u32) -> &'static Brush {
     use sweepersim_robot_catalog::ROBOTS;
     static DATA: [std::sync::OnceLock<Brush>; ROBOTS.len()] = [const { std::sync::OnceLock::new() }; ROBOTS.len()];
     let i = ROBOTS.iter().position(|r| r.id == model).expect("a built-in robot");
-    let twin = ROBOTS[i].side_brushes == 2;
     DATA[i].get_or_init(|| {
-        let d = roxmltree::Document::parse(ROBOTS[i].sdf).unwrap();
-        let group = |name: &str| d.descendants().find(|n| n.tag_name().name() == name);
-        let get = |group: roxmltree::Node, name: &str, i: usize| -> f64 {
-            group
-                .children()
-                .find(|n| n.tag_name().name() == name)
-                .unwrap()
-                .text()
-                .unwrap()
-                .split_whitespace()
-                .nth(i)
-                .unwrap()
-                .parse()
-                .unwrap()
-        };
-        let main = group("main_brush").map(|main| MainBrush {
-            x: get(main, "position", 0),
-            y: get(main, "position", 1),
-            half: get(main, "width", 0) / 2.,
-        });
-        let side = group(if twin { "side_brushes" } else { "side_brush" }).map(|side| {
-            let hub = |key| [get(side, key, 0), get(side, key, 1)];
-            SideBrushes {
-                hub: hub(if twin { "left_position" } else { "position" }),
-                other: twin.then(|| hub("right_position")),
-                radius: get(side, "sweep_radius", 0),
-                rpm: get(side, "rpm_normal", 0),
-            }
-        });
-        Brush { main, side }
+        let robot = Robot::parse(ROBOTS[i].sdf).expect("a built-in description").model;
+        Brush { main: robot.main_brush, side: robot.side_brushes }
     })
 }
 

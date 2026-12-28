@@ -55,9 +55,11 @@ typedef struct {
 typedef struct {
     uint32_t abi,size;
     uint64_t tick;
-    float ax,ay,az,bx,by,bz,tx,ty,tz;
+    float ax,ay,az,bx,by,bz;
+    float tips[6][3]; /* where each blade of the side brush ends */
+    uint32_t blades;  /* how many of them are set */
     uint32_t join; /* from the mark before: 1 the main brush's band a-b,
-                      2 the side brush's arc to the tip */
+                      2 the side brush's arcs to the tips */
 } SweeperSimViewSweep3V1;
 /* Absolute offsets in [first,end). A changed revision invalidates cached offsets.
  * Pass NULL, 0 to query the range. Copy begins at max(first, offset). */

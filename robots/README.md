@@ -46,6 +46,10 @@ A station's `sim:beacon` has `sim:timing_us` (cell, zero pulse, one pulse, and f
 
 Sensors are optional: a robot lists only what it has ([names](../docs/firmware-names.md)). `sweepersim names --robot FILE` reads a description and its meshes and says what is wrong.
 
+## Side brushes
+
+`sim:cleaning_mechanisms` holds `sim:side_brush`, or `sim:side_brushes` for a pair. `sim:blades` is the number of evenly spaced blades, 1 to 6 (3 if not given), and `sim:blade_yaw` the direction of one blade's tip from the hub before the brush has turned, in radians from forward towards the left (0 if not given). The right brush of a pair is the mirror image of the left one. The trace on the floor has one arc per blade, so both must agree with the mesh.
+
 ## Processors, board and profile
 
 Three `sim:` elements inside `<model>` say what the robot is made of:
