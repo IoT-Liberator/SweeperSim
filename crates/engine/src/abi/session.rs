@@ -178,7 +178,7 @@ fn command(session: &AppSession, command: &Value) -> Result<Value, String> {
         _ => return Err("one command at a time".into()),
     };
     match name {
-        "info" => {}
+        "info" => session.wake(),
         "start" => session.start()?,
         "resume" => session.resume()?,
         "pause" => session.pause()?,

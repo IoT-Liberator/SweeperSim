@@ -14,6 +14,8 @@ pub struct Ray {
     turns: u32,
     points: [f64; 5],
     path: [[f64; 2]; 4],
+    /// Heights of `from`, of `to` and then of each place of `path`.
+    z: [f64; 6],
 }
 impl Ray {
     /// One authoritative sample at each bearing for every presentation.
@@ -88,7 +90,7 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     };
     if input
         .iter()
-        .any(|r| r.points.iter().chain(r.path.as_flattened()).any(|v| !v.is_finite()))
+        .any(|r| r.points.iter().chain(r.path.as_flattened()).chain(&r.z).any(|v| !v.is_finite()))
     {
         return -1;
     }

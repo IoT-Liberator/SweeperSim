@@ -12,6 +12,7 @@ struct Ray {
     turns: u32,
     points: [f64; 5],
     path: [[f64; 2]; 4],
+    z: [f64; 6],
 }
 fn ray(tick: u64, bin: u32, distance: f64) -> Ray {
     Ray {
@@ -20,6 +21,7 @@ fn ray(tick: u64, bin: u32, distance: f64) -> Ray {
         turns: 0,
         points: [0., 0., 1., 0., distance],
         path: [[0.; 2]; 4],
+        z: [0.; 6],
     }
 }
 #[repr(C)]
@@ -164,7 +166,8 @@ fn a_mirrored_ray_keeps_its_path() {
     let b = Bench::new();
     let mut mirrored = ray(1, 3, 2.0);
     (mirrored.turns, mirrored.path[0], mirrored.path[1]) = (1, [2., 1.], [1.5, 2.]);
+    mirrored.z = [0.1, 0.0, 0.08, 0.06, 0.0, 0.0];
     let scan = b.update(2, 0., &[mirrored]);
     let kept = unsafe { *scan.beams };
-    assert_eq!((kept.turns, kept.path), (1, mirrored.path));
+    assert_eq!((kept.turns, kept.path, kept.z), (1, mirrored.path, mirrored.z));
 }

@@ -118,7 +118,8 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
                                 put a part on the robot or take it off
      {"trace": bool}            tell the MCU's transfers
      {"robot_map": seconds | null}   how often the robot's own map is told
-     "info"
+     "info"                     also wakes a waiting wait, so that its thread
+                                reads what it has since been asked for
      "stop"                     end the run and close its files
    The reply is {"state": "created"|"paused"|"running"|"stopped"|"failed",
    "robot": name, "ns": virtual time reached, "error": sentence or null,
