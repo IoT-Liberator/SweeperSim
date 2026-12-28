@@ -62,7 +62,7 @@ cargo build "${cargo_args[@]}" -p sweepersim-engine --lib
 cargo build "${cargo_args[@]}" --manifest-path examples/sweep/Cargo.toml -p sweep-s50 -p sweep-k10plus
 cargo build "${cargo_args[@]}" -p minimal-universal
 examples=()
-for name in $(grep -v '^#' examples/packaged-libraries.txt); do examples+=("lib$name"); done
+for library in $(grep -v '^#' examples/packaged-libraries.txt); do examples+=("lib$library"); done
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker -p sweepersim-hypervisor-worker

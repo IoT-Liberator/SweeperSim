@@ -41,6 +41,9 @@ set -o pipefail
 contents="$app/Contents"
 runtime="$contents/Frameworks/libsweepersim_engine.dylib"
 [ -f "$runtime" ] || { echo "Build the app first: tools/build-macos.sh (missing $runtime)" >&2; exit 1; }
+# The name macOS shows in its menus and dialogs.
+bundle_name=$(plutil -extract CFBundleName raw "$contents/Info.plist")
+[ "$bundle_name" = SweeperSim ] || { echo "the app calls itself $bundle_name" >&2; exit 1; }
 # The checks are not the app's executable, so name the bundle's R16 worker.
 export SWEEPERSIM_UNICORN_WORKER="$contents/MacOS/sweepersim-unicorn-worker"
 # The bundle's virtualisation helper starts a guest of a few instructions.
