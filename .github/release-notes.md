@@ -1,6 +1,10 @@
 ## What is new
 
-- **SwitchBot K10+.** A fourth built-in robot, drawn in all three apps, with firmware libraries on every system and a target in the demo firmware. On a Mac with Apple silicon it also runs the robot's original programs from a flash image of your own, and shows the map they build.
+- **SwitchBot K10+.** A fourth built-in robot, drawn in all three apps, with firmware libraries on every system and a target in the demo firmware. On a Mac with Apple silicon it also runs the robot's original programs from a flash image of your own, lays the map they build over the house, and starts and recalls them as the phone app does.
+- **Two real places.** The scenes are a textured bathroom, with tile joints, a sill and a shower behind glass, and the whole ground floor of a house.
+- **Light that behaves.** Glass passes, mirrors and returns the lidar's beam. Rays are drawn at their true height and tilt to where they really end, and **Point cloud** shows every place seen since the start of a run.
+- **Brushes on the floor.** One arc for each blade of a side brush and a see-through band for the main brush, for the whole run.
+- **3D Model and Physics** are screens of their own beside Simulation and MCU Focus, with the robot's sensors and telemetry at the side.
 - **Session startup.** The apps prepare the next run in the background so you can keep using the window while the engine loads.
 - **Windows that answer.** A window hands its work to other threads instead of waiting for the engine, a file or a library. A firmware library that does not finish loading is named after 30 s; restart SweeperSim then.
 - **Recordings that say what happened.** A run's events are typed records with exact times and full poses. The apps write the same event file as the command line, and what a reader lost is counted.
@@ -88,7 +92,7 @@ No firmware is included. The packages hold the desktop app; build the command li
 
 ## Known limits
 
-The K10+ starts on its station and charges there, but it does not yet get back onto it by itself, the map of its original programs is not laid over the house, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/known-limits.md).
+The K10+ starts on its station and charges there, but it does not yet get back onto it by itself, its original programs clean only as the button on the robot starts them, without the app's mapping run, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/known-limits.md).
 
 ## Packages
 
