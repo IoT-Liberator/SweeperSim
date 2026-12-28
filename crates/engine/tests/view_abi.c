@@ -13,7 +13,7 @@ int main(int argc, char **argv) {
     SweeperSimViewRangeV1 range = {0};
     SweeperSimViewSweep3V1 sweeps[2] = {{0}};
     assert(v && sizeof(row)==232 && sizeof(stats)==64);
-    assert(sizeof(sweeps[0])==56 && sizeof(range)==32);
+    assert(sizeof(sweeps[0])==120 && sizeof(range)==32);
     stats.size = sizeof(stats); range.size = sizeof(range); sweeps[0].size = sizeof(sweeps[0]);
     assert(sweepersim_native_view_cursor_v1(v,0,out)<0);
     row.size = out[0].size = sizeof(row);
@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
     assert(!sweepersim_native_view_sweeps_v1(v,UINT64_MAX,0,0,NULL,0,&range));
     assert(range.first==4 && range.end==36004);
     assert(sweepersim_native_view_sweeps_v1(v,UINT64_MAX,1,36003,&sweep,1,&range)==1);
-    assert(sweep.tick==row.ticks && sweep.az>sweep.bz && sweep.tz!=0);
+    assert(sweep.tick==row.ticks && sweep.az>sweep.bz && sweep.tips[0][2]!=0);
     assert(!sweepersim_native_view_reset_v1(v));
     for (unsigned i=0;i<81;++i){
         row.sequence++; row.ticks=(uint64_t)i*180000;
