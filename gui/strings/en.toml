@@ -25,8 +25,8 @@ repository = "SweeperSim on GitHub"
 [screen]
 simulation = "Simulation"
 mcu_focus = { text = "MCU focus", title = "MCU Focus" }
-mechanics = "Mechanics"
-physics = { text = "Physics", comment = "View of the Mechanics screen: the graphs" }
+model_3d = "3D Model"
+physics = "Physics"
 picker = { text = "Screen", comment = "Accessibility name of the screen picker" }
 
 [cmd]
@@ -581,7 +581,7 @@ suspension = "Suspension · mm"
 wheel_load = "Wheel load · N"
 attitude = "Body roll and pitch · °"
 
-[mech]
+[model]
 preview = "Model preview"
 neutral = "Neutral pose"
 live = "Live"
@@ -589,7 +589,7 @@ last = "Last pose"
 top = "Top"
 underside = "Underside"
 label = "Label"
-view_3d = "3D robot mechanics"
+view_3d = "3D robot model"
 main_brush = "Main brush"
 side_brush = "Side brush"
 side_brushes = "Side brushes"
@@ -605,8 +605,6 @@ castor_roller = "Castor roller"
 scanner_cap = "Scanner cap"
 side = "Side"
 follow = { text = "Follow simulation" }
-view = "Mechanics view"
-model = "3D model"
 
 [settings]
 title = "Session settings"

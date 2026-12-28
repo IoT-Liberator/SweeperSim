@@ -2,18 +2,6 @@
 import Combine
 import SwiftUI
 
-enum RobotScreen: String, CaseIterable, Identifiable {
-  case simulation, mcuFocus, mechanics
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .simulation: L.screenSimulation
-    case .mcuFocus: L.screenMcuFocus
-    case .mechanics: L.screenMechanics
-    }
-  }
-}
-
 /// The peripherals the MCU Focus list offers.
 enum McuPeripheral: String, CaseIterable, Identifiable {
   case usart1, usart2, spi2, timers, gpio
@@ -29,18 +17,6 @@ enum McuPeripheral: String, CaseIterable, Identifiable {
   }
 }
 
-/// What the Mechanics screen shows of the robot.
-enum MechanicsView: String, CaseIterable, Identifiable {
-  case model, physics
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .model: L.mechModel
-    case .physics: L.screenPhysics
-    }
-  }
-}
-
 enum AnalyzerTab: String, CaseIterable, Identifiable {
   case logic, bytes
   var id: String { rawValue }
@@ -52,6 +28,17 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var span: UInt64 = 1000 * ticksPerMS
   /// The end of the visible window; nil follows the latest sample.
   @Published var cursor: UInt64?
+}
+
+/// How the 3D Model screen looks at which robot; kept beside the window, so that
+/// a visit to another screen does not reset it.
+@MainActor final class ModelViewState: ObservableObject {
+  /// The robot looked at while none runs; nil is the session's own.
+  @Published var preview: RobotChoice?
+  @Published var camera = OrbitCamera()
+  /// The brushes the preview turns, and whether slowly.
+  @Published var spinning = BrushDrive(main: true, side: true)
+  @Published var slow = false
 }
 
 /// What the logic analyzer shows. It lives next to the window, not in the
@@ -75,7 +62,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   let scenes: SceneLibrary
 
   @Published var screen = RobotScreen.simulation
-  @Published var mechanicsView = MechanicsView.model
   @Published var inspectorShown = true
   @Published var showSettings = false
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
@@ -114,6 +100,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   let lens = SceneCamera()
   let analyzer = AnalyzerState()
   let physics = PhysicsViewState()
+  let modelView = ModelViewState()
 
   static let defaultDockHeight = 282.0
   private static let dockHeightKey = "dockHeight"

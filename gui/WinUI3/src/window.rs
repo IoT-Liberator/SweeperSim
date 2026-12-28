@@ -66,7 +66,8 @@ pub(crate) fn filled(markup: String) -> String {
         ("STEP", shortcuts::STEP),
         ("SIMULATION", shortcuts::SIMULATION),
         ("MCU_FOCUS", shortcuts::MCU_FOCUS),
-        ("MECHANICS", shortcuts::MECHANICS),
+        ("MODEL_3D", shortcuts::MODEL_3D),
+        ("PHYSICS", shortcuts::PHYSICS),
         ("KEY_A", shortcuts::PANEL_KEY_A),
         ("KEY_B", shortcuts::PANEL_KEY_B),
         ("KEY_C", shortcuts::PANEL_KEY_C),
@@ -99,7 +100,7 @@ fn redraw() -> Result<()> {
             s.canvas.clone(),
             s.signals.clone(),
             s.detail.clone(),
-            s.view != 2,
+            !s.beside_column(),
             s.detached_plot(),
             s.comparing()?.then(|| s.compare.clone()),
         ));
@@ -110,7 +111,7 @@ fn redraw() -> Result<()> {
             map.redraw();
         }
         c.redraw();
-        // The robot's card is in every view; the wiring's signals are not in Mechanics.
+        // The robot's card is in every view; the wiring's signals are not beside the model or the graphs.
         detail.redraw();
         if active {
             sig.redraw();
@@ -402,7 +403,6 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         setup: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
-        chart: false,
         history: u64::MAX,
         scene_view: Default::default(),
         scene_canvas: Default::default(),

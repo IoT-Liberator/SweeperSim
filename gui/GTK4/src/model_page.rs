@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Mechanics page: the 3D model and the physics history.
+//! The 3D Model page: a robot's model, its camera and its brushes.
 
-use crate::draw;
 use crate::inspector::inspector_action;
 use crate::renderer::gl_area;
 use crate::simulation_page::beside;
-use crate::widgets::{
-    action, area, button, bx, check_button, combo, flex, gestures, label, slider,
-};
+use crate::widgets::{action, button, bx, check_button, flex, gestures, label};
 use crate::window::page;
 use crate::{Shared, State};
 use adw::prelude::*;
@@ -17,75 +14,34 @@ use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use sweepersim_gui_shared::robot_model::ROBOTS;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::HZ;
 
-pub(crate) struct Mechanics {
+pub(crate) struct ModelPage {
     /// The page, whose first child holds the robot's column beside it.
     pub(crate) page: gtk::Box,
     pub(crate) stage: gtk::GLArea,
-    pub(crate) seek: gtk::Scale,
     pub(crate) models: Choice,
     pub(crate) plate: gtk::Button,
     pub(crate) rollers: gtk::Box,
     pub(crate) caption: gtk::Label,
 }
 
-/// The Mechanics page: the 3D model and the physics history.
-pub(crate) fn mechanics_page(
+pub(crate) fn model_page(
     state: &Shared,
     win: &adw::ApplicationWindow,
     pages: &adw::ViewStack,
-    areas: &mut Vec<gtk::DrawingArea>,
     sidebar: &adw::OverlaySplitView,
-) -> Mechanics {
-    let mech = bx(V, 6);
-    let frame = page(pages, "mechanics", &s::screen_mechanics());
-    frame.append(&beside(sidebar, &mech));
-    let stack = gtk::Stack::builder()
-        .vexpand(true)
-        .hhomogeneous(false)
-        .vhomogeneous(false)
-        .build();
+) -> ModelPage {
+    let content = bx(V, 6);
+    let frame = page(pages, "model", &s::screen_model_3d());
+    frame.append(&beside(sidebar, &content));
     let stage = gl_area(state, false);
     stage.set_tooltip_text(Some(&s::view_hint_fit()));
     gestures(state, &stage, true);
     let stage_shell = bx(V, 6);
     stage_shell.append(&stage);
-    stack.add_titled(&stage_shell, Some("model"), "3D model");
-    let charts = bx(V, 6);
-    let history = area(state, &s::physics_history(), |s, e, c, w, h| {
-        draw::history(c, e, w, h, s.cursor, s.plot_span)
-    });
-    areas.push(history.clone());
-    history.add_css_class("card");
-    charts.append(&history);
-    let ch = bx(H, 6);
-    ch.append(&combo(
-        state,
-        &["0.1 s", "0.5 s", "1 s", "5 s", "15 s", "60 s", "120 s"],
-        3,
-        |s, i| {
-            s.plot_span =
-                [100, 500, 1000, 5000, 15000, 60000, 120000][i as usize] * (HZ as u64 / 1000)
-        },
-    ));
-    let seek = slider();
-    let st = state.clone();
-    seek.connect_value_changed(move |v| {
-        let mut s = st.borrow_mut();
-        s.cursor = s
-            .run
-            .as_ref()
-            .map_or(u64::MAX, |e| e.history_tick(v.value()));
-    });
-    ch.append(&seek);
-    let sk = seek.clone();
-    ch.append(&button(&s::mech_live(), move || sk.set_value(1.)));
-    charts.append(&ch);
-    stack.add_titled(&charts, Some("plots"), &s::screen_physics());
     let tools = bx(H, 8);
     let models = Choice::new(
-        &std::iter::once(s::mech_follow().as_str())
+        &std::iter::once(s::model_follow().as_str())
             .chain(ROBOTS.iter().map(|r| r.title))
             .collect::<Vec<_>>(),
         0,
@@ -101,16 +57,19 @@ pub(crate) fn mechanics_page(
         },
     );
     tools.append(&models.button);
-    tools.append(&flex());
-    tools.append(&gtk::StackSwitcher::builder().stack(&stack).build());
-    mech.append(&tools);
-    let under = gtk::Overlay::builder().vexpand(true).child(&stack).build();
+    content.append(&tools);
+    let under = gtk::Overlay::builder()
+        .vexpand(true)
+        .child(&stage_shell)
+        .build();
     under.add_overlay(&models.panel);
-    mech.append(&under);
+    content.append(&under);
     let bar = bx(H, 4);
     bar.append(&action(state, &s::view_top(), |s| s.camera.preset(1)));
-    bar.append(&action(state, &s::mech_underside(), |s| s.camera.preset(2)));
-    let plate = action(state, &s::mech_label(), |s| s.camera.preset(3));
+    bar.append(&action(state, &s::model_underside(), |s| {
+        s.camera.preset(2)
+    }));
+    let plate = action(state, &s::model_label(), |s| s.camera.preset(3));
     bar.append(&plate);
     bar.append(&inspector_action(state, win));
     bar.append(&flex());
@@ -121,7 +80,7 @@ pub(crate) fn mechanics_page(
         true,
         |s, b| s.preview.enabled[0] = b,
     ));
-    rollers.append(&check_button(state, &s::mech_side(), true, |s, b| {
+    rollers.append(&check_button(state, &s::model_side(), true, |s, b| {
         s.preview.enabled[1] = b
     }));
     rollers.append(&check_button(state, "0.1×", false, |s, b| {
@@ -134,10 +93,9 @@ pub(crate) fn mechanics_page(
     stage_shell.append(&bar);
     let caption = label("", "caption");
     stage_shell.append(&caption);
-    Mechanics {
+    ModelPage {
         page: frame,
         stage,
-        seek,
         models,
         plate,
         rollers,

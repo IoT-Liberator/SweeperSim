@@ -37,6 +37,7 @@ struct SessionChecks {
     try checkFollowFrames()
     try checkLidarDepth()
     try checkSmoothing()
+    checkScreens()
     checkPhysicsPanel()
     if let viewLibrary {
       try checkMechanics(runtime: viewLibrary)

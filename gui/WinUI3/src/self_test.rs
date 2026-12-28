@@ -83,7 +83,7 @@ impl Screen {
                 get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(map as i32)?;
                 self.scene_view.coverage = map == 0;
             }
-            Act::ShowMechanics => self.click("Mech")?,
+            Act::ShowModel => self.click("Model")?,
             Act::Stop => self.click("Stop")?,
             Act::Pass(what) => {
                 println!("PASS Rust WinUI 3 {what}");
@@ -98,10 +98,15 @@ impl Screen {
         let pick = get::<ComboBox>(&self.root, "Models")?;
         match step {
             0 if self.frames > 1 && s.has_scanned() => self.click("Start")?,
-            1 if s.live.pulses[0] > 0 => self.click("Play")?,
+            1 if s.live.pulses[0] > 0 => {
+                self.click("Physics")?;
+                self.click("Play")?;
+            }
             2..=11 if s.paused => {
-                if self.view != 2 {
-                    self.click("Mech")?;
+                // The robot's column stands beside the graphs, then the model.
+                if step == 2 {
+                    self.check_column()?;
+                    self.click("Model")?;
                 }
                 let picks = MODEL_PICKS.map(|pick| pick as i32);
                 if step > 2 {
@@ -114,14 +119,8 @@ impl Screen {
                     }
                 }
                 self.shown = self.stage.frames;
-                let column = ["RobotPanel", "Telemetry", "JointsPanel"];
-                for name in column.iter().filter(|_| step > 2) {
-                    let panel =
-                        get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, name)?;
-                    if panel.Visibility()? != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
-                    {
-                        return Err(fail("Mechanics lacks the robot's column"));
-                    }
+                if step > 2 {
+                    self.check_column()?;
                 }
                 let id = picks[(step - 2) as usize].min(3);
                 pick.SetSelectedIndex(id)?;
@@ -177,5 +176,14 @@ impl Screen {
         }
         self.test = Some(step + 1);
         Ok(false)
+    }
+    fn check_column(&self) -> Result<()> {
+        for name in ["RobotPanel", "Telemetry", "JointsPanel"] {
+            let panel = get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, name)?;
+            if panel.Visibility()? != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible {
+                return Err(fail("A view lacks the robot's column"));
+            }
+        }
+        Ok(())
     }
 }

@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Mechanics page: the preview's motion and the physics history.
+//! The 3D Model page's choices and the preview's motion.
 
-use crate::scene_canvas;
 use crate::{get, Screen};
-use naui_core::Painter;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
-use sweepersim_gui_shared::drawing;
-use sweepersim_gui_shared::HZ;
 use windows_core::Result;
 
 impl Screen {
-    /// The Mechanics page's choices and the preview's motion.
+    /// The 3D Model page's choices and the preview's motion.
     pub(crate) fn update_preview(&mut self, delta: f64) -> Result<()> {
         let choice = get::<ComboBox>(&self.root, "Models")?
             .SelectedIndex()?
@@ -33,21 +29,12 @@ impl Screen {
     }
 }
 impl Screen {
-    pub(crate) fn history_plots(&self, p: &mut Painter) {
-        let (w, h) = (p.width(), p.height());
-        let plots = self
-            .sim
-            .plots(self.history, 5 * HZ as u64, w.max(2.) as usize);
-        drawing::history(&mut scene_canvas::Fluent(p, self.dark()), &plots, w, h)
-    }
-}
-impl Screen {
     /// What the preview of a model that is not running offers.
     pub(crate) fn show_preview_controls(&mut self) -> Result<()> {
         let c = self.stage.camera;
         self.show(
             "BrushPreview",
-            sweepersim_gui_shared::robot_model::Preview::active(c, &self.sim) && !self.chart,
+            sweepersim_gui_shared::robot_model::Preview::active(c, &self.sim),
         )?;
         self.preview.enabled = [self.checked("MainRoll")?, self.checked("SideRoll")?];
         self.preview.slow = self.checked("SlowRoll")?;

@@ -8,8 +8,9 @@ mod draw;
 mod floor;
 mod inspector;
 mod mcu_page;
-mod mechanics_page;
 mod menu;
+mod model_page;
+mod physics_page;
 mod refresh;
 mod renderer;
 mod self_test;
@@ -50,7 +51,7 @@ pub(crate) struct State {
     pub(crate) bus: usize,
     pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Label)>,
     pub(crate) drawn: u32,
-    /// The robot shown in Mechanics has a rating plate.
+    /// The robot shown on the 3D Model page has a rating plate.
     pub(crate) plate: bool,
     pub(crate) frames: u64,
     pub(crate) mesh_frames: u64,

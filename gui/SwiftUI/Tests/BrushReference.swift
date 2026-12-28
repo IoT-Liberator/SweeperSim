@@ -72,7 +72,7 @@ struct BrushPath {
       if side {
         for brush in model.sides {
           guard let rpm = brush.normalRPM else { continue }
-          // Match the Mechanics convention. At +X both hubs sweep
+          // Match the model's convention. At +X both hubs sweep
           // towards the centreline. There is no shaft encoder in the SDF.
           let rate = (brush.position.y > 0 ? -rpm : rpm) * .pi / 30
           let start = elapsed.side + seconds * Double(i - 1) / Double(steps)

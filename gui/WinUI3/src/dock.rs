@@ -131,8 +131,8 @@ impl Screen {
             get::<ComboBox>(&self.root, "DockPage")?.SetSelectedIndex(0)?;
             page = 0;
         }
-        self.show("DockPage", tabs && self.view != 2)?;
-        self.show("Dock", self.view != 2 && (!tabs || page != 3))?;
+        self.show("DockPage", tabs && !self.beside_column())?;
+        self.show("Dock", !self.beside_column() && (!tabs || page != 3))?;
         element("Dock")?.SetHeight(if short { 154. } else { 282. })?;
         for (i, key) in ["LinuxPanel", "McuPanel", "AnalyzerPanel"]
             .iter()

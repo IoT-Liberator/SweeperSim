@@ -134,7 +134,7 @@ impl Stage {
         self.loaded = value.to_string();
         Ok(true)
     }
-    /// The robot shown in Mechanics has a rating plate.
+    /// The robot shown on the 3D Model page has a rating plate.
     pub fn has_plate(&self) -> bool {
         self.model.as_ref().is_some_and(|m| m.plate.is_some())
     }

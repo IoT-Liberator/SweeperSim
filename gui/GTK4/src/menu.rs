@@ -120,7 +120,8 @@ fn session_actions(
     for (name, key) in [
         ("sim", shortcuts::SIMULATION),
         ("focus", shortcuts::MCU_FOCUS),
-        ("mechanics", shortcuts::MECHANICS),
+        ("model", shortcuts::MODEL_3D),
+        ("physics", shortcuts::PHYSICS),
     ] {
         let p = pages.clone();
         actions.add(
@@ -366,7 +367,8 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
                 let view = [
                     shortcuts::SIMULATION,
                     shortcuts::MCU_FOCUS,
-                    shortcuts::MECHANICS,
+                    shortcuts::MODEL_3D,
+                    shortcuts::PHYSICS,
                 ];
                 let panel = [
                     shortcuts::PANEL_KEY_A,
@@ -374,14 +376,12 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
                     shortcuts::PANEL_KEY_C,
                 ];
                 // `Ctrl+1 / 2 / 3`: the modifier once for a run of keys.
-                let row = |keys: [&str; 3]| {
-                    let [a, b, c] = keys;
-                    format!(
-                        "{} / {} / {}",
-                        shortcuts::label(a),
-                        shortcuts::key(b),
-                        shortcuts::key(c)
-                    )
+                let row = |keys: &[&str]| {
+                    let rest = keys[1..].iter().map(|k| shortcuts::key(k));
+                    std::iter::once(shortcuts::label(keys[0]))
+                        .chain(rest)
+                        .collect::<Vec<_>>()
+                        .join(" / ")
                 };
                 let one = shortcuts::label;
                 let body = [
@@ -389,10 +389,10 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
                     (one(shortcuts::STEP), s::cmd_step()),
                     (one(shortcuts::RESTART), s::cmd_reset()),
                     (one(shortcuts::STOP), s::cmd_stop()),
-                    (row(view), s::shortcut_switch_view()),
+                    (row(&view), s::shortcut_switch_view()),
                     (one(shortcuts::ROBOT_SIDEBAR), s::shortcut_robot_sidebar()),
                     (one(shortcuts::INSPECTOR), s::inspector_short()),
-                    (row(panel), s::shortcut_physical_keys()),
+                    (row(&panel), s::shortcut_physical_keys()),
                     (one(shortcuts::OPEN_SCENE), s::open_panel_title()),
                     (one(shortcuts::SESSION_SETTINGS), s::settings_title()),
                     (one(shortcuts::MAIN_MENU), s::menu_main()),

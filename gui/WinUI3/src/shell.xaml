@@ -38,7 +38,8 @@
  <NavigationView.MenuItems>
  <NavigationViewItem x:Name="Sim" Content="$(screen.simulation)" Icon="AllApps" ToolTipService.ToolTip="$(screen.simulation) (%SIMULATION%)"/>
 <NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" ToolTipService.ToolTip="$(screen.mcu_focus) (%MCU_FOCUS%)"><NavigationViewItem.Icon><FontIcon Glyph="&#xE950;"/></NavigationViewItem.Icon></NavigationViewItem>
-<NavigationViewItem x:Name="Mech" Content="$(screen.mechanics)" Icon="Repair" ToolTipService.ToolTip="$(screen.mechanics) (%MECHANICS%)"/>
+<NavigationViewItem x:Name="Model" Content="$(screen.model_3d)" ToolTipService.ToolTip="$(screen.model_3d) (%MODEL_3D%)"><NavigationViewItem.Icon><FontIcon Glyph="&#xF158;"/></NavigationViewItem.Icon></NavigationViewItem>
+<NavigationViewItem x:Name="Physics" Content="$(screen.physics)" ToolTipService.ToolTip="$(screen.physics) (%PHYSICS%)"><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;"/></NavigationViewItem.Icon></NavigationViewItem>
  </NavigationView.MenuItems>
  <Grid Padding="6,0,0,0" ColumnSpacing="10">
  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -77,15 +78,14 @@
  <Grid Grid.Column="1" RowSpacing="4" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
-    <StackPanel x:Name="MechanicsBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="6">
-        <ComboBox x:Name="Models" AutomationProperties.Name="$(mech.preview)" Width="220" SelectedIndex="0">
-          <ComboBoxItem Content="$(mech.follow)"/>
+    <StackPanel x:Name="ModelBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="6">
+        <ComboBox x:Name="Models" AutomationProperties.Name="$(model.preview)" Width="220" SelectedIndex="0">
+          <ComboBoxItem Content="$(model.follow)"/>
           <!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
         </ComboBox>
-        <ComboBox x:Name="ChartMode" AutomationProperties.Name="$(mech.view)" SelectedIndex="0"><ComboBoxItem Content="$(mech.model)"/><ComboBoxItem Content="$(screen.physics)"/></ComboBox>
-        <Button x:Name="Top" Content="$(view.top)"/><Button x:Name="Under" Content="$(mech.underside)"/>
-        <Button x:Name="Label" Content="$(mech.label)"/><Button x:Name="Fit" Content="$(view.fit_short)"/>
-        <StackPanel x:Name="BrushPreview" Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(mech.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
+        <Button x:Name="Top" Content="$(view.top)"/><Button x:Name="Under" Content="$(model.underside)"/>
+        <Button x:Name="Label" Content="$(model.label)"/><Button x:Name="Fit" Content="$(view.fit_short)"/>
+        <StackPanel x:Name="BrushPreview" Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(model.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
       </StackPanel>
    </ScrollViewer>
    <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock x:Name="DiagramName" FontWeight="SemiBold"/><TextBlock x:Name="DiagramBeside" HorizontalAlignment="Right" FontSize="12"/></Grid>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::mechanics_page::Choice;
+use crate::model_page::Choice;
 use crate::Shared;
 use adw::prelude::*;
 use std::cell::RefCell;
@@ -133,9 +133,9 @@ impl SelfTest {
                     ui.view.map = map;
                     ui.view.coverage = map == 0;
                 }
-                Act::ShowMechanics => {
+                Act::ShowModel => {
                     drop(ui);
-                    self.pages.set_visible_child_name("mechanics");
+                    self.pages.set_visible_child_name("model");
                 }
                 Act::Stop => {
                     drop(ui);
@@ -178,15 +178,18 @@ impl SelfTest {
                 self.next()
             }
             2 => {
-                self.pages.set_visible_child_name("mechanics");
+                self.pages.set_visible_child_name("model");
                 self.next()
             }
             3 if frames > 1 => {
                 assert!(self.joints.is_visible(), "no joint values beside the robot");
+                self.pages.set_visible_child_name("physics");
                 self.play.emit_clicked();
                 self.next()
             }
             4 if paused => {
+                assert!(self.joints.is_visible(), "no joint values there");
+                self.pages.set_visible_child_name("model");
                 self.held = ticks;
                 self.next()
             }
@@ -246,7 +249,7 @@ impl SelfTest {
                 self.next();
             }
             41 if stopped => {
-                println!("PASS native GTK Rust, 3 tabs, 10 selections, label, pause, resume, stop and restart");
+                println!("PASS native GTK Rust, 4 tabs, 10 selections, label, pause, resume, stop and restart");
                 win.close();
             }
             _ => {}

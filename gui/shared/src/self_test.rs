@@ -24,7 +24,7 @@ pub enum Act {
     Clean,
     /// Choose this map for the scene view.
     Map(u32),
-    ShowMechanics,
+    ShowModel,
     Stop,
     /// Everything held: report it and close.
     Pass(&'static str),
@@ -66,7 +66,7 @@ impl Script {
         }
     }
     /// What to do now, if what the step waits for is there. `model_shown` says
-    /// that the Mechanics page has drawn the robot. Panics when what the run
+    /// that the 3D Model page has drawn the robot. Panics when what the run
     /// left is wrong.
     pub fn next(&mut self, s: &mut Session, model_shown: bool) -> Option<Act> {
         let act = match self.test {
@@ -157,7 +157,7 @@ impl Script {
                 && !s.consoles.linux.is_empty()
                 && !s.consoles.stm.is_empty() =>
             {
-                Act::ShowMechanics
+                Act::ShowModel
             }
             4 if model_shown => Act::Play,
             5 if s.paused => return self.note_pause(s.ticks()),

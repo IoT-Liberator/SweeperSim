@@ -54,13 +54,11 @@ struct RobotCommands: Commands {
     }
     CommandGroup(after: .toolbar) {
       Divider()
-      Button(L.screenSimulation) { ui.screen = .simulation }
-        .keyboardShortcut("1", modifiers: .command)
-      Button(L.screenMcuFocus) { ui.screen = .mcuFocus }
-        .keyboardShortcut("2", modifiers: .command)
-        .disabled(!run.hasMCUViews)
-      Button(L.screenMechanics) { ui.screen = .mechanics }
-        .keyboardShortcut("3", modifiers: .command)
+      ForEach(RobotScreen.allCases) { screen in
+        Button(screen.title) { ui.screen = screen }
+          .keyboardShortcut(KeyEquivalent(screen.shortcut), modifiers: .command)
+          .disabled(!RobotScreen.offered(mcuViews: run.hasMCUViews).contains(screen))
+      }
       Divider()
       Button(ui.inspectorShown ? L.menuHideInspector : L.menuShowInspector) {
         ui.inspectorShown.toggle()

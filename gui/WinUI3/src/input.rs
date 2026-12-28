@@ -47,7 +47,7 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             })?;
             return refresh_now();
         }
-        let command = if ctrl && (49..=51).contains(&vk) {
+        let command = if ctrl && (49..=52).contains(&vk) {
             panels::VIEWS[(vk - 49) as usize]
         } else if vk == VK_SPACE.0 && !ctrl {
             "Play"
@@ -188,18 +188,8 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(|_, _| refresh_now()))?;
     }
     for name in [
-        "Speed",
-        "Bus",
-        "Models",
-        "ChartMode",
-        "MapMode",
-        "DockPage",
-        "Span",
-        "House",
-        "Robot",
-        "McuKind",
-        "ApKind",
-        "Power",
+        "Speed", "Bus", "Models", "MapMode", "DockPage", "Span", "House", "Robot", "McuKind",
+        "ApKind", "Power",
     ] {
         connect_picker(root, name)?;
     }
@@ -246,7 +236,7 @@ pub(crate) fn connect_pointer(canvas: &Canvas) {
                 PointerPhase::Down => s.drag = Some(e.point),
                 PointerPhase::Move if s.drag.is_some() => {
                     let old = s.drag.replace(e.point).unwrap();
-                    if s.view == 2 {
+                    if s.view == panels::MODEL {
                         s.stage.camera.orbit(e.point.x - old.x, e.point.y - old.y);
                     } else if s.view == 0 {
                         s.scene_view.pan.0 += e.point.x - old.x;
@@ -261,7 +251,7 @@ pub(crate) fn connect_pointer(canvas: &Canvas) {
     canvas.on_wheel(|e| {
         let _ = access(|s| {
             let scale = if e.wheel_y < 0. { 1.12 } else { 1. / 1.12 };
-            if s.view == 2 {
+            if s.view == panels::MODEL {
                 s.stage.camera.scale(scale);
             } else if s.view == 0 {
                 s.scene_view.zoom = (s.scene_view.zoom * scale).clamp(0.25, 24.);
