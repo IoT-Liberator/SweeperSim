@@ -256,7 +256,7 @@ impl Scene {
         let mut scenes = vec![Self::builtin("dock_room", dock_room, "synthetic", DOCK_ROOM, [None; 3], |_| {})];
         for (i, p) in PACKAGED_SCENES.iter().enumerate() {
             let beside = [p.mesh, p.surface, p.soft];
-            let class = if i == 0 { "default_house" } else { "packaged" };
+            let class = if i == 0 { "default_house" } else { "synthetic" };
             scenes.push(Self::builtin(p.id, p.description, class, p.json, beside, |_| {}));
             if i == 0 {
                 let id = format!("{}_dock", p.id);
