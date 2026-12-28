@@ -241,6 +241,15 @@
         <sim:blind_sector_deg>60 13</sim:blind_sector_deg>
         <sim:blind_sector_deg>180 13</sim:blind_sector_deg>
         <sim:blind_sector_deg>300 13</sim:blind_sector_deg>
+        <!-- The beam in the scan plane: the wavelength is an estimate; the
+             angle, the head's turning during a sample included, and the step
+             under which two returns make one reading are fitted on scans of
+             a K10+, see README.md. -->
+        <sim:beam>
+          <sim:wavelength_nm>793</sim:wavelength_nm>
+          <sim:divergence_deg>1.4</sim:divergence_deg>
+          <sim:merge_step>0.1</sim:merge_step>
+        </sim:beam>
         <always_on>true</always_on>
         <update_rate>5.2</update_rate>
         <lidar>

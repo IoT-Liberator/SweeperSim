@@ -196,6 +196,7 @@ fn reproject_recorded_scans() {
     let h = |k: &str| set.header[k].parse::<f64>().unwrap();
     let sensor = crate::sensors::lidar::Sensor {
         enabled: true,
+        beam: None,
         forward: h("lds_x_m"),
         range: h("lds_range_max_m"),
         range_min: h("lds_range_min_m"),

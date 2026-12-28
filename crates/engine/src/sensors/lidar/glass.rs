@@ -16,6 +16,7 @@
 //! [`LOBE`], and the pane lets far less light through than clean glass
 //! ([`CLARITY`]).
 
+use super::beam::Echo;
 use super::*;
 use rapier3d_f64::prelude::{Cuboid, Pose, Ray as Line, RayCast, Vector};
 
@@ -25,8 +26,8 @@ const LOBE: f64 = 3.0 * TAU / 360.0;
 /// Share of the light left after passing a pane there and back, beside what
 /// it reflects (fitted).
 const CLARITY: f64 = 0.14;
-/// Wavelength of the scanner's laser, nm: the near infrared such scanners
-/// work in.
+/// Wavelength taken for a scanner that does not say its own, nm: the near
+/// infrared such scanners work in.
 const WAVELENGTH: f64 = 800.0;
 /// Panes one path may meet.
 const BOUNCES: u32 = 3;
@@ -50,15 +51,7 @@ fn reflectance(cos: f64, wavelength: f64) -> f64 {
     2.0 * face / (1.0 + face)
 }
 
-/// A return: its strength, in units of a wall head on at 1 m, and the length
-/// of its way, m.
-#[derive(Clone, Copy)]
-struct Echo {
-    strength: f64,
-    distance: f64,
-}
-
-/// A piece of a beam's path, in the map.
+/// A piece of a ray's path, in the map.
 #[derive(Clone, Copy)]
 struct Leg {
     tick: u64,
@@ -74,7 +67,7 @@ struct Leg {
 }
 
 /// Where a piece of a path meets a pane.
-struct Meeting {
+pub(super) struct Meeting {
     distance: f64,
     pane: usize,
     /// Cosine of the angle of incidence.
@@ -89,7 +82,7 @@ impl Lidar {
     }
 
     /// The nearest pane along a ray nearer than `max`, `skip` aside.
-    fn meet(&self, origin: [f64; 3], dir: [f64; 3], max: f64, skip: Option<usize>) -> Option<Meeting> {
+    pub(super) fn meet(&self, origin: [f64; 3], dir: [f64; 3], max: f64, skip: Option<usize>) -> Option<Meeting> {
         let map = self.world_in_map();
         let to_world = map.inverse();
         let dir = to_world.rotation * Vector::from(dir);
@@ -137,34 +130,22 @@ impl Lidar {
             let (from, bounces) = (Some(pane.pane), leg.bounces - 1);
             self.echo(Leg { tick: leg.tick, origin: point, dir, gone, share: leg.share * share, from, bounces })
         };
-        let reflected = reflectance(pane.cos, WAVELENGTH);
+        let reflected = reflectance(pane.cos, self.sensor.beam.map_or(WAVELENGTH, |b| b.wavelength));
         let through = next(leg.dir, CLARITY * (1.0 - reflected).powi(2));
         let image = next(pane.mirrored, reflected * reflected);
         [own, through, image].into_iter().flatten().max_by(|a, b| a.strength.total_cmp(&b.strength))
     }
 
-    /// Give `ray`, cast as if there were no glass, what the panes make of it,
-    /// if its beam meets one before anything else.
-    pub(super) fn glaze(&self, ray: &mut Ray, scanner: [f64; 3], at: &Placement) {
-        let (origin, dir) = self.aim(ray.bin, scanner, at);
-        let range = self.sensor.range;
-        if self.meet(origin, dir, range, None).is_none() {
-            return;
-        }
-        let (surface, _) = self.first_surface(ray.tick, origin, dir, range);
+    /// What comes back along one ray from the lens, and whether a pane is the
+    /// first thing it meets. Without one, the surface it meets, if that is
+    /// within range.
+    pub(super) fn look(&self, tick: u64, origin: [f64; 3], dir: [f64; 3]) -> (Option<Echo>, bool) {
+        let (surface, hit) = self.first_surface(tick, origin, dir, self.sensor.range);
         if self.meet(origin, dir, surface, None).is_none() {
-            return;
+            return (hit.then(|| Echo { strength: surface.powi(-2), distance: surface }), false);
         }
-        let leg = Leg { tick: ray.tick, origin, dir, gone: 0.0, share: 1.0, from: None, bounces: BOUNCES };
-        let echo = self.echo(leg);
-        // The scanner takes every echo to come from straight ahead.
-        let extent = echo.map_or(range, |e| e.distance);
-        ray.origin = [origin[0], origin[1]];
-        ray.end = [origin[0] + dir[0] * extent, origin[1] + dir[1] * extent];
-        ray.distance = if echo.is_some() && extent >= self.sensor.range_min { extent } else { 0.0 };
-        if echo.is_some() && self.cap.returning(ray.bin, &self.sensor, self.spin(), extent) {
-            (ray.blocked, ray.end, ray.distance) = (true, ray.origin, 0.0);
-        }
+        let leg = Leg { tick, origin, dir, gone: 0.0, share: 1.0, from: None, bounces: BOUNCES };
+        (self.echo(leg), true)
     }
 }
 

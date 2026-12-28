@@ -74,6 +74,8 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |
 | Scanner angle zero | 124.4 degrees clockwise from forward, within a few degrees: in the software's scans, ahead is at 55 degrees | room, simulator | `zero` of the scanner |
+| Scanner beam in the scan plane | at free-standing edges with a step under about 10 % of the distance, readings lie between the two surfaces, over 0.2 samples at 0.5 m, 0.6 to 0.7 at 1.2 m and 1.2 to 1.4 at 2.5 m; with larger steps almost none do. A divergence of 1.4 degrees (0.8 and 2.0 fit worse) with a merge step of 0.1 gives 0.2 to 0.3, 0.6 to 0.9 and 1.4 there. The head's turning during a sample is in the figure and could not be told apart; the height of the beam was not measured | room, three cleanings in a bathroom | `divergence_deg` and `merge_step` of `sim:beam` |
+| Scanner wavelength | 793 nm | estimate | `wavelength_nm` of `sim:beam` |
 | Wall sensor reading | 15, constant, 7006 readings | logs | the sensor is left out |
 | Vertical acceleration while running | 10.0 m/s² (9.1 to 11.0), 7030 readings | logs | not modelled |
 | Gyro bias | about 0.9 on two axes, unit not known, 81 readings | logs | not modelled |

@@ -610,6 +610,10 @@ fn the_k10_plus_is_built_in() {
     assert_eq!((entry.id, entry.dir, entry.side_brushes, entry.turret), (5, "k10-plus", 1, true));
     let chosen = resolve_value("switchbot_k10_plus").unwrap();
     assert_eq!(chosen.source, "builtin:switchbot_k10_plus");
+    // Its beam has a measured width; the S50's was not measured.
+    let beam = chosen.robot.scanner().beam.unwrap();
+    assert_eq!((beam.wavelength, beam.divergence, beam.merge), (793., 1.4f64.to_radians(), 0.1));
+    assert_eq!(crate::description::s50().scanner().beam, None);
 }
 
 #[test]
