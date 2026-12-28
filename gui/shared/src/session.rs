@@ -489,8 +489,10 @@ impl Session {
         if let Some(soft) = news.soft {
             self.soft = soft;
         }
-        if let Some(truth) = news.truth {
-            self.truth = truth;
+        for t in news.truth {
+            self.motion
+                .observe(seconds(t.ns), t.pose, [t.floor_z + t.z, t.roll, t.pitch]);
+            self.truth = t;
         }
         let bench = self.config.bench();
         if let Some(live) = news.live {
@@ -516,10 +518,6 @@ impl Session {
                 self.motion
                     .observe(seconds(self.live.ns), self.live.pose, [0.; 3]);
             }
-        } else if (news.truth.is_some() || news.live.is_some()) && self.truth.sequence > 0 {
-            let t = self.truth;
-            self.motion
-                .observe(seconds(t.ns), t.pose, [t.floor_z + t.z, t.roll, t.pitch]);
         }
         if let Some(counters) = news.counters {
             self.counters = counters;

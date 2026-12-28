@@ -38,7 +38,9 @@ pub(crate) struct News {
     pub samples_lost: u64,
     pub events_lost: u64,
     pub trail: Option<Vec<[f64; 2]>>,
-    pub truth: Option<TruthRow>,
+    /// The robot's true places, one for each read, oldest first: the brushes
+    /// sweep from one to the next, however rarely an app takes them.
+    pub truth: Vec<TruthRow>,
     pub live: Option<LiveRow>,
     pub soft: Option<Vec<[f32; 10]>>,
     pub scan: Option<Vec<RayRow>>,
@@ -83,7 +85,7 @@ impl News {
             + append(&mut self.pins, pins, PINS_HELD)
             + append(&mut self.console, console, ROWS_HELD);
         replace(&mut self.trail, trail);
-        replace(&mut self.truth, truth);
+        append(&mut self.truth, truth, ROWS_HELD);
         replace(&mut self.live, live);
         replace(&mut self.soft, soft);
         replace(&mut self.scan, scan);
@@ -315,7 +317,7 @@ impl Reader {
             samples_lost,
             events_lost: lost,
             trail: self.trail.take(|after, out| run.trail(after, out)),
-            truth: self.truth.one(|after, out| run.truth(after, out)),
+            truth: Vec::from_iter(self.truth.one(|after, out| run.truth(after, out))),
             live: self.live.one(|after, out| run.live(after, out)),
             soft: self
                 .soft
@@ -356,13 +358,15 @@ mod tests {
         };
         let mut held = News {
             marks: (0..ROWS_HELD as u64 - 1).map(mark).collect(),
-            truth: Some(TruthRow::default()),
+            truth: vec![TruthRow::default()],
+            live: Some(LiveRow::default()),
             events_lost: 1,
             ..News::default()
         };
         held.join(News {
             marks: vec![mark(1), mark(2), mark(3)],
             samples_lost: 4,
+            truth: vec![TruthRow::default()],
             ..News::default()
         });
         assert_eq!(held.marks.len(), ROWS_HELD);
@@ -370,6 +374,7 @@ mod tests {
         assert_eq!(held.marks.last().map(|row| row.ns), Some(3));
         assert_eq!((held.events_lost, held.samples_lost), (3, 4));
         // A state that did not change stays.
-        assert!(held.truth.is_some());
+        assert!(held.live.is_some());
+        assert_eq!(held.truth.len(), 2);
     }
 }
