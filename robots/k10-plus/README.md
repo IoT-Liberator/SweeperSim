@@ -52,14 +52,16 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Wheel current driving straight | 13 to 15 log units (median of each wheel; 99 %: 19 to 21) | room | `current_ma` |
 | Wheel current turning in place | 12 to 13 log units (99 %: 29) | room | a check |
 | Wheel current crossing a low sill | peaks of 18 to 41 log units | room | a check |
-| Wheel current, highest | 48 log units in the room, 73 in the logs | room, logs | a check: the simulated wheel held against a wall draws about 63. The logs hold only averages of 36 and more, so they say nothing about driving |
+| Wheel current, highest | 48 log units in the room, 73 in the logs | room, logs | `resistance_ohm`: the simulated wheel held against a wall draws 57 to 69. The logs hold only averages of 36 and more, so they say nothing about driving |
 | Speed crossing a low sill | 0.22 to 0.27 m/s | room | a check |
 | Scanner noise at rest | 3.8 mm at 0.6 to 0.9 m, 7.5 mm at 2 to 3 m | room | not modelled |
 | Log units for each volt at the converter | 131 (118 to 157) | simulator | turns 13 to 15 units into about 0.1 V |
 | Current at which the software reports slip | 72 log units | simulator | a check |
-| Wheel friction at the axle | 0.06 Nm | estimate | `friction` |
-| Motor resistance at the axle | 40.7 ohm | estimate: gives 0.45 Nm and 11.33 rad/s at 14.4 V | `resistance_ohm` |
-| Full scale of the wheel current | 850 mA | estimate: the free wheel's 47 mA is the measured current driving straight | `current_ma` |
+| Wheel duty against speed, steady driving | 0.03 to 0.09, and 1.77 to 2.05 more for each m/s (both wheels, three cleanings); 0.54 to 0.57 at 0.26 m/s | room | the two rows below |
+| Back EMF at the axle | 0.91 V for each rad/s, at a pack of about 16 V | room | `back_emf_v_per_rad_s`, `torque_nm_per_a` |
+| Wheel friction at the axle | 0.06 Nm; what the wheel loses in rolling is in it | room, with the resistance below | `friction` |
+| Motor resistance at the axle | 14.56 ohm, 0.9 Nm at 14.4 V | reckoned: with the back EMF and the duty above, a wheel held against a wall then draws some 60 to 70 log units | `resistance_ohm`, `effort` |
+| Full scale of the wheel current | 1186 mA | estimate: the free wheel's 66 mA is the measured current driving straight | `current_ma` |
 | Way for each encoder pulse | 0.319 mm (0.315 to 0.321), the scanner's distances against the wheels in three cleanings | room | `ticks_per_wheel_revolution` |
 | Distance between the wheels | 137.5 mm between the middles of the tyres: 123.5 mm between their inner edges, and 14 mm wide each. The robot's own configuration says 138 mm | ruler | `track_width`, the wheels' poses, the tyres' `length` |
 | Wheel travel | standing on the floor the wheels are pushed fully in; lifted, they hang 20 mm lower (29 and 9 mm out of the lowest face of the underside) | ruler | the limits of `suspension_left` and `_right` |
