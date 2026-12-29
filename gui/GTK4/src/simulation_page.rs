@@ -376,7 +376,9 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     let keys = bx(H, 3);
     pad(&keys, 4);
     let keys_title = label(&s::keys_title(), "caption");
-    keys.append(&keys_title);
+    // Above the buttons: beside them it would make the column wider.
+    keys_title.set_margin_start(6);
+    keys_title.set_margin_top(4);
     let mut key_buttons = vec![];
     for (ch, txt, key) in [
         (
@@ -405,6 +407,7 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     }
     let key_row = bx(V, 0);
     key_row.append(&gtk::Separator::new(H));
+    key_row.append(&keys_title);
     key_row.append(&keys);
     robot.append(&key_row);
     details.append(&robot);
