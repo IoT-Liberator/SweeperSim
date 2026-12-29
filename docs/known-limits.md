@@ -6,7 +6,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 
 - On floors made of a mesh a robot gains small amounts of energy, and may lift by up to about 11 mm.
 - The S50 and the S6 Pure lift on the soft rug.
-- Rugs are rigid. The living room's has a ramp of 14 mm (an estimate) for the edge that yields on a real one; a square edge of its height holds a K10+'s castor.
+- Rugs are rigid and fixed to the floor: a robot cannot drag, fold or bunch one up, or pull it into its brush or mop roller, as real robots do with a light bath rug. The living room's has a ramp of 14 mm (an estimate) for the edge that yields on a real one; a square edge of its height holds a K10+'s castor.
 - The bathroom's sill is 7 mm high for now; the real one is to be measured again.
 - The drive motors have no driver current limit.
 - Soft bodies have one contact per collider and load path, and no constant volume, fabric tension or beads. Stiff input or a teleport into a body has no stability guarantee.
@@ -42,7 +42,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - The station's infrared is modelled with estimated places and apertures, and without reflections.
 - The station's shape and contact places, the charge current and the reading of the station's voltage are estimates.
 - Its radio chip (RTL8762C) is not emulated. In a run of its flash image two commands of the phone app, start cleaning and return to the station, are given to its programs in the chip's place; everything else the app does goes through the maker's servers, which are not there. So the app's mapping run, which explores the rooms first, cannot be started.
-- In the bathroom its original programs once stood for some seconds at the edge of the rug, the underside resting on it and the wheels slipping. The physics alone does not show it; the cause is not known.
+- In the bathroom its original programs once stood for some seconds at the edge of the rug, the underside resting on it and the wheels slipping. Real robots do get caught on such a rug, so this may be right; the physics alone does not show it, and the cause is not known.
 - A mop cloth or water tank put on during a run changes only its switch: no mass, friction or brush change.
 - Its processor is given one core; the RK3308 has four. With four, as virtualised, the kernel's infrared timer runs late and its receivers decode nothing.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.
