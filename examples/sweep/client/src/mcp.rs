@@ -19,7 +19,7 @@ impl Server {
     /// Start `sweepersim mcp` on the workspace, allowed to run our library.
     pub fn start(sweepersim: &Path, workspace: &Path) -> Result<Self> {
         let mut child = Command::new(sweepersim)
-            .args(["mcp", "--robot", "roborock_s50", "--allow-code", "--workspace"])
+            .args(["mcp", "--robot", "roborock_s50", "--robot", "switchbot_k10_plus", "--allow-code", "--workspace"])
             .arg(workspace)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

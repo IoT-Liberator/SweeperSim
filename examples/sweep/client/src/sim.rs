@@ -5,6 +5,9 @@ use serde_json::{json, Value};
 
 /// What to create.
 pub struct Setup {
+    /// None is the S50 with its two processors; else a robot whose one
+    /// processor takes the whole-robot library.
+    pub one_processor: Option<&'static str>,
     pub scene: String,
     pub start_pose: Option<[f64; 3]>,
     pub battery_soc: Option<f64>,
@@ -14,7 +17,7 @@ pub struct Setup {
 
 impl Setup {
     pub fn scene(scene: &str) -> Self {
-        Setup { scene: scene.into(), start_pose: None, battery_soc: None, record: None }
+        Setup { one_processor: None, scene: scene.into(), start_pose: None, battery_soc: None, record: None }
     }
 }
 
@@ -29,6 +32,9 @@ impl<'a> Session<'a> {
         // The two processors talk over the wire between them, and nothing else.
         let mut args = json!({"model": "roborock_s50", "scene": setup.scene,
             "slots": {"ap": "sweep", "mcu": "sweep"}, "link": {"baud": 115200}});
+        if let Some(model) = setup.one_processor {
+            args = json!({"model": model, "scene": setup.scene, "slots": {"all": "sweep-whole"}});
+        }
         if let Some(pose) = setup.start_pose {
             args["start_pose"] = json!(pose);
         }
