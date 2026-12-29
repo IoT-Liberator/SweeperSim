@@ -51,13 +51,59 @@ struct McuOutputs: Equatable {
   }
 }
 
+/// One line of the joints: a value, or a left and a right one.
+struct Joint: Equatable {
+  let label: String
+  let value: String
+  var right: String? = nil
+}
+
+/// The joints of one physics step, in the units of the plots, as
+/// `gui/shared/src/column.rs` has them for the other apps.
+struct Joints {
+  let single: [Joint]
+  let paired: [Joint]
+
+  init(_ s: PhysicsV1) {
+    func angle(_ radians: Double) -> String { Units.degrees(radians) }
+    func tilt(_ radians: Double) -> String { Units.fixed(radians * 180 / .pi, 2) }
+    // Inward is positive, as on the plots.
+    func travel(_ metres: Double) -> String { Units.fixed(-metres * 1000, 2) }
+    func one(_ label: String, _ unit: String, _ value: String?) -> Joint {
+      Joint(label: "\(label) \(unit)", value: value ?? L.sensorValueNotModelled)
+    }
+    func pair(_ label: String, _ unit: String, _ l: Double, _ r: Double, _ text: (Double) -> String) -> Joint {
+      Joint(label: "\(label) \(unit)", value: text(l), right: text(r))
+    }
+    single = [
+      one(L.inspectorLabelPitch, "°", tilt(s.pitch)),
+      one(L.inspectorLabelRoll, "°", tilt(s.roll)),
+      one(L.inspectorLabelYawRate, "rad/s", Units.radiansPerSecond(s.yawRate)),
+      one(L.inspectorLabelBumper, "mm", travel(s.bumper)),
+      one(L.inspectorLabelScannerCap, "mm", s.hasCap ? travel(s.cap) : nil),
+      one(L.inspectorLabelCastor, "°", angle(s.swivel)),
+      one(L.inspectorLabelRoller, "°", s.hasRoller ? angle(s.roller) : nil),
+      one(L.inspectorLabelLidar, "rpm", s.hasHead ? Units.rpm(s.rpm) : nil),
+      one(L.inspectorLabelBearing, "°", s.hasHead ? angle(s.head) : nil),
+    ]
+    paired = [
+      pair(L.inspectorLabelAngle, "°", s.angleL, s.angleR, angle),
+      pair(L.inspectorLabelSpeed, "rpm", s.speedL, s.speedR) { Units.fixed($0 * 30 / .pi, 1) },
+      pair(L.inspectorLabelLoad, "N", s.loadL, s.loadR) { Units.fixed($0, 2) },
+      pair(L.inspectorLabelSprings, "mm", s.suspensionL, s.suspensionR) { Units.fixed($0 * 1000, 2) },
+    ]
+  }
+}
+
 /// Both parts of the inspector use one sample. Without one, the position and
 /// scanner lines come from the run's poses and signals. Its history can outlive
 /// the run, so only accept it while the run is active.
 struct RobotReadings {
   let sample: RobotLiveV1?
-  /// The MCU bench publishes no live sample; its own reply stands in.
+  /// The MCU bench's own reply, which stands in while there is no sample.
   private let bench: BenchState?
+  /// The data-ready edges an MCU alone counts.
+  private let benchEdges: UInt64?
   private let signals: SignalInfo?
   private let pose: (x: Double, y: Double, yaw: Double)?
   private let scanner: ScannerState?
@@ -72,14 +118,18 @@ struct RobotReadings {
     scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: BenchState? = nil, imuBus: String? = "SPI2"
   ) {
     self.imuBus = imuBus
-    self.bench = running ? bench : nil
-    self.sample = running ? sample : nil
+    self.sample = running ? sample.flatMap { $0.sequence == 0 ? nil : $0 } : nil
+    self.bench = running && self.sample == nil ? bench : nil
+    benchEdges = running ? bench?.edges : nil
     self.signals = self.sample.flatMap { api?.signals($0) }
-    self.pose = self.sample.map { ($0.x, $0.y, $0.yaw) }
-      ?? (running ? pose.map { ($0.x, $0.y, $0.yaw) } : nil)
+    // Where an MCU alone stands is told by its own row, also after a placing
+    // that no step of the physics follows.
+    let placed = bench == nil ? nil : pose
+    self.pose = running
+      ? (placed ?? self.sample.map { ($0.x, $0.y, $0.yaw) } ?? pose).map { ($0.x, $0.y, $0.yaw) } : nil
     if let row = self.sample, let sig = self.signals {
       self.scanner = sig.lidar == 0 ? nil : (sig.lidar == 2 ? .turning(rpm: row.rpm) : .stopped)
-      self.rays = sig.rays
+      self.rays = bench == nil ? sig.rays : UInt64(rays)
     } else {
       self.scanner = running ? scanner : nil
       self.rays = running && scanner != .stopped ? UInt64(rays) : 0
@@ -126,7 +176,7 @@ struct RobotReadings {
       let gyro = state.gyro, accel = state.accel
       let g = Self.axes(gyro), a = Self.axes(accel)
       return TwinReading(
-        "ω z \(Units.radiansPerSecond(gyro[2]))\na z \(Units.fixed(accel[2], 1))",
+        "\(Self.axesLine("ω", gyro))\n\(Self.axesLine("a", accel))",
         detail: L.sensorValueGyro(gyro: g, accel: a) + ", " + L.sensorValueEdges(n: Int(clamping: state.edges)))
     }
   }
@@ -142,7 +192,7 @@ struct RobotReadings {
     case .dock:
       guard sig.ir != 0 else { return .notModelled }
       let labels = sig.masks.map { String($0, radix: 16, uppercase: true) }
-      let text = "L \(labels[0]) · T \(labels[1]) · R \(labels[2])"
+      let text = L.sensorValueReceivers(left: labels[0], top: labels[1], right: labels[2])
       let sectors = [
         L.sensorValueInnerLeft, L.sensorValueInnerRight,
         L.sensorValueOuterLeft, L.sensorValueOuterRight,
@@ -209,26 +259,24 @@ struct RobotReadings {
     vector.map { Units.fixed($0, 4) }.joined(separator: " ")
   }
 
+  /// Three axes in a line of the narrowest column: one decimal from ten on, and
+  /// no space after the symbol where all three are signed. At the minimum
+  /// inspector width there are 18 monospace characters; the full values are in
+  /// the help and for VoiceOver.
+  private static func axesLine(_ symbol: String, _ vector: [Double]) -> String {
+    let xyz = vector.map { Units.fixed($0, abs($0) < 10 ? 2 : 1) }.joined(separator: " ")
+    return symbol + (xyz.count > 16 ? "" : " ") + xyz
+  }
+
   private static func imuReading(_ sample: SignalInfo?) -> TwinReading {
     guard let s = sample, s.imu != 0 else { return .none }
     // A rate is shown where one is told.
     let rate = s.imuHz > 0 ? "\(s.imuHz) Hz" : nil
     let gyro = [s.gyroX, s.gyroY, s.gyroZ]
     let accel = [s.accelX, s.accelY, s.accelZ]
-    // At the minimum inspector width there are 18 monospace characters
-    // per line. Use at most five per signed axis, keeping full units and
-    // four decimal places in help and VoiceOver.
-    func compact(_ symbol: String, _ vector: [Double]) -> String {
-      let xyz = vector.map { x in
-        let digits = abs(x) < 10 ? 2 : 1
-        return Units.unsignedZero(
-          x.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...digits))))
-      }.joined(separator: " ")
-      return symbol + (xyz.count > 16 ? "" : " ") + xyz
-    }
     let g = axes(gyro), a = axes(accel)
     let detail = [L.sensorValueGyro(gyro: g, accel: a), rate].compactMap { $0 }.joined(separator: ", ")
-    let angular = compact("ω", gyro), linear = compact("a", accel)
+    let angular = axesLine("ω", gyro), linear = axesLine("a", accel)
     return TwinReading("\(angular)\n\(linear)", detail: detail, rate: rate)
   }
 
@@ -273,7 +321,8 @@ struct RobotReadings {
       return (14...15).contains(pair.count) ? pair : "\(s.pulsesL) / \(s.pulsesR)"
     }
     let z = signals.flatMap { $0.imu != 0 ? Units.radiansPerSecond($0.gyroZ) : nil }
-    let imuNote = imu.rate.map { signals?.sil == 1 ? "Z rad/s · \($0)" : "Z rad/s · DRDY \($0)" }
+    let imuNote = benchEdges.map { "Z rad/s · DRDY \($0)" }
+      ?? imu.rate.map { signals?.sil == 1 ? "Z rad/s · \($0)" : "Z rad/s · DRDY \($0)" }
       ?? (imuBus == nil ? "Z rad/s" : "Z rad/s · DRDY")
     let trace = drdy > 0 ? "\n" + L.sensorValueEdges(n: drdy) : ""
     let lidarValue = (rays > 0 || scanner != nil) ? L.telemetryRays(n: Int(clamping: rays)) : nil
