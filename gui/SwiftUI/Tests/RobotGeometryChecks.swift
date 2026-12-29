@@ -99,7 +99,8 @@ func checkDrawnSensors(runtime: URL) throws {
   print("EDITED_ROBOT_OK read again, shell by the axle, commented brush left out")
 }
 
-/// No guide line or sensor ray runs through the word FRONT.
+/// No guide line or sensor ray runs through the word FRONT, and the word of a
+/// closed bumper stays clear of it.
 @MainActor func checkFrontWordIsClear(runtime: URL) throws {
   for robot in try RobotCatalog.read(library: runtime) {
     let twin = RobotTwin(robot: robot.geometry, reading: { _ in .none }, bumperContact: nil)
@@ -112,6 +113,8 @@ func checkDrawnSensors(runtime: URL) throws {
       }
     }
     precondition(word.minY >= 0, "\(robot.name): FRONT is outside the drawing")
+    let contact = twin.contact(in: CGSize(width: 420, height: twin.height))
+    precondition(!contact.intersects(word), "\(robot.name): \(contact) runs into FRONT at \(word)")
   }
   print("FRONT_WORD_OK clear of guides and rays")
 }
