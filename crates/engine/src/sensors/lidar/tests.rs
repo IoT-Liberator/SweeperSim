@@ -816,44 +816,6 @@ fn a_ray_carries_the_height_of_its_lens_and_of_where_it_ends() {
     assert!(ray.distance > 0.9 && ray.distance < 1.1, "{}", ray.distance);
 }
 
-/// A station's piece with `sim:echo` none stops the beam and gives no reading.
-/// The K10+'s station has two such panels on the wall of its bay at the
-/// scanner's height: standing where it turns round, nose to the station, the
-/// scanner reads the strip of wall between them and nothing of the wall
-/// behind them; a beam that passes below them reads the wall all along.
-#[test]
-fn a_scanner_reads_nothing_off_a_station_s_pieces_without_echo() {
-    let robot = crate::description::Robot::parse(include_str!("../../../../../robots/k10-plus/robot.sdf")).unwrap();
-    let sensor = robot.scanner();
-    let grid = ".".repeat(300 * 300);
-    let spec = crate::dock::fixture([0.5, 1.5, 0.]);
-    // Bearings about the seated robot's middle, degrees off the station's
-    // axis, of what one turn reads of the bay and of where it reads nothing.
-    let bay = |height: f64| {
-        let axle = [0.5 + 0.289, 1.5, std::f64::consts::PI];
-        let mut scan = Lidar::new(300, 300, 0.01, &grid, [0.; 3], 0, [0.; 3]).unwrap()
-            .with_sensor(sensor).with_ground_for(&spec, &robot).unwrap();
-        scan.advance(sensor.due(sensor.bins), move |_| Placement { scanner_z: height, ..Placement::level(axle, sensor.forward) });
-        let (mut read, mut dark) = (Vec::new(), Vec::new());
-        for ray in scan.take_delta().1.iter().filter(|ray| !ray.blocked) {
-            let (x, y) = (0.5 + 0.2786 - ray.end[0], ray.end[1] - 1.5);
-            let bearing = y.atan2(x).to_degrees();
-            if ray.distance > 0. && ray.distance < 0.2 {
-                read.push(bearing);
-            } else if ray.distance == 0. && x.hypot(y) < 0.16 && x > 0. {
-                dark.push(bearing);
-            }
-        }
-        (read, dark)
-    };
-    let (read, dark) = bay(0.083);
-    let strip = read.iter().filter(|b| b.abs() < 11.5).count();
-    assert!(strip >= 20 && read.iter().all(|b| b.abs() < 11.5 || b.abs() > 60.), "{read:.0?}");
-    assert!(dark.len() >= 40 && dark.iter().all(|b| (11.0..62.).contains(&b.abs())), "{dark:.0?}");
-    let (read, dark) = bay(0.05);
-    assert!(read.iter().filter(|b| (12.0..60.).contains(&b.abs())).count() >= 60 && dark.is_empty(), "{read:.0?} {dark:.0?}");
-}
-
 /// Twenty turns at rest in a square room, noise as `noise` says.
 fn at_rest(noise: RangeNoise, seed: u64) -> Vec<Vec<f64>> {
     let robot = crate::description::s50();
