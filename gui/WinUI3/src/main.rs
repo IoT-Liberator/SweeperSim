@@ -5,6 +5,7 @@ mod detached;
 mod dock;
 mod gpu;
 mod input;
+mod map_windows;
 mod mcu_page;
 mod model_page;
 mod panels;
@@ -84,6 +85,8 @@ pub(crate) struct Screen {
     pub(crate) detail: Canvas,
     /// The tiles' tooltips as they were last set.
     pub(crate) told: RefCell<[String; 6]>,
+    /// The layer switches' tooltips as they were last set.
+    pub(crate) layer_help: RefCell<std::collections::HashMap<&'static str, String>>,
     pub(crate) scale: (f64, f64),
     pub(crate) bus: usize,
     pub(crate) lanes: Vec<sweepersim_gui_shared::timeline::Lane>,
@@ -109,6 +112,9 @@ pub(crate) struct Screen {
     pub(crate) problem: String,
     pub(crate) followed: [dock::Followed; 2],
     pub(crate) compare: [Canvas; 3],
+    pub(crate) compare_legend: Canvas,
+    /// The window of the robot's map and that of the LiDAR scope.
+    pub(crate) map_windows: [Option<map_windows::MapWindow>; 2],
 }
 thread_local! {static SCREEN: RefCell<Option<Screen>>=const{RefCell::new(None)};}
 pub(crate) fn access(f: impl FnOnce(&mut Screen) -> Result<()>) -> Result<()> {
@@ -255,8 +261,14 @@ impl Screen {
             "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
             "Minus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 0.8),
             "Plus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 1.25),
-            "TurnLeft" => self.scene_view.angle += std::f64::consts::FRAC_PI_2,
-            "TurnRight" => self.scene_view.angle -= std::f64::consts::FRAC_PI_2,
+            "TurnLeft" | "TurnRight" => {
+                let quarter = std::f64::consts::FRAC_PI_2;
+                let sign = if cmd == "TurnLeft" { 1. } else { -1. };
+                self.scene_view.angle += sign * quarter;
+                self.scene_view.pan = (0., 0.);
+            }
+            "MapWindow" | "LidarScope" => self.open_map_window(cmd == "LidarScope")?,
+            "CollapseMap" => self.scene_view.map_collapsed ^= true,
             "Options" | "CloseOptions" => {
                 let open =
                     get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
@@ -343,6 +355,7 @@ impl Screen {
         self.shown_run = Stands::of(&self.sim);
         self.update_panels()?;
         self.refresh_panels()?;
+        self.refresh_map_windows()?;
         self.block("Notice", &self.warning())?;
         self.show("Notice", !self.warning().is_empty())?;
         self.show_title();
@@ -388,7 +401,7 @@ impl Screen {
         self.sim = opened.session;
         self.show("Placement", false)?;
         self.drive_sliders()?;
-        self.scene_view = Default::default();
+        self.scene_view = sweepersim_gui_shared::scene_view::SceneView::opening();
         self.scene_canvas.load(opened.mesh);
         if self.sim.config.bench() {
             self.click("Focus")?;

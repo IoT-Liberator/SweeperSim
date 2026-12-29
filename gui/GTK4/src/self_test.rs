@@ -131,7 +131,8 @@ impl SelfTest {
                 }
                 Act::Map(map) => {
                     ui.view.map = map;
-                    ui.view.coverage = map == 0;
+                    ui.view.main_brush = map == 0;
+                    ui.view.side_brush = map == 0;
                 }
                 Act::ShowModel => {
                     drop(ui);

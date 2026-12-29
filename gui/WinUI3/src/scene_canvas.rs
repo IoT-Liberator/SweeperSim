@@ -94,7 +94,8 @@ impl SceneCanvas {
             let scale = density.min(3200. / w).min(2000. / h);
             let (x, y) = (((scale * w) as u32).max(1), ((scale * h) as u32).max(1));
             scene_overlay::triangles(s, f, &pr, dark, &mut self.over);
-            let floor = f.coverage.then_some(1. / pr.z);
+            let brushes = [f.main_brush, f.side_brush];
+            let floor = brushes.contains(&true).then_some(1. / pr.z);
             let r = s.live;
             let eye = pr.eye().extend(0.).to_array();
             let mut key = Vec::new();
@@ -116,9 +117,9 @@ impl SceneCanvas {
             }
             key.push(u8::from(dark));
             key.extend(s.fitted().map(u8::from));
-            key.push(u8::from(f.coverage));
-            if f.coverage {
-                for layer in s.motion.floor.layers(1. / pr.z, dark) {
+            key.extend(brushes.map(u8::from));
+            if floor.is_some() {
+                for layer in s.motion.floor.layers(1. / pr.z, dark, brushes) {
                     key.extend_from_slice(&layer.corners.began.to_le_bytes());
                     key.extend_from_slice(&layer.shown.to_le_bytes());
                 }
@@ -136,6 +137,7 @@ impl SceneCanvas {
                     Some(s),
                     dots,
                     floor,
+                    brushes,
                     &self.over,
                 ) {
                     Ok(bitmap) => {

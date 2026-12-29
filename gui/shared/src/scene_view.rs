@@ -15,9 +15,13 @@ pub struct SceneView {
     /// Every point the scanner has seen since the start.
     pub cloud: bool,
     pub contacts: bool,
-    pub coverage: bool,
+    /// The floor each brush has swept.
+    pub main_brush: bool,
+    pub side_brush: bool,
     pub segments: bool,
     pub map: u32,
+    /// The card of the robot's map shows its title only.
+    pub map_collapsed: bool,
     /// Lay the robot's walls and path over the scene.
     pub robot: bool,
     /// Write the figures of the robot's map into the drawing; off where the
@@ -38,9 +42,11 @@ impl Default for SceneView {
             rays: true,
             cloud: false,
             contacts: true,
-            coverage: false,
+            main_brush: false,
+            side_brush: false,
             segments: true,
             map: 0,
+            map_collapsed: false,
             robot: false,
             map_summary: true,
             solid: false,
@@ -59,7 +65,8 @@ pub struct Projection {
 impl Projection {
     pub fn new(s: &Session, f: SceneView, w: f64, h: f64) -> Self {
         let (a, b) = s.scene.extent();
-        let angle = f.angle + if f.iso { 0.609 } else { 0. };
+        // Turns belong to the isometric view.
+        let angle = if f.iso { f.angle + 0.609 } else { 0. };
         let (sn, cs) = angle.sin_cos();
         let tilt = if f.iso { 0.64 } else { 1. };
         // Reserve the floating layer controls on large scene views only.
@@ -120,6 +127,14 @@ impl Projection {
 }
 
 impl SceneView {
+    /// As the apps' windows open.
+    pub fn opening() -> Self {
+        Self {
+            iso: true,
+            ..Self::default()
+        }
+    }
+
     pub fn reset(&mut self) {
         self.zoom = 1.;
         self.pan = (0., 0.);

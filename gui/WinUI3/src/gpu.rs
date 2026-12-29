@@ -579,12 +579,17 @@ impl Renderer {
 
     /// The floor the brushes have swept that the next pictures show, `px`
     /// metres being one pixel, or none.
-    pub fn show_floor(&mut self, floor: Option<(&BrushFloor, f64)>, dark: bool) -> Result<()> {
+    pub fn show_floor(
+        &mut self,
+        floor: Option<(&BrushFloor, f64)>,
+        dark: bool,
+        brushes: [bool; 2],
+    ) -> Result<()> {
         self.floor.looks = None;
         let Some((floor, px)) = floor else {
             return Ok(());
         };
-        let layers = floor.layers(px, dark);
+        let layers = floor.layers(px, dark, brushes);
         for (layer, buffers) in layers.iter().zip(&mut self.floor.layers) {
             buffers.take(&self.device, &self.context, layer.corners)?;
         }

@@ -4,8 +4,8 @@
   <ResourceDictionary>
    <ResourceDictionary.ThemeDictionaries>
     <!-- Panels over the scene: opaque enough to read on any floor, in both themes. -->
-    <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="OverlayBrush" Color="#E6FFFFFF"/><SolidColorBrush x:Key="OverlayEdge" Color="#40000000"/></ResourceDictionary>
-    <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="OverlayBrush" Color="#E62B2B2D"/><SolidColorBrush x:Key="OverlayEdge" Color="#40FFFFFF"/></ResourceDictionary>
+    <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="OverlayBrush" Color="#E6FFFFFF"/><SolidColorBrush x:Key="OverlayEdge" Color="#40000000"/><SolidColorBrush x:Key="MainBrushBrush" Color="#9DE1D1"/><SolidColorBrush x:Key="SideBrushBrush" Color="#924E09"/></ResourceDictionary>
+    <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="OverlayBrush" Color="#E62B2B2D"/><SolidColorBrush x:Key="OverlayEdge" Color="#40FFFFFF"/><SolidColorBrush x:Key="MainBrushBrush" Color="#276D6A"/><SolidColorBrush x:Key="SideBrushBrush" Color="#FFC56E"/></ResourceDictionary>
    </ResourceDictionary.ThemeDictionaries>
   </ResourceDictionary>
  </Grid.Resources>
@@ -99,19 +99,25 @@
    </Grid>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
     <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">
-     <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
-      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Trail" Content="$(layer.trail)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="LiDAR" Content="$(layer.lidar)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Contacts" Content="$(layer.contacts)" IsChecked="True" FontSize="12" Padding="10,4"/></StackPanel>
-     </Border>
-     <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
-      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Zones" Content="$(layer.zones)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Brushes" Content="$(layer.brush)" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="RobotLayer" Content="$(map.title)" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Cloud" Content="$(layer.cloud)" ToolTipService.ToolTip="$(layer.cloud_help)" IsChecked="False" FontSize="12" Padding="10,4"/></StackPanel>
+     <!-- LAYERS: one row of switches per group of gui/shared/data/layers.json. -->
+     <Border x:Name="BrushLegend" Visibility="Collapsed" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="10,6" HorizontalAlignment="Left" ToolTipService.ToolTip="$(brush.estimated)">
+      <StackPanel Spacing="3"><TextBlock Text="$(brush.estimates)" FontWeight="SemiBold" FontSize="12"/>
+       <StackPanel x:Name="MainLegend" Orientation="Horizontal" Spacing="6"><TextBlock Text="■" FontSize="12" Foreground="{ThemeResource MainBrushBrush}"/><TextBlock Text="$(layer.main_brush)" FontSize="12"/></StackPanel>
+       <StackPanel x:Name="SideLegend" Orientation="Horizontal" Spacing="6"><TextBlock Text="∿" FontSize="12" Foreground="{ThemeResource SideBrushBrush}"/><TextBlock Text="$(brush.arcs)" FontSize="12"/></StackPanel>
+      </StackPanel>
      </Border>
     </StackPanel>
     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Spacing="6">
      <StackPanel Orientation="Horizontal" Spacing="5" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="4,0" Height="36">
-      <RadioButton x:Name="Iso" GroupName="Viewpoint" Content="$(view.iso)" MinWidth="0" FontSize="12"/>
-      <RadioButton x:Name="Overhead" GroupName="Viewpoint" Content="$(view.top)" MinWidth="0" FontSize="12" IsChecked="True"/>
+      <RadioButton x:Name="Iso" GroupName="Viewpoint" Content="$(view.iso)" MinWidth="0" FontSize="12" IsChecked="True"/>
+      <RadioButton x:Name="Overhead" GroupName="Viewpoint" Content="$(view.top)" MinWidth="0" FontSize="12"/>
      </StackPanel>
      <StackPanel Orientation="Horizontal" Spacing="2" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3,0">
+      <StackPanel x:Name="Turns" Orientation="Horizontal" Spacing="2">
+       <Button x:Name="TurnLeft" Content="↶" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.rotate_left)" AutomationProperties.Name="$(view.rotate_left)"/>
+       <Button x:Name="TurnRight" Content="↷" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.rotate_right)" AutomationProperties.Name="$(view.rotate_right)"/>
+       <Border Width="1" Height="16" Background="{ThemeResource OverlayEdge}" Margin="2,0"/>
+      </StackPanel>
       <Button x:Name="Minus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_out)" AutomationProperties.Name="$(view.zoom_out)"><FontIcon Glyph="&#xE738;" FontSize="12"/></Button>
       <Button x:Name="FitScene" Height="28" Width="52" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.fit)" AutomationProperties.Name="$(view.fit)"><TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Text="100%"/></Button>
       <Button x:Name="Plus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_in)" AutomationProperties.Name="$(view.zoom_in)"><FontIcon Glyph="&#xE710;" FontSize="12"/></Button>
@@ -122,10 +128,12 @@
     </StackPanel>
    </Grid>
    <Button Grid.Row="1" x:Name="CompareOpen" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Padding="6,4" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(map.compare)" AutomationProperties.Name="$(map.compare)"><FontIcon Glyph="&#xE8A9;" FontSize="14"/></Button>
+   <Button Grid.Row="1" x:Name="CollapseMap" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Padding="6,4" Background="Transparent" BorderThickness="0"><FontIcon x:Name="CollapseIcon" Glyph="&#xE70D;" FontSize="12"/></Button>
    <Grid Grid.Row="1" x:Name="Compare" Visibility="Collapsed" Padding="16" RowSpacing="12" ColumnSpacing="12" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" CornerRadius="8">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <TextBlock Grid.ColumnSpan="3" Text="$(map.compare_title)" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBlock x:Name="CompareFigures" Grid.Column="1" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
     <Button x:Name="CompareClose" Grid.Column="2" HorizontalAlignment="Right" Content="$(btn.done)"/>
     <TextBlock Grid.Row="1" Text="$(map.pane_true)" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock Grid.Row="1" Grid.Column="1" Text="$(map.pane_believed)" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -133,12 +141,14 @@
     <Grid Grid.Row="2" x:Name="Compare0" AutomationProperties.Name="$(map.pane_true)"/>
     <Grid Grid.Row="2" Grid.Column="1" x:Name="Compare1" AutomationProperties.Name="$(map.pane_believed)"/>
     <Grid Grid.Row="2" Grid.Column="2" x:Name="Compare2" AutomationProperties.Name="$(map.pane_over)"/>
-    <TextBlock Grid.Row="3" Grid.ColumnSpan="3" FontSize="12" TextWrapping="Wrap" Text="$(map.compare_legend)"/>
+    <Grid Grid.Row="3" Grid.ColumnSpan="3" x:Name="CompareLegend" Height="44" AutomationProperties.Name="$(map.compare_title)"/>
+    <TextBlock Grid.Row="4" Grid.ColumnSpan="3" x:Name="CompareNotes" FontSize="12" TextWrapping="Wrap"/>
    </Grid>
    <StackPanel Grid.Row="1" x:Name="Extras" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,12,0" Spacing="6" Padding="10" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
     <ComboBox x:Name="MapMode" AutomationProperties.Name="$(map.floor)" SelectedIndex="0"><!-- MAPS --></ComboBox>
+    <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Name="MapWindow" Content="$(map.window)"/><Button x:Name="LidarScope" Content="$(map.scope)"/></StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Name="ExportScan" Content="$(menu.scan_csv)"/></StackPanel>
-    <StackPanel Orientation="Horizontal" Spacing="4"><Button x:Name="TurnLeft" Content="↶" ToolTipService.ToolTip="$(view.rotate_left)"/><Button x:Name="TurnRight" Content="↷" ToolTipService.ToolTip="$(view.rotate_right)"/><Button x:Name="CloseOptions" Content="$(btn.close)"/></StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="4"><Button x:Name="CloseOptions" Content="$(btn.close)"/></StackPanel>
    </StackPanel>
  </Grid>
  <ScrollViewer x:Name="Sidebar" Grid.Column="2" Width="440" HorizontalContentAlignment="Stretch">

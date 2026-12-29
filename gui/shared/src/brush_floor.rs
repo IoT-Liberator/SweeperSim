@@ -241,8 +241,9 @@ impl BrushFloor {
         self.quads[list].ticks.push(tick);
     }
 
-    /// The three layers, `px` metres being one pixel.
-    pub fn layers(&self, px: f64, dark: bool) -> [Layer<'_>; 3] {
+    /// The three layers, `px` metres being one pixel: the main brush's two and
+    /// the side brushes', each empty while its brush is not shown.
+    pub fn layers(&self, px: f64, dark: bool, [main, side]: [bool; 2]) -> [Layer<'_>; 3] {
         let ink = |ink: Ink, opacity| {
             let [r, g, b] = ink.rgb(dark).map(|v| f32::from(v) / 255.);
             [r, g, b, opacity]
@@ -257,9 +258,11 @@ impl BrushFloor {
         std::array::from_fn(|i| {
             let (colour, grow, fade, once) = styles[i];
             let Quads { corners, ticks } = &self.quads[i];
+            let wanted = if i < 2 { main } else { side };
+            let upto = 6 * ticks.partition_point(|&tick| tick <= self.upto);
             Layer {
                 corners,
-                shown: 6 * ticks.partition_point(|&tick| tick <= self.upto),
+                shown: if wanted { upto } else { 0 },
                 colour,
                 grow,
                 fade,
@@ -304,6 +307,17 @@ mod tests {
     const BOTH: u32 = JOIN_MAIN | JOIN_SIDE;
 
     #[test]
+    fn each_brush_has_its_own_layer_of_the_floor() {
+        let mut floor = BrushFloor::default();
+        for (i, join) in [0, BOTH, BOTH].into_iter().enumerate() {
+            floor.add(0, mark(0.1 * i as f32, i as u64, join));
+        }
+        let shown = |main, side| floor.layers(0.01, false, [main, side]).map(|l| l.shown > 0);
+        assert_eq!(shown(true, false), [true, true, false]);
+        assert_eq!(shown(false, true), [false, false, true]);
+    }
+
+    #[test]
     fn a_band_with_soft_edges_and_an_arc_for_every_blade() {
         let mut floor = BrushFloor::default();
         for (i, join) in [0, BOTH, BOTH].into_iter().enumerate() {
@@ -326,10 +340,13 @@ mod tests {
         assert!(arcs.iter().all(|c| c.out[0] == 0. && c.out[1].abs() == 1.));
         assert!(body.iter().all(|c| c.at[2] == BAND_LIFT));
         assert!(arcs.iter().all(|c| c.at[2] == ARC_LIFT));
-        let [band, edge, arc] = floor.layers(0.01, false);
+        let [band, edge, arc] = floor.layers(0.01, false, [true; 2]);
         assert_eq!((band.colour[3], band.once, edge.fade), (BAND, true, 1.));
         assert_eq!((edge.grow, arc.grow, arc.once), (0.01, 0.005, false));
-        assert_eq!(floor.layers(0.001, false)[2].grow, ARC_WIDTH as f32 / 2.);
+        assert_eq!(
+            floor.layers(0.001, false, [true; 2])[2].grow,
+            ARC_WIDTH as f32 / 2.
+        );
         assert_eq!(arc.shown, 36);
     }
 
@@ -370,7 +387,9 @@ mod tests {
             floor.add(0, mark(0.1 * i as f32, 10 * i, BOTH));
         }
         floor.upto = 10;
-        let shown = floor.layers(0.001, false).map(|layer| layer.shown);
+        let shown = floor
+            .layers(0.001, false, [true; 2])
+            .map(|layer| layer.shown);
         assert_eq!(shown, [6, 12, 18]);
     }
 

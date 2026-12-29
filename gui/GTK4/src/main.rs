@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native GTK4 front end. Simulation, telemetry and session state live in Rust outside the toolkit.
 mod appended;
+mod compare_window;
 mod controls;
 mod dock;
 mod dots;
@@ -57,14 +58,11 @@ pub(crate) struct State {
     pub(crate) mesh_frames: u64,
 }
 impl State {
-    pub(crate) fn new(opts: Settings, iso: bool) -> Self {
+    pub(crate) fn new(opts: Settings) -> Self {
         let mut s = State {
             run: None,
             settings: opts.clone(),
-            view: SceneView {
-                iso,
-                ..Default::default()
-            },
+            view: SceneView::opening(),
             camera: Default::default(),
             pending: None,
             opening: None,
@@ -213,10 +211,9 @@ impl State {
 pub(crate) fn profile() -> PathBuf {
     PathBuf::from(glib::user_config_dir()).join("sweepersim/board.json")
 }
-fn parse() -> Result<(Settings, bool, Option<String>), String> {
+fn parse() -> Result<(Settings, Option<String>), String> {
     let mut args = std::env::args().skip(1);
     let mut cfg = Settings::default_scene();
-    let mut iso = false;
     let mut check = None;
     while let Some(key) = args.next() {
         let mut value = || {
@@ -225,7 +222,6 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
         };
         match key.as_str() {
             "--last-board" => cfg = Settings::load(&profile())?,
-            "--isometric" => iso = true,
             "--scene" => cfg.scene = value()?.into(),
             "--library" => cfg.whole = value()?.into(),
             "--mcu" => cfg.mcu = value()?.into(),
@@ -260,7 +256,7 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
             }
         }
     }
-    Ok((cfg, iso, check))
+    Ok((cfg, check))
 }
 /// Translations lie in `share/locale` of the prefix the program is installed in.
 #[cfg(target_os = "linux")]
@@ -276,7 +272,7 @@ fn translations() {
 fn main() -> glib::ExitCode {
     #[cfg(target_os = "linux")]
     translations();
-    let (cfg, iso, check) = parse().unwrap_or_else(|e| {
+    let (cfg, check) = parse().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)
     });
@@ -290,7 +286,7 @@ fn main() -> glib::ExitCode {
         .application_id("org.iot_liberator.SweeperSim")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    app.connect_activate(move |app| window::build(app, cfg.clone(), iso, check.clone()));
+    app.connect_activate(move |app| window::build(app, cfg.clone(), check.clone()));
     let code = app.run_with_args(&["sweepersim-gtk"]);
     sweepersim_gui_shared::leave_if_library_stuck(0);
     code

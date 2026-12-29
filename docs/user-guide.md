@@ -31,15 +31,9 @@ A screen shows what the robot and the chosen processors have. A robot with one p
 
 ### Scene controls
 
-Drag to pan. Zoom with the buttons, with a pinch on macOS or with the scroll wheel on Windows and Fedora. You can switch between top and isometric views, follow the robot and rotate the view.
+Drag to pan. Zoom with the buttons, with a pinch on macOS or with the scroll wheel on Windows and Fedora. The view starts isometric. You can switch to the top view, follow the robot and, in the isometric view, turn by quarters.
 
-Layers differ:
-
-| App | Layers |
-| --- | --- |
-| macOS | Trail, main brush, side brush, lidar, robot map. |
-| Windows | Trail, LiDAR rays, contacts, zones, brush coverage, robot map, point cloud |
-| Fedora | Robot trail, LiDAR rays, contacts, zones, brush coverage, point cloud |
+All three apps have the same layers: Trail, Main brush, Side brush, LiDAR, Point cloud, Robot map, Contacts and Zones. A legend explains the colours while a brush layer is on.
 
 A scanner's rays are drawn as they run: from the lens's own height, tilted with the robot, to where they end, on a floor, a rug or a sill where the beam dips to it. In a scene without a mesh the beam is level.
 
@@ -47,7 +41,7 @@ A scanner's rays are drawn as they run: from the lens's own height, tilted with 
 
 A scanner's ray that a pane of glass mirrors is drawn as the light goes: to the pane, and from there in another colour (magenta over a light floor, lemon over a dark one) to the surface it really comes from, with its point there. The robot takes that surface to be behind the pane, and so do its map and the lidar scope. A ray that brings nothing back is drawn thinner, without a point, to where something stopped its light.
 
-The robot map is the map the robot's software builds: the S50's own Linux application on the emulated R16, the K10+'s own programs on the emulated RK3308, or, in a run of firmware libraries alone, without an emulated board, libraries that [print their map](firmware-interface.md#console-and-evaluation). macOS and Windows can show it over the house and compare the two side by side; the K10+'s map has [no place in the house yet](known-limits.md#switchbot-k10). Fedora opens it in a separate **Map window** and also has a **LiDAR scope** window.
+The robot map is the map the robot's software builds: the S50's own Linux application on the emulated R16, the K10+'s own programs on the emulated RK3308, or, in a run of firmware libraries alone, without an emulated board, libraries that [print their map](firmware-interface.md#console-and-evaluation). All three apps show it over the house, compare the two side by side and have a **Map window** and a **LiDAR scope** window; the K10+'s map has [no place in the house yet](known-limits.md#switchbot-k10).
 
 ### Separate windows and exports
 
@@ -179,7 +173,6 @@ dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
 | `--last-board` | Load the saved preset |
 | `--record FILE`, `--power` | New recording; add electrical channels (emulated board) |
 | `--start-at SECONDS` | Press Start at this simulated time |
-| `--isometric` | Start in the isometric view |
 | `--self-test NAME` | [Test probes](build-fedora.md#test) |
 
 `--last-board` replaces the whole session, so put it first.

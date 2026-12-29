@@ -7,6 +7,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
 use naui_winui3::Microsoft::UI::Xaml::Controls::NumberBox;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
+use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::self_test::{Act, Test, MODEL_PICKS};
 use sweepersim_gui_shared::strings as s;
 use windows_core::Result;
@@ -81,7 +82,9 @@ impl Screen {
                     return Err(fail(&s::fault_missing_house_mesh()));
                 }
                 get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(map as i32)?;
-                self.scene_view.coverage = map == 0;
+                for brush in [Layer::MainBrush, Layer::SideBrush] {
+                    self.set_checked(brush.key(), map == 0)?;
+                }
             }
             Act::ShowModel => self.click("Model")?,
             Act::Stop => self.click("Stop")?,

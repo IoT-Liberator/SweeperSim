@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the apps' lists offer and the colours all three share, from `data/`.
-use crate::{drawing::Rgb, strings as s, HZ};
+use crate::{drawing::Rgb, layers::Layer, strings as s, HZ};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -13,6 +13,17 @@ struct Controls {
     map_modes: Vec<String>,
     scope_ranges_m: Vec<f64>,
     scope_range_m: f64,
+}
+#[derive(Deserialize)]
+struct Layers {
+    groups: Vec<Vec<Layer>>,
+}
+pub(crate) fn layer_groups() -> &'static [Vec<Layer>] {
+    static LAYERS: OnceLock<Layers> = OnceLock::new();
+    let layers = LAYERS.get_or_init(|| {
+        serde_json::from_str(include_str!("../data/layers.json")).expect("data/layers.json")
+    });
+    &layers.groups
 }
 #[derive(Deserialize)]
 pub(crate) struct Palette {

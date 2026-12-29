@@ -972,15 +972,19 @@ fn the_maps_figures_are_written_once_and_clear_of_the_inset() {
         let at = written(&|p| scene(p, &s, view(map, robot, true), w, h, false));
         assert_eq!(at.len(), 1, "map mode {map}");
         if map == 0 {
-            let (left, _, width, _) = inset(&s, w, h).unwrap();
+            let (left, _, width, _) = inset(&s, view(map, robot, true), w, h).unwrap();
             assert!(at[0].0 > left + width, "under the inset: {at:?}");
         }
         let none = written(&|p| scene(p, &s, view(map, robot, false), w, h, false));
         assert!(none.is_empty(), "map mode {map}");
     }
     assert!(written(&|p| scene(p, &s, view(0, false, true), w, h, false)).is_empty());
+    // The comparison has them in its heading, not in its panes.
     for pane in [1, 2] {
-        assert_eq!(written(&|p| compare(p, &s, pane, w, h)).len(), 1, "{pane}");
+        assert!(
+            written(&|p| compare(p, &s, pane, w, h)).is_empty(),
+            "{pane}"
+        );
     }
 }
 
@@ -1034,5 +1038,136 @@ fn room_names_do_not_cover_each_other() {
         for b in &few[..i] {
             assert!((a.0 - b.0).abs() >= 54. || (a.1 - b.1).abs() >= 21.);
         }
+    }
+}
+
+/// Turns belong to the isometric view; from above the scene lies as drawn.
+#[test]
+fn the_view_from_above_is_not_turned() {
+    use crate::scene_view::{Projection, SceneView};
+    let s = mapped();
+    let angle = |iso, turned| {
+        let view = SceneView {
+            iso,
+            angle: turned,
+            ..SceneView::default()
+        };
+        Projection::new(&s, view, 600., 400.).angle
+    };
+    assert_eq!(angle(false, 1.5), 0.);
+    assert!((angle(true, 1.5) - angle(true, 0.) - 1.5).abs() < 1e-9);
+    assert!(SceneView::opening().iso);
+}
+
+/// What a drawing wrote, and the ends of its blue lines.
+#[derive(Default)]
+struct Written {
+    texts: Vec<((f64, f64), String)>,
+    path: Vec<((f64, f64), (f64, f64))>,
+}
+
+impl crate::drawing::Surface for Written {
+    fn line(&mut self, a: (f64, f64), b: (f64, f64), ink: crate::drawing::Ink, _: f64) {
+        if matches!(ink, crate::drawing::Ink::Blue) {
+            self.path.push((a, b));
+        }
+    }
+    fn rect(&mut self, _: (f64, f64), _: f64, _: f64, _: crate::drawing::Ink) {}
+    fn disc(&mut self, _: (f64, f64), _: f64, _: crate::drawing::Ink) {}
+    fn polygon(&mut self, _: &[(f64, f64)], _: crate::drawing::Ink) {}
+    fn text(&mut self, at: (f64, f64), text: &str, _: f64, _: crate::drawing::Ink, _: f64) {
+        self.texts.push((at, text.to_owned()));
+    }
+    fn width(&mut self, text: &str, size: f64) -> f64 {
+        text.chars().count() as f64 * size * 0.55
+    }
+}
+
+#[test]
+fn the_comparison_turns_the_robots_own_map_at_the_scale_of_the_others() {
+    let mut s = mapped();
+    s.map.head.angle = std::f64::consts::FRAC_PI_2;
+    let drawn = |pane| {
+        let mut written = Written::default();
+        crate::drawing::compare(&mut written, &s, pane, 400., 300.);
+        let ((ax, ay), (bx, by)) = written.path[0];
+        (bx - ax, by - ay)
+    };
+    let (own, over) = (drawn(1), drawn(2));
+    assert!((own.0 - over.0).abs() < 1e-6 && (own.1 - over.1).abs() < 1e-6);
+    assert!(own.0.abs() < 1e-6, "not turned: {own:?}");
+}
+
+#[test]
+fn the_comparisons_legend_names_every_mark() {
+    use crate::strings as s;
+    let legend = |session: &Session, w| {
+        let mut written = Written::default();
+        crate::drawing::compare_legend(&mut written, session, w, 60.);
+        written.texts
+    };
+    let mut session = mapped();
+    let words =
+        |texts: &[((f64, f64), String)]| texts.iter().map(|t| t.1.clone()).collect::<Vec<_>>();
+    let four = [
+        s::map_true_path(),
+        s::map_believed_path(),
+        s::map_walls(),
+        s::map_free_space(),
+    ];
+    assert_eq!(words(&legend(&session, 900.)), four);
+    session.map.labels = vec![Default::default()];
+    assert_eq!(words(&legend(&session, 900.))[4], s::map_rooms());
+    // A narrow drawing has them on more lines, none past its edge.
+    assert!(legend(&session, 260.).iter().all(|t| t.0 .0 < 260.));
+}
+
+#[test]
+fn the_inset_has_the_maps_figures_and_folds_to_its_title() {
+    use crate::drawing::{inset, scene};
+    use crate::scene_view::SceneView;
+    let s = mapped();
+    let written = |view: SceneView| {
+        let mut written = Written::default();
+        scene(&mut written, &s, view, 900., 600., false);
+        written.texts.into_iter().map(|t| t.1).collect::<Vec<_>>()
+    };
+    let open = SceneView::default();
+    let folded = SceneView {
+        map_collapsed: true,
+        ..open
+    };
+    assert!(written(open).contains(&s.map_line()));
+    assert!(!written(folded).contains(&s.map_line()));
+    assert!(written(folded).contains(&crate::strings::map_title()));
+    let height = |view| inset(&s, view, 900., 600.).unwrap().3;
+    assert!(height(folded) < 40. && height(open) > 100.);
+}
+
+/// The robot's rooms tint the floor in the pictures drawn with depth.
+#[test]
+fn the_robots_rooms_tint_the_floor_under_the_trail() {
+    use crate::scene_overlay::triangles;
+    use crate::scene_view::{Projection, SceneView};
+    let mut s = mapped();
+    s.map.set_rooms(vec![1; 1600]);
+    for iso in [false, true] {
+        let view = SceneView {
+            robot: true,
+            iso,
+            ..SceneView::default()
+        };
+        let mut drawn = Vec::new();
+        triangles(
+            &s,
+            view,
+            &Projection::new(&s, view, 600., 400.),
+            false,
+            &mut drawn,
+        );
+        let tints: Vec<_> = drawn.iter().filter(|v| v.colour[3] < 255).collect();
+        // A quad per row of the room, not per cell.
+        assert_eq!(tints.len(), 40 * 6, "iso {iso}");
+        assert!(tints.iter().all(|v| v.at[2] < 0.018));
     }
 }

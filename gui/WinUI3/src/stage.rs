@@ -280,6 +280,7 @@ impl Stage {
         run: Option<&Session>,
         dots: Option<f32>,
         floor: Option<f64>,
+        brushes: [bool; 2],
         overlay: &[Vertex],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
@@ -319,7 +320,7 @@ impl Stage {
         let gpu = self.gpu.as_mut().unwrap();
         gpu.show_cloud(run.map(|run| &run.cloud).zip(dots))
             .map_err(dx)?;
-        gpu.show_floor(run.map(|run| &run.motion.floor).zip(floor), dark)
+        gpu.show_floor(run.map(|run| &run.motion.floor).zip(floor), dark, brushes)
             .map_err(dx)?;
         let (solid, glass) = match &self.drawing {
             Some([solid, glass]) => (solid.as_slice(), Some(glass.as_slice())),
@@ -369,6 +370,7 @@ impl Stage {
                 None,
                 None,
                 None,
+                [false; 2],
                 &[],
             )?;
             let mid = (((h / 2) * w + w / 2) * 4) as usize;
