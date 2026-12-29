@@ -79,7 +79,9 @@ struct ScenePane: View {
       )
       .ignoresSafeArea(.container, edges: .top)
       .accessibilityHidden(mode == .alone)
-      if mode == .alone { RobotMapAlone(run: run).padding(.top, 48) }
+      if mode == .alone {
+        RobotMapAlone(run: run, top: 48).ignoresSafeArea(.container, edges: .top)
+      }
       SceneOverlays(
         ui: ui, run: run, lens: lens, source: source, mode: mode,
         referenceNote: wanted == nil ? nil : made == nil ? L.mapComputing : made?.file == nil ? L.mapIdealFailed : nil)

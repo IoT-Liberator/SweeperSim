@@ -7,6 +7,8 @@ import SwiftUI
 /// scene or in the map window.
 struct RobotMapAlone: View {
   let run: RobotRun
+  /// Kept free above the picture for what floats there.
+  var top = 0.0
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
@@ -23,7 +25,7 @@ struct RobotMapAlone: View {
         Text(RobotMapText.summary(map)).font(.callout).monospacedDigit().foregroundStyle(.secondary)
       }
     }
-    .padding(12)
+    .padding(12).padding(.top, top)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(palette.color(palette.theme.void))
   }
