@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- What a software centre shows. The newest release must name VERSION: stage-linux.sh checks it. -->
+<component type="desktop-application">
+  <id>org.iot_liberator.SweeperSim</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0 AND MIT AND GPL-2.0-only</project_license>
+  <name>SweeperSim</name>
+  <summary>Test robot vacuum firmware in a simulated house</summary>
+  <developer id="org.iot-liberator">
+    <name>IoT Liberator</name>
+  </developer>
+  <description>
+    <p>
+      Develop, observe and test robot vacuum firmware without a robot on the floor. SweeperSim runs
+      firmware against simulated hardware, in a simulated house with physics, a lidar and the robot's
+      sensors.
+    </p>
+    <p>With it you can:</p>
+    <ul>
+      <li>Watch a robot clean a house or a bathroom, from above or in 3D</li>
+      <li>See its lidar rays, the point cloud of a whole run and the floor its brushes covered</li>
+      <li>Compare the map the robot makes, and where it believes it is, with the truth</li>
+      <li>Follow wheels, suspension, bumper and inertial sensor in plots</li>
+      <li>Read the traffic between the processors and sensors, press the robot's buttons, pause and step</li>
+      <li>Load firmware of your own, and describe a robot of your own</li>
+    </ul>
+    <p>
+      Example firmware is included, so a first run needs no robot. The original firmware of a robot is
+      not included: you bring your own.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.iot_liberator.SweeperSim.desktop</launchable>
+  <icon type="stock">org.iot_liberator.SweeperSim</icon>
+  <categories>
+    <category>Development</category>
+    <category>Science</category>
+    <category>Robotics</category>
+  </categories>
+  <keywords>
+    <keyword>robot</keyword>
+    <keyword>vacuum</keyword>
+    <keyword>simulator</keyword>
+    <keyword>firmware</keyword>
+    <keyword>lidar</keyword>
+    <keyword>embedded</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#ffc45c</color>
+    <color type="primary" scheme_preference="dark">#7a2450</color>
+  </branding>
+  <url type="homepage">https://github.com/IoT-Liberator/SweeperSim</url>
+  <url type="bugtracker">https://github.com/IoT-Liberator/SweeperSim/issues</url>
+  <url type="help">https://github.com/IoT-Liberator/SweeperSim/discussions</url>
+  <url type="vcs-browser">https://github.com/IoT-Liberator/SweeperSim</url>
+  <url type="contribute">https://github.com/IoT-Liberator/SweeperSim/blob/main/CONTRIBUTING.md</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Lidar points in a living room; the lines are rays that met the floor while the robot tilted</caption>
+      <image>https://raw.githubusercontent.com/IoT-Liberator/SweeperSim/main/docs/images/lidar-rug.webp</image>
+    </screenshot>
+    <screenshot>
+      <caption>A bathroom with points that the shower's glass mirrored</caption>
+      <image>https://raw.githubusercontent.com/IoT-Liberator/SweeperSim/main/docs/images/lidar-mirrors.webp</image>
+    </screenshot>
+    <screenshot>
+      <caption>The floor that the main brush and the side brush covered</caption>
+      <image>https://raw.githubusercontent.com/IoT-Liberator/SweeperSim/main/docs/images/brushes.webp</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <releases>
+    <release version="0.2.0" date="2026-12-29">
+      <url type="details">https://github.com/IoT-Liberator/SweeperSim/releases/tag/v0.2.0</url>
+      <description>
+        <p>A fourth robot, two real places and light that behaves.</p>
+        <ul>
+          <li>SwitchBot K10+, drawn and with firmware libraries</li>
+          <li>A textured bathroom and the whole ground floor of a house</li>
+          <li>Glass that passes and mirrors the lidar's beam, and a point cloud of the whole run</li>
+          <li>3D Model and Physics as screens of their own</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -100,7 +100,7 @@ jobs:
           dnf -y install git gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel pkgconf-pkg-config \
             mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts adwaita-mono-fonts rust cargo gcc gcc-c++ \
             make patch ninja-build cmake tar gzip curl flatpak binutils file glib2-devel gdk-pixbuf2 \
-            gettext glibc-langpack-en
+            gettext glibc-langpack-en appstream appstream-compose desktop-file-utils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

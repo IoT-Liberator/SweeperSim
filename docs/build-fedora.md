@@ -35,7 +35,7 @@ Both packages need a full build (without `--native-only`). The version is the on
 
 ### Flatpak
 
-Needs `flatpak` and `binutils`.
+Needs `flatpak`, `binutils`, `appstream`, `appstream-compose` and `desktop-file-utils`. What a software centre shows is in `tools/package/linux/org.iot_liberator.SweeperSim.metainfo.xml`; its newest release must be the one in `VERSION`.
 
 ```sh
 bash tools/build-flatpak.sh
