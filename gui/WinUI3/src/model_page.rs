@@ -46,7 +46,7 @@ impl Screen {
         let camera = self.stage.camera;
         self.block("ModelPercent", &camera.percent())?;
         let drawn = robot_model::drawn(camera, Some(&self.sim));
-        if let Some(Ok(model)) = robot_model::shared(drawn) {
+        if let Some(Ok(model)) = robot_model::shared(drawn, None) {
             let said = model.readout(robot_model::run_of_drawn(camera, Some(&self.sim)));
             let mut words = vec![said.status];
             words.extend(said.figures);
