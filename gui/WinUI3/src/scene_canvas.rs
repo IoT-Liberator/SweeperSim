@@ -2,9 +2,8 @@
 use super::*;
 use naui_core::Bitmap;
 use sweepersim_gui_shared::{
-    robot_model,
     drawing::{self, Ink, Surface, P},
-    point_cloud,
+    point_cloud, robot_model,
     scene::Display,
     scene_overlay::{self, Vertex},
     scene_view::{Projection, SceneView},

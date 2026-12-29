@@ -57,6 +57,7 @@ struct SessionChecks {
     if args.count >= 2 { try checkTiltedRays(runtime: URL(fileURLWithPath: args[1])) }
     try checkPointCloud()
     if args.count >= 2 { try await checkSceneRobot(runtime: URL(fileURLWithPath: args[1])) }
+    if args.count >= 2 { try await checkSceneStation(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try await checkScenes(runtime: URL(fileURLWithPath: args[1])) }
     try await checkSessionSetup()
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }

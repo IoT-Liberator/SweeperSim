@@ -187,6 +187,7 @@ func makeMeshNode(_ view: MeshView) -> SCNNode {
 func dockNode(_ dock: [Double]) -> SCNNode {
   guard dock.count >= 3 else { return SCNNode() }
   let root = SCNNode()
+  root.name = "dockMarker"
   let dx = dock[0]
   let dy = dock[1]
   let yaw = dock[2]

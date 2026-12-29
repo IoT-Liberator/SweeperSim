@@ -120,6 +120,7 @@ private struct SceneContent: View {
   let sceneFile: SceneFile?
   @GestureState private var drag = CGSize.zero
   @GestureState private var pinch: CGFloat = 1
+  @State private var stationDrawn = false
 
   private var pose: [Double]? {
     if let p = run.livePose { return [p.x, p.y, p.yaw] }
@@ -145,6 +146,7 @@ private struct SceneContent: View {
             softReader: run.snapshots, geometry: try? ui.geometry.get(), robot: run.robot.description,
             changedParts: run.changedParts,
             meshFault: { [value = run.robot.value] in run.drew(value, meshFault: $0) },
+            stationShown: { stationDrawn = $0 },
             robotMap: mode.robotMapInFull || ui.showRobotMap && run.tellsMap
               ? .init(model: run.robotMap, revision: run.robotMapRevision, full: mode.robotMapInFull) : nil,
             bumped: ui.showContacts && bump.time != nil,
@@ -187,7 +189,7 @@ private struct SceneContent: View {
           FollowShift(source: source, camera: made, sample: pose ?? sceneFile.start) { shifted in
             SceneNames(
               ui: ui, run: run, bump: bump, sceneFile: sceneFile, camera: shifted, pose: pose ?? sceneFile.start,
-              fullMap: mode.robotMapInFull)
+              fullMap: mode.robotMapInFull, stationDrawn: stationDrawn)
           }
         }
         .clipped().allowsHitTesting(false)

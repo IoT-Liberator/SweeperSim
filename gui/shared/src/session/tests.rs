@@ -1316,9 +1316,15 @@ fn a_scenes_station_is_drawn_in_the_isometric_view() {
     // 100 mm ahead of its origin, into the room.
     let ahead = placed.transform_point3(Vec3::new(100., 0., 0.));
     assert!(ahead.distance(Vec3::new(2., 3.1, 0.)) < 1e-5, "{ahead}");
-    assert!(model.in_scene(&s, false).unwrap()[12].is_none(), "from above");
+    assert!(
+        model.in_scene(&s, false).unwrap()[12].is_none(),
+        "from above"
+    );
 
     s.scene.dock_file = None;
-    assert!(model.in_scene(&s, true).unwrap()[12].is_none(), "a marker only");
+    assert!(
+        model.in_scene(&s, true).unwrap()[12].is_none(),
+        "a marker only"
+    );
     assert!(!station_drawn(&s, true));
 }

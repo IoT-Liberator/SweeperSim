@@ -4,8 +4,8 @@ use crate::{dots::Dots, floor::Floor, Shared};
 use adw::prelude::*;
 use gtk::glib;
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::{
     collections::HashMap,
@@ -254,14 +254,16 @@ impl Renderer {
             robot.bind();
             // A robot that cannot be drawn leaves the house as it is.
             let station = run.station().map(|(file, _)| file);
-            let drawn = robot.load(run.config.robot_value(), station.as_deref()).and_then(|read| {
-                if let Some(model) = robot.model.as_ref().filter(|_| read) {
-                    let fitted = model.fitted(Some(run));
-                    let links = model.in_scene(run, view.iso)?;
-                    robot.draw(camera, projection.eye(), &links, |part| part.drawn(fitted));
-                }
-                Ok(read)
-            });
+            let drawn = robot
+                .load(run.config.robot_value(), station.as_deref())
+                .and_then(|read| {
+                    if let Some(model) = robot.model.as_ref().filter(|_| read) {
+                        let fitted = model.fitted(Some(run));
+                        let links = model.in_scene(run, view.iso)?;
+                        robot.draw(camera, projection.eye(), &links, |part| part.drawn(fitted));
+                    }
+                    Ok(read)
+                });
             // After the model is read: the station's marker goes with it.
             scene_overlay::triangles(run, view, &projection, dark, &mut self.loose);
             let brushes = [view.main_brush, view.side_brush];
