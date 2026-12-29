@@ -14,7 +14,9 @@ struct RobotTwinSection: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: title) { Text(L.robotSensorsFrom) }
+      // Under the title, so that a long name and phase are not cut off.
+      Text(title).font(.headline).lineLimit(2)
+      Text(L.robotSensorsFrom).font(.caption).foregroundStyle(.secondary)
       switch robot {
       case .success(let description):
         RobotTwin(robot: description, reading: readings.reading, bumperContact: readings.bumperContact)

@@ -109,8 +109,20 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
     );
     p.arc(center, r - 2., front.0, front.1, Muted, 4., false);
     p.arc(center, r - 8., 0., TAU, Edge, 1., true);
+    // The side that is hit: bit 0 the left switch, bit 1 the right one.
     if live.bumper != 0 {
-        p.arc(center, r - 2., front.0, front.1, Red, 7., false)
+        let middle = -PI / 2.;
+        let from = if live.bumper & 1 != 0 {
+            front.0
+        } else {
+            middle
+        };
+        let to = if live.bumper & 2 != 0 {
+            front.1
+        } else {
+            middle
+        };
+        p.arc(center, r - 2., from, to, Red, 7., false)
     }
     for wheel in &g.wheels {
         let (a, b) = at(wheel.position[0], wheel.position[1]);
@@ -260,6 +272,45 @@ mod tests {
                     assert!(pair[1] - pair[0] >= ROW - 1e-9, "{}", robot.name);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_the_side_that_is_hit_is_red() {
+        #[derive(Default)]
+        struct Reds(Vec<P>);
+        impl Surface for Reds {
+            fn line(&mut self, a: P, b: P, c: Ink, _: f64) {
+                if matches!(c, Ink::Red) {
+                    self.0.extend([a, b]);
+                }
+            }
+            fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+            fn disc(&mut self, _: P, _: f64, _: Ink) {}
+            fn polygon(&mut self, _: &[P], _: Ink) {}
+            fn text(&mut self, _: P, _: &str, _: f64, _: Ink, _: f64) {}
+            fn width(&mut self, _: &str, _: f64) -> f64 {
+                100.
+            }
+        }
+        let geometry = crate::geometry::read(crate::robot_model::ROBOTS[0].name).unwrap();
+        let height = twin_height(&geometry);
+        // Bit 0 is the left switch, bit 1 the right one.
+        for (bumper, left, right) in [(1, true, false), (2, false, true), (3, true, true)] {
+            let live = LiveRow {
+                sequence: 1,
+                bumper,
+                ..LiveRow::default()
+            };
+            let mut drawn = Reds::default();
+            sensors(&mut drawn, &geometry, live, 400., height);
+            let xs = drawn.0.iter().map(|p| p.0);
+            let (low, high) = (
+                xs.clone().fold(f64::MAX, f64::min),
+                xs.fold(f64::MIN, f64::max),
+            );
+            // The columns are alike, so the robot is in the middle.
+            assert_eq!((low < 199., high > 201.), (left, right), "{bumper}");
         }
     }
 
