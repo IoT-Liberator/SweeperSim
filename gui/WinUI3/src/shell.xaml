@@ -272,7 +272,7 @@
         <TextBlock x:Name="Stm" AutomationProperties.Name="$(panel.mcu_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
        </ScrollViewer>
       </Border>
-<TextBlock x:Name="StmPort" Grid.Row="2" Text="USART1 · $(mcu.node.readonly)" Margin="4,8" FontSize="12"/>
+<TextBlock x:Name="StmPort" Grid.Row="2" Margin="4,8" FontSize="12"/>
     </Grid>
     <Grid x:Name="AnalyzerPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="2" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

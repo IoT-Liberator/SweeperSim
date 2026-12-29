@@ -16,7 +16,7 @@ enum Channel: Int, CaseIterable, Identifiable {
   /// One transfer stands for `b` bytes starting with `a`.
   var burst: Bool { self == .scanner }
   var id: Int { rawValue }
-  var title: String { ChannelList.shared.name(of: self) }
+  func title(_ board: BoardNames) -> String { ChannelList.shared.name(of: self, board) }
 }
 
 struct Transfer: Identifiable {

@@ -262,7 +262,7 @@ fn pair_of_counts([left, right]: [u64; 2]) -> String {
 /// data-ready edges a whole recording has.
 pub fn tiles(
     r: LiveRow,
-    motor_controller: bool,
+    data_ready: bool,
     bench_edges: Option<u64>,
     drdy: u64,
     lidar_fitted: bool,
@@ -315,7 +315,7 @@ pub fn tiles(
         (Some(edges), _) => format!("Z rad/s · DRDY {edges}"),
         (None, Some(rate)) if signals.sil == 1 => format!("Z rad/s · {rate}"),
         (None, Some(rate)) => format!("Z rad/s · DRDY {rate}"),
-        (None, None) if motor_controller => "Z rad/s · DRDY".into(),
+        (None, None) if data_ready => "Z rad/s · DRDY".into(),
         (None, None) => "Z rad/s".into(),
     };
     let mut inertial = Tile::new(

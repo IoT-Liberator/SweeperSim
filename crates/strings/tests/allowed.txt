@@ -13,8 +13,7 @@ USART2 RX
 UART0 TX
 UART0 RX
 AnalyzerPanel.swift|UART0 TX/RX
-LED · TIM2 CH3
-TIM2 CH3 · LED
+LED ·  
 SPI2 · DRDY
 TIM3 · PWM
 TIM3 PWM
@@ -144,4 +143,6 @@ RunRecording.swift|linux- .tlm
 RobotCommands.swift|Copyright
 # WinUI markup built in code.
 window.rs|Normal
-window.rs|<ListViewItem MinHeight="28"><Grid Width="226"><TextBlock Text=" " Margin=" ,0,0,0" FontWeight=" " FontSize="12"/><TextBlock x:Name="Count " FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
+window.rs|<ListViewItem x:Name="Row " MinHeight="28"><Grid Width="226"><TextBlock x:Name="Name " Margin=" ,0,0,0" FontWeight=" " FontSize="12"/><TextBlock x:Name="Count " FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
+window.rs|<ComboBoxItem x:Name="Lane "/>
+panels.rs|Lane 

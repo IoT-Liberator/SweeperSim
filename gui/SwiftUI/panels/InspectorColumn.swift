@@ -19,7 +19,7 @@ struct InspectorColumn: View {
       running: run.running, sample: live.latest, pose: live.latest == nil || run.isBench ? run.livePose : nil,
       scanner: run.scanner,
       rays: run.scanBeamCount, drdy: run.imuReads,
-      bench: run.isBench ? run.bench : nil, imuBus: run.motorController ? "SPI2" : nil, lidar: run.hasLidar)
+      bench: run.isBench ? run.bench : nil, imuBus: run.board["imu"], lidar: run.hasLidar)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
         RobotTwinSection(title: "\(run.robot.title)  ·  \(run.phase)", robot: ui.geometry, readings: readings)

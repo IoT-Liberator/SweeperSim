@@ -3,6 +3,7 @@
 use crate::strings as s;
 use crate::units;
 use crate::{
+    channels::data,
     column::{self, reading, Tile},
     geometry::Drawn,
     transfers::DRDY,
@@ -10,19 +11,15 @@ use crate::{
 };
 use sweepersim_engine::host::RayRow;
 
-/// The titles of [`Session::tiles`]; the IMU of a motor controller is named
-/// with its bus.
-pub fn tile_titles(motor_controller: bool, lidar: bool) -> Vec<String> {
+/// The titles of [`Session::tiles`]; the IMU is named with its bus where the
+/// board tells it.
+pub fn tile_titles(imu_bus: Option<&str>, lidar: bool) -> Vec<String> {
     let mut all = vec![
         s::telemetry_position(),
         s::telemetry_velocity(),
         s::telemetry_wheel_pwm(),
         s::telemetry_encoders(),
-        if motor_controller {
-            s::telemetry_imu("SPI2")
-        } else {
-            s::sensor_imu()
-        },
+        imu_bus.map_or_else(s::sensor_imu, s::telemetry_imu),
     ];
     if lidar {
         all.push(s::telemetry_lidar());
@@ -83,17 +80,18 @@ impl Session {
         parts.join("   ·   ")
     }
     /// The status bar's right end: the modelled clock of a motor controller
-    /// and the physics, then the scene.
+    /// and the physics, then the scene. The clock only where the board tells
+    /// it.
     pub fn clock_line(&self) -> String {
         let scene = self.scene.name.clone().unwrap_or_else(s::menu_scene);
         if !self.parts.motor_controller {
             return scene;
         }
-        format!(
-            "{}     {}  ·  {scene}",
-            s::status_modelled_time("72"),
-            s::status_sync_rapier()
-        )
+        let physics = format!("{}  ·  {scene}", s::status_sync_rapier());
+        match self.board.get("clock") {
+            Some(clock) => format!("{}     {physics}", s::status_modelled_time(clock)),
+            None => physics,
+        }
     }
     /// The robot's column is headed by its name and the run's phase.
     pub fn column_title(&self) -> String {
@@ -102,6 +100,19 @@ impl Session {
             crate::robot_model::name_of(self.config.robot_value()),
             self.phase()
         )
+    }
+    /// The line under the MCU console, with its port where the board has one.
+    pub fn console_port(&self) -> String {
+        let port = self.board.get("console");
+        port.map_or_else(s::mcu_node_readonly, s::panel_readonly)
+    }
+    /// The analyzer's channels as its choice names them, in the order of
+    /// data/channels.json.
+    pub fn channel_names(&self) -> Vec<String> {
+        let channels = data().channels.iter();
+        channels
+            .map(|c| c.name(&self.board).unwrap_or_default())
+            .collect()
     }
     pub fn keys_title(&self) -> String {
         self.parts.keys_title()
@@ -115,7 +126,7 @@ impl Session {
         let whole = self.transfers.gaps.is_empty();
         column::tiles(
             self.live,
-            self.parts.motor_controller,
+            self.parts.motor_controller && self.board.get("ready").is_some(),
             self.bench_figure(self.mcu.imu_edges).filter(|_| whole),
             if whole { self.counts()[DRDY] } else { 0 },
             self.geometry.lidar.is_some(),

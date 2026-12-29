@@ -93,16 +93,18 @@ pub(crate) fn filled(markup: String) -> String {
                 Row::Channel(_) => ("Normal", 12),
             };
             format!(
-                "<ListViewItem MinHeight=\"28\"><Grid Width=\"226\"><TextBlock Text=\"{}\" Margin=\"{indent},0,0,0\" FontWeight=\"{weight}\" FontSize=\"12\"/><TextBlock x:Name=\"Count{i}\" FontFamily=\"Cascadia Mono, Consolas\" FontSize=\"12\" HorizontalAlignment=\"Right\"/></Grid></ListViewItem>",
-                row.name()
+                "<ListViewItem x:Name=\"Row{i}\" MinHeight=\"28\"><Grid Width=\"226\"><TextBlock x:Name=\"Name{i}\" Margin=\"{indent},0,0,0\" FontWeight=\"{weight}\" FontSize=\"12\"/><TextBlock x:Name=\"Count{i}\" FontFamily=\"Cascadia Mono, Consolas\" FontSize=\"12\" HorizontalAlignment=\"Right\"/></Grid></ListViewItem>",
             )
         })
         .collect();
-    let channels = data().channels.iter().map(|c| c.name()).collect();
+    // Named once a run says which board they are of.
+    let channels: String = (0..data().channels.len())
+        .map(|i| format!("<ComboBoxItem x:Name=\"Lane{i}\"/>"))
+        .collect();
     let mut markup = markup
         .replace("<!-- PERIPHERALS -->", &peripherals)
         .replace("<!-- PAGES -->", &items(choices::inspector_pages()))
-        .replace("<!-- CHANNELS -->", &items(channels))
+        .replace("<!-- CHANNELS -->", &channels)
         .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
         .replace("<!-- MAPS -->", &items(choices::map_mode_labels()))
         .replace("<!-- SPANS -->", &items(choices::span_labels()))

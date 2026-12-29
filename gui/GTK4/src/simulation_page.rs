@@ -546,7 +546,7 @@ pub(crate) fn telemetry_card(
     let mut titles = Vec::new();
     let mut values = Vec::new();
     let mut cells = Vec::new();
-    for (i, key) in sweepersim_gui_shared::readouts::tile_titles(true, true)
+    for (i, key) in sweepersim_gui_shared::readouts::tile_titles(None, true)
         .into_iter()
         .enumerate()
     {

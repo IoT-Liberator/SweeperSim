@@ -169,7 +169,7 @@ struct McuConsolePanel: View {
       if run.motorController {
         HStack(spacing: 6) {
           Image(systemName: "lock")
-          Text(L.panelReadonly(port: "USART1"))
+          Text(run.board["console"].map { L.panelReadonly(port: $0) } ?? L.mcuNodeReadonly)
           Spacer()
         }
         .font(.callout).foregroundStyle(.secondary)

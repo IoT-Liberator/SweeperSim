@@ -115,7 +115,7 @@ struct RobotReadings {
   private let rays: UInt64
   private let drdy: Int
   private let imu: TwinReading
-  /// The bus of the IMU on a motor controller; nil for a robot without one.
+  /// The bus of the IMU; nil where the board does not name it.
   private let imuBus: String?
   /// The robot has a scanner.
   private let hasLidar: Bool
@@ -315,7 +315,7 @@ struct RobotReadings {
         title: L.telemetryEncoders, value: m.map { "\($0.pulses[0]) / \($0.pulses[1])" },
         note: L.telemetryPulses),
       TelemetryTile(
-        title: L.telemetryImu(bus: "SPI2"), value: m.map { Units.radiansPerSecond($0.gyro[2]) },
+        title: imuBus.map { L.telemetryImu(bus: $0) } ?? L.sensorImu, value: m.map { Units.radiansPerSecond($0.gyro[2]) },
         note: "Z rad/s · DRDY \(bench?.edges ?? 0)"),
     ] + (hasLidar ? [scan] : [])
   }

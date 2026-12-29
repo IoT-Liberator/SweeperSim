@@ -98,8 +98,8 @@ private struct CpuColumn: View {
     case "firmware": return (L.mcuFirmware, run.mcuFile)
     case "imu_rate": return (L.mcuReportImuRate, sample.flatMap { $0.imuHz > 0 ? "\($0.imuHz) Hz" : nil })
     case "rays": return (L.sensorLidar, sample.map { L.telemetryRays(n: Int($0.rays)) })
-    case "encoder_left": return (L.analyzerChannelEncoderLeft, sample.map { String($0.pulsesL) })
-    case "encoder_right": return (L.analyzerChannelEncoderRight, sample.map { String($0.pulsesR) })
+    case "encoder_left": return (run.board.encoder(left: true), sample.map { String($0.pulsesL) })
+    case "encoder_right": return (run.board.encoder(left: false), sample.map { String($0.pulsesR) })
     default: preconditionFailure("data/channels.json names no CPU row: \(id)")
     }
   }
@@ -161,11 +161,15 @@ private struct CpuColumn: View {
       VStack(spacing: 1) {
         ForEach(ChannelList.shared.peripherals) { group in
           let peripheral = McuPeripheral(rawValue: group.id)!
-          entry(McuSelection(peripheral: peripheral), group.title, nil)
+          if let title = ChannelList.shared.title(of: group, run.board, lidar: run.hasLidar) {
+            entry(McuSelection(peripheral: peripheral), title, nil)
+          }
           ForEach(ChannelList.shared.channels(of: group.id)) { channel in
-            entry(
-              McuSelection(peripheral: peripheral, channel: channel.id), channel.title,
-              .some(volumes.text(channel.channel)))
+            if let title = channel.listed(run.board, lidar: run.hasLidar) {
+              entry(
+                McuSelection(peripheral: peripheral, channel: channel.id), title,
+                .some(volumes.text(channel.channel)))
+            }
           }
         }
       }
@@ -257,46 +261,69 @@ private struct McuBench: View {
   private var nodes: [BenchNode] {
     let v = Volumes(run: run)
     let led = run.liveLedPwmPct.map { String(format: "%.1f %%", $0) }
-    var encoders = L.sensorValueNoSignal, encoderName = L.mcuNodeEncoders, bumper = "GPIO"
+    var encoders = L.sensorValueNoSignal, encoderName = L.mcuNodeEncoders, bumper = run.board["gpio"] ?? ""
     if case .success(let robot) = ui.geometry {
       let w = robot.wheels[0]
       let rate = w.sampleHz.map { String(format: "%.0f Hz", $0) }
       encoders = [L.sensorDetailPulsesPerTurn(n: Int(w.ticksPerRev.rounded())), rate].compactMap { $0 }.joined(separator: " · ")
       encoderName = [L.mcuNodeEncoders, L.sensorDetailPulsesPerTurn(n: Int(w.ticksPerRev.rounded())), rate].compactMap { $0 }.joined(separator: ", ")
-      bumper = "GPIO · " + L.mcuNodeThreshold(distance: String(format: "%g", robot.bumperTrigger * 1000))
+      let threshold = L.mcuNodeThreshold(distance: String(format: "%g", robot.bumperTrigger * 1000))
+      bumper = [run.board["gpio"], threshold].compactMap { $0 }.joined(separator: " · ")
     }
     let uart2 = v.text(.rx).flatMap { rx in v.text(.tx).map { rx + " ↓ " + $0 + " ↑" } }
     let bench = run.isBench ? run.bench : nil
     let outputs = run.mcuOutputs(live.latest)
     let duty = outputs.duty
     let linuxChip = run.robot.linux?.chip ?? L.termLinuxCpu
-    return [
+    // Ports, buses and timers are written only where the board names them.
+    let board = run.board
+    let link = board.fill(run.localMCU ? "{link}" : "{link} · {link_dma}") ?? ""
+    let console = board["console"]
+    let consoleTitle = console.map { L.mcuNodeConsole(port: $0) } ?? L.panelMcuConsole
+    var all = [
       BenchNode(id: "allwinner-r16", side: .left, title: linuxChip,
-        subtitle: run.isBench ? L.mcuBenchStandsIn : run.hasLinux ? L.mcuNodeLinuxCpu(port: "UART0") : "MMIO · UART0",
-        link: run.localMCU ? "USART2" : "USART2 · DMA", value: uart2, peripheral: .usart2,
-        accessibleName: L.mcuNodeLink(port: "\(linuxChip), USART2")),
-      BenchNode(id: "usart1", side: .left, title: L.mcuNodeConsole(port: "USART1"),
-        subtitle: L.mcuNodeReadonly, link: "USART1", value: v.text(.console),
-        peripheral: .usart1, accessibleName: L.mcuNodeConsole(port: "USART1")),
+        subtitle: run.isBench ? L.mcuBenchStandsIn
+          : run.hasLinux ? board["linux_port"].map { L.mcuNodeLinuxCpu(port: $0) } ?? L.termLinuxCpu
+          : board.fill("MMIO · {linux_port}") ?? "",
+        link: link, value: uart2, peripheral: .usart2,
+        accessibleName: L.mcuNodeLink(port: [linuxChip, board["link"]].compactMap { $0 }.joined(separator: ", "))),
+      BenchNode(id: "usart1", side: .left, title: consoleTitle,
+        subtitle: L.mcuNodeReadonly, link: console ?? "", value: v.text(.console),
+        peripheral: .usart1, accessibleName: consoleTitle),
       BenchNode(id: "buttons", side: .left, title: L.mcuNodeButtons,
-        subtitle: "\(L.keysStart) · \(L.keysDock) · \(L.keysSpot)", link: "GPIO · A·B·C", value: bench.map { _ in L.mcuNodeReleased }, peripheral: .gpio,
-        accessibleName: L.mcuNodeButtons),
-      BenchNode(id: "led", side: .left, title: "LED · TIM2 CH3", subtitle: L.mcuUnconfirmed,
-        link: "PWM", value: led, peripheral: .timers, dotted: true, note: L.mcuUnconfirmed,
-        accessibleName: L.mcuNodeSpoken(node: "LED · TIM2 CH3", detail: L.mcuUnconfirmed)),
-      BenchNode(id: "imu", side: .right, title: L.mcuNodeImu, subtitle: "SPI2 · DRDY",
-        link: "SPI2 · DRDY", value: v.text(.spi).flatMap { spi in v.text(.drdy).map { spi + " · " + $0 } },
-        peripheral: .spi2, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeImu, detail: "SPI2, " + L.mcuNodeDataReady)),
-      BenchNode(id: "left", side: .right, title: L.mcuNodeLeftMotor, subtitle: "TIM3 · PWM",
-        link: "PWM", value: duty.map { Units.percent($0[0]) + " %" }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeLeftMotor, detail: "TIM3 PWM")),
-      BenchNode(id: "right", side: .right, title: L.mcuNodeRightMotor, subtitle: "TIM3 · PWM",
-        link: "PWM", value: duty.map { Units.percent($0[1]) + " %" }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeRightMotor, detail: "TIM3 PWM")),
+        subtitle: "\(L.keysStart) · \(L.keysDock) · \(L.keysSpot)", link: board.fill("{gpio} · A·B·C") ?? "",
+        value: bench.map { _ in L.mcuNodeReleased }, peripheral: .gpio, accessibleName: L.mcuNodeButtons),
+    ]
+    // Only a board that is described says that there is a lamp.
+    if let lamp = board["lamp"] {
+      all.append(
+        BenchNode(id: "led", side: .left, title: "LED · \(lamp)", subtitle: L.mcuUnconfirmed,
+          link: "PWM", value: led, peripheral: .timers, dotted: true, note: L.mcuUnconfirmed,
+          accessibleName: L.mcuNodeSpoken(node: "LED · \(lamp)", detail: L.mcuUnconfirmed)))
+    }
+    func motor(_ id: String, _ title: String, _ key: String, _ side: Int) -> BenchNode {
+      let timer = board[key].map { "\($0) PWM" }
+      return BenchNode(
+        id: id, side: .right, title: title, subtitle: board[key].map { "\($0) · PWM" } ?? "",
+        link: timer == nil ? "" : "PWM", value: duty.map { Units.percent($0[side]) + " %" },
+        peripheral: .timers, accessibleName: timer.map { L.mcuNodeSpoken(node: title, detail: $0) } ?? title)
+    }
+    all += [
+      BenchNode(id: "imu", side: .right, title: board.imuTitle, subtitle: board.fill("{imu} · DRDY") ?? "",
+        link: board.fill("{imu} · DRDY") ?? "",
+        value: v.text(.spi).flatMap { spi in v.text(.drdy).map { spi + " · " + $0 } }, peripheral: .spi2,
+        accessibleName: L.mcuNodeSpoken(
+          node: board.imuTitle, detail: [board["imu"], L.mcuNodeDataReady].compactMap { $0 }.joined(separator: ", "))),
+      motor("left", L.mcuNodeLeftMotor, "left_motor", 0),
+      motor("right", L.mcuNodeRightMotor, "right_motor", 1),
       BenchNode(id: "enc", side: .right, title: L.mcuNodeEncoders, subtitle: encoders,
-        link: "EXTI", value: v.count(.left).flatMap { left in v.count(.right).map { "L \(left) / R \($0)" } },
+        link: board["exti"] ?? "", value: v.count(.left).flatMap { left in v.count(.right).map { "L \(left) / R \($0)" } },
         peripheral: .gpio, accessibleName: encoderName),
       BenchNode(id: "bumper", side: .right, title: L.sensorBumper, subtitle: bumper,
-        link: "GPIO", value: bumperText(outputs.bumper), peripheral: .gpio, accessibleName: L.mcuNodeSpoken(node: L.sensorBumper, detail: bumper)),
+        link: board["gpio"] ?? "", value: bumperText(outputs.bumper), peripheral: .gpio,
+        accessibleName: L.mcuNodeSpoken(node: L.sensorBumper, detail: bumper)),
     ]
+    return all
   }
 
   var body: some View {
@@ -371,7 +398,9 @@ private struct McuBench: View {
 
   private func linkLabel(_ node: BenchNode) -> some View {
     VStack(spacing: 0) {
-      Text(node.link).font(.system(size: 10, weight: .semibold, design: .monospaced))
+      if !node.link.isEmpty {
+        Text(node.link).font(.system(size: 10, weight: .semibold, design: .monospaced))
+      }
       if let v = node.value {
         Text(v).font(.system(size: 10, design: .monospaced)).monospacedDigit()
       } else {
@@ -399,7 +428,7 @@ private struct McuBench: View {
           .strokeBorder(selected ? Color.accentColor : Theme.hairline, lineWidth: selected ? 2 : 1))
     }
     .buttonStyle(.plain)
-    .help(node.title + " · " + node.subtitle)
+    .help([node.title, node.subtitle].filter { !$0.isEmpty }.joined(separator: " · "))
     .accessibilityLabel(Text(node.accessibleName))
     .accessibilityValue(Text(node.value ?? L.sensorValueNoSignal))
     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -416,7 +445,8 @@ private struct McuBench: View {
   private var chip: some View {
     VStack(spacing: 6) {
       Text(run.robot.motion?.chip ?? L.termMcu).font(.title3.weight(.bold))
-      Text([run.hasBoard ? run.robot.motion?.core : L.settingsNativeLibrary, "72 MHz"].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+      Text([run.hasBoard ? run.robot.motion?.core : L.settingsNativeLibrary, run.board["clock"].map { "\($0) MHz" }]
+        .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
       Divider().padding(.vertical, 4)
       VStack(spacing: 3) {
         ForEach(run.isBench ? ["PC", "SP", "Tick"] : ["Tick"], id: \.self) { name in
@@ -477,8 +507,8 @@ private struct PeripheralInspector: View {
 
   private var title: String {
     let list = ChannelList.shared
-    if let id = selection.channel { return list.channels.first { $0.id == id }?.title ?? "" }
-    return list.peripherals.first { $0.id == selection.peripheral.rawValue }?.title ?? ""
+    if let id = selection.channel { return list.channels.first { $0.id == id }?.title(run.board) ?? "" }
+    return list.peripherals.first { $0.id == selection.peripheral.rawValue }?.title(run.board) ?? ""
   }
 
   var body: some View {
@@ -488,13 +518,15 @@ private struct PeripheralInspector: View {
       PanelHeader(title: L.mcuPeripheralInspector) { Text(title) }
       switch selection.peripheral {
       case .usart2:
-        KeyValueRow(key: "RX · CH6", value: volumes.text(.rx))
-        KeyValueRow(key: "TX · CH7", value: volumes.text(.tx))
+        KeyValueRow(key: ["RX", run.board["link_rx"]].compactMap { $0 }.joined(separator: " · "), value: volumes.text(.rx))
+        KeyValueRow(key: ["TX", run.board["link_tx"]].compactMap { $0 }.joined(separator: " · "), value: volumes.text(.tx))
         KeyValueRow(
           key: L.mcuReportVersion,
           value: state.map { $0.version ? L.mcuReportReceived : L.mcuReportPending })
         KeyValueRow(key: L.mcuReportReplies, value: state.map { String($0.replies) })
-        KeyValueRow(key: "TLV 7", value: state.map { String($0.row.reports) })
+        if run.board["link"] != nil {
+          KeyValueRow(key: "TLV 7", value: state.map { String($0.row.reports) })
+        }
         KeyValueRow(
           key: L.mcuReportRequests,
           value: state.flatMap { $0.moves ? $0.command : nil }.map {
@@ -513,18 +545,26 @@ private struct PeripheralInspector: View {
         KeyValueRow(key: L.mcuReportImuBytes, value: state.map { "\($0.dataBytes) B" })
         status("spi2.sr")
       case .timers:
-        KeyValueRow(key: "TIM2 CH3 · LED", value: run.liveLedPwmPct.map { String(format: "%.1f %%", $0) })
-        KeyValueRow(key: "TIM3 · " + L.busLeft, value: outputs.duty.map { Units.percent($0[0]) + " %" })
-        KeyValueRow(key: "TIM3 · " + L.busRight, value: outputs.duty.map { Units.percent($0[1]) + " %" })
+        if let lamp = run.board["lamp"] {
+          KeyValueRow(key: "\(lamp) · LED", value: run.liveLedPwmPct.map { String(format: "%.1f %%", $0) })
+        }
+        KeyValueRow(
+          key: run.board["left_motor"].map { "\($0) · " + L.busLeft } ?? L.mcuNodeLeftMotor,
+          value: outputs.duty.map { Units.percent($0[0]) + " %" })
+        KeyValueRow(
+          key: run.board["right_motor"].map { "\($0) · " + L.busRight } ?? L.mcuNodeRightMotor,
+          value: outputs.duty.map { Units.percent($0[1]) + " %" })
       case .gpio:
-        KeyValueRow(key: "PE9 · " + L.busLeft, value: volumes.text(.left))
-        KeyValueRow(key: "PE11 · " + L.busRight, value: volumes.text(.right))
-        KeyValueRow(key: "EXTI15 · DRDY", value: volumes.text(.drdy))
+        KeyValueRow(key: run.board.encoder(left: true), value: volumes.text(.left))
+        KeyValueRow(key: run.board.encoder(left: false), value: volumes.text(.right))
+        KeyValueRow(key: [run.board["ready"], "DRDY"].compactMap { $0 }.joined(separator: " · "), value: volumes.text(.drdy))
         KeyValueRow(key: L.busButtons, value: state.map { _ in L.mcuNodeReleased })
         KeyValueRow(key: L.sensorBumper, value: bumperText(outputs.bumper))
       case .linux:
         ForEach(ChannelList.shared.channels(of: selection.peripheral.rawValue)) { entry in
-          KeyValueRow(key: entry.title, value: volumes.text(entry.channel))
+          if let title = entry.listed(run.board, lidar: run.hasLidar) {
+            KeyValueRow(key: title, value: volumes.text(entry.channel))
+          }
         }
       }
     }
@@ -554,7 +594,7 @@ private struct LatestTransfers: View {
       ForEach(Array(newest)) { t in
         Text(
           "\(Units.analyzerMilliseconds(t.tick)) ms  "
-            + (channels.count > 1 ? t.channel.title + "  " : "")
+            + (channels.count > 1 ? t.channel.title(run.board) + "  " : "")
             + "\(hexByte[Int(t.a)]) \(t.channel.burst ? "\(t.b) B" : hexByte[Int(t.b)])"
         )
         .font(.system(size: 11, design: .monospaced))

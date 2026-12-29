@@ -1,0 +1,12 @@
+{
+ "roborock_s50": {
+  "clock": "72",
+  "link_dma": "DMA",
+  "rows": ["USART1", "USART1 TX", "USART2 · DMA", "USART2 TX", "USART2 RX", "SPI2 · IMU", "SPI2 MOSI", "SPI2 MISO", "IMU · DRDY", "TIM2 · TIM3", "EXTI · GPIO", "PE9 · Left", "PE11 · Right", "Buttons A·B·C", "Bumper", "Linux CPU", "UART0 TX", "UART0 RX", "LiDAR UART"]
+ },
+ "xiaomi_mijia_g1_mjstg1": {
+  "clock": null,
+  "link_dma": null,
+  "rows": ["MCU console", null, "Linux CPU link", null, null, "IMU", null, null, "IMU · DRDY", "Motors", "Switches and encoders", "Left encoder", "Right encoder", "Buttons A·B·C", "Bumper", null, null, null, null]
+ }
+}

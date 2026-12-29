@@ -82,7 +82,7 @@ impl Screen {
             &get::<Grid>(&self.root, "Twin")?,
             &HSTRING::from(self.sim.sensor_summary()),
         )?;
-        let titles = sweepersim_gui_shared::readouts::tile_titles(self.sim.parts.motor_controller, true);
+        let titles = sweepersim_gui_shared::readouts::tile_titles(self.sim.board.get("imu"), true);
         self.block("ImuTitle", &titles[4])?;
         let tiles = self.sim.tiles();
         // Without a scanner the last tile takes the room of two.

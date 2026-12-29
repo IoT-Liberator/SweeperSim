@@ -13,24 +13,37 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
     let gap = (w - chip) * 0.5 - side - 10.;
     let outer = x - chip / 2.;
     mcu(p, s, x, y, h, chip);
-    for (i, (name, desc, kind, value, active)) in nodes(s, chosen).into_iter().enumerate() {
-        let left = i < 4;
-        let dy = (h - 24.) / if left { 4. } else { 5. };
-        let yy = 12. + (if left { i } else { i - 4 } as usize) as f64 * dy + dy * 0.5;
+    let all = nodes(s, chosen);
+    let lefts = all.iter().filter(|node| node.side == Side::Left).count();
+    for (i, node) in all.into_iter().enumerate() {
+        let left = node.side == Side::Left;
+        let (row, rows) = if left { (i, lefts) } else { (i - lefts, 5) };
+        let dy = (h - 24.) / rows as f64;
+        let yy = 12. + row as f64 * dy + dy * 0.5;
         let hh = (dy * 0.77).min(76.);
         let (a, b, z) = if left {
             (10., 10. + side, outer)
         } else {
             (w - side - 10., w - side - 10., w - outer)
         };
-        let color = if i == 8 && s.live.bumper != 0 {
+        let Node {
+            part,
+            name,
+            desc,
+            kind,
+            value,
+            active,
+            ..
+        } = node;
+        let color = if part == Part::Bumper && s.live.bumper != 0 {
             Red
         } else if active {
             Blue
         } else {
             Muted
         };
-        if i == 3 {
+        // The lamp's wiring is not confirmed on the robot.
+        if part == Part::Lamp {
             for j in 0..10 {
                 let x = b + (z - b) * j as f64 / 10.;
                 p.line((x, yy), (x + (z - b) / 20., yy), color, 1.);
@@ -39,7 +52,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
             p.line((b, yy), (z, yy), color, if active { 3.8 } else { 1.6 });
         }
         if gap >= 62. {
-            p.center((b + z) * 0.5, yy - 32., kind, color);
+            p.center((b + z) * 0.5, yy - 32., &kind, color);
             if value.chars().count() as f64 * 7. < gap {
                 p.center((b + z) * 0.5, yy - 17., &value, color)
             }
@@ -61,19 +74,16 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
             if active { color } else { Text },
         );
         if hh >= 32. {
-            p.fitted(
-                a + 9.,
-                yy + 2.,
-                if side < 127. && i == 3 {
-                    "TIM2 · ?"
-                } else if side < 119. && i == 2 {
-                    "A · B · C"
-                } else {
-                    &desc
+            // A shorter description where the box is narrow.
+            let short = match part {
+                Part::Lamp if side < 127. => match s.board.get("lamp_timer") {
+                    Some(timer) => format!("{timer} · ?"),
+                    None => desc,
                 },
-                room,
-                Muted,
-            )
+                Part::Buttons if side < 119. => "A · B · C".to_owned(),
+                _ => desc,
+            };
+            p.fitted(a + 9., yy + 2., &short, room, Muted)
         }
     }
 }
@@ -101,7 +111,9 @@ fn mcu(p: &mut impl Surface, s: &Session, x: f64, y: f64, h: f64, chip: f64) {
         .as_str(),
         Muted,
     );
-    p.center(x, y - 19., "72 MHz", Muted);
+    if let Some(clock) = s.board.get("clock") {
+        p.center(x, y - 19., &format!("{clock} MHz"), Muted);
+    }
     for (i, key) in ["PC", "SP"].iter().enumerate() {
         let v = s.register(["pc", "sp"][i]);
         if v != "—" {
@@ -117,41 +129,87 @@ fn mcu(p: &mut impl Surface, s: &Session, x: f64, y: f64, h: f64, chip: f64) {
     p.center(x, y + 65., &s.phase(), Green);
 }
 
-/// A part on a line of the microcontroller: its name, what it is, the kind of
-/// line, the value on it, and whether it hangs on the chosen bus.
-type Node = (String, String, &'static str, String, bool);
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Left,
+    Right,
+}
 
-fn nodes(s: &Session, chosen: Row) -> [Node; 9] {
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Linux,
+    Console,
+    Buttons,
+    Lamp,
+    Imu,
+    Motor,
+    Encoders,
+    Bumper,
+}
+
+/// A part on a line of the microcontroller: its name, what it is, the kind of
+/// line, the value on it, and whether it hangs on the chosen bus. Ports, buses
+/// and timers are written only where the board names them.
+struct Node {
+    part: Part,
+    side: Side,
+    name: String,
+    desc: String,
+    kind: String,
+    value: String,
+    active: bool,
+}
+
+fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
     let sources = chosen.sources();
     let bus = |of: &[usize]| sources.iter().any(|source| of.contains(source));
     let timers = chosen.peripheral() == "timers";
     let duty = |v: f64| format!("{} %", units::percent(v));
+    let named = |key: &str| s.board.get(key);
+    let fill = |template: &str| s.board.fill(template).unwrap_or_default();
     let wheel = &s.geometry.wheels[0];
     let mut encoders = format!("{:.0} ppr", wheel.ticks_per_rev);
     if let Some(hz) = wheel.sample_hz {
         encoders += &format!(" · {hz:.0} Hz");
     }
-    let bumper = format!(
-        "GPIO · {} mm",
-        (s.geometry.bumper_trigger * 1e4).round() / 10.
-    );
+    let travel = format!("{} mm", (s.geometry.bumper_trigger * 1e4).round() / 10.);
+    let bumper = match named("gpio") {
+        Some(gpio) => format!("{gpio} · {travel}"),
+        None => travel,
+    };
     let events = |i: usize| s.counts()[i].to_string();
-    [
-        (
+    let node = |part, side, name: String, desc: String, kind: String, value: String, active| Node {
+        part,
+        side,
+        name,
+        desc,
+        kind,
+        value,
+        active,
+    };
+    let (left, right) = (Side::Left, Side::Right);
+    let mut all = vec![
+        node(
+            Part::Linux,
+            left,
             s.chip_names().1,
-            s::mcu_node_linux_cpu("UART0"),
-            "USART2",
+            named("linux_port").map_or_else(s::term_linux_cpu, s::mcu_node_linux_cpu),
+            fill("{link}"),
             format!("{} / {}", s.counts()[2], s.counts()[3]),
             bus(&[2, 3, 10, 11, 12]),
         ),
-        (
-            s::mcu_node_console("USART1"),
+        node(
+            Part::Console,
+            left,
+            named("console").map_or_else(s::panel_mcu_console, s::mcu_node_console),
             s::mcu_node_readonly(),
-            "USART1",
+            fill("{console}"),
             events(1),
             bus(&[1]),
         ),
-        (
+        node(
+            Part::Buttons,
+            left,
             s::mcu_node_buttons(),
             format!(
                 "{} · {} · {}",
@@ -159,54 +217,68 @@ fn nodes(s: &Session, chosen: Row) -> [Node; 9] {
                 s::keys_dock(),
                 s::keys_spot()
             ),
-            "GPIO",
+            fill("{gpio}"),
             events(8),
             bus(&[8]),
         ),
-        (
+    ];
+    // Only a board that is described says that there is a lamp.
+    if let Some(lamp) = named("lamp_timer") {
+        all.push(node(
+            Part::Lamp,
+            left,
             "LED".to_owned(),
-            format!("TIM2 · {}", s::mcu_unconfirmed()),
-            "PWM",
+            format!("{lamp} · {}", s::mcu_unconfirmed()),
+            "PWM".to_owned(),
             s.lamp()
                 .map_or_else(s::sensor_value_no_signal, |pct| format!("{pct:.1} %")),
             timers,
-        ),
-        (
-            s::mcu_node_imu(),
-            "SPI2 · DRDY".to_owned(),
-            "SPI2",
+        ));
+    }
+    let motor = |name: String, key: &str, of: usize| {
+        let timer = named(key).map(|timer| format!("{timer} · PWM"));
+        node(
+            Part::Motor,
+            right,
+            name,
+            timer.clone().unwrap_or_default(),
+            timer.map_or_else(String::new, |_| "PWM".to_owned()),
+            duty(s.live.duty[of]),
+            timers,
+        )
+    };
+    all.extend([
+        node(
+            Part::Imu,
+            right,
+            s.board.imu_title(),
+            fill("{imu} · DRDY"),
+            fill("{imu}"),
             events(4),
             bus(&[4, 5]),
         ),
-        (
-            s::mcu_node_left_motor(),
-            "TIM3 · PWM".to_owned(),
-            "PWM",
-            duty(s.live.duty[0]),
-            timers,
-        ),
-        (
-            s::mcu_node_right_motor(),
-            "TIM3 · PWM".to_owned(),
-            "PWM",
-            duty(s.live.duty[1]),
-            timers,
-        ),
-        (
+        motor(s::mcu_node_left_motor(), "left_motor", 0),
+        motor(s::mcu_node_right_motor(), "right_motor", 1),
+        node(
+            Part::Encoders,
+            right,
             s::mcu_node_encoders(),
             encoders,
-            "EXTI",
+            fill("{exti}"),
             format!("{} / {}", s.live.pulses[0], s.live.pulses[1]),
             bus(&[6, 7]),
         ),
-        (
+        node(
+            Part::Bumper,
+            right,
             s::sensor_bumper(),
             bumper,
-            "GPIO",
+            fill("{gpio}"),
             bumper_state(s),
             bus(&[9]),
         ),
-    ]
+    ]);
+    all
 }
 
 /// The bumper in one word, for a box of the diagram.

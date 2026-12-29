@@ -3,6 +3,7 @@
 //! the views draw, taken from what its reader has read since the last take.
 use crate::point_cloud::PointCloud;
 use crate::{
+    board::Board,
     catalog, choices,
     consoles::Consoles,
     electrical::Power,
@@ -52,6 +53,8 @@ pub struct Session {
     pub parts: Parts,
     pub(crate) capture: Capture,
     pub geometry: Geometry,
+    /// The names of the robot's board.
+    pub board: Board,
     pub scene: Scene,
     pub reference: Reference,
     /// What the firmware is given and commands, and where the robot stands.
@@ -189,6 +192,7 @@ impl Session {
             config,
             capture,
             geometry,
+            board: robot.board.clone(),
             scene,
             reference: Reference::default(),
             live: LiveRow::default(),

@@ -53,7 +53,15 @@ impl Screen {
                 s::mcu_registers()
             ),
         )?;
-        self.block("DetailTitle", &row.name())?;
+        self.block(
+            "DetailTitle",
+            &row.name(&self.sim.board).unwrap_or_default(),
+        )?;
+        // A row the robot has no such thing for takes no room.
+        for (i, name) in self.sim.row_names().iter().enumerate() {
+            self.show(&format!("Row{i}"), name.is_some())?;
+            self.block(&format!("Name{i}"), name.as_deref().unwrap_or_default())?;
+        }
         self.block("Detail", &lines(self.sim.peripheral_detail(row)))?;
         self.block("Recent", &self.sim.latest_transfers(row))?;
         for (i, count) in self.sim.peripheral_counts().iter().enumerate() {

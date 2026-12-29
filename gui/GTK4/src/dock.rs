@@ -35,7 +35,7 @@ pub(crate) struct Consoles {
 pub(crate) fn consoles(state: &Shared) -> Consoles {
     let (lp, linux) = console(&s::panel_linux_console());
     let (mp, stm) = console(&s::panel_mcu_console());
-    let readonly = label(&s::panel_readonly("USART1"), "caption");
+    let readonly = label("", "caption");
     readonly.add_css_class("secondary");
     pad(&readonly, 12);
     mp.append(&readonly);
@@ -95,6 +95,23 @@ pub(crate) struct Analyzer {
     pub(crate) cursor: gtk::Label,
     /// The choice of the MCU's lanes.
     pub(crate) mcu: gtk::CheckButton,
+    /// The choice of one channel, after that of all.
+    pub(crate) channel: gtk::DropDown,
+}
+
+impl Analyzer {
+    /// Put the board's names into the choice of one channel.
+    pub(crate) fn name_channels(&self, names: Vec<String>) {
+        let list = self.channel.model().and_downcast::<gtk::StringList>();
+        let Some(list) = list else { return };
+        let told: Vec<_> = (1..list.n_items()).filter_map(|i| list.string(i)).collect();
+        if !told.iter().map(|name| name.as_str()).eq(&names) {
+            let chosen = self.channel.selected();
+            let names: Vec<_> = names.iter().map(String::as_str).collect();
+            list.splice(1, list.n_items() - 1, &names);
+            self.channel.set_selected(chosen);
+        }
+    }
 }
 
 /// The logic analyzer and the bytes it recorded.
@@ -107,8 +124,8 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     analyzer.add_css_class("caption-heading");
     logic_header.append(&analyzer);
     logic_header.append(&flex());
-    let mut names = vec![s::analyzer_all_channels()];
-    names.extend(data().channels.iter().map(|c| c.name()));
+    // The channels are named once a run says which board they are of.
+    let names = vec![s::analyzer_all_channels()];
     let channel = combo(state, &strs(&names), 0, |s, i| {
         s.lane = (i as usize).checked_sub(1)
     });
@@ -228,6 +245,7 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
         review,
         cursor,
         mcu,
+        channel,
     }
 }
 

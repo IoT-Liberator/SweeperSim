@@ -106,7 +106,7 @@ struct InspectorWindow: View {
     case "sensors":
       let readings = RobotReadings(
         running: run.running || run.inspectorRow != nil, sample: run.inspectorRow, scanner: run.scanner,
-        bench: run.isBench ? run.bench : nil, imuBus: run.motorController ? "SPI2" : nil, lidar: run.hasLidar)
+        bench: run.isBench ? run.bench : nil, imuBus: run.board["imu"], lidar: run.hasLidar)
       let callouts = (try? run.geometry.get())?.callouts() ?? []
       return InspectorPages.sensors(callouts) { readings.reading($0).text }
     case "processors":

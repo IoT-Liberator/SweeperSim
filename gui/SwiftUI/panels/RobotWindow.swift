@@ -377,8 +377,8 @@ struct StatusBar: View {
         }
       }
       Spacer()
-      if run.motorController {
-        Text(L.statusModelledTime(clock: "72"))
+      if run.motorController, let clock = run.board["clock"] {
+        Text(L.statusModelledTime(clock: clock))
         Divider().frame(height: 12)
       }
       Text(scene ?? L.statusNoScene)
