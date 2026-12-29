@@ -181,15 +181,12 @@ pub fn history(p: &mut impl Surface, plots: &[Plot], w: f64, h: f64) {
             Muted,
             1.,
         );
-        let step = (w - 24.) / (plot.samples.len() - 1) as f64;
-        for (side, ink) in [Blue, Gold].into_iter().enumerate() {
-            let line: Vec<P> = plot
-                .samples
+        for (points, ink) in plot.lines.iter().zip([Blue, Gold]) {
+            let line: Vec<P> = points
                 .iter()
-                .enumerate()
-                .map(|(k, v)| {
-                    let y = middle - v[side] / plot.scale * band * 4. / 13.;
-                    (12. + k as f64 * step, y)
+                .map(|[at, v]| {
+                    let y = middle - v / plot.scale * band * 4. / 13.;
+                    (12. + at * (w - 24.), y)
                 })
                 .collect();
             p.polyline(&line, ink, 1.6);
@@ -289,7 +286,7 @@ mod tests {
         let plot = Plot {
             title: "Wheel speed".into(),
             keys: ["L".into(), "R".into()],
-            samples: vec![[0., 0.]; 2],
+            lines: [vec![[0., 0.], [1., 0.]], vec![[0., 0.], [1., 0.]]],
             seconds: 5.,
             scale: 1.,
         };

@@ -16,7 +16,8 @@ use crate::description::Robot;
 use crate::session::{MainBrush, SideBrush};
 use crate::tick;
 use crate::host::PhysicsRow;
-use crate::observe::physics_history::{PhysicsV1, MAIN_BRUSH, SIDE_BRUSH, SIZE};
+pub use crate::observe::physics_history::PhysicsV1;
+use crate::observe::physics_history::{MAIN_BRUSH, SIDE_BRUSH, SIZE};
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
 pub use model::{robot_model, scene_drawing, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
@@ -236,9 +237,11 @@ impl View {
         }
     }
 
-    /// Up to `n` of the steps between two MCU ticks, evenly spaced.
-    pub fn history(&self, start: u64, end: u64, n: usize) -> Vec<PhysicsRow> {
-        self.sampled(start, end, n).map(PhysicsRow::from).collect()
+    /// The steps between two MCU ticks, every one.
+    pub fn steps(&self, start: u64, end: u64) -> impl Iterator<Item = &PhysicsV1> {
+        let lo = self.rows.partition_point(|p| p.ticks < start);
+        let hi = self.rows.partition_point(|p| p.ticks <= end).max(lo);
+        self.rows.range(lo..hi)
     }
 
     /// The newest step at or before the MCU tick, else the oldest held.

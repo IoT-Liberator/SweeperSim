@@ -2,6 +2,7 @@
 //! The analyzer's channels and the physics history: what happened when.
 use crate::strings as s;
 use crate::{Session, HZ};
+use sweepersim_engine::view::PhysicsV1;
 
 pub const CHANNEL_COUNT: usize = 13;
 /// The name of an analyzer channel; 0 is none.
@@ -207,55 +208,165 @@ pub struct Plot {
     pub title: String,
     /// What the blue and the gold line are.
     pub keys: [String; 2],
-    pub samples: Vec<[f64; 2]>,
+    /// Each line's points: the time, 0 to 1 over the plot, and the value.
+    pub lines: [Vec<[f64; 2]>; 2],
     /// The virtual time from the first sample to the last.
     pub seconds: f64,
     pub scale: f64,
 }
+
+const PLOTS: usize = 4;
+/// What the plots show of a step, left and right.
+fn plotted(p: &PhysicsV1) -> [[f64; 2]; PLOTS] {
+    [
+        p.speed,
+        p.suspension.map(|m| m * 1e3),
+        p.load,
+        [p.roll.to_degrees(), p.pitch.to_degrees()],
+    ]
+}
+
+/// A line of `samples`, times and values, with the lowest and the highest value
+/// of every `column` ticks, in the order they came: a peak shorter than a pixel
+/// stays. The columns are fixed in the run's time and not in the window, so a
+/// peak keeps its height while the plot moves on.
+fn envelope(samples: impl Iterator<Item = (u64, f64)>, column: u64) -> Vec<(u64, f64)> {
+    let mut line = Vec::new();
+    // The column, and its lowest and highest sample.
+    let mut open: Option<(u64, [(u64, f64); 2])> = None;
+    let mut close = |[low, high]: [(u64, f64); 2]| {
+        line.push(if low.0 <= high.0 { low } else { high });
+        if low.0 != high.0 {
+            line.push(if low.0 <= high.0 { high } else { low });
+        }
+    };
+    for sample in samples {
+        let at = sample.0 / column.max(1);
+        match &mut open {
+            Some((column, [low, high])) if *column == at => {
+                if sample.1 < low.1 {
+                    *low = sample;
+                }
+                if sample.1 > high.1 {
+                    *high = sample;
+                }
+            }
+            _ => {
+                if let Some((_, extremes)) = open.replace((at, [sample; 2])) {
+                    close(extremes);
+                }
+            }
+        }
+    }
+    if let Some((_, extremes)) = open {
+        close(extremes);
+    }
+    line
+}
+
+/// The next round number, so that a plot does not change its scale with every
+/// peak that comes or goes.
+fn round_scale(peak: f64) -> f64 {
+    let peak = peak.max(0.01);
+    let decade = 10_f64.powf(peak.log10().floor());
+    let steps = [1., 1.5, 2., 3., 4., 5., 6., 8., 10.];
+    let step = steps.into_iter().find(|s| s * decade >= peak * (1. - 1e-9));
+    step.unwrap_or(10.) * decade
+}
+
 impl Session {
-    pub fn plots(&self, tick: u64, span: u64, sample_count: usize) -> Vec<Plot> {
+    /// The physics history up to `tick`, for a plot of `columns` pixels.
+    pub fn plots(&self, tick: u64, span: u64, columns: usize) -> Vec<Plot> {
         let end = tick.min(self.motion.stats().last);
-        let samples = self
+        let steps: Vec<_> = self
             .motion
-            .history(end.saturating_sub(span), end, sample_count);
-        if samples.len() < 2 {
+            .steps(end.saturating_sub(span), end)
+            .map(|p| (p.ticks, plotted(p)))
+            .collect();
+        let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
+            return Vec::new();
+        };
+        if first.0 == last.0 {
             return Vec::new();
         }
-        let mut plots = Vec::new();
-
-        for (i, name) in [
+        let (from, length) = (first.0, (last.0 - first.0) as f64);
+        let column = span / columns.max(1) as u64;
+        let titles = [
             s::physics_lane_wheel_speed(),
             s::physics_lane_suspension(),
             s::physics_lane_wheel_load(),
             s::physics_lane_attitude(),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let pairs: Vec<_> = samples
-                .iter()
-                .map(|r| match i {
-                    0 => r.speed,
-                    1 => r.suspension.map(|m| m * 1e3),
-                    2 => r.load,
-                    _ => [r.roll.to_degrees(), r.pitch.to_degrees()],
-                })
-                .collect();
-            let max = pairs.iter().flatten().map(|v| v.abs()).fold(0.01, f64::max);
+        ];
+        titles
+            .into_iter()
+            .enumerate()
+            .map(|(i, title)| {
+                let lines = [0, 1].map(|side| {
+                    envelope(steps.iter().map(|(t, v)| (*t, v[i][side])), column)
+                        .into_iter()
+                        .map(|(t, v)| [(t - from) as f64 / length, v])
+                        .collect::<Vec<_>>()
+                });
+                let peak = lines.iter().flatten().map(|v| v[1].abs());
+                Plot {
+                    title,
+                    keys: if i == 3 {
+                        [s::physics_lane_roll(), s::physics_lane_pitch()]
+                    } else {
+                        ["L".into(), "R".into()]
+                    },
+                    scale: round_scale(peak.fold(0., f64::max)),
+                    lines,
+                    seconds: length / HZ,
+                }
+            })
+            .collect()
+    }
+}
 
-            let keys = if i == 3 {
-                [s::physics_lane_roll(), s::physics_lane_pitch()]
-            } else {
-                ["L".into(), "R".into()]
-            };
-            plots.push(Plot {
-                title: name.clone(),
-                keys,
-                samples: pairs,
-                seconds: (samples[samples.len() - 1].ns - samples[0].ns) as f64 / 1e9,
-                scale: max,
-            });
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_peak_stays_while_the_plot_moves_on() {
+        // 120 s of steps at 400 Hz with one step out of the line, on 900 pixels.
+        let step = HZ as u64 / 400;
+        let (span, peak) = (120 * HZ as u64, 30_001 * step);
+        let value = |t: u64| if t == peak { 2.9 } else { 0.1 };
+        for end in 48_000..48_200_u64 {
+            let samples = (end - 47_999..=end).map(|i| (i * step, value(i * step)));
+            let line = envelope(samples, span / 900);
+            assert!(
+                line.contains(&(peak, 2.9)),
+                "gone with the plot at step {end}"
+            );
+            assert!(line.len() <= 2 * 902, "{} points", line.len());
+            assert!(line.windows(2).all(|p| p[0].0 < p[1].0), "out of order");
         }
-        plots
+    }
+
+    #[test]
+    fn few_samples_are_drawn_as_they_are() {
+        let samples = [(10, 1.), (20, -1.), (30, 0.5)];
+        assert_eq!(envelope(samples.into_iter(), 5), samples);
+    }
+
+    #[test]
+    fn the_scale_is_round_and_calm() {
+        for (peak, scale) in [
+            (0., 0.01),
+            (2.36, 3.),
+            (2.89, 3.),
+            (3., 3.),
+            (17.4, 20.),
+            (9.02, 10.),
+        ] {
+            assert!(
+                (round_scale(peak) - scale).abs() < 1e-9,
+                "{peak}: {}",
+                round_scale(peak)
+            );
+        }
     }
 }

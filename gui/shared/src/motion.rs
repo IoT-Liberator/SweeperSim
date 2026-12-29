@@ -5,7 +5,7 @@ use crate::brush_floor::BrushFloor;
 use std::collections::VecDeque;
 use sweepersim_engine::{
     host::PhysicsRow,
-    view::{Stats, Sweep3, View},
+    view::{PhysicsV1, Stats, Sweep3, View},
 };
 
 /// The brush marks of one side, and where they stand among all of them.
@@ -51,9 +51,9 @@ impl Motion {
         self.view.cursor(tick).unwrap_or_default()
     }
 
-    /// Up to `n` steps between two MCU ticks.
-    pub fn history(&self, start: u64, end: u64, n: usize) -> Vec<PhysicsRow> {
-        self.view.history(start, end, n.clamp(1, 48_000))
+    /// The steps between two MCU ticks.
+    pub fn steps(&self, start: u64, end: u64) -> impl Iterator<Item = &PhysicsV1> {
+        self.view.steps(start, end)
     }
 
     /// Bring the brush marks up to the MCU tick.
