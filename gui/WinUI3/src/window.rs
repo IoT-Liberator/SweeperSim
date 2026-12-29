@@ -83,6 +83,7 @@ pub(crate) fn filled(markup: String) -> String {
         .replace("<!-- PLOT_SPANS -->", &items(physics::span_labels()));
     for (name, accelerator) in [
         ("OPEN", shortcuts::OPEN_SCENE),
+        ("SETTINGS", shortcuts::SESSION_SETTINGS),
         ("STOP", shortcuts::STOP),
         ("RESTART", shortcuts::RESTART),
         ("STEP", shortcuts::STEP),
@@ -452,10 +453,14 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         preview: Default::default(),
         last: Instant::now(),
         problem: String::new(),
+        failed: None,
+        kept: Default::default(),
+        loaded_preferences: false,
         followed: [crate::dock::Followed::START; 2],
         compare,
     };
     screen.scene_canvas.load(opened.mesh);
+    screen.load_preferences();
     screen.drive_sliders()?;
     screen.select_view()?;
     if preview {
@@ -609,6 +614,26 @@ fn about(root: &Grid) -> Result<()> {
         "SweeperSim {}",
         sweepersim_gui_shared::VERSION
     )))?;
+    let robots = sweepersim_gui_shared::robot_model::ROBOTS.iter();
+    let robots: Vec<&str> = robots.map(|r| r.app_title).collect();
+    get::<TextBlock>(root, "AboutRobots")?.SetText(&HSTRING::from(format!(
+        "{}: {}",
+        s::about_robots(),
+        robots.join(", ")
+    )))?;
+    // Windows has no command for the column's toggle or for a main menu.
+    use sweepersim_gui_shared::shortcuts as keys;
+    let listed = keys::listed(&[
+        keys::ROBOT_SIDEBAR,
+        keys::MAIN_MENU,
+        keys::SHORTCUTS,
+        keys::QUIT,
+    ]);
+    let listed: Vec<String> = listed
+        .into_iter()
+        .map(|(key, what)| format!("{key}    {what}"))
+        .collect();
+    get::<TextBlock>(root, "Shortcuts")?.SetText(&HSTRING::from(listed.join("\n")))?;
     let icon =
         include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iot_liberator.SweeperSim.png");
     // SAFETY: the PNG bytes are static and the stream lives through decoding.

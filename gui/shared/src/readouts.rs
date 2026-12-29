@@ -5,7 +5,6 @@ use crate::units;
 use crate::{
     column::{self, reading, Tile},
     geometry::Drawn,
-    speed,
     transfers::DRDY,
     Session, HZ,
 };
@@ -92,38 +91,6 @@ impl Session {
             s::status_modelled_time("72"),
             s::status_sync_rapier()
         )
-    }
-    pub fn sync_line(&self) -> String {
-        // One processor: there is nothing to be in step with.
-        if !self.parts.motor_controller {
-            return self.reached().map_or_else(String::new, |reached| {
-                format!("{:.2}×", speed::shown(self.speed, Some(reached)))
-            });
-        }
-        let mut parts = vec![];
-        if self.live.sequence != 0 {
-            parts.push(format!("✓ {}", s::status_sync_rapier()));
-        }
-        if self.config.bench() || self.config.board() {
-            parts.push(s::term_mcu())
-        } else {
-            parts.push(self.mode_name())
-        }
-        if self.config.board() {
-            let mark = if self.consoles.linux.is_empty() {
-                "…"
-            } else {
-                "✓"
-            };
-            parts.push(format!("{mark} {}", s::term_linux_cpu()));
-        }
-        if !self.config.board() || self.reached().is_some() {
-            parts.push(format!("{:.2}×", speed::shown(self.speed, self.reached())))
-        }
-        if let Some(gap) = self.core.get("clock_gap") {
-            parts.push(gap.clone())
-        }
-        parts.join("   ")
     }
     /// The robot's column is headed by its name and the run's phase.
     pub fn column_title(&self) -> String {

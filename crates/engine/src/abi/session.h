@@ -92,6 +92,8 @@ int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,
      "map_saving": false,
      "end_ns": virtual time at which the run ends (optional),
      "signal_interval_ms": interval of samples (optional),
+     "record_power": true records the electrical channels of an emulated
+                     board too (optional),
      "record_descriptor": writable file descriptor for telemetry, duplicated
              before the call returns (optional, not on Windows),
      "events_descriptor": the same for the recording of the run: the lines of
@@ -124,6 +126,7 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
    The reply is {"state": "created"|"paused"|"running"|"stopped"|"failed",
    "robot": name, "ns": virtual time reached, "error": sentence or null,
    "commands": [{"id", "title": key in the string table}],
+   "pace": the run takes a speed while it runs, "step": it can be stepped,
    "mcu_console": the channel of the run's MCU console, or null}.
    "error" says why the run failed, or, in the reply to "stop" and after, why
    its recording is not whole. An MCU alone whose chip stops on a fault does

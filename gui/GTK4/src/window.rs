@@ -6,6 +6,7 @@ use crate::menu::{menu, PartsMenu};
 use crate::model_page::{model_page, ModelPage};
 use crate::physics_page::{physics_page, PhysicsPage};
 use crate::refresh::Choices;
+use crate::scenes::Scenes;
 use crate::self_test;
 use crate::simulation_page::{
     column_split, joints_card, robot_card, scene_view, scope_controls, telemetry_card, RobotCard,
@@ -79,7 +80,8 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     breakpoint.add_setter(&shell.mobile, "reveal", Some(&true.to_value()));
     breakpoint.add_setter(&shell.switcher, "visible", Some(&false.to_value()));
     win.add_breakpoint(breakpoint);
-    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar);
+    let scenes = Scenes::new(&win, &state);
+    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar, &scenes);
     shell.header.pack_end(&menu);
     shell.header.pack_end(&shell.sync);
     let st = state.clone();
@@ -113,6 +115,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
         dock,
         areas,
         parts_menu,
+        scenes,
     };
     ui.run(state, win, check);
 }
@@ -177,6 +180,7 @@ pub(crate) struct Ui {
     dock: Dock,
     areas: Vec<gtk::DrawingArea>,
     parts_menu: PartsMenu,
+    scenes: Scenes,
 }
 
 impl Ui {
@@ -211,6 +215,7 @@ impl Ui {
             if version != state.borrow().version {
                 version = state.borrow().version;
                 self.new_session(&state);
+                self.scenes.opened();
             }
             self.arrange(&win, &compact);
             let moving = {
@@ -223,6 +228,7 @@ impl Ui {
                     return None;
                 }
                 self.enable(&mut s);
+                self.pane.standing.show(&s);
                 let moving = s.run.as_ref().is_some_and(|e| e.running() && !e.paused);
                 let due = if rest.wanted(moving, now) {
                     Due::default()
@@ -295,6 +301,11 @@ impl Ui {
         models.set_label(&format!("{}  ▾", s::model_follow()));
         seek.set_value(1.);
         review.set_value(1.);
+        // A new run starts at 1×: tell it the speed the list shows.
+        let speed = self.shell.speed.selected() as usize;
+        if let Some(run) = &mut state.borrow_mut().run {
+            run.set_speed(speed);
+        }
         if state.borrow().settings.bench() {
             pages.set_visible_child_name("focus");
         }
@@ -380,7 +391,6 @@ impl Ui {
         let Analyzer { trace, .. } = &self.analyzer;
         let Shell { speed, step, .. } = &self.shell;
         let key_buttons = &self.card.key_buttons;
-        let board = s.settings.board();
         let is_bench = s.settings.bench();
         bench.set_visible(is_bench);
         // Record the MCU's transfers only while something shows them: the
@@ -395,8 +405,22 @@ impl Ui {
         self.consoles.typing.set_visible(typing);
         let removable = s.run.as_ref().map(|run| run.removable());
         self.parts_menu.show(removable.unwrap_or_default());
-        speed.set_sensitive(!board);
-        step.set_sensitive(!board);
+        let run = s.run.as_ref();
+        let controls = run.map(|r| r.controls).unwrap_or_default();
+        speed.set_sensitive(controls.pace);
+        if !controls.pace {
+            speed.set_selected(choices::real_time() as u32);
+        }
+        let fixed = (run.is_some() && !controls.pace).then(s::run_fixed_speed);
+        speed.set_tooltip_text(fixed.as_deref());
+        step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
+        let mut tip = s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP));
+        if run.is_some() && !controls.step {
+            tip = format!("{tip}\n{}", s::run_no_step());
+        }
+        if step.tooltip_text().as_deref() != Some(&tip) {
+            step.set_tooltip_text(Some(&tip));
+        }
         // The bench has no keys to press; it has the drive setpoints.
         self.card.keys.set_visible(!is_bench);
         let act = s.run.as_ref().is_some_and(|run| run.keys_act());

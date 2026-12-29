@@ -63,6 +63,7 @@ struct SessionChecks {
     checkConsoleRows()
     if let viewLibrary { try await checkLostRows(runtime: viewLibrary) }
     if let viewLibrary { try await checkFilesClosedAtQuit(runtime: viewLibrary) }
+    if let viewLibrary { try await checkRunControls(runtime: viewLibrary) }
     if let viewLibrary, let command = ProcessInfo.processInfo.environment["SWEEPERSIM_CLI"] {
       try await checkRecordingEqualsCommandLine(runtime: viewLibrary, command: URL(fileURLWithPath: command))
     }

@@ -1,4 +1,5 @@
 {
+  "run_step_ns": 1000000,
   "speeds": [0.25, 0.5, 1, 2, 4],
   "analyzer_spans_ms": [1, 5, 20, 100, 1000, 10000],
   "zoom_min": 0.25,

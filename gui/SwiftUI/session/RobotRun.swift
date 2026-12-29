@@ -30,6 +30,12 @@ private final class SessionLink: @unchecked Sendable {
   }
 }
 
+/// Which of speed and Step a run takes, as the engine says.
+struct RunControls: Equatable {
+  var pace: Bool
+  var step: Bool
+}
+
 /// The run the window shows: the chosen robot, what its current or last run has
 /// told, and what the window can tell it. It runs a whole robot, with the
 /// emulated board or firmware libraries, or its MCU alone (the bench).
@@ -113,6 +119,7 @@ final class RobotRun {
     let robotChanged = robot != next.robot
     // A stopped bench's last state belongs to the choices it ran with.
     if robotChanged || bench != nil { clear() }
+    lastRequest = nil
     setup = next
     if robotChanged { readRobot() }
   }
@@ -133,10 +140,23 @@ final class RobotRun {
     didSet { if paused != oldValue { effectiveSpeed = nil } }
   }
   private(set) var effectiveSpeed: Double?
+  /// What the run in progress, or the last one, takes; nil before the first.
+  private(set) var controls: RunControls?
+  /// The speed the run goes at: 1× where it takes no other.
+  var askedSpeed: Double { controls?.pace == false ? 1 : speed }
+  /// Emulated time per real time asked of a run, as far as the computer keeps
+  /// up; 0 is as fast as it goes.
+  var speed = 1.0 {
+    didSet {
+      guard speed != oldValue, controls?.pace == true, commandable else { return }
+      send(.pace(speed))
+      effectiveSpeed = nil
+    }
+  }
   /// The speed the label shows: the one reached when it falls short of the one
   /// asked for. Less than a twentieth short is the measure's own error.
   var shownSpeed: Double? {
-    let asked = isBenchRun ? benchSpeed : 1
+    let asked = askedSpeed
     // No speed asked for: as fast as it goes.
     return effectiveSpeed.map { asked > 0 && $0 >= asked * 0.95 ? asked : $0 }
   }
@@ -284,6 +304,9 @@ final class RobotRun {
     syncLagging = nil
     syncGapMs = nil
     effectiveSpeed = nil
+    controls = nil
+    lastRequest = nil
+    stepping = false
     phase = L.phaseReady
     failure = nil
     livePose = nil
@@ -299,7 +322,6 @@ final class RobotRun {
     liveLedPwmPct = nil
     robotMap = RobotMapModel()
     bench = nil
-    benchRequest = nil
   }
 
   // MARK: MCU bench
@@ -310,26 +332,49 @@ final class RobotRun {
   private(set) var benchUntil: BenchGoal?
   /// A run or a step is in flight.
   private(set) var benchBusy = false
-  /// Emulated time per real time of a running bench, as far as the Mac keeps up.
-  var benchSpeed = 1.0 {
-    didSet {
-      guard benchSpeed != oldValue, isBenchRun else { return }
-      send(.pace(benchSpeed))
-      effectiveSpeed = nil
-    }
-  }
-  private var benchRequest: (request: SessionRequest, library: URL)?
   /// The ticks a step is to bring the bench to.
   private var benchStepEnd: UInt64?
   private var benchHouse = false
   private var isBenchRun = false
   private let awake = Awake()
 
-  /// Cold start: the same request, from reset.
-  func resetBench() {
-    guard isBench, let inputs = benchRequest else { return }
+  // MARK: Step and reset
+
+  /// A step of a run of a whole robot is in flight.
+  private(set) var stepping = false
+  /// What the last run was started with, for a reset.
+  private var lastRequest: (request: SessionRequest, library: URL, recordings: URL?)?
+  /// The run ends so that it can start over.
+  private var resetting = false
+  var canReset: Bool { lastRequest != nil }
+
+  /// Cold start: the same request, from reset. A recording of the user's own is
+  /// not written again, so the next run records where runs are recorded.
+  func reset() {
+    guard let last = lastRequest else { return }
     if isBenchRun { endBench(L.phaseStopped) }
-    launch(inputs.request, library: inputs.library)
+    guard running else { return relaunch(last) }
+    stop()
+    resetting = true
+  }
+
+  private func relaunch(_ last: (request: SessionRequest, library: URL, recordings: URL?)) {
+    var request = last.request
+    request.record = nil
+    launch(request, library: last.library, recordings: last.recordings)
+  }
+
+  /// One step of a run of a whole robot, which it pauses first.
+  func stepRun() {
+    guard !isBenchRun, commandable, controls?.step == true, !stepping else { return }
+    if !paused { togglePause() }
+    stepping = true
+    send(
+      .step(ns: SharedData.runStepNS), reply: { [self] _ in stepping = false },
+      refused: { [self] why in
+        stepping = false
+        failure = why
+      })
   }
 
   /// Run, or run until the next reply or IMU read. The bench pauses there.
@@ -342,7 +387,7 @@ final class RobotRun {
     phase = L.phaseRunning
     benchBusy = true
     awake.hold(true)
-    send(.pace(benchSpeed))
+    send(.pace(speed))
     send(goal.map { .runUntil($0) } ?? .resume)
   }
 
@@ -521,6 +566,8 @@ final class RobotRun {
     }
     do {
       launch(try request(), library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"))
+      // A recording file is one run's: the next one records where runs do.
+      setup.record = nil
     } catch {
       clear()
       phase = L.phaseError
@@ -554,8 +601,8 @@ final class RobotRun {
     running = true
     paused = isBenchRun
     phase = isBenchRun ? L.phaseLoading : L.phaseRunning
+    lastRequest = (request, library, recordings)
     if isBenchRun {
-      benchRequest = (request, library)
       benchBusy = true
       benchHouse = true
     } else {
@@ -563,7 +610,7 @@ final class RobotRun {
     }
     let link = SessionLink()
     self.link = link
-    let pace = isBenchRun ? benchSpeed : 1
+    let asked = speed
     var first = [SessionCommand]()
     if boardRun {
       if traceMCU { first.append(.trace(true)) } else { traceGaps.stop(at: 0) }
@@ -579,17 +626,23 @@ final class RobotRun {
       do {
         let runtime = try NativeRuntime.open(library: library)
         guard let trace = TraceLibrary.load(library) else { throw CocoaError(.executableLink) }
-        if !bench { files = try RunRecording(in: try recordings ?? Recordings.directory()) }
+        if !bench {
+          files = try request.record.map { try RunRecording(at: $0) }
+            ?? RunRecording(in: try recordings ?? Recordings.directory())
+        }
         let snapshots = Snapshots(runtime: runtime, brushes: samples)
-        let session = try EngineSession(runtime, configuration: request.configuration(pace: pace, record: files))
+        // The bench takes its speed with its configuration; a run of a whole
+        // robot says first whether it takes one.
+        let session = try EngineSession(runtime, configuration: request.configuration(pace: bench ? asked : 1, record: files))
         files?.close()
         link.session = session
+        let info = try session.command(.info)
         let opened = Opened(
-          session: session, api: trace, recording: files?.events, snapshots: snapshots,
-          info: try session.command(.info))
+          session: session, api: trace, recording: files?.events, snapshots: snapshots, info: info)
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self?.opened(opened, link: link, library: library) }
         }
+        if info.pace && !bench && asked != 1 { try session.command(.pace(asked)) }
         for command in first { try session.command(command) }
       } catch {
         let message = error.localizedDescription
@@ -619,6 +672,7 @@ final class RobotRun {
     phase = L.phaseError
     failure = message
     linuxConsole.append([message])
+    resetting = false
   }
 
   private func opened(_ opened: Opened, link: SessionLink, library: URL) {
@@ -633,6 +687,7 @@ final class RobotRun {
       brushes.attach(physics.shared)
     }
     commands = opened.info.commands
+    controls = RunControls(pace: opened.info.pace, step: opened.info.step)
     mcuChannel = opened.info.mcuConsole
     read(opened.session, opened.snapshots, link: link)
   }
@@ -686,6 +741,11 @@ final class RobotRun {
     running = false
     phase = outputFailed ? L.phaseOutputError
       : (problem != nil ? L.phaseError : (stopping ? L.phaseStopped : L.phaseFinished))
+    stepping = false
+    if resetting, let last = lastRequest {
+      resetting = false
+      relaunch(last)
+    }
   }
 
   private func take(cloudOf update: RunUpdate) {
@@ -754,6 +814,7 @@ final class RobotRun {
       return
     }
     guard commandable else { return }
+    resetting = false
     send(.stop, refused: { [self] in failure = $0 })
     stopping = true
     phase = L.phaseStopping

@@ -34,13 +34,13 @@ struct RobotCommands: Commands {
       Button(L.cmdStop, action: ui.stop)
         .keyboardShortcut(".", modifiers: .command)
         .disabled(!run.running)
-      Button(run.isBench ? L.cmdStep : L.cmdStepOne, action: ui.stepBench)
+      Button(L.cmdStep, action: ui.step)
         .keyboardShortcut(.rightArrow, modifiers: .command)
-        .disabled(!ui.canStepBench)
+        .disabled(!ui.canStep)
       if run.isBench { BenchStepMenuItems(ui: ui) }
-      Button(L.cmdReset, action: run.resetBench)
+      Button(L.cmdReset, action: run.reset)
         .keyboardShortcut("r", modifiers: .command)
-        .disabled(!ui.canResetBench)
+        .disabled(!run.canReset)
       Menu(L.cmdSpeed) { SpeedMenuItems(run: run) }
       if !run.removableParts.isEmpty {
         Divider()
@@ -117,11 +117,28 @@ struct SceneCommands: Commands {
         }
       }
       .disabled(fixed || scenes.entries.isEmpty)
+      Divider()
+      Button(L.menuViewer) { RecordingViewer.open() }
     }
   }
 }
 
-/// The standard About panel, with the line about the IoT-Liberator family.
+/// The page that shows a recording, in the person's browser.
+enum RecordingViewer {
+  @MainActor static func open() {
+    guard let page = Bundle.main.url(forResource: "telemetry-view", withExtension: "html", subdirectory: "Viewer")
+    else {
+      let alert = NSAlert()
+      alert.messageText = L.errorIncompleteApp
+      alert.runModal()
+      return
+    }
+    NSWorkspace.shared.open(page)
+  }
+}
+
+/// The standard About panel, with the licence, the robots and the line about the
+/// IoT-Liberator family.
 enum AboutPanel {
   static let repository = URL(string: "https://github.com/IoT-Liberator/SweeperSim")!
 
@@ -133,8 +150,10 @@ enum AboutPanel {
       .foregroundColor: NSColor.labelColor,
       .paragraphStyle: style,
     ]
+    let robots = RobotChoice.all.map(\.title).joined(separator: ", ")
     let credits = NSMutableAttributedString(
-      string: L.aboutFamily(app: L.appName) + "\n",
+      string: [L.aboutLicense, "\(L.aboutRobots): \(robots)", L.aboutFamily(app: L.appName)]
+        .joined(separator: "\n") + "\n",
       attributes: base)
     var linkAttributes = base
     linkAttributes[.link] = repository
@@ -143,6 +162,7 @@ enum AboutPanel {
     NSApp.orderFrontStandardAboutPanel(options: [
       .applicationName: L.appName,
       .credits: credits,
+      NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): L.aboutCopyrightLine,
     ])
   }
 }

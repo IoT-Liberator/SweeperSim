@@ -10,7 +10,7 @@ are private data and no app deletes a finished one. `sweepersim run` and
 
 | App | How to record | Electrical and compass channels (`RSimTLM2`) |
 | --- | --- | --- |
-| macOS | Automatic for board and firmware library runs, not for the STM32 bench. | Set `SWEEPERSIM_TELEMETRY_POWER=1` when starting the app. |
+| macOS | Automatic for board and firmware library runs, not for the STM32 bench, or into a new file named in **Session settings**. | Choose **Record electrical channels** there, or set `SWEEPERSIM_TELEMETRY_POWER=1` when starting the app. |
 | Linux (GTK) | Name a new file in **Session settings**, or `--record FILE.tlm`. | Tick **Record power and both compasses · TLM2**, or add `--power`. |
 | Windows | Name a **New telemetry file** in the session settings. | Choose **Include electrical channels**. |
 

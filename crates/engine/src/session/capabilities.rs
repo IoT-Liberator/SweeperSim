@@ -77,6 +77,14 @@ pub enum LandingSupport {
     Any { resolution: VirtualDuration },
 }
 
+/// What a run's own controls can do, as the apps offer them.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Controls {
+    /// Any speed of the list, chosen while it runs.
+    pub pace: bool,
+    pub step: bool,
+}
+
 /// Negotiated features of one loaded generation. Channel names are scoped
 /// to the robot model; matcher names include a version.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -115,6 +123,14 @@ impl Capabilities {
         self.slots
             .get(slot)
             .is_some_and(|caps| caps.operations.contains(&operation))
+    }
+
+    pub fn controls(&self) -> Controls {
+        let has = |operation| self.operations.contains(&operation);
+        Controls {
+            pace: has(SessionOperation::SetPace) && self.pace_factors && self.pace_while_running,
+            step: has(SessionOperation::Step) && (self.sync_step || self.native_tick),
+        }
     }
 
     pub fn steps(&self, unit: StepUnit) -> bool {

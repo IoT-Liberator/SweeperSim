@@ -118,8 +118,9 @@ fn descriptor(config: &Value, key: &str) -> Result<Option<File>, String> {
 
 /// The telemetry file, where one is given.
 fn recording(config: &Value, board: bool) -> Result<Option<Recording>, String> {
-    // Power is recorded from an emulated board, where the launch asks.
-    let power = board && std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
+    // Power is recorded from an emulated board, where the launch or the settings ask.
+    let asked = config["record_power"] == true || std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
+    let power = board && asked;
     Ok(descriptor(config, "record_descriptor")?.map(|file| Recording { file, power }))
 }
 
@@ -160,7 +161,9 @@ fn reply(session: &AppSession, state: &RunState) -> Value {
         SessionState::Stopped => "stopped",
         SessionState::Failed => "failed",
     };
+    let controls = session.controls();
     json!({"state": name, "robot": session.robot(), "ns": state.ns, "error": state.error,
+        "pace": controls.pace, "step": controls.step,
         "commands": super::catalog::commands(session.commands()), "mcu_console": session.mcu_console()})
 }
 

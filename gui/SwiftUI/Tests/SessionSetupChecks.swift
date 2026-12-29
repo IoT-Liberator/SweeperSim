@@ -24,6 +24,8 @@ extension SessionChecks {
     precondition(s50.engine?.offered == ["ap": sweep, "mcu": sweep])
     precondition(RobotChoice.all[1].engine?.offered == ["all": generic.path])
 
+    try checkSavedBoardAndRecording(full: full, scratch: scratch)
+
     // Preselection: the emulated board needs both bundled images.
     var oem = SessionSetup(robot: s50, bundled: full)
     precondition(oem.mcu == .emulated && oem.ap == .emulated && !oem.usesFirmware)
@@ -409,5 +411,39 @@ extension SessionChecks {
     let unknown = try decoder.decode(RobotCatalog.Form.self, from: Data(
       #"{"files":["a_new_kind","kernel"],"warning":null,"map_saving":false,"robot_map":false,"console_input":false}"#.utf8))
     precondition(unknown.files.isEmpty)
+  }
+
+  /// What "Save paths" keeps comes back as it was, and a chosen recording goes
+  /// to the engine with the electrical channels of a board only.
+  @MainActor static func checkSavedBoardAndRecording(full: BundledImages, scratch: URL) throws {
+    let own = URL(fileURLWithPath: "/own/flash.bin")
+    var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: full)
+    setup[chosen: .mcuImage] = own
+    let file = scratch.appendingPathComponent("board.json")
+    try SavedBoard(setup, scene: URL(fileURLWithPath: "/own/scene.json")).save(to: file)
+    let back = try SavedBoard.load(from: file)
+    precondition(back.scene?.path == "/own/scene.json")
+    precondition(back.setup(bundled: full) == setup, "the saved board is not the one chosen")
+    precondition(setup.isBoard)
+
+    let record = scratch.appendingPathComponent("mine.tlm")
+    setup.record = record
+    setup.recordPower = true
+    let scene = URL(fileURLWithPath: "/scene.json")
+    let request = try setup.request(scene: scene, bundled: full)
+    precondition(request.record == record && request.recordPower)
+    var libraries = setup
+    libraries.choose(ap: .library)
+    libraries.choose(mcu: .library)
+    precondition(!libraries.isBoard)
+    let plain = try libraries.request(scene: scene, bundled: full)
+    precondition(!plain.recordPower)
+    var bench = setup
+    bench.choose(ap: .none)
+    precondition(bench.refusal(full) == L.errorBenchNoRecord)
+
+    let files = try RunRecording(at: record)
+    precondition(files.events == scratch.appendingPathComponent("mine.jsonl"))
+    precondition((try? RunRecording(at: record)) == nil, "a recording was written over")
   }
 }

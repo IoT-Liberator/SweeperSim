@@ -186,10 +186,13 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     if run.isBench && run.running { screen = .mcuFocus }
   }
 
-  func stepBench() { run.stepBench(benchStepTicks) }
-  var canStepBench: Bool { run.isBench && run.running && run.paused && !run.benchBusy }
-  /// Reset is a cold start of the bench; a robot run has none.
-  var canResetBench: Bool { run.isBench && (run.running || run.bench != nil) }
+  /// A step of the MCU alone by the chosen size, of a whole robot by one tick
+  /// of its control.
+  func step() { run.isBench ? run.stepBench(benchStepTicks) : run.stepRun() }
+  var canStep: Bool {
+    guard run.running, run.controls?.step == true else { return false }
+    return run.isBench ? run.paused && !run.benchBusy : !run.stepping
+  }
 
   /// The session screen's "Start session": end what runs, then start anew with
   /// these choices and, if one was picked, this scene.
@@ -219,6 +222,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     (1, L.benchOneInstruction), (72, "1 µs"), (7_200, "100 µs"),
     (72_000, "1 ms"), (720_000, "10 ms"), (14_400_000, "200 ms"),
   ]
-  static let benchSpeeds = SharedData.speeds
+  static let speeds = SharedData.speeds
 }
 

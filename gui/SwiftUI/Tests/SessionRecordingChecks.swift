@@ -115,4 +115,36 @@ extension SessionChecks {
     }
     print("RECORDING_OK \(app.count) lines equal the command line's")
   }
+
+  /// A run of libraries takes a speed, a step and a reset, as the engine says.
+  @MainActor static func checkRunControls(runtime: URL) async throws {
+    let fm = FileManager.default
+    let scratch = fm.temporaryDirectory.appendingPathComponent("controls \(UUID().uuidString)")
+    try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: scratch) }
+    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
+    let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
+    let run = RobotRun()
+    run.speed = 4
+    run.launch(
+      SessionRequest(kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)]),
+      library: runtime, recordings: scratch)
+    try await until { (run.virtualSeconds ?? 0) > 0.2 }
+    precondition(run.controls == RunControls(pace: true, step: true) && run.askedSpeed == 4)
+    run.stepRun()
+    try await until { run.paused && !run.stepping }
+    try await Task.sleep(for: .milliseconds(200))
+    let before = run.virtualSeconds!
+    run.stepRun()
+    try await until { !run.stepping && (run.virtualSeconds ?? 0) > before }
+    precondition(abs(run.virtualSeconds! - before - 0.001) < 1e-6, "\(before) to \(run.virtualSeconds!)")
+    let first = run.rawOutputURL
+    run.reset()
+    try await until { run.running && run.rawOutputURL != nil && run.rawOutputURL != first }
+    precondition(!run.paused && run.failure == nil, run.failure ?? "reset")
+    run.stop()
+    try await until { !run.running }
+    precondition(run.canReset)
+    print("RUN_CONTROLS_OK")
+  }
 }

@@ -395,3 +395,34 @@ fn a_linux_image_stays_with_its_robot() {
     let to_k10 = again.change(Change::Robot(k10), holds("s50.img")).unwrap();
     assert!(to_k10.contains(&image("k10.img")));
 }
+
+#[test]
+fn a_file_field_says_what_stands_in_it_and_how_to_go_back() {
+    let setup = built_in();
+    let bundled = setup
+        .bundled(File::RobotLibrary)
+        .expect("the offered example")
+        .to_owned();
+    let name = bundled.file_name().unwrap().to_string_lossy().into_owned();
+    let at = setup.field(File::RobotLibrary, &bundled);
+    assert_eq!(at.note, Some(s::settings_bundled_example(&name)));
+    assert_eq!(at.back, None);
+    for current in [Path::new(""), Path::new("own.so")] {
+        let back = setup.field(File::RobotLibrary, current).back;
+        assert_eq!(back, Some((s::btn_use_bundled(), bundled.clone())));
+    }
+    let kernel = setup.field(File::Kernel, Path::new("Image"));
+    assert_eq!(kernel.back, Some((s::btn_use_default(), PathBuf::new())));
+    let empty = setup.field(File::Kernel, Path::new(""));
+    assert_eq!(
+        (empty.note, empty.back),
+        (Some(s::settings_kernel_default()), None)
+    );
+    let flash = setup.field(File::McuImage, Path::new("flash.bin"));
+    assert_eq!(flash.back, Some((s::btn_clear(), PathBuf::new())));
+    let none = setup.field(File::McuImage, Path::new(""));
+    assert_eq!(
+        (none.note, none.back),
+        (Some(s::settings_none_selected()), None)
+    );
+}

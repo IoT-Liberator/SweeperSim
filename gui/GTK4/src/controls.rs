@@ -76,6 +76,15 @@ fn set_lines(picker: &gtk::DropDown, drawn: &mut Vec<String>, lines: Vec<String>
     picker.set_selected(selected as u32);
 }
 
+/// A file's field, what stands beside it and the button that puts it back.
+struct FileRow {
+    file: File,
+    list: gtk::ListBox,
+    entry: adw::EntryRow,
+    note: gtk::Label,
+    back: gtk::Button,
+}
+
 /// The robot and processors of the session form: the robot list, one picker for
 /// each slot and the files its choice takes, as `setup` says.
 #[derive(Clone)]
@@ -90,7 +99,7 @@ struct Processors {
     drawn: Rc<RefCell<[Vec<String>; 3]>>,
     /// Where the engine's refusal of a robot goes.
     error: gtk::Label,
-    files: Rc<Vec<(File, gtk::ListBox, adw::EntryRow)>>,
+    files: Rc<Vec<FileRow>>,
     warning: gtk::Label,
     map_saving: gtk::CheckButton,
     whole_robot: gtk::CheckButton,
@@ -137,7 +146,19 @@ impl Processors {
             for &file in slot {
                 let folder = file == File::BootDirectory;
                 let (list, entry) = path_row(win, form, &file.title(), folder, false);
-                files.push((file, list, entry));
+                let note = label("", "caption");
+                note.set_wrap(true);
+                form.append(&note);
+                let back = gtk::Button::new();
+                back.set_valign(gtk::Align::Center);
+                entry.add_suffix(&back);
+                files.push(FileRow {
+                    file,
+                    list,
+                    entry,
+                    note,
+                    back,
+                });
             }
         }
         let warning = label("", "warning");
@@ -219,15 +240,33 @@ impl Processors {
         this.library_board.connect_toggled(move |check| {
             p.change(Change::LibraryBoard(check.is_active()));
         });
-        for (_, _, entry) in this.files.iter() {
+        for row in this.files.iter() {
             let p = this.clone();
-            entry.connect_changed(move |_| {
+            row.entry.connect_changed(move |_| {
                 if !p.updating.get() {
                     p.show();
                 }
             });
+            let (p, file) = (this.clone(), row.file);
+            row.back.connect_clicked(move |_| p.put_back(file));
         }
         this
+    }
+
+    /// Put the bundled, default or empty value back into the field of `file`.
+    fn put_back(&self, file: File) {
+        let back = self
+            .setup
+            .borrow()
+            .as_ref()
+            .and_then(|setup| setup.field(file, &self.path(file)).back);
+        if let (Some((_, path)), Some(row)) = (back, self.row(file)) {
+            row.entry.set_text(&path.to_string_lossy());
+        }
+    }
+
+    fn row(&self, file: File) -> Option<&FileRow> {
+        self.files.iter().find(|row| row.file == file)
     }
 
     /// Make a change the reader asked for and fill in the libraries it wants.
@@ -243,8 +282,8 @@ impl Processors {
         match done {
             Ok(fields) => {
                 for (file, path) in fields {
-                    if let Some((_, _, entry)) = self.files.iter().find(|f| f.0 == file) {
-                        entry.set_text(&path.to_string_lossy());
+                    if let Some(row) = self.row(file) {
+                        row.entry.set_text(&path.to_string_lossy());
                     }
                 }
             }
@@ -258,8 +297,9 @@ impl Processors {
     fn load(&self, cfg: &Settings) -> Result<(), String> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg)?);
         self.updating.set(true);
-        for (file, _, entry) in self.files.iter() {
-            entry.set_text(&file.of_settings(cfg).to_string_lossy());
+        for row in self.files.iter() {
+            row.entry
+                .set_text(&row.file.of_settings(cfg).to_string_lossy());
         }
         self.updating.set(false);
         self.show();
@@ -267,8 +307,8 @@ impl Processors {
     }
 
     fn path(&self, file: File) -> PathBuf {
-        let found = self.files.iter().find(|f| f.0 == file);
-        found.map_or_else(PathBuf::new, |f| PathBuf::from(f.2.text().trim()))
+        self.row(file)
+            .map_or_else(PathBuf::new, |row| PathBuf::from(row.entry.text().trim()))
     }
 
     /// Put the robot and the rows into `cfg`.
@@ -299,8 +339,16 @@ impl Processors {
             picker.set_sensitive(row.options.len() > 1);
             set_lines(picker, drawn, row.options, row.selected);
         }
-        for (file, list, _) in self.files.iter() {
-            list.set_visible(setup.shows(*file));
+        for row in self.files.iter() {
+            let shown = setup.shows(row.file);
+            let field = setup.field(row.file, &self.path(row.file));
+            row.list.set_visible(shown);
+            row.note.set_visible(shown && field.note.is_some());
+            row.note.set_label(field.note.as_deref().unwrap_or(""));
+            row.back.set_visible(field.back.is_some());
+            if let Some((title, _)) = &field.back {
+                row.back.set_label(title);
+            }
         }
         let warning = setup.warning(|file| self.path(file));
         self.warning.set_label(warning.unwrap_or(""));

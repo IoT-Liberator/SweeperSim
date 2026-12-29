@@ -53,6 +53,10 @@ struct SessionRequest: Equatable, Sendable {
   var mapSaving = false
   /// Virtual seconds; zero runs until stopped.
   var seconds = 0.0
+  /// A new telemetry file of the user's own; nil records where runs are recorded.
+  var record: URL?
+  /// The electrical channels of an emulated board too.
+  var recordPower = false
 
   /// The bench samples this often, in virtual milliseconds.
   private static let benchSample = 20
@@ -68,6 +72,7 @@ struct SessionRequest: Equatable, Sendable {
     json["host"] = host
     if seconds > 0 { json["end_ns"] = UInt64(seconds * 1e9) }
     if kind == .bench { json["signal_interval_ms"] = Self.benchSample }
+    if recordPower { json["record_power"] = true }
     json["record_descriptor"] = record?.telemetryDescriptor
     json["events_descriptor"] = record?.eventsDescriptor
     return try JSONSerialization.data(withJSONObject: json)
@@ -91,9 +96,12 @@ struct SessionReply: Decodable, Sendable {
   let commands: [PhoneCommand]
   /// The channel of the run's MCU console.
   let mcuConsole: String?
+  /// What the run's controls can do.
+  let pace: Bool
+  let step: Bool
 
   private enum CodingKeys: String, CodingKey {
-    case state, ns, error, commands
+    case state, ns, error, commands, pace, step
     case mcuConsole = "mcu_console"
   }
 }
