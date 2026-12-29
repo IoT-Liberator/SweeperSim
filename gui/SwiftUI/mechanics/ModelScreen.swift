@@ -98,6 +98,7 @@ struct ModelScreen: View {
               scannerSpeed
             }
             HStack(spacing: 10) { brushControls }
+            Text(L.viewHint)
           }
         }
         .lineLimit(1)
