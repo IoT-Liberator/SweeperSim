@@ -448,8 +448,16 @@
      "rpm · state"
     ]
    ]
-  }
+  },
+  {"name": "a library run tells its pins", "live": {"sequence": 1, "imu_hz": 1000, "raw_accel": [0, 0, 16384], "flags": 8156, "wall": 1794, "cliff_adc": [2300, 2300, 300, 2300], "cliff": 4}, "parts": {"cliff0": ["floor · ADC 2300", "normal"], "cliff2": ["drop · ADC 300", "alert"], "wall": ["ADC 1794", "normal"], "dock": ["L 0 · T 0 · R 0", "normal"]}, "tiles": []},
+  {"name": "no station in the scene", "live": {"sequence": 1, "imu_hz": 1000, "raw_accel": [0, 0, 16384], "flags": 1073741968}, "parts": {"dock": ["no station in the scene", "no signal"], "wall": ["not modelled", "not modelled"]}, "tiles": []}
  ],
+ "keys_titles": {
+  "roborock_s50": "Physical buttons",
+  "switchbot_k10_plus": "Physical buttons",
+  "roborock_s6_pure": "Software keys",
+  "xiaomi_mijia_g1_mjstg1": "Software keys"
+ },
  "joints": [
   {
    "name": "all modelled",

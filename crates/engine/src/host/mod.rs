@@ -1111,6 +1111,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .collect(),
         libraries_only: crate::description::libraries_only(robot),
         buttons: robot.buttons(),
+        keys_on_robot: robot.keys_on_robot(),
         commands: commands(robot),
         removable: robot.removable_parts().map(|part| (part, robot.fitted_at_start(part))).collect(),
     }

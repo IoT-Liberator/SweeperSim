@@ -331,3 +331,39 @@ fn a_virtualised_processors_rows_are_in_the_runs_time() {
     assert_in_the_runs_time(&session);
     assert_eq!(session.stop().unwrap().error, None);
 }
+
+/// The newest live row of a library run of `robot` in `scene`, a tenth of a
+/// second in.
+fn library_row(robot: &str, scene: &str) -> sweepersim_engine::host::LiveRow {
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join(scene);
+    let library = built(&build_dir(), "minimal_universal");
+    let slots = [(SlotId("all".into()), SlotImage::FirmwareLibrary { path: library })].into();
+    let mut config = AppSession::config(robot, scene, slots).unwrap();
+    config.pace = Pace::Maximum;
+    let session = AppSession::open(config, HostSettings::default(), None).unwrap();
+    session.start().unwrap();
+    step(&session, 100);
+    latest(|after, out| session.live(after, out)).expect("a live row")
+}
+
+/// What the engine simulates of a part is in the row, whatever runs the
+/// firmware: with a station in the scene and without one.
+#[test]
+fn a_library_runs_row_tells_what_the_engine_simulates() {
+    use sweepersim_engine::view::Signals;
+    let docked = library_row("roborock_s50", "../../scenes/default/house.json");
+    let told = Signals::from(&docked);
+    assert_eq!((told.wall, told.cliff_adc, told.ir, told.dock[0]), (2, 1, 1, 2), "{docked:?}");
+    assert!(docked.wall > 0 && docked.cliff_adc.iter().all(|&code| code > 2000), "{docked:?}");
+    // Neither the K10+ nor this room has a station; the K10+ has no floor
+    // codes and no wall sensor.
+    let bare = Signals::from(&library_row("switchbot_k10_plus", "../../scenes/bathroom/bathroom.json"));
+    assert_eq!((bare.wall, bare.cliff_adc, bare.ir), (0, 0, 2));
+    assert_eq!(bare.cliff[..3], [2; 3]);
+    // No wall response, no wiring for floor codes, and no battery figures, so
+    // neither the receivers nor the contacts are simulated.
+    let unwired = Signals::from(&library_row("roborock_s6_pure", "tests/fixtures/room.json"));
+    assert_eq!((unwired.wall, unwired.cliff_adc, unwired.ir), (0, 0, 0));
+    let g1 = Signals::from(&library_row("xiaomi_mijia_g1_mjstg1", "tests/fixtures/room.json"));
+    assert_eq!((g1.wall, g1.cliff_adc, g1.ir), (0, 0, 0));
+}

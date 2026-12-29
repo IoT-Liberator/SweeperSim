@@ -52,7 +52,7 @@ struct PhysicalButtons: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: run.hasBoard ? L.keysTitle : L.keysSoftware) { EmptyView() }
+      PanelHeader(title: run.robot.engine?.keysTitle ?? L.keysTitle) { EmptyView() }
       HStack(spacing: 8) {
           ForEach(run.panelKeys, id: \.id) { button in
             Button {

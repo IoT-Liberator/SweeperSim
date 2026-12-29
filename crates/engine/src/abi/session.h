@@ -285,6 +285,8 @@ typedef struct {
 #define SWEEPERSIM_LIVE_DOCK_PILOT 32768u /* the pilot voltage is there */
 #define SWEEPERSIM_LIVE_DOCK_RATED 268435456u /* the charging voltage is */
 #define SWEEPERSIM_LIVE_CHARGING 536870912u
+#define SWEEPERSIM_LIVE_NO_STATION 1073741824u /* the station's parts are
+    modelled and the scene has none */
 typedef struct {
     uint64_t ns;
     uint64_t sequence;         /* physics steps, from 1 */

@@ -81,8 +81,8 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
     let mut viewed = in_room([1.0, 1.0, 0.3]);
     let readouts = std::sync::Arc::<Readouts>::default();
     start_viewer(&mut viewed, &readouts, false);
-    let slot = &readouts.live;
-    assert_eq!(slot.read(), None);
+    // The physics hands the row to its caller and publishes nothing.
+    let mut latest = None;
     let mut sequence = 0;
     // The native controller requests samples every ms, with a separate
     // unsampled step at each intermediate half-ms physics boundary.
@@ -91,17 +91,16 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
         let duty = if ms == 0 { [0.; 2] } else { [-0.3, 0.45] };
         if ms % 5 == 3 {
             let at = end - crate::tick::PER_MS / 2;
-            let before = slot.read();
-            assert_eq!(
-                tick_state(&quiet.tick(at, duty, true, [false; 2], false)),
-                tick_state(&viewed.tick(at, duty, true, [false; 2], false)),
-            );
-            assert_eq!(slot.read(), before, "intermediate step leaked as an MCU sample");
+            let inside = viewed.tick(at, duty, true, [false; 2], false);
+            assert_eq!(tick_state(&quiet.tick(at, duty, true, [false; 2], false)), tick_state(&inside));
+            assert!(inside.live.is_none(), "intermediate step leaked as an MCU sample");
         }
         let expected = quiet.tick(end, duty, true, [false; 2], true);
-        let actual = viewed.tick(end, duty, true, [false; 2], true);
+        let mut actual = viewed.tick(end, duty, true, [false; 2], true);
+        let row = actual.live.take();
         assert_eq!(tick_state(&actual), tick_state(&expected));
-        let row = slot.read().unwrap();
+        latest = row.or(latest);
+        let row = latest.unwrap();
         if ms % 5 == 0 || ms % 5 == 3 {
             sequence += 1;
             assert_eq!(row.ticks, end);
@@ -118,8 +117,7 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
         assert_eq!((row.sequence, row.epoch), (sequence, 0));
     }
     viewed.handle(Request::Reset { keep: false, edge: None });
-    viewed.tick(0, [0.; 2], true, [false; 2], true);
-    let last = slot.read().unwrap();
+    let last = viewed.tick(0, [0.; 2], true, [false; 2], true).live.unwrap();
     assert_eq!((last.sequence, last.epoch, last.ticks), (sequence + 1, 1, 0));
 
     // An MCU alone beside it supplies its own rows and none of this robot's.
@@ -129,7 +127,7 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
         now: 21 * SPAN, duty: [0.; 2], illuminated: true, brushes: [false; 2],
     }) else { panic!() };
     assert!(step.live.is_some());
-    assert_eq!(slot.read(), Some(last));
+    assert_eq!(readouts.live.read(), None);
 }
 
 #[test]
@@ -197,15 +195,19 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         }
         w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0, start: None } });
         let mut replies = Vec::new();
+        // Only the viewed run is handed a viewer's row.
+        let unviewed = |mut tick: TickReply| {
+            tick.live = None;
+            format!("{tick:?}")
+        };
         for k in 0..160 {
             let now = k * SPAN;
-            let tick = w.tick(now, [0.25, 0.52], true, [false; 2], true);
-            replies.push(format!("{tick:?}"));
+            replies.push(unviewed(w.tick(now, [0.25, 0.52], true, [false; 2], true)));
         }
         let Reply::Snapshot(s) = w.handle(Request::LidarFlushSnapshot(160 * SPAN)) else { panic!() };
         replies.push(format!("{s:?}"));
         w.handle(Request::Reset { keep: false, edge: None });
-        replies.push(format!("{:?}", w.tick(160 * SPAN, [0.0; 2], true, [false; 2], true)));
+        replies.push(unviewed(w.tick(160 * SPAN, [0.0; 2], true, [false; 2], true)));
         replies
     };
     let without = run(false);

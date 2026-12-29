@@ -20,6 +20,8 @@ pub struct Parts {
     pub console_input: bool,
     /// The panel keys A, B and C: start, dock and spot.
     pub keys: [bool; 3],
+    /// The description wires them; else they are the software's.
+    pub keys_on_robot: bool,
     /// The robot's removable parts, in the order of [`Removable::ALL`].
     pub removable: [Option<Slot>; 3],
     /// The commands of the robot's phone app that the run takes.
@@ -67,6 +69,7 @@ impl Default for Parts {
             robot_map: true,
             console_input: true,
             keys: [true; 3],
+            keys_on_robot: true,
             removable: [None; 3],
             commands: &[],
         }
@@ -74,6 +77,15 @@ impl Default for Parts {
 }
 
 impl Parts {
+    /// The heading over the keys.
+    pub fn keys_title(&self) -> String {
+        if self.keys_on_robot {
+            s::keys_title()
+        } else {
+            s::keys_software()
+        }
+    }
+
     /// The map mode in effect where `chosen` is the reader's: the plain one in
     /// a run that tells no map.
     pub fn map_mode(&self, chosen: u32) -> u32 {
@@ -124,6 +136,7 @@ impl Parts {
             console_input: board
                 && (config.linux_library || form.is_some_and(|form| form.console_input)),
             keys: ["start", "dock", "spot"].map(|key| robot.buttons.iter().any(|b| b == key)),
+            keys_on_robot: robot.keys_on_robot,
         }
     }
 }

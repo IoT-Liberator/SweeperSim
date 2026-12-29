@@ -476,7 +476,7 @@ impl Engine {
             return Err("scene start overlaps obstacle or boundary".into());
         }
         let mut board = crate::library_runner::io_board::IoBoard::new(robot.clone());
-        let (first, changes) = world.open(room, soc, recorder.is_some(), &board);
+        let (mut first, changes) = world.open(room, soc, recorder.is_some(), &board);
         board.note(&world, changes);
         let sensors = Sensors::default();
         let mut engine = Self {
@@ -495,7 +495,7 @@ impl Engine {
             z_roll_pitch: [0.0; 3],
             profile: Profile::default(),
         };
-        engine.record(0, &first);
+        engine.record(0, &mut first);
         engine.absorb(&first);
         engine.profile.requests += 1;
         engine.profile.steps += 1;
@@ -509,13 +509,21 @@ impl Engine {
         if now % SPAN == 0 {
             self.profile.steps += 1;
         }
-        let (reply, changes) = self.world.tick(now, &self.board, imu);
+        let (mut reply, changes) = self.world.tick(now, &self.board, imu);
         self.board.note(&self.world, changes);
-        self.record(now, &reply);
+        self.record(now, &mut reply);
         reply
     }
 
-    fn record(&mut self, now: u64, reply: &TickReply) {
+    /// Publish the tick's row, completed by the board, and record it.
+    fn record(&mut self, now: u64, reply: &mut TickReply) {
+        if let Some(mut row) = reply.live.take() {
+            self.board.complete(&self.world, &mut row);
+            self.world.publish_live(row);
+            if let Some(captured) = &mut reply.captured {
+                captured.live = row;
+            }
+        }
         if let Some(record) = &mut self.recorder {
             if let Some(((gyro, accel), _, _)) = reply.imu {
                 record.imu(now, gyro, accel);

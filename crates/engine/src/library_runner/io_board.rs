@@ -15,6 +15,7 @@ use crate::{
 use std::sync::Arc;
 use crate::pins::{self as io, IrEdge, Outputs};
 use crate::library_runner::names;
+use crate::observe::latest_io::{self, RobotLiveV1};
 
 /// The board's circuit around the charging side, and what it last showed.
 struct Charger {
@@ -132,8 +133,7 @@ impl IoBoard {
     /// What the board shows now; takes the edges since the last one.
     pub(crate) fn sample(&mut self, world: &World, cliff: u8, cap: bool) -> io::Board {
         self.wall = world.wall.map(code).or(self.wall);
-        // The floor emitters stay lit.
-        self.cliff_adc = self.slots.map(|sensor| sensor.map_or(0, |i| floor::reading(cliff & (1 << i) == 0, true)));
+        self.cliff_adc = self.floor_codes(cliff.into());
         self.switched.wheel_drop = world.switches.lifted;
         self.switched.cap = cap || world.switches.cap();
         let view = self.view(world);
@@ -158,6 +158,32 @@ impl IoBoard {
                 pack: charger.pack,
             }),
         })
+    }
+
+    /// Finish a viewer's row, which the physics began, with what stands at the
+    /// board's pins.
+    pub(crate) fn complete(&self, world: &World, row: &mut RobotLiveV1) {
+        if names::wall_sensor(&self.robot) {
+            row.flags |= latest_io::HAS_WALL;
+            if let Some(code) = world.wall.map(code).or(self.wall) {
+                row.wall = code.into();
+                row.flags |= latest_io::WALL_VALID;
+            }
+        }
+        // Codes only where the firmware has one for every floor sensor.
+        let coded = self.slots.iter().flatten().count();
+        if description::board_wired(&self.robot) && coded == self.robot.floor_sensors().count() {
+            row.cliff_adc = self.floor_codes(row.cliff);
+            row.flags |= latest_io::CLIFF_ADC;
+        }
+        if let (Some(charger), Some(charging)) = (&self.charger, &world.charging) {
+            row.flags |= charging.live_flags(charger.contact);
+        }
+    }
+
+    /// The receivers' codes with `missing` floor bits. The emitters stay lit.
+    fn floor_codes(&self, missing: u32) -> [u16; 4] {
+        self.slots.map(|sensor| sensor.map_or(0, |i| floor::reading(missing & (1 << i) == 0, true)))
     }
 
     pub(crate) fn signals(&self, world: &World) -> Vec<names::Published> {

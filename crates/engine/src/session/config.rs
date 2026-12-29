@@ -180,6 +180,8 @@ pub struct RobotDescriptor {
     pub libraries_only: Option<String>,
     /// The panel keys it has, of `start`, `dock` and `spot`.
     pub buttons: Vec<&'static str>,
+    /// The description wires the keys; they are not the software's stand-ins.
+    pub keys_on_robot: bool,
     /// The commands a run of its flash image takes.
     pub commands: &'static [super::RobotCommand],
     /// The parts a hand can take off it, each with whether it is on when a run

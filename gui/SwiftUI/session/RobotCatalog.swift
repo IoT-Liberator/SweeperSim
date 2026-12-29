@@ -120,6 +120,10 @@ enum RobotCatalog {
     let libraryRobotMap: Bool
     /// The panel keys, of `start`, `dock` and `spot`.
     let buttons: [String]
+    /// The description wires them.
+    let keysOnRobot: Bool
+    /// The heading over the keys.
+    var keysTitle: String { keysOnRobot ? L.keysTitle : L.keysSoftware }
     let removable: [RemovablePart]
     /// The example libraries the robot is offered first, by slot.
     let offered: [String: String]

@@ -245,6 +245,8 @@ pub enum Request {
 #[derive(Debug, Default)]
 pub struct TickReply {
     pub captured: Option<Box<Captured>>,
+    /// A viewer's row of the tick, for the caller to complete and publish.
+    pub live: Option<latest_io::RobotLiveV1>,
     // What exists only in test builds is what this module's tests compare with
     // a [`Snapshot`]: the engine takes it from other replies.
     /// Input changes of the step taken in this tick; empty when none was.

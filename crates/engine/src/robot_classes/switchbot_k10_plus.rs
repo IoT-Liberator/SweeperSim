@@ -450,7 +450,7 @@ impl SwitchbotK10Plus {
 
     /// Finish the row of the span under way with what the chip is shown. The
     /// body has no wall sensor and no codes of its floor sensors, and the row
-    /// says nothing of them.
+    /// says nothing of either.
     fn publish_live(&mut self) {
         let Some(mut row) = self.world.take_live() else { return };
         let body = self.sensed;
@@ -460,10 +460,8 @@ impl SwitchbotK10Plus {
         // The floor is told as floor or none, as a firmware library has it.
         (row.raw_gyro, row.raw_accel) = imu::bosch_raw(body.accel, body.gyro);
         row.flags |= latest_io::SIL | latest_io::IMU_VALID;
-        if let Some(charging) = self.world.charging.as_ref().filter(|c| c.stationed()) {
-            let cell_a = charging.battery.cell_a;
-            row.flags |= latest_io::dock_power_flags(charging.seated, false, self.contact, cell_a);
-            row.flags |= latest_io::dock_flags(charging.ir.masks);
+        if let Some(charging) = &self.world.charging {
+            row.flags |= charging.live_flags(self.contact);
         }
         self.world.publish_live(row);
     }
