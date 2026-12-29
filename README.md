@@ -8,6 +8,25 @@
 
 **You bring the original firmware.** The repository contains none. The demo runs open example controllers, so a first run needs no robot. See [Use your own firmware](#use-your-own-firmware).
 
+## What it looks like
+
+![A SwitchBot K10+ tilts as it drives over a 7 mm sill, its side brush turning and its lidar's rays mirrored in the shower's glass](docs/images/sill.webp)
+
+A K10+ drives over the sill of the shower, at about a third of real speed, steered by a small test library. It tilts as each wheel climbs and drops. The lines in magenta are rays that the glass has mirrored.
+
+![Isometric view of a living room: the robot's lanes over a rug, and lines of lidar points across the parquet](docs/images/lidar-rug.webp)
+
+**Point cloud** keeps every place the lidar has seen since the start of a run. The lines across the parquet are rays that met the floor while the robot climbed on and off the rug. Firmware that does not know it is tilted takes them for walls.
+
+| | |
+| --- | --- |
+| ![A bathroom with its lidar points, some of them in magenta](docs/images/lidar-mirrors.webp) | ![The same bathroom with the floor covered by brush marks](docs/images/brushes.webp) |
+| Points in magenta came back by way of the shower's glass. | The main brush's band and one arc for each blade of the side brush. |
+
+![Three maps side by side: the house with the true path, the robot's map with the path it believes, and both together](docs/images/robot-map.webp)
+
+The robot's own map beside the truth: after 33 minutes in the house the K10+ believes itself 3.3 cm from where it is (RMS), 8.2 cm at the worst. In all pictures but the first, the robot runs its original programs from the owner's flash image.
+
 ## What it does
 
 - Drives a robot through a simulated house: physics, bumper, cliff sensors, wheel encoders, IMU and lidar come from the robot's model.
