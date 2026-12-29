@@ -39,10 +39,27 @@ pub(crate) fn check_free(telemetry: &Path) -> Result<()> {
     }
 }
 
+/// A new events file of the program's own, if the folder takes one. A run is
+/// not refused for want of a log nobody asked for.
+fn own_log() -> Option<(PathBuf, fs::File)> {
+    let folder = crate::paths::recordings();
+    fs::create_dir_all(&folder).ok()?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    let path = folder.join(format!("run-{}-{}.jsonl", std::process::id(), now.as_nanos()));
+    let file = create(&path).ok()?;
+    Some((path, file))
+}
+
 /// The files of a run's recording, made before it starts and removed again if
 /// it does not.
 pub(crate) struct Capture {
+    /// The telemetry file, empty where none was asked for.
     pub path: PathBuf,
+    /// The file of the run's events: beside the telemetry, else one of the
+    /// program's own, so that every run of a robot has a log to show.
+    log: Option<PathBuf>,
     pub power: bool,
     /// The run has started: its files stay.
     pub started: bool,
@@ -51,8 +68,9 @@ pub(crate) struct Capture {
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        if !self.started && !self.path.as_os_str().is_empty() {
-            for file in [self.path.clone(), events_file(&self.path)] {
+        if !self.started {
+            let telemetry = (!self.path.as_os_str().is_empty()).then_some(&self.path);
+            for file in telemetry.into_iter().chain(&self.log) {
                 let _ = fs::remove_file(file);
             }
         }
@@ -75,18 +93,24 @@ impl Capture {
     pub(crate) fn create(config: &Settings) -> Result<(Self, Option<Recording>)> {
         let power = config.board() && config.power;
         let path = config.record.clone();
-        let (mut record, mut events) = (None, None);
+        let (mut record, mut events, mut log) = (None, None, None);
         if !path.as_os_str().is_empty() {
             let file = create(&path)?;
             events = Some(create(&events_file(&path)).inspect_err(|_| {
                 // Both files or none.
                 let _ = fs::remove_file(&path);
             })?);
+            log = Some(events_file(&path));
             record = Some(Recording { file, power });
+        } else if !config.bench() {
+            if let Some((path, file)) = own_log() {
+                (log, events) = (Some(path), Some(file));
+            }
         }
         Ok((
             Self {
                 path,
+                log,
                 power,
                 started: false,
                 events,
@@ -95,9 +119,9 @@ impl Capture {
         ))
     }
 
-    /// Where the run's events go, if it is recorded.
+    /// The file of the run's events.
     pub(crate) fn events_path(&self) -> Option<PathBuf> {
-        (!self.path.as_os_str().is_empty()).then(|| events_file(&self.path))
+        self.log.clone()
     }
 
     /// Ask the engine to write the run's events; before the start.

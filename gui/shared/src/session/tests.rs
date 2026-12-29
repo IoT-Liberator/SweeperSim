@@ -622,6 +622,22 @@ fn a_recording_takes_two_new_files_or_none_and_names_the_one_in_the_way() {
 }
 
 #[test]
+fn a_run_without_a_chosen_recording_still_has_a_log() {
+    let (capture, telemetry) = Capture::create(&libraries()).unwrap();
+    assert!(telemetry.is_none());
+    let log = capture.events_path().unwrap();
+    assert!(log.is_file(), "{}", log.display());
+    drop(capture);
+    assert!(!log.exists(), "a run that never started keeps its log");
+    let bench = Settings {
+        flash: "flash.bin".into(),
+        whole: Default::default(),
+        ..libraries()
+    };
+    assert!(Capture::create(&bench).unwrap().0.events_path().is_none());
+}
+
+#[test]
 fn a_run_that_does_not_open_leaves_no_recording() {
     let dir = Scratch::new();
     let library = dir.file("no-library");

@@ -49,6 +49,23 @@ pub fn output() -> PathBuf {
         .unwrap()
         .to_owned()
 }
+/// Where the events of a run go that no recording was chosen for:
+/// `SWEEPERSIM_RECORDINGS_DIR`, else the user's application data.
+pub(crate) fn recordings() -> PathBuf {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(test) {
+        return std::env::temp_dir().join("sweepersim-test-recordings");
+    }
+    set("SWEEPERSIM_RECORDINGS_DIR").unwrap_or_else(|| {
+        let data = if cfg!(windows) {
+            set("LOCALAPPDATA")
+        } else {
+            set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| h.join(".local/share")))
+        };
+        data.unwrap_or_else(std::env::temp_dir)
+            .join("sweepersim/recordings")
+    })
+}
 pub fn example() -> PathBuf {
     root().join("scenes").join("bathroom").join("bathroom.json")
 }
