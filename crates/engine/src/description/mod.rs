@@ -82,6 +82,12 @@ pub struct Robot {
 }
 
 impl Robot {
+    /// Whether the description says where its panel keys are. One that says
+    /// nothing gets all three as the software's stand-ins.
+    pub(crate) fn keys_on_robot(&self) -> bool {
+        ["key_start", "key_home", "key_spot"].iter().any(|wire| self.wires.contains_key(*wire))
+    }
+
     /// The panel keys it has, of `start`, `dock` and `spot`: those its board
     /// wires, and all three for a description that wires none.
     pub(crate) fn buttons(&self) -> Vec<&'static str> {

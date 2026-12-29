@@ -133,13 +133,8 @@ impl Session {
             self.phase()
         )
     }
-    /// The keys are on the robot's board, or a firmware library's stand-ins.
     pub fn keys_title(&self) -> String {
-        if self.config.board() {
-            s::keys_title()
-        } else {
-            s::keys_software()
-        }
+        self.parts.keys_title()
     }
     /// A key or a phone command does something only while the run goes on.
     pub fn keys_act(&self) -> bool {

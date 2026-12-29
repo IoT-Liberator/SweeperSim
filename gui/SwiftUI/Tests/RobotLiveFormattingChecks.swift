@@ -210,6 +210,10 @@ private func checkColumnSample(api: TraceLibrary, callouts: [TwinCallout]) throw
         [tile.value ?? tile.unavailable, tile.note] == want, "\(name) tile \(i): \(tile.accessible)")
     }
   }
+  for (robot, want) in sample["keys_titles"] as! [String: String] {
+    let got = try RobotCatalog.robot(robot).keysTitle
+    precondition(got == want, "\(robot): \(got)")
+  }
   for test in sample["joints"] as! [[String: Any]] {
     let v = test["physics"] as! [String: Any]
     var s = PhysicsV1()

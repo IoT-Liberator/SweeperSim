@@ -489,6 +489,18 @@ mod tests {
     }
 
     #[test]
+    fn the_sample_heads_the_keys_as_the_mac_app_does() {
+        for (robot, want) in sample()["keys_titles"].as_object().unwrap() {
+            let config = crate::settings::Settings {
+                robot: robot.into(),
+                ..Default::default()
+            };
+            let parts = crate::parts::Parts::of(&crate::catalog::robot(robot).unwrap(), &config);
+            assert_eq!(parts.keys_title(), want.as_str().unwrap(), "{robot}");
+        }
+    }
+
+    #[test]
     fn the_sample_joints_read_as_the_mac_app_reads_them() {
         for case in sample()["joints"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();

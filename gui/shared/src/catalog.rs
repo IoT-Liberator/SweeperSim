@@ -54,6 +54,8 @@ pub struct Robot {
     pub library_robot_map: bool,
     /// The panel keys, of `start`, `dock` and `spot`.
     pub buttons: Vec<String>,
+    /// The description wires them.
+    pub keys_on_robot: bool,
     /// The parts a hand can take off it, each with whether it is on when a run
     /// starts.
     pub removable: Vec<(Removable, bool)>,
@@ -92,6 +94,7 @@ impl Robot {
             libraries_only: r.libraries_only,
             library_robot_map: r.library_robot_map,
             buttons: r.buttons.iter().map(|&key| key.into()).collect(),
+            keys_on_robot: r.keys_on_robot,
             removable: r.removable,
             offered,
             name: r.model.id,
