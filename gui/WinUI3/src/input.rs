@@ -172,6 +172,7 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         "Brushes",
         "RobotLayer",
         "Cloud",
+        "SidebarToggle",
         "Iso",
         "Overhead",
         "Follow",

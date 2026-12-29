@@ -72,6 +72,9 @@ struct PhysicsV1: Sendable, Equatable {
     revision += 1
   }
 
+  /// The newest sample at or before the MCU tick.
+  func sample(at tick: UInt64) -> PhysicsV1? { shared?.row(at: tick) }
+
   func samples(from start: UInt64, through end: UInt64) -> [PhysicsV1] {
     shared?.samples(from: start, through: end) ?? []
   }

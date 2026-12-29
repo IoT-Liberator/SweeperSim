@@ -7,12 +7,16 @@ import SwiftUI
 /// separate muted readings.
 
 struct RobotTwinSection: View {
+  /// The robot's name and the run's phase.
+  let title: String
   let robot: Result<RobotGeometry, Error>
   let readings: RobotReadings
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: L.robotTwin) { Text(L.robotSensorsFrom) }
+      // Under the title, so that a long name and phase are not cut off.
+      Text(title).font(.headline).lineLimit(2)
+      Text(L.robotSensorsFrom).font(.caption).foregroundStyle(.secondary)
       switch robot {
       case .success(let description):
         RobotTwin(robot: description, reading: readings.reading, bumperContact: readings.bumperContact)

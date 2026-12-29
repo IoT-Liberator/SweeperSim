@@ -7,7 +7,8 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
     NavigationView, Primitives::ToggleButton,
 };
 use naui_winui3::Microsoft::UI::Xaml::{
-    ElementTheme, FocusState, RoutedEventHandler, UIElement, Visibility,
+    Controls::ToolTipService, DependencyObject, ElementTheme, FocusState, RoutedEventHandler,
+    UIElement, Visibility,
 };
 use sweepersim_gui_shared::parts::{command_title, RobotCommand};
 use windows::Foundation::{IReference, PropertyValue};
@@ -27,6 +28,18 @@ fn focus_play_after_the_click() -> Result<()> {
         })
     }))?;
     Ok(())
+}
+
+/// The text shown while the pointer rests on `element`; none takes it away.
+pub(crate) fn tooltip(element: &impl Interface, text: Option<&str>) -> Result<()> {
+    let element = element.cast::<DependencyObject>()?;
+    match text {
+        Some(text) => ToolTipService::SetToolTip(
+            &element,
+            &PropertyValue::CreateString(&HSTRING::from(text))?,
+        ),
+        None => ToolTipService::SetToolTip(&element, None::<&IInspectable>),
+    }
 }
 
 impl Screen {
@@ -165,6 +178,7 @@ impl Screen {
             self.show_preview_controls()?;
         }
         // The robot's column is the same on every page but MCU Focus.
+        self.show("Sidebar", focus || self.checked("SidebarToggle")?)?;
         self.show("RobotPanel", !focus)?;
         self.show("Telemetry", !focus)?;
         self.show("Activity", focus)?;
@@ -225,6 +239,7 @@ impl Screen {
         let bench = self.sim.config.bench();
         self.show("Bench", bench && running)?;
         self.show("RobotKeys", !bench)?;
+        self.block("KeysTitle", &self.sim.keys_title())?;
         for (name, shown) in ["Start", "Home", "Spot"].into_iter().zip(parts.keys) {
             self.show(name, shown)?;
         }
@@ -240,10 +255,10 @@ impl Screen {
             ("Send", parts.console_input && running),
             ("UntilReply", bench && running),
             ("UntilImu", bench && running),
-            ("Start", !bench && running),
-            ("Home", !bench && running),
-            ("Spot", !bench && running),
-            ("PhoneCommands", running),
+            ("Start", !bench && self.sim.keys_act()),
+            ("Home", !bench && self.sim.keys_act()),
+            ("Spot", !bench && self.sim.keys_act()),
+            ("PhoneCommands", self.sim.keys_act()),
             ("Speed", !board),
             ("Label", self.stage.has_plate()),
         ] {

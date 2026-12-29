@@ -5,6 +5,7 @@ pub mod brush_floor;
 pub mod catalog;
 pub mod choices;
 pub mod chunks;
+pub mod column;
 pub mod consoles;
 pub mod drawing;
 mod electrical;

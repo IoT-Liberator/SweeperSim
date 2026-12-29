@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The microcontroller and what hangs on it, with the values on each line.
 use super::{Ink::*, Surface};
-use crate::{geometry::Part, readouts::reading, strings as s, units, Session};
+use crate::{strings as s, units, Session};
 
 pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     if w < 300. || h < 160. {
@@ -201,8 +201,19 @@ fn nodes(s: &Session, bus: usize) -> [Node; 9] {
             s::sensor_bumper(),
             bumper,
             "GPIO",
-            reading(s.live, Part::Bumper),
+            bumper_state(s),
             bus == 9,
         ),
     ]
+}
+
+/// The bumper in one word, for a box of the diagram.
+fn bumper_state(s: &Session) -> String {
+    if s.live.sequence == 0 {
+        s::sensor_value_no_signal()
+    } else if s.live.bumper == 0 {
+        s::sensor_value_clear()
+    } else {
+        s::sensor_value_contact()
+    }
 }

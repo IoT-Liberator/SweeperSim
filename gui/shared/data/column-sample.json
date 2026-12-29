@@ -1,0 +1,633 @@
+{
+ "rows": [
+  {
+   "name": "full",
+   "live": {
+    "sequence": 1,
+    "flags": 3967,
+    "x": 1.25,
+    "y": -4.5,
+    "yaw": 1.5707963267948966,
+    "rpm": 300,
+    "rays": 17,
+    "forward": -0.245,
+    "yaw_rate": 0.875,
+    "cliff": 10,
+    "cliff_adc": [
+     2300,
+     301,
+     300,
+     302
+    ],
+    "wall": 1794,
+    "bumper": 2,
+    "travel_mm": 4.75,
+    "rim": [
+     0.125,
+     -0.25
+    ],
+    "duty": [
+     -0.25,
+     0.5
+    ],
+    "pulses": [
+     123456,
+     654321
+    ],
+    "imu_hz": 100,
+    "raw_gyro": [
+     1024,
+     -512,
+     -1024
+    ],
+    "raw_accel": [
+     -2048,
+     1024,
+     16384
+    ]
+   },
+   "parts": {
+    "cliff0": [
+     "floor · ADC 2300",
+     "normal"
+    ],
+    "cliff1": [
+     "drop · ADC 301",
+     "alert"
+    ],
+    "cliff2": [
+     "floor · ADC 300",
+     "normal"
+    ],
+    "cliff3": [
+     "drop · ADC 302",
+     "alert"
+    ],
+    "dock": [
+     "not modelled",
+     "not modelled"
+    ],
+    "wall": [
+     "ADC 1794",
+     "normal"
+    ],
+    "bumper": [
+     "L open R closed\n4.75 mm",
+     "alert"
+    ],
+    "imu": [
+     "ω 1.09 -0.55 -1.09\na -1.23 0.61 9.81",
+     "normal"
+    ],
+    "wheel0": [
+     "+125 mm/s -25.0 %\n123456 pulses",
+     "normal"
+    ],
+    "wheel1": [
+     "-250 mm/s 50.0 %\n654321 pulses",
+     "normal"
+    ],
+    "lidar": [
+     "300 rpm · active",
+     "normal"
+    ]
+   },
+   "tiles": [
+    [
+     "1.25 · -4.50 m",
+     "Yaw 90.0°"
+    ],
+    [
+     "-245 · 0.88",
+     "mm/s · rad/s"
+    ],
+    [
+     "-25.0 / 50.0",
+     "left / right, %"
+    ],
+    [
+     "123456 / 654321",
+     "pulses · left / right"
+    ],
+    [
+     "-1.09",
+     "Z rad/s · DRDY 100 Hz"
+    ],
+    [
+     "17 rays",
+     "300 rpm · active"
+    ]
+   ]
+  },
+  {
+   "name": "at the dock",
+   "live": {
+    "sequence": 1,
+    "flags": 36773759,
+    "x": 1.25,
+    "y": -4.5,
+    "yaw": 1.5707963267948966,
+    "rpm": 300,
+    "rays": 17,
+    "forward": -0.245,
+    "yaw_rate": 0.875,
+    "cliff": 10,
+    "cliff_adc": [
+     2300,
+     301,
+     300,
+     302
+    ],
+    "wall": 1794,
+    "bumper": 2,
+    "travel_mm": 4.75,
+    "rim": [
+     0.125,
+     -0.25
+    ],
+    "duty": [
+     -0.25,
+     0.5
+    ],
+    "pulses": [
+     123456,
+     654321
+    ],
+    "imu_hz": 100,
+    "raw_gyro": [
+     1024,
+     -512,
+     -1024
+    ],
+    "raw_accel": [
+     -2048,
+     1024,
+     16384
+    ]
+   },
+   "parts": {
+    "dock": [
+     "L 1 · T 3 · R 2",
+     "normal"
+    ]
+   },
+   "tiles": []
+  },
+  {
+   "name": "no IMU, no scanner",
+   "live": {
+    "sequence": 1,
+    "flags": 3908,
+    "x": 1.25,
+    "y": -4.5,
+    "yaw": 1.5707963267948966,
+    "rpm": 300,
+    "rays": 17,
+    "forward": -0.245,
+    "yaw_rate": 0.875,
+    "cliff": 10,
+    "cliff_adc": [
+     2300,
+     301,
+     300,
+     302
+    ],
+    "wall": 1794,
+    "bumper": 0,
+    "travel_mm": 4.75,
+    "rim": [
+     0.125,
+     -0.25
+    ],
+    "duty": [
+     -0.25,
+     0.5
+    ],
+    "pulses": [
+     123456,
+     654321
+    ],
+    "imu_hz": 100,
+    "raw_gyro": [
+     1024,
+     -512,
+     -1024
+    ],
+    "raw_accel": [
+     -2048,
+     1024,
+     16384
+    ]
+   },
+   "parts": {
+    "lidar": [
+     "not modelled",
+     "not modelled"
+    ],
+    "imu": [
+     "no signal",
+     "no signal"
+    ],
+    "wall": [
+     "no signal",
+     "no signal"
+    ],
+    "bumper": [
+     "L open R open\n4.75 mm",
+     "normal"
+    ]
+   },
+   "tiles": [
+    [
+     "1.25 · -4.50 m",
+     "Yaw 90.0°"
+    ],
+    [
+     "-245 · 0.88",
+     "mm/s · rad/s"
+    ],
+    [
+     "-25.0 / 50.0",
+     "left / right, %"
+    ],
+    [
+     "123456 / 654321",
+     "pulses · left / right"
+    ],
+    [
+     "no signal",
+     "Z rad/s · DRDY"
+    ],
+    [
+     "not modelled",
+     "rpm · state"
+    ]
+   ]
+  },
+  {
+   "name": "a firmware library",
+   "live": {
+    "sequence": 1,
+    "flags": 2944,
+    "x": 1.25,
+    "y": -4.5,
+    "yaw": 1.5707963267948966,
+    "rpm": 300,
+    "rays": 17,
+    "forward": -0.245,
+    "yaw_rate": 0.875,
+    "cliff": 10,
+    "cliff_adc": [
+     2300,
+     301,
+     300,
+     302
+    ],
+    "wall": 1794,
+    "bumper": 0,
+    "travel_mm": 4.75,
+    "rim": [
+     0.125,
+     -0.25
+    ],
+    "duty": [
+     -0.25,
+     0.5
+    ],
+    "pulses": [
+     123456,
+     654321
+    ],
+    "imu_hz": 100,
+    "raw_gyro": [
+     1024,
+     -512,
+     -1024
+    ],
+    "raw_accel": [
+     -2048,
+     1024,
+     16384
+    ]
+   },
+   "parts": {
+    "cliff0": [
+     "floor · bit 0",
+     "normal"
+    ],
+    "cliff1": [
+     "drop · bit 1",
+     "alert"
+    ],
+    "cliff2": [
+     "not modelled",
+     "not modelled"
+    ],
+    "wall": [
+     "not modelled",
+     "not modelled"
+    ]
+   },
+   "tiles": []
+  },
+  {
+   "name": "silent",
+   "live": {
+    "sequence": 0,
+    "flags": 3967,
+    "x": 1.25,
+    "y": -4.5,
+    "yaw": 1.5707963267948966,
+    "rpm": 300,
+    "rays": 17,
+    "forward": -0.245,
+    "yaw_rate": 0.875,
+    "cliff": 10,
+    "cliff_adc": [
+     2300,
+     301,
+     300,
+     302
+    ],
+    "wall": 1794,
+    "bumper": 2,
+    "travel_mm": 4.75,
+    "rim": [
+     0.125,
+     -0.25
+    ],
+    "duty": [
+     -0.25,
+     0.5
+    ],
+    "pulses": [
+     123456,
+     654321
+    ],
+    "imu_hz": 100,
+    "raw_gyro": [
+     1024,
+     -512,
+     -1024
+    ],
+    "raw_accel": [
+     -2048,
+     1024,
+     16384
+    ]
+   },
+   "parts": {
+    "cliff0": [
+     "no signal",
+     "no signal"
+    ],
+    "cliff1": [
+     "no signal",
+     "no signal"
+    ],
+    "cliff2": [
+     "no signal",
+     "no signal"
+    ],
+    "cliff3": [
+     "no signal",
+     "no signal"
+    ],
+    "dock": [
+     "no signal",
+     "no signal"
+    ],
+    "wall": [
+     "no signal",
+     "no signal"
+    ],
+    "bumper": [
+     "no signal",
+     "no signal"
+    ],
+    "imu": [
+     "no signal",
+     "no signal"
+    ],
+    "wheel0": [
+     "no signal",
+     "no signal"
+    ],
+    "wheel1": [
+     "no signal",
+     "no signal"
+    ],
+    "lidar": [
+     "no signal",
+     "no signal"
+    ]
+   },
+   "tiles": [
+    [
+     "no signal",
+     "X · Y · Yaw"
+    ],
+    [
+     "no signal",
+     "mm/s · rad/s"
+    ],
+    [
+     "no signal",
+     "left / right, %"
+    ],
+    [
+     "no signal",
+     "pulses · left / right"
+    ],
+    [
+     "no signal",
+     "Z rad/s · DRDY"
+    ],
+    [
+     "no signal",
+     "rpm · state"
+    ]
+   ]
+  }
+ ],
+ "joints": [
+  {
+   "name": "all modelled",
+   "physics": {
+    "pitch": 0.01,
+    "roll": -1e-07,
+    "yaw_rate": 0.875,
+    "bumper": -0.002,
+    "cap": 0.0,
+    "swivel": 3.5,
+    "roller": 7.0,
+    "rpm": 300,
+    "head": 1.0,
+    "angle": [
+     1.0,
+     -4.0
+    ],
+    "speed": [
+     10.0,
+     -10.0
+    ],
+    "load": [
+     12.345,
+     0.0
+    ],
+    "suspension": [
+     0.00125,
+     -0.0005
+    ],
+    "flags": 49
+   },
+   "rows": [
+    [
+     "Pitch °",
+     "0.57"
+    ],
+    [
+     "Roll °",
+     "0.00"
+    ],
+    [
+     "Yaw rate rad/s",
+     "0.88"
+    ],
+    [
+     "Bumper mm",
+     "2.00"
+    ],
+    [
+     "Scanner cap mm",
+     "0.00"
+    ],
+    [
+     "Castor °",
+     "-159.5"
+    ],
+    [
+     "Roller °",
+     "41.1"
+    ],
+    [
+     "LiDAR rpm",
+     "300"
+    ],
+    [
+     "Bearing °",
+     "57.3"
+    ],
+    [
+     "Angle °",
+     "57.3",
+     "130.8"
+    ],
+    [
+     "Speed rpm",
+     "95.5",
+     "-95.5"
+    ],
+    [
+     "Load N",
+     "12.35",
+     "0.00"
+    ],
+    [
+     "Suspension mm",
+     "1.25",
+     "-0.50"
+    ]
+   ]
+  },
+  {
+   "name": "no scanner, no roller",
+   "physics": {
+    "pitch": 0.01,
+    "roll": -1e-07,
+    "yaw_rate": 0.875,
+    "bumper": -0.002,
+    "cap": 0.0,
+    "swivel": 3.5,
+    "roller": 7.0,
+    "rpm": 300,
+    "head": 1.0,
+    "angle": [
+     1.0,
+     -4.0
+    ],
+    "speed": [
+     10.0,
+     -10.0
+    ],
+    "load": [
+     12.345,
+     0.0
+    ],
+    "suspension": [
+     0.00125,
+     -0.0005
+    ],
+    "flags": 0
+   },
+   "rows": [
+    [
+     "Pitch °",
+     "0.57"
+    ],
+    [
+     "Roll °",
+     "0.00"
+    ],
+    [
+     "Yaw rate rad/s",
+     "0.88"
+    ],
+    [
+     "Bumper mm",
+     "2.00"
+    ],
+    [
+     "Scanner cap mm",
+     "not modelled"
+    ],
+    [
+     "Castor °",
+     "-159.5"
+    ],
+    [
+     "Roller °",
+     "not modelled"
+    ],
+    [
+     "LiDAR rpm",
+     "not modelled"
+    ],
+    [
+     "Bearing °",
+     "not modelled"
+    ],
+    [
+     "Angle °",
+     "57.3",
+     "130.8"
+    ],
+    [
+     "Speed rpm",
+     "95.5",
+     "-95.5"
+    ],
+    [
+     "Load N",
+     "12.35",
+     "0.00"
+    ],
+    [
+     "Suspension mm",
+     "1.25",
+     "-0.50"
+    ]
+   ]
+  }
+ ]
+}

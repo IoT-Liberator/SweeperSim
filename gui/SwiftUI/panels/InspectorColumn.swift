@@ -16,12 +16,13 @@ struct InspectorColumn: View {
 
   var body: some View {
     let readings = RobotReadings(
-      running: run.running, sample: live.latest, pose: live.latest == nil ? run.livePose : nil, scanner: run.scanner,
+      running: run.running, sample: live.latest, pose: live.latest == nil || run.isBench ? run.livePose : nil,
+      scanner: run.scanner,
       rays: run.scanBeamCount, drdy: run.imuReads,
       bench: run.isBench ? run.bench : nil, imuBus: run.motorController ? "SPI2" : nil)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
-        RobotTwinSection(robot: ui.geometry, readings: readings)
+        RobotTwinSection(title: "\(run.robot.title)  ·  \(run.phase)", robot: ui.geometry, readings: readings)
         // The bench has no panel keys to press; it has the drive setpoints.
         if run.isBench {
           BenchDrive(run: run)
@@ -30,7 +31,7 @@ struct InspectorColumn: View {
         }
         if !run.commands.isEmpty { PhoneCommandMenu(run: run) }
         Telemetry(tiles: readings.tiles)
-        if ui.screen.showsJoints { JointPositions(history: run.physics) }
+        if ui.screen.showsJoints { JointPositions(history: run.physics, view: ui.physics) }
       }
       .padding(16)
     }

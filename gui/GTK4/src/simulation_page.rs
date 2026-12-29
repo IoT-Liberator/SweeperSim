@@ -164,6 +164,9 @@ pub(crate) struct RobotCard {
     pub(crate) twin: gtk::DrawingArea,
     pub(crate) title: gtk::Label,
     pub(crate) key_buttons: Vec<gtk::Button>,
+    /// The keys' heading, and all of them with the line above.
+    pub(crate) keys_title: gtk::Label,
+    pub(crate) keys: gtk::Box,
     /// The drop-down of the phone app's commands and what it lists.
     pub(crate) commands: gtk::Box,
     pub(crate) command_list: gio::Menu,
@@ -190,10 +193,12 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     });
     areas.push(twin.clone());
     twin.set_content_height(217);
+    hover(state, &twin);
     robot.append(&twin);
     let keys = bx(H, 3);
     pad(&keys, 4);
-    keys.append(&label(&s::shortcut_physical_keys(), "caption"));
+    let keys_title = label(&s::keys_title(), "caption");
+    keys.append(&keys_title);
     let mut key_buttons = vec![];
     for (ch, txt, key) in [
         (
@@ -220,8 +225,10 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
         keys.append(&b);
         key_buttons.push(b);
     }
-    robot.append(&gtk::Separator::new(H));
-    robot.append(&keys);
+    let key_row = bx(V, 0);
+    key_row.append(&gtk::Separator::new(H));
+    key_row.append(&keys);
+    robot.append(&key_row);
     details.append(&robot);
     let (commands, command_list) = command_menu(state);
     details.append(&commands);
@@ -230,9 +237,26 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
         twin,
         title,
         key_buttons,
+        keys_title,
+        keys: key_row,
         commands,
         command_list,
     }
+}
+
+/// The long form of the label under the pointer.
+fn hover(state: &Shared, twin: &gtk::DrawingArea) {
+    let state = state.clone();
+    twin.set_has_tooltip(true);
+    twin.connect_query_tooltip(move |area, x, y, keyboard, tooltip| {
+        let ui = state.borrow();
+        let (w, h) = (area.width().into(), area.height().into());
+        let told = ui.run.as_ref().filter(|_| !keyboard).and_then(|run| {
+            sweepersim_gui_shared::drawing::twin_hover(run, w, h, x.into(), y.into())
+        });
+        tooltip.set_text(told.as_deref());
+        told.is_some()
+    });
 }
 
 /// A drop-down, so that no command is taken for a physical key; hidden while
@@ -348,6 +372,7 @@ pub(crate) fn telemetry_card(
         value.add_css_class("caption-heading");
         let detail = label("", "caption");
         detail.add_css_class("secondary");
+        detail.add_css_class("numeric");
         for l in [&value, &detail] {
             l.set_wrap(true);
             l.set_wrap_mode(gtk::pango::WrapMode::WordChar);

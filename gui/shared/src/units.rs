@@ -15,11 +15,20 @@ pub fn degrees(radians: f64) -> String {
 pub fn millimetres_per_second(metres_per_second: f64) -> String {
     fixed(metres_per_second * 1000., 0)
 }
+/// As [`millimetres_per_second`], with the sign told either way.
+pub fn signed_millimetres_per_second(metres_per_second: f64) -> String {
+    let text = fixed(metres_per_second * 1000., 0);
+    if text.starts_with('-') {
+        text
+    } else {
+        format!("+{text}")
+    }
+}
 pub fn radians_per_second(rate: f64) -> String {
     fixed(rate, 2)
 }
 /// `value` to so many places, and no minus before a zero.
-fn fixed(value: f64, places: usize) -> String {
+pub fn fixed(value: f64, places: usize) -> String {
     let text = format!("{value:.places$}");
     match text.strip_prefix('-') {
         Some(rest) if rest.bytes().all(|b| b == b'0' || b == b'.') => rest.to_owned(),

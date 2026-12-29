@@ -23,6 +23,9 @@ pub(crate) struct Transfers {
     pub gaps: Vec<(u64, Option<u64>)>,
 }
 
+/// The analyzer's channel of the IMU's data-ready edges.
+pub const DRDY: usize = 5;
+
 /// The analyzer's channel of the pin channel `name`, which is `slot.pin` or the
 /// pin alone; none it does not draw.
 fn channel(name: &str) -> Option<usize> {
