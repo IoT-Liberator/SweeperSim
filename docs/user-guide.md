@@ -164,6 +164,7 @@ dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
 | Option | Meaning |
 | --- | --- |
 | `--scene FILE` | Scene |
+| `--robot NAME` | The robot, by its built-in name or a description file |
 | `--library FILE` | One library for the whole robot |
 | `--mcu FILE`, `--nav FILE` | One library for each processor |
 | `--flash FILE` (`--firmware`) | STM32 image; alone it starts the MCU bench |
