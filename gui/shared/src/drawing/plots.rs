@@ -91,7 +91,13 @@ pub fn logic(
             p.rect((7., y + 2.), 3., step - 4., color);
             p.fitted(14., y, &lane.name, x - 48., Text);
             if let Some(value) = lane.value {
-                p.text((x - 5., y), &format!("{value:02X}"), 12., Muted, 1.)
+                // A line is high or low, a byte is two digits.
+                let shown = if lane.level {
+                    value.to_string()
+                } else {
+                    format!("{value:02X}")
+                };
+                p.text((x - 5., y), &shown, 12., Muted, 1.)
             }
             let b = y + step - 2.;
             p.line((x, b), (w - 8., b), Edge, 0.8);

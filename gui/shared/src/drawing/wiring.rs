@@ -82,7 +82,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
 fn mcu(p: &mut impl Surface, s: &Session, x: f64, y: f64, h: f64, chip: f64) {
     let outer = x - chip / 2.;
     p.card(outer, 10., chip, h - 20., Edge, Tile);
-    let (name, core) = (s.chip_names().0, s.processor_title());
+    let (name, core) = (s.chip_names().0, s.core_name());
     p.text(
         (x, y - 65.),
         &name,

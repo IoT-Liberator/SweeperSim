@@ -31,8 +31,10 @@ impl Session {
 
     /// The CPU card's title: the core the robot's description gives its MCU.
     pub fn processor_title(&self) -> String {
-        let core = self.mcu_chip.core.clone();
-        s::mcu_emulated_core(&core.unwrap_or_else(s::term_mcu))
+        s::mcu_emulated_core(&self.core_name())
+    }
+    pub(crate) fn core_name(&self) -> String {
+        self.mcu_chip.core.clone().unwrap_or_else(s::term_mcu)
     }
     /// The chips as the description names them: the MCU's and the Linux one's.
     pub(crate) fn chip_names(&self) -> (String, String) {
