@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 struct Controls {
     speeds: Vec<f64>,
+    inspector_pages: Vec<String>,
     run_step_ns: u64,
     analyzer_spans_ms: Vec<u64>,
     zoom_min: f64,
@@ -60,6 +61,32 @@ pub fn span(index: usize) -> f64 {
 pub fn zoom(zoom: f64) -> f64 {
     zoom.clamp(controls().zoom_min, controls().zoom_max)
 }
+/// The names of the inspector's pages, in their order.
+pub fn inspector_pages() -> Vec<String> {
+    controls()
+        .inspector_pages
+        .iter()
+        .map(|id| match id.as_str() {
+            "chassis" => s::inspector_page_chassis(),
+            "motors" => s::inspector_page_motors(),
+            "imu" => s::inspector_page_imu(),
+            "sensors" => s::inspector_page_sensors(),
+            "processors" => s::inspector_page_processors(),
+            "power" => s::inspector_page_power(),
+            other => panic!("data/controls.json names no inspector page: {other}"),
+        })
+        .collect()
+}
+
+/// The place of the page `id` among them.
+pub fn inspector_page(id: &str) -> u32 {
+    let at = controls()
+        .inspector_pages
+        .iter()
+        .position(|page| page == id);
+    at.expect("a page of data/controls.json") as u32
+}
+
 /// The 3D Model's zoom, within its limits.
 pub fn model_zoom(zoom: f64) -> f64 {
     zoom.clamp(controls().model_zoom_min, controls().model_zoom_max)

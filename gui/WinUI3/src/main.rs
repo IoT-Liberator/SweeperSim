@@ -241,7 +241,11 @@ impl Screen {
             "InspectWindow" | "FullCpu" | "ModelInspect" => {
                 self.open_panel(false)?;
                 if let Some(panel) = &self.inspector {
-                    panel.choose_inspector(if cmd == "FullCpu" { 4 } else { 1 })?;
+                    panel.choose_inspector(choices::inspector_page(match cmd {
+                        "FullCpu" => "processors",
+                        "ModelInspect" => "chassis",
+                        _ => "motors",
+                    }) as usize)?;
                 }
             }
             "OpenScene" => self.click("Sim")?,

@@ -576,6 +576,7 @@ fn a_bench_shows_what_its_chip_writes_to_the_console() {
 #[test]
 fn the_bumper_travel_is_shown_in_millimetres() {
     let mut s = bench();
+    s.live.sequence = 1;
     s.live.travel_mm = 2.5;
     let report = s.report(1, 0);
     let travel = report

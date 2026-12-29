@@ -128,13 +128,14 @@ impl Screen {
         }
         if let Some(panel) = &self.inspector {
             let mode = panel.selected("Inspector")? as u32;
-            if mode == 5 {
+            if mode == sweepersim_gui_shared::choices::inspector_page("power") {
                 if let Err(e) = self.sim.electrical() {
                     self.problem = e;
                 }
             }
             let slider = get::<Slider>(&panel.root, "Seek")?;
-            slider.cast::<Control>()?.SetIsEnabled(mode == 0)?;
+            let chassis = sweepersim_gui_shared::choices::inspector_page("chassis");
+            slider.cast::<Control>()?.SetIsEnabled(mode == chassis)?;
             let tick = self.sim.history_tick(slider.Value()? / 1000.);
             panel.set("Details", &self.sim.report(mode, tick))?;
         }

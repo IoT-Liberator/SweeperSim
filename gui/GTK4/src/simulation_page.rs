@@ -352,7 +352,7 @@ pub(crate) fn telemetry_card(
     bar.set_margin_start(10);
     bar.append(&label(&s::telemetry_title(), "heading"));
     bar.append(&flex());
-    let inspector = inspector_tab(state, win, 1);
+    let inspector = inspector_tab(state, win, choices::inspector_page("motors"));
     inspector.set_label(&format!("{}  ›", s::inspector_full()));
     inspector.add_css_class("caption-heading");
     inspector.add_css_class("accent");

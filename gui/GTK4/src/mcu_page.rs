@@ -124,7 +124,7 @@ pub(crate) fn focus_page(
         .iter()
         .map(|_| Line::new(&processor))
         .collect();
-    let more = inspector_tab(state, win, 4);
+    let more = inspector_tab(state, win, choices::inspector_page("processors"));
     more.set_label(&format!("{}  ›", s::mcu_all_registers()));
     more.add_css_class("accent");
     more.add_css_class("caption-heading");

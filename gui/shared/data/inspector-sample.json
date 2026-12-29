@@ -1,0 +1,285 @@
+{
+  "chassis": [
+    {
+      "count": 1234,
+      "events": 3,
+      "lost": 2,
+      "name": "held",
+      "page": "T+12.3456 s\n1234 samples   2 samples lost   3 events lost\n\nPitch °                 0.57\nRoll °                  0.00\nYaw rate rad/s          0.88\nBumper mm               2.00\nScanner cap mm          0.00\nCastor °              -159.5\nRoller °                41.1\nLiDAR rpm                300\nBearing °               57.3\n\n                        Left       Right\nAngle °                 57.3       130.8\nSpeed rpm               95.5       -95.5\nLoad N                 12.35        0.00\nSuspension mm           1.25       -0.50",
+      "physics": {
+        "accel": [
+          0.1,
+          -0.25,
+          9.81
+        ],
+        "angle": [
+          1.0,
+          -4.0
+        ],
+        "bumper": -0.002,
+        "cap": 0.0,
+        "flags": 49,
+        "head": 1.0,
+        "load": [
+          12.345,
+          0.0
+        ],
+        "ns": 12345600000,
+        "pitch": 0.01,
+        "roll": -1e-7,
+        "roller": 7.0,
+        "rpm": 300,
+        "speed": [
+          10.0,
+          -10.0
+        ],
+        "suspension": [
+          0.00125,
+          -0.0005
+        ],
+        "swivel": 3.5,
+        "yaw_rate": 0.875
+      }
+    },
+    {
+      "count": 0,
+      "events": 0,
+      "lost": 0,
+      "name": "empty",
+      "page": "T+0.0000 s\n0 samples   0 samples lost\n\nno signal",
+      "physics": {}
+    }
+  ],
+  "counters": [
+    {
+      "counters": {},
+      "name": "none",
+      "page": "No Linux CPU counters yet"
+    },
+    {
+      "counters": {
+        "ap_instructions": "1200",
+        "clock_gap": "0.010 ms · In sync",
+        "led_pwm": "12.5 %"
+      },
+      "name": "some",
+      "page": "ap_instructions       1200\nclock_gap             0.010 ms · In sync\nled_pwm               12.5 %"
+    }
+  ],
+  "imu": [
+    {
+      "live": {
+        "bumper": 2,
+        "cliff": 10,
+        "cliff_adc": [
+          2300,
+          301,
+          300,
+          302
+        ],
+        "duty": [
+          -0.25,
+          0.5
+        ],
+        "flags": 3967,
+        "forward": -0.245,
+        "imu_hz": 100,
+        "pulses": [
+          123456,
+          654321
+        ],
+        "raw_accel": [
+          -2048,
+          1024,
+          16384
+        ],
+        "raw_gyro": [
+          1024,
+          -512,
+          -1024
+        ],
+        "rays": 17,
+        "rim": [
+          0.125,
+          -0.25
+        ],
+        "rpm": 300,
+        "sequence": 1,
+        "travel_mm": 4.75,
+        "wall": 1794,
+        "x": 1.25,
+        "y": -4.5,
+        "yaw": 1.5707963267948966,
+        "yaw_rate": 0.875
+      },
+      "name": "full",
+      "page": "IMU 100 Hz\nGyroscope    1024 -512 -1024\nAcceleration -2048 1024 16384\nBody         0.10 -0.25 9.81 m/s²\nLiDAR        300 rpm · 17 rays\nBearing      120.0°\nPlane        0.0921 m\nBin          41.5 / 360",
+      "physics": {
+        "accel": [
+          0.1,
+          -0.25,
+          9.81
+        ]
+      },
+      "truth": {
+        "bin": 41.5,
+        "bins": 360,
+        "head": 1.5707963267948966,
+        "scanner_z": 0.0921,
+        "yaw": 0.5235987755982988
+      }
+    },
+    {
+      "live": {},
+      "name": "no sample",
+      "page": "no signal",
+      "physics": null,
+      "truth": {}
+    }
+  ],
+  "motors": [
+    {
+      "live": {
+        "bumper": 2,
+        "cliff": 10,
+        "cliff_adc": [
+          2300,
+          301,
+          300,
+          302
+        ],
+        "duty": [
+          -0.25,
+          0.5
+        ],
+        "flags": 3967,
+        "forward": -0.245,
+        "imu_hz": 100,
+        "pulses": [
+          123456,
+          654321
+        ],
+        "raw_accel": [
+          -2048,
+          1024,
+          16384
+        ],
+        "raw_gyro": [
+          1024,
+          -512,
+          -1024
+        ],
+        "rays": 17,
+        "rim": [
+          0.125,
+          -0.25
+        ],
+        "rpm": 300,
+        "sequence": 1,
+        "travel_mm": 4.75,
+        "wall": 1794,
+        "x": 1.25,
+        "y": -4.5,
+        "yaw": 1.5707963267948966,
+        "yaw_rate": 0.875
+      },
+      "name": "full",
+      "page": "Position     1.25   -4.50 m\nHeading      90.0°\nVelocity     -245 mm/s\nYaw rate     0.88 rad/s\nWheel PWM    -25.0 / 50.0 %\nRims         125 / -250 mm/s\nEncoders     123456 / 654321\nTravel       4.75 mm\nLiDAR        300 rpm"
+    },
+    {
+      "live": {},
+      "name": "no sample",
+      "page": "no signal"
+    }
+  ],
+  "power": [
+    {
+      "electrical": {
+        "available": 7,
+        "compass": [
+          {
+            "addr": 13,
+            "ap": 48000000,
+            "gain": 30.0,
+            "meta": 33,
+            "tick": 72000,
+            "x": 300,
+            "y": -150,
+            "z": 600
+          },
+          {
+            "addr": 30,
+            "ap": 24000000,
+            "gain": 30.0,
+            "meta": 2,
+            "tick": 72000,
+            "x": 1,
+            "y": 2,
+            "z": 3
+          }
+        ],
+        "count": 10,
+        "epoch": 2,
+        "flags": 495,
+        "tick": 144000000,
+        "values": [
+          0.5,
+          -0.25,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1500,
+          0.8,
+          14.4,
+          0.6,
+          0.75,
+          19.0,
+          1.2,
+          3.3
+        ]
+      },
+      "name": "full",
+      "page": "Epoch 2 · 10 samples · MCU T+2.000 s\nWheel PWM   50.0 / -25.0 %\nFan         1500 Hz\nMotor load  0.800 A\nBattery     14.40 V   0.600 A   75.0 %\nDock input  19.00 V   1.200 A\nSeated off  Rated on  Gate on  Pilot on  Cut off  \nDetector    3.30 V\n\nQMC 0  0x0D · MCU 0.001 s · AP 2.000 s\nXYZ  10.00  -5.00  20.00 µT\nRaw  300  -150  600\n\nQMC 1  0x1E · MCU 0.001 s · AP 1.000 s\nOverflow\nRaw  1  2  3"
+    },
+    {
+      "electrical": {
+        "available": 0,
+        "compass": [
+          {},
+          {}
+        ],
+        "count": 0,
+        "epoch": 1,
+        "flags": 0,
+        "tick": 0,
+        "values": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "name": "no channel",
+      "page": "Epoch 1 · 0 samples · MCU T+0.000 s\n\nQMC 0  No reads\n\nQMC 1  No reads"
+    }
+  ]
+}

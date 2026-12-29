@@ -2,6 +2,7 @@
 //! What the reader chose, as far as a drawing or a text follows it.
 use crate::window::Ui;
 use crate::State;
+use adw::prelude::*;
 use gtk::glib::GString;
 use sweepersim_gui_shared::refresh::Stands;
 use sweepersim_gui_shared::robot_model::Camera;
@@ -27,7 +28,7 @@ pub(crate) struct Choices {
     dark: bool,
     pages: [Option<GString>; 3],
     narrow: bool,
-    inspector: Option<u32>,
+    inspector: Option<(u32, f64)>,
 }
 
 impl Choices {
@@ -51,7 +52,10 @@ impl Choices {
             dark: adw::StyleManager::default().is_dark(),
             pages: [main, trace, dock],
             narrow,
-            inspector: s.inspector.as_ref().map(|(_, page, _)| page.selected()),
+            inspector: s
+                .inspector
+                .as_ref()
+                .map(|(_, page, seek, _)| (page.selected(), seek.value())),
         }
     }
 }

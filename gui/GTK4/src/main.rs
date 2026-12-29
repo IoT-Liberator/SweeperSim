@@ -58,7 +58,7 @@ pub(crate) struct State {
     pub(crate) bus: usize,
     /// The analyzer's chosen channel; all of them without one.
     pub(crate) lane: Option<usize>,
-    pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Label)>,
+    pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Scale, gtk::Label)>,
     pub(crate) drawn: u32,
     /// The robot shown on the 3D Model page has a rating plate.
     pub(crate) plate: bool,

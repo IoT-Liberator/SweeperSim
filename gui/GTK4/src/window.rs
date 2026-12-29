@@ -599,8 +599,10 @@ impl Ui {
                 shown.set_label(&format!("{} / {}", table.shown, table.total));
                 update_text(bytes, &table.rows);
             }
-            if let Some((_, sel, l)) = &s.inspector {
-                l.set_label(&e.report(sel.selected(), s.cursor));
+            if let Some((_, page, seek, text)) = &s.inspector {
+                // Only the joints have a history.
+                seek.set_sensitive(page.selected() == choices::inspector_page("chassis"));
+                text.set_label(&e.report(page.selected(), e.history_tick(seek.value())));
             }
         }
     }
