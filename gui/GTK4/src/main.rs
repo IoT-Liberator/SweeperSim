@@ -284,7 +284,7 @@ fn main() -> glib::ExitCode {
     // the tiles of a picture that OpenGL drew, as our 3D views are, then come out of
     // place; drawn with OpenGL throughout they do not.
     if std::env::var_os("GSK_RENDERER").is_none() {
-        std::env::set_var("GSK_RENDERER", "ngl");
+        std::env::set_var("GSK_RENDERER", "gl");
     }
     let app = adw::Application::builder()
         .application_id("org.iot_liberator.SweeperSim")
