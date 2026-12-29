@@ -125,6 +125,17 @@ The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's
 </sim:beam>
 ```
 
+`sim:range_noise` is the error of the ranges, two gaussian parts, each as a standard deviation in mm at no distance and in mm for each metre:
+
+```xml
+<sim:range_noise>
+  <sim:ray_mm>0 1.2</sim:ray_mm>   <!-- drawn for every ray -->
+  <sim:turn_mm>2.3 1.8</sim:turn_mm>   <!-- drawn once a turn -->
+</sim:range_noise>
+```
+
+Without it, or with zeros, ranges are exact. Raise the figures to see when a map breaks. Only a K10+'s scanner was measured; the S50 and the S6 Pure use its figures ([physics](../docs/physics-models.md#range-noise)). The inertial sensor's noise, bias and vibration are in its own `sensor` ([physics](../docs/physics-models.md#inertial-sensor)).
+
 `divergence_deg` is the angle in the scan plane between the directions where the light has 1/e² of its strength on the axis, as a reading shows it: what the head turns during a sample is in it. Returns nearer to each other than `merge_step` of their distance are read as one, at their centroid ([physics](../docs/physics-models.md#the-beam)). The wavelength sets the index of glass. Without `sim:beam`, or with no divergence, the beam is a line.
 
 ## Processors by model
