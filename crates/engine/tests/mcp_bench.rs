@@ -84,8 +84,8 @@ fn observe_evaluate_render_and_export() {
     for field in ["imu", "wheel.left.pulses", "bumper.right", "cliff_front_left.drop", "lidar"] {
         assert!(state["sensors"][field].is_object(), "{field}: {state}");
     }
-    // At rest on z, a level robot reads about one g.
-    assert!((state["sensors"]["imu"]["accel_m_s2"][2].as_f64().unwrap() - 9.81).abs() < 1.0);
+    // On z a level robot reads one g, shaken by 1 m/s² RMS while it drives.
+    assert!((state["sensors"]["imu"]["accel_m_s2"][2].as_f64().unwrap() - 9.81).abs() < 4.0);
     let only = c.ok("robot_state", json!({"session":s,"layers":["truth"]}));
     assert!(only.get("sensors").is_none());
 

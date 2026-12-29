@@ -447,17 +447,21 @@ pub struct LidarScan {
     pub angles: [f64; 2],
     /// Shortest and longest measurable range, m.
     pub range: [f64; 2],
-    /// Gaussian range noise, m.
-    pub noise: Option<f64>,
 }
 
 /// Gaussian noise per sensor axis X, Y, Z.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ImuNoise {
     pub gyro_stddev: [f64; 3],
     pub gyro_bias_stddev: [f64; 3],
     pub accel_stddev: [f64; 3],
     pub accel_bias_stddev: [f64; 3],
+    /// `dynamic_bias_stddev` and `dynamic_bias_correlation_time`: the spread
+    /// of the drifting part of the bias, and the seconds it takes to change.
+    pub gyro_drift: [f64; 3],
+    pub gyro_drift_time: [f64; 3],
+    pub accel_drift: [f64; 3],
+    pub accel_drift_time: [f64; 3],
     /// `sim:noise_enabled`: whether the figures above are applied to the
     /// readings. Absent means off: an ideal sensor.
     pub noise_enabled: bool,

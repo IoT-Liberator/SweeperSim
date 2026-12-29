@@ -146,6 +146,8 @@ pub(crate) struct World {
     ahead: VecDeque<physics::Event>,
     /// The turntable as the electronics last drove it.
     table: Option<lidar::Table>,
+    /// Whether the fan turns, as the physics was last told.
+    fan: bool,
     room: bool,
 }
 
@@ -170,6 +172,7 @@ impl World {
             switches,
             charging: None,
             table: None,
+            fan: false,
             room: false,
         }
     }
@@ -451,6 +454,17 @@ impl World {
     /// The noise of a session's seed, from now on.
     pub(crate) fn reseed(&mut self, seed: u64) {
         self.physics.as_ref().expect("an open world").send(Request::Reseed(seed));
+    }
+
+    /// Tell the physics when the fan starts or stops turning.
+    fn tell_fan(&mut self, out: &dyn Outputs) {
+        let fan = out.cleaning()[0] != 0.0;
+        if self.fan != fan {
+            if let Some(physics) = &self.physics {
+                physics.send(Request::Fan(fan));
+            }
+            self.fan = fan;
+        }
     }
 
     /// The scanner's turntable from `now` on.

@@ -113,6 +113,8 @@ pub(super) struct Worker {
     pub(super) illuminated: bool,
     /// Whether the main and the side brush motor are driven.
     pub(super) brushes: [bool; 2],
+    /// The fan turns: with the brushes and the wheels it shakes the body.
+    pub(super) fan: bool,
     /// The previous IMU sample's span, IMU point velocity and attitude,
     /// and its specific force.
     pub(super) imu: Option<(u64, [f64; 3], [f64; 3], [f64; 3])>,
@@ -165,6 +167,7 @@ impl Worker {
             mesh: None,
             illuminated: false,
             brushes: [false; 2],
+            fan: false,
             imu: None,
             noise: imu::Noise::new(
                 model.sensors.iter().find_map(|s| s.imu),
@@ -500,7 +503,11 @@ impl Worker {
                 s.velocity,
                 s.spin,
                 s.path.at(s.path.start + SPAN / 2),
-                imu::Activity::of_drive(s.duty, s.wheels),
+                imu::Activity {
+                    brush: self.brushes.contains(&true),
+                    fan: self.fan,
+                    ..imu::Activity::of_drive(s.duty, s.wheels)
+                },
             ),
             None => {
                 let s = self.dynamics.state();
@@ -509,7 +516,7 @@ impl Worker {
                     self.dynamics.point(self.imu_point()).1,
                     s.angular_velocity,
                     self.body(),
-                    imu::Activity::default(),
+                    imu::Activity { brush: self.brushes.contains(&true), fan: self.fan, drive: false },
                 )
             }
         };

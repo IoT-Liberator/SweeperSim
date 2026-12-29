@@ -185,6 +185,7 @@ impl World {
         }
         let illuminated = out.emitters_lit();
         let brushes = out.brushes_driven();
+        self.tell_fan(out);
         let supply_v = self.span_supply(duty, out);
         let Some(body) = &mut self.body else { return };
         let physics = self.physics.as_ref().expect("a moving body");

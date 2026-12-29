@@ -197,6 +197,13 @@ impl Worker {
             Request::Reseed(seed) => {
                 self.seed_mix = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
                 self.noise = self.noise.reseeded(self.seed_mix);
+                if let Some(scan) = &mut self.lidar {
+                    scan.reseed(self.seed_mix);
+                }
+                Reply::Ok
+            }
+            Request::Fan(on) => {
+                self.fan = on;
                 Reply::Ok
             }
             Request::Disturb(d) => {
@@ -259,6 +266,7 @@ impl Worker {
             }
             Request::LoadLidar(scan) => {
                 let mut scan = *scan;
+                scan.reseed(self.seed_mix);
                 scan.place(self.path().at(self.clock).placement());
                 if let Some(v) = &mut self.viewer {
                     v.sweep_start = 0;
@@ -371,7 +379,9 @@ impl Worker {
                 v.captured = None;
                 v.sweep_start = lidar.as_ref().map_or(0, |scan| scan.sample_count());
             }
+            let (seed_mix, noise) = (self.seed_mix, self.noise.reseeded(0));
             *self = Self::with_model(&self.model.clone());
+            (self.seed_mix, self.noise) = (seed_mix, noise);
             self.viewer = viewer;
             self.lidar = lidar;
             self.truth = truth;

@@ -61,7 +61,9 @@ fn a_ray_out_of_the_scanners_range_is_refused() {
 /// The engine with one library of `tests/firmware` as the whole S50, in a
 /// walled 4 x 3 m room, at its middle and turned by 0.3 rad.
 fn firmware_engine(name: &str) -> (Engine, Arc<crate::description::Robot>) {
-    let robot = crate::description::s50().clone();
+    let mut robot = crate::description::s50().clone();
+    // Exact ranges: what is asked is where the returns come from.
+    Arc::make_mut(&mut robot).lidar.as_mut().expect("the S50's scanner").noise = Default::default();
     let library = crate::library_runner::firmware::test_library(name);
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;

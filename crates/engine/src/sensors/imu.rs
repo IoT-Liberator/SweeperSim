@@ -5,6 +5,7 @@
 //! Bosch registers to the decoded UART2 type-7 accelerometer and gyro fields.
 
 pub const GRAVITY: f64 = 9.80665;
+use super::noise::gaussian;
 pub(crate) use sweepersim_parts::bmi160::{ACCEL_PER_COUNT, GYRO_PER_COUNT};
 pub use sweepersim_parts::bmi160::counts as bosch_raw;
 
@@ -36,15 +37,14 @@ impl Activity {
     }
 }
 
-/// Measurement noise, bias and vibration of one IMU, drawn from the robot
+/// Measurement noise, bias with its drift, and vibration of one IMU, drawn from the robot
 /// model's figures. Every random value is a function of a fixed seed, the
 /// sample's tick and the axis, never of a running generator: the same
 /// sample gives the same bits whatever was asked before, after a pause or
 /// a snapshot, in any run.
 ///
-/// Shipped models disable vibration. The K10+ enables measurement noise
-/// and bias. Set `sim:noise_enabled` and `sim:vibration/sim:enabled` in a
-/// model file to configure the two independently.
+/// Set `sim:noise_enabled` and `sim:vibration/sim:enabled` in a model file to
+/// configure noise (with bias) and vibration independently.
 pub struct Noise {
     /// The gaussian noise and bias figures apply.
     pub enabled: bool,
@@ -60,18 +60,11 @@ pub struct Noise {
 const NOISE: u64 = 0;
 const VIBRATION: u64 = 1;
 const BIAS: u64 = 2;
+const DRIFT: u64 = 3;
 
 impl Noise {
     pub fn new(figures: Option<crate::description::ImuNoise>, seed: u64) -> Self {
-        let figures = figures.unwrap_or(crate::description::ImuNoise {
-            gyro_stddev: [0.0; 3],
-            gyro_bias_stddev: [0.0; 3],
-            accel_stddev: [0.0; 3],
-            accel_bias_stddev: [0.0; 3],
-            noise_enabled: false,
-            vibration: crate::description::Vibration::default(),
-            seed,
-        });
+        let figures = figures.unwrap_or(crate::description::ImuNoise { seed, ..Default::default() });
         let mut noise = Self {
             enabled: figures.noise_enabled,
             vibration: figures.vibration.enabled,
@@ -80,7 +73,7 @@ impl Noise {
             seed,
         };
         let bias = |sigma: [f64; 3], group: u64| -> [f64; 3] {
-            std::array::from_fn(|i| sigma[i] * noise.gaussian(BIAS, 0, group * 3 + i as u64))
+            std::array::from_fn(|i| sigma[i] * gaussian(seed, BIAS, 0, group * 3 + i as u64))
         };
         noise.bias = [bias(figures.accel_bias_stddev, 0), bias(figures.gyro_bias_stddev, 1)];
         noise
@@ -98,12 +91,10 @@ impl Noise {
     pub(crate) fn white(gyro_rms: f64, accel_rms: f64, seed: u64) -> Self {
         let figures = crate::description::ImuNoise {
             gyro_stddev: [gyro_rms; 3],
-            gyro_bias_stddev: [0.0; 3],
             accel_stddev: [accel_rms; 3],
-            accel_bias_stddev: [0.0; 3],
             noise_enabled: true,
-            vibration: crate::description::Vibration::default(),
             seed,
+            ..Default::default()
         };
         Self::new(Some(figures), seed)
     }
@@ -120,42 +111,32 @@ impl Noise {
         let (mut accel, mut gyro) = (accel, gyro);
         if self.enabled {
             for i in 0..3 {
-                accel[i] += self.bias[0][i] + f.accel_stddev[i] * self.gaussian(NOISE, tick, i as u64);
-                gyro[i] += self.bias[1][i] + f.gyro_stddev[i] * self.gaussian(NOISE, tick, 3 + i as u64);
+                accel[i] += self.bias[0][i] + f.accel_stddev[i] * gaussian(self.seed, NOISE, tick, i as u64)
+                    + self.drift(tick, i as u64, f.accel_drift[i], f.accel_drift_time[i]);
+                gyro[i] += self.bias[1][i] + f.gyro_stddev[i] * gaussian(self.seed, NOISE, tick, 3 + i as u64)
+                    + self.drift(tick, 3 + i as u64, f.gyro_drift[i], f.gyro_drift_time[i]);
             }
         }
         if self.vibration {
             let rms = if activity.any() { f.vibration.active_rms } else { f.vibration.rest_rms };
             for (i, a) in accel.iter_mut().enumerate() {
-                *a += rms * self.gaussian(VIBRATION, tick, i as u64);
+                *a += rms * gaussian(self.seed, VIBRATION, tick, i as u64);
             }
         }
         (accel, gyro)
     }
 
-    /// Standard normal deviate for a stream, tick and channel: the Box-Muller
-    /// transform of two uniforms hashed from them and the seed.
-    fn gaussian(&self, stream: u64, tick: u64, channel: u64) -> f64 {
-        let (u, v) = (self.uniform(stream, tick, channel, 0), self.uniform(stream, tick, channel, 1));
-        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
-    }
-
-    /// Uniform in (0, 1).
-    fn uniform(&self, stream: u64, tick: u64, channel: u64, draw: u64) -> f64 {
-        let mut z = mix(self.seed);
-        for part in [stream, tick, channel << 1 | draw] {
-            z = mix(z ^ part);
+    /// The part of the bias that wanders: a new value each `time` seconds,
+    /// turned into the next one so that its spread stays `sigma` between.
+    fn drift(&self, tick: u64, channel: u64, sigma: f64, time: f64) -> f64 {
+        if sigma == 0.0 || time == 0.0 {
+            return 0.0;
         }
-        ((z >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        let at = tick as f64 / (time * crate::tick::PER_SECOND as f64);
+        let (sin, cos) = (at.fract() * std::f64::consts::FRAC_PI_2).sin_cos();
+        let value = |k| gaussian(self.seed, DRIFT, k, channel);
+        sigma * (value(at as u64) * cos + value(at as u64 + 1) * sin)
     }
-}
-
-/// The finaliser of splitmix64: every input bit moves every output bit.
-fn mix(mut z: u64) -> u64 {
-    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
 }
 
 #[cfg(test)]
