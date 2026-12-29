@@ -105,7 +105,11 @@ impl Screen {
             w.win.show();
             return Ok(());
         }
-        *slot = Some(Detached::open(&self.ui, scope)?);
+        let opened = Detached::open(&self.ui, scope)?;
+        opened
+            .root
+            .SetRequestedTheme(crate::remembered::theme(self.kept.appearance))?;
+        *slot = Some(opened);
         self.refresh_panels()
     }
     pub fn refresh_panels(&mut self) -> Result<()> {

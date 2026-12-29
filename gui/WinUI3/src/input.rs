@@ -31,7 +31,7 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             return Ok(());
         };
         use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetKeyState, VK_CONTROL, VK_OEM_PERIOD, VK_SPACE,
+            GetKeyState, VK_CONTROL, VK_OEM_COMMA, VK_OEM_PERIOD, VK_SPACE,
         };
         let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
         let vk = key.Key()?.0 as u16;
@@ -53,6 +53,10 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             "Play"
         } else if vk == VK_OEM_PERIOD.0 && ctrl {
             "Stop"
+        } else if vk == VK_OEM_COMMA.0 && ctrl {
+            "Settings"
+        } else if vk == u16::from(b'O') && ctrl {
+            "OpenFile"
         } else {
             return Ok(());
         };
@@ -123,6 +127,16 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "TurnLeft",
         "TurnRight",
         "OpenScene",
+        "Viewer",
+        "StandingOpen",
+        "StandingRobot",
+        "BackWhole",
+        "BackMcu",
+        "BackNav",
+        "BackFlash",
+        "BackBoot",
+        "BackKernel",
+        "BackLinuxImage",
         "FullCpu",
         "FitScene",
         "Send",
@@ -189,8 +203,19 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(|_, _| refresh_now()))?;
     }
     for name in [
-        "Speed", "Bus", "Models", "MapMode", "DockPage", "Span", "House", "Robot", "McuKind",
-        "ApKind", "Power", "PlotSpan",
+        "Speed",
+        "Bus",
+        "Models",
+        "MapMode",
+        "DockPage",
+        "Span",
+        "House",
+        "Robot",
+        "McuKind",
+        "ApKind",
+        "Power",
+        "PlotSpan",
+        "Appearance",
     ] {
         connect_picker(root, name)?;
     }

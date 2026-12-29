@@ -9,6 +9,7 @@ mod mcu_page;
 mod model_page;
 mod panels;
 mod physics_page;
+mod remembered;
 mod scene_canvas;
 mod self_test;
 mod setup;
@@ -30,8 +31,8 @@ use naui_winui3::Microsoft::UI::{
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    background::Pending, choices, parts::Removable, play, refresh::Stands, Opened, Opening, Play,
-    Session, Settings,
+    background::Pending, choices, lacks_scene, parts::Removable, play, refresh::Stands, Opened,
+    Opening, Play, Session, Settings,
 };
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
@@ -41,7 +42,9 @@ pub(crate) type Job = Box<dyn FnMut(&mut Screen) -> Result<bool>>;
 /// The toolbar's elements that the panels set. The bar takes its commands out
 /// of the tree while it moves them to its "…" menu or back, and only what is
 /// in the tree is found by its name: these are kept from the start.
-const TOOLBAR: [&str; 6] = [
+const TOOLBAR: [&str; 8] = [
+    "Scenes",
+    "Viewer",
     "Play",
     "PlayIcon",
     "Step",
@@ -105,6 +108,11 @@ pub(crate) struct Screen {
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
     pub(crate) last: Instant,
     pub(crate) problem: String,
+    /// Why the last start failed, and whether for want of a scene.
+    pub(crate) failed: Option<(bool, String)>,
+    /// The appearance and the scenes opened, and whether they have been read.
+    pub(crate) kept: sweepersim_gui_shared::preferences::Preferences,
+    pub(crate) loaded_preferences: bool,
     pub(crate) followed: [dock::Followed; 2],
     pub(crate) compare: [Canvas; 3],
 }
@@ -233,6 +241,10 @@ impl Screen {
                 }
             }
             "OpenScene" => self.click("Sim")?,
+            "OpenFile" => self.open_chooser()?,
+            "Viewer" => self.open_viewer(),
+            "StandingOpen" => self.open_chooser()?,
+            "StandingRobot" => self.click("Settings")?,
             "ScopeWindow" => self.open_panel(true)?,
             "Start" => self.sim.key('A'),
             "Home" => self.sim.key('B'),
@@ -343,8 +355,10 @@ impl Screen {
         self.refresh_panels()?;
         self.block("Notice", &self.warning())?;
         self.show("Notice", !self.warning().is_empty())?;
-        self.show_title();
-        Ok(())
+        self.block("Status", &self.sim.status_line())?;
+        self.block("Clock", &self.sim.clock_line())?;
+        self.take_appearance()?;
+        self.show_standing()
     }
     /// What went wrong, if anything did.
     fn warning(&self) -> std::borrow::Cow<'_, str> {
@@ -369,6 +383,7 @@ impl Screen {
         if !self.busy() {
             if let Some(cfg) = self.pending.take() {
                 self.problem.clear();
+                self.failed = None;
                 self.opening = Some(Opening::new(cfg));
             }
         }
@@ -377,7 +392,10 @@ impl Screen {
             self.settings = cfg;
             match opened {
                 Ok(opened) => self.show_session(opened)?,
-                Err(e) => self.problem = e,
+                Err(e) => {
+                    self.failed = Some((lacks_scene(&e, &self.settings), e.clone()));
+                    self.problem = e;
+                }
             }
         }
         Ok(())
@@ -391,7 +409,7 @@ impl Screen {
         if self.sim.config.bench() {
             self.click("Focus")?;
         }
-        Ok(())
+        self.scene_opened()
     }
     /// Both setpoints at rest, within what the session's robot takes.
     pub(crate) fn drive_sliders(&self) -> Result<()> {
@@ -403,13 +421,6 @@ impl Screen {
             slider.SetMaximum(most)?;
         }
         Ok(())
-    }
-    pub(crate) fn show_title(&self) {
-        self.win.set_title(&format!(
-            "SweeperSim   ·   {}    {}",
-            self.sim.status_line(),
-            self.warning()
-        ));
     }
 }
 

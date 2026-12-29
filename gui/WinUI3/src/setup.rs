@@ -259,7 +259,17 @@ impl Screen {
             self.set_lines(name, slot, &row.title, row.options, row.selected)?;
         }
         for file in File::ALL {
-            self.show(&format!("{}Row", element(file)), setup.shows(file))?;
+            let name = element(file);
+            self.show(&format!("{name}Row"), setup.shows(file))?;
+            let field = setup.field(file, &self.path_text(file));
+            let back = format!("Back{name}");
+            self.show(&back, field.back.is_some())?;
+            if let Some((label, _)) = &field.back {
+                self.caption(&back, label)?;
+            }
+            let note = format!("{name}Note");
+            self.show(&note, field.note.is_some())?;
+            self.block(&note, field.note.as_deref().unwrap_or(""))?;
         }
         let warning = setup.warning(|file| self.path_text(file));
         self.block("FileWarning", warning.unwrap_or(""))?;
@@ -317,7 +327,7 @@ impl Screen {
         Ok(cfg)
     }
     pub fn settings_page(&mut self, active: bool) -> Result<()> {
-        for id in ["SessionBar", "Nav", "SessionDock"] {
+        for id in ["SessionBar", "Nav", "SessionDock", "StatusBar"] {
             self.show(id, !active)?;
         }
         self.show("Setup", active)?;
@@ -415,7 +425,42 @@ impl Screen {
         );
         Ok(())
     }
+    /// Ask for a scene file and start a session in it.
+    pub(crate) fn open_chooser(&mut self) -> Result<()> {
+        let owner = self.owner()?;
+        self.off_thread(
+            move || choose(owner, "Scene"),
+            |screen, chosen| {
+                match chosen {
+                    Ok(Some(file)) => screen.open_scene_file(file.into()),
+                    Ok(None) => {}
+                    Err(e) => screen.problem = e,
+                }
+                Ok(())
+            },
+        );
+        Ok(())
+    }
+    /// Put the bundled, default or empty value back into the field of `file`.
+    fn put_back(&self, file: File) -> Result<()> {
+        let back = self
+            .setup
+            .borrow()
+            .as_ref()
+            .and_then(|setup| setup.field(file, &self.path_text(file)).back);
+        if let Some((_, path)) = back {
+            self.path(element(file))?
+                .SetText(&HSTRING::from(path.as_os_str()))?;
+            self.show_setup()?;
+        }
+        Ok(())
+    }
     pub fn settings_action(&mut self, cmd: &str) -> Result<()> {
+        if let Some(name) = cmd.strip_prefix("Back").filter(|name| !name.is_empty()) {
+            if let Some(file) = File::ALL.into_iter().find(|&file| element(file) == name) {
+                return self.put_back(file);
+            }
+        }
         if matches!(cmd, "ExportScan" | "ExportEvents") {
             return self.export(cmd == "ExportScan");
         }
