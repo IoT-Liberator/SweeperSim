@@ -10,8 +10,8 @@
       {"value": "accel_y", "name": "y"}]},
     {"title": "accel", "unit": "m/s²", "lines": [
       {"value": "accel_z", "name": "z"}]},
-    {"title": "yaw_rate", "unit": "°/s", "lines": [
-      {"value": "yaw_rate", "scale": 57.29577951308232}]},
+    {"title": "yaw_rate", "unit": "rad/s", "lines": [
+      {"value": "yaw_rate", "scale": 1}]},
     {"title": "spring", "unit": "mm", "lines": [
       {"value": "compression_l", "name": "left", "scale": 1000},
       {"value": "compression_r", "name": "right", "scale": 1000}]},
