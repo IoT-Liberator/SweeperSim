@@ -38,59 +38,6 @@
         <pose>0.19666 0.11437 0.0575 0 0 0.896055</pose>
         <geometry><box><size>0.03202 0.006 0.115</size></box></geometry>
       </collision>
-      <!-- The two targets on the bay's wall that the maker's manual shows for
-           the scanner, as the drawn station has them: dark panels from 58 to
-           111 mm up, each from 11 degrees beside the middle of the bay to its
-           tip. They are taken to return none of the scanner's light
-           (sim:echo none: the piece stops the beam and gives no reading), which
-           leaves the scanner the strip of wall between them, 52 mm wide and
-           nearly flat, square to the way in. An estimate, from what the
-           robot's own software makes of the bay in the simulator: with the
-           whole wall plain it takes one of the straight ends of the bay for
-           the station's face and backs in some 40 degrees askew; with panels
-           that return more light than the wall it does the same; with these it
-           turns to within a few degrees. What the panels of a real station
-           return was not measured. Thin pieces 0.1 mm in front of the wall. -->
-      <collision name="target_left_1">
-        <pose>0.15060 0.03747 0.0845 0 0 1.29779</pose>
-        <geometry><box><size>0.02596 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
-      <collision name="target_left_2">
-        <pose>0.16108 0.06246 0.0845 0 0 1.06031</pose>
-        <geometry><box><size>0.02865 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
-      <collision name="target_left_3">
-        <pose>0.17857 0.08744 0.0845 0 0 0.872137</pose>
-        <geometry><box><size>0.03265 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
-      <collision name="target_left_4">
-        <pose>0.19908 0.11243 0.0845 0 0 0.896055</pose>
-        <geometry><box><size>0.03202 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
-      <collision name="target_right_1">
-        <pose>0.15060 -0.03747 0.0845 0 0 -1.29779</pose>
-        <geometry><box><size>0.02596 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
-      <collision name="target_right_2">
-        <pose>0.16108 -0.06246 0.0845 0 0 -1.06031</pose>
-        <geometry><box><size>0.02865 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
-      <collision name="target_right_3">
-        <pose>0.17857 -0.08744 0.0845 0 0 -0.872137</pose>
-        <geometry><box><size>0.03265 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
-      <collision name="target_right_4">
-        <pose>0.19908 -0.11243 0.0845 0 0 -0.896055</pose>
-        <geometry><box><size>0.03202 0.0004 0.053</size></box></geometry>
-        <sim:echo>none</sim:echo>
-      </collision>
       <collision name="side_left">
         <pose>0.1045 0.128 0.0575 0 0 0</pose>
         <geometry><box><size>0.209 0.005 0.115</size></box></geometry>
