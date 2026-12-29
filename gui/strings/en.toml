@@ -169,8 +169,6 @@ physics_truth = "True values from the physics: forward speed in mm/s and yaw rat
 rpm_state = "rpm · state"
 encoders = "Encoders"
 pose_note = "X · Y · Yaw"
-no_value = { text = "no signal", comment = "Detail under a dash" }
-lidar_stopped = { args = { rpm = "str" }, text = "{rpm} rpm · stopped" }
 
 [layer]
 group = "Layers"
@@ -277,7 +275,6 @@ reference = "LiDAR reference"
 sensors_from = "Sensors from the robot description"
 sensor_area = "The robot seen from above, with its sensors and their current state"
 front = "FRONT"
-twin = "Robot · live"
 top = "top"
 underneath = "underneath"
 contact = "contact"
@@ -323,6 +320,7 @@ visible_ir = { args = { left = "str", top = "str", right = "str" }, text = "Visi
 not_modelled = "not modelled"
 open = "open"
 closed = "closed"
+receivers = { args = { left = "str", top = "str", right = "str" }, text = "L {left} · T {top} · R {right}", comment = "The dock receivers: left, top, right" }
 switches = { args = { left = "str", right = "str" }, text = "L {left} R {right}", comment = "The two bumper switches" }
 shell = { args = { left = "str", right = "str", travel = "str" }, text = "Left {left}, right {right}, shell travel {travel}" }
 rim = { args = { speed = "str", motion = "str", count = "str", duty = "str" }, text = "Rim speed {speed} ({motion}), {count}, commanded duty {duty}" }
@@ -515,7 +513,7 @@ right = "Right"
 angle = "Angle"
 speed = "Speed"
 load = "Load"
-springs = "Springs"
+springs = "Suspension"
 position = "Position"
 heading = "Heading"
 velocity = "Velocity"
@@ -596,14 +594,6 @@ side_brush = "Side brush"
 side_brushes = "Side brushes"
 slow_motion = "Slow motion · 0.1×"
 estimated_motion = "Brush motion · estimated"
-joints = "Joint positions"
-left_wheel = "Left wheel"
-right_wheel = "Right wheel"
-left_suspension = "Left suspension"
-right_suspension = "Right suspension"
-castor_swivel = "Castor swivel"
-castor_roller = "Castor roller"
-scanner_cap = "Scanner cap"
 side = "Side"
 follow = { text = "Follow simulation" }
 

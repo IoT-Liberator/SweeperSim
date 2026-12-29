@@ -14,6 +14,14 @@ pub trait Surface {
     fn text(&mut self, a: P, s: &str, size: f64, c: Ink, align: f64);
     /// Advance width of a line of text, to size the plate behind it.
     fn width(&mut self, s: &str, size: f64) -> f64;
+    /// A value that changes under the eye: in digits of one width, for a
+    /// surface whose text digits are not.
+    fn figures(&mut self, a: P, s: &str, size: f64, c: Ink, align: f64) {
+        self.text(a, s, size, c, align)
+    }
+    fn figures_width(&mut self, s: &str, size: f64) -> f64 {
+        self.width(s, size)
+    }
     /// Joined segments, one for each pair of neighbouring points.
     fn polyline(&mut self, points: &[P], c: Ink, t: f64) {
         for pair in points.windows(2) {

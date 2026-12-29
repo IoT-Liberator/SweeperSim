@@ -2,22 +2,62 @@
 //! The robot from above with its sensors and what each reads.
 use super::{Ink::*, Surface, P};
 use crate::{
-    geometry::{Drawn, Geometry, Part},
-    readouts::reading,
+    column::{reading, State},
+    geometry::{Callout, Drawn, Geometry, Part},
     strings as s, Session,
 };
 use std::f64::consts::{PI, TAU};
 use sweepersim_engine::host::LiveRow;
 
+/// A label is a name over at most two lines of its value.
+const ROW: f64 = 42.;
+const SIZE: f64 = 11.;
+/// The room under the last row's top: its lines and the legend.
+const FOOT: f64 = 62.;
+/// The widest value that is usual: columns are sized for it, not for the
+/// values of the moment, which would move the robot as they change.
+const WIDEST: &str = "+888 mm/s -88.8 %";
+
 /// The height the drawing needs for its labels.
 pub fn twin_height(geometry: &Geometry) -> f64 {
     let callouts = geometry.callouts();
+    (FOOT + ROW * rows(&callouts).saturating_sub(1) as f64).max(217.)
+}
+/// The rows of the fuller column.
+fn rows(callouts: &[Callout]) -> usize {
     let left = callouts.iter().filter(|c| c.left).count();
-    let rows = left.max(callouts.len() - left);
-    (34. + 36. * rows.saturating_sub(1) as f64).max(217.)
+    left.max(callouts.len() - left)
+}
+/// The top of each label, in the order of the callouts.
+fn tops(callouts: &[Callout], h: f64) -> Vec<f64> {
+    let lefts = callouts.iter().filter(|c| c.left).count();
+    (0..callouts.len())
+        .map(|i| {
+            let (row, rows) = if i < lefts {
+                (i, lefts)
+            } else {
+                (i - lefts, callouts.len() - lefts)
+            };
+            (h - FOOT) * row as f64 / rows.saturating_sub(1).max(1) as f64 + 1.
+        })
+        .collect()
 }
 pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
     sensors(p, &s.geometry, s.live, w, h)
+}
+/// What hovering the label at `(x, y)` of a drawing of this size tells.
+pub fn twin_hover(s: &Session, w: f64, h: f64, x: f64, y: f64) -> Option<String> {
+    hover(&s.geometry, s.live, w, h, x, y)
+}
+fn hover(g: &Geometry, live: LiveRow, w: f64, h: f64, x: f64, y: f64) -> Option<String> {
+    let callouts = g.callouts();
+    let left = x < w / 2.;
+    let (callout, _) = callouts
+        .iter()
+        .zip(tops(&callouts, h))
+        .find(|(c, top)| c.left == left && (*top..*top + ROW).contains(&y))?;
+    let value = reading(live, callout.part);
+    Some(format!("{}\n{}", callout.name, value.detail))
 }
 /// Whether a line enters the box `(left, top, right, bottom)`.
 fn crosses((a, b): (P, P), (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
@@ -47,10 +87,12 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
         return;
     }
     let callouts = g.callouts();
-    // Each column of labels is as wide as its longest name; the robot sits between them.
+    // Each column of labels is as wide as its longest name or usual value; the
+    // robot sits between them.
+    let widest = p.figures_width(WIDEST, SIZE);
     let mut column = |left: bool| {
         let names = callouts.iter().filter(|c| c.left == left);
-        names.fold(105_f64, |width, c| width.max(p.width(&c.name, 12.) + 4.))
+        names.fold(widest, |width, c| width.max(p.width(&c.name, 12.) + 4.))
     };
     let (west, east) = (column(true), column(false));
     let (x, y) = ((west + w - east) * 0.5, h * 0.5);
@@ -94,20 +136,13 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
     for receiver in &g.dock_receivers {
         p.disc(at(receiver[0], receiver[1]), 2.6, Dark)
     }
-    let lefts = callouts.iter().filter(|c| c.left).count();
     let mut lines = Vec::new();
-    for (i, callout) in callouts.iter().enumerate() {
+    for (callout, yy) in callouts.iter().zip(tops(&callouts, h)) {
         let left = callout.left;
-        let (row, rows) = if left {
-            (i, lefts)
+        let (tx, edge, align, room) = if left {
+            (west, west + 4., 1., west)
         } else {
-            (i - lefts, callouts.len() - lefts)
-        };
-        let yy = (h - 34.) * row as f64 / rows.saturating_sub(1).max(1) as f64 + 1.;
-        let (tx, edge, align) = if left {
-            (west, west + 4., 1.)
-        } else {
-            (w - east, w - east - 4., 0.)
+            (w - east, w - east - 4., 0., east)
         };
         let value = reading(live, callout.part);
         let q = at(callout.at.0, callout.at.1);
@@ -116,31 +151,33 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
             p.line(a, b, Edge, 1.);
             lines.push((a, b));
         }
-        let warn = value == s::sensor_value_drop() || value == s::sensor_value_contact();
+        let warn = value.state == State::Alert;
         if matches!(callout.part, Part::Cliff(_) | Part::Wall | Part::Proximity) {
             p.disc(q, 4., Muted);
             p.disc(q, 2.4, Body);
         }
         p.disc(q, 1.7, if warn { Red } else { Blue });
-        p.text((tx, yy), &callout.name, 12., Text, align);
-        p.text(
-            (tx, yy + 15.),
-            &value,
-            12.,
-            if warn {
-                Red
-            } else if value == s::sensor_value_no_signal()
-                || value == s::sensor_value_not_modelled()
-            {
-                Muted
-            } else {
-                Blue
-            },
-            align,
-        );
+        let name = match &value.rate {
+            Some(rate) => format!("{} {rate}", callout.name),
+            None => callout.name.clone(),
+        };
+        p.text((tx, yy), &name, 12., Text, align);
+        let ink = match value.state {
+            State::Alert => Red,
+            State::Normal => Blue,
+            State::NoSignal | State::NotModelled => Muted,
+        };
+        for (i, line) in value.text.lines().enumerate() {
+            let width = p.figures_width(line, SIZE);
+            let size = SIZE * (room / width).clamp(0.7, 1.);
+            p.figures((tx, yy + 15. + 13. * i as f64), line, size, ink, align);
+        }
+    }
+    if live.bumper != 0 {
+        p.center(x, y - r + 8., &s::robot_contact(), Red);
     }
     // FRONT stands above the body, higher if a line would run through it.
-    let half = p.width(&s::robot_front(), 12.) / 2. + 3.;
+    let half = p.width(&s::robot_front(), 12.) / 2. + 4.;
     let mut top = y - r - 23.;
     let taken = |top: f64| {
         let word = (x - half, top - 1., x + half, top + 13.);
@@ -211,14 +248,31 @@ mod tests {
         for robot in crate::robot_model::ROBOTS {
             let geometry = crate::geometry::read(robot.name).unwrap();
             let callouts = geometry.callouts();
-            let left = callouts.iter().filter(|c| c.left).count();
-            let rows = left.max(callouts.len() - left) as f64;
-            let step = (twin_height(&geometry) - 34.) / (rows - 1.);
-            assert!(
-                step >= 36.,
-                "{}: {rows} rows {step:.1} px apart",
-                robot.name
-            );
+            let height = twin_height(&geometry);
+            for left in [true, false] {
+                let tops: Vec<_> = tops(&callouts, height)
+                    .into_iter()
+                    .zip(&callouts)
+                    .filter(|(_, c)| c.left == left)
+                    .map(|(top, _)| top)
+                    .collect();
+                for pair in tops.windows(2) {
+                    assert!(pair[1] - pair[0] >= ROW - 1e-9, "{}", robot.name);
+                }
+            }
         }
+    }
+
+    #[test]
+    fn hovering_a_label_tells_its_long_form() {
+        let geometry = crate::geometry::read(crate::robot_model::ROBOTS[0].name).unwrap();
+        let live = LiveRow {
+            sequence: 1,
+            ..LiveRow::default()
+        };
+        let height = twin_height(&geometry);
+        let told = hover(&geometry, live, 430., height, 10., 5.).unwrap();
+        assert!(told.starts_with("Cliff front-left\n"), "{told}");
+        assert_eq!(hover(&geometry, live, 430., height, 10., height - 1.), None);
     }
 }

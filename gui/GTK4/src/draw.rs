@@ -12,7 +12,16 @@ fn line(c: &Context, a: P, b: P) {
 }
 
 struct Cairo<'a>(&'a Context, bool);
+const FONT: &str = "Adwaita Sans";
+
 impl Cairo<'_> {
+    fn face(&self, family: &str) {
+        self.0.select_font_face(
+            family,
+            gtk::cairo::FontSlant::Normal,
+            gtk::cairo::FontWeight::Normal,
+        );
+    }
     /// Starts a shape: nothing of the path before it, not even the point the
     /// last text ended at, joins this one.
     fn begin(&self, c: Ink) {
@@ -58,6 +67,17 @@ impl Surface for Cairo<'_> {
         self.0.set_font_size(size);
         self.0.text_extents(s).map_or(0., |m| m.x_advance())
     }
+    fn figures(&mut self, at: P, s: &str, size: f64, c: Ink, align: f64) {
+        self.face("monospace");
+        self.text(at, s, size, c, align);
+        self.face(FONT);
+    }
+    fn figures_width(&mut self, s: &str, size: f64) -> f64 {
+        self.face("monospace");
+        let width = self.width(s, size);
+        self.face(FONT);
+        width
+    }
     fn text(&mut self, (x, y): P, s: &str, size: f64, c: Ink, align: f64) {
         self.begin(c);
         self.0.set_font_size(size);
@@ -71,12 +91,9 @@ impl Surface for Cairo<'_> {
     }
 }
 fn painter(c: &Context) -> Cairo<'_> {
-    c.select_font_face(
-        "Adwaita Sans",
-        gtk::cairo::FontSlant::Normal,
-        gtk::cairo::FontWeight::Normal,
-    );
-    Cairo(c, adw::StyleManager::default().is_dark())
+    let painter = Cairo(c, adw::StyleManager::default().is_dark());
+    painter.face(FONT);
+    painter
 }
 pub fn scene(c: &Context, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
     drawing::scene(&mut painter(c), s, f, w, h, mesh)

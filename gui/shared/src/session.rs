@@ -307,7 +307,7 @@ impl Session {
     }
 
     pub fn key(&mut self, key: char) {
-        if self.config.bench() {
+        if self.config.bench() || !self.keys_act() {
             return;
         }
         let (at, button) = match key {
@@ -327,6 +327,9 @@ impl Session {
 
     /// Give the robot one of [`Parts::commands`], as its phone app would.
     pub fn command(&mut self, id: &str) {
+        if !self.keys_act() {
+            return;
+        }
         self.send(Command::Input(Input::Command { id: id.into() }));
     }
 

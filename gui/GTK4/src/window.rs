@@ -393,8 +393,15 @@ impl Ui {
         self.parts_menu.show(removable.unwrap_or_default());
         speed.set_sensitive(!board);
         step.set_sensitive(!board);
+        // The bench has no keys to press; it has the drive setpoints.
+        self.card.keys.set_visible(!is_bench);
+        let act = s.run.as_ref().is_some_and(|run| run.keys_act());
         for b in key_buttons {
-            b.set_sensitive(!is_bench);
+            b.set_sensitive(act);
+        }
+        self.card.commands.set_sensitive(act);
+        if let Some(run) = &s.run {
+            self.card.keys_title.set_label(&run.keys_title());
         }
     }
 
@@ -495,11 +502,19 @@ impl Ui {
             sync.set_visible(!line.is_empty());
             sync.set_label(&line);
             percent.set_label(&format!("{:.0}%", s.view.zoom * 100.));
-            for ((value, detail), (primary, secondary)) in values.iter().zip(e.tiles()) {
-                value.set_label(&primary);
-                value.set_tooltip_text(Some(&primary));
-                detail.set_label(&secondary);
-                detail.set_tooltip_text(Some(&secondary));
+            for ((value, detail), tile) in values.iter().zip(e.tiles()) {
+                value.set_label(tile.shown());
+                if tile.value.is_some() {
+                    value.remove_css_class("secondary");
+                } else {
+                    value.add_css_class("secondary");
+                }
+                detail.set_label(&tile.note);
+                let help = tile
+                    .help
+                    .unwrap_or_else(|| format!("{}, {}", value.label(), tile.note));
+                value.set_tooltip_text(Some(&help));
+                detail.set_tooltip_text(Some(&help));
             }
             twin.set_content_height(
                 sweepersim_gui_shared::drawing::twin_height(&e.geometry) as i32
@@ -508,11 +523,7 @@ impl Ui {
             if self.joints.0.is_visible() {
                 self.joints.1.set_label(&e.report(0, s.cursor));
             }
-            title.set_label(&format!(
-                "{}  ·  {}",
-                robot_model::name_of(e.config.robot_value()),
-                phase
-            ));
+            title.set_label(&e.column_title());
             cpu.set_label(&format!("{}   ·   {}", e.mode_name(), phase));
             let (title, beside) = e.diagram_heading();
             heading.0.set_label(&title);

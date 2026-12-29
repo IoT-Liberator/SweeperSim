@@ -82,6 +82,8 @@ pub(crate) struct Screen {
     pub(crate) jobs: Vec<Job>,
     pub(crate) signals: Canvas,
     pub(crate) detail: Canvas,
+    /// The tiles' tooltips as they were last set.
+    pub(crate) told: RefCell<[String; 6]>,
     pub(crate) scale: (f64, f64),
     pub(crate) bus: usize,
     pub(crate) lanes: Vec<sweepersim_gui_shared::timeline::Lane>,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::column::{reading, State};
 use crate::geometry::Part;
-use crate::readouts::reading;
 use crate::self_test::{Act, Script, Test};
 use crate::test_libraries::built;
 use crate::{
@@ -508,19 +508,20 @@ fn a_bench_shows_its_bumper_and_floor_sensors() {
         });
         [Part::Bumper, Part::Cliff(0), Part::Cliff(1)].map(|part| reading(s.live, part))
     };
+    let [bumper, left, right] = told(&mut s, row);
+    assert!(bumper.state == State::Alert && bumper.text.starts_with("L closed R open"));
     assert_eq!(
-        told(&mut s, row),
-        [
-            s::sensor_value_contact(),
-            s::sensor_value_floor(),
-            s::sensor_value_drop()
-        ]
+        (left.text, right.text),
+        (
+            format!("{} · {}", s::sensor_value_floor(), s::sensor_value_bit("0")),
+            format!("{} · {}", s::sensor_value_drop(), s::sensor_value_bit("1"))
+        )
     );
     row.bumper = 0;
-    assert_eq!(told(&mut s, row)[0], s::sensor_value_clear());
+    assert_eq!(told(&mut s, row)[0].state, State::Normal);
     // Without a body there is nothing to feel.
     row.flags = 0;
-    assert_eq!(told(&mut s, row)[1], s::sensor_value_not_modelled());
+    assert_eq!(told(&mut s, row)[1].state, State::NotModelled);
     end(&mut s);
 }
 

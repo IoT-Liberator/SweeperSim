@@ -73,6 +73,7 @@ pub(crate) fn filled(markup: String) -> String {
         ("KEY_C", shortcuts::PANEL_KEY_C),
         ("INSPECTOR", shortcuts::INSPECTOR),
         ("ANALYZER", shortcuts::ANALYZER_WINDOW),
+        ("SIDEBAR", shortcuts::ROBOT_SIDEBAR),
     ] {
         // XAML calls Alt the menu key.
         let held: Vec<&str> = shortcuts::modifiers(accelerator)
@@ -397,6 +398,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         jobs: Vec::new(),
         signals,
         detail,
+        told: Default::default(),
         scale: (0., 0.02),
         bus: 2,
         lanes: Vec::new(),
@@ -446,6 +448,31 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
     refresh_now()
 }
 
+/// The long form of the label of the sensor drawing under the pointer.
+fn hover_twin(detail: &Canvas) {
+    let target = detail.native_grid();
+    let told = std::cell::RefCell::new(None::<String>);
+    detail.on_pointer(move |e| {
+        if e.phase != naui_core::PointerPhase::Move {
+            return;
+        }
+        let _ = access(|s| {
+            let (w, h) = (target.ActualWidth()?, target.ActualHeight()?);
+            let now = (s.view != 1)
+                .then(|| {
+                    sweepersim_gui_shared::drawing::twin_hover(&s.sim, w, h, e.point.x, e.point.y)
+                })
+                .flatten();
+            // Set anew, a tooltip closes: only when it says something else.
+            if *told.borrow() != now {
+                crate::panels::tooltip(&target, now.as_deref())?;
+                told.replace(now);
+            }
+            Ok(())
+        });
+    });
+}
+
 /// The drawing surfaces in their places: the sidebar's detail, the scene and
 /// the signals. Returns the detail's and the signals' canvas.
 fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
@@ -467,6 +494,7 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
             Ok(())
         });
     });
+    hover_twin(&detail);
     get::<Grid>(root, "Surface")?
         .Children()?
         .Append(&canvas.native_grid())?;

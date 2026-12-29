@@ -3,13 +3,13 @@
 use crate::strings as s;
 use crate::units;
 use crate::{
-    geometry::{Drawn, Part},
-    speed, Session, HZ,
+    column::{self, reading, Tile},
+    geometry::Drawn,
+    speed,
+    transfers::DRDY,
+    Session, HZ,
 };
-use sweepersim_engine::{
-    host::{LiveRow, RayRow},
-    view::Signals,
-};
+use sweepersim_engine::host::RayRow;
 
 /// The titles of [`Session::tiles`]; the IMU of a motor controller is named
 /// with its bus.
@@ -34,49 +34,6 @@ pub(crate) fn rate(hz: u32) -> String {
         String::new()
     } else {
         format!("{hz} Hz")
-    }
-}
-
-/// The value drawn beside one part of the robot.
-pub fn reading(r: LiveRow, part: Part) -> String {
-    if r.sequence == 0 {
-        return s::sensor_value_no_signal();
-    }
-    let s = Signals::from(&r);
-    match part {
-        Part::Cliff(i @ 0..4) => match s.cliff[i] {
-            0 => s::sensor_value_not_modelled(),
-            1 => s::sensor_value_no_signal(),
-            3 => s::sensor_value_drop(),
-            _ if s.cliff_adc != 0 => format!("ADC {}", r.cliff_adc[i]),
-            _ => s::sensor_value_floor(),
-        },
-        Part::Dock if s.ir != 0 => {
-            let [left, top, right] = s.masks;
-            format!("{left:X} · {top:X} · {right:X}")
-        }
-        Part::Dock => s::sensor_value_no_signal(),
-        Part::Bumper if s.bumper != [0, 0] => s::sensor_value_contact(),
-        Part::Bumper => s::sensor_value_clear(),
-        Part::Imu if s.imu != 0 => format!("{} rad/s", units::radians_per_second(s.gyro[2])),
-        Part::Imu => s::sensor_value_no_signal(),
-        Part::Wheel(i) => format!("{} %", units::percent(r.duty[i])),
-        Part::Wall => match s.wall {
-            0 => s::sensor_value_not_modelled(),
-            2 => format!("ADC {}", r.wall),
-            _ => s::sensor_value_no_signal(),
-        },
-        Part::Lidar if s.lidar != 0 => format!("{} rpm", units::rpm(r.rpm)),
-        Part::Lidar => s::sensor_value_no_signal(),
-        Part::Cliff(_) | Part::Proximity => s::sensor_value_not_modelled(),
-    }
-}
-/// A count, from a million on in millions: a card has room for two of six digits.
-fn short_count(n: u64) -> String {
-    if n < 1_000_000 {
-        n.to_string()
-    } else {
-        format!("{:.2} M", n as f64 / 1e6)
     }
 }
 
@@ -168,56 +125,41 @@ impl Session {
         }
         parts.join("   ")
     }
-    pub fn tiles(&self) -> [(String, String); 6] {
-        let r = self.live;
-        if r.sequence == 0 {
-            return std::array::from_fn(|_| ("—".into(), s::telemetry_no_value()));
+    /// The robot's column is headed by its name and the run's phase.
+    pub fn column_title(&self) -> String {
+        format!(
+            "{}  ·  {}",
+            crate::robot_model::name_of(self.config.robot_value()),
+            self.phase()
+        )
+    }
+    /// The keys are on the robot's board, or a firmware library's stand-ins.
+    pub fn keys_title(&self) -> String {
+        if self.config.board() {
+            s::keys_title()
+        } else {
+            s::keys_software()
         }
-        [
-            (
-                format!(
-                    "{} · {} m",
-                    units::metres(r.pose[0]),
-                    units::metres(r.pose[1])
-                ),
-                s::telemetry_yaw(&units::degrees(r.pose[2])),
-            ),
-            (
-                format!("{} mm/s", units::millimetres_per_second(r.velocity[0])),
-                format!("{} rad/s", units::radians_per_second(r.velocity[1])),
-            ),
-            (
-                format!(
-                    "{} / {} %",
-                    units::percent(r.duty[0]),
-                    units::percent(r.duty[1])
-                ),
-                s::telemetry_left_right(),
-            ),
-            (r.pulses.map(short_count).join(" / "), s::telemetry_pulses()),
-            (
-                reading(r, Part::Imu),
-                self.bench_figure(self.mcu.imu_edges)
-                    // A count is only true if the run was recorded throughout.
-                    .filter(|_| self.transfers.gaps.is_empty())
-                    // A rate is shown where one is told.
-                    .map_or_else(|| rate(r.imu_hz), |n| format!("{n} DRDY")),
-            ),
-            (s::telemetry_rays(r.rays.into()), {
-                let rpm = units::rpm(r.rpm);
-                if r.rpm > 0. {
-                    s::telemetry_lidar_active(&rpm)
-                } else {
-                    s::telemetry_lidar_stopped(&rpm)
-                }
-            }),
-        ]
+    }
+    /// A key or a phone command does something only while the run goes on.
+    pub fn keys_act(&self) -> bool {
+        self.running() && !self.paused
+    }
+    pub fn tiles(&self) -> [Tile; 6] {
+        // A count is only true if the run was recorded throughout.
+        let whole = self.transfers.gaps.is_empty();
+        column::tiles(
+            self.live,
+            self.parts.motor_controller,
+            self.bench_figure(self.mcu.imu_edges).filter(|_| whole),
+            if whole { self.counts()[DRDY] } else { 0 },
+        )
     }
     pub fn sensor_summary(&self) -> String {
         self.geometry
             .callouts()
             .iter()
-            .map(|c| format!("{} {}", c.name, reading(self.live, c.part)))
+            .map(|c| format!("{} {}", c.name, reading(self.live, c.part).detail))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -309,39 +251,5 @@ pub fn mirrored(ray: &RayRow) -> &[[f64; 3]] {
     match ray.turns {
         0 => &[],
         turns => &ray.path[..ray.path.len().min(turns as usize + 1)],
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::strings as s;
-    #[test]
-    fn measured_pending_absent_and_unknown_are_distinct() {
-        let mut row = LiveRow {
-            sequence: 1,
-            flags: 1 << 8,
-            ..LiveRow::default()
-        };
-        assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_no_signal());
-        assert_eq!(reading(row, Part::Cliff(1)), s::sensor_value_not_modelled());
-        assert_eq!(Signals::from(&row).dock, [0; 4]);
-        row.flags |= 1 << 6 | 1 << 4 | 1 << 13 | 1 << 14 | 1 << 29 | 1 << 12 | 5 << 16;
-        row.cliff_adc[0] = 318;
-        row.raw_gyro[2] = 500;
-        assert_eq!(Signals::from(&row).dock, [2, 1, 1, 2]);
-        assert_eq!(reading(row, Part::Cliff(0)), "ADC 318");
-        assert_eq!(reading(row, Part::Dock), "5 · 0 · 0");
-        assert!(reading(row, Part::Imu).ends_with("rad/s"));
-        row.cliff = 1;
-        assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_drop());
-        row.sequence = 0;
-        assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_no_signal());
-    }
-    #[test]
-    fn two_counts_fit_a_card_however_long_the_run() {
-        assert_eq!(short_count(999_999), "999999");
-        assert_eq!(short_count(1_234_567), "1.23 M");
-        assert!(short_count(99_999_999).len() <= "100.00 M".len());
     }
 }

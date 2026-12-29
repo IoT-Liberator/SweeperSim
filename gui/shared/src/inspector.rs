@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The text of the inspector's six tabs.
-use crate::{geometry::Drawn, readouts::reading, strings as s, units, Session, HZ};
+use crate::{
+    column::{self, reading, Joint},
+    geometry::Drawn,
+    strings as s, units, Session, HZ,
+};
 
 /// Labelled values, one on a line.
 fn rows(rows: &[(String, String)]) -> String {
@@ -28,79 +32,36 @@ impl Session {
         }
     }
 
-    /// The body's posture and joints at `tick`.
+    /// The joints at `tick`, under how much of the run the physics holds.
     fn body_report(&self, tick: u64) -> String {
+        let count = self.motion.stats().count;
         let p = self.motion.cursor(tick);
-        let [a, b, c] = [
-            s::inspector_label_pitch(),
-            s::inspector_label_roll(),
-            s::inspector_label_yaw_rate(),
-        ];
-        let single = [
-            (a, format!("{:8.3}°", p.pitch.to_degrees())),
-            (b, format!("{:8.3}°", p.roll.to_degrees())),
-            (
-                c,
-                format!("{:>8} rad/s", units::radians_per_second(p.yaw_rate)),
-            ),
-            (
-                s::inspector_label_bumper(),
-                format!("{:>8} mm", units::millimetres(p.bumper * 1e3)),
-            ),
-            (
-                s::inspector_label_scanner_cap(),
-                format!("{:>8} mm", units::millimetres(p.cap * 1e3)),
-            ),
-            (
-                s::inspector_label_castor(),
-                format!("{:8.3}°", p.swivel.to_degrees()),
-            ),
-            (
-                s::inspector_label_roller(),
-                format!("{:8.3}°", p.roller.to_degrees().rem_euclid(360.)),
-            ),
-            (
-                s::inspector_label_lidar(),
-                format!("{:>8} rpm", units::rpm(p.rpm)),
-            ),
-        ];
-        let pairs = [
-            (
-                s::inspector_label_angle() + " °",
-                2,
-                p.angle[0].to_degrees() % 360.,
-                p.angle[1].to_degrees() % 360.,
-            ),
-            (
-                s::inspector_label_speed() + " rad/s",
-                2,
-                p.speed[0],
-                p.speed[1],
-            ),
-            (s::inspector_label_load() + " N", 3, p.load[0], p.load[1]),
-            (
-                s::inspector_label_springs() + " mm",
-                3,
-                p.suspension[0] * 1e3,
-                p.suspension[1] * 1e3,
-            ),
-        ];
-        format!(
-            "T+{:.4} s\n{}   {}{}\n\n{}\n\n{:14}{:>7}{:>10}\n{}",
+        let held = format!(
+            "T+{:.4} s\n{}   {}{}",
             p.ns as f64 / 1e9,
-            s::physics_samples(self.motion.stats().count.into()),
+            s::physics_samples(count.into()),
             s::physics_samples_lost(self.samples_lost.into()),
-            self.lost_events(),
-            rows(&single),
+            self.lost_events()
+        );
+        if count == 0 {
+            return format!("{held}\n\n{}", s::sensor_value_no_signal());
+        }
+        let (singles, pairs) = column::joints(&p);
+        let line = |j: &Joint| {
+            let right = j
+                .right
+                .as_deref()
+                .map_or_else(String::new, |r| format!("{r:>12}"));
+            format!("{:16}{:>12}{right}", j.label, j.value)
+        };
+        let block = |joints: &[Joint]| joints.iter().map(line).collect::<Vec<_>>().join("\n");
+        format!(
+            "{held}\n\n{}\n\n{:16}{:>12}{:>12}\n{}",
+            block(&singles),
             "",
             s::inspector_label_left(),
             s::inspector_label_right(),
-            pairs
-                .map(|(name, digits, l, r)| format!("{name:14}{l:9.digits$} {r:9.digits$}"))
-                .join(
-                    "
-"
-                )
+            block(&pairs)
         )
     }
 
@@ -207,7 +168,13 @@ impl Session {
         self.geometry
             .callouts()
             .iter()
-            .map(|c| format!("{:20}  {}\n", c.name, reading(r, c.part)))
+            .map(|c| {
+                format!(
+                    "{:20}  {}\n",
+                    c.name,
+                    reading(r, c.part).text.replace('\n', "  ")
+                )
+            })
             .collect()
     }
 

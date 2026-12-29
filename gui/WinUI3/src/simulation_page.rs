@@ -43,23 +43,26 @@ impl Screen {
         // The sensor drawing grows with the robot's labels.
         get::<FrameworkElement>(&self.root, "Twin")?
             .SetHeight(sweepersim_gui_shared::drawing::twin_height(&self.sim.geometry).max(218.))?;
-        self.block(
-            "RobotTitle",
-            &format!(
-                "{}  ·  {}",
-                sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value()),
-                self.sim.phase()
-            ),
-        )?;
+        self.block("RobotTitle", &self.sim.column_title())?;
         AutomationProperties::SetName(
             &get::<Grid>(&self.root, "Twin")?,
             &HSTRING::from(self.sim.sensor_summary()),
         )?;
         let titles = sweepersim_gui_shared::readouts::tile_titles(self.sim.parts.motor_controller);
         self.block("ImuTitle", &titles[4])?;
-        for (i, (a, b)) in self.sim.tiles().iter().enumerate() {
-            self.block(&format!("Value{i}"), a)?;
-            self.block(&format!("Detail{i}"), b)?;
+        for (i, tile) in self.sim.tiles().iter().enumerate() {
+            self.block(&format!("Value{i}"), tile.shown())?;
+            self.block(&format!("Detail{i}"), &tile.note)?;
+            let help = tile
+                .help
+                .clone()
+                .unwrap_or_else(|| format!("{}, {}", tile.shown(), tile.note));
+            let grid = get::<Grid>(&self.root, &format!("Tile{i}"))?;
+            // Set anew, a tooltip closes: only when it says something else.
+            if self.told.borrow()[i] != help {
+                crate::panels::tooltip(&grid, Some(&help))?;
+                self.told.borrow_mut()[i] = help;
+            }
         }
         Ok(())
     }

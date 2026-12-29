@@ -13,7 +13,7 @@ pub use ink::*;
 pub use plots::{history, laser, logic};
 pub use robot_map::{compare, inset};
 pub use scene::{scene, scene_notice};
-pub use sensors::{twin, twin_height};
+pub use sensors::{twin, twin_height, twin_hover};
 use surface::cells;
 pub use surface::{Surface, P};
 pub use wiring::wiring;
