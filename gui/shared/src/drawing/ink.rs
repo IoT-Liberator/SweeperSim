@@ -29,6 +29,8 @@ pub enum Ink {
     /// The part of a ray that a pane of glass turned: magenta and lemon, apart
     /// from the ray, the trail and the robot's map also without red and green.
     Mirror,
+    /// The places the scanner has seen. The deep one stands on every floor.
+    Cloud,
     Body,
     /// The tint of the robot's room of this number (from 1).
     Room(u8),
@@ -65,6 +67,7 @@ impl Ink {
             Sea => ([157, 225, 209], [39, 109, 106]),
             Ray => ([10, 122, 112], [68, 196, 182]),
             Mirror => ([128, 0, 112], [255, 240, 0]),
+            Cloud => ([0, 66, 61], [143, 245, 228]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
                 let tints = choices::palette();

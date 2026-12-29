@@ -25,11 +25,10 @@ pub const NEARER: f32 = 6e-5;
 /// How long a dot is on the screen, in units of the layout.
 pub const DOT: f64 = 2.5;
 
-/// The colour of a point and of one seen by way of a pane: the deep ones of the
-/// rays' echoes in both appearances, since the floor under them is pale in
-/// both.
+/// The colour of a point and of one seen by way of a pane: the deep ones in both
+/// appearances, since the floor under them is pale in both.
 pub fn colours() -> [[f32; 3]; 2] {
-    [Ink::Gold, Ink::Mirror].map(|ink| ink.rgb(false).map(|v| f32::from(v) / 255.))
+    [Ink::Cloud, Ink::Mirror].map(|ink| ink.rgb(false).map(|v| f32::from(v) / 255.))
 }
 
 /// A read: whether the cloud began anew with it, and its points.
