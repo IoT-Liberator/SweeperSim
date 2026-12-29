@@ -13,8 +13,10 @@ mod model_page;
 mod physics_page;
 mod refresh;
 mod renderer;
+mod scenes;
 mod self_test;
 mod simulation_page;
+mod standing;
 mod widgets;
 mod window;
 use adw::prelude::*;
@@ -25,7 +27,9 @@ use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{physics, play, robot_model, Opened, Opening, Play, Session, Settings};
+use sweepersim_gui_shared::{
+    lacks_scene, physics, play, robot_model, Opened, Opening, Play, Session, Settings,
+};
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct State {
@@ -38,6 +42,8 @@ pub(crate) struct State {
     pub(crate) opening: Option<Opening>,
     pub(crate) closing: bool,
     pub(crate) problem: String,
+    /// The last start failed for want of a scene.
+    pub(crate) lacks_scene: bool,
     pub(crate) version: u64,
     pub(crate) mesh: Display,
     pub(crate) preview: robot_model::Preview,
@@ -70,6 +76,7 @@ impl State {
             opening: None,
             closing: false,
             problem: String::new(),
+            lacks_scene: false,
             version: 0,
             mesh: Display::default(),
             preview: Default::default(),
@@ -93,6 +100,7 @@ impl State {
     pub(crate) fn start(&mut self, opts: Settings) {
         self.settings = opts.repeat();
         self.problem.clear();
+        self.lacks_scene = false;
         if let Some(e) = &mut self.run {
             // Also an ended run's fault goes with it.
             e.stop();
@@ -122,6 +130,7 @@ impl State {
                 self.run = Some(opened.session);
             }
             Err(message) => {
+                self.lacks_scene = lacks_scene(&message, &cfg);
                 self.problem = message;
                 self.run = None;
             }

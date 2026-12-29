@@ -40,7 +40,10 @@ pub fn speeds() -> &'static [f64] {
 }
 /// Where 1× stands in the speed list.
 pub fn real_time() -> usize {
-    speeds().iter().position(|&v| v == 1.).expect("data/controls.json: 1")
+    speeds()
+        .iter()
+        .position(|&v| v == 1.)
+        .expect("data/controls.json: 1")
 }
 /// How far one Step takes a run of a whole robot.
 pub fn run_step() -> sweepersim_engine::session::VirtualDuration {

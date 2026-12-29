@@ -3,7 +3,7 @@ use super::*;
 use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    AppBarButton, Button, CommandBar, ComboBox, Control, ICommandBarElement, MenuFlyout,
+    AppBarButton, Button, ComboBox, CommandBar, Control, ICommandBarElement, MenuFlyout,
     MenuFlyoutItem, NavigationView, Primitives::ToggleButton, ToolTipService,
 };
 use naui_winui3::Microsoft::UI::Xaml::{
@@ -54,10 +54,7 @@ impl Screen {
         if text.is_empty() {
             return ToolTipService::SetToolTip(&target, None::<&IInspectable>);
         }
-        ToolTipService::SetToolTip(
-            &target,
-            &PropertyValue::CreateString(&HSTRING::from(text))?,
-        )
+        ToolTipService::SetToolTip(&target, &PropertyValue::CreateString(&HSTRING::from(text))?)
     }
     pub fn select_view(&self) -> Result<()> {
         let nav = get::<NavigationView>(&self.root, "Nav")?;

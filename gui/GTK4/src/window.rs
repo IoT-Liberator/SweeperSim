@@ -6,6 +6,7 @@ use crate::menu::{menu, PartsMenu};
 use crate::model_page::{model_page, ModelPage};
 use crate::physics_page::{physics_page, PhysicsPage};
 use crate::refresh::Choices;
+use crate::scenes::Scenes;
 use crate::self_test;
 use crate::simulation_page::{
     column_split, joints_card, robot_card, scene_view, scope_controls, telemetry_card, RobotCard,
@@ -77,7 +78,8 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     breakpoint.add_setter(&shell.mobile, "reveal", Some(&true.to_value()));
     breakpoint.add_setter(&shell.switcher, "visible", Some(&false.to_value()));
     win.add_breakpoint(breakpoint);
-    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar);
+    let scenes = Scenes::new(&win, &state);
+    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar, &scenes);
     shell.header.pack_end(&menu);
     shell.header.pack_end(&shell.sync);
     let st = state.clone();
@@ -111,6 +113,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
         dock,
         areas,
         parts_menu,
+        scenes,
     };
     ui.run(state, win, check);
 }
@@ -175,6 +178,7 @@ pub(crate) struct Ui {
     dock: Dock,
     areas: Vec<gtk::DrawingArea>,
     parts_menu: PartsMenu,
+    scenes: Scenes,
 }
 
 impl Ui {
@@ -209,6 +213,7 @@ impl Ui {
             if version != state.borrow().version {
                 version = state.borrow().version;
                 self.new_session(&state);
+                self.scenes.opened();
             }
             self.arrange(&win, &compact);
             let moving = {
@@ -221,6 +226,7 @@ impl Ui {
                     return None;
                 }
                 self.enable(&mut s);
+                self.pane.standing.show(&s);
                 let moving = s.run.as_ref().is_some_and(|e| e.running() && !e.paused);
                 let due = if rest.wanted(moving, now) {
                     Due::default()

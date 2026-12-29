@@ -115,10 +115,7 @@ mod tests {
             gap: None,
             ..running()
         };
-        assert_eq!(
-            line(starting),
-            "– Rapier   – MCU   – Linux CPU   no signal"
-        );
+        assert_eq!(line(starting), "– Rapier   – MCU   – Linux CPU   no signal");
         let over = Standing {
             running: false,
             ..running()
@@ -133,10 +130,7 @@ mod tests {
             gap: None,
             ..running()
         };
-        assert_eq!(
-            line(bench),
-            "✓ MCU   – Linux CPU   Not simulated   1.00×"
-        );
+        assert_eq!(line(bench), "✓ MCU   – Linux CPU   Not simulated   1.00×");
         let one = Standing {
             motor: false,
             ..running()

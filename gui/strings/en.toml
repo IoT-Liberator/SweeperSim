@@ -20,6 +20,7 @@ title = "About SweeperSim"
 copyright_line = "Copyright © 2026 Răzvan-Corneliu VILT"
 license = "Licensed under the Apache License 2.0. The separate sweepersim-unicorn-worker process and its shims are GPL-2.0-only."
 family_short = "Part of the IoT-Liberator family"
+robots = "Robots"
 repository = "SweeperSim on GitHub"
 
 [screen]

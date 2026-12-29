@@ -4,6 +4,7 @@
 use crate::draw;
 use crate::inspector::inspector_tab;
 use crate::renderer::gl_area;
+use crate::standing::Standing;
 use crate::widgets::{
     action, area, button, bx, check_button, combo, flex, gestures, label, pad, toggle,
 };
@@ -27,6 +28,7 @@ pub(crate) struct ScenePane {
     pub(crate) card: gtk::Box,
     pub(crate) extra: gtk::Box,
     pub(crate) percent: gtk::Label,
+    pub(crate) standing: Standing,
 }
 
 /// The Simulation page's scene and the controls over it.
@@ -49,6 +51,8 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
         .build();
     overlay.add_overlay(&canvas);
     overlay.set_measure_overlay(&canvas, true);
+    let standing = Standing::new();
+    overlay.add_overlay(&standing.card);
     let scene = bx(V, 0);
     scene.add_css_class("card");
     scene.set_overflow(gtk::Overflow::Hidden);
@@ -156,6 +160,7 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
         card: scene,
         extra,
         percent,
+        standing,
     }
 }
 

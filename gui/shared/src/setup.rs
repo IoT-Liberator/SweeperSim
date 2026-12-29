@@ -534,7 +534,8 @@ impl Setup {
             let fitting = self.bundled(file);
             // An example that came with the app gives way; the reader's stays.
             let example = current.parent() == Some(&self.examples);
-            let replace = current.as_os_str().is_empty() || example && fitting != Some(current.as_path());
+            let replace =
+                current.as_os_str().is_empty() || example && fitting != Some(current.as_path());
             let new = fitting.map(Path::to_owned).unwrap_or_default();
             (replace && new != current).then_some((file, new))
         })
