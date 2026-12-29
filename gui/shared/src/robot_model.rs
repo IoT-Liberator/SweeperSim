@@ -15,7 +15,7 @@ use std::{
 };
 use sweepersim_engine::{
     host::PhysicsRow,
-    view::{rig_pose, robot_model},
+    view::{rig_pose, robot_model, MAIN_BRUSH, SIDE_BRUSH},
 };
 
 /// The files a model is read from, with their sizes and times.
@@ -254,8 +254,18 @@ impl Camera {
         self.yaw += x as f32 * 0.012;
         self.tilt = (self.tilt + y as f32 * 0.012).clamp(-PI / 2., PI / 2.);
     }
+    /// The buttons' step: an eighth of a half turn to the right and up.
+    pub fn turn(&mut self, right: i32, up: i32) {
+        self.plate = false;
+        self.yaw += right as f32 * PI / 8.;
+        self.tilt = (self.tilt + up as f32 * PI / 8.).clamp(-PI / 2., PI / 2.);
+    }
     pub fn scale(&mut self, f: f64) {
-        self.zoom = (self.zoom * f as f32).clamp(0.25, 10.)
+        self.zoom = crate::choices::model_zoom(f64::from(self.zoom) * f) as f32
+    }
+    /// The zoom as the screen says it.
+    pub fn percent(self) -> String {
+        s::view_zoom_value((f64::from(self.zoom) * 100.).round() as u64)
     }
 }
 
@@ -340,8 +350,11 @@ impl Preview {
     pub fn reset(&mut self) {
         self.elapsed = [0.; 2]
     }
+    /// The brushes turn by hand: the robot shown has no samples of its own to
+    /// move by, another one than the run's or one that has not run.
     pub fn active(camera: Camera, s: &crate::Session) -> bool {
-        camera.model != 0 && camera.model != s.motion.latest.model
+        let other = camera.model != 0 && camera.model != s.motion.latest.model;
+        other || (!s.running() && s.motion.latest.sequence == 0)
     }
     pub fn advance(&mut self, camera: Camera, s: &crate::Session, dt: f64) {
         if Self::active(camera, s) {
@@ -361,9 +374,99 @@ impl Preview {
     }
 }
 
+/// What the 3D Model screen says of the robot it shows.
+#[derive(Debug, PartialEq)]
+pub struct Readout {
+    pub status: String,
+    /// The speeds of the scanner and of the brushes.
+    pub figures: Vec<String>,
+    /// Said while a run turns the brushes, whose motion is not measured.
+    pub note: Option<String>,
+}
+
+/// `sample` is the shown robot's newest step, `run` a run that goes on, with
+/// whether it is paused.
+fn readout(rpm: [f64; 2], pair: bool, sample: Option<&PhysicsRow>, run: Option<bool>) -> Readout {
+    let status = match (sample, run) {
+        (None, Some(_)) => s::sensor_value_no_signal(),
+        (None, None) => s::model_neutral(),
+        (Some(_), None) => s::model_last(),
+        (Some(_), Some(true)) => s::phase_paused(),
+        (Some(_), Some(false)) => s::model_live(),
+    };
+    let turning = |bit| sample.is_none_or(|p| p.flags & bit != 0);
+    let mut figures = Vec::new();
+    let mut tell = |name: String, rpm: f64| {
+        figures.push(format!("{name} {} rpm", crate::units::rpm(rpm)));
+    };
+    if let Some(p) = sample.filter(|p| p.flags & 1 != 0) {
+        tell(s::sensor_lidar(), p.rpm);
+    }
+    let side = if pair {
+        s::model_side_brushes()
+    } else {
+        s::model_side_brush()
+    };
+    for (name, rpm, bit) in [
+        (s::model_main_brush(), rpm[0], MAIN_BRUSH),
+        (side, rpm[1], SIDE_BRUSH),
+    ] {
+        if rpm > 0. {
+            tell(name, if turning(bit) { rpm } else { 0. });
+        }
+    }
+    let driven = sample.is_some_and(|p| p.flags & (MAIN_BRUSH | SIDE_BRUSH) != 0);
+    Readout {
+        status,
+        figures,
+        note: (driven && run == Some(false)).then(s::model_estimated_motion),
+    }
+}
+
+impl Model {
+    /// The words beside the model; `run` is the run of this robot, if any.
+    pub fn readout(&self, run: Option<&crate::Session>) -> Readout {
+        let sample = run
+            .map(|s| &s.motion.latest)
+            .filter(|p| p.sequence != 0 && p.model == self.id);
+        let pair = self.parts.iter().any(|p| p.bone == "SideB");
+        let going = run.filter(|s| s.running()).map(|s| s.paused);
+        readout(self.figures.rpm, pair, sample, going)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_says_what_it_shows_and_how_fast_it_turns() {
+        let row = PhysicsRow {
+            flags: 1 | MAIN_BRUSH,
+            rpm: 300.,
+            ..PhysicsRow::default()
+        };
+        let live = readout([1200., 180.], false, Some(&row), Some(false));
+        assert_eq!(live.status, "Live");
+        assert_eq!(
+            live.figures,
+            ["LiDAR 300 rpm", "Main brush 1200 rpm", "Side brush 0 rpm"]
+        );
+        assert!(live.note.is_some());
+        let paused = readout([1200., 180.], false, Some(&row), Some(true));
+        assert_eq!((paused.status.as_str(), paused.note), ("Paused", None));
+        assert_eq!(
+            readout([1200., 180.], false, Some(&row), None).status,
+            "Last pose"
+        );
+        let preview = readout([1200., 180.], true, None, None);
+        assert_eq!(preview.status, "Neutral pose");
+        assert_eq!(
+            preview.figures,
+            ["Main brush 1200 rpm", "Side brushes 180 rpm"]
+        );
+        assert_eq!(readout([0., 0.], false, None, Some(false)).figures.len(), 0);
+    }
 
     /// How far the parts of `bone` reach ahead, mm.
     fn reach(model: &Model, bone: &str) -> f32 {

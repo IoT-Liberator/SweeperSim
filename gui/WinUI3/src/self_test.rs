@@ -102,33 +102,34 @@ impl Screen {
                 self.click("Physics")?;
                 self.click("Play")?;
             }
-            2..=11 if s.paused => {
-                // The robot's column stands beside the graphs, then the model.
-                if step == 2 {
-                    self.check_column()?;
-                    self.click("Model")?;
-                }
+            // The robot's column stands beside the graphs, then the model.
+            2 if s.paused => {
+                self.check_column()?;
+                self.click("Model")?;
+                self.click("Play")?;
+            }
+            3 if !s.paused => self.click("Stop")?,
+            // The picker is there once no run is.
+            4..=13 if !s.running() => {
                 let picks = MODEL_PICKS.map(|pick| pick as i32);
-                if step > 2 {
-                    let expect = picks[(step - 3) as usize].max(1);
+                if step > 4 {
+                    let expect = picks[(step - 5) as usize].max(1);
                     if self.stage.drawn != expect as u32
                         || self.stage.frames <= self.shown
                         || self.stage.variation < 500
                     {
                         return Ok(false);
                     }
-                }
-                self.shown = self.stage.frames;
-                if step > 2 {
                     self.check_column()?;
                 }
-                let id = picks[(step - 2) as usize].min(3);
+                self.shown = self.stage.frames;
+                let id = picks[(step - 4) as usize].min(3);
                 pick.SetSelectedIndex(id)?;
                 if pick.SelectedIndex()? != id {
                     return Err(fail("Incorrect combo box selection"));
                 }
             }
-            12 if s.paused
+            14 if !s.running()
                 && self.stage.drawn == 1
                 && self.stage.frames > self.shown
                 && self.stage.variation > 500 =>
@@ -138,18 +139,14 @@ impl Screen {
                 self.click("Label")?;
                 self.shown = self.stage.frames;
             }
-            13 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
-                self.click("Play")?
-            }
-            14 if !s.paused => {
+            15 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
                 if self.detached_plot().is_none() || self.inspector.is_none() {
                     return Err(fail("Detached windows did not open"));
                 }
                 self.close_panels();
                 self.click("Focus")?;
-                self.click("Stop")?;
             }
-            15 if !s.running() => {
+            16 if !s.running() => {
                 self.sim.verify_recording(false).map_err(fail)?;
                 stage::Stage::check_scene().map_err(fail)?;
                 self.arrange(true, true)?;

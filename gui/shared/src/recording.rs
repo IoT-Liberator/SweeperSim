@@ -47,7 +47,11 @@ fn own_log() -> Option<(PathBuf, fs::File)> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?;
-    let path = folder.join(format!("run-{}-{}.jsonl", std::process::id(), now.as_nanos()));
+    let path = folder.join(format!(
+        "run-{}-{}.jsonl",
+        std::process::id(),
+        now.as_nanos()
+    ));
     let file = create(&path).ok()?;
     Some((path, file))
 }

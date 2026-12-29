@@ -52,7 +52,11 @@ pub fn output() -> PathBuf {
 /// Where the events of a run go that no recording was chosen for:
 /// `SWEEPERSIM_RECORDINGS_DIR`, else the user's application data.
 pub(crate) fn recordings() -> PathBuf {
-    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let set = |name| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     if cfg!(test) {
         return std::env::temp_dir().join("sweepersim-test-recordings");
     }

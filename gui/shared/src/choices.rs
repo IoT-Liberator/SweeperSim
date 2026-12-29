@@ -11,6 +11,8 @@ struct Controls {
     analyzer_spans_ms: Vec<u64>,
     zoom_min: f64,
     zoom_max: f64,
+    model_zoom_min: f64,
+    model_zoom_max: f64,
     map_modes: Vec<String>,
     scope_ranges_m: Vec<f64>,
     scope_range_m: f64,
@@ -57,6 +59,10 @@ pub fn span(index: usize) -> f64 {
 /// `zoom` held within the range of the scene's zoom.
 pub fn zoom(zoom: f64) -> f64 {
     zoom.clamp(controls().zoom_min, controls().zoom_max)
+}
+/// The 3D Model's zoom, within its limits.
+pub fn model_zoom(zoom: f64) -> f64 {
+    zoom.clamp(controls().model_zoom_min, controls().model_zoom_max)
 }
 /// The map modes, in the order of `SceneView::map`.
 pub fn map_mode_labels() -> Vec<String> {

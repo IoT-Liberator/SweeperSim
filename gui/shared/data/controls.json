@@ -4,6 +4,8 @@
   "analyzer_spans_ms": [1, 5, 20, 100, 1000, 10000],
   "zoom_min": 0.25,
   "zoom_max": 24,
+  "model_zoom_min": 0.25,
+  "model_zoom_max": 10,
   "map_modes": ["scene_and_slam", "title", "registered", "reference_slam"],
   "scope_ranges_m": [1, 2, 4, 8],
   "scope_range_m": 4

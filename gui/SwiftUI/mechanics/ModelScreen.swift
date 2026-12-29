@@ -120,22 +120,33 @@ struct ModelScreen: View {
     }
   }
 
-  /// The preview's brush switches, or during a run how its motion is known.
+  /// The preview's brush switches, or how fast the run's brushes turn and,
+  /// while it goes on, how that is known.
   @ViewBuilder private var brushControls: some View {
     if brushPreview, let rig, !state.camera.label {
       brushControl(L.modelMainBrush, $state.spinning.main, rig.mainRPM)
       brushControl(rig.sideBrushes == 2 ? L.modelSideBrushes : L.modelSideBrush, $state.spinning.side, rig.sideRPM)
       Toggle(L.modelSlowMotion, isOn: $state.slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
-    } else if run.running, !run.paused, let sample, run.brushes.moving(at: sample) {
-      Label(L.modelEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
+    } else if let rig, let sample {
+      if rig.mainRPM > 0 { brushSpeed(L.modelMainBrush, sample.mainBrush ? rig.mainRPM : 0) }
+      if rig.sideRPM > 0 {
+        brushSpeed(rig.sideBrushes == 2 ? L.modelSideBrushes : L.modelSideBrush, sample.sideBrush ? rig.sideRPM : 0)
+      }
+      if run.running, !run.paused, sample.mainBrush || sample.sideBrush {
+        Label(L.modelEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
+      }
     }
   }
 
   @ViewBuilder private var scannerSpeed: some View {
     if let s = sample, s.hasHead {
-      Label(Units.rpm(s.rpm) + " rpm", systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
-        .monospacedDigit().accessibilityLabel(Text(L.sensorLidar)).accessibilityValue(Text(Units.rpm(s.rpm) + " rpm"))
+      Label("\(L.sensorLidar) \(Units.rpm(s.rpm)) rpm", systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
+        .monospacedDigit()
     }
+  }
+
+  private func brushSpeed(_ title: String, _ rpm: Double) -> some View {
+    Text("\(title) \(Units.rpm(rpm)) rpm").monospacedDigit()
   }
 
   private func brushControl(_ title: String, _ active: Binding<Bool>, _ rpm: Double) -> some View {

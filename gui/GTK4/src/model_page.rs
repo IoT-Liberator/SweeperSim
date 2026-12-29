@@ -4,7 +4,7 @@
 use crate::inspector::inspector_action;
 use crate::renderer::gl_area;
 use crate::simulation_page::beside;
-use crate::widgets::{action, button, bx, check_button, flex, gestures, label};
+use crate::widgets::{action, button, bx, check_button, flex, gestures, icon_action, label};
 use crate::window::page;
 use crate::{Shared, State};
 use adw::prelude::*;
@@ -22,6 +22,10 @@ pub(crate) struct ModelPage {
     pub(crate) models: Choice,
     pub(crate) plate: gtk::Button,
     pub(crate) rollers: gtk::Box,
+    /// The session's robot, named while its run has the view.
+    pub(crate) name: gtk::Label,
+    pub(crate) status: gtk::Label,
+    pub(crate) percent: gtk::Label,
     pub(crate) caption: gtk::Label,
 }
 
@@ -57,6 +61,12 @@ pub(crate) fn model_page(
         },
     );
     tools.append(&models.button);
+    let name = label("", "heading");
+    name.set_visible(false);
+    tools.append(&name);
+    let status = label("", "caption");
+    status.add_css_class("secondary");
+    tools.append(&status);
     content.append(&tools);
     let under = gtk::Overlay::builder()
         .vexpand(true)
@@ -87,11 +97,50 @@ pub(crate) fn model_page(
         s.preview.slow = b
     }));
     bar.append(&rollers);
-    bar.append(&action(state, "−", |s| s.camera.scale(0.8)));
-    bar.append(&action(state, &s::view_fit_short(), |s| s.camera.preset(0)));
-    bar.append(&action(state, "+", |s| s.camera.scale(1.25)));
     stage_shell.append(&bar);
+    let camera = bx(H, 4);
+    camera.set_halign(gtk::Align::End);
+    for (icon, name, act) in [
+        (
+            "object-rotate-left-symbolic",
+            s::view_rotate_left(),
+            (|s: &mut State| s.camera.turn(-1, 0)) as fn(&mut State),
+        ),
+        (
+            "object-rotate-right-symbolic",
+            s::view_rotate_right(),
+            |s| s.camera.turn(1, 0),
+        ),
+        ("go-up-symbolic", s::view_tilt_up(), |s| s.camera.turn(0, 1)),
+        ("go-down-symbolic", s::view_tilt_down(), |s| {
+            s.camera.turn(0, -1)
+        }),
+        ("zoom-out-symbolic", s::view_zoom_out(), |s| {
+            s.camera.scale(0.8)
+        }),
+    ] {
+        camera.append(&icon_action(state, icon, &name, act));
+    }
+    let percent = label("", "caption");
+    percent.add_css_class("numeric");
+    percent.set_width_chars(6);
+    percent.set_xalign(0.5);
+    camera.append(&percent);
+    camera.append(&icon_action(
+        state,
+        "zoom-in-symbolic",
+        &s::view_zoom_in(),
+        |s| s.camera.scale(1.25),
+    ));
+    camera.append(&icon_action(
+        state,
+        "zoom-fit-best-symbolic",
+        &s::view_reset_camera(),
+        |s| s.camera.preset(0),
+    ));
+    stage_shell.append(&camera);
     let caption = label("", "caption");
+    caption.set_wrap(true);
     stage_shell.append(&caption);
     ModelPage {
         page: frame,
@@ -99,6 +148,9 @@ pub(crate) fn model_page(
         models,
         plate,
         rollers,
+        name,
+        status,
+        percent,
         caption,
     }
 }
