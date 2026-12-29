@@ -99,6 +99,14 @@ struct LinuxConsolePanel: View {
     run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
   }
 
+  /// What the console says before the first line.
+  private var placeholder: String {
+    if run.isBench { return L.mcuNotSimulatedCpu }
+    if run.hasLinux { return run.running ? L.consoleStarting : L.consoleEmpty }
+    if run.hasBoard { return L.sensorValueNoSignal }
+    return run.running ? L.consoleFirmwareSilent : L.consoleEmpty
+  }
+
   private func send() {
     guard canSend, !input.isEmpty else { return }
     run.sendUART0(input)
@@ -128,7 +136,7 @@ struct LinuxConsolePanel: View {
       .padding(.horizontal, 10).frame(height: 30)
       ConsoleLog(
         lines: run.log, revision: run.logRevision,
-        placeholder: run.isBench ? L.mcuNotSimulatedCpu : run.hasLinux ? (run.running ? L.consoleStarting : L.consoleEmpty) : L.sensorValueNoSignal, color: LineColors.linux)
+        placeholder: placeholder, color: LineColors.linux)
       // A console that takes nothing has no field to type into.
       if run.consoleTakesInput || run.isBench {
         HStack(spacing: 8) {
@@ -161,7 +169,7 @@ struct McuConsolePanel: View {
       if run.motorController {
         HStack(spacing: 6) {
           Image(systemName: "lock")
-          Text(L.panelReadonly(port: "USART1"))
+          Text(run.board["console"].map { L.panelReadonly(port: $0) } ?? L.mcuNodeReadonly)
           Spacer()
         }
         .font(.callout).foregroundStyle(.secondary)

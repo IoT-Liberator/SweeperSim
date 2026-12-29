@@ -57,6 +57,8 @@ final class RobotRun {
   private(set) var mcuChannel: String?
   /// The description gives the robot that processor, whatever runs it.
   var hasMCUViews: Bool { motorController }
+  var board: BoardNames { robot.engine?.boardNames ?? BoardNames() }
+  var hasLidar: Bool { (try? geometry.get())?.lidar != nil }
   /// Its pins are there to analyze: on an emulated board and on the bench.
   var hasAnalyzer: Bool { hasBoard && motorController }
   private var linuxForm: RobotCatalog.Form? { hasLinux ? setup.linuxOption.form : nil }

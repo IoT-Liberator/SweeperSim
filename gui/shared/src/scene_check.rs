@@ -150,7 +150,7 @@ fn check(folder: &Path, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) {
             assert_eq!(key == "Dock", part == "dock", "{name} / {key} in {part}");
         }
     }
-    let model = Model::load(sdf.to_str().unwrap()).unwrap();
+    let model = Model::load(sdf.to_str().unwrap(), None).unwrap();
     assert_eq!(model.fault, None, "{name}");
     let expected = pivots(&sdf);
     assert_eq!(pivots_in_files.len(), expected.len());

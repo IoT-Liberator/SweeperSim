@@ -19,14 +19,19 @@ struct ChannelList: Decodable {
     var isReply: Bool { reply ?? false }
     var isLinux: Bool { linux ?? false }
     var channel: Channel { Channel(rawValue: source)! }
-    var title: String { ChannelList.word(name, text) }
+    func title(_ board: BoardNames) -> String? { ChannelList.word(name, text, board) }
+    /// The name in the list of peripherals; nil for the scanner's channel of
+    /// a robot without a scanner.
+    func listed(_ board: BoardNames, lidar: Bool) -> String? {
+      lidar || text != "scanner" ? title(board) : nil
+    }
   }
 
   struct Group: Decodable, Identifiable {
     let id: String
     private let name: String?
     private let text: String?
-    var title: String { ChannelList.word(name, text) }
+    func title(_ board: BoardNames) -> String? { ChannelList.word(name, text, board) }
   }
 
   let channels: [Entry]
@@ -41,26 +46,48 @@ struct ChannelList: Decodable {
 
   func channels(of peripheral: String) -> [Entry] { channels.filter { $0.peripheral == peripheral } }
 
-  private static func word(_ name: String?, _ text: String?) -> String {
-    if let name { return name }
+  /// A row's name: the board's names where it tells them all, else the part.
+  /// Nil for a port or bus of a board that does not name it.
+  private static func word(_ name: String?, _ text: String?, _ board: BoardNames) -> String? {
+    if let named = name.flatMap(board.fill) { return named }
+    guard let text else { return nil }
     switch text {
     case "drdy": return L.analyzerChannelDrdy
-    case "encoder_left": return L.analyzerChannelEncoderLeft
-    case "encoder_right": return L.analyzerChannelEncoderRight
+    case "encoder_left": return board.encoder(left: true)
+    case "encoder_right": return board.encoder(left: false)
     case "buttons": return L.analyzerChannelButtons
     case "bumper": return L.analyzerChannelBumper
-    case "scanner": return L.analyzerChannelScanner
+    case "scanner": return board["linux_port"] != nil ? L.analyzerChannelScanner : L.sensorLidar
+    case "console": return L.panelMcuConsole
+    case "link": return L.mcuNodeLink(port: L.termLinuxCpu)
+    case "imu": return L.sensorImu
+    case "motors": return L.mcuNodeMotors
+    case "lines": return L.mcuNodeLines
     case "linux_cpu": return L.termLinuxCpu
-    default: preconditionFailure("data/channels.json names no string: \(text ?? "")")
+    default: preconditionFailure("data/channels.json names no string: \(text)")
+    }
+  }
+
+  /// A peripheral of the list; nil where the robot has no such thing.
+  func title(of group: Group, _ board: BoardNames, lidar: Bool) -> String? {
+    // The Linux CPU is listed for its channels alone.
+    let listed = group.id != "linux" || channels(of: group.id).contains { $0.listed(board, lidar: lidar) != nil }
+    return listed ? group.title(board) : nil
+  }
+
+  /// The name of each row of the list, each peripheral before its channels.
+  func rowNames(_ board: BoardNames, lidar: Bool) -> [String?] {
+    peripherals.flatMap { group in
+      [title(of: group, board, lidar: lidar)] + channels(of: group.id).map { $0.listed(board, lidar: lidar) }
     }
   }
 
   /// The name of a pin channel, where one row holds what two channels show:
   /// that of the peripheral's bus.
-  func name(of channel: Channel) -> String {
+  func name(of channel: Channel, _ board: BoardNames) -> String {
     let of = channels.filter { $0.source == channel.rawValue }
-    guard of.count > 1 else { return of.first?.title ?? "" }
-    return String(of[0].title.prefix { $0 != " " })
+    let first = of.first?.title(board) ?? ""
+    return of.count > 1 ? String(first.prefix { $0 != " " }) : first
   }
 
   /// Whether a run can tell anything on the channel: the Linux ones need a

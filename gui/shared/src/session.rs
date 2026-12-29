@@ -3,6 +3,7 @@
 //! the views draw, taken from what its reader has read since the last take.
 use crate::point_cloud::PointCloud;
 use crate::{
+    board::Board,
     catalog, choices,
     consoles::Consoles,
     electrical::Power,
@@ -52,6 +53,8 @@ pub struct Session {
     pub parts: Parts,
     pub(crate) capture: Capture,
     pub geometry: Geometry,
+    /// The names of the robot's board.
+    pub board: Board,
     pub scene: Scene,
     pub reference: Reference,
     /// What the firmware is given and commands, and where the robot stands.
@@ -193,6 +196,7 @@ impl Session {
             config,
             capture,
             geometry,
+            board: robot.board.clone(),
             scene,
             reference: Reference::default(),
             live: LiveRow::default(),
@@ -764,7 +768,8 @@ impl Session {
         }
         match (linux, self.config.board()) {
             (true, true) => s::console_waiting_linux(),
-            (true, false) => s::console_linux_inactive(),
+            (true, false) if self.config.bench() => s::console_linux_inactive(),
+            (true, false) => s::console_firmware_silent(),
             (false, _) if self.consoles.mcu.is_none() => s::console_no_mcu_console(),
             (false, _) => s::console_waiting(),
         }

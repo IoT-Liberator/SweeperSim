@@ -95,18 +95,18 @@ struct InspectorWindow: View {
       }
       return InspectorPages.chassis(
         count: history.count, lost: history.dropped, events: history.eventsLost,
-        sample: history.sample(at: tick) ?? PhysicsV1())
+        sample: history.sample(at: tick) ?? PhysicsV1(), lidar: run.hasLidar)
     case "motors":
-      return InspectorPages.motion(run.inspectorRow)
+      return InspectorPages.motion(run.inspectorRow, lidar: run.hasLidar)
     case "imu":
       let row = run.inspectorRow
       return InspectorPages.imu(
         row, signals: row.flatMap { TraceLibrary.bundled?.signals($0) },
-        sample: history.latest, truth: run.inspectorTruth)
+        sample: history.latest, truth: run.inspectorTruth, lidar: run.hasLidar)
     case "sensors":
       let readings = RobotReadings(
         running: run.running || run.inspectorRow != nil, sample: run.inspectorRow, scanner: run.scanner,
-        bench: run.isBench ? run.bench : nil, imuBus: run.motorController ? "SPI2" : nil)
+        bench: run.isBench ? run.bench : nil, imuBus: run.board["imu"], lidar: run.hasLidar)
       let callouts = (try? run.geometry.get())?.callouts() ?? []
       return InspectorPages.sensors(callouts) { readings.reading($0).text }
     case "processors":

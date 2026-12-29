@@ -382,10 +382,14 @@ struct LayerToggles: View {
     case .sideBrush:
       let has = ui.brushControls?.side == true
       brush(L.layerSideBrush, $ui.showSideBrush, has, has ? "\(L.brushArcHelp)\n\(L.brushEstimated)" : L.brushNoSide)
-    case .lidar: Toggle(L.layerLidar, isOn: $ui.showLidar)
+    // A robot without a scanner has nothing to show there.
+    case .lidar:
+      if run.hasLidar { Toggle(L.layerLidar, isOn: $ui.showLidar) }
     case .cloud:
-      Toggle(L.layerCloud, isOn: $ui.showCloud)
-        .help(L.layerCloudHelp).accessibilityHint(Text(L.layerCloudHelp))
+      if run.hasLidar {
+        Toggle(L.layerCloud, isOn: $ui.showCloud)
+          .help(L.layerCloudHelp).accessibilityHint(Text(L.layerCloudHelp))
+      }
     case .robotMap:
       if run.tellsMap {
         Toggle(L.mapTitle, isOn: $ui.showRobotMap)

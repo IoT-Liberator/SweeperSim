@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use crate::column::{reading, State};
+use crate::drawing::Ink;
 use crate::geometry::Part;
 use crate::self_test::{Act, Script, Test};
 use crate::test_libraries::built;
@@ -1264,7 +1265,10 @@ fn every_channel_has_its_count_and_a_peripheral_its_detail() {
     let rows = Row::all();
     let counts = s.peripheral_counts();
     let count = |name: &str| {
-        let at = rows.iter().position(|row| row.name() == name).unwrap();
+        let at = rows
+            .iter()
+            .position(|row| row.name(&s.board).as_deref() == Some(name))
+            .unwrap();
         counts[at].clone()
     };
     assert_eq!(count("USART2 TX"), "1 B");
@@ -1344,4 +1348,94 @@ fn a_scenes_station_is_drawn_in_the_isometric_view() {
         "a marker only"
     );
     assert!(!station_drawn(&s, true));
+}
+
+#[test]
+fn a_silent_firmware_is_said_to_have_printed_nothing() {
+    // Before the first poll, so nothing has been taken.
+    let mut s = Session::start(libraries()).unwrap();
+    assert_eq!(s.console(true), crate::strings::console_firmware_silent());
+    end(&mut s);
+}
+
+/// Keeps the words a drawing writes.
+#[derive(Default)]
+struct Words(String);
+impl crate::drawing::Surface for Words {
+    fn line(&mut self, _: (f64, f64), _: (f64, f64), _: Ink, _: f64) {}
+    fn rect(&mut self, _: (f64, f64), _: f64, _: f64, _: Ink) {}
+    fn disc(&mut self, _: (f64, f64), _: f64, _: Ink) {}
+    fn polygon(&mut self, _: &[(f64, f64)], _: Ink) {}
+    fn text(&mut self, _: (f64, f64), text: &str, _: f64, _: Ink, _: f64) {
+        self.0 += text;
+        self.0.push('\n');
+    }
+    fn width(&mut self, _: &str, _: f64) -> f64 {
+        0.
+    }
+}
+
+/// Everything the MCU's page, the tiles and the status bar say.
+fn said(s: &Session) -> String {
+    let mut words = Words::default();
+    crate::drawing::wiring(&mut words, s, 1200., 600., crate::channels::Row::at(0));
+    let mut all = words.0;
+    all += &s.clock_line();
+    let titles = crate::readouts::tile_titles(s.board.get("imu"), s.geometry.lidar.is_some());
+    for (title, tile) in titles.iter().zip(s.tiles()) {
+        all += &format!("\n{title} {} {}", tile.shown(), tile.note);
+    }
+    for (key, value) in s.processor() {
+        all += &format!("\n{key} {value}");
+    }
+    for name in s.row_names().into_iter().flatten() {
+        all += &format!("\n{name}");
+    }
+    for row in crate::channels::Row::all() {
+        for (key, value) in s.peripheral_detail(row) {
+            all += &format!("\n{key} {value}");
+        }
+    }
+    all
+}
+
+#[test]
+fn a_board_with_no_described_wiring_is_told_by_its_parts() {
+    let cfg = Settings {
+        robot: "xiaomi_mijia_g1_mjstg1".into(),
+        ..libraries()
+    };
+    let mut s = Session::start(cfg).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    let all = said(&s);
+    for name in [
+        "USART", "UART", "SPI", "TIM", "EXTI", "GPIO", "DMA", "PE9", "CH6", "Bosch", "MHz", "LiDAR",
+    ] {
+        assert!(!all.contains(name), "{name} in:\n{all}");
+    }
+    assert!(all.contains("IMU") && all.contains("Motors"), "{all}");
+    end(&mut s);
+}
+
+#[test]
+fn a_described_board_is_told_by_its_names() {
+    let mut s = bench();
+    wait(&mut s, Session::has_registers);
+    let all = said(&s);
+    for name in [
+        "USART2 · DMA",
+        "SPI2 MOSI",
+        "TIM2 · TIM3",
+        "EXTI · GPIO",
+        "PE9 · Left",
+        "RX · CH6",
+        "EXTI15 · DRDY",
+        "UART0 TX",
+        "Bosch IMU",
+        "72 MHz",
+        "IMU · SPI2",
+    ] {
+        assert!(all.contains(name), "{name} not in:\n{all}");
+    }
+    end(&mut s);
 }

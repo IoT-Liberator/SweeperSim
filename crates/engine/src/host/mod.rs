@@ -1110,6 +1110,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
             .collect(),
         libraries_only: crate::description::libraries_only(robot),
+        board_names: crate::description::board_names(robot),
         buttons: robot.buttons(),
         keys_on_robot: robot.keys_on_robot(),
         commands: commands(robot),

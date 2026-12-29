@@ -93,7 +93,7 @@ impl Session {
         };
         let name = |source| match channel {
             Some(_) => String::new(),
-            None => format!("{:16} ", channels::source_name(source)),
+            None => format!("{:16} ", channels::source_name(source, &self.board)),
         };
         let header = format!(
             "{:>12} {}{:<6} {:<6} {}",
@@ -226,7 +226,7 @@ impl Session {
                 }
                 Lane {
                     channel: i,
-                    name: channel.name(),
+                    name: channel.name(&self.board).unwrap_or_default(),
                     linux: channel.linux,
                     level: channel.level,
                     input: matches!(channel.source, 8 | 9),
