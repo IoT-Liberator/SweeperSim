@@ -120,6 +120,7 @@ private struct SceneContent: View {
   let sceneFile: SceneFile?
   @GestureState private var drag = CGSize.zero
   @GestureState private var pinch: CGFloat = 1
+  @State private var stationDrawn = false
 
   private var pose: [Double]? {
     if let p = run.livePose { return [p.x, p.y, p.yaw] }
@@ -145,6 +146,7 @@ private struct SceneContent: View {
             softReader: run.snapshots, geometry: try? ui.geometry.get(), robot: run.robot.description,
             changedParts: run.changedParts,
             meshFault: { [value = run.robot.value] in run.drew(value, meshFault: $0) },
+            stationShown: { stationDrawn = $0 },
             robotMap: mode.robotMapInFull || ui.showRobotMap && run.tellsMap
               ? .init(model: run.robotMap, revision: run.robotMapRevision, full: mode.robotMapInFull) : nil,
             bumped: ui.showContacts && bump.time != nil,
@@ -187,7 +189,7 @@ private struct SceneContent: View {
           FollowShift(source: source, camera: made, sample: pose ?? sceneFile.start) { shifted in
             SceneNames(
               ui: ui, run: run, bump: bump, sceneFile: sceneFile, camera: shifted, pose: pose ?? sceneFile.start,
-              fullMap: mode.robotMapInFull)
+              fullMap: mode.robotMapInFull, stationDrawn: stationDrawn)
           }
         }
         .clipped().allowsHitTesting(false)
@@ -333,19 +335,19 @@ private struct LayerChips: View {
 
   var body: some View {
     let toggles = LayerToggles(ui: ui, run: run)
+    let groups = SceneLayerKind.groups.indices
     GlassEffectContainer(spacing: 6) {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 6) {
-          toggles.tracks
-          toggles.others
+          ForEach(groups, id: \.self) { toggles.group($0) }
         }
         .toggleStyle(ChipToggleStyle()).fixedSize()
         .padding(4).glassEffect(.regular, in: Capsule())
         VStack(alignment: .leading, spacing: 6) {
-          HStack(spacing: 6) { toggles.tracks }
-            .padding(4).glassEffect(.regular, in: Capsule())
-          HStack(spacing: 6) { toggles.others }
-            .padding(4).glassEffect(.regular, in: Capsule())
+          ForEach(groups, id: \.self) { group in
+            HStack(spacing: 6) { toggles.group(group) }
+              .padding(4).glassEffect(.regular, in: Capsule())
+          }
         }
         .toggleStyle(ChipToggleStyle()).fixedSize()
         Menu(L.layerGroup) { toggles }
@@ -364,35 +366,42 @@ struct LayerToggles: View {
   let run: RobotRun
 
   var body: some View {
-    tracks
-    others
+    ForEach(SceneLayerKind.groups.indices, id: \.self) { group($0) }
   }
 
-  @ViewBuilder var tracks: some View {
-    let main = ui.brushControls?.main == true
-    let side = ui.brushControls?.side == true
-    let mainTip = main ? "\(L.brushBand)\n\(L.brushEstimated)" : L.brushNoMain
-    let sideTip = side ? "\(L.brushArcHelp)\n\(L.brushEstimated)" : L.brushNoSide
-    Toggle(L.layerTrail, isOn: $ui.showTrail)
-    Toggle(L.layerMainBrush, isOn: $ui.showMainBrush)
-      .disabled(!main).help(mainTip).accessibilityHint(Text(mainTip))
-    Toggle(L.layerSideBrush, isOn: $ui.showSideBrush)
-      .disabled(!side).help(sideTip).accessibilityHint(Text(sideTip))
+  func group(_ index: Int) -> some View {
+    ForEach(SceneLayerKind.groups[index], id: \.self) { toggle($0) }
   }
 
-  @ViewBuilder var others: some View {
-    Toggle(L.layerLidar, isOn: $ui.showLidar)
-    Toggle(L.layerCloud, isOn: $ui.showCloud)
-      .help(L.layerCloudHelp).accessibilityHint(Text(L.layerCloudHelp))
-    if run.tellsMap {
-      Toggle(L.mapTitle, isOn: $ui.showRobotMap)
-        .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain))
-        .disabled(run.isBench)
-        .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")
+  @ViewBuilder private func toggle(_ layer: SceneLayerKind) -> some View {
+    switch layer {
+    case .trail: Toggle(L.layerTrail, isOn: $ui.showTrail)
+    case .mainBrush:
+      let has = ui.brushControls?.main == true
+      brush(L.layerMainBrush, $ui.showMainBrush, has, has ? "\(L.brushBand)\n\(L.brushEstimated)" : L.brushNoMain)
+    case .sideBrush:
+      let has = ui.brushControls?.side == true
+      brush(L.layerSideBrush, $ui.showSideBrush, has, has ? "\(L.brushArcHelp)\n\(L.brushEstimated)" : L.brushNoSide)
+    case .lidar: Toggle(L.layerLidar, isOn: $ui.showLidar)
+    case .cloud:
+      Toggle(L.layerCloud, isOn: $ui.showCloud)
+        .help(L.layerCloudHelp).accessibilityHint(Text(L.layerCloudHelp))
+    case .robotMap:
+      if run.tellsMap {
+        Toggle(L.mapTitle, isOn: $ui.showRobotMap)
+          .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain))
+          .disabled(run.isBench)
+          .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")
+      }
+    case .contacts: Toggle(L.layerContacts, isOn: $ui.showContacts)
+    case .zones:
+      Toggle(L.layerZones, isOn: $ui.showZones)
+        .disabled(ui.sceneFile?.segments.isEmpty != false)
     }
-    Toggle(L.layerContacts, isOn: $ui.showContacts)
-    Toggle(L.layerZones, isOn: $ui.showZones)
-      .disabled(ui.sceneFile?.segments.isEmpty != false)
+  }
+
+  private func brush(_ title: String, _ on: Binding<Bool>, _ has: Bool, _ tip: String) -> some View {
+    Toggle(title, isOn: on).disabled(!has).help(tip).accessibilityHint(Text(tip))
   }
 }
 

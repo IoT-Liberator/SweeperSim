@@ -2,19 +2,16 @@
 import Combine
 import SwiftUI
 
-/// The peripherals the MCU Focus list offers.
-enum McuPeripheral: String, CaseIterable, Identifiable {
-  case usart1, usart2, spi2, timers, gpio
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .usart1: "USART1"
-    case .usart2: "USART2 · DMA"
-    case .spi2: "SPI2 · IMU"
-    case .timers: "TIM2 · TIM3"
-    case .gpio: "EXTI · GPIO"
-    }
-  }
+/// The peripherals the MCU Focus list offers, their ids those of
+/// data/channels.json.
+enum McuPeripheral: String, CaseIterable {
+  case usart1, usart2, spi2, timers, gpio, linux
+}
+
+/// The chosen row of that list: a peripheral, or one channel of it.
+struct McuSelection: Equatable {
+  var peripheral: McuPeripheral
+  var channel: String?
 }
 
 enum AnalyzerTab: String, CaseIterable, Identifiable {
@@ -51,7 +48,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var cursor: UInt64?
   @Published var showMCU = true
   @Published var showLinux = true
-  /// The selected channel (its lane's id); the Bytes tab lists it.
+  /// The selected channel; the Bytes tab lists it, or every channel without one.
   @Published var selected: String?
 }
 
@@ -63,6 +60,8 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
 
   @Published var screen = RobotScreen.simulation
   @Published var inspectorShown = true
+  /// The page of the inspector's window.
+  @Published var inspectorPage = "motors"
   @Published var showSettings = false
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
   @Published var benchStepTicks: UInt64 = 1
@@ -87,7 +86,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// The rooms' names.
   @Published var showZones = true
   @Published var mapMode = MapMode.scene
-  @Published var selectedPeripheral = McuPeripheral.usart2
+  @Published var mcuSelection = McuSelection(peripheral: .usart2)
+  /// The analyzer has a window of its own.
+  @Published var analyzerDetached = false
   @Published var dockHeight: Double {
     didSet { UserDefaults.standard.set(dockHeight, forKey: Self.dockHeightKey) }
   }
@@ -187,10 +188,13 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     if run.isBench && run.running { screen = .mcuFocus }
   }
 
-  func stepBench() { run.stepBench(benchStepTicks) }
-  var canStepBench: Bool { run.isBench && run.running && run.paused && !run.benchBusy }
-  /// Reset is a cold start of the bench; a robot run has none.
-  var canResetBench: Bool { run.isBench && (run.running || run.bench != nil) }
+  /// A step of the MCU alone by the chosen size, of a whole robot by one tick
+  /// of its control.
+  func step() { run.isBench ? run.stepBench(benchStepTicks) : run.stepRun() }
+  var canStep: Bool {
+    guard run.running, run.controls?.step == true else { return false }
+    return run.isBench ? run.paused && !run.benchBusy : !run.stepping
+  }
 
   /// The session screen's "Start session": end what runs, then start anew with
   /// these choices and, if one was picked, this scene.
@@ -220,6 +224,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     (1, L.benchOneInstruction), (72, "1 µs"), (7_200, "100 µs"),
     (72_000, "1 ms"), (720_000, "10 ms"), (14_400_000, "200 ms"),
   ]
-  static let benchSpeeds = SharedData.speeds
+  static let speeds = SharedData.speeds
 }
 

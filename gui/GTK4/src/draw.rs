@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use gtk::cairo::Context;
 use std::f64::consts::TAU;
+use sweepersim_gui_shared::channels::Row;
 pub use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::{
     drawing::{self, Ink, Surface, P},
@@ -98,11 +99,17 @@ fn painter(c: &Context) -> Cairo<'_> {
 pub fn scene(c: &Context, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
     drawing::scene(&mut painter(c), s, f, w, h, mesh)
 }
+pub fn compare(c: &Context, s: &Session, pane: usize, w: f64, h: f64) {
+    drawing::compare(&mut painter(c), s, pane, w, h)
+}
+pub fn compare_legend(c: &Context, s: &Session, w: f64, h: f64) {
+    drawing::compare_legend(&mut painter(c), s, w, h)
+}
 pub fn twin(c: &Context, s: &Session, w: f64, h: f64) {
     drawing::twin(&mut painter(c), s, w, h)
 }
-pub fn wiring(c: &Context, s: &Session, w: f64, h: f64, bus: usize) {
-    drawing::wiring(&mut painter(c), s, w, h, bus)
+pub fn wiring(c: &Context, s: &Session, w: f64, h: f64, row: usize) {
+    drawing::wiring(&mut painter(c), s, w, h, Row::at(row))
 }
 pub fn logic(
     c: &Context,
@@ -113,6 +120,7 @@ pub fn logic(
     span: f64,
     mcu: bool,
     linux: bool,
+    chosen: Option<usize>,
 ) {
     drawing::logic(
         &mut painter(c),
@@ -121,6 +129,7 @@ pub fn logic(
         h,
         s.timeline_end(review),
         span,
+        chosen,
     )
 }
 pub fn physics(c: &Context, s: &Session, w: f64, h: f64, tick: u64, span: u64) {

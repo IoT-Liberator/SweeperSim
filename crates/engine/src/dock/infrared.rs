@@ -46,6 +46,7 @@ impl Infrared {
         self.high
     }
 
+    #[cfg(test)]
     pub fn active(&self) -> bool {
         self.timing.is_some()
     }

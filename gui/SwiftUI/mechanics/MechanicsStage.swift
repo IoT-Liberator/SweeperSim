@@ -17,7 +17,9 @@ struct OrbitCamera: Equatable {
     elevation = min(.pi / 2, max(-.pi / 2, elevation + vertical))
   }
 
-  mutating func scale(_ factor: Double) { zoom = min(6, max(0.5, zoom * factor)) }
+  mutating func scale(_ factor: Double) {
+    zoom = min(SharedData.modelZoomMax, max(SharedData.modelZoomMin, zoom * factor))
+  }
 }
 
 /// The robot in its studio: lights, contact shadow and camera.

@@ -25,6 +25,8 @@ struct SceneViewport: NSViewRepresentable {
   var changedParts: [String: Bool]
   /// Gets why a mesh file of `robot` is not drawn.
   var meshFault: (@MainActor (String?) -> Void)?
+  /// Hears whether the station's model stands in the scene.
+  var stationShown: (@MainActor (Bool) -> Void)?
   var robotMap: RobotMapLayer.Input?
   /// The bumper's arc is shown, round the front of the shell.
   var bumped = false
@@ -42,7 +44,8 @@ struct SceneViewport: NSViewRepresentable {
     colorScheme == .light ? .day : .night
   }
   func makeNSView(context: Context) -> SCNView {
-    MapRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry, robot: robot, meshFault: meshFault)
+    MapRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry, robot: robot, meshFault: meshFault,
+      stationShown: stationShown)
   }
   func updateNSView(_ nsView: SCNView, context: Context) {
     guard let renderer = nsView as? MapRenderer else { return }

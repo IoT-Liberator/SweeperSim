@@ -34,6 +34,9 @@ pub enum Ink {
     Body,
     /// The tint of the robot's room of this number (from 1).
     Room(u8),
+    /// The same as a wash over the scene, and that of the robot's free floor.
+    RoomWash(u8),
+    Wash,
 }
 use Ink::*;
 impl Ink {
@@ -42,6 +45,8 @@ impl Ink {
         match self {
             Overlay => 0.88,
             Veil => 0.72,
+            RoomWash(_) => 0.45,
+            Wash => 0.22,
             _ => 1.,
         }
     }
@@ -69,7 +74,8 @@ impl Ink {
             Mirror => ([128, 0, 112], [255, 240, 0]),
             Cloud => ([0, 66, 61], [143, 245, 228]),
             Body => ([230, 235, 242], [61, 70, 83]),
-            Room(id) => {
+            Wash => return Blue.rgb(dark),
+            Room(id) | RoomWash(id) => {
                 let tints = choices::palette();
                 let i = usize::from(id.max(1) - 1) % tints.room_tints_light.len();
                 (tints.room_tints_light[i], tints.room_tints_dark[i])

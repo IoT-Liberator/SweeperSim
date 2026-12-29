@@ -196,6 +196,13 @@ struct RobotTwin: View {
     return (word, lines)
   }
 
+  /// The box the word of a closed bumper takes: inside the body, under its arc.
+  func contact(in size: CGSize) -> CGRect {
+    let lay = layout(size)
+    let top = lay.centre.y - robot.radius * lay.scale
+    return CGRect(x: lay.centre.x - 22, y: top + 9, width: 44, height: 12)
+  }
+
   /// Whether the line from `a` to `b` enters the box.
   private static func crosses(_ a: CGPoint, _ b: CGPoint, _ box: CGRect) -> Bool {
     var from = 0.0, to = 1.0
@@ -252,8 +259,9 @@ struct RobotTwin: View {
       let left = mask & 1 != 0, right = mask & 2 != 0
       g.stroke(arc(right ? -half : 0, left ? half : 0), with: .color(Theme.danger),
         style: StrokeStyle(lineWidth: 6, lineCap: .round))
+      let box = contact(in: lay.size)
       g.draw(Text(L.robotContact).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.danger),
-        at: lay.point(r + 0.03, left ? 0.09 : -0.09))
+        at: CGPoint(x: box.midX, y: box.midY))
     }
 
     // LiDAR turret with its dotted ring.

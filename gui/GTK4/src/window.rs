@@ -6,6 +6,7 @@ use crate::menu::{menu, PartsMenu};
 use crate::model_page::{model_page, ModelPage};
 use crate::physics_page::{physics_page, PhysicsPage};
 use crate::refresh::Choices;
+use crate::scenes::Scenes;
 use crate::self_test;
 use crate::simulation_page::{
     column_split, joints_card, robot_card, scene_view, scope_controls, telemetry_card, RobotCard,
@@ -29,8 +30,8 @@ use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Settings;
 
-pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Option<String>) {
-    let state = Rc::new(RefCell::new(State::new(opts, iso)));
+pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String>) {
+    let state = Rc::new(RefCell::new(State::new(opts)));
     let win = adw::ApplicationWindow::builder()
         .application(app)
         .title("SweeperSim")
@@ -52,7 +53,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let shell = shell(&state, &win);
     let pages = &shell.pages;
     let mut areas = Vec::new();
-    let pane = scene_view(&state, pages, iso);
+    let pane = scene_view(&state, &win, pages);
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
     let maps = scope_controls(&state, &win, &pane.extra);
@@ -79,7 +80,8 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     breakpoint.add_setter(&shell.mobile, "reveal", Some(&true.to_value()));
     breakpoint.add_setter(&shell.switcher, "visible", Some(&false.to_value()));
     win.add_breakpoint(breakpoint);
-    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar);
+    let scenes = Scenes::new(&win, &state);
+    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar, &scenes);
     shell.header.pack_end(&menu);
     shell.header.pack_end(&shell.sync);
     let st = state.clone();
@@ -113,6 +115,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
         dock,
         areas,
         parts_menu,
+        scenes,
     };
     ui.run(state, win, check);
 }
@@ -177,6 +180,7 @@ pub(crate) struct Ui {
     dock: Dock,
     areas: Vec<gtk::DrawingArea>,
     parts_menu: PartsMenu,
+    scenes: Scenes,
 }
 
 impl Ui {
@@ -211,6 +215,7 @@ impl Ui {
             if version != state.borrow().version {
                 version = state.borrow().version;
                 self.new_session(&state);
+                self.scenes.opened();
             }
             self.arrange(&win, &compact);
             let moving = {
@@ -223,6 +228,7 @@ impl Ui {
                     return None;
                 }
                 self.enable(&mut s);
+                self.pane.standing.show(&s);
                 let moving = s.run.as_ref().is_some_and(|e| e.running() && !e.paused);
                 let due = if rest.wanted(moving, now) {
                     Due::default()
@@ -295,6 +301,11 @@ impl Ui {
         models.set_label(&format!("{}  ▾", s::model_follow()));
         seek.set_value(1.);
         review.set_value(1.);
+        // A new run starts at 1×: tell it the speed the list shows.
+        let speed = self.shell.speed.selected() as usize;
+        if let Some(run) = &mut state.borrow_mut().run {
+            run.set_speed(speed);
+        }
         if state.borrow().settings.bench() {
             pages.set_visible_child_name("focus");
         }
@@ -323,7 +334,8 @@ impl Ui {
         let sidebar = &self.sidebar;
         let widgets = [&self.consoles.lp, &self.consoles.mp, &self.analyzer.logic];
         let small = win.width() < 1090;
-        if compact.replace(Some(small)) != Some(small) {
+        let homeless = self.analyzer.logic.parent().is_none();
+        if compact.replace(Some(small)) != Some(small) || homeless {
             sidebar.set_show_sidebar(!small);
             diagram.set_visible(!small);
             for b in bins.iter().chain(slots) {
@@ -377,10 +389,8 @@ impl Ui {
         let bench = &self.focus.bench;
         let recent = &self.focus.recent;
         let Analyzer { trace, .. } = &self.analyzer;
-        let uart = &self.consoles.uart;
         let Shell { speed, step, .. } = &self.shell;
         let key_buttons = &self.card.key_buttons;
-        let board = s.settings.board();
         let is_bench = s.settings.bench();
         bench.set_visible(is_bench);
         // Record the MCU's transfers only while something shows them: the
@@ -389,12 +399,29 @@ impl Ui {
         if let Some(e) = &mut s.run {
             e.set_tracing(shown);
         }
-        uart.set_sensitive(board);
         self.show_parts(s.run.as_ref().map(|run| run.parts).unwrap_or_default());
+        self.follow_a_run(s);
+        // The bench shows the field too, with nothing behind it.
+        let typing = s.run.as_ref().is_none_or(|run| run.shows_input());
+        self.consoles.typing.set_visible(typing);
         let removable = s.run.as_ref().map(|run| run.removable());
         self.parts_menu.show(removable.unwrap_or_default());
-        speed.set_sensitive(!board);
-        step.set_sensitive(!board);
+        let run = s.run.as_ref();
+        let controls = run.map(|r| r.controls).unwrap_or_default();
+        speed.set_sensitive(controls.pace);
+        if !controls.pace {
+            speed.set_selected(choices::real_time() as u32);
+        }
+        let fixed = (run.is_some() && !controls.pace).then(s::run_fixed_speed);
+        speed.set_tooltip_text(fixed.as_deref());
+        step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
+        let mut tip = s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP));
+        if run.is_some() && !controls.step {
+            tip = format!("{tip}\n{}", s::run_no_step());
+        }
+        if step.tooltip_text().as_deref() != Some(&tip) {
+            step.set_tooltip_text(Some(&tip));
+        }
         // The bench has no keys to press; it has the drive setpoints.
         self.card.keys.set_visible(!is_bench);
         let act = s.run.as_ref().is_some_and(|run| run.keys_act());
@@ -405,6 +432,22 @@ impl Ui {
         if let Some(run) = &s.run {
             self.card.keys_title.set_label(&run.keys_title());
         }
+    }
+
+    /// While a run goes on the 3D Model follows it: its robot is named and no
+    /// other can be picked.
+    fn follow_a_run(&self, s: &mut State) {
+        let ModelPage { models, name, .. } = &self.model;
+        let going = s.run.as_ref().filter(|run| run.running());
+        name.set_visible(going.is_some());
+        models.button.set_visible(going.is_none());
+        let Some(run) = going else { return };
+        name.set_label(&robot_model::name_of(run.config.robot_value()));
+        models.button.set_active(false);
+        models
+            .button
+            .set_label(&format!("{}  ▾", s::model_follow()));
+        s.camera.model = 0;
     }
 
     /// Show only what the run has; before the first one, everything.
@@ -433,7 +476,6 @@ impl Ui {
         for widget in &self.maps {
             widget.set_visible(parts.robot_map);
         }
-        self.consoles.typing.set_visible(parts.console_input);
         for (button, shown) in self.card.key_buttons.iter().zip(parts.keys) {
             button.set_visible(shown);
         }
@@ -464,35 +506,33 @@ impl Ui {
             sync,
             ..
         } = &self.shell;
-        let ScenePane { percent, .. } = &self.pane;
         let RobotCard { twin, title, .. } = &self.card;
         let values = &self.telemetry.values;
-        let Focus {
-            heading,
-            cpu,
-            registers_rows,
-            counts,
-            recent,
-            ..
-        } = &self.focus;
         let ModelPage {
             rollers,
             plate,
+            status: model_status,
+            percent: model_percent,
             caption,
             ..
         } = &self.model;
         let Consoles {
             linux,
-            linux_lines,
             stm,
-            stm_lines,
+            typing,
+            log_file,
             ..
         } = &self.consoles;
-        let Analyzer { bytes, cursor, .. } = &self.analyzer;
+        let Analyzer {
+            bytes,
+            columns,
+            shown,
+            cursor,
+            ..
+        } = &self.analyzer;
         notice.set_label(&s.warning());
         notice.set_visible(!s.warning().is_empty());
         if let Some(e) = &s.run {
-            let phase = e.phase();
             play.set_icon_name(if e.running() && !e.paused {
                 "media-playback-pause-symbolic"
             } else {
@@ -503,7 +543,7 @@ impl Ui {
             let line = e.sync_line();
             sync.set_visible(!line.is_empty());
             sync.set_label(&line);
-            percent.set_label(&format!("{:.0}%", s.view.zoom * 100.));
+            self.pane.refresh(s);
             for ((value, detail), tile) in values.iter().zip(e.tiles()) {
                 value.set_label(tile.shown());
                 if tile.value.is_some() {
@@ -526,51 +566,42 @@ impl Ui {
                 self.joints.1.set_label(&e.report(0, s.cursor));
             }
             title.set_label(&e.column_title());
-            cpu.set_label(&format!("{}   ·   {}", e.mode_name(), phase));
-            let (title, beside) = e.diagram_heading();
-            heading.0.set_label(&title);
-            heading.1.set_label(&beside);
-            let data = e.processor();
-            for (i, (row, key, val)) in registers_rows.iter().enumerate() {
-                row.set_visible(i < data.len());
-                if let Some((name, v)) = data.get(i) {
-                    key.set_label(name);
-                    val.set_label(v);
-                }
-            }
-            for (i, l) in counts.iter().enumerate() {
-                l.set_label(&e.counts()[i + 1].to_string());
-            }
-            recent.set_label(&e.transfers(s.bus));
+            self.focus.show(e, s.bus);
             let preview = robot_model::Preview::active(s.camera, e);
             rollers.set_visible(preview);
             plate.set_sensitive(s.plate);
-            caption.set_label(&format!(
-                "{}   ·   {}   ·   {}   ·   {}",
-                if preview {
-                    s::model_preview()
-                } else {
-                    phase.clone()
-                },
-                s::view_zoom_value((s.camera.zoom * 100.).round() as u64),
-                s::view_hint(),
-                s::model_estimated_motion()
-            ));
-            linux_lines.set_label(&e.console_count(true));
-            stm_lines.set_label(&e.console_count(false));
+            model_percent.set_label(&s.camera.percent());
+            let drawn = robot_model::drawn(s.camera, Some(e));
+            if let Some(Ok(model)) = robot_model::shared(drawn, None) {
+                let said = model.readout(robot_model::run_of_drawn(s.camera, Some(e)));
+                model_status.set_label(&said.status);
+                let mut words = said.figures;
+                words.extend(said.note);
+                words.push(s::view_hint());
+                caption.set_label(&words.join("   ·   "));
+            }
+            for (pane, linux) in [(linux, true), (stm, false)] {
+                pane.title.set_label(&e.console_title(linux));
+                pane.lines.set_label(&e.console_count(linux));
+                if pane.log.view.is_mapped() {
+                    pane.log.show(&e.console(linux));
+                }
+                pane.follow.set_visible(!pane.log.follows());
+            }
+            log_file.set_visible(e.log_file().is_some());
+            typing.set_sensitive(e.takes_input());
             cursor.set_label(&e.cursor_time(s.review));
-            if linux.view.is_mapped() {
-                linux.show(&e.console(true));
-            }
-            if stm.view.is_mapped() {
-                stm.show(&e.console(false));
-            }
             if bytes.is_mapped() {
                 // The newest come first.
-                update_text(bytes, &e.byte_rows(s.review, s.mcu, s.linux));
+                let table = e.bytes(s.review, s.lane, s.mcu, s.linux);
+                columns.set_label(&table.header);
+                shown.set_label(&format!("{} / {}", table.shown, table.total));
+                update_text(bytes, &table.rows);
             }
-            if let Some((_, sel, l)) = &s.inspector {
-                l.set_label(&e.report(sel.selected(), s.cursor));
+            if let Some((_, page, seek, text)) = &s.inspector {
+                // Only the joints have a history.
+                seek.set_sensitive(page.selected() == choices::inspector_page("chassis"));
+                text.set_label(&e.report(page.selected(), e.history_tick(seek.value())));
             }
         }
     }

@@ -311,6 +311,21 @@ fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lid
     if !(0.0..0.01).contains(&sector_time) {
         return Err("LiDAR sector time must be under 10 ms".into());
     }
+    let noise = match sensor.sim("range_noise") {
+        Ok(e) => {
+            // In millimetres, and millimetres for each metre.
+            let part = |tag: &str| -> Result<[f64; 2], String> {
+                let part = e.sim(tag)?;
+                let values: [f64; 2] = part.numbers()?;
+                if values.iter().any(|v| !(0.0..100.0).contains(v)) {
+                    return Err(format!("{}: expected two figures from 0 to 100", part.path));
+                }
+                Ok(values.map(|v| v / 1000.0))
+            };
+            lidar::RangeNoise { ray: part("ray_mm")?, turn: part("turn_mm")? }
+        }
+        Err(_) => lidar::RangeNoise::default(),
+    };
     Ok(lidar::Sensor {
         enabled: true,
         forward,
@@ -321,6 +336,7 @@ fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lid
         lens,
         sector_time,
         beam,
+        noise,
     })
 }
 
@@ -889,7 +905,6 @@ impl Sensor {
                         lidar.num("scan/horizontal/max_angle")?,
                     ],
                     range: [lidar.num("range/min")?, lidar.num("range/max")?],
-                    noise: lidar.optional("noise/stddev")?,
                 })
             }
             Err(_) => None,
@@ -933,6 +948,10 @@ impl Sensor {
                     gyro_bias_stddev: axes("angular_velocity", "bias_stddev")?,
                     accel_stddev: axes("linear_acceleration", "stddev")?,
                     accel_bias_stddev: axes("linear_acceleration", "bias_stddev")?,
+                    gyro_drift: axes("angular_velocity", "dynamic_bias_stddev")?,
+                    gyro_drift_time: axes("angular_velocity", "dynamic_bias_correlation_time")?,
+                    accel_drift: axes("linear_acceleration", "dynamic_bias_stddev")?,
+                    accel_drift_time: axes("linear_acceleration", "dynamic_bias_correlation_time")?,
                     noise_enabled,
                     vibration,
                     seed,

@@ -5,10 +5,12 @@ mod detached;
 mod dock;
 mod gpu;
 mod input;
+mod map_windows;
 mod mcu_page;
 mod model_page;
 mod panels;
 mod physics_page;
+mod remembered;
 mod scene_canvas;
 mod self_test;
 mod setup;
@@ -30,8 +32,8 @@ use naui_winui3::Microsoft::UI::{
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    background::Pending, choices, parts::Removable, play, refresh::Stands, Opened, Opening, Play,
-    Session, Settings,
+    background::Pending, choices, lacks_scene, parts::Removable, play, refresh::Stands, Opened,
+    Opening, Play, Session, Settings,
 };
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
@@ -41,7 +43,9 @@ pub(crate) type Job = Box<dyn FnMut(&mut Screen) -> Result<bool>>;
 /// The toolbar's elements that the panels set. The bar takes its commands out
 /// of the tree while it moves them to its "…" menu or back, and only what is
 /// in the tree is found by its name: these are kept from the start.
-const TOOLBAR: [&str; 6] = [
+const TOOLBAR: [&str; 8] = [
+    "Scenes",
+    "Viewer",
     "Play",
     "PlayIcon",
     "Step",
@@ -84,8 +88,12 @@ pub(crate) struct Screen {
     pub(crate) detail: Canvas,
     /// The tiles' tooltips as they were last set.
     pub(crate) told: RefCell<[String; 6]>,
+    /// The layer switches' tooltips as they were last set.
+    pub(crate) layer_help: RefCell<std::collections::HashMap<&'static str, String>>,
     pub(crate) scale: (f64, f64),
     pub(crate) bus: usize,
+    /// Where the dock's analyzer stands.
+    pub(crate) cursor: dock::Cursor,
     pub(crate) lanes: Vec<sweepersim_gui_shared::timeline::Lane>,
     /// The settings page's choices and the picker lines last drawn.
     pub(crate) setup: RefCell<Option<sweepersim_gui_shared::setup::Setup>>,
@@ -107,8 +115,16 @@ pub(crate) struct Screen {
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
     pub(crate) last: Instant,
     pub(crate) problem: String,
+    /// Why the last start failed, and whether for want of a scene.
+    pub(crate) failed: Option<(bool, String)>,
+    /// The appearance and the scenes opened, and whether they have been read.
+    pub(crate) kept: sweepersim_gui_shared::preferences::Preferences,
+    pub(crate) loaded_preferences: bool,
     pub(crate) followed: [dock::Followed; 2],
     pub(crate) compare: [Canvas; 3],
+    pub(crate) compare_legend: Canvas,
+    /// The window of the robot's map and that of the LiDAR scope.
+    pub(crate) map_windows: [Option<map_windows::MapWindow>; 2],
 }
 thread_local! {static SCREEN: RefCell<Option<Screen>>=const{RefCell::new(None)};}
 pub(crate) fn access(f: impl FnOnce(&mut Screen) -> Result<()>) -> Result<()> {
@@ -228,13 +244,21 @@ impl Screen {
                 self.show("Placement", false)?;
                 self.problem.clear();
             }
-            "InspectWindow" | "FullCpu" => {
+            "InspectWindow" | "FullCpu" | "ModelInspect" => {
                 self.open_panel(false)?;
                 if let Some(panel) = &self.inspector {
-                    panel.choose_inspector(if cmd == "FullCpu" { 4 } else { 1 })?;
+                    panel.choose_inspector(choices::inspector_page(match cmd {
+                        "FullCpu" => "processors",
+                        "ModelInspect" => "chassis",
+                        _ => "motors",
+                    }) as usize)?;
                 }
             }
             "OpenScene" => self.click("Sim")?,
+            "OpenFile" => self.open_chooser()?,
+            "Viewer" => self.open_viewer(),
+            "StandingOpen" => self.open_chooser()?,
+            "StandingRobot" => self.click("Settings")?,
             "ScopeWindow" => self.open_panel(true)?,
             "Start" => self.sim.key('A'),
             "Home" => self.sim.key('B'),
@@ -247,16 +271,32 @@ impl Screen {
             }
             "Send" => {
                 let input = get::<TextBox>(&self.root, "Input")?;
-                self.sim.uart(&input.Text()?.to_string());
-                input.SetText(&HSTRING::new())?;
+                if self.sim.takes_input() {
+                    self.sim.uart(&input.Text()?.to_string());
+                    input.SetText(&HSTRING::new())?;
+                }
             }
-            "Live" => get::<Slider>(&self.root, "Review")?.SetValue2(1000.)?,
+            "Live" => self.cursor.live(&self.root)?,
+            "Previous" | "Next" => {
+                let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
+                self.cursor
+                    .step(&self.root, &self.sim, span, cmd == "Next")?;
+            }
+            "LinuxFollow" => self.followed[0] = dock::Followed::START,
+            "StmFollow" => self.followed[1] = dock::Followed::START,
+            "LogFile" => self.show_log_file(),
             "PlotLive" => get::<Slider>(&self.root, "Seek")?.SetValue2(1000.)?,
             "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
             "Minus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 0.8),
             "Plus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 1.25),
-            "TurnLeft" => self.scene_view.angle += std::f64::consts::FRAC_PI_2,
-            "TurnRight" => self.scene_view.angle -= std::f64::consts::FRAC_PI_2,
+            "TurnLeft" | "TurnRight" => {
+                let quarter = std::f64::consts::FRAC_PI_2;
+                let sign = if cmd == "TurnLeft" { 1. } else { -1. };
+                self.scene_view.angle += sign * quarter;
+                self.scene_view.pan = (0., 0.);
+            }
+            "MapWindow" | "LidarScope" => self.open_map_window(cmd == "LidarScope")?,
+            "CollapseMap" => self.scene_view.map_collapsed ^= true,
             "Options" | "CloseOptions" => {
                 let open =
                     get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
@@ -276,6 +316,12 @@ impl Screen {
             "Under" => self.stage.camera.preset(2),
             "Label" if self.stage.has_plate() => self.stage.camera.preset(3),
             "Fit" => self.stage.camera.preset(0),
+            "RotateLeft" => self.stage.camera.turn(-1, 0),
+            "RotateRight" => self.stage.camera.turn(1, 0),
+            "TiltUp" => self.stage.camera.turn(0, 1),
+            "TiltDown" => self.stage.camera.turn(0, -1),
+            "ModelMinus" => self.stage.camera.scale(0.8),
+            "ModelPlus" => self.stage.camera.scale(1.25),
             "Sim" | "Focus" | "Model" | "Physics" => {
                 self.view = panels::VIEWS
                     .iter()
@@ -343,10 +389,13 @@ impl Screen {
         self.shown_run = Stands::of(&self.sim);
         self.update_panels()?;
         self.refresh_panels()?;
+        self.refresh_map_windows()?;
         self.block("Notice", &self.warning())?;
         self.show("Notice", !self.warning().is_empty())?;
-        self.show_title();
-        Ok(())
+        self.block("Status", &self.sim.status_line())?;
+        self.block("Clock", &self.sim.clock_line())?;
+        self.take_appearance()?;
+        self.show_standing()
     }
     /// What went wrong, if anything did.
     fn warning(&self) -> std::borrow::Cow<'_, str> {
@@ -371,6 +420,7 @@ impl Screen {
         if !self.busy() {
             if let Some(cfg) = self.pending.take() {
                 self.problem.clear();
+                self.failed = None;
                 self.opening = Some(Opening::new(cfg));
             }
         }
@@ -379,7 +429,10 @@ impl Screen {
             self.settings = cfg;
             match opened {
                 Ok(opened) => self.show_session(opened)?,
-                Err(e) => self.problem = e,
+                Err(e) => {
+                    self.failed = Some((lacks_scene(&e, &self.settings), e.clone()));
+                    self.problem = e;
+                }
             }
         }
         Ok(())
@@ -388,12 +441,12 @@ impl Screen {
         self.sim = opened.session;
         self.show("Placement", false)?;
         self.drive_sliders()?;
-        self.scene_view = Default::default();
+        self.scene_view = sweepersim_gui_shared::scene_view::SceneView::opening();
         self.scene_canvas.load(opened.mesh);
         if self.sim.config.bench() {
             self.click("Focus")?;
         }
-        Ok(())
+        self.scene_opened()
     }
     /// Both setpoints at rest, within what the session's robot takes.
     pub(crate) fn drive_sliders(&self) -> Result<()> {
@@ -405,13 +458,6 @@ impl Screen {
             slider.SetMaximum(most)?;
         }
         Ok(())
-    }
-    pub(crate) fn show_title(&self) {
-        self.win.set_title(&format!(
-            "SweeperSim   ·   {}    {}",
-            self.sim.status_line(),
-            self.warning()
-        ));
     }
 }
 

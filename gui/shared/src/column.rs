@@ -83,8 +83,10 @@ fn lidar(r: LiveRow, s: &Signals) -> Reading {
 }
 
 fn dock(s: &Signals) -> Reading {
-    if s.ir == 0 {
-        return Reading::not_modelled();
+    match s.ir {
+        0 => return Reading::not_modelled(),
+        2 => return Reading::new(State::NoSignal, s::sensor_value_no_station()),
+        _ => {}
     }
     let [left, top, right] = s.masks.map(|mask| format!("{mask:X}"));
     let names = [
@@ -184,7 +186,10 @@ pub fn reading(r: LiveRow, part: Part) -> Reading {
             2 => {
                 let code = r.wall.to_string();
                 Reading::new(State::Normal, s::sensor_value_adc(&code)).detail(
-                    if s.wall_selected != 0 {
+                    // A library is given the code itself, with no pin to select.
+                    if s.sil != 0 {
+                        s::sensor_value_adc(&code)
+                    } else if s.wall_selected != 0 {
                         s::sensor_value_pa0_selected(&code)
                     } else {
                         s::sensor_value_pa0_not_selected(&code)
@@ -406,7 +411,7 @@ pub fn joints(p: &PhysicsRow) -> (Vec<Joint>, Vec<Joint>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::Value;
 
@@ -485,6 +490,18 @@ mod tests {
                 assert_eq!(got[i].shown(), want[0].as_str().unwrap(), "{name} tile {i}");
                 assert_eq!(got[i].note, want[1].as_str().unwrap(), "{name} tile {i}");
             }
+        }
+    }
+
+    #[test]
+    fn the_sample_heads_the_keys_as_the_mac_app_does() {
+        for (robot, want) in sample()["keys_titles"].as_object().unwrap() {
+            let config = crate::settings::Settings {
+                robot: robot.into(),
+                ..Default::default()
+            };
+            let parts = crate::parts::Parts::of(&crate::catalog::robot(robot).unwrap(), &config);
+            assert_eq!(parts.keys_title(), want.as_str().unwrap(), "{robot}");
         }
     }
 

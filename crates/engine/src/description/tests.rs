@@ -472,8 +472,10 @@ fn the_s50_full_model_reads_every_value() {
     let imu = &model.sensors[0];
     assert_eq!((imu.pose, imu.update_rate), ([0.11, 0.0, 0.077, 0.0, 0.0, 0.0], Some(100.0)));
     let noise = imu.imu.unwrap();
-    assert_eq!((noise.gyro_stddev, noise.gyro_bias_stddev), ([0.000849; 3], [0.00005; 3]));
-    assert_eq!((noise.accel_stddev, noise.accel_bias_stddev), ([0.012728; 3], [0.0005; 3]));
+    assert_eq!((noise.gyro_stddev, noise.gyro_bias_stddev), ([0.000849; 3], [0.0087; 3]));
+    assert_eq!((noise.accel_stddev, noise.accel_bias_stddev), ([0.012728; 3], [0.1; 3]));
+    let scanner = crate::description::s50().scanner();
+    assert_eq!((scanner.noise.ray, scanner.noise.turn), ([0.0, 0.0012], [0.0023, 0.0018]));
     let lds = &model.sensors[1];
     assert_eq!(
         (lds.update_rate, lds.lidar),
@@ -482,8 +484,7 @@ fn the_s50_full_model_reads_every_value() {
             Some(LidarScan {
                 samples: 360,
                 angles: [-3.141592, 3.124139],
-                range: [0.15, 6.0],
-                noise: Some(0.015)
+                range: [0.15, 6.0]
             })
         )
     );

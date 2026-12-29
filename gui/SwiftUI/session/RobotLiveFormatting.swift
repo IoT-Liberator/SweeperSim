@@ -191,6 +191,7 @@ struct RobotReadings {
     case .lidar: return lidar
     case .dock:
       guard sig.ir != 0 else { return .notModelled }
+      guard sig.ir != 2 else { return TwinReading(L.sensorValueNoStation, .noSignal) }
       let labels = sig.masks.map { String($0, radix: 16, uppercase: true) }
       let text = L.sensorValueReceivers(left: labels[0], top: labels[1], right: labels[2])
       let sectors = [
@@ -226,7 +227,9 @@ struct RobotReadings {
       guard sig.wall != 0 else { return .notModelled }
       guard sig.wall == 2 else { return .none }
       let code = "\(row.wall)"
-      let detail = sig.wallSelected != 0 ? L.sensorValuePa0Selected(code: code) : L.sensorValuePa0NotSelected(code: code)
+      // A library is given the code itself, with no pin to select.
+      let detail = sig.sil != 0 ? L.sensorValueAdc(code: code)
+        : sig.wallSelected != 0 ? L.sensorValuePa0Selected(code: code) : L.sensorValuePa0NotSelected(code: code)
       return TwinReading(L.sensorValueAdc(code: code), detail: detail)
     case .bumper:
       let open = L.sensorValueOpen, closed = L.sensorValueClosed

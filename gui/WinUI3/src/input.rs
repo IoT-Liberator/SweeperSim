@@ -9,6 +9,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
 use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler};
+use sweepersim_gui_shared::layers::Layer;
 use windows::Foundation::TypedEventHandler;
 use windows_core::{Interface, Result};
 
@@ -31,7 +32,7 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             return Ok(());
         };
         use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetKeyState, VK_CONTROL, VK_OEM_PERIOD, VK_SPACE,
+            GetKeyState, VK_CONTROL, VK_OEM_COMMA, VK_OEM_PERIOD, VK_SPACE,
         };
         let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
         let vk = key.Key()?.0 as u16;
@@ -53,6 +54,10 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             "Play"
         } else if vk == VK_OEM_PERIOD.0 && ctrl {
             "Stop"
+        } else if vk == VK_OEM_COMMA.0 && ctrl {
+            "Settings"
+        } else if vk == u16::from(b'O') && ctrl {
+            "OpenFile"
         } else {
             return Ok(());
         };
@@ -114,15 +119,33 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "PickRecord",
         "ExportScan",
         "ExportEvents",
+        "Previous",
+        "Next",
+        "LinuxFollow",
+        "StmFollow",
+        "LogFile",
         "Minus",
         "Plus",
         "Options",
         "CloseOptions",
         "CompareOpen",
         "CompareClose",
+        "CollapseMap",
+        "MapWindow",
+        "LidarScope",
         "TurnLeft",
         "TurnRight",
         "OpenScene",
+        "Viewer",
+        "StandingOpen",
+        "StandingRobot",
+        "BackWhole",
+        "BackMcu",
+        "BackNav",
+        "BackFlash",
+        "BackBoot",
+        "BackKernel",
+        "BackLinuxImage",
         "FullCpu",
         "FitScene",
         "Send",
@@ -149,6 +172,13 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "Under",
         "Fit",
         "Label",
+        "ModelInspect",
+        "RotateLeft",
+        "RotateRight",
+        "TiltUp",
+        "TiltDown",
+        "ModelMinus",
+        "ModelPlus",
     ] {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(move |_, _| {
             access(|s| s.click(name))?;
@@ -164,14 +194,7 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
     use naui_winui3::Microsoft::UI::Xaml::Controls::{
         NavigationView, NavigationViewSelectionChangedEventArgs,
     };
-    for name in [
-        "Trail",
-        "LiDAR",
-        "Contacts",
-        "Zones",
-        "Brushes",
-        "RobotLayer",
-        "Cloud",
+    for name in Layer::all().map(Layer::key).chain([
         "SidebarToggle",
         "Iso",
         "Overhead",
@@ -186,12 +209,24 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         "WholeRobot",
         "MapSaving",
         "LibraryBoard",
-    ] {
+    ]) {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(|_, _| refresh_now()))?;
     }
     for name in [
-        "Speed", "Bus", "Models", "MapMode", "DockPage", "Span", "House", "Robot", "McuKind",
-        "ApKind", "Power", "PlotSpan",
+        "Speed",
+        "Bus",
+        "Models",
+        "MapMode",
+        "DockPage",
+        "Span",
+        "House",
+        "Robot",
+        "McuKind",
+        "ApKind",
+        "Power",
+        "PlotSpan",
+        "Channel",
+        "Appearance",
     ] {
         connect_picker(root, name)?;
     }

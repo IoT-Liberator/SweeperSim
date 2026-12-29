@@ -20,6 +20,7 @@ title = "About SweeperSim"
 copyright_line = "Copyright © 2026 Răzvan-Corneliu VILT"
 license = "Licensed under the Apache License 2.0. The separate sweepersim-unicorn-worker process and its shims are GPL-2.0-only."
 family_short = "Part of the IoT-Liberator family"
+robots = "Robots"
 repository = "SweeperSim on GitHub"
 
 [screen]
@@ -36,9 +37,7 @@ resume = "Resume"
 stop = "Stop"
 reset = "Reset"
 step = "Step"
-step_one = { text = "Step 1 instruction", comment = "One instruction of the emulated MCU" }
 speed = "Speed"
-speed_max = "Maximum"
 tip = { args = { action = "str", shortcut = "str" }, text = "{action} ({shortcut})" }
 run_pause_tip = { args = { shortcut = "str" }, text = "Run or pause ({shortcut})" }
 run_or_pause = "Run or pause"
@@ -94,7 +93,6 @@ load = "Load"
 use_bundled = { text = "Use bundled", title = "Use Bundled" }
 use_default = { text = "Use default", title = "Use Default" }
 clear = "Clear"
-browse_short = "Browse"
 return_without = "Return without applying"
 expand = "Expand"
 
@@ -174,13 +172,11 @@ pose_note = "X · Y · Yaw"
 group = "Layers"
 lidar = "LiDAR"
 trail = "Trail"
-main_brush = { text = "Main brush", comment = "macOS has two brush layers" }
+main_brush = "Main brush"
 side_brush = "Side brush"
 contacts = "Contacts"
 zones = "Zones"
-trail_long = "Robot trail"
 choose = "Choose map layers"
-brush = "Brush coverage"
 cloud = "Point cloud"
 cloud_help = "Every point the scanner has seen since the start of the run. A point seen by way of glass has the colour of a mirrored ray."
 
@@ -242,7 +238,6 @@ compare_title = "Robot map and the scene"
 pane_true = "Scene and true path"
 pane_believed = "Robot map and believed path"
 pane_over = "Robot map over the scene"
-compare_legend = "Green: true path. Blue: the robot's walls and believed path."
 not_turned = "The middle map is not turned until aligned."
 turned = { args = { deg = "str" }, text = "The middle map is turned by {deg}°." }
 true_path = "True path"
@@ -297,6 +292,7 @@ drop = "drop"
 adc = { args = { code = "str" }, text = "ADC {code}" }
 bit = { args = { bit = "str" }, text = "bit {bit}" }
 no_signal = "no signal"
+no_station = "no station in the scene"
 pa0_selected = { args = { code = "str" }, text = "ADC {code}; PA0 is selected" }
 pa0_not_selected = { args = { code = "str" }, text = "ADC {code}; PA0 is not selected" }
 inner_left = "inner left"
@@ -436,7 +432,6 @@ requests = "Request"
 imu_rate = "IMU rate"
 imu_bytes = "IMU bytes"
 transfers = "Transfers"
-edges = "Edges"
 received = "Received"
 
 [mcu.latest]
@@ -460,15 +455,15 @@ next = "Next"
 position = "Position in time"
 empty = "No transfers yet."
 starts = "Recording starts with the simulation."
-choose = "Choose a channel."
 turn_on = "Turn on MCU or Linux CPU."
 not_recorded = "Not recorded"
 not_recorded_range = { args = { from = "str", to = "str" }, text = "Not recorded from {from} to {to} ms" }
 stopped_at = { args = { time = "str" }, text = "Recording stopped at {time} ms" }
 started = "Recording started"
 time_column = "Time (ms)"
+channel_column = "Channel"
+one_channel = "Channel"
 data = "Data"
-direction = "Direction"
 timing_note = "Marks show transfers, not electrical signals. Their times are approximate."
 stopped = "Recording stopped"
 toggle_mcu = "Show or hide the MCU channels"
@@ -489,10 +484,6 @@ window_title = "Signal analyzer"
 [inspector]
 title = { text = "Robot inspector", title = "Robot Inspector" }
 full = { text = "Full inspector", title = "Full Inspector" }
-motion = "Motion"
-lidar_imu = "LiDAR and IMU"
-sensors = "Sensors"
-electrical = "Electrical"
 new_recording = "Choose a new recording with electrical channels in Session settings."
 no_counters = "No Linux CPU counters yet"
 current_rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
@@ -631,6 +622,7 @@ goes_on = "The current simulation continues until you start a new session."
 new_recording = "New recording (optional)"
 record_hint = "Choose a new file, or leave it empty. A recording is two files: the telemetry and, beside it, the run's events (.jsonl). Neither overwrites a file."
 record_power = "Record electrical channels"
+record_automatic = "Recorded automatically"
 processor = { args = { slot = "str" }, text = "Processor {slot}", comment = "A processor nobody has identified" }
 mcu_flash = "MCU flash image"
 linux_flash = "Linux flash image"
@@ -700,9 +692,8 @@ choose_preset = "Choose a local board preset."
 awake_reason = { text = "A simulation is running", comment = "Why macOS is kept awake" }
 
 [run]
-no_step = "This run cannot be stepped yet."
-no_reset = "This run cannot be reset. Stop it and run it again."
-fixed_speed = "This run plays at 1× only."
+no_step = "This run cannot be stepped."
+fixed_speed = "This run goes in real time only."
 
 [map.reason]
 kernel = "unrecognised Linux kernel"
@@ -719,14 +710,11 @@ bumper = "Bumper"
 scanner = "LiDAR UART"
 drdy = "IMU · DRDY"
 buttons = "Buttons A·B·C"
-lidar = "LiDAR · UART"
 
 [latest]
 export = "Export CSV"
 export_transfers = "Transfers…"
 export_scan = "LiDAR Scan…"
-no_position = "No position yet"
-events = { args = { n = "int" }, plural = "n", one = "{n} event", other = "{n} events" }
 
 [fault]
 no_recording = "No recording"
@@ -754,7 +742,6 @@ imu = "IMU and LiDAR"
 sensors = "Sensors and contacts"
 processors = "Linux CPU and MCU"
 power = "Power and compasses"
-timing = "MCU and timing"
 
 # The engine's sentences. crates/engine generates them at build, so the English
 # is written only here.
@@ -812,7 +799,7 @@ texture_name = { args = { file = "str", name = "str" }, text = "{file} names the
 texture_kind = { args = { file = "str" }, text = "{file} is a kind of PNG that is not read." }
 texture_size = { args = { file = "str" }, text = "{file} is too large: a texture has at most 4096 by 4096 pixels, and those of a mesh together at most 33554432." }
 robot_from_shapes = { args = { why = "str" }, text = "{why} The robot is drawn from its collision shapes." }
-no_station = { args = { why = "str" }, text = "{why} The station is not drawn." }
+station_drawing = { args = { why = "str" }, text = "{why} The station's drawing is not used." }
 
 [engine.image]
 changes = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image the robot writes to is chosen" }

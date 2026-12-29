@@ -3,34 +3,68 @@
 
 use crate::{get, Screen};
 use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
-use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
+use naui_winui3::Microsoft::UI::Xaml::Controls::{Control, FontIcon, Grid};
 use naui_winui3::Microsoft::UI::Xaml::UIElement;
 use naui_winui3::Microsoft::UI::Xaml::Visibility;
 use sweepersim_gui_shared::drawing;
+use sweepersim_gui_shared::reference::Reference;
+use sweepersim_gui_shared::strings as s;
 use windows_core::Result;
 use windows_core::HSTRING;
 
 impl Screen {
-    /// The button that opens the comparison sits in the robot map's title bar.
-    pub(crate) fn place_compare(&self, sim: bool) -> Result<()> {
+    /// The buttons that open the comparison and fold the card of the robot's
+    /// map sit at the end of its title.
+    pub(crate) fn place_map_card(&mut self, sim: bool) -> Result<()> {
         use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, Thickness};
         let surface = get::<Grid>(&self.root, "Surface")?;
         let open = self.comparing()?;
-        let inset = drawing::inset(&self.sim, surface.ActualWidth()?, surface.ActualHeight()?)
-            .filter(|_| sim && self.scene_view.map == 0 && !open);
-        if let Some((left, top, width, _)) = inset {
-            get::<FrameworkElement>(&self.root, "CompareOpen")?.SetMargin(Thickness {
-                Left: left + width - 84.,
-                Top: top + 3.,
-                Right: 0.,
-                Bottom: 0.,
-            })?;
+        let view = self.scene_view;
+        let size = (surface.ActualWidth()?, surface.ActualHeight()?);
+        let card = drawing::inset(&self.sim, view, size.0, size.1)
+            .filter(|_| sim && self.sim.parts.map_mode(view.map) == 0 && !open);
+        if let Some((left, top, width, _)) = card {
+            for (name, from_end) in [("CompareOpen", 60.), ("CollapseMap", 32.)] {
+                get::<FrameworkElement>(&self.root, name)?.SetMargin(Thickness {
+                    Left: left + width - from_end,
+                    Top: top + 3.,
+                    Right: 0.,
+                    Bottom: 0.,
+                })?;
+            }
         }
-        self.show("CompareOpen", inset.is_some())?;
+        self.show("CompareOpen", card.is_some())?;
+        self.show("CollapseMap", card.is_some())?;
+        get::<Control>(&self.root, "CompareOpen")?.SetIsEnabled(!self.sim.config.bench())?;
+        let (glyph, words) = if view.map_collapsed {
+            ("\u{e70e}", s::map_show())
+        } else {
+            ("\u{e70d}", s::map_hide())
+        };
+        get::<FontIcon>(&self.root, "CollapseIcon")?.SetGlyph(&HSTRING::from(glyph))?;
+        let collapse = get::<UIElement>(&self.root, "CollapseMap")?;
+        AutomationProperties::SetName(&collapse, &HSTRING::from(&words))?;
         if !sim {
             self.show("Compare", false)?;
+        } else if open {
+            self.show_comparison()?;
         }
         Ok(())
+    }
+    /// The words around the comparison's maps.
+    fn show_comparison(&mut self) -> Result<()> {
+        // A scene drawn from a mesh is compared with the ideal scan of it.
+        let ideal = self.sim.scene.mesh.is_some();
+        if ideal {
+            self.sim.request_reference();
+        }
+        let mut notes = vec![self.sim.map_alignment()];
+        notes.extend(self.sim.map_orientation());
+        if ideal && matches!(self.sim.reference, Reference::Ready(_)) {
+            notes.push(s::map_ideal_legend());
+        }
+        self.block("CompareFigures", &self.sim.map_line())?;
+        self.block("CompareNotes", &notes.join("\n"))
     }
     pub(crate) fn comparing(&self) -> Result<bool> {
         Ok(get::<UIElement>(&self.root, "Compare")?.Visibility()? == Visibility::Visible)

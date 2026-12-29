@@ -3,12 +3,14 @@
 
 use crate::controls::{choose, settings};
 use crate::inspector::inspector_action;
+use crate::scenes::Scenes;
 use crate::widgets::off_thread;
 use crate::Shared;
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::gio;
 use std::cell::Cell;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
+use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
 
@@ -18,12 +20,13 @@ pub fn menu(
     st: &Shared,
     pages: &adw::ViewStack,
     side: &adw::OverlaySplitView,
+    scenes: &Scenes,
 ) -> (gtk::MenuButton, PartsMenu) {
     let parts = PartsMenu::new(win, st);
     let main = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .tooltip_text(&s::menu_main_tip(&shortcuts::label(shortcuts::MAIN_MENU)))
-        .menu_model(&items(&parts.section))
+        .menu_model(&items(&parts.section, &scenes.list))
         .build();
     let actions = Actions { app, win };
     session_actions(&actions, st, pages, side);
@@ -34,16 +37,17 @@ pub fn menu(
 
 /// The menu's items by what they are about: the session, the robot, recordings,
 /// the look, and the application.
-fn items(robot: &gio::Menu) -> gio::Menu {
+fn items(robot: &gio::Menu, scenes: &gio::Menu) -> gio::Menu {
     let menu = gio::Menu::new();
-    menu.append_section(
-        None,
-        &section(&[
-            ("open", s::menu_open_scene()),
-            ("settings", s::menu_session_settings()),
-            ("stop", s::menu_stop_session()),
-        ]),
-    );
+    let session = section(&[("open", s::menu_open_scene())]);
+    session.append_submenu(Some(&s::menu_scene()), scenes);
+    for (action, title) in [
+        ("settings", s::menu_session_settings()),
+        ("stop", s::menu_stop_session()),
+    ] {
+        session.append(Some(&title), Some(&format!("win.{action}")));
+    }
+    menu.append_section(None, &session);
     menu.append_section(None, robot);
     menu.append_section(
         None,
@@ -299,17 +303,17 @@ fn export_actions(actions: &Actions, st: &Shared) {
                 if let Some(w) = w.upgrade() {
                     let state = state.clone();
                     choose(&w, &title, false, true, move |path| {
-                        let data = {
+                        let csv = {
                             let s = state.borrow();
                             s.run
                                 .as_ref()
                                 .map(|e| e.csv(rays, s.mcu, s.linux, s.review))
                         };
-                        let Some(data) = data else { return };
+                        let Some(csv) = csv else { return };
                         let state = state.clone();
                         off_thread(
                             // The dialog has asked before it names a file that is there.
-                            move || std::fs::write(path, data),
+                            move || std::fs::write(path, csv()),
                             move |written| {
                                 if let Err(error) = written {
                                     state.borrow_mut().problem = s::error_csv(&error.to_string());
@@ -332,44 +336,30 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
         "",
         Box::new(move || {
             if let Some(w) = w.upgrade() {
-                let uri = gio::File::for_path(
-                    sweepersim_gui_shared::root().join("tools/telemetry/telemetry-view.html"),
-                )
-                .uri();
+                let uri = gio::File::for_path(sweepersim_gui_shared::viewer()).uri();
                 gtk::UriLauncher::new(&uri).launch(Some(&w), gio::Cancellable::NONE, |_| {});
             }
         }),
     );
-    let appearance = gio::SimpleAction::new_stateful(
-        "appearance",
-        Some(glib::VariantTy::STRING),
-        &"system".to_variant(),
-    );
-    appearance.connect_activate(|action, chosen| {
-        let Some(chosen) = chosen else { return };
-        adw::StyleManager::default().set_color_scheme(match chosen.str() {
-            Some("light") => adw::ColorScheme::ForceLight,
-            Some("dark") => adw::ColorScheme::ForceDark,
-            _ => adw::ColorScheme::Default,
-        });
-        action.set_state(chosen);
-    });
-    win.add_action(&appearance);
     let w = win.downgrade();
     actions.add(
         "about",
         "",
         Box::new(move || {
             if let Some(w) = w.upgrade() {
-                adw::AboutDialog::builder()
+                let about = adw::AboutDialog::builder()
                     .application_name(&s::app_name())
                     .developer_name("IoT Liberator")
                     .version(sweepersim_gui_shared::VERSION)
                     .copyright(&s::about_copyright("2026"))
                     .license_type(gtk::License::Apache20)
                     .application_icon("org.iot_liberator.SweeperSim")
-                    .build()
-                    .present(Some(&w))
+                    .website(sweepersim_gui_shared::REPOSITORY)
+                    .comments(s::about_family_short())
+                    .build();
+                let robots: Vec<&str> = robot_model::ROBOTS.iter().map(|r| r.app_title).collect();
+                about.add_credit_section(Some(&s::about_robots()), &robots);
+                about.present(Some(&w))
             }
         }),
     );
@@ -399,48 +389,42 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
         shortcuts::SHORTCUTS,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
-                let view = [
-                    shortcuts::SIMULATION,
-                    shortcuts::MCU_FOCUS,
-                    shortcuts::MODEL_3D,
-                    shortcuts::PHYSICS,
-                ];
-                let panel = [
-                    shortcuts::PANEL_KEY_A,
-                    shortcuts::PANEL_KEY_B,
-                    shortcuts::PANEL_KEY_C,
-                ];
-                // `Ctrl+1 / 2 / 3`: the modifier once for a run of keys.
-                let row = |keys: &[&str]| {
-                    let rest = keys[1..].iter().map(|k| shortcuts::key(k));
-                    std::iter::once(shortcuts::label(keys[0]))
-                        .chain(rest)
-                        .collect::<Vec<_>>()
-                        .join(" / ")
-                };
-                let one = shortcuts::label;
-                let body = [
-                    (one(shortcuts::RUN_PAUSE), s::cmd_run_or_pause()),
-                    (one(shortcuts::STEP), s::cmd_step()),
-                    (one(shortcuts::RESTART), s::cmd_reset()),
-                    (one(shortcuts::STOP), s::cmd_stop()),
-                    (row(&view), s::shortcut_switch_view()),
-                    (one(shortcuts::ROBOT_SIDEBAR), s::shortcut_robot_sidebar()),
-                    (one(shortcuts::INSPECTOR), s::inspector_short()),
-                    (row(&panel), s::shortcut_physical_keys()),
-                    (one(shortcuts::OPEN_SCENE), s::open_panel_title()),
-                    (one(shortcuts::SESSION_SETTINGS), s::settings_title()),
-                    (one(shortcuts::MAIN_MENU), s::menu_main()),
-                ]
-                .map(|(key, what)| format!("{key}    {what}"))
-                .join("\n");
-                let dialog = adw::AlertDialog::builder()
-                    .heading(&s::menu_shortcuts())
-                    .body(&body)
-                    .build();
-                dialog.add_response("ok", &s::btn_close());
-                dialog.present(Some(&w))
+                shortcuts_dialog().present(Some(&w))
             }
         }),
     );
+}
+
+/// The shortcuts, one to a row, with their keys at the right.
+fn shortcuts_dialog() -> adw::Dialog {
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    list.set_selection_mode(gtk::SelectionMode::None);
+    for (keys, what) in shortcuts::listed(&[shortcuts::ANALYZER_WINDOW]) {
+        let row = adw::ActionRow::builder().title(what).build();
+        let keys = gtk::Label::new(Some(&keys));
+        keys.add_css_class("dim-label");
+        row.add_suffix(&keys);
+        list.append(&row);
+    }
+    let page = adw::Clamp::builder()
+        .child(&list)
+        .margin_top(12)
+        .margin_bottom(18)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&adw::HeaderBar::new());
+    let scrolled = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .child(&page)
+        .build();
+    content.set_content(Some(&scrolled));
+    adw::Dialog::builder()
+        .title(s::menu_shortcuts())
+        .content_width(420)
+        .child(&content)
+        .build()
 }

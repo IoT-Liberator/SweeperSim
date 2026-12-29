@@ -9,6 +9,7 @@
 use crate::scene::geometry_files::{Ground, GroundSpec};
 mod beam;
 mod glass;
+use super::noise::gaussian;
 mod spindle;
 pub(crate) use spindle::*;
 pub use beam::Beam;
@@ -44,7 +45,25 @@ pub struct Sensor {
     pub sector_time: f64,
     /// The width of the laser's beam. None: a line.
     pub beam: Option<Beam>,
+    /// Zero: the ranges are exact.
+    pub noise: RangeNoise,
 }
+
+/// The scanner's range error: two gaussian parts, each a standard deviation
+/// of `[at no distance, for each metre of distance]`, in metres.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RangeNoise {
+    /// Drawn for every ray.
+    pub ray: [f64; 2],
+    /// Drawn once a turn and shared by all its rays.
+    pub turn: [f64; 2],
+}
+
+/// The seed of the range noise, before the session's is mixed in.
+const SEED: u64 = 0x1D5;
+/// Which stream of random values a draw belongs to.
+const RAY: u64 = 0;
+const TURN: u64 = 1;
 
 impl Sensor {
     /// The geometry used until a robot's own scanner is attached.
@@ -58,6 +77,7 @@ impl Sensor {
         lens: [0.0; 2],
         sector_time: 0.0,
         beam: None,
+        noise: RangeNoise { ray: [0.0; 2], turn: [0.0; 2] },
     };
     /// Board tick of sample `n` after the scene's epoch. The sample rate
     /// need not divide the board clock.
@@ -285,6 +305,7 @@ pub struct Lidar {
     delta: Vec<Ray>,
     initial: bool,
     sensor: Sensor,
+    seed: u64,
     cap: Cover,
     /// The turntable as the board drives it, once it has said.
     table: Option<Table>,
@@ -341,6 +362,7 @@ impl Lidar {
             delta: Vec::new(),
             initial: true,
             sensor: Sensor::REFERENCE,
+            seed: SEED,
             cap: Cover::default(),
             table: None,
             turn: 0.0,
@@ -865,6 +887,37 @@ impl Lidar {
         self.sample(self.tick, bin, self.scanner, &self.placed)
     }
 
+    /// The range noise of a session's seed, from now on.
+    pub(crate) fn reseed(&mut self, mix: u64) {
+        self.seed = SEED ^ mix;
+    }
+
+    /// The `n`th sample as the scanner reports it: [`Self::sample`], the true
+    /// range, with the noise of that sample and of its turn.
+    fn measure(&self, n: u64, tick: u64, scanner: [f64; 3], at: &Placement) -> Ray {
+        let mut ray = self.sample(tick, n % self.sensor.bins, scanner, at);
+        let RangeNoise { ray: each, turn } = self.sensor.noise;
+        if ray.distance == 0.0 || self.sensor.noise == RangeNoise::default() {
+            return ray;
+        }
+        let d = ray.distance;
+        let error = (each[0] + each[1] * d) * gaussian(self.seed, RAY, n, 0)
+            + (turn[0] + turn[1] * d) * gaussian(self.seed, TURN, n / self.sensor.bins, 0);
+        let read = (d + error).clamp(self.sensor.range_min, self.sensor.range);
+        let turns = ray.bend.turns as usize;
+        if turns > 0 {
+            // The true end of a mirrored way moves along its last leg.
+            let (from, to) = (ray.bend.places[turns - 1], ray.bend.places[turns]);
+            let leg = (0..3).map(|i| (to[i] - from[i]).powi(2)).sum::<f64>().sqrt();
+            if leg > 0.0 {
+                ray.bend.places[turns] = std::array::from_fn(|i| to[i] + (to[i] - from[i]) * (read - d) / leg);
+            }
+        }
+        ray.end = std::array::from_fn(|i| ray.origin[i] + (ray.end[i] - ray.origin[i]) * read / d);
+        ray.distance = read;
+        ray
+    }
+
     fn mesh(&self) -> Option<&crate::scene::mesh::MeshScene> {
         self.ground.as_ref()?.mesh.as_deref()
     }
@@ -998,7 +1051,7 @@ impl Lidar {
             }
             let sample = at(tick);
             let scanner = map_pose(self.start, sample.scanner);
-            let ray = self.sample(tick, self.total % self.sensor.bins, scanner, &sample);
+            let ray = self.measure(self.total, tick, scanner, &sample);
             self.delta.push(ray);
             self.total += 1;
         }
@@ -1018,7 +1071,7 @@ impl Lidar {
             }
             let sample = at(tick);
             let scanner = map_pose(self.start, sample.scanner);
-            let ray = self.sample(tick, self.total % self.sensor.bins, scanner, &sample);
+            let ray = self.measure(self.total, tick, scanner, &sample);
             self.delta.push(ray);
             self.total += 1;
         }
@@ -1046,7 +1099,9 @@ impl Lidar {
     /// unchanged.
     pub(crate) fn preview_rays(&self) -> Vec<Ray> {
         let bins = self.sensor.bins * u64::from(self.sensor.enabled && self.initial);
-        (0..bins).map(|bin| self.sample(self.tick, bin, self.scanner, &self.placed)).collect()
+        // The samples the next turn would begin with.
+        let next = self.total.next_multiple_of(self.sensor.bins);
+        (0..bins).map(|bin| self.measure(next + bin, self.tick, self.scanner, &self.placed)).collect()
     }
 
     pub(crate) fn hz(&self) -> f64 {

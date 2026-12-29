@@ -889,3 +889,19 @@ fn the_k10_has_room_seated_in_the_default_house() {
     let surveyed = crate::world::World::new(robot.clone()).survey(0, &spec.room()).unwrap();
     assert!(surveyed.has_place_for(&robot));
 }
+
+/// The apps enable speed and Step by what a session promises, so each kind's
+/// promise is what its controls show.
+#[test]
+fn each_kind_of_session_says_which_controls_it_has() {
+    let slots = ["ap".to_string(), "mcu".to_string()];
+    let both = Controls { pace: true, step: true };
+    assert_eq!(super::native_for(&k10()).controls(), both);
+    assert_eq!(super::emulated_for(&slots, None).controls(), Controls::default());
+    let image = SlotImage::Vendor { artifacts: ImageArtifacts::Raw("mcu".into()) };
+    assert_eq!(super::alone_for(&slots, &image, true).controls(), both);
+    let mut run = config(None);
+    let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
+    run.slots = [(SlotId("linux".into()), flash)].into();
+    assert_eq!(super::images_for(&run, &k10()).controls(), both);
+}

@@ -2,9 +2,10 @@
 //! The map and the path the robot itself believes in, and how they lie in the
 //! scene. Metres of the robot's own map.
 use crate::strings as s;
+use crate::{units, Session};
 use sweepersim_engine::{
     derived::RoomLabel,
-    host::{MapHead, MAP_UNPLACED},
+    host::{MapHead, MAP_EMPTY, MAP_NONE, MAP_UNPLACED, MAP_UNREADABLE},
 };
 
 #[derive(Default)]
@@ -41,6 +42,11 @@ impl RobotMap {
         self.rooms.get(index).copied().unwrap_or(0)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_rooms(&mut self, rooms: Vec<u8>) {
+        self.rooms = rooms;
+    }
+
     pub fn is_empty(&self) -> bool {
         self.head.width == 0 || self.head.height == 0 || self.grid.is_empty()
     }
@@ -75,6 +81,90 @@ impl RobotMap {
             self.head.bottom + j * self.head.cell,
         )
     }
+}
+
+/// What the views of the robot's map say about it, in words.
+impl Session {
+    /// Why there is no map to show, if there is none.
+    pub fn map_state(&self) -> Option<String> {
+        let m = &self.map;
+        if !m.is_empty() {
+            return None;
+        }
+        Some(if self.config.bench() {
+            s::status_not_simulated()
+        } else if !self.parts.robot_map {
+            s::map_no_linux()
+        } else if m.revision == 0 && self.running() {
+            s::map_waiting()
+        } else if m.revision == 0 {
+            s::map_none()
+        } else {
+            match m.head.status {
+                MAP_NONE => s::map_not_created(),
+                MAP_EMPTY => s::map_empty(),
+                MAP_UNREADABLE => unreadable(&m.head.why),
+                _ => s::map_waiting(),
+            }
+        })
+    }
+
+    /// The map's size and age in a line, or why there is none.
+    pub fn map_line(&self) -> String {
+        if let Some(state) = self.map_state() {
+            return state;
+        }
+        let m = &self.map;
+        let walls = m.grid.iter().filter(|&&v| v == 1).count();
+        let mut parts = vec![s::map_wall_cells(walls as u64)];
+        if !m.labels.is_empty() {
+            parts.push(s::map_room_count(m.labels.len() as u64));
+        }
+        parts.push(s::map_path_points(m.path.len() as u64));
+        if m.head.status == MAP_UNREADABLE {
+            parts.push(unreadable(&m.head.why));
+        }
+        parts.join(" · ")
+    }
+
+    /// How well the map lies in the scene, or why it does not yet.
+    pub fn map_alignment(&self) -> String {
+        let m = &self.map;
+        if !m.fitted() {
+            return m.unfitted();
+        }
+        s::map_aligned(
+            m.head.pairs.into(),
+            &format!("{:.1}", m.head.rms * 100.),
+            &format!("{:.1}", m.head.peak * 100.),
+            &units::degrees(m.head.angle),
+        )
+    }
+
+    /// Which way the comparison's middle map is turned; none for a map that
+    /// cannot lie in the scene.
+    pub fn map_orientation(&self) -> Option<String> {
+        let m = &self.map;
+        if m.fitted() {
+            Some(s::map_turned(&units::degrees(m.head.angle)))
+        } else {
+            (!m.head.why.starts_with(MAP_UNPLACED.as_bytes())).then(s::map_not_turned)
+        }
+    }
+}
+
+fn unreadable(why: &[u8]) -> String {
+    let why = crate::text(why);
+    let reason = match why.as_ref() {
+        "kernel" => s::map_reason_kernel(),
+        "ambiguous" => s::map_reason_ambiguous(),
+        "busy" => s::map_reason_busy(),
+        "swapped" => s::map_reason_swapped(),
+        "corrupt" => s::map_reason_corrupt(),
+        "size" => s::map_reason_size(),
+        other => other.to_owned(),
+    };
+    s::map_cannot_read(&reason)
 }
 
 #[cfg(test)]

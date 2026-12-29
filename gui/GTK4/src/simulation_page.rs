@@ -4,20 +4,24 @@
 use crate::draw;
 use crate::inspector::inspector_tab;
 use crate::renderer::gl_area;
+use crate::standing::Standing;
 use crate::widgets::{
     action, area, button, bx, check_button, combo, flex, gestures, label, pad, toggle,
 };
 use crate::window::page;
-use crate::Shared;
+use crate::{Shared, State};
 use adw::prelude::*;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use gtk::{gio, glib};
 use sweepersim_gui_shared::choices;
+use sweepersim_gui_shared::drawing::{self, Ink};
+use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::Session;
 
 pub(crate) struct ScenePane {
     pub(crate) page: gtk::Box,
@@ -26,11 +30,167 @@ pub(crate) struct ScenePane {
     pub(crate) canvas: gtk::DrawingArea,
     pub(crate) card: gtk::Box,
     pub(crate) extra: gtk::Box,
-    pub(crate) percent: gtk::Label,
+    pub(crate) standing: Standing,
+    percent: gtk::Label,
+    layers: Vec<(Layer, gtk::CheckButton)>,
+    /// The quarter turns, which the isometric view alone has.
+    turns: gtk::Box,
+    legend: Legend,
+    map_card: MapCard,
+}
+
+impl ScenePane {
+    /// What of the controls over the scene follows the run and the view.
+    pub(crate) fn refresh(&self, state: &State) {
+        let Some(run) = &state.run else { return };
+        let view = state.view;
+        self.percent.set_label(&format!("{:.0}%", view.zoom * 100.));
+        for (layer, check) in &self.layers {
+            let offer = layer.offer(run);
+            check.set_visible(offer.shown);
+            check.set_sensitive(offer.enabled);
+            check.set_tooltip_text(offer.help.as_deref());
+        }
+        self.turns.set_visible(view.iso);
+        self.legend.show(view, self.dark());
+        self.map_card.show(run, view);
+    }
+
+    fn dark(&self) -> bool {
+        adw::StyleManager::default().is_dark()
+    }
+}
+
+/// What the colours of the brushes' floor mean, while a brush layer is on.
+struct Legend {
+    card: gtk::Box,
+    main: gtk::Label,
+    side: gtk::Label,
+}
+
+impl Legend {
+    fn new() -> Self {
+        let card = bx(V, 3);
+        card.add_css_class("card");
+        card.add_css_class("over-scene");
+        card.set_halign(gtk::Align::Start);
+        card.set_valign(gtk::Align::Start);
+        card.set_margin_start(13);
+        card.set_margin_top(13);
+        card.set_tooltip_text(Some(&s::brush_estimated()));
+        let title = label(&s::brush_estimates(), "caption-heading");
+        let [main, side] = [(), ()].map(|()| label("", "caption"));
+        for line in [&title, &main, &side] {
+            line.set_margin_start(8);
+            line.set_margin_end(8);
+            card.append(line);
+        }
+        title.set_margin_top(5);
+        side.set_margin_bottom(5);
+        main.set_margin_bottom(1);
+        Self { card, main, side }
+    }
+
+    fn show(&self, view: SceneView, dark: bool) {
+        self.card.set_visible(view.main_brush || view.side_brush);
+        let entry = |mark: &str, ink: Ink, words: String| {
+            let [r, g, b] = ink.rgb(dark);
+            let words = glib::markup_escape_text(&words);
+            format!("<span foreground=\"#{r:02x}{g:02x}{b:02x}\">{mark}</span>  {words}")
+        };
+        self.main
+            .set_markup(&entry("■", Ink::Sea, s::layer_main_brush()));
+        self.side
+            .set_markup(&entry("∿", Ink::Gold, s::brush_arcs()));
+        self.main.set_visible(view.main_brush);
+        self.side.set_visible(view.side_brush);
+    }
+}
+
+/// The buttons over the title of the drawn card of the robot's map.
+struct MapCard {
+    overlay: gtk::Overlay,
+    buttons: gtk::Box,
+    compare: gtk::Button,
+    collapse: gtk::Button,
+    /// The card's place when the buttons were last put there.
+    at: std::cell::Cell<Option<(f64, f64, f64, f64)>>,
+}
+
+impl MapCard {
+    fn new(state: &Shared, win: &adw::ApplicationWindow, overlay: &gtk::Overlay) -> Self {
+        let compare = gtk::Button::from_icon_name("view-dual-symbolic");
+        compare.set_tooltip_text(Some(&s::map_compare()));
+        let shared = state.clone();
+        let parent = win.downgrade();
+        compare.connect_clicked(move |_| {
+            if let Some(win) = parent.upgrade() {
+                crate::compare_window::present(&shared, &win);
+            }
+        });
+        let collapse = action(state, "", |s| s.view.map_collapsed = !s.view.map_collapsed);
+        let buttons = bx(H, 2);
+        for button in [&compare, &collapse] {
+            button.add_css_class("flat");
+            button.set_size_request(26, 26);
+            buttons.append(button);
+        }
+        buttons.set_halign(gtk::Align::Start);
+        buttons.set_valign(gtk::Align::Start);
+        buttons.set_visible(false);
+        overlay.add_overlay(&buttons);
+        let shared = state.clone();
+        let own = buttons.clone();
+        overlay.connect_get_child_position(move |overlay, child| {
+            if child != own.upcast_ref::<gtk::Widget>() {
+                return None;
+            }
+            let state = shared.try_borrow().ok()?;
+            let run = state.run.as_ref()?;
+            let (w, h) = (overlay.width().into(), overlay.height().into());
+            let (left, top, width, _) = drawing::inset(run, state.view, w, h)?;
+            let (_, wide, _, _) = own.measure(H, -1);
+            let (_, high, _, _) = own.measure(V, -1);
+            Some(gtk::gdk::Rectangle::new(
+                (left + width) as i32 - wide - 4,
+                top as i32 + 3,
+                wide,
+                high,
+            ))
+        });
+        Self {
+            overlay: overlay.clone(),
+            buttons,
+            compare,
+            collapse,
+            at: Default::default(),
+        }
+    }
+
+    fn show(&self, run: &Session, view: SceneView) {
+        let (w, h) = (self.overlay.width().into(), self.overlay.height().into());
+        let card = drawing::inset(run, view, w, h).filter(|_| run.parts.map_mode(view.map) == 0);
+        self.buttons.set_visible(card.is_some());
+        if self.at.replace(card) != card {
+            self.overlay.queue_allocate();
+        }
+        self.compare.set_sensitive(!run.config.bench());
+        let (icon, words) = if view.map_collapsed {
+            ("pan-up-symbolic", s::map_show())
+        } else {
+            ("pan-down-symbolic", s::map_hide())
+        };
+        self.collapse.set_icon_name(icon);
+        self.collapse.set_tooltip_text(Some(&words));
+    }
 }
 
 /// The Simulation page's scene and the controls over it.
-pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> ScenePane {
+pub(crate) fn scene_view(
+    state: &Shared,
+    win: &adw::ApplicationWindow,
+    pages: &adw::ViewStack,
+) -> ScenePane {
     let page = page(pages, "sim", &s::screen_simulation());
     let canvas = area(state, &s::scene_hint(), |s, e, c, w, h| {
         // With a mesh under it, the canvas leaves out what the mesh's renderer draws.
@@ -49,6 +209,8 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
         .build();
     overlay.add_overlay(&canvas);
     overlay.set_measure_overlay(&canvas, true);
+    let standing = Standing::new();
+    overlay.add_overlay(&standing.card);
     let scene = bx(V, 0);
     scene.add_css_class("card");
     scene.set_overflow(gtk::Overflow::Hidden);
@@ -64,43 +226,57 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
         .build();
     let popover = gtk::Popover::new();
     let choices = bx(V, 4);
-    choices.append(&check_button(
-        state,
-        &s::layer_trail_long(),
-        true,
-        |s, v| s.view.trail = v,
-    ));
-    choices.append(&check_button(state, &s::layer_lidar(), true, |s, v| {
-        s.view.rays = v
-    }));
-    choices.append(&check_button(state, &s::layer_contacts(), true, |s, v| {
-        s.view.contacts = v
-    }));
-    choices.append(&check_button(state, &s::layer_zones(), true, |s, v| {
-        s.view.segments = v
-    }));
-    choices.append(&check_button(state, &s::layer_brush(), false, |s, v| {
-        s.view.coverage = v
-    }));
-    let cloud = check_button(state, &s::layer_cloud(), false, |s, v| s.view.cloud = v);
-    cloud.set_tooltip_text(Some(&s::layer_cloud_help()));
-    choices.append(&cloud);
+    let opening = SceneView::opening();
+    let mut checks = Vec::new();
+    for (i, group) in Layer::groups().iter().enumerate() {
+        if i > 0 {
+            choices.append(&gtk::Separator::new(H));
+        }
+        for &layer in group {
+            let on = layer.on(&opening);
+            let check = check_button(state, &layer.label(), on, move |s, v| {
+                layer.set(&mut s.view, v)
+            });
+            choices.append(&check);
+            checks.push((layer, check));
+        }
+    }
     popover.set_child(Some(&choices));
     layers.set_popover(Some(&popover));
     scene_tools.append(&layers);
     let angles = bx(H, 0);
     angles.add_css_class("card");
     angles.add_css_class("over-scene");
-    let iso_btn = toggle(state, &s::view_iso(), iso, |s, v| s.view.iso = v);
+    // Either view starts unmoved.
+    let iso_btn = toggle(state, &s::view_iso(), opening.iso, |s, v| {
+        s.view.iso = v;
+        s.view.pan = (0., 0.);
+    });
     let top = gtk::ToggleButton::with_label(&s::view_top());
     top.set_group(Some(&iso_btn));
-    top.set_active(!iso);
+    top.set_active(!opening.iso);
     for btn in [&iso_btn, &top] {
         btn.add_css_class("flat");
         btn.add_css_class("caption-heading");
         angles.append(btn)
     }
     scene_tools.append(&angles);
+    let turns = bx(H, 0);
+    turns.add_css_class("card");
+    turns.add_css_class("over-scene");
+    for (icon, words, quarter) in [
+        ("object-rotate-left-symbolic", s::view_rotate_left(), 1.),
+        ("object-rotate-right-symbolic", s::view_rotate_right(), -1.),
+    ] {
+        let turn = action(state, "", move |s| {
+            s.view.angle += quarter * std::f64::consts::FRAC_PI_2;
+            s.view.pan = (0., 0.);
+        });
+        turn.set_icon_name(icon);
+        turn.set_tooltip_text(Some(&words));
+        turns.append(&turn);
+    }
+    scene_tools.append(&turns);
     let zoom = bx(H, 0);
     zoom.add_css_class("card");
     zoom.add_css_class("over-scene");
@@ -139,14 +315,11 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     secondary.append(&check_button(state, &s::view_follow(), false, |s, v| {
         s.view.follow = v
     }));
-    secondary.append(&action(state, "↶", |s| {
-        s.view.angle += std::f64::consts::FRAC_PI_2
-    }));
-    secondary.append(&action(state, "↷", |s| {
-        s.view.angle -= std::f64::consts::FRAC_PI_2
-    }));
     extra.append(&secondary);
     scene_tools.append(&options);
+    let legend = Legend::new();
+    overlay.add_overlay(&legend.card);
+    let map_card = MapCard::new(state, win, &overlay);
     overlay.add_overlay(&scene_tools);
     scene.append(&overlay);
     ScenePane {
@@ -156,6 +329,11 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
         card: scene,
         extra,
         percent,
+        standing,
+        layers: checks,
+        turns,
+        legend,
+        map_card,
     }
 }
 
@@ -198,7 +376,9 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     let keys = bx(H, 3);
     pad(&keys, 4);
     let keys_title = label(&s::keys_title(), "caption");
-    keys.append(&keys_title);
+    // Above the buttons: beside them it would make the column wider.
+    keys_title.set_margin_start(6);
+    keys_title.set_margin_top(4);
     let mut key_buttons = vec![];
     for (ch, txt, key) in [
         (
@@ -227,6 +407,7 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     }
     let key_row = bx(V, 0);
     key_row.append(&gtk::Separator::new(H));
+    key_row.append(&keys_title);
     key_row.append(&keys);
     robot.append(&key_row);
     details.append(&robot);
@@ -347,7 +528,7 @@ pub(crate) fn telemetry_card(
     bar.set_margin_start(10);
     bar.append(&label(&s::telemetry_title(), "heading"));
     bar.append(&flex());
-    let inspector = inspector_tab(state, win, 1);
+    let inspector = inspector_tab(state, win, choices::inspector_page("motors"));
     inspector.set_label(&format!("{}  ›", s::inspector_full()));
     inspector.add_css_class("caption-heading");
     inspector.add_css_class("accent");

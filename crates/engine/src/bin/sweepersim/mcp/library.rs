@@ -203,6 +203,13 @@ fn pose(value: &Value) -> Option<[f64; 3]> {
 }
 
 impl Scene {
+    /// The floor plan and start of a scene file, to evaluate a run in it.
+    pub fn from_file(path: &std::path::Path) -> Result<Scene, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let doc: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Self::from_json("file", "", "client", &doc).map_err(|e| e.message)
+    }
+
     fn from_json(id: &str, description: &str, class: &'static str, doc: &Value) -> Answer<Scene> {
         let size = |k: &str| doc[k].as_u64().filter(|v| (1..=2000).contains(v)).ok_or_else(|| invalid(format!("scene {k} must be 1..2000")));
         let (width, height) = (size("width")? as usize, size("height")? as usize);

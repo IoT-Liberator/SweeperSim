@@ -5,7 +5,6 @@ use crate::units;
 use crate::{
     column::{self, reading, Tile},
     geometry::Drawn,
-    speed,
     transfers::DRDY,
     Session, HZ,
 };
@@ -93,38 +92,6 @@ impl Session {
             s::status_sync_rapier()
         )
     }
-    pub fn sync_line(&self) -> String {
-        // One processor: there is nothing to be in step with.
-        if !self.parts.motor_controller {
-            return self.reached().map_or_else(String::new, |reached| {
-                format!("{:.2}×", speed::shown(self.speed, Some(reached)))
-            });
-        }
-        let mut parts = vec![];
-        if self.live.sequence != 0 {
-            parts.push(format!("✓ {}", s::status_sync_rapier()));
-        }
-        if self.config.bench() || self.config.board() {
-            parts.push(s::term_mcu())
-        } else {
-            parts.push(self.mode_name())
-        }
-        if self.config.board() {
-            let mark = if self.consoles.linux.is_empty() {
-                "…"
-            } else {
-                "✓"
-            };
-            parts.push(format!("{mark} {}", s::term_linux_cpu()));
-        }
-        if !self.config.board() || self.reached().is_some() {
-            parts.push(format!("{:.2}×", speed::shown(self.speed, self.reached())))
-        }
-        if let Some(gap) = self.core.get("clock_gap") {
-            parts.push(gap.clone())
-        }
-        parts.join("   ")
-    }
     /// The robot's column is headed by its name and the run's phase.
     pub fn column_title(&self) -> String {
         format!(
@@ -133,13 +100,8 @@ impl Session {
             self.phase()
         )
     }
-    /// The keys are on the robot's board, or a firmware library's stand-ins.
     pub fn keys_title(&self) -> String {
-        if self.config.board() {
-            s::keys_title()
-        } else {
-            s::keys_software()
-        }
+        self.parts.keys_title()
     }
     /// A key or a phone command does something only while the run goes on.
     pub fn keys_act(&self) -> bool {
@@ -163,47 +125,48 @@ impl Session {
             .collect::<Vec<_>>()
             .join(", ")
     }
+    /// The console's line count, or that no Linux runs.
     pub fn console_count(&self, linux: bool) -> String {
+        if linux && self.config.bench() {
+            return s::status_not_simulated();
+        }
         let console = if linux {
             &self.consoles.linux
         } else {
             &self.consoles.stm
         };
-        s::panel_console_count(console.len() as u64)
+        s::panel_console_count(console.received())
     }
     pub fn cursor_time(&self, review: u64) -> String {
         format!("{:.3} ms", self.timeline_end(review) * 1000.)
     }
     pub fn timeline_end(&self, review: u64) -> f64 {
-        review.min(
-            self.ticks()
-                .max(self.transfers.events.back().map(|e| e.0).unwrap_or(0)),
-        ) as f64
-            / HZ
+        review.min(self.ticks().max(self.transfers.newest())) as f64 / HZ
     }
-    pub fn csv(&self, rays: bool, mcu: bool, linux: bool, tick: u64) -> String {
+    /// The CSV of the scan, or of the transfers up to `tick`, as a job for a
+    /// thread of its own: the window only hands over a copy.
+    pub fn csv(
+        &self,
+        rays: bool,
+        mcu: bool,
+        linux: bool,
+        tick: u64,
+    ) -> Box<dyn FnOnce() -> String + Send> {
         if rays {
-            let mut s = String::from("bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n");
-            for r in &self.rays {
-                let ([a, b, _], [c, d, _]) = (r.from, r.to);
-                s += &format!(
-                    "{},{},{a},{b},{c},{d},{}\n",
-                    r.bin,
-                    crate::ticks(r.ns),
-                    r.metres
-                );
-            }
-            s
-        } else {
+            let rays = self.rays.clone();
+            return Box::new(move || scan_csv(&rays));
+        }
+        let events = self.transfers.events.clone();
+        let gaps = self.transfers.gaps.clone();
+        Box::new(move || {
             crate::transfers::csv(
-                self.transfers
-                    .events
+                events
                     .iter()
                     .filter(|e| e.0 <= tick && if e.1 >= 10 { linux } else { mcu }),
-                &self.transfers.gaps,
+                &gaps,
                 tick,
             )
-        }
+        })
     }
     pub fn active_rays(&self) -> impl Iterator<Item = &RayRow> {
         self.rays.iter().filter(move |ray| {
@@ -251,5 +214,37 @@ pub fn mirrored(ray: &RayRow) -> &[[f64; 3]] {
     match ray.turns {
         0 => &[],
         turns => &ray.path[..ray.path.len().min(turns as usize + 1)],
+    }
+}
+
+/// The turn of the scanner as a CSV, in the columns the engine defines.
+fn scan_csv(rays: &[RayRow]) -> String {
+    let preview = rays.first().is_some_and(|r| r.preview == 1);
+    let rows = rays.iter().map(|r| {
+        let ([ox, oy, _], [x, y, _]) = (r.from, r.to);
+        (crate::ticks(r.ns), r.bin, [ox, oy, x, y, r.metres])
+    });
+    sweepersim_engine::view::scan_csv(rows, preview)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scan_csv_has_the_columns_of_every_app() {
+        let ray = RayRow {
+            ns: 1_000_000,
+            bin: 3,
+            from: [1., 2., 0.1],
+            to: [3.5, 2., 0.1],
+            metres: 2.5,
+            ..RayRow::default()
+        };
+        assert_eq!(
+            scan_csv(&[ray]),
+            "source,tick,bin,origin_x_m,origin_y_m,end_x_m,end_y_m,range_m,valid\n\
+             scan,72000,3,1.0,2.0,3.5,2.0,2.5,1\n"
+        );
     }
 }

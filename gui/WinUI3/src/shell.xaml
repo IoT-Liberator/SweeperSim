@@ -4,34 +4,35 @@
   <ResourceDictionary>
    <ResourceDictionary.ThemeDictionaries>
     <!-- Panels over the scene: opaque enough to read on any floor, in both themes. -->
-    <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="OverlayBrush" Color="#E6FFFFFF"/><SolidColorBrush x:Key="OverlayEdge" Color="#40000000"/></ResourceDictionary>
-    <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="OverlayBrush" Color="#E62B2B2D"/><SolidColorBrush x:Key="OverlayEdge" Color="#40FFFFFF"/></ResourceDictionary>
+    <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="OverlayBrush" Color="#E6FFFFFF"/><SolidColorBrush x:Key="OverlayEdge" Color="#40000000"/><SolidColorBrush x:Key="MainBrushBrush" Color="#9DE1D1"/><SolidColorBrush x:Key="SideBrushBrush" Color="#924E09"/></ResourceDictionary>
+    <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="OverlayBrush" Color="#E62B2B2D"/><SolidColorBrush x:Key="OverlayEdge" Color="#40FFFFFF"/><SolidColorBrush x:Key="MainBrushBrush" Color="#276D6A"/><SolidColorBrush x:Key="SideBrushBrush" Color="#FFC56E"/></ResourceDictionary>
    </ResourceDictionary.ThemeDictionaries>
   </ResourceDictionary>
  </Grid.Resources>
- <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+ <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid x:Name="SessionBar" ColumnSpacing="8" MinHeight="40">
   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <TextBlock x:Name="Notice" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
-  <Button x:Name="Settings" ToolTipService.ToolTip="$(settings.title) (%OPEN%)" AccessKey="O">
-   <Button.KeyboardAccelerators><KeyboardAccelerator Key="%OPEN.key%" Modifiers="%OPEN.modifiers%"/></Button.KeyboardAccelerators>
+  <Button x:Name="Settings" ToolTipService.ToolTip="$(settings.title) (%SETTINGS%)" AccessKey="O">
    <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock x:Name="RobotName" Text="$(robot.title)"/><FontIcon Glyph="&#xE70D;" FontSize="12"/></StackPanel>
   </Button>
   <CommandBar x:Name="Commands" Grid.Column="1" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Center">
+   <AppBarButton x:Name="Scenes" Label="$(menu.open_scene)" ToolTipService.ToolTip="$(menu.open_scene) (%OPEN%)"><AppBarButton.Icon><FontIcon Glyph="&#xE8E5;"/></AppBarButton.Icon><AppBarButton.Flyout><MenuFlyout/></AppBarButton.Flyout></AppBarButton>
    <AppBarButton x:Name="Play" Label="$(cmd.pause)" AccessKey="P" ToolTipService.ToolTip="$(cmd.run_or_pause) (Space)"><AppBarButton.Icon><FontIcon x:Name="PlayIcon" Glyph="&#xE769;"/></AppBarButton.Icon></AppBarButton>
 <AppBarButton x:Name="Stop" Icon="Stop" Label="$(cmd.stop)" AccessKey="X" ToolTipService.ToolTip="$(cmd.stop) (%STOP%)"></AppBarButton>
 <AppBarButton x:Name="Restart" Icon="Refresh" Label="$(cmd.reset)" AccessKey="R" ToolTipService.ToolTip="$(cmd.reset) (%RESTART%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%RESTART.key%" Modifiers="%RESTART.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
 <AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (%STEP%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%STEP.key%" Modifiers="%STEP.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
 <AppBarToggleButton x:Name="SidebarToggle" Icon="DockRight" Label="$(shortcut.robot_sidebar)" IsChecked="True" AccessKey="B" ToolTipService.ToolTip="$(shortcut.robot_sidebar) (%SIDEBAR%)"><AppBarToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="%SIDEBAR.key%" Modifiers="%SIDEBAR.modifiers%"/></AppBarToggleButton.KeyboardAccelerators></AppBarToggleButton>
    <CommandBar.SecondaryCommands>
+    <AppBarButton x:Name="Viewer" Label="$(menu.viewer)"/>
     <AppBarToggleButton x:Name="PartBin" Label="$(removable.bin)"/>
     <AppBarToggleButton x:Name="PartCloth" Label="$(removable.cloth)"/>
     <AppBarToggleButton x:Name="PartTank" Label="$(removable.tank)"/>
    </CommandBar.SecondaryCommands>
   </CommandBar>
   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-  <ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox>
+  <Border x:Name="SpeedBox"><ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox></Border>
   <Border x:Name="SyncBadge" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6"><TextBlock x:Name="Sync" FontSize="12"/></Border>
   </StackPanel>
  </Grid>
@@ -59,19 +60,8 @@
    </StackPanel>
    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="6" Spacing="6">
     <TextBlock Text="$(mcu.peripherals)" FontWeight="SemiBold" Margin="6"/>
-    <ListView x:Name="Bus" AutomationProperties.Name="$(mcu.peripheral)" SelectedIndex="1" SingleSelectionFollowsFocus="True">
-    <ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="USART1 TX" FontSize="12"/><TextBlock x:Name="Count1" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="USART2 TX" FontSize="12"/><TextBlock x:Name="Count2" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="USART2 RX" FontSize="12"/><TextBlock x:Name="Count3" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="SPI2 MOSI / MISO" FontSize="12"/><TextBlock x:Name="Count4" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.drdy)" FontSize="12"/><TextBlock x:Name="Count5" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.encoder_left)" FontSize="12"/><TextBlock x:Name="Count6" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.encoder_right)" FontSize="12"/><TextBlock x:Name="Count7" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.buttons)" FontSize="12"/><TextBlock x:Name="Count8" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(sensor.bumper)" FontSize="12"/><TextBlock x:Name="Count9" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="UART0 TX" FontSize="12"/><TextBlock x:Name="Count10" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="UART0 RX" FontSize="12"/><TextBlock x:Name="Count11" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.scanner)" FontSize="12"/><TextBlock x:Name="Count12" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
+    <ListView x:Name="Bus" AutomationProperties.Name="$(mcu.peripheral)" SingleSelectionFollowsFocus="True">
+     <!-- PERIPHERALS -->
     </ListView>
    </StackPanel>
   </StackPanel>
@@ -80,38 +70,60 @@
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
     <StackPanel x:Name="ModelBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="6">
+        <TextBlock x:Name="ModelName" Visibility="Collapsed" FontWeight="SemiBold" VerticalAlignment="Center"/>
         <ComboBox x:Name="Models" AutomationProperties.Name="$(model.preview)" Width="220" SelectedIndex="0">
           <ComboBoxItem Content="$(model.follow)"/>
           <!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
         </ComboBox>
         <Button x:Name="Top" Content="$(view.top)"/><Button x:Name="Under" Content="$(model.underside)"/>
-        <Button x:Name="Label" Content="$(model.label)"/><Button x:Name="Fit" Content="$(view.fit_short)"/>
+        <Button x:Name="Label" Content="$(model.label)"/><Button x:Name="ModelInspect" Content="$(menu.inspect)"/>
+        <Button x:Name="RotateLeft" Content="↺" AutomationProperties.Name="$(view.rotate_left)" ToolTipService.ToolTip="$(view.rotate_left)"/>
+        <Button x:Name="RotateRight" Content="↻" AutomationProperties.Name="$(view.rotate_right)" ToolTipService.ToolTip="$(view.rotate_right)"/>
+        <Button x:Name="TiltUp" Content="▲" AutomationProperties.Name="$(view.tilt_up)" ToolTipService.ToolTip="$(view.tilt_up)"/>
+        <Button x:Name="TiltDown" Content="▼" AutomationProperties.Name="$(view.tilt_down)" ToolTipService.ToolTip="$(view.tilt_down)"/>
+        <Button x:Name="ModelMinus" Content="−" AutomationProperties.Name="$(view.zoom_out)" ToolTipService.ToolTip="$(view.zoom_out)"/>
+        <TextBlock x:Name="ModelPercent" Width="48" TextAlignment="Center" VerticalAlignment="Center"/>
+        <Button x:Name="ModelPlus" Content="+" AutomationProperties.Name="$(view.zoom_in)" ToolTipService.ToolTip="$(view.zoom_in)"/>
+        <Button x:Name="Fit" Content="$(view.fit_short)"/>
         <StackPanel x:Name="BrushPreview" Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(model.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
       </StackPanel>
    </ScrollViewer>
    <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock x:Name="DiagramName" FontWeight="SemiBold"/><TextBlock x:Name="DiagramBeside" HorizontalAlignment="Right" FontSize="12"/></Grid>
    <ScrollViewer Grid.Row="1" x:Name="SurfaceScroll" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"><Grid x:Name="Surface" AutomationProperties.Name="$(menu.scene)"/></ScrollViewer>
+   <TextBlock Grid.Row="2" x:Name="ModelCaption" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Padding="12,0,12,6"/>
    <Grid Grid.Row="2" x:Name="PhysicsBar" Padding="12,0,12,6" ColumnSpacing="8" Visibility="Collapsed">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <ComboBox x:Name="PlotSpan" AutomationProperties.Name="$(analyzer.time_span)"><!-- PLOT_SPANS --></ComboBox>
     <Slider Grid.Column="1" x:Name="Seek" AutomationProperties.Name="$(physics.history)" Maximum="1000" Value="1000"/>
     <Button Grid.Column="2" x:Name="PlotLive" Content="$(model.live)"/>
    </Grid>
+   <StackPanel Grid.Row="1" x:Name="Standing" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" Spacing="10" Padding="24" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+    <ProgressRing x:Name="Spinner" IsActive="True"/>
+    <TextBlock x:Name="StandingTitle" Style="{ThemeResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
+    <TextBlock x:Name="StandingWhy" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+    <StackPanel x:Name="StandingWays" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center"><Button x:Name="StandingOpen" Content="$(menu.open_scene)"/><Button x:Name="StandingRobot" Content="$(scene.choose_robot)"/></StackPanel>
+   </StackPanel>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
     <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">
-     <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
-      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Trail" Content="$(layer.trail)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="LiDAR" Content="$(layer.lidar)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Contacts" Content="$(layer.contacts)" IsChecked="True" FontSize="12" Padding="10,4"/></StackPanel>
-     </Border>
-     <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
-      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Zones" Content="$(layer.zones)" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Brushes" Content="$(layer.brush)" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="RobotLayer" Content="$(map.title)" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Cloud" Content="$(layer.cloud)" ToolTipService.ToolTip="$(layer.cloud_help)" IsChecked="False" FontSize="12" Padding="10,4"/></StackPanel>
+     <!-- LAYERS: one row of switches per group of gui/shared/data/layers.json. -->
+     <Border x:Name="BrushLegend" Visibility="Collapsed" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="10,6" HorizontalAlignment="Left" ToolTipService.ToolTip="$(brush.estimated)">
+      <StackPanel Spacing="3"><TextBlock Text="$(brush.estimates)" FontWeight="SemiBold" FontSize="12"/>
+       <StackPanel x:Name="MainLegend" Orientation="Horizontal" Spacing="6"><TextBlock Text="■" FontSize="12" Foreground="{ThemeResource MainBrushBrush}"/><TextBlock Text="$(layer.main_brush)" FontSize="12"/></StackPanel>
+       <StackPanel x:Name="SideLegend" Orientation="Horizontal" Spacing="6"><TextBlock Text="∿" FontSize="12" Foreground="{ThemeResource SideBrushBrush}"/><TextBlock Text="$(brush.arcs)" FontSize="12"/></StackPanel>
+      </StackPanel>
      </Border>
     </StackPanel>
     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Spacing="6">
      <StackPanel Orientation="Horizontal" Spacing="5" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="4,0" Height="36">
-      <RadioButton x:Name="Iso" GroupName="Viewpoint" Content="$(view.iso)" MinWidth="0" FontSize="12"/>
-      <RadioButton x:Name="Overhead" GroupName="Viewpoint" Content="$(view.top)" MinWidth="0" FontSize="12" IsChecked="True"/>
+      <RadioButton x:Name="Iso" GroupName="Viewpoint" Content="$(view.iso)" MinWidth="0" FontSize="12" IsChecked="True"/>
+      <RadioButton x:Name="Overhead" GroupName="Viewpoint" Content="$(view.top)" MinWidth="0" FontSize="12"/>
      </StackPanel>
      <StackPanel Orientation="Horizontal" Spacing="2" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3,0">
+      <StackPanel x:Name="Turns" Orientation="Horizontal" Spacing="2">
+       <Button x:Name="TurnLeft" Content="↶" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.rotate_left)" AutomationProperties.Name="$(view.rotate_left)"/>
+       <Button x:Name="TurnRight" Content="↷" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.rotate_right)" AutomationProperties.Name="$(view.rotate_right)"/>
+       <Border Width="1" Height="16" Background="{ThemeResource OverlayEdge}" Margin="2,0"/>
+      </StackPanel>
       <Button x:Name="Minus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_out)" AutomationProperties.Name="$(view.zoom_out)"><FontIcon Glyph="&#xE738;" FontSize="12"/></Button>
       <Button x:Name="FitScene" Height="28" Width="52" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.fit)" AutomationProperties.Name="$(view.fit)"><TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Text="100%"/></Button>
       <Button x:Name="Plus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_in)" AutomationProperties.Name="$(view.zoom_in)"><FontIcon Glyph="&#xE710;" FontSize="12"/></Button>
@@ -122,10 +134,12 @@
     </StackPanel>
    </Grid>
    <Button Grid.Row="1" x:Name="CompareOpen" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Padding="6,4" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(map.compare)" AutomationProperties.Name="$(map.compare)"><FontIcon Glyph="&#xE8A9;" FontSize="14"/></Button>
+   <Button Grid.Row="1" x:Name="CollapseMap" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Padding="6,4" Background="Transparent" BorderThickness="0"><FontIcon x:Name="CollapseIcon" Glyph="&#xE70D;" FontSize="12"/></Button>
    <Grid Grid.Row="1" x:Name="Compare" Visibility="Collapsed" Padding="16" RowSpacing="12" ColumnSpacing="12" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" CornerRadius="8">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <TextBlock Grid.ColumnSpan="3" Text="$(map.compare_title)" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBlock x:Name="CompareFigures" Grid.Column="1" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
     <Button x:Name="CompareClose" Grid.Column="2" HorizontalAlignment="Right" Content="$(btn.done)"/>
     <TextBlock Grid.Row="1" Text="$(map.pane_true)" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock Grid.Row="1" Grid.Column="1" Text="$(map.pane_believed)" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -133,12 +147,14 @@
     <Grid Grid.Row="2" x:Name="Compare0" AutomationProperties.Name="$(map.pane_true)"/>
     <Grid Grid.Row="2" Grid.Column="1" x:Name="Compare1" AutomationProperties.Name="$(map.pane_believed)"/>
     <Grid Grid.Row="2" Grid.Column="2" x:Name="Compare2" AutomationProperties.Name="$(map.pane_over)"/>
-    <TextBlock Grid.Row="3" Grid.ColumnSpan="3" FontSize="12" TextWrapping="Wrap" Text="$(map.compare_legend)"/>
+    <Grid Grid.Row="3" Grid.ColumnSpan="3" x:Name="CompareLegend" Height="44" AutomationProperties.Name="$(map.compare_title)"/>
+    <TextBlock Grid.Row="4" Grid.ColumnSpan="3" x:Name="CompareNotes" FontSize="12" TextWrapping="Wrap"/>
    </Grid>
    <StackPanel Grid.Row="1" x:Name="Extras" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,12,0" Spacing="6" Padding="10" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
     <ComboBox x:Name="MapMode" AutomationProperties.Name="$(map.floor)" SelectedIndex="0"><!-- MAPS --></ComboBox>
+    <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Name="MapWindow" Content="$(map.window)"/><Button x:Name="LidarScope" Content="$(map.scope)"/></StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Name="ExportScan" Content="$(menu.scan_csv)"/></StackPanel>
-    <StackPanel Orientation="Horizontal" Spacing="4"><Button x:Name="TurnLeft" Content="↶" ToolTipService.ToolTip="$(view.rotate_left)"/><Button x:Name="TurnRight" Content="↷" ToolTipService.ToolTip="$(view.rotate_right)"/><Button x:Name="CloseOptions" Content="$(btn.close)"/></StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="4"><Button x:Name="CloseOptions" Content="$(btn.close)"/></StackPanel>
    </StackPanel>
  </Grid>
  <ScrollViewer x:Name="Sidebar" Grid.Column="2" Width="440" HorizontalContentAlignment="Stretch">
@@ -196,7 +212,8 @@
     </Grid>
    </StackPanel>
    <StackPanel x:Name="Activity" Spacing="10" Visibility="Collapsed">
-    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Spacing="8" MinHeight="170"><TextBlock Text="$(mcu.latest.title)" FontWeight="SemiBold"/><TextBlock x:Name="Recent" FontFamily="Cascadia Mono, Consolas" FontSize="12" IsTextSelectionEnabled="True"/></StackPanel>
+    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Spacing="8"><TextBlock x:Name="DetailTitle" FontWeight="SemiBold"/><TextBlock x:Name="Detail" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></StackPanel>
+    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Spacing="8"><TextBlock Text="$(mcu.latest.title)" FontWeight="SemiBold"/><TextBlock x:Name="Recent" FontFamily="Cascadia Mono, Consolas" FontSize="12" IsTextSelectionEnabled="True"/></StackPanel>
     <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"><Grid Padding="8,3"><TextBlock Text="$(mcu.physical_context)" VerticalAlignment="Center" FontWeight="SemiBold"/><Button x:Name="OpenScene" HorizontalAlignment="Right" Content="$(mcu.open_scene)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Grid>
      <Grid x:Name="Mini" Height="270" AutomationProperties.Name="$(mcu.physical_context)"/>
     </StackPanel>
@@ -236,7 +253,7 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
     <Grid x:Name="LinuxPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid><TextBlock Text="$(panel.linux_console)" Margin="4,6" FontWeight="SemiBold"/><TextBlock x:Name="LinuxCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Margin="4"/></Grid>
+      <Grid><TextBlock x:Name="LinuxTitle" Text="$(panel.linux_console)" Margin="4,6" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6"><Button x:Name="LinuxFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="LinuxCount" VerticalAlignment="Center" FontSize="12" Margin="4"/><Button x:Name="LogFile" Content="&#xE8A5;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(console.show_log)" ToolTipService.ToolTip="$(console.show_log)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/></StackPanel></Grid>
       <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
        <ScrollViewer x:Name="LinuxScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
         <TextBlock x:Name="Linux" AutomationProperties.Name="$(panel.linux_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
@@ -249,7 +266,7 @@
     </Grid>
     <Grid x:Name="McuPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="1" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid><TextBlock Text="$(panel.mcu_console)" Margin="4,6" FontWeight="SemiBold"/><TextBlock x:Name="StmCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Margin="4"/></Grid>
+      <Grid><TextBlock x:Name="StmTitle" Text="$(panel.mcu_console)" Margin="4,6" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6"><Button x:Name="StmFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="StmCount" VerticalAlignment="Center" FontSize="12" Margin="4"/></StackPanel></Grid>
       <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
        <ScrollViewer x:Name="StmScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
         <TextBlock x:Name="Stm" AutomationProperties.Name="$(panel.mcu_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
@@ -259,24 +276,33 @@
     </Grid>
     <Grid x:Name="AnalyzerPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="2" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <StackPanel Orientation="Horizontal" Spacing="6">
+      <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled"><StackPanel Orientation="Horizontal" Spacing="6">
         <RadioButton x:Name="LogicTab" Content="$(analyzer.title)" MinWidth="0" GroupName="SignalsView" IsChecked="True"/>
 <RadioButton x:Name="BytesTab" Content="$(analyzer.bytes)" MinWidth="0" GroupName="SignalsView"/>
 <CheckBox MinWidth="0" x:Name="McuDomain" Content="$(term.mcu)" IsChecked="True"/>
 <CheckBox MinWidth="0" x:Name="LinuxDomain" Content="$(term.linux_cpu)" IsChecked="True"/>
         <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><!-- SPANS --></ComboBox>
-      </StackPanel>
+        <ComboBox x:Name="Channel" AutomationProperties.Name="$(analyzer.one_channel)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><!-- CHANNELS --></ComboBox>
+      </StackPanel></ScrollViewer>
       <Grid Grid.Row="1" x:Name="Signals" AutomationProperties.Name="$(analyzer.title)"/>
-      <TextBox x:Name="Bytes" AutomationProperties.Name="$(analyzer.channel_bytes)" Grid.Row="1" Visibility="Collapsed" IsReadOnly="True" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"/>
+      <Grid Grid.Row="1" x:Name="Table" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock x:Name="Columns" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="11,0"/><TextBlock x:Name="Shown" HorizontalAlignment="Right" FontSize="12"/>
+        <TextBox x:Name="Bytes" Grid.Row="1" AutomationProperties.Name="$(analyzer.channel_bytes)" IsReadOnly="True" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"/>
+      </Grid>
       <Grid Grid.Row="2">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Slider x:Name="Review" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000" Margin="4,0,10,0"/>
+        <Grid ColumnSpacing="4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Button x:Name="Previous" Content="&#xE76B;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.previous)" ToolTipService.ToolTip="$(analyzer.previous)"/><Slider x:Name="Review" Grid.Column="1" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000"/><Button x:Name="Next" Grid.Column="2" Content="&#xE76C;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.next)" ToolTipService.ToolTip="$(analyzer.next)"/></Grid>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12"/><Button x:Name="Live" Content="$(analyzer.latest)" ToolTipService.ToolTip="$(analyzer.return_latest)"/><Button x:Name="ScopeWindow" Content="$(btn.expand)" ToolTipService.ToolTip="$(analyzer.separate) (%ANALYZER%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%ANALYZER.key%" Modifiers="%ANALYZER.modifiers%"/></Button.KeyboardAccelerators></Button><Button x:Name="ExportEvents" Content="CSV" ToolTipService.ToolTip="$(analyzer.export_tip)"/></StackPanel>
       </Grid>
     </Grid>
   </Grid>
   </Grid>
-  <Grid x:Name="Setup" Grid.RowSpan="3" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Visibility="Collapsed">
+  <Grid x:Name="StatusBar" Grid.Row="3" ColumnSpacing="12" Padding="4,0">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+  <TextBlock x:Name="Clock" Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+ </Grid>
+  <Grid x:Name="Setup" Grid.RowSpan="4" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Visibility="Collapsed">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid MaxWidth="784" Padding="24,20,24,16" ColumnSpacing="12">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -299,21 +325,21 @@
         <TextBlock x:Name="ProcessorNote" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         <ComboBox x:Name="McuKind" HorizontalAlignment="Stretch"/>
         <CheckBox x:Name="WholeRobot" Content="$(settings.whole_library)"/>
-        <Grid x:Name="WholeRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="$(settings.robot_library) (.dll)" x:Name="WholePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickWhole" Content="$(btn.browse)"/></Grid>
-        <Grid x:Name="McuRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="$(settings.mcu_library) (.dll)" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="$(btn.browse)"/></Grid>
-        <Grid x:Name="FlashRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="$(settings.mcu_flash)" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="$(btn.browse)"/></Grid>
+        <Grid x:Name="WholeRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox Header="$(settings.robot_library) (.dll)" x:Name="WholePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickWhole" Content="$(btn.browse)"/><Button VerticalAlignment="Bottom" Grid.Column="2" x:Name="BackWhole"/><TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="WholeNote" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></Grid>
+        <Grid x:Name="McuRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox Header="$(settings.mcu_library) (.dll)" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="$(btn.browse)"/><Button VerticalAlignment="Bottom" Grid.Column="2" x:Name="BackMcu"/><TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="McuNote" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></Grid>
+        <Grid x:Name="FlashRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox Header="$(settings.mcu_flash)" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="$(btn.browse)"/><Button VerticalAlignment="Bottom" Grid.Column="2" x:Name="BackFlash"/><TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="FlashNote" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></Grid>
         <ComboBox x:Name="ApKind" Margin="0,6,0,0" HorizontalAlignment="Stretch"/>
-        <Grid x:Name="NavRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="$(settings.linux_library) (.dll)" x:Name="NavPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickNav" Content="$(btn.browse)"/></Grid>
-        <Grid x:Name="BootRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="$(settings.boot_directory)" x:Name="BootPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickBoot" Content="$(btn.browse)"/></Grid>
-        <Grid x:Name="KernelRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="$(settings.kernel)" x:Name="KernelPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickKernel" Content="$(btn.browse)"/></Grid>
-        <Grid x:Name="LinuxImageRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="$(settings.linux_flash)" x:Name="LinuxImagePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickLinuxImage" Content="$(btn.browse)"/></Grid>
+        <Grid x:Name="NavRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox Header="$(settings.linux_library) (.dll)" x:Name="NavPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickNav" Content="$(btn.browse)"/><Button VerticalAlignment="Bottom" Grid.Column="2" x:Name="BackNav"/><TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="NavNote" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></Grid>
+        <Grid x:Name="BootRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox Header="$(settings.boot_directory)" x:Name="BootPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickBoot" Content="$(btn.browse)"/><Button VerticalAlignment="Bottom" Grid.Column="2" x:Name="BackBoot"/><TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="BootNote" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></Grid>
+        <Grid x:Name="KernelRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox Header="$(settings.kernel)" x:Name="KernelPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickKernel" Content="$(btn.browse)"/><Button VerticalAlignment="Bottom" Grid.Column="2" x:Name="BackKernel"/><TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="KernelNote" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></Grid>
+        <Grid x:Name="LinuxImageRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox Header="$(settings.linux_flash)" x:Name="LinuxImagePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickLinuxImage" Content="$(btn.browse)"/><Button VerticalAlignment="Bottom" Grid.Column="2" x:Name="BackLinuxImage"/><TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="LinuxImageNote" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></Grid>
         <TextBlock x:Name="FileWarning" TextWrapping="Wrap" FontSize="12"/>
         <CheckBox x:Name="MapSaving" Content="$(settings.map_saving)"/>
         <CheckBox x:Name="LibraryBoard" Content="$(settings.library_board)"/>
@@ -344,6 +370,13 @@
          <Button x:Name="RemovePreset" Content="$(settings.paths.remove_preset)"/>
         </StackPanel>
        </StackPanel>
+       <StackPanel Padding="16" Spacing="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+        <TextBlock Text="$(menu.appearance)" FontWeight="SemiBold"/>
+        <ComboBox x:Name="Appearance" AutomationProperties.Name="$(menu.appearance)" SelectedIndex="0"><ComboBoxItem Content="$(menu.system)"/><ComboBoxItem Content="$(menu.light)"/><ComboBoxItem Content="$(menu.dark)"/></ComboBox>
+       </StackPanel>
+       <Expander Header="$(menu.shortcuts)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <TextBlock x:Name="Shortcuts" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+       </Expander>
        <Expander Header="$(about.title)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel Orientation="Horizontal" Spacing="16">
          <Image x:Name="AboutIcon" Width="64" Height="64" VerticalAlignment="Top"/>
@@ -352,6 +385,7 @@
           <TextBlock Text="$(about.copyright_line)"/>
           <TextBlock MaxWidth="560" TextWrapping="Wrap" Text="$(about.license)"/>
           <TextBlock Text="$(about.family_short)"/>
+          <TextBlock x:Name="AboutRobots" MaxWidth="560" TextWrapping="Wrap"/>
           <HyperlinkButton Padding="0" Content="$(about.repository)" NavigateUri="https://github.com/IoT-Liberator/SweeperSim"/>
          </StackPanel>
         </StackPanel>

@@ -6,6 +6,7 @@ use super::*;
 /// IMU samples every fourth span, as DRDY does.
 fn imu_run(duty: [f64; 2], spans: u64) -> (Worker, Vec<(([i16; 3], [i16; 3]), [f64; 3], [f64; 3])>) {
     let mut w = Worker::new();
+    w.noise = imu_noise(false, false);
     let mut samples = Vec::new();
     for k in 0..spans {
         w.step(k * SPAN, duty);
@@ -128,7 +129,7 @@ fn share_within_25_mg(samples: &[Sample]) -> f64 {
     debug_assertions,
     ignore = "fixture recorded with the release profile: unoptimised builds differ in the last printed digit (sin_cos is lowered differently); run with --release"
 )]
-fn imu_with_the_shipped_model_matches_the_sequence_recorded_before_the_noise_work() {
+fn an_ideal_imu_matches_the_sequence_recorded_before_the_noise_work() {
     // Recorded on 6c73859, before the noise became a function of the
     // tick and the vibration existed.
     let mut rig = Rig::new();
@@ -205,6 +206,26 @@ fn imu_vibration_breaks_the_firmwares_rest_test_only_while_the_drive_runs() {
     let from = rig.samples.len();
     rig.run_pi(20.0, 0.3, 0.0);
     assert_eq!(share_within_25_mg(&rig.samples[from..]), 1.0);
+}
+
+#[test]
+fn the_brushes_and_the_fan_shake_a_standing_robot() {
+    for fan in [false, true] {
+        let mut rig = Rig::new();
+        rig.w.noise = imu_noise(false, true);
+        rig.run_duty(1.0, [0.0; 2]);
+        if fan {
+            rig.w.fan = true;
+        } else {
+            rig.w.brushes = [false, true];
+        }
+        // The brushes are told with each step; set them on the sample only.
+        let shaking = (0..100).filter(|_| {
+            let (a, _) = rig.w.imu();
+            (a[2] - imu::GRAVITY).abs() > 0.3
+        });
+        assert!(shaking.count() > 0, "fan {fan}");
+    }
 }
 
 #[test]

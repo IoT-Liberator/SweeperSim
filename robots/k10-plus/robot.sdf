@@ -195,34 +195,47 @@
         </geometry>
       </collision>
       <sensor name="imu" type="imu">
-        <!-- The chip is mounted face down (unconfirmed, as are its axes). -->
-        <pose>0.005 0 0.032 3.141593 0 0</pose>
+        <!-- An ICM-42607-P on the underside of the main board, so face down.
+             Place estimated from photos of the board and of the buttons above
+             it: x and y to about 5 mm, the height to about 15 mm. The robot's
+             own accelerometer and gyro, recorded while it turned, agree in x and
+             y to a few mm. The chip's axes in its own plane are unconfirmed. -->
+        <pose>0.049 0.007 0.045 3.141593 0 0</pose>
         <always_on>true</always_on>
         <update_rate>100</update_rate>
         <imu>
           <!-- Figures typical of the part class. Noise has to stay on: the applications
-             wait for ever on readings that are exactly zero. -->
+             wait for ever on readings that are exactly zero.
+               Bias, estimates of a factory-trimmed part of this class, far inside its
+               datasheet's limits: each run draws one per axis (0.0087 rad/s = 0.5 deg/s,
+               0.1 m/s^2 = 10 mg) and a part that wanders with temperature over 300 s. -->
           <sim:noise_enabled>true</sim:noise_enabled>
           <angular_velocity>
             <x>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.001202</stddev>
-                <bias_stddev>0.00005</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </x>
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.001202</stddev>
-                <bias_stddev>0.00005</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </y>
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.001202</stddev>
-                <bias_stddev>0.00005</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </z>
           </angular_velocity>
@@ -231,28 +244,38 @@
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </x>
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </y>
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </z>
           </linear_acceleration>
         </imu>
+        <!-- Vibration of the accelerometer. Fitted: one K10+ logged 9.1 to 11.0 m/s^2 upright while running
+             (7030 readings).
+             RMS per axis in m/s^2, white, while a wheel, a brush or the fan runs
+             (active_rms) and otherwise (rest_rms, 2 mg). -->
         <sim:vibration>
-          <sim:enabled>false</sim:enabled>
-          <sim:active_rms>0.980665</sim:active_rms>
+          <sim:enabled>true</sim:enabled>
+          <sim:active_rms>0.3</sim:active_rms>
           <sim:rest_rms>0.0196133</sim:rest_rms>
         </sim:vibration>
       </sensor>
@@ -273,6 +296,15 @@
           <sim:divergence_deg>1.4</sim:divergence_deg>
           <sim:merge_step>0.1</sim:merge_step>
         </sim:beam>
+        <!-- Range error, two gaussian parts, each in mm at no distance and mm for each
+             metre: one drawn for every ray, one once a turn. Fitted on what one K10+
+             read at rest on a wall: within a turn about 1 mm at 1 m and 3 mm at 2.5 m;
+             from turn to turn 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
+             Zero is exact ranges. -->
+        <sim:range_noise>
+          <sim:ray_mm>0 1.2</sim:ray_mm>
+          <sim:turn_mm>2.3 1.8</sim:turn_mm>
+        </sim:range_noise>
         <always_on>true</always_on>
         <update_rate>5.2</update_rate>
         <lidar>
@@ -288,11 +320,6 @@
             <min>0.1</min>
             <max>8</max>
           </range>
-          <noise>
-            <type>gaussian</type>
-            <mean>0</mean>
-            <stddev>0.015</stddev>
-          </noise>
         </lidar>
       </sensor>
       <!-- Three windows, looking straight down: seen from above at 9:30, 12 and

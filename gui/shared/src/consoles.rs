@@ -15,6 +15,8 @@ const LINE_BYTES: usize = 4 * (LINE_CHARS + 1);
 #[derive(Default)]
 pub(crate) struct Console {
     ended: VecDeque<String>,
+    /// Lines that have ended since the start, kept or not.
+    total: u64,
     /// The first bytes of the line that has not ended, a prompt for one.
     waiting: Vec<u8>,
 }
@@ -51,6 +53,7 @@ impl Console {
                 self.ended.pop_front();
             }
             self.ended.push_back(line(&self.waiting).into_owned());
+            self.total += 1;
             self.waiting.clear();
         }
     }
@@ -74,12 +77,13 @@ impl Console {
             .chain(waiting)
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.ended.len() + usize::from(!self.waiting.is_empty())
+    /// Lines received since the start, the waiting one included.
+    pub(crate) fn received(&self) -> u64 {
+        self.total + u64::from(!self.waiting.is_empty())
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.ended.is_empty() && self.waiting.is_empty()
     }
 }
 
@@ -210,7 +214,7 @@ mod tests {
                 ..Consoles::default()
             };
             consoles.take(&[row(0), row(1)], &channels);
-            (consoles.linux.len(), consoles.stm.len())
+            (consoles.linux.received(), consoles.stm.received())
         };
         assert_eq!(lengths(Some("linux.radio_link")), (1, 1));
         assert_eq!(lengths(None), (1, 0));
@@ -236,6 +240,17 @@ mod tests {
         assert_eq!(shown(&rows), [cut.clone(), "$ ".into()]);
         // It shows before it has ended, too.
         assert_eq!(shown(&rows[..2]), [cut]);
+    }
+
+    #[test]
+    fn the_counter_counts_the_lines_received_not_those_kept() {
+        let mut console = Console::default();
+        for _ in 0..LINES + 7 {
+            console.push(b"x", true);
+        }
+        console.push(b"$ ", false);
+        assert_eq!(console.received(), LINES as u64 + 8);
+        assert_eq!(console.lines().count(), LINES + 1);
     }
 
     #[test]

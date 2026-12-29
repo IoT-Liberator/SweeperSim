@@ -26,9 +26,9 @@ void sweepersim_native_view_bench_free_v1(void *bench);
    bin order borrow from the handle until the next scan or free. */
 int32_t sweepersim_native_view_bench_scan_v1(void *bench,uint32_t mode,double x,double y,
     const SweeperSimRayV1 *rays,uint32_t count,SweeperSimBenchScanV1 *out);
-/* format 0 chronological scan/preview CSV, 1 numeric per-bin CSV.
-   Writes UTF-8 by synchronous callback. */
-int32_t sweepersim_native_view_bench_csv_v1(void *bench,uint32_t format,SweeperSimTraceWriteV1 write,void *ctx);
+/* The turn's CSV, rows in the order they were taken.
+ * Returns -1 on a null handle or callback. */
+int32_t sweepersim_native_view_bench_csv_v1(void *bench,SweeperSimTraceWriteV1 write,void *ctx);
 #ifdef __cplusplus
 }
 #endif

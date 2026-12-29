@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native GTK4 front end. Simulation, telemetry and session state live in Rust outside the toolkit.
 mod appended;
+mod compare_window;
 mod controls;
 mod dock;
 mod dots;
@@ -13,8 +14,10 @@ mod model_page;
 mod physics_page;
 mod refresh;
 mod renderer;
+mod scenes;
 mod self_test;
 mod simulation_page;
+mod standing;
 mod widgets;
 mod window;
 use adw::prelude::*;
@@ -23,9 +26,12 @@ use gtk::{gio, glib};
 use renderer::Camera;
 use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use sweepersim_gui_shared::channels::Row;
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{physics, play, robot_model, Opened, Opening, Play, Session, Settings};
+use sweepersim_gui_shared::{
+    lacks_scene, physics, play, robot_model, Opened, Opening, Play, Session, Settings,
+};
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct State {
@@ -38,6 +44,8 @@ pub(crate) struct State {
     pub(crate) opening: Option<Opening>,
     pub(crate) closing: bool,
     pub(crate) problem: String,
+    /// The last start failed for want of a scene.
+    pub(crate) lacks_scene: bool,
     pub(crate) version: u64,
     pub(crate) mesh: Display,
     pub(crate) preview: robot_model::Preview,
@@ -49,7 +57,9 @@ pub(crate) struct State {
     pub(crate) mcu: bool,
     pub(crate) linux: bool,
     pub(crate) bus: usize,
-    pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Label)>,
+    /// The analyzer's chosen channel; all of them without one.
+    pub(crate) lane: Option<usize>,
+    pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Scale, gtk::Label)>,
     pub(crate) drawn: u32,
     /// The robot shown on the 3D Model page has a rating plate.
     pub(crate) plate: bool,
@@ -57,19 +67,17 @@ pub(crate) struct State {
     pub(crate) mesh_frames: u64,
 }
 impl State {
-    pub(crate) fn new(opts: Settings, iso: bool) -> Self {
+    pub(crate) fn new(opts: Settings) -> Self {
         let mut s = State {
             run: None,
             settings: opts.clone(),
-            view: SceneView {
-                iso,
-                ..Default::default()
-            },
+            view: SceneView::opening(),
             camera: Default::default(),
             pending: None,
             opening: None,
             closing: false,
             problem: String::new(),
+            lacks_scene: false,
             version: 0,
             mesh: Display::default(),
             preview: Default::default(),
@@ -80,7 +88,12 @@ impl State {
             span: 0.02,
             mcu: true,
             linux: true,
-            bus: 2,
+            // USART2, the line to Linux.
+            bus: Row::all()
+                .iter()
+                .position(|row| *row == Row::Peripheral(1))
+                .unwrap_or_default(),
+            lane: None,
             inspector: None,
             drawn: 0,
             plate: false,
@@ -93,6 +106,7 @@ impl State {
     pub(crate) fn start(&mut self, opts: Settings) {
         self.settings = opts.repeat();
         self.problem.clear();
+        self.lacks_scene = false;
         if let Some(e) = &mut self.run {
             // Also an ended run's fault goes with it.
             e.stop();
@@ -122,6 +136,7 @@ impl State {
                 self.run = Some(opened.session);
             }
             Err(message) => {
+                self.lacks_scene = lacks_scene(&message, &cfg);
                 self.problem = message;
                 self.run = None;
             }
@@ -213,10 +228,9 @@ impl State {
 pub(crate) fn profile() -> PathBuf {
     PathBuf::from(glib::user_config_dir()).join("sweepersim/board.json")
 }
-fn parse() -> Result<(Settings, bool, Option<String>), String> {
+fn parse() -> Result<(Settings, Option<String>), String> {
     let mut args = std::env::args().skip(1);
     let mut cfg = Settings::default_scene();
-    let mut iso = false;
     let mut check = None;
     while let Some(key) = args.next() {
         let mut value = || {
@@ -225,7 +239,7 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
         };
         match key.as_str() {
             "--last-board" => cfg = Settings::load(&profile())?,
-            "--isometric" => iso = true,
+            "--robot" => cfg.robot = value()?,
             "--scene" => cfg.scene = value()?.into(),
             "--library" => cfg.whole = value()?.into(),
             "--mcu" => cfg.mcu = value()?.into(),
@@ -260,7 +274,7 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
             }
         }
     }
-    Ok((cfg, iso, check))
+    Ok((cfg, check))
 }
 /// Translations lie in `share/locale` of the prefix the program is installed in.
 #[cfg(target_os = "linux")]
@@ -276,7 +290,7 @@ fn translations() {
 fn main() -> glib::ExitCode {
     #[cfg(target_os = "linux")]
     translations();
-    let (cfg, iso, check) = parse().unwrap_or_else(|e| {
+    let (cfg, check) = parse().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)
     });
@@ -290,7 +304,7 @@ fn main() -> glib::ExitCode {
         .application_id("org.iot_liberator.SweeperSim")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    app.connect_activate(move |app| window::build(app, cfg.clone(), iso, check.clone()));
+    app.connect_activate(move |app| window::build(app, cfg.clone(), check.clone()));
     let code = app.run_with_args(&["sweepersim-gtk"]);
     sweepersim_gui_shared::leave_if_library_stuck(0);
     code

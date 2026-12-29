@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 mod choices;
 mod geometry;
 pub(crate) mod mesh_file;
-mod mesh_from_shapes;
+pub(crate) mod mesh_from_shapes;
 mod selection;
 mod sdf;
 pub use choices::*;
@@ -82,6 +82,12 @@ pub struct Robot {
 }
 
 impl Robot {
+    /// Whether the description says where its panel keys are. One that says
+    /// nothing gets all three as the software's stand-ins.
+    pub(crate) fn keys_on_robot(&self) -> bool {
+        ["key_start", "key_home", "key_spot"].iter().any(|wire| self.wires.contains_key(*wire))
+    }
+
     /// The panel keys it has, of `start`, `dock` and `spot`: those its board
     /// wires, and all three for a description that wires none.
     pub(crate) fn buttons(&self) -> Vec<&'static str> {
@@ -447,17 +453,21 @@ pub struct LidarScan {
     pub angles: [f64; 2],
     /// Shortest and longest measurable range, m.
     pub range: [f64; 2],
-    /// Gaussian range noise, m.
-    pub noise: Option<f64>,
 }
 
 /// Gaussian noise per sensor axis X, Y, Z.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ImuNoise {
     pub gyro_stddev: [f64; 3],
     pub gyro_bias_stddev: [f64; 3],
     pub accel_stddev: [f64; 3],
     pub accel_bias_stddev: [f64; 3],
+    /// `dynamic_bias_stddev` and `dynamic_bias_correlation_time`: the spread
+    /// of the drifting part of the bias, and the seconds it takes to change.
+    pub gyro_drift: [f64; 3],
+    pub gyro_drift_time: [f64; 3],
+    pub accel_drift: [f64; 3],
+    pub accel_drift_time: [f64; 3],
     /// `sim:noise_enabled`: whether the figures above are applied to the
     /// readings. Absent means off: an ideal sensor.
     pub noise_enabled: bool,

@@ -140,7 +140,8 @@ extension SessionChecks {
     let told = [colours("Scanner"), colours("Bumper"), colours("Left"), colours("Case")]
     precondition(told.allSatisfy { !$0.isEmpty })
     for i in told.indices { for j in told.indices where i < j { precondition(told[i] != told[j]) } }
-    precondition(mesh.station == nil && manifest.pivots["SideA"] != nil && manifest.pivots["SideB"] == nil)
+    // The K10+ brings its station, made from the station's shapes too.
+    precondition(mesh.station != nil && manifest.pivots["SideA"] != nil && manifest.pivots["SideB"] == nil)
     print("ROBOT_NOBODY_NAMED_OK own description drawn from its shapes, K10+ told apart by colour")
   }
 

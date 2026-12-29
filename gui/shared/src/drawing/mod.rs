@@ -12,8 +12,8 @@ mod wiring;
 
 pub use ink::*;
 pub use physics::{physics, physics_columns, physics_height};
-pub use plots::{laser, logic};
-pub use robot_map::{compare, inset};
+pub use plots::{lane_at, laser, logic, logic_height};
+pub use robot_map::{compare, compare_legend, inset};
 pub use scene::{scene, scene_notice};
 pub use sensors::{twin, twin_height, twin_hover};
 use surface::cells;

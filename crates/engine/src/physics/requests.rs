@@ -113,8 +113,9 @@ impl Worker {
         let snap = self.view(false);
         // Native SIL consumes Tick at 1 ms with an IMU sample. At a 2.5 ms
         // boundary inside a control tick, wait for that tick's actual inputs.
-        // This path has no GPIO/ADC pins and no wall field in Sensors.
-        let mut captured = None;
+        // The pins are the board's: the caller completes the row and
+        // publishes it.
+        let (mut live, mut captured) = (None, None);
         if let (Some(v), Some(((gyro, accel), _, _))) = (&mut self.viewer, imu) {
             if let (false, Some(mut row)) = (v.bench, v.boundary.take()) {
                 row.ticks = now;
@@ -128,9 +129,8 @@ impl Worker {
                 row.raw_gyro = gyro;
                 row.raw_accel = accel;
                 row.imu_hz = 1000;
-                v.readouts.live.publish(row);
+                live = Some(row);
                 captured = v.captured.take();
-                if let Some(snapshot) = &mut captured { snapshot.live = row; }
             }
         }
         // Kept only for a session whose libraries asked for the board.
@@ -149,6 +149,7 @@ impl Worker {
         }
         TickReply {
             captured,
+            live,
             #[cfg(test)]
             stimuli: Stimuli { events },
             imu,
@@ -197,6 +198,13 @@ impl Worker {
             Request::Reseed(seed) => {
                 self.seed_mix = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
                 self.noise = self.noise.reseeded(self.seed_mix);
+                if let Some(scan) = &mut self.lidar {
+                    scan.reseed(self.seed_mix);
+                }
+                Reply::Ok
+            }
+            Request::Fan(on) => {
+                self.fan = on;
                 Reply::Ok
             }
             Request::Disturb(d) => {
@@ -259,6 +267,7 @@ impl Worker {
             }
             Request::LoadLidar(scan) => {
                 let mut scan = *scan;
+                scan.reseed(self.seed_mix);
                 scan.place(self.path().at(self.clock).placement());
                 if let Some(v) = &mut self.viewer {
                     v.sweep_start = 0;
@@ -371,7 +380,9 @@ impl Worker {
                 v.captured = None;
                 v.sweep_start = lidar.as_ref().map_or(0, |scan| scan.sample_count());
             }
+            let (seed_mix, noise) = (self.seed_mix, self.noise.reseeded(0));
             *self = Self::with_model(&self.model.clone());
+            (self.seed_mix, self.noise) = (seed_mix, noise);
             self.viewer = viewer;
             self.lidar = lidar;
             self.truth = truth;

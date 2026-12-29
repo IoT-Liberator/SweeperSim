@@ -24,6 +24,7 @@ use crate::{
     transfers::Transfers,
     Result, HZ,
 };
+use std::path::PathBuf;
 use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_engine::{
     host::{
@@ -31,13 +32,11 @@ use sweepersim_engine::{
         MARK_FAILED, MARK_LOSS, MARK_PAUSED, MARK_RUNNING, MARK_STOPPED, MCU_HALTED, PROGRESS_GAP,
         PROGRESS_LAGGING, PROGRESS_SPEED, SIGNAL_NAMES,
     },
-    session::{Input, Milestone, Pace, VirtualDuration},
+    session::{Controls, Input, Milestone, Pace, VirtualDuration},
 };
 
 /// How long the MCU alone runs between two tellings of its state.
 const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
-/// One control tick of firmware libraries.
-const TICK: VirtualDuration = VirtualDuration(1_000_000);
 /// How long a panel key is held.
 const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
 
@@ -82,7 +81,10 @@ pub struct Session {
     counters: Vec<ValueRow>,
     pub(crate) progress: ProgressRow,
     /// The lamp's brightness, percent.
-    led: Option<f64>,
+    pub(crate) led: Option<f64>,
+    /// The MCU's chip and core and the Linux chip, as the description names them.
+    pub(crate) mcu_chip: catalog::Processor,
+    pub(crate) linux_chip: Option<String>,
     /// The MCU alone and its registers.
     pub(crate) mcu: McuRow,
     pub(crate) registers: Vec<ValueRow>,
@@ -111,9 +113,15 @@ pub struct Session {
     /// The last drive the run took.
     drove: Option<[f64; 2]>,
     pub speed: f64,
+    /// Whether the run takes a speed and a step.
+    pub controls: Controls,
 }
 
 impl Session {
+    /// The station of the scene: its description and `[x, y, yaw]`.
+    pub fn station(&self) -> Option<(std::path::PathBuf, [f64; 3])> {
+        self.scene.station(&self.config.scene)
+    }
     /// Open the run `config` asks for and start it. It may wait for the
     /// engine, the files and the robot's libraries.
     pub fn start(config: Settings) -> Result<Self> {
@@ -140,6 +148,7 @@ impl Session {
         let news = reading::start(run.clone(), scene.soft.is_some()).map_err(err)?;
         let cloud = PointCloud::of(run.clone()).map_err(err)?;
         let commands = run.commands();
+        let controls = run.controls();
         let consoles = Consoles {
             mcu: run.mcu_console().map(String::from),
             ..Consoles::default()
@@ -166,6 +175,12 @@ impl Session {
             commands,
             ..of_the_robot
         };
+        let processor = |motion: bool| {
+            let mut all = robot.processors.iter();
+            all.find(|p| (p.role == "motion") == motion)
+        };
+        let mcu_chip = processor(true).cloned().unwrap_or_default();
+        let linux_chip = processor(false).and_then(|p| p.chip.clone());
         Ok(Self {
             engine,
             news,
@@ -199,6 +214,8 @@ impl Session {
             counters: Vec::new(),
             progress: ProgressRow::default(),
             led: None,
+            mcu_chip,
+            linux_chip,
             mcu: McuRow::default(),
             registers: Vec::new(),
             refused: String::new(),
@@ -215,6 +232,7 @@ impl Session {
             awaiting: false,
             drove: None,
             speed: 1.,
+            controls,
         })
     }
 
@@ -286,14 +304,14 @@ impl Session {
     }
 
     pub fn advance(&mut self, ticks: u64) {
-        if self.config.board() {
+        if !self.controls.step {
             return;
         }
         if !self.paused {
             self.send(Command::Pause);
         }
         if !self.config.bench() {
-            if self.send(Command::Step(TICK)) {
+            if self.send(Command::Step(choices::run_step())) {
                 self.under_way += 1;
             }
             return;
@@ -358,8 +376,33 @@ impl Session {
         }
     }
 
+    /// Whether the Linux console shows a field to type into; the bench has one
+    /// with nothing behind it.
+    pub fn shows_input(&self) -> bool {
+        self.parts.console_input || self.config.bench()
+    }
+
+    /// The field takes what is typed only while Linux is running.
+    pub fn takes_input(&self) -> bool {
+        self.parts.console_input && self.takes_commands() && !self.paused
+    }
+
+    /// The file of the run's events; the MCU alone has none.
+    pub fn log_file(&self) -> Option<PathBuf> {
+        self.capture.events_path()
+    }
+
+    pub fn console_title(&self, linux: bool) -> String {
+        match (linux, self.config.board(), self.config.bench()) {
+            (true, false, false) => s::panel_firmware_console(),
+            (true, ..) => s::panel_linux_console(),
+            (false, true, _) => s::panel_mcu_console(),
+            (false, ..) => s::term_mcu(),
+        }
+    }
+
     pub fn uart(&mut self, text: &str) {
-        if self.parts.console_input {
+        if self.takes_input() {
             self.send(Command::Type(format!("{text}\r").into_bytes()));
         }
     }
@@ -593,7 +636,7 @@ impl Session {
 
     pub fn set_speed(&mut self, index: usize) {
         if let Some(&v) = choices::speeds().get(index) {
-            if !self.config.board() && self.speed != v {
+            if self.controls.pace && self.speed != v {
                 self.speed = v;
                 self.progress.flags &= !PROGRESS_SPEED;
                 let thousandths = std::num::NonZeroU64::new((v * 1000.).round() as u64);
@@ -610,7 +653,7 @@ impl Session {
         if self.parts.map_mode(f.map) == 3 {
             self.request_reference()
         }
-        if f.coverage {
+        if f.main_brush || f.side_brush {
             self.motion.coverage(tick)
         }
         self.cloud.show(f.cloud);

@@ -13,7 +13,9 @@ pub struct Literal {
 
 /// Literals of Swift or Rust source; a Rust file's test module is left out.
 pub fn code(source: &str, swift: bool) -> Vec<Literal> {
-    let source = match source.find("#[cfg(test)]\nmod tests {") {
+    // Tests stand at the end of a file; other modules may use what they read.
+    let tests = ["#[cfg(test)]\nmod tests {", "#[cfg(test)]\npub(crate) mod tests {"];
+    let source = match tests.iter().find_map(|start| source.find(start)) {
         Some(at) if !swift => &source[..at],
         _ => source,
     };

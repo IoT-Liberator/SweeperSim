@@ -155,8 +155,10 @@ pub enum Request {
     },
     /// A change to the world or a fault, from the next step on.
     Disturb(crate::physics::disturbances::Disturbance),
-    /// The session's seed, mixed into the IMU's noise.
+    /// The session's seed, mixed into the noise of the IMU and the scanner.
     Reseed(u64),
+    /// Whether the fan turns, from the next sample on.
+    Fan(bool),
     /// Test-only gearbox clamp and traction-free floor.
     #[cfg(test)]
     BlockWheel { side: usize, blocked: bool },
@@ -245,6 +247,8 @@ pub enum Request {
 #[derive(Debug, Default)]
 pub struct TickReply {
     pub captured: Option<Box<Captured>>,
+    /// A viewer's row of the tick, for the caller to complete and publish.
+    pub live: Option<latest_io::RobotLiveV1>,
     // What exists only in test builds is what this module's tests compare with
     // a [`Snapshot`]: the engine takes it from other replies.
     /// Input changes of the step taken in this tick; empty when none was.

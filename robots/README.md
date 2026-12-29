@@ -19,9 +19,13 @@ robots/NAME/
 
 The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved: never use it.
 
+Where the MJSTG1's inertial sensor sits is unknown: the figure in its description is a placeholder, not a measurement.
+
 The S6 Pure and the MJSTG1 have a station mesh but no `dock.sdf`: nothing simulates their stations. The K10+'s drawing is an original parametric model shaped by measurements and a phone scan; that of its station is estimated from published pictures and manuals.
 
 A station's description has box collisions: `plate`, the floor the robot drives onto, `upright`, and as many more as its shape needs. All but `plate` are walls, to the robot's body and to its scanner.
+
+A scene's station is drawn from the robot's `dock/`. A robot without that gets a mesh made from the collision shapes of its station: its own (`sim:station`), else the one the scene names in `dockFile`.
 
 `sim:station` names a station of this directory, by its model name, as the robot's own. It stands wherever a scene stands a station, in place of the one the scene names, and a session starts with the robot seated on it unless the caller says where it starts. The robot is seated when its `sim:charging_contacts` press the station's: facing the station with contacts ahead of the axle, backed onto it with contacts behind. A contact is `x y z` for a flat one (down on the robot, up on the station) or `x y z yaw` for an upright one that faces that way, as on the K10+ and its station.
 
@@ -125,6 +129,17 @@ The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's
 </sim:beam>
 ```
 
+`sim:range_noise` is the error of the ranges, two gaussian parts, each as a standard deviation in mm at no distance and in mm for each metre:
+
+```xml
+<sim:range_noise>
+  <sim:ray_mm>0 1.2</sim:ray_mm>   <!-- drawn for every ray -->
+  <sim:turn_mm>2.3 1.8</sim:turn_mm>   <!-- drawn once a turn -->
+</sim:range_noise>
+```
+
+Without it, or with zeros, ranges are exact. Raise the figures to see when a map breaks. Only a K10+'s scanner was measured; the S50 and the S6 Pure use its figures ([physics](../docs/physics-models.md#range-noise)). The inertial sensor's noise, bias and vibration are in its own `sensor` ([physics](../docs/physics-models.md#inertial-sensor)).
+
 `divergence_deg` is the angle in the scan plane between the directions where the light has 1/e² of its strength on the axis, as a reading shows it: what the head turns during a sample is in it. Returns nearer to each other than `merge_step` of their distance are read as one, at their centroid ([physics](../docs/physics-models.md#the-beam)). The wavelength sets the index of glass. Without `sim:beam`, or with no divergence, the beam is a line.
 
 ## Processors by model
@@ -161,16 +176,16 @@ A board with its own electronics gets a class: a file in `crates/engine/src/robo
 
 ## How a robot is drawn
 
-All three apps draw a robot from the mesh files beside its description: `robot/` for the robot and, if there is one, `dock/` for its station. Without `robot/scene.json` the robot is drawn from the collision shapes of the description, in plain colours that tell the parts apart: bumper, scanner and its cap, wheels, castor, and the brushes that `sim:cleaning_mechanisms` places. Parts are told by the names of links (`front_bumper`, `lds_cap`, `hub_left`, `hub_right`, `wheel_left`, `wheel_right`, `caster_fork`, `caster_wheel`) and of shapes (`shell`, `turret`). No station is drawn then.
+All three apps draw a robot from the mesh files beside its description: `robot/` for the robot and, if there is one, `dock/` for its station. Without `robot/scene.json` the robot is drawn from the collision shapes of the description, in plain colours that tell the parts apart: bumper, scanner and its cap, wheels, castor, and the brushes that `sim:cleaning_mechanisms` places. Parts are told by the names of links (`front_bumper`, `lds_cap`, `hub_left`, `hub_right`, `wheel_left`, `wheel_right`, `caster_fork`, `caster_wheel`) and of shapes (`shell`, `turret`). A station without a mesh is made from its boxes the same way.
 
-The meshes do not take part in the simulation: change them freely. A mesh file that breaks a rule below is not used, and the app and `sweepersim names --robot FILE` say which file and why: a broken `robot/` leaves the robot drawn from its collision shapes, a broken `dock/` leaves the station out. A changed file is read again when a session starts, and whenever the app reads the robot anew.
+The meshes do not take part in the simulation: change them freely. A mesh file that breaks a rule below is not used, and the app and `sweepersim names --robot FILE` say which file and why: a broken `robot/` leaves the robot drawn from its collision shapes, a broken `dock/` is not used, and the station is made from its shapes. A changed file is read again when a session starts, and whenever the app reads the robot anew.
 
 ## Changing a robot's meshes
 
 A mesh is a few files, described below, so any 3D tool with a script for them will do. The meshes of [`examples/box-robot`](../examples/box-robot) are small ones to start from: a body, a bumper and two wheels, each a box. Its `robot.sdf` has the pivots and, in `sim:profile`, the `id` they carry.
 
 1. Model the robot in millimetres, +X forward, +Y left, +Z up, with the origin of its description, all joints at rest. Give each part the bone it moves with (under "Bones"), and put each moving part where its link is in the description: that point is its pivot.
-2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/` for a station, with every part on the bone `Dock`).
+2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/` for a station, with every part on the bone `Dock`). A station is modelled in the frame of its description: the origin at the middle of its rear edge on the floor, +X into the room. Apps place it by the scene's `dock`, with no offset of their own.
 3. Look at it in an app, under Mechanics, which shows the robot alone. A built-in robot's meshes also pass the two checks below.
 
 ## Meshes, version 1
@@ -236,9 +251,9 @@ A part moves with its bone, one of these names, as the engine poses the joints f
 | Scanner, Beam | Rotate around +Z at Scanner. Beam is shown only while the live scanner spins |
 | Indicator | As Case; shown only while the scanner's lamp is lit |
 | Ground, StationGround | None: flat things on the floor under the robot and its station, which stay |
-| Dock | Independent station frame, apply only the renderer's station placement |
+| Dock | The station description's frame, placed at the scene's `dock` |
 
-The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for a robot with two side brushes, whose SideA is on the left. Cap, Scanner and Beam exist only for a robot with a scanner. Dock geometry already includes the local centring of the Mac stage, including the S50's 13 mm offset. Apply the display yaw and paired layout once.
+The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for a robot with two side brushes, whose SideA is on the left. Cap, Scanner and Beam exist only for a robot with a scanner.
 
 ## Checks of the built-in robots
 

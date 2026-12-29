@@ -91,6 +91,7 @@ impl World {
     }
 
     fn physics_tick(&mut self, now: u64, duty: [f64; 2], out: &dyn Outputs, imu: bool) -> Box<TickReply> {
+        self.tell_fan(out);
         let physics = self.physics.as_ref().expect("an open world");
         let (illuminated, brushes) = (out.emitters_lit(), out.brushes_driven());
         let request = Request::Tick { now, duty, illuminated, brushes, imu };

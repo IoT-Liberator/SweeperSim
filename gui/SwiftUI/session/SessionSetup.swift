@@ -109,7 +109,7 @@ struct Processors: Equatable {
   static let libraries = Processors(mcu: .library, ap: .library)
 }
 
-enum McuSource: CaseIterable {
+enum McuSource: String, CaseIterable, Codable {
   case library, emulated
   var title: String {
     switch self {
@@ -119,7 +119,7 @@ enum McuSource: CaseIterable {
   }
 }
 
-enum ApSource: CaseIterable {
+enum ApSource: String, CaseIterable, Codable {
   case library, emulated, none
   func title(_ files: [SetupFile]) -> String {
     switch self {
@@ -153,7 +153,7 @@ struct BundledImages: Equatable {
 }
 
 /// A file the session needs.
-enum SetupFile: String, CaseIterable, Decodable {
+enum SetupFile: String, CaseIterable, Codable {
   case robotLibrary, mcuLibrary, navigationLibrary, kernel
   case mcuImage = "flash"
   case bootDirectory = "boot_directory"
@@ -181,6 +181,13 @@ struct SessionSetup: Equatable {
   /// The robot's "Map saving" for the next emulated run, as the phone app's
   /// setting would leave it on the data partition. Off unless the owner asks.
   var mapSaving = false
+  /// A new telemetry file for the next run; nil records where runs are recorded.
+  var record: URL?
+  /// The electrical channels of an emulated board too.
+  var recordPower = false
+
+  /// The session runs on the emulated board.
+  var isBoard: Bool { !usesFirmware && !isBench }
 
   // Chosen files; without one the bundle's is used.
   private var mcuImage: URL?
@@ -353,6 +360,9 @@ struct SessionSetup: Equatable {
       throw Refusal(robot.problem ?? L.errorRobotDescription)
     }
     var request = SessionRequest(kind: .board, robot: robot.value, scene: scene, slots: [:])
+    if isBench && record != nil { throw Refusal(L.errorBenchNoRecord) }
+    request.record = record
+    request.recordPower = recordPower && isBoard
     if usesFirmware {
       request.kind = .firmware
       if usesWholeRobot {
@@ -406,5 +416,63 @@ struct SessionSetup: Equatable {
       _ = try request(scene: URL(fileURLWithPath: "/"), bundled: bundled)
       return nil
     } catch { return error.localizedDescription }
+  }
+}
+
+/// The board's files and processors as "Save paths" keeps them for the account.
+struct SavedBoard: Codable {
+  var robot: String
+  var mcu: McuSource
+  var ap: ApSource
+  /// The files of the Linux image's form, which tell the forms apart.
+  var form: [SetupFile]
+  var libraryBoard: Bool
+  var mapSaving: Bool
+  /// The user's own files; the bundled ones are not kept.
+  var files: [SetupFile: URL]
+  var scene: URL?
+
+  init(_ setup: SessionSetup, scene: URL?) {
+    robot = setup.robot.value
+    mcu = setup.effectiveMCU
+    ap = setup.effectiveAP
+    form = setup.linuxOption.files
+    libraryBoard = setup.libraryBoard
+    mapSaving = setup.mapSaving
+    files = [:]
+    for slot in SetupFile.allCases { files[slot] = setup[chosen: slot] }
+    self.scene = scene
+  }
+
+  @MainActor func setup(bundled: BundledImages) -> SessionSetup {
+    var setup = SessionSetup(robot: .resolve(robot), bundled: bundled)
+    setup.libraryBoard = libraryBoard
+    setup.mapSaving = mapSaving
+    // Only what differs from the preselection is chosen, which stays otherwise.
+    if setup.effectiveMCU != mcu { setup.choose(mcu: mcu) }
+    if setup.linuxOption.source != ap || setup.linuxOption.files != form {
+      if let option = setup.apOptions.first(where: { $0.source == ap && $0.files == form }) {
+        setup.choose(option)
+      }
+    }
+    for (slot, file) in files { setup[chosen: slot] = file }
+    return setup
+  }
+
+  /// Where the app keeps them.
+  static var file: URL {
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "SweeperSim", isDirectory: true)
+      .appendingPathComponent("board.json")
+  }
+
+  func save(to file: URL) throws {
+    try FileManager.default.createDirectory(
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try JSONEncoder().encode(self).write(to: file, options: .atomic)
+  }
+
+  static func load(from file: URL) throws -> SavedBoard {
+    try JSONDecoder().decode(SavedBoard.self, from: Data(contentsOf: file))
   }
 }

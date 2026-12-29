@@ -6,7 +6,8 @@
 extern "C" {
 #endif
 
-/* `description` is the path of a robot.sdf. `output` is called first with a
+/* `description` is the path of a robot.sdf, `station` that of the station of
+ * the scene (its dockFile) or NULL. `output` is called first with a
  * JSON text: {"profile", "radius", "height" (mm), "rpm": [main, side],
  * "fitted": the ids of the removable parts that are on when a run starts,
  * "fault": text or null, "meshes": [...]}, the robot's mesh first and its
@@ -14,10 +15,10 @@ extern "C" {
  * checked, and "textures": the file names. Then for each mesh, in order: its
  * vertices followed by its indices, and the file of each texture in the order
  * of its names. A mesh file that cannot be drawn is not an error: the mesh is
- * made from the collision shapes, or the station left out, and "fault" says
- * why. Returns 0; 1 after handing over why there is no model.
+ * made from the collision shapes, and "fault" says why. A station without a
+ * drawing is made from its shapes: the robot's own, else `station`'s. Returns 0; 1 after handing over why there is no model.
  */
-int32_t sweepersim_native_view_model_v1(const char *description,
+int32_t sweepersim_native_view_model_v1(const char *description, const char *station,
     void (*output)(void *user, const uint8_t *bytes, size_t count), void *user);
 
 /* A scene's drawing in the mesh format of a robot (docs/scene-format.md):

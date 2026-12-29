@@ -147,6 +147,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(outputs.ticks == 7_200 && outputs.duty == [-0.25, 0.5] && outputs.bumper == 2)
   precondition(McuOutputs(bench: nil, sample: nil) == McuOutputs())
   try checkColumnSample(api: api, callouts: callouts)
+  try checkInspectorSample(api: api)
   print("ROBOT_LIVE_FORMATTING_OK 11 callouts, 6 tiles, signed wheels, ADC phases, SIL, missing models, stop")
 }
 
@@ -209,6 +210,10 @@ private func checkColumnSample(api: TraceLibrary, callouts: [TwinCallout]) throw
       precondition(
         [tile.value ?? tile.unavailable, tile.note] == want, "\(name) tile \(i): \(tile.accessible)")
     }
+  }
+  for (robot, want) in sample["keys_titles"] as! [String: String] {
+    let got = try RobotCatalog.robot(robot).keysTitle
+    precondition(got == want, "\(robot): \(got)")
   }
   for test in sample["joints"] as! [[String: Any]] {
     let v = test["physics"] as! [String: Any]

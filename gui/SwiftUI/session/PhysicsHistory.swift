@@ -29,6 +29,8 @@ struct PhysicsV1: Sendable, Equatable {
   var slipR: Bool { flags & 8 != 0 }
   var hasCap: Bool { flags & 16 != 0 }
   var hasRoller: Bool { flags & 32 != 0 }
+  var mainBrush: Bool { flags & 128 != 0 }
+  var sideBrush: Bool { flags & 256 != 0 }
 }
 
 /// Observable display cursor into the Rust view, which owns retention, reset,

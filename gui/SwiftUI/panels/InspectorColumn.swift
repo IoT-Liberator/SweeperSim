@@ -31,9 +31,25 @@ struct InspectorColumn: View {
         }
         if !run.commands.isEmpty { PhoneCommandMenu(run: run) }
         Telemetry(tiles: readings.tiles)
+        OpenInspector(ui: ui, page: "motors", title: "\(L.inspectorFull)  ›")
         if ui.screen.showsJoints { JointPositions(history: run.physics, view: ui.physics) }
       }
       .padding(16)
+    }
+  }
+}
+
+/// A button that opens the inspector's window at a page.
+struct OpenInspector: View {
+  let ui: RobotUI
+  let page: String
+  let title: String
+  @Environment(\.openWindow) private var openWindow
+
+  var body: some View {
+    Button(title) {
+      ui.inspectorPage = page
+      openWindow(id: InspectorWindow.id)
     }
   }
 }
@@ -52,7 +68,7 @@ struct PhysicalButtons: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: run.hasBoard ? L.keysTitle : L.keysSoftware) { EmptyView() }
+      PanelHeader(title: run.robot.engine?.keysTitle ?? L.keysTitle) { EmptyView() }
       HStack(spacing: 8) {
           ForEach(run.panelKeys, id: \.id) { button in
             Button {

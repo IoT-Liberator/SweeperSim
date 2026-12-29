@@ -2,6 +2,7 @@
 //! WinUI rendering adapter. Geometry, camera framing and joint poses come from gui/shared.
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
+use std::path::Path;
 use std::sync::Arc;
 use sweepersim_gui_shared::robot_model::Image;
 use sweepersim_gui_shared::scene::Display;
@@ -102,9 +103,9 @@ fn shown(model: &Model, fitted: [bool; 3]) -> Vec<bool> {
 impl Stage {
     /// The model to draw `--robot value` from, and whether the buffers lack
     /// it; none while it is being read.
-    fn wanted(&self, value: &str) -> Result<Option<(Arc<Model>, bool)>> {
+    fn wanted(&self, value: &str, station: Option<&Path>) -> Result<Option<(Arc<Model>, bool)>> {
         let held = self.model.as_ref().filter(|_| self.loaded == value);
-        let Some(model) = robot_model::shared(value) else {
+        let Some(model) = robot_model::shared(value, station) else {
             return Ok(held.map(|held| (held.clone(), false)));
         };
         let model = model?;
@@ -113,7 +114,7 @@ impl Stage {
     }
     /// False while the model is still being read.
     fn upload(&mut self, value: &str) -> Result<bool> {
-        let Some((model, lacks)) = self.wanted(value)? else {
+        let Some((model, lacks)) = self.wanted(value, None)? else {
             self.model = None;
             return Ok(false);
         };
@@ -243,9 +244,10 @@ impl Stage {
     }
     /// The robot's joints in the scene and which of its groups are drawn,
     /// once its model is read.
-    fn robot(&mut self, s: &Session) -> Result<Option<([[f32; 16]; 32], Vec<bool>)>> {
+    fn robot(&mut self, s: &Session, iso: bool) -> Result<Option<([[f32; 16]; 32], Vec<bool>)>> {
         let value = s.config.robot_value();
-        let Some((model, lacks)) = self.wanted(value)? else {
+        let station = s.station().map(|(file, _)| file);
+        let Some((model, lacks)) = self.wanted(value, station.as_deref())? else {
             return Ok(None);
         };
         if lacks {
@@ -259,7 +261,7 @@ impl Stage {
             self.loaded = value.to_string();
         }
         let model = self.model.as_ref().unwrap();
-        let links = model.in_scene(s)?;
+        let links = model.in_scene(s, iso)?;
         let mut joints = [[0.; 16]; 32];
         for (joint, link) in joints.iter_mut().zip(links) {
             if let Some(mat) = link {
@@ -278,8 +280,10 @@ impl Stage {
         h: u32,
         dark: bool,
         run: Option<&Session>,
+        iso: bool,
         dots: Option<f32>,
         floor: Option<f64>,
+        brushes: [bool; 2],
         overlay: &[Vertex],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
@@ -296,7 +300,7 @@ impl Stage {
             },
         };
         // A robot that cannot be drawn leaves the house as it is.
-        let joints = match run.map(|run| self.robot(run)) {
+        let joints = match run.map(|run| self.robot(run, iso)) {
             Some(Ok(joints)) => joints,
             Some(Err(why)) => {
                 self.problem = Some(why);
@@ -319,7 +323,7 @@ impl Stage {
         let gpu = self.gpu.as_mut().unwrap();
         gpu.show_cloud(run.map(|run| &run.cloud).zip(dots))
             .map_err(dx)?;
-        gpu.show_floor(run.map(|run| &run.motion.floor).zip(floor), dark)
+        gpu.show_floor(run.map(|run| &run.motion.floor).zip(floor), dark, brushes)
             .map_err(dx)?;
         let (solid, glass) = match &self.drawing {
             Some([solid, glass]) => (solid.as_slice(), Some(glass.as_slice())),
@@ -367,8 +371,10 @@ impl Stage {
                 h,
                 true,
                 None,
+                false,
                 None,
                 None,
+                [false; 2],
                 &[],
             )?;
             let mid = (((h / 2) * w + w / 2) * 4) as usize;

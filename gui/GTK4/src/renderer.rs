@@ -4,6 +4,7 @@ use crate::{dots::Dots, floor::Floor, Shared};
 use adw::prelude::*;
 use gtk::glib;
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::{
@@ -228,7 +229,6 @@ impl Renderer {
         let projection = Projection::new(run, view, w, h);
         let camera = projection.deep();
         let dark = adw::StyleManager::default().is_dark();
-        scene_overlay::triangles(run, view, &projection, dark, &mut self.loose);
         unsafe {
             self.begin();
             self.matrix("vp", camera);
@@ -253,20 +253,34 @@ impl Renderer {
             }
             robot.bind();
             // A robot that cannot be drawn leaves the house as it is.
-            let drawn = robot.load(run.config.robot_value()).and_then(|read| {
-                if let Some(model) = robot.model.as_ref().filter(|_| read) {
-                    let fitted = model.fitted(Some(run));
-                    let links = model.in_scene(run)?;
-                    robot.draw(camera, projection.eye(), &links, |part| part.drawn(fitted));
-                }
-                Ok(read)
-            });
-            if let Some(floor) = self.floor.as_mut().filter(|_| view.coverage) {
-                floor.draw(&run.motion.floor, camera, 1. / projection.z, dark);
+            let station = run.station().map(|(file, _)| file);
+            let drawn = robot
+                .load(run.config.robot_value(), station.as_deref())
+                .and_then(|read| {
+                    if let Some(model) = robot.model.as_ref().filter(|_| read) {
+                        let fitted = model.fitted(Some(run));
+                        let links = model.in_scene(run, view.iso)?;
+                        robot.draw(camera, projection.eye(), &links, |part| part.drawn(fitted));
+                    }
+                    Ok(read)
+                });
+            // After the model is read: the station's marker goes with it.
+            scene_overlay::triangles(run, view, &projection, dark, &mut self.loose);
+            let brushes = [view.main_brush, view.side_brush];
+            if let Some(floor) = self.floor.as_mut().filter(|_| brushes.contains(&true)) {
+                floor.draw(&run.motion.floor, camera, 1. / projection.z, dark, brushes);
             }
             self.bind();
-            gl::Disable(gl::BLEND);
+            // The robot's rooms are tints; all else here is opaque.
+            gl::Enable(gl::BLEND);
+            gl::BlendFuncSeparate(
+                gl::SRC_ALPHA,
+                gl::ONE_MINUS_SRC_ALPHA,
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+            );
             self.draw_loose();
+            gl::Disable(gl::BLEND);
             if let Some(dots) = self.dots.as_mut().filter(|_| view.cloud) {
                 dots.draw(&run.cloud, camera, point_cloud::DOT * scale);
                 self.bind();
@@ -311,7 +325,7 @@ impl Renderer {
     ) -> Result<bool> {
         unsafe {
             self.begin();
-            let read = self.load(robot)?;
+            let read = self.load(robot, None)?;
             if let Some(model) = self.model.as_ref().filter(|_| read) {
                 let frame = c.frame(model, aspect, p, live, time, true)?;
                 let fitted = model.fitted(run);
@@ -325,8 +339,8 @@ impl Renderer {
     }
     /// Puts the robot of `--robot value` in this renderer's buffers, which must be bound, once
     /// its model is read.
-    unsafe fn load(&mut self, value: &str) -> Result<bool> {
-        let Some(model) = robot_model::shared(value) else {
+    unsafe fn load(&mut self, value: &str, station: Option<&Path>) -> Result<bool> {
+        let Some(model) = robot_model::shared(value, station) else {
             return Ok(self.model.is_some() && self.loaded == value);
         };
         self.put(model?);

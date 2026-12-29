@@ -576,6 +576,7 @@ fn a_bench_shows_what_its_chip_writes_to_the_console() {
 #[test]
 fn the_bumper_travel_is_shown_in_millimetres() {
     let mut s = bench();
+    s.live.sequence = 1;
     s.live.travel_mm = 2.5;
     let report = s.report(1, 0);
     let travel = report
@@ -619,6 +620,22 @@ fn a_recording_takes_two_new_files_or_none_and_names_the_one_in_the_way() {
             assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1, "{name}, {there}");
         }
     }
+}
+
+#[test]
+fn a_run_without_a_chosen_recording_still_has_a_log() {
+    let (capture, telemetry) = Capture::create(&libraries()).unwrap();
+    assert!(telemetry.is_none());
+    let log = capture.events_path().unwrap();
+    assert!(log.is_file(), "{}", log.display());
+    drop(capture);
+    assert!(!log.exists(), "a run that never started keeps its log");
+    let bench = Settings {
+        flash: "flash.bin".into(),
+        whole: Default::default(),
+        ..libraries()
+    };
+    assert!(Capture::create(&bench).unwrap().0.events_path().is_none());
 }
 
 #[test]
@@ -972,15 +989,19 @@ fn the_maps_figures_are_written_once_and_clear_of_the_inset() {
         let at = written(&|p| scene(p, &s, view(map, robot, true), w, h, false));
         assert_eq!(at.len(), 1, "map mode {map}");
         if map == 0 {
-            let (left, _, width, _) = inset(&s, w, h).unwrap();
+            let (left, _, width, _) = inset(&s, view(map, robot, true), w, h).unwrap();
             assert!(at[0].0 > left + width, "under the inset: {at:?}");
         }
         let none = written(&|p| scene(p, &s, view(map, robot, false), w, h, false));
         assert!(none.is_empty(), "map mode {map}");
     }
     assert!(written(&|p| scene(p, &s, view(0, false, true), w, h, false)).is_empty());
+    // The comparison has them in its heading, not in its panes.
     for pane in [1, 2] {
-        assert_eq!(written(&|p| compare(p, &s, pane, w, h)).len(), 1, "{pane}");
+        assert!(
+            written(&|p| compare(p, &s, pane, w, h)).is_empty(),
+            "{pane}"
+        );
     }
 }
 
@@ -1035,4 +1056,292 @@ fn room_names_do_not_cover_each_other() {
             assert!((a.0 - b.0).abs() >= 54. || (a.1 - b.1).abs() >= 21.);
         }
     }
+}
+
+/// Turns belong to the isometric view; from above the scene lies as drawn.
+#[test]
+fn the_view_from_above_is_not_turned() {
+    use crate::scene_view::{Projection, SceneView};
+    let s = mapped();
+    let angle = |iso, turned| {
+        let view = SceneView {
+            iso,
+            angle: turned,
+            ..SceneView::default()
+        };
+        Projection::new(&s, view, 600., 400.).angle
+    };
+    assert_eq!(angle(false, 1.5), 0.);
+    assert!((angle(true, 1.5) - angle(true, 0.) - 1.5).abs() < 1e-9);
+    assert!(SceneView::opening().iso);
+}
+
+/// What a drawing wrote, and the ends of its blue lines.
+#[derive(Default)]
+struct Written {
+    texts: Vec<((f64, f64), String)>,
+    path: Vec<((f64, f64), (f64, f64))>,
+}
+
+impl crate::drawing::Surface for Written {
+    fn line(&mut self, a: (f64, f64), b: (f64, f64), ink: crate::drawing::Ink, _: f64) {
+        if matches!(ink, crate::drawing::Ink::Blue) {
+            self.path.push((a, b));
+        }
+    }
+    fn rect(&mut self, _: (f64, f64), _: f64, _: f64, _: crate::drawing::Ink) {}
+    fn disc(&mut self, _: (f64, f64), _: f64, _: crate::drawing::Ink) {}
+    fn polygon(&mut self, _: &[(f64, f64)], _: crate::drawing::Ink) {}
+    fn text(&mut self, at: (f64, f64), text: &str, _: f64, _: crate::drawing::Ink, _: f64) {
+        self.texts.push((at, text.to_owned()));
+    }
+    fn width(&mut self, text: &str, size: f64) -> f64 {
+        text.chars().count() as f64 * size * 0.55
+    }
+}
+
+#[test]
+fn the_comparison_turns_the_robots_own_map_at_the_scale_of_the_others() {
+    let mut s = mapped();
+    s.map.head.angle = std::f64::consts::FRAC_PI_2;
+    let drawn = |pane| {
+        let mut written = Written::default();
+        crate::drawing::compare(&mut written, &s, pane, 400., 300.);
+        let ((ax, ay), (bx, by)) = written.path[0];
+        (bx - ax, by - ay)
+    };
+    let (own, over) = (drawn(1), drawn(2));
+    assert!((own.0 - over.0).abs() < 1e-6 && (own.1 - over.1).abs() < 1e-6);
+    assert!(own.0.abs() < 1e-6, "not turned: {own:?}");
+}
+
+#[test]
+fn the_comparisons_legend_names_every_mark() {
+    use crate::strings as s;
+    let legend = |session: &Session, w| {
+        let mut written = Written::default();
+        crate::drawing::compare_legend(&mut written, session, w, 60.);
+        written.texts
+    };
+    let mut session = mapped();
+    let words =
+        |texts: &[((f64, f64), String)]| texts.iter().map(|t| t.1.clone()).collect::<Vec<_>>();
+    let four = [
+        s::map_true_path(),
+        s::map_believed_path(),
+        s::map_walls(),
+        s::map_free_space(),
+    ];
+    assert_eq!(words(&legend(&session, 900.)), four);
+    session.map.labels = vec![Default::default()];
+    assert_eq!(words(&legend(&session, 900.))[4], s::map_rooms());
+    // A narrow drawing has them on more lines, none past its edge.
+    assert!(legend(&session, 260.).iter().all(|t| t.0 .0 < 260.));
+}
+
+#[test]
+fn the_inset_has_the_maps_figures_and_folds_to_its_title() {
+    use crate::drawing::{inset, scene};
+    use crate::scene_view::SceneView;
+    let s = mapped();
+    let written = |view: SceneView| {
+        let mut written = Written::default();
+        scene(&mut written, &s, view, 900., 600., false);
+        written.texts.into_iter().map(|t| t.1).collect::<Vec<_>>()
+    };
+    let open = SceneView::default();
+    let folded = SceneView {
+        map_collapsed: true,
+        ..open
+    };
+    assert!(written(open).contains(&s.map_line()));
+    assert!(!written(folded).contains(&s.map_line()));
+    assert!(written(folded).contains(&crate::strings::map_title()));
+    let height = |view| inset(&s, view, 900., 600.).unwrap().3;
+    assert!(height(folded) < 40. && height(open) > 100.);
+}
+
+/// The robot's rooms tint the floor in the pictures drawn with depth.
+#[test]
+fn the_robots_rooms_tint_the_floor_under_the_trail() {
+    use crate::scene_overlay::triangles;
+    use crate::scene_view::{Projection, SceneView};
+    let mut s = mapped();
+    s.map.set_rooms(vec![1; 1600]);
+    for iso in [false, true] {
+        let view = SceneView {
+            robot: true,
+            iso,
+            ..SceneView::default()
+        };
+        let mut drawn = Vec::new();
+        triangles(
+            &s,
+            view,
+            &Projection::new(&s, view, 600., 400.),
+            false,
+            &mut drawn,
+        );
+        let tints: Vec<_> = drawn.iter().filter(|v| v.colour[3] < 255).collect();
+        // A quad per row of the room, not per cell.
+        assert_eq!(tints.len(), 40 * 6, "iso {iso}");
+        assert!(tints.iter().all(|v| v.at[2] < 0.018));
+    }
+}
+
+/// Put transfers into the session as the run's pin rows would.
+fn feed(s: &mut Session, rows: &[(u64, usize, u64, u64)]) {
+    for &(tick, source, value, reply) in rows {
+        s.transfers.counts[source] += 1;
+        s.transfers
+            .keep(crate::transfers::Event(tick, source, value, reply));
+    }
+}
+
+#[test]
+fn the_analyzer_lists_every_channel_apart_and_reads_mosi_and_miso() {
+    let mut s = bench();
+    feed(
+        &mut s,
+        &[(10, 4, 0x80, 0xD1), (20, 1, 65, 0), (30, 9, 1, 0)],
+    );
+    let lanes = s.lanes(u64::MAX, 0.02, true, true);
+    let names: Vec<_> = lanes.iter().map(|l| l.name.clone()).collect();
+    assert_eq!(
+        names.len(),
+        10,
+        "no Linux runs beside the MCU alone: {names:?}"
+    );
+    assert_eq!(&names[3..5], ["SPI2 MOSI", "SPI2 MISO"]);
+    assert_eq!(lanes[3].value, Some(0x80));
+    assert_eq!(lanes[4].value, Some(0xD1));
+    assert_eq!(lanes[9].value, Some(1));
+
+    let miso = s.bytes(u64::MAX, Some(4), true, true);
+    assert_eq!((miso.shown, miso.total), (1, 1));
+    assert!(miso.rows.contains("80     D1"), "{}", miso.rows);
+    let all = s.bytes(u64::MAX, None, true, true);
+    assert_eq!((all.shown, all.total), (3, 3));
+    let rows: Vec<_> = all.rows.lines().collect();
+    assert!(rows[0].contains("Bumper") && rows[2].contains("SPI2"));
+    end(&mut s);
+}
+
+#[test]
+fn a_lane_holds_no_more_marks_than_a_window_has_pixels() {
+    let mut s = bench();
+    let rows: Vec<_> = (0..100_000)
+        .map(|n| (n * (HZ as u64 / 1000), 2, n & 0xFF, 0))
+        .collect();
+    feed(&mut s, &rows);
+    let lanes = s.lanes(u64::MAX, 100., true, false);
+    let marks = &lanes[1].markers;
+    assert!(marks.len() > 100 && marks.len() <= 2001, "{}", marks.len());
+    assert!(marks[0].0 > marks[1].0, "newest first");
+    let table = s.bytes(u64::MAX, Some(1), true, false);
+    assert_eq!((table.shown, table.total), (100_000, 100_000));
+    assert_eq!(table.rows.lines().count(), 300);
+    end(&mut s);
+}
+
+#[test]
+fn the_cursor_steps_by_windows_and_returns_to_the_newest() {
+    let mut s = bench();
+    let ms = HZ as u64 / 1000;
+    feed(&mut s, &[(ms, 1, 1, 0), (100 * ms, 1, 2, 0)]);
+    let back = s.step_review(u64::MAX, 0.02, false);
+    assert_eq!(back, 80 * ms);
+    assert_eq!(s.step_review(back, 0.02, true), u64::MAX);
+    assert_eq!(s.review_position(u64::MAX), 1.);
+    end(&mut s);
+}
+
+#[test]
+fn every_channel_has_its_count_and_a_peripheral_its_detail() {
+    use crate::channels::Row;
+    let mut s = bench();
+    feed(&mut s, &[(10, 2, 7, 0), (20, 3, 8, 0), (30, 5, 1, 0)]);
+    let rows = Row::all();
+    let counts = s.peripheral_counts();
+    let count = |name: &str| {
+        let at = rows.iter().position(|row| row.name() == name).unwrap();
+        counts[at].clone()
+    };
+    assert_eq!(count("USART2 TX"), "1 B");
+    assert_eq!(count("USART1 TX"), "0 B");
+    assert_eq!(count("UART0 TX"), s::sensor_value_no_signal());
+    let usart2 = Row::Peripheral(1);
+    let detail = s.peripheral_detail(usart2);
+    assert!(
+        detail.contains(&("TX · CH7".into(), "1 B".into())),
+        "{detail:?}"
+    );
+    let latest = s.latest_transfers(usart2);
+    assert!(latest.lines().next().unwrap().contains("USART2 RX"));
+    assert_eq!(s.latest_transfers(Row::Channel(0)), s::mcu_latest_waiting());
+    let card: Vec<_> = s.processor().into_iter().map(|row| row.0).collect();
+    assert_eq!(card[..3], [s::mcu_engine(), s::mcu_clock(), s::mcu_tick()]);
+    assert_eq!(card.len(), crate::channels::data().cpu.len());
+    end(&mut s);
+}
+
+/// Speed and Step follow what the session says it can do, not what kind of
+/// screen it is.
+#[test]
+fn speed_and_step_are_what_the_session_can_do() {
+    let mut libraries = Session::start(libraries()).unwrap();
+    assert!(libraries.controls.pace && libraries.controls.step);
+    let mut board = Session::start(in_room(Settings {
+        linux_library: true,
+        nav: built("s50_ap_registers"),
+        mcu: built("s50_mcu_registers"),
+        ..Settings::default()
+    }))
+    .unwrap();
+    assert!(!board.controls.pace && !board.controls.step);
+    board.set_speed(4);
+    board.advance(1);
+    assert!((board.speed - 1.).abs() < 1e-9 && !board.paused);
+    end(&mut board);
+    assert_eq!(board.error, "");
+    end(&mut libraries);
+}
+
+/// The station's model stands where the scene's `dock` puts it, turned the same
+/// way, in the isometric view alone, and its marker goes once it is drawn.
+#[test]
+fn a_scenes_station_is_drawn_in_the_isometric_view() {
+    use crate::robot_model::{shared, station_drawn, Vec3};
+    let mut s = bench();
+    end(&mut s);
+    // By its file: a build tree elsewhere has no built-in robots beside it.
+    s.config.robot = repository("robots/s50/robot.sdf").display().to_string();
+    s.scene.dock = Some(vec![2., 3., std::f64::consts::FRAC_PI_2]);
+    s.scene.dock_file = Some(repository("robots/s50/dock.sdf").display().to_string());
+    let (file, _) = s.station().unwrap();
+    assert!(!station_drawn(&s, true), "before the model is read");
+    let begun = Instant::now();
+    let model = loop {
+        if let Some(model) = shared(s.config.robot_value(), Some(&file)) {
+            break model.unwrap();
+        }
+        assert!(begun.elapsed() < Duration::from_secs(60));
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(station_drawn(&s, true) && !station_drawn(&s, false));
+    let placed = model.in_scene(&s, true).unwrap()[12].unwrap();
+    // 100 mm ahead of its origin, into the room.
+    let ahead = placed.transform_point3(Vec3::new(100., 0., 0.));
+    assert!(ahead.distance(Vec3::new(2., 3.1, 0.)) < 1e-5, "{ahead}");
+    assert!(
+        model.in_scene(&s, false).unwrap()[12].is_none(),
+        "from above"
+    );
+
+    s.scene.dock_file = None;
+    assert!(
+        model.in_scene(&s, true).unwrap()[12].is_none(),
+        "a marker only"
+    );
+    assert!(!station_drawn(&s, true));
 }

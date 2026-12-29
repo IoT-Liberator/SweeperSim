@@ -16,6 +16,9 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::background::Pending;
+use sweepersim_gui_shared::channels::{data, Row};
+use sweepersim_gui_shared::layers::Layer;
+use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, Settings};
@@ -46,6 +49,30 @@ fn shell_markup() -> String {
             &robots,
         )
         .replace("<!-- SCENES -->", &scenes)
+        .replace(
+            "<!-- LAYERS: one row of switches per group of gui/shared/data/layers.json. -->",
+            &layer_rows(),
+        )
+}
+
+/// The switches of the scene's layers, a row for each group.
+fn layer_rows() -> String {
+    let opening = SceneView::opening();
+    let row = |group: &Vec<Layer>| {
+        let switches: String = group
+            .iter()
+            .map(|layer| {
+                let checked = if layer.on(&opening) { "True" } else { "False" };
+                format!(
+                    "<ToggleButton x:Name=\"{}\" Content=\"{}\" IsChecked=\"{checked}\" FontSize=\"12\" Padding=\"10,4\"/>",
+                    layer.key(),
+                    layer.label().replace('&', "&amp;")
+                )
+            })
+            .collect();
+        format!("<Border Background=\"{{ThemeResource OverlayBrush}}\" BorderBrush=\"{{ThemeResource OverlayEdge}}\" BorderThickness=\"1\" CornerRadius=\"8\" Padding=\"3\" HorizontalAlignment=\"Left\"><StackPanel Orientation=\"Horizontal\" Spacing=\"3\">{switches}</StackPanel></Border>")
+    };
+    Layer::groups().iter().map(row).collect()
 }
 
 /// The markup with the shared lists in the pickers that offer them, and the
@@ -56,7 +83,26 @@ pub(crate) fn filled(markup: String) -> String {
         let item = |label| format!("<ComboBoxItem Content=\"{label}\"/>");
         labels.iter().map(item).collect()
     };
+    let rows = Row::all();
+    let peripherals: String = rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let (weight, indent) = match row {
+                Row::Peripheral(_) => ("SemiBold", 0),
+                Row::Channel(_) => ("Normal", 12),
+            };
+            format!(
+                "<ListViewItem MinHeight=\"28\"><Grid Width=\"226\"><TextBlock Text=\"{}\" Margin=\"{indent},0,0,0\" FontWeight=\"{weight}\" FontSize=\"12\"/><TextBlock x:Name=\"Count{i}\" FontFamily=\"Cascadia Mono, Consolas\" FontSize=\"12\" HorizontalAlignment=\"Right\"/></Grid></ListViewItem>",
+                row.name()
+            )
+        })
+        .collect();
+    let channels = data().channels.iter().map(|c| c.name()).collect();
     let mut markup = markup
+        .replace("<!-- PERIPHERALS -->", &peripherals)
+        .replace("<!-- PAGES -->", &items(choices::inspector_pages()))
+        .replace("<!-- CHANNELS -->", &items(channels))
         .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
         .replace("<!-- MAPS -->", &items(choices::map_mode_labels()))
         .replace("<!-- SPANS -->", &items(choices::span_labels()))
@@ -64,6 +110,7 @@ pub(crate) fn filled(markup: String) -> String {
         .replace("<!-- PLOT_SPANS -->", &items(physics::span_labels()));
     for (name, accelerator) in [
         ("OPEN", shortcuts::OPEN_SCENE),
+        ("SETTINGS", shortcuts::SESSION_SETTINGS),
         ("STOP", shortcuts::STOP),
         ("RESTART", shortcuts::RESTART),
         ("STEP", shortcuts::STEP),
@@ -106,14 +153,18 @@ fn redraw() -> Result<()> {
             s.detail.clone(),
             !s.beside_column(),
             s.detached_plot(),
-            s.comparing()?.then(|| s.compare.clone()),
+            s.comparing()?
+                .then(|| (s.compare.clone(), s.compare_legend.clone())),
+            s.map_window_plots(),
         ));
         Ok(())
     })?;
-    if let Some((c, sig, detail, active, floating, compare)) = next {
-        for map in compare.iter().flatten() {
-            map.redraw();
+    if let Some((c, sig, detail, active, floating, compare, windows)) = next {
+        if let Some((maps, legend)) = compare {
+            maps.iter().for_each(Canvas::redraw);
+            legend.redraw();
         }
+        windows.iter().for_each(Canvas::redraw);
         c.redraw();
         // The robot's card is in every view; the wiring's signals are not beside the model or the graphs.
         detail.redraw();
@@ -229,6 +280,7 @@ fn tick() -> Result<()> {
     } else {
         if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
             s.close_panels();
+            s.close_map_windows();
             s.timer.Stop()?;
             // The session is over and its files are closed.
             leave_if_library_stuck(0);
@@ -255,6 +307,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     }
     let (detail, signals) = canvases(ui, &root, &canvas)?;
     let compare = compare_maps(ui, &root)?;
+    let compare_legend = legend_canvas(ui, &root)?;
     about(&root)?;
     connect_keys(&root)?;
     win.native_window().SetContent(&root)?;
@@ -311,6 +364,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             signals,
             detail,
             compare,
+            compare_legend,
             timer: started,
         };
         show_screen(parts, opened, test.as_deref(), preview)
@@ -370,6 +424,7 @@ struct Parts {
     signals: Canvas,
     detail: Canvas,
     compare: [Canvas; 3],
+    compare_legend: Canvas,
     timer: DispatcherQueueTimer,
 }
 
@@ -382,6 +437,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         signals,
         detail,
         compare,
+        compare_legend,
         timer,
     } = parts;
     let mut screen = Screen {
@@ -404,14 +460,22 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         signals,
         detail,
         told: Default::default(),
+        layer_help: Default::default(),
         scale: (0., 0.02),
-        bus: 2,
+        // USART2, the line to Linux.
+        bus: Row::all()
+            .iter()
+            .position(|row| *row == Row::Peripheral(1))
+            .unwrap_or_default(),
+        cursor: Default::default(),
         lanes: Vec::new(),
         setup: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
         history: u64::MAX,
-        scene_view: Default::default(),
+        scene_view: SceneView::opening(),
+        map_windows: Default::default(),
+        compare_legend,
         scene_canvas: Default::default(),
         refresh: Instant::now(),
         shown_run: Default::default(),
@@ -428,10 +492,14 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         preview: Default::default(),
         last: Instant::now(),
         problem: String::new(),
+        failed: None,
+        kept: Default::default(),
+        loaded_preferences: false,
         followed: [crate::dock::Followed::START; 2],
         compare,
     };
     screen.scene_canvas.load(opened.mesh);
+    screen.load_preferences();
     screen.drive_sliders()?;
     screen.select_view()?;
     if preview {
@@ -442,9 +510,6 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         if std::env::args().any(|a| a == "--focus") {
             screen.click("Focus")?;
         }
-    }
-    if test == Some("board") {
-        screen.scene_view.iso = true;
     }
     if screen.sim.config.bench() {
         screen.click("Focus")?;
@@ -544,6 +609,28 @@ fn compare_maps(ui: &Ui, root: &Grid) -> Result<[Canvas; 3]> {
     Ok(compare)
 }
 
+/// The legend under the comparison's maps.
+fn legend_canvas(ui: &Ui, root: &Grid) -> Result<Canvas> {
+    let legend = ui.canvas().map_err(fail)?;
+    get::<Grid>(root, "CompareLegend")?
+        .Children()?
+        .Append(&legend.native_grid())?;
+    legend.on_draw(|p| {
+        let _ = access(|s| {
+            let (w, h) = (p.width(), p.height());
+            let dark = s.dark();
+            sweepersim_gui_shared::drawing::compare_legend(
+                &mut scene_canvas::Fluent(p, dark),
+                &s.sim,
+                w,
+                h,
+            );
+            Ok(())
+        });
+    });
+    Ok(legend)
+}
+
 /// The session the window opens with.
 fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<Settings> {
     Ok(match test {
@@ -585,6 +672,26 @@ fn about(root: &Grid) -> Result<()> {
         "SweeperSim {}",
         sweepersim_gui_shared::VERSION
     )))?;
+    let robots = sweepersim_gui_shared::robot_model::ROBOTS.iter();
+    let robots: Vec<&str> = robots.map(|r| r.app_title).collect();
+    get::<TextBlock>(root, "AboutRobots")?.SetText(&HSTRING::from(format!(
+        "{}: {}",
+        s::about_robots(),
+        robots.join(", ")
+    )))?;
+    // Windows has no command for the column's toggle or for a main menu.
+    use sweepersim_gui_shared::shortcuts as keys;
+    let listed = keys::listed(&[
+        keys::ROBOT_SIDEBAR,
+        keys::MAIN_MENU,
+        keys::SHORTCUTS,
+        keys::QUIT,
+    ]);
+    let listed: Vec<String> = listed
+        .into_iter()
+        .map(|(key, what)| format!("{key}    {what}"))
+        .collect();
+    get::<TextBlock>(root, "Shortcuts")?.SetText(&HSTRING::from(listed.join("\n")))?;
     let icon =
         include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iot_liberator.SweeperSim.png");
     // SAFETY: the PNG bytes are static and the stream lives through decoding.

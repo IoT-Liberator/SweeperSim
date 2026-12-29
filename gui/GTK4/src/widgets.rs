@@ -10,6 +10,7 @@ use gtk::Orientation::Vertical as V;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{consoles, Session};
 
 /// Do `work` off the thread that draws, then `then` with its value on it.
@@ -72,6 +73,27 @@ pub(crate) fn action(s: &Shared, name: &str, f: impl Fn(&mut State) + 'static) -
     button(name, move || f(&mut s.borrow_mut()))
 }
 
+pub(crate) fn icon_button(icon: &str, name: &str) -> gtk::Button {
+    let b = gtk::Button::from_icon_name(icon);
+    b.add_css_class("flat");
+    b.set_tooltip_text(Some(name));
+    b.update_property(&[gtk::accessible::Property::Label(name)]);
+    b
+}
+
+/// An action behind a symbol, named for a pointer and a screen reader.
+pub(crate) fn icon_action(
+    s: &Shared,
+    icon: &str,
+    name: &str,
+    f: impl Fn(&mut State) + 'static,
+) -> gtk::Button {
+    let s = s.clone();
+    let b = icon_button(icon, name);
+    b.connect_clicked(move |_| f(&mut s.borrow_mut()));
+    b
+}
+
 pub(crate) fn toggle(
     s: &Shared,
     name: &str,
@@ -113,7 +135,12 @@ pub(crate) fn combo(
     let b = gtk::DropDown::from_strings(items);
     b.set_selected(idx);
     let s = s.clone();
-    b.connect_selected_notify(move |b| f(&mut s.borrow_mut(), b.selected()));
+    // Also set while the window shows the state it holds, which needs nothing back.
+    b.connect_selected_notify(move |b| {
+        if let Ok(mut s) = s.try_borrow_mut() {
+            f(&mut s, b.selected())
+        }
+    });
     b
 }
 
@@ -203,7 +230,16 @@ pub(crate) fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
     }
 }
 
-pub(crate) fn console(title: &str) -> (gtk::Box, Log, gtk::Label) {
+/// A console's panel: its title, its buttons, its count and its text.
+pub(crate) struct Pane {
+    pub(crate) title: gtk::Label,
+    pub(crate) head: gtk::Box,
+    pub(crate) follow: gtk::Button,
+    pub(crate) lines: gtk::Label,
+    pub(crate) log: Rc<Log>,
+}
+
+pub(crate) fn console(title: &str) -> (gtk::Box, Pane) {
     let panel = bx(V, 5);
     panel.set_hexpand(true);
     panel.add_css_class("card");
@@ -230,7 +266,19 @@ pub(crate) fn console(title: &str) -> (gtk::Box, Log, gtk::Label) {
     let sw = scroll(&view);
     sw.set_min_content_height(70);
     panel.append(&sw);
-    (panel, Log::new(view, &sw), count)
+    let log = Rc::new(Log::new(view, &sw));
+    let followed = log.clone();
+    let follow = button(&s::console_follow(), move || followed.follow());
+    follow.set_visible(false);
+    head.append(&follow);
+    let pane = Pane {
+        title: header,
+        head,
+        follow,
+        lines: count,
+        log,
+    };
+    (panel, pane)
 }
 
 /// A console's text, which follows its end until the reader scrolls away from it,
@@ -264,6 +312,18 @@ impl Log {
             follows: Cell::new(true),
             touched,
         }
+    }
+
+    /// Whether the text goes on with what comes.
+    pub(crate) fn follows(&self) -> bool {
+        self.follows.get()
+    }
+
+    /// Back to the end, and on with it.
+    pub(crate) fn follow(&self) {
+        self.follows.set(true);
+        self.touched.set(None);
+        self.go_on();
     }
 
     pub(crate) fn show(&self, text: &str) {

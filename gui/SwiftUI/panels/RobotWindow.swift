@@ -16,10 +16,12 @@ struct RobotWindow: View {
 
   /// The analyzer records the MCU's pins only while something shows them.
   private var wantsTrace: Bool {
-    TraceGaps.wanted(
+    ui.analyzerDetached || TraceGaps.wanted(
       focusScreen: ui.screen == .mcuFocus, simulationScreen: ui.screen == .simulation,
       analyzerShown: ui.analyzerVisible)
   }
+
+  @Environment(\.dismissWindow) private var dismissWindow
 
   var body: some View {
     // Read here, so that the window is told when the run fails.
@@ -34,7 +36,7 @@ struct RobotWindow: View {
         switch ui.screen {
         case .simulation: EmptyView()
         case .mcuFocus: McuFocusScreen(ui: ui, run: run)
-        case .model: ModelScreen(run: run, state: ui.modelView)
+        case .model: ModelScreen(run: run, ui: ui, state: ui.modelView)
         case .physics: PhysicsScreen(run: run, state: ui.physics)
         }
       }
@@ -42,6 +44,8 @@ struct RobotWindow: View {
       StatusBar(run: run, scene: ui.sceneFile?.name)
     }
     .navigationTitle(run.robot.title)
+    // Closing this window quits.
+    .onDisappear { dismissWindow(id: AnalyzerWindow.id) }
     .navigationSubtitle(sceneStatus(ui.sceneFile?.name, run.phase))
     .toolbar(removing: .title)
     .toolbar { RobotToolbar(ui: ui, run: run) }
@@ -104,6 +108,12 @@ struct RobotToolbar: ToolbarContent {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
 
+  /// Step's key, and why it is off where the run cannot be stepped.
+  private var stepTip: String {
+    let tip = L.cmdTip(action: L.cmdStep, shortcut: "⌘→")
+    return run.controls?.step == false ? "\(tip)\n\(L.runNoStep)" : tip
+  }
+
   var body: some ToolbarContent {
     ToolbarItem(placement: .navigation) {
       // The standard title is removed. The visible title opens the session screen.
@@ -135,34 +145,28 @@ struct RobotToolbar: ToolbarContent {
         Menu {
           BenchStepMenuItems(ui: ui)
         } label: {
-          Label(L.cmdStepOne, systemImage: "forward.frame.fill")
+          Label(L.cmdStep, systemImage: "forward.frame.fill")
         } primaryAction: {
-          ui.stepBench()
+          ui.step()
         }
-        .disabled(!ui.canStepBench).help(L.benchStepTip(shortcut: "⌘→"))
-        Button(action: run.resetBench) {
-          Label(L.cmdReset, systemImage: "arrow.counterclockwise")
-        }
-        .disabled(!ui.canResetBench).help(L.cmdTip(action: L.cmdReset, shortcut: "⌘R"))
+        .disabled(!ui.canStep).help(L.benchStepTip(shortcut: "⌘→"))
       } else {
-        Button {
-        } label: {
-          Label(L.cmdStepOne, systemImage: "forward.frame.fill")
+        Button(action: ui.step) {
+          Label(L.cmdStep, systemImage: "forward.frame.fill")
         }
-        .disabled(true).help("\(L.cmdTip(action: L.cmdStepOne, shortcut: "⌘→"))\n\(L.runNoStep)")
-        Button {
-        } label: {
-          Label(L.cmdReset, systemImage: "arrow.counterclockwise")
-        }
-        .disabled(true).help("\(L.cmdTip(action: L.cmdReset, shortcut: "⌘R"))\n\(L.runNoReset)")
+        .disabled(!ui.canStep).help(stepTip)
       }
+      Button(action: run.reset) {
+        Label(L.cmdReset, systemImage: "arrow.counterclockwise")
+      }
+      .disabled(!run.canReset).help(L.cmdTip(action: L.cmdReset, shortcut: "⌘R"))
       Menu {
         SpeedMenuItems(run: run)
       } label: {
-        Text(run.isBench ? speedTitle(run.benchSpeed) : "1×")
+        Text(speedTitle(run.askedSpeed))
       }
       .menuIndicator(.visible)
-      .help(run.isBench ? L.cmdSpeed : "\(L.cmdSpeed)\n\(L.runFixedSpeed)")
+      .help(run.controls?.pace == false ? "\(L.cmdSpeed)\n\(L.runFixedSpeed)" : L.cmdSpeed)
       .accessibilityLabel(Text(L.cmdSpeed))
     }
     .sharedBackgroundVisibility(.hidden)
@@ -206,22 +210,19 @@ private func sceneStatus(_ scene: String?, _ phase: String) -> String {
   return L.statusScene(scene: scene, phase: phase.lowercased())
 }
 
-/// Speed choices. A robot run goes in real time only, so the rest are listed
-/// but unavailable, with the reason as a disabled line. The bench takes any.
+/// Speed choices. A run that goes in real time only lists them unavailable,
+/// with the reason as a disabled line.
 struct SpeedMenuItems: View {
   @Bindable var run: RobotRun
 
   var body: some View {
-    if run.isBench {
-      Picker(L.cmdSpeed, selection: $run.benchSpeed) {
-        ForEach(RobotUI.benchSpeeds, id: \.self) { Text(speedTitle($0)).tag($0) }
-      }
-      .pickerStyle(.inline).labelsHidden()
-    } else {
-      Toggle("1×", isOn: .constant(true))
-      Toggle("0.5×", isOn: .constant(false)).disabled(true)
-      Toggle("2×", isOn: .constant(false)).disabled(true)
-      Toggle(L.cmdSpeedMax, isOn: .constant(false)).disabled(true)
+    let fixed = run.controls?.pace == false
+    Picker(L.cmdSpeed, selection: fixed ? .constant(1.0) : $run.speed) {
+      ForEach(RobotUI.speeds, id: \.self) { Text(speedTitle($0)).tag($0) }
+    }
+    .pickerStyle(.inline).labelsHidden()
+    .disabled(fixed)
+    if fixed {
       Divider()
       Text(L.runFixedSpeed)
     }
@@ -241,10 +242,10 @@ struct BenchStepMenuItems: View {
 
 // MARK: - Synchronisation chip
 
-/// Rapier / MCU / Linux with a check mark or a warning, the real-time factor
-/// and the offset. Only one gap exists in the engine's output, so MCU and
-/// Linux share one verdict and Rapier has no signal. The marks say "out of
-/// sync" without the words, for which the narrowest toolbar has no room.
+/// The two processors with a check mark or a warning, the real-time factor and
+/// the offset. Only one gap exists in the engine's output, so MCU and Linux
+/// share one verdict. The marks say "out of sync" without the words, for which
+/// the narrowest toolbar has no room.
 struct SyncChip: View {
   let run: RobotRun
 
@@ -296,9 +297,11 @@ struct SyncChip: View {
 
   private var robotRun: some View {
     HStack(spacing: 8) {
-      element(L.statusSyncRapier, nil)
-      element(L.termMcu, verdict)
-      element(L.termLinuxCpu, verdict)
+      // A firmware library is both processors in one, with nothing to compare.
+      if verdict == .ok || verdict == .lagging {
+        element(L.termMcu, verdict)
+        element(L.termLinuxCpu, verdict)
+      }
       if run.running {
         if let speed = run.shownSpeed {
           Text(String(format: "%.2f×", speed)).monospacedDigit().bold()

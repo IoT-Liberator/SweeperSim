@@ -67,7 +67,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Wheel current crossing a low sill | peaks of 18 to 41 log units | room | a check |
 | Wheel current, highest | 48 log units in the room, 73 in the logs | room, logs | `resistance_ohm`: the simulated wheel held against a wall draws 57 to 69. The logs hold only averages of 36 and more, so they say nothing about driving |
 | Speed crossing a low sill | 0.22 to 0.27 m/s | room | a check |
-| Scanner noise at rest | 3.8 mm at 0.6 to 0.9 m, 7.5 mm at 2 to 3 m | room | not modelled |
+| Scanner noise at rest | 3.8 mm at 0.6 to 0.9 m, 7.5 mm at 2 to 3 m | room | `sim:range_noise` |
 | Log units for each volt at the converter | 131 (118 to 157) | simulator | turns 13 to 15 units into about 0.1 V |
 | Current at which the software reports slip | 72 log units | simulator | a check |
 | Wheel duty against speed, steady driving | 0.03 to 0.09, and 1.77 to 2.05 more for each m/s (both wheels, three cleanings); 0.54 to 0.57 at 0.26 m/s | room | the two rows below |
@@ -93,8 +93,8 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Scanner beam in the scan plane | at free-standing edges with a step under about 10 % of the distance, readings lie between the two surfaces, over 0.2 samples at 0.5 m, 0.6 to 0.7 at 1.2 m and 1.2 to 1.4 at 2.5 m; with larger steps almost none do. A divergence of 1.4 degrees (0.8 and 2.0 fit worse) with a merge step of 0.1 gives 0.2 to 0.3, 0.6 to 0.9 and 1.4 there. The head's turning during a sample is in the figure and could not be told apart; the height of the beam was not measured | room, three cleanings in a bathroom | `divergence_deg` and `merge_step` of `sim:beam` |
 | Scanner wavelength | 793 nm | estimate | `wavelength_nm` of `sim:beam` |
 | Wall sensor reading | 15, constant, 7006 readings | logs | the sensor is left out |
-| Vertical acceleration while running | 10.0 m/s² (9.1 to 11.0), 7030 readings | logs | not modelled |
-| Gyro bias | about 0.9 on two axes, unit not known, 81 readings | logs | not modelled |
+| Vertical acceleration while running | 10.0 m/s² (9.1 to 11.0), 7030 readings | logs | `active_rms` of `sim:vibration` |
+| Gyro bias | about 0.9 on two axes, unit not known, 81 readings | logs | nothing: `bias_stddev` of the gyro, 0.5°/s, is an estimate |
 | Pack voltage | 15.6 V (13.7 to 16.1; highest 19.8), 3059 readings | logs | checks the described pack |
 | Divider in front of the pack's voltage | 11 | estimate | `pack_divider` |
 | Weight on the wheels and castor, standing | left 890 g, right 926 g, castor 650 g: 2.466 kg, so with the castor's wheel 72 mm ahead of the axle the centre of mass is 19 mm ahead of it and 1 mm to the right | kitchen scale | the links' `mass` and the chassis' inertial `pose` |
@@ -111,6 +111,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Level of an emitter's pad that lights it | low | simulator: the software sees floor only where the reading with the pad low is the higher one; not checked on a robot | `active` |
 | Floor sensor over floor and over nothing | 1.4 V and 0.2 V | estimate | `floor`, `dark` |
 | Places of the parts | 8 mm either way | photograph | poses |
+| Inertial sensor (ICM-42607-P, under the main board) | 49 mm ahead of the axle and 7 mm to the left (about 5 mm either way), 45 mm up (about 15 mm) | photos of both sides of the board, the buttons on the cover as the reference along the body; checked in x and y against the robot's accelerometer and gyro while it cleaned a room (47 to 53 mm, 5 to 9 mm) | the pose of `imu` |
 | Diameter, height, battery, 30 W, 2500 Pa, one side brush | | maker's specification | |
 
 ## Keep private

@@ -12,7 +12,7 @@ fn the_marks_lie_under_the_drawn_blades() {
     const SECONDS: f64 = 0.37;
     for entry in sweepersim_robot_catalog::ROBOTS {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots").join(entry.dir).join("robot.sdf");
-        let model = robot_model(&file).unwrap();
+        let model = robot_model(&file, None).unwrap();
         let manifest = &model.robot.manifest;
         let mut view = View::default();
         view.mark(entry.id, 1, [0.; 6], SECONDS, 0);
@@ -50,4 +50,31 @@ fn the_marks_lie_under_the_drawn_blades() {
             }
         }
     }
+}
+
+/// The layout the Mac app reads by offsets (view.h).
+#[test]
+fn telemetry_fed_in_pieces_gives_the_electrical_channels() {
+    let mut bytes = b"RSimTLM2".to_vec();
+    bytes.extend(72_000_000u32.to_le_bytes().into_iter().chain(60u32.to_le_bytes()));
+    bytes.extend(5u16.to_le_bytes().into_iter().chain(76u16.to_le_bytes()));
+    bytes.extend(1u32.to_le_bytes());
+    bytes.extend(144u64.to_le_bytes());
+    bytes.extend(8u32.to_le_bytes());
+    bytes.extend((0..18).flat_map(|i| (i as f32).to_le_bytes()));
+    let view = super::sweepersim_native_view_create_v1();
+    let mut out = super::Electrical::default();
+    out.size = std::mem::size_of::<super::Electrical>() as u32;
+    assert_eq!(out.size, 168);
+    let (first, rest) = bytes.split_at(30);
+    unsafe {
+        for piece in [first, rest] {
+            let len = piece.len() as u32;
+            assert_eq!(super::sweepersim_native_view_telemetry_v1(view, piece.as_ptr(), len), 0);
+        }
+        assert_eq!(super::sweepersim_native_view_electrical_v1(view, &mut out), 0);
+        super::sweepersim_native_view_free_v1(view);
+    }
+    assert_eq!((out.epoch, out.flags, out.tick, out.available), (1, 8, 144, 1));
+    assert_eq!(out.values[17], 17.0);
 }

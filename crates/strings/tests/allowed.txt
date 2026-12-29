@@ -18,7 +18,6 @@ TIM2 CH3 · LED
 SPI2 · DRDY
 TIM3 · PWM
 TIM3 PWM
-Rust · MMIO
 Rust · Thumb-2
 64 B · CRC OK
 # Commands and log lines of the firmware and the engine.
@@ -95,10 +94,22 @@ setup.rs|Example
 stage.rs|Direct3D floor probe did not reproduce the test triangle
 window.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
 window.rs|<!-- SCENES: one item per packaged scene, filled in when loaded. -->
+window.rs|<!-- LAYERS: one row of switches per group of gui/shared/data/layers.json. -->
+window.rs|True
+window.rs|False
+window.rs|<ToggleButton x:Name=" " Content=" " IsChecked=" " FontSize="12" Padding="10,4"/>
+window.rs|<Border Background="{ }" BorderBrush="{ }" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left"><StackPanel Orientation="Horizontal" Spacing="3"> </StackPanel></Border>
+map_windows.rs|<ComboBoxItem Content=" "/>
+# The mark of a legend's entry in its colour, then the entry's words.
+simulation_page.rs|<span foreground="#   "> </span>   
 window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 inspector.rs|XYZ          µT
 inspector.rs|IMU   Hz  
+InspectorPages.swift|IMU   Hz
+InspectorPages.swift|XYZ    µT
+ModelScreen.swift|    rpm
+JointPositions.swift|T+  s
 # Accelerators and key names as GTK and XAML write them.
 shortcuts.rs|<Control>1
 shortcuts.rs|<Control>2
@@ -125,3 +136,12 @@ self_test.rs|Example
 self_test.rs|STM32 bench 1 ms and 1 µs steps, pose, drive, brake
 self_test.rs|external worker, UART0 echo, USART1, pause, resume, TLM2 and shutdown
 self_test.rs|board, scene mesh, movement, encoders, SLAM, IMU, UART, control and stop
+# Files and folders.
+paths.rs|Viewer
+RobotCommands.swift|Viewer
+RunRecording.swift|linux- .tlm
+# A key of the system's About panel.
+RobotCommands.swift|Copyright
+# WinUI markup built in code.
+window.rs|Normal
+window.rs|<ListViewItem MinHeight="28"><Grid Width="226"><TextBlock Text=" " Margin=" ,0,0,0" FontWeight=" " FontSize="12"/><TextBlock x:Name="Count " FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>

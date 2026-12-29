@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A session starting off the thread that draws.
-use crate::{background::Pending, catalog, scene, session::Session, settings::Settings, Result};
+use crate::{
+    background::Pending, catalog, scene, session::Session, settings::Settings, strings as s, Result,
+};
 use sweepersim_engine::host::stuck_library;
 
 /// A session that has started, and the display mesh of its scene.
@@ -30,6 +32,12 @@ pub fn play(opening: Option<&Opening>, run: Option<&Session>, next: bool) -> Pla
         (None, Some(run)) if run.takes_commands() => Play::Toggle,
         _ => Play::Next,
     }
+}
+
+/// The start failed for want of a scene, which is a state of its own.
+pub fn lacks_scene(why: &str, settings: &Settings) -> bool {
+    why == s::error_no_scene()
+        || why == s::error_missing_file(&settings.scene.display().to_string())
 }
 
 /// A session starting off the thread that draws.
@@ -77,6 +85,16 @@ impl Opening {
 mod tests {
     use super::*;
     use std::{path::PathBuf, thread};
+
+    #[test]
+    fn a_missing_scene_is_told_apart_from_other_failures() {
+        let cfg = Settings {
+            scene: PathBuf::from("no-such-scene.json"),
+            ..Settings::example()
+        };
+        assert!(lacks_scene(&cfg.check().unwrap_err(), &cfg));
+        assert!(!lacks_scene("the firmware failed", &cfg));
+    }
 
     #[test]
     fn a_session_that_cannot_start_says_why_and_has_its_libraries() {

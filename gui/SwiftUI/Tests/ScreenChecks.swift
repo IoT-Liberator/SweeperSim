@@ -7,5 +7,13 @@ func checkScreens() {
   // A screen keeps its key when MCU Focus is not offered.
   precondition(RobotScreen.allCases.map(\.shortcut) == ["1", "2", "3", "4"])
   precondition(RobotScreen.allCases.filter(\.showsJoints) == [.model, .physics])
-  print("SCREENS_OK offered, keys, joints")
+  // Every channel on its own, in the order of the other apps.
+  precondition(
+    ChannelList.shared.channels.map(\.id) == [
+      "usart1_tx", "usart2_tx", "usart2_rx", "spi2_mosi", "spi2_miso", "imu_drdy", "encoder_left",
+      "encoder_right", "keys", "bumper", "uart0_tx", "uart0_rx", "scanner",
+    ])
+  precondition(ChannelList.shared.channels.allSatisfy { !$0.title.isEmpty })
+  precondition(Channel.spi.title == "SPI2")
+  print("SCREENS_OK offered, keys, joints, channels")
 }

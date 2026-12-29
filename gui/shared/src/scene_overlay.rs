@@ -7,6 +7,7 @@
 use crate::{
     drawing::Ink,
     geometry::Drawn,
+    map::RobotMap,
     readouts::mirrored,
     scene_view::{Projection, SceneView},
     Session,
@@ -44,11 +45,42 @@ impl Marks<'_> {
         let dark = self.dark && !matches!(ink, Ink::Mirror);
         self.coloured(points, ink.rgb(dark));
     }
-    fn coloured(&mut self, points: [[f64; 3]; 3], [r, g, b]: [u8; 3]) {
+    fn coloured(&mut self, points: [[f64; 3]; 3], rgb: [u8; 3]) {
+        self.tinted(points, rgb, 255);
+    }
+    fn tinted(&mut self, points: [[f64; 3]; 3], [r, g, b]: [u8; 3], alpha: u8) {
         self.vertices.extend(points.map(|[x, y, z]| Vertex {
             at: [x as f32, y as f32, z as f32],
-            colour: [r, g, b, 255],
+            colour: [r, g, b, alpha],
         }));
+    }
+    /// The floor of the robot's rooms, one quad per run of a row, at `z`.
+    fn rooms(&mut self, map: &RobotMap, z: f64) {
+        let width = map.head.width as usize;
+        for row in 0..map.head.height as usize {
+            let mut start = 0;
+            while start < width {
+                let room = map.room(row * width + start);
+                let mut end = start + 1;
+                while end < width && map.room(row * width + end) == room {
+                    end += 1;
+                }
+                if room != 0 {
+                    let (x, y) = map.corner(start as f64, row as f64);
+                    let (u, v) = map.corner(end as f64, row as f64 + 1.);
+                    let [a, b, c, d] = [(x, y), (u, y), (u, v), (x, v)].map(|(x, y)| {
+                        let (x, y) = map.place(x, y);
+                        [x, y, z]
+                    });
+                    let ink = Ink::RoomWash(room);
+                    // What lies under them is pale in both appearances.
+                    let (rgb, alpha) = (ink.rgb(false), (ink.alpha() * 255.) as u8);
+                    self.tinted([a, b, c], rgb, alpha);
+                    self.tinted([a, c, d], rgb, alpha);
+                }
+                start = end;
+            }
+        }
     }
     fn quad(&mut self, [a, b, c, d]: [[f64; 3]; 4], ink: Ink) {
         self.triangle([a, b, c], ink);
@@ -152,6 +184,10 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool, out: &m
         let shade = 0.62 + 0.38 * slope;
         m.coloured(tri, cloth.map(|v| (f64::from(v) * shade) as u8));
     }
+    // Before what lies on them: they are blended over the floor alone.
+    if f.robot && s.map.fitted() && f.map == 0 {
+        m.rooms(&s.map, TRAIL - 0.004);
+    }
     if f.trail {
         for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
             // Blue is the robot's own map and path while they are shown.
@@ -159,7 +195,8 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool, out: &m
             m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, ink)
         }
     }
-    if let Some(q) = s.scene.dock.as_ref().filter(|v| v.len() >= 2) {
+    let marked = !crate::robot_model::station_drawn(s, f.iso);
+    if let Some(q) = s.scene.dock.as_ref().filter(|v| marked && v.len() >= 2) {
         m.disc([q[0], q[1], TRAIL], (4. * px).max(0.09), Ink::Green);
     }
     if f.rays {

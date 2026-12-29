@@ -101,6 +101,7 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
         let Reply::Snapshot(snap) = six.handle(Request::Snapshot) else { panic!() };
         let want = TickReply {
             captured: None,
+            live: None,
             stimuli: Stimuli { events },
             imu: sample,
             pose: snap.pose,

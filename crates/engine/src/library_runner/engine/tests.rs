@@ -61,7 +61,9 @@ fn a_ray_out_of_the_scanners_range_is_refused() {
 /// The engine with one library of `tests/firmware` as the whole S50, in a
 /// walled 4 x 3 m room, at its middle and turned by 0.3 rad.
 fn firmware_engine(name: &str) -> (Engine, Arc<crate::description::Robot>) {
-    let robot = crate::description::s50().clone();
+    let mut robot = crate::description::s50().clone();
+    // Exact ranges: what is asked is where the returns come from.
+    Arc::make_mut(&mut robot).lidar.as_mut().expect("the S50's scanner").noise = Default::default();
     let library = crate::library_runner::firmware::test_library(name);
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
@@ -70,6 +72,29 @@ fn firmware_engine(name: &str) -> (Engine, Arc<crate::description::Robot>) {
     let engine = Engine::open(&graph, &spec, None, None, Default::default()).unwrap();
     std::fs::remove_file(library).unwrap();
     (engine, robot)
+}
+
+/// The row has the codes the firmware is given at the board's pins.
+#[test]
+fn the_live_row_has_the_boards_codes() {
+    let robot = crate::description::s50().clone();
+    let library = crate::library_runner::firmware::test_library("set_once");
+    let spec = SceneSpec::parse(&room()).unwrap();
+    let graph = Graph::of(robot, &[("all".to_string(), library.clone())]).unwrap();
+    let readouts: Arc<Readouts> = Default::default();
+    let mut engine = Engine::open(&graph, &spec, None, None, readouts.clone()).unwrap();
+    std::fs::remove_file(library).unwrap();
+    for _ in 0..50 {
+        engine.tick().unwrap();
+    }
+    let row = readouts.live().expect("a live row");
+    let signals = engine.board_signals();
+    let pin = |name: &str| signals.iter().find(|s| &*s.0 == name).expect("a signal").2;
+    assert_eq!(f64::from(row.wall), pin("wall_follow.code"));
+    let floor = ["front_left", "front_right", "side_left", "side_right"];
+    for (code, sensor) in row.cliff_adc.into_iter().zip(floor) {
+        assert_eq!(f64::from(code), pin(&format!("cliff_{sensor}.code")), "{sensor}");
+    }
 }
 
 /// The header's formula, with the robot's figures, puts every return on a wall.

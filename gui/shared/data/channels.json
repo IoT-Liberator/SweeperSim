@@ -1,0 +1,27 @@
+{
+  "channels": [
+    {"id": "usart1_tx", "name": "USART1 TX", "source": 1, "peripheral": "usart1"},
+    {"id": "usart2_tx", "name": "USART2 TX", "source": 2, "peripheral": "usart2"},
+    {"id": "usart2_rx", "name": "USART2 RX", "source": 3, "peripheral": "usart2"},
+    {"id": "spi2_mosi", "name": "SPI2 MOSI", "source": 4, "peripheral": "spi2"},
+    {"id": "spi2_miso", "name": "SPI2 MISO", "source": 4, "reply": true, "peripheral": "spi2"},
+    {"id": "imu_drdy", "text": "drdy", "source": 5, "level": true, "peripheral": "spi2"},
+    {"id": "encoder_left", "text": "encoder_left", "source": 6, "level": true, "peripheral": "gpio"},
+    {"id": "encoder_right", "text": "encoder_right", "source": 7, "level": true, "peripheral": "gpio"},
+    {"id": "keys", "text": "buttons", "source": 8, "level": true, "peripheral": "gpio"},
+    {"id": "bumper", "text": "bumper", "source": 9, "level": true, "peripheral": "gpio"},
+    {"id": "uart0_tx", "name": "UART0 TX", "source": 10, "linux": true, "peripheral": "linux"},
+    {"id": "uart0_rx", "name": "UART0 RX", "source": 11, "linux": true, "peripheral": "linux"},
+    {"id": "scanner", "text": "scanner", "source": 12, "linux": true, "peripheral": "linux"}
+  ],
+  "peripherals": [
+    {"id": "usart1", "name": "USART1"},
+    {"id": "usart2", "name": "USART2 · DMA"},
+    {"id": "spi2", "name": "SPI2 · IMU"},
+    {"id": "timers", "name": "TIM2 · TIM3"},
+    {"id": "gpio", "name": "EXTI · GPIO"},
+    {"id": "linux", "text": "linux_cpu"}
+  ],
+  "cpu": ["engine", "clock", "tick", "flash", "ram", "firmware", "imu_rate", "rays", "encoder_left", "encoder_right"],
+  "registers": ["pc", "sp", "lr", "xpsr", "ipsr", "primask", "vtor"]
+}

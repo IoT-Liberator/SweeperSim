@@ -44,6 +44,24 @@ int32_t sweepersim_native_view_cursor_v1(void *, uint64_t tick, SweeperSimPhysic
 /* Main and side. */
 int32_t sweepersim_native_view_brush_time_v1(void *, uint64_t tick, double seconds[2]);
 
+typedef struct {
+    uint64_t tick,ap;
+    double gain;
+    int16_t x,y,z;
+    uint8_t addr,meta;
+} SweeperSimViewCompassV1;
+typedef struct {
+    uint32_t abi,size,epoch,flags,count,available;
+    uint64_t tick;
+    float values[18];
+    SweeperSimViewCompassV1 compass[2];
+} SweeperSimViewElectricalV1;
+/* The electrical channels of a recording: feed its telemetry file in order, in
+ * pieces of any size; the latest of each channel is read. -1 on a stream that
+ * is not one. */
+int32_t sweepersim_native_view_telemetry_v1(void *, const uint8_t *bytes, uint32_t len);
+int32_t sweepersim_native_view_electrical_v1(void *, SweeperSimViewElectricalV1 *);
+
 /* The robot was at this pose at `seconds` of MCU time: the brushes whose
  * motors are driven then mark the floor. */
 int32_t sweepersim_native_view_observe_3d_v1(void *, double seconds, double x_m, double y_m, double yaw,

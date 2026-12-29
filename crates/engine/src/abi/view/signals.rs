@@ -80,7 +80,7 @@ impl From<&RobotLiveV1> for Signals {
             out.lidar = 1 + u32::from(has(2));
             out.rays = row.rays;
         }
-        if has(HAS_WALL) && !sil {
+        if has(HAS_WALL) {
             out.wall = 1 + u32::from(has(WALL_VALID));
         }
         if has(IMU_VALID) {
@@ -95,6 +95,9 @@ impl From<&RobotLiveV1> for Signals {
             out.sectors = out
                 .masks
                 .map(|mask| std::array::from_fn(|i| (mask >> i) & 1));
+        }
+        if has(NO_STATION) {
+            out.ir = 2;
         }
         if has(HAS_DOCK_POWER) {
             out.dock = [DOCK_SEATED, DOCK_PILOT, DOCK_RATED, CELL_CHARGING]

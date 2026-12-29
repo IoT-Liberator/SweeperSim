@@ -51,7 +51,6 @@ extern "C" {
     ) -> i32;
     fn sweepersim_native_view_bench_csv_v1(
         s: Handle,
-        format: u32,
         write: unsafe extern "C" fn(Handle, *const u8, u32),
         ctx: Handle,
     ) -> i32;
@@ -83,7 +82,7 @@ impl Bench {
         assert_eq!(scan.abi, 1);
         scan
     }
-    fn csv(&self, format: u32) -> String {
+    fn csv(&self) -> String {
         unsafe extern "C" fn collect(ctx: Handle, p: *const u8, n: u32) {
             (*ctx.cast::<Vec<u8>>()).extend_from_slice(slice::from_raw_parts(p, n as usize))
         }
@@ -92,7 +91,6 @@ impl Bench {
             unsafe {
                 sweepersim_native_view_bench_csv_v1(
                     self.0,
-                    format,
                     collect,
                     ptr::addr_of_mut!(text).cast(),
                 )
@@ -121,7 +119,7 @@ fn preview_live_reset_and_reposition() {
         ),
         (7, 1, 2, 1.0, 1.0)
     );
-    assert!(b.csv(0).ends_with("preview,99,399,0.0,0.0,1.0,0.0,0.0,0\n"));
+    assert!(b.csv().ends_with("preview,99,399,0.0,0.0,1.0,0.0,0.0,0\n"));
     assert_eq!(b.update(0, 0.001, &[]).flags, 4);
     let first = b.update(0, 0.003, &[ray(100, 0, 0.)]);
     assert_eq!((first.flags, first.hits, first.count), (8, 0, 1));
@@ -135,14 +133,13 @@ fn preview_live_reset_and_reposition() {
         (10, 2, 0, 3., 4.)
     );
     assert_eq!(unsafe { (*wrap.beams).tick }, 500);
-    let lines = b.csv(0);
+    let lines = b.csv();
     let mut rows = lines.lines().skip(1);
     assert!(rows.next().unwrap().starts_with("scan,499,399,"));
     assert!(rows.next().unwrap().starts_with("scan,500,0,"));
-    assert_eq!(b.csv(1),"bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n0,500,0,0,1,0,3\n399,499,0,0,1,0,4\n");
     let reset = b.update(1, 0.005, &[]);
     assert_eq!((reset.flags, reset.count), (7, 0));
-    assert_eq!(b.csv(0).lines().count(), 1);
+    assert_eq!(b.csv().lines().count(), 1);
 }
 #[test]
 fn rendered_sweep_snapshot_never_mix_or_retain_deleted_bins() {

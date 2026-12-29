@@ -853,3 +853,40 @@ fn a_scanner_reads_nothing_off_a_station_s_pieces_without_echo() {
     let (read, dark) = bay(0.05);
     assert!(read.iter().filter(|b| (12.0..60.).contains(&b.abs())).count() >= 60 && dark.is_empty(), "{read:.0?} {dark:.0?}");
 }
+
+/// Twenty turns at rest in a square room, noise as `noise` says.
+fn at_rest(noise: RangeNoise, seed: u64) -> Vec<Vec<f64>> {
+    let robot = crate::description::s50();
+    let sensor = Sensor { noise, beam: None, ..robot.scanner() };
+    let mut scan = enclosed(robot, 0.0).with_sensor(sensor);
+    scan.reseed(seed);
+    scan.advance(sensor.due(20 * sensor.bins), still([0.0; 3]));
+    let (_, rows) = scan.take_delta();
+    rows.chunks(sensor.bins as usize).map(|turn| turn.iter().map(|r| r.distance).collect()).collect()
+}
+
+fn deviation(values: &[f64]) -> f64 {
+    let n = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
+}
+
+#[test]
+fn range_noise_grows_with_distance_and_has_a_ray_and_a_turn_part() {
+    // Sizes large enough to measure in twenty turns.
+    let noise = RangeNoise { ray: [0.0, 0.001], turn: [0.0, 0.004] };
+    let exact = at_rest(RangeNoise::default(), 0);
+    assert!(exact.windows(2).all(|w| w[0] == w[1]), "no noise: every turn the same");
+    let noisy = at_rest(noise, 0);
+    assert_eq!(noisy, at_rest(noise, 0), "the same seed, the same run");
+    assert_ne!(noisy, at_rest(noise, 1));
+    // The error over the distance, so that every bin has the same figures.
+    let errors: Vec<Vec<f64>> = noisy.iter().zip(&exact)
+        .map(|(turn, truth)| turn.iter().zip(truth).filter(|(_, t)| **t > 0.0).map(|(d, t)| (d - t) / t).collect())
+        .collect();
+    let within: f64 = errors.iter().map(|t| deviation(t)).sum::<f64>() / errors.len() as f64;
+    assert!((within / 0.001 - 1.0).abs() < 0.1, "{within}");
+    let means: Vec<f64> = errors.iter().map(|t| t.iter().sum::<f64>() / t.len() as f64).collect();
+    let between = deviation(&means);
+    assert!((0.0025..0.0060).contains(&between), "{between}");
+}

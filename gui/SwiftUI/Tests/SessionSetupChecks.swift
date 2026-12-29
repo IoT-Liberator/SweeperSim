@@ -24,6 +24,8 @@ extension SessionChecks {
     precondition(s50.engine?.offered == ["ap": sweep, "mcu": sweep])
     precondition(RobotChoice.all[1].engine?.offered == ["all": generic.path])
 
+    try checkSavedBoardAndRecording(full: full, scratch: scratch)
+
     // Preselection: the emulated board needs both bundled images.
     var oem = SessionSetup(robot: s50, bundled: full)
     precondition(oem.mcu == .emulated && oem.ap == .emulated && !oem.usesFirmware)
@@ -143,6 +145,7 @@ extension SessionChecks {
     precondition(SessionSetup(robot: s50, bundled: full).refusal(full) == nil)
 
     try checkOneProcessor(full: full, image: flash)
+    checkMotorControllerInLibraries(full: full)
 
     // A robot change: libraries only, and the S50 finds its choices again.
     precondition(RobotChoice.all.map(\.title) == RobotRecord.all.map(\.title) && RobotChoice.all.count >= 3)
@@ -258,7 +261,9 @@ extension SessionChecks {
     precondition(run.localMCU && run.mcuFile == nil)
     next.choose(ap: .library)
     run.apply(next)
-    precondition(!run.hasBoard && !run.hasLinux && run.mcuFile == nil)
+    // Libraries alone name their firmware too, as on Linux and Windows.
+    let firmwareFile = run.setup.usesWholeRobot ? SetupFile.robotLibrary : .mcuLibrary
+    precondition(!run.hasBoard && !run.hasLinux && run.mcuFile == run.setup.file(firmwareFile, full)?.lastPathComponent)
     next.wholeRobot = false
     next.libraryBoard = true
     run.apply(next)
@@ -366,6 +371,17 @@ extension SessionChecks {
     print("CHOICES_OPEN_OK \(opened) configurations")
   }
 
+  /// A robot with a motor controller has its views whatever runs it; the pins
+  /// are analyzed on an emulated board.
+  @MainActor static func checkMotorControllerInLibraries(full: BundledImages) {
+    let run = RobotRun(bundled: full)
+    var libraries = SessionSetup(robot: RobotChoice.resolve("roborock_s50"), bundled: full)
+    libraries.choose(ap: .library)
+    libraries.choose(mcu: .library)
+    run.apply(libraries)
+    precondition(run.setup.usesFirmware && run.hasMCUViews && !run.hasAnalyzer && run.mcuFile != nil)
+  }
+
   /// A robot with one processor takes a library or its image, and its run has
   /// none of the views of a motor controller.
   @MainActor static func checkOneProcessor(full: BundledImages, image: URL) throws {
@@ -409,5 +425,39 @@ extension SessionChecks {
     let unknown = try decoder.decode(RobotCatalog.Form.self, from: Data(
       #"{"files":["a_new_kind","kernel"],"warning":null,"map_saving":false,"robot_map":false,"console_input":false}"#.utf8))
     precondition(unknown.files.isEmpty)
+  }
+
+  /// What "Save paths" keeps comes back as it was, and a chosen recording goes
+  /// to the engine with the electrical channels of a board only.
+  @MainActor static func checkSavedBoardAndRecording(full: BundledImages, scratch: URL) throws {
+    let own = URL(fileURLWithPath: "/own/flash.bin")
+    var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: full)
+    setup[chosen: .mcuImage] = own
+    let file = scratch.appendingPathComponent("board.json")
+    try SavedBoard(setup, scene: URL(fileURLWithPath: "/own/scene.json")).save(to: file)
+    let back = try SavedBoard.load(from: file)
+    precondition(back.scene?.path == "/own/scene.json")
+    precondition(back.setup(bundled: full) == setup, "the saved board is not the one chosen")
+    precondition(setup.isBoard)
+
+    let record = scratch.appendingPathComponent("mine.tlm")
+    setup.record = record
+    setup.recordPower = true
+    let scene = URL(fileURLWithPath: "/scene.json")
+    let request = try setup.request(scene: scene, bundled: full)
+    precondition(request.record == record && request.recordPower)
+    var libraries = setup
+    libraries.choose(ap: .library)
+    libraries.choose(mcu: .library)
+    precondition(!libraries.isBoard)
+    let plain = try libraries.request(scene: scene, bundled: full)
+    precondition(!plain.recordPower)
+    var bench = setup
+    bench.choose(ap: .none)
+    precondition(bench.refusal(full) == L.errorBenchNoRecord)
+
+    let files = try RunRecording(at: record)
+    precondition(files.events == scratch.appendingPathComponent("mine.jsonl"))
+    precondition((try? RunRecording(at: record)) == nil, "a recording was written over")
   }
 }

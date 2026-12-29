@@ -62,16 +62,8 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
         ("roborock_s6_pure", "s6-pure"),
         ("xiaomi_mijia_g1_mjstg1", "mjstg1"),
     ] {
-        // The shipped models have an ideal IMU; with noise, the seed matters.
-        let sdf = fs::read_to_string(repo.join(format!("robots/{dir}/robot.sdf")))?;
-        let noisy = sdf.replace("<sim:noise_enabled>false", "<sim:noise_enabled>true");
-        if noisy == sdf {
-            return Err(io::Error::other(format!(
-                "robots/{dir}/robot.sdf: no noise switch to turn on"
-            )));
-        }
-        let model = text(&out.join(format!("noisy-{dir}.sdf")));
-        fs::write(&model, noisy)?;
+        // The shipped models' noise is what makes the seed matter.
+        let model = text(&repo.join(format!("robots/{dir}/robot.sdf")));
         for (kind, scene, seconds) in [("room", &room, "8"), ("dock", &dock, "12")] {
             let firmware = lib("sweepersim_reference_firmware");
             let time = format!("{seconds}s");

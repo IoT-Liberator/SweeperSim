@@ -15,15 +15,16 @@ use std::{
 };
 use sweepersim_engine::{
     host::PhysicsRow,
-    view::{rig_pose, robot_model},
+    view::{rig_pose, robot_model, MAIN_BRUSH, SIDE_BRUSH},
 };
 
 /// The files a model is read from, with their sizes and times.
 type Stamp = Vec<(PathBuf, u64, Option<SystemTime>)>;
 
-fn stamp(description: &Path) -> Stamp {
+fn stamp(description: &Path, station: Option<&Path>) -> Stamp {
     let folder = description.parent().unwrap_or(Path::new(""));
     let mut files = vec![description.to_path_buf()];
+    files.extend(station.map(Path::to_path_buf));
     for mesh in ["robot", "dock"] {
         if let Ok(entries) = std::fs::read_dir(folder.join(mesh)) {
             files.extend(entries.flatten().map(|e| e.path()));
@@ -61,8 +62,12 @@ impl Slot {
 
 static AGAIN: AtomicU64 = AtomicU64::new(0);
 
-fn slots() -> MutexGuard<'static, BTreeMap<String, Slot>> {
-    static SLOTS: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
+/// A `--robot` value and the description of the station that stands in for one
+/// it has no drawing of.
+type Key = (String, Option<PathBuf>);
+
+fn slots() -> MutexGuard<'static, BTreeMap<Key, Slot>> {
+    static SLOTS: Mutex<BTreeMap<Key, Slot>> = Mutex::new(BTreeMap::new());
     SLOTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -74,12 +79,14 @@ pub fn read_again() {
     AGAIN.fetch_add(1, Ordering::Relaxed);
 }
 
-/// The model of the robot that `--robot value` selects: `None` until it is
-/// there. Files are looked at and read off the thread that draws; while a
-/// changed one is read, the model before it is returned.
-pub fn shared(value: &str) -> Option<Result<Arc<Model>>> {
+/// The model of the robot that `--robot value` selects, at the station that
+/// `station` describes: `None` until it is there. Files are looked at and read
+/// off the thread that draws; while a changed one is read, the model before it
+/// is returned.
+pub fn shared(value: &str, station: Option<&Path>) -> Option<Result<Arc<Model>>> {
     let mut slots = slots();
-    let slot = slots.entry(value.to_string()).or_default();
+    let key: Key = (value.to_string(), station.map(Path::to_path_buf));
+    let slot = slots.entry(key.clone()).or_default();
     if let Some((stamp, model)) = slot.reading.as_ref().and_then(Pending::take) {
         slot.reading = None;
         slot.stamp = stamp;
@@ -90,12 +97,13 @@ pub fn shared(value: &str) -> Option<Result<Arc<Model>>> {
     let now = AGAIN.load(Ordering::Relaxed);
     if slot.reading.is_none() && (held.is_none() || slot.at != now) {
         slot.at = now;
-        let (key, before, kept) = (value.to_string(), slot.stamp.clone(), held.clone());
+        let (before, kept) = (slot.stamp.clone(), held.clone());
         slot.reading = Some(Pending::run(move || {
-            let found = stamp(&description(&key));
+            let (value, station) = key;
+            let found = stamp(&description(&value), station.as_deref());
             let model = match kept {
                 Some(kept) if found == before => kept,
-                _ => Model::load(&key).map(Arc::new),
+                _ => Model::load(&value, station.as_deref()).map(Arc::new),
             };
             (found, model)
         }));
@@ -106,8 +114,20 @@ pub fn shared(value: &str) -> Option<Result<Arc<Model>>> {
 /// Why a mesh file of the robot that `--robot value` selects is not drawn, of
 /// a model that is drawn now.
 pub fn fault(value: &str) -> Option<String> {
-    let held = slots().get(value)?.held()?;
-    held.ok()?.fault.clone()
+    let slots = slots();
+    let mut models = slots.iter().filter(|((of, _), _)| of == value);
+    models.find_map(|(_, slot)| slot.held()?.ok()?.fault.clone())
+}
+
+/// Whether the model of the station stands in the view of `s` in place of its
+/// marker: in the isometric view, once it is read.
+pub fn station_drawn(s: &crate::Session, iso: bool) -> bool {
+    let Some((station, _)) = s.station().filter(|_| iso) else {
+        return false;
+    };
+    let key = (s.config.robot_value().to_string(), Some(station));
+    let held = slots().get(&key).and_then(Slot::held);
+    held.is_some_and(|model| model.is_ok_and(|m| m.station.is_some()))
 }
 
 /// The built-in robot that `--robot value` names.
@@ -154,8 +174,8 @@ pub fn run_of_drawn(camera: Camera, run: Option<&crate::Session>) -> Option<&cra
 }
 
 impl Model {
-    pub fn load(value: &str) -> Result<Self> {
-        let found = robot_model(&description(value))?;
+    pub fn load(value: &str, station: Option<&Path>) -> Result<Self> {
+        let found = robot_model(&description(value), station)?;
         let figures = Figures {
             rpm: found.rpm,
             radius: found.radius as f32,
@@ -254,8 +274,18 @@ impl Camera {
         self.yaw += x as f32 * 0.012;
         self.tilt = (self.tilt + y as f32 * 0.012).clamp(-PI / 2., PI / 2.);
     }
+    /// The buttons' step: an eighth of a half turn to the right and up.
+    pub fn turn(&mut self, right: i32, up: i32) {
+        self.plate = false;
+        self.yaw += right as f32 * PI / 8.;
+        self.tilt = (self.tilt + up as f32 * PI / 8.).clamp(-PI / 2., PI / 2.);
+    }
     pub fn scale(&mut self, f: f64) {
-        self.zoom = (self.zoom * f as f32).clamp(0.25, 10.)
+        self.zoom = crate::choices::model_zoom(f64::from(self.zoom) * f) as f32
+    }
+    /// The zoom as the screen says it.
+    pub fn percent(self) -> String {
+        s::view_zoom_value((f64::from(self.zoom) * 100.).round() as u64)
     }
 }
 
@@ -306,17 +336,27 @@ impl Camera {
     }
 }
 impl Model {
-    /// The joints of the robot where the run has it in its scene: each from the
-    /// model's millimetres to the scene's metres, none for what is not there.
-    pub fn in_scene(&self, s: &crate::Session) -> Result<[Option<Mat4>; 18]> {
+    /// The joints of the robot where the run has it in its scene, and of the
+    /// station in the isometric view: each from the model's millimetres to the
+    /// scene's metres, none for what is not there.
+    pub fn in_scene(&self, s: &crate::Session, iso: bool) -> Result<[Option<Mat4>; 18]> {
         let robot = Camera::default();
         let seconds = s.motion.stats().brush_seconds;
         let frame = robot.frame(self, 1., &s.motion.latest, s.running(), seconds, false)?;
         let [x, y, yaw] = s.live.pose.map(|v| v as f32);
-        let world = Mat4::from_translation(Vec3::new(x, y, 0.))
-            * Mat4::from_rotation_z(yaw)
-            * Mat4::from_scale(Vec3::splat(0.001));
-        Ok(frame.links.map(|link| link.map(|joint| world * joint)))
+        let placed = |x: f32, y: f32, yaw: f32| {
+            Mat4::from_translation(Vec3::new(x, y, 0.))
+                * Mat4::from_rotation_z(yaw)
+                * Mat4::from_scale(Vec3::splat(0.001))
+        };
+        let world = placed(x, y, yaw);
+        let mut links = frame.links.map(|link| link.map(|joint| world * joint));
+        // A station's mesh is in the frame of its description.
+        links[12] = s.station().filter(|_| iso).map(|(_, at)| {
+            let [x, y, yaw] = at.map(|v| v as f32);
+            placed(x, y, yaw)
+        });
+        Ok(links)
     }
 }
 /// Local preview controls only advance the example model. Live joint time
@@ -340,8 +380,11 @@ impl Preview {
     pub fn reset(&mut self) {
         self.elapsed = [0.; 2]
     }
+    /// The brushes turn by hand: the robot shown has no samples of its own to
+    /// move by, another one than the run's or one that has not run.
     pub fn active(camera: Camera, s: &crate::Session) -> bool {
-        camera.model != 0 && camera.model != s.motion.latest.model
+        let other = camera.model != 0 && camera.model != s.motion.latest.model;
+        other || (!s.running() && s.motion.latest.sequence == 0)
     }
     pub fn advance(&mut self, camera: Camera, s: &crate::Session, dt: f64) {
         if Self::active(camera, s) {
@@ -361,9 +404,99 @@ impl Preview {
     }
 }
 
+/// What the 3D Model screen says of the robot it shows.
+#[derive(Debug, PartialEq)]
+pub struct Readout {
+    pub status: String,
+    /// The speeds of the scanner and of the brushes.
+    pub figures: Vec<String>,
+    /// Said while a run turns the brushes, whose motion is not measured.
+    pub note: Option<String>,
+}
+
+/// `sample` is the shown robot's newest step, `run` a run that goes on, with
+/// whether it is paused.
+fn readout(rpm: [f64; 2], pair: bool, sample: Option<&PhysicsRow>, run: Option<bool>) -> Readout {
+    let status = match (sample, run) {
+        (None, Some(_)) => s::sensor_value_no_signal(),
+        (None, None) => s::model_neutral(),
+        (Some(_), None) => s::model_last(),
+        (Some(_), Some(true)) => s::phase_paused(),
+        (Some(_), Some(false)) => s::model_live(),
+    };
+    let turning = |bit| sample.is_none_or(|p| p.flags & bit != 0);
+    let mut figures = Vec::new();
+    let mut tell = |name: String, rpm: f64| {
+        figures.push(format!("{name} {} rpm", crate::units::rpm(rpm)));
+    };
+    if let Some(p) = sample.filter(|p| p.flags & 1 != 0) {
+        tell(s::sensor_lidar(), p.rpm);
+    }
+    let side = if pair {
+        s::model_side_brushes()
+    } else {
+        s::model_side_brush()
+    };
+    for (name, rpm, bit) in [
+        (s::model_main_brush(), rpm[0], MAIN_BRUSH),
+        (side, rpm[1], SIDE_BRUSH),
+    ] {
+        if rpm > 0. {
+            tell(name, if turning(bit) { rpm } else { 0. });
+        }
+    }
+    let driven = sample.is_some_and(|p| p.flags & (MAIN_BRUSH | SIDE_BRUSH) != 0);
+    Readout {
+        status,
+        figures,
+        note: (driven && run == Some(false)).then(s::model_estimated_motion),
+    }
+}
+
+impl Model {
+    /// The words beside the model; `run` is the run of this robot, if any.
+    pub fn readout(&self, run: Option<&crate::Session>) -> Readout {
+        let sample = run
+            .map(|s| &s.motion.latest)
+            .filter(|p| p.sequence != 0 && p.model == self.id);
+        let pair = self.parts.iter().any(|p| p.bone == "SideB");
+        let going = run.filter(|s| s.running()).map(|s| s.paused);
+        readout(self.figures.rpm, pair, sample, going)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_says_what_it_shows_and_how_fast_it_turns() {
+        let row = PhysicsRow {
+            flags: 1 | MAIN_BRUSH,
+            rpm: 300.,
+            ..PhysicsRow::default()
+        };
+        let live = readout([1200., 180.], false, Some(&row), Some(false));
+        assert_eq!(live.status, "Live");
+        assert_eq!(
+            live.figures,
+            ["LiDAR 300 rpm", "Main brush 1200 rpm", "Side brush 0 rpm"]
+        );
+        assert!(live.note.is_some());
+        let paused = readout([1200., 180.], false, Some(&row), Some(true));
+        assert_eq!((paused.status.as_str(), paused.note), ("Paused", None));
+        assert_eq!(
+            readout([1200., 180.], false, Some(&row), None).status,
+            "Last pose"
+        );
+        let preview = readout([1200., 180.], true, None, None);
+        assert_eq!(preview.status, "Neutral pose");
+        assert_eq!(
+            preview.figures,
+            ["Main brush 1200 rpm", "Side brushes 180 rpm"]
+        );
+        assert_eq!(readout([0., 0.], false, None, Some(false)).figures.len(), 0);
+    }
 
     /// How far the parts of `bone` reach ahead, mm.
     fn reach(model: &Model, bone: &str) -> f32 {
@@ -390,7 +523,7 @@ mod tests {
             .replace("<model name=\"roborock_s50\">", "<model name=\"nobody\">")
             .replace("<radius>0.1765</radius>", "<radius>0.19</radius>");
         std::fs::write(&file, sdf).unwrap();
-        let own = Model::load(file.to_str().unwrap()).unwrap();
+        let own = Model::load(file.to_str().unwrap(), None).unwrap();
         // A robot with one processor and no scanner cap of the S50's kind.
         let k10 = folder.join("k10.sdf");
         std::fs::write(
@@ -398,14 +531,14 @@ mod tests {
             ROBOTS.iter().find(|r| r.dir == "k10-plus").unwrap().sdf,
         )
         .unwrap();
-        let k10 = Model::load(k10.to_str().unwrap()).unwrap();
+        let k10 = Model::load(k10.to_str().unwrap(), None).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert!(own.station.is_none() && own.plate.is_none());
         assert!((reach(&own, "Bumper") - 190.3).abs() < 1.);
         assert_eq!(name_of(file.to_str().unwrap()), "nobody.sdf");
 
         let robots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots");
-        let shipped = Model::load(robots.join("s50/robot.sdf").to_str().unwrap()).unwrap();
+        let shipped = Model::load(robots.join("s50/robot.sdf").to_str().unwrap(), None).unwrap();
         assert!(shipped.station.is_some() && shipped.plate.is_some() && !shipped.images.is_empty());
         for bone in ["Bumper", "Scanner", "Left", "Right", "SideA", "Main"] {
             assert!(k10.parts.iter().any(|p| p.bone == bone), "no {bone}");
@@ -442,7 +575,7 @@ mod tests {
 
     fn until_read(value: &str) -> Result<Arc<Model>> {
         for _ in 0..1000 {
-            if let Some(model) = shared(value) {
+            if let Some(model) = shared(value, None) {
                 return model;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -455,7 +588,7 @@ mod tests {
         let file = own_robot("broken", 100.);
         let folder = file.parent().unwrap();
         std::fs::write(folder.join("robot/mesh.bin"), b"short").unwrap();
-        let model = Model::load(file.to_str().unwrap());
+        let model = Model::load(file.to_str().unwrap(), None);
         std::fs::remove_dir_all(folder).unwrap();
         let model = model.unwrap_or_else(|why| panic!("no model: {why}"));
         assert!(reach(&model, "Bumper") > 170.);

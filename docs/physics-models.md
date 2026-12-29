@@ -67,8 +67,43 @@ it. The receiver sees a return at a place that goes with `1 / d`. Returns whose
 distances differ by less than `merge_step` of the farther one make one spot,
 read at its centroid; of spots farther apart it takes the brightest. So an edge
 in front of a near background reads between the two over the width of the beam,
-and one far in front of it reads as one or the other. There is no noise, and the
-receiver's own view is not shadowed by what stands before it.
+and one far in front of it reads as one or the other. The receiver's own view is
+not shadowed by what stands before it.
+
+## Range noise
+
+A reading is the true distance `d` plus two gaussian errors, with the standard
+deviations of [`sim:range_noise`](../robots/README.md#the-scanner): one drawn
+for every ray, one drawn once a turn and shared by all of its rays. Each is
+`a + b·d`. The result stays within the scanner's range. The point, the ray and
+what the firmware gets are all this reading; a sample without an echo stays
+without one.
+
+The figures come from one K10+ at rest before a wall. From turn to turn its
+readings spread about three times as far as between neighbours within a turn.
+An error that differed from bearing to bearing would show within the turn, so
+most of the difference between turns is taken to be shared by the whole turn.
+Whether the whole circle shares it, or only neighbouring bearings, was not
+measured.
+
+## Inertial sensor
+
+With `sim:noise_enabled`, every reading of each of the six axes gets the SDF's
+elements `noise/stddev` (white), a bias drawn once a run with
+`bias_stddev`, and a second part of the bias with `dynamic_bias_stddev` that
+takes a new value every `dynamic_bias_correlation_time` seconds. With
+`sim:vibration`, the accelerometer also gets white noise of `active_rms` while a
+wheel, a brush or the fan runs, and of `rest_rms` otherwise. The gyro has no
+vibration, and nothing filters either sensor as the chip's low-pass does.
+
+The white noise is the data sheet's density of the chip. The bias, its drift and
+the vibration are estimates, except the K10+'s vibration; the robot's SDF says
+which.
+
+## Seeds
+
+Every random value is a function of the run's seed and the sample's number, so
+the same run gives the same readings.
 
 ## Glass
 

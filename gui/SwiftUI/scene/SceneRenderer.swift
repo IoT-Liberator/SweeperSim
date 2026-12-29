@@ -19,7 +19,7 @@ enum SceneOrder {
 
 /// What the lidar, the trail and the ring are drawn into: each with its place
 /// in the drawing order and its material.
-private enum SceneLayer: CaseIterable {
+enum SceneLayer: CaseIterable {
   case rayOld, rayNear, rayNewest, echo, trail, fan, ring
   /// What a pane of glass turned: rays and echo points.
   case mirroredRay, mirroredEcho
@@ -49,10 +49,10 @@ private enum SceneLayer: CaseIterable {
     case .ring: m = surface(t.ring)
     case .mirroredRay, .mirroredEcho: m = surface(backdrop.mirrored)
     }
-    // The ring is drawn over everything. The echo points read the depth
+    // The ring is drawn over everything. Rays hide nothing. The echo points read the depth
     // buffer in the oblique view (drawFrame switches that off from above) and
     // write none; they were drawn over everything before.
-    if [.echo, .mirroredRay, .mirroredEcho, .ring].contains(self) { m.writesToDepthBuffer = false }
+    if [.rayOld, .rayNear, .echo, .mirroredRay, .mirroredEcho, .ring].contains(self) { m.writesToDepthBuffer = false }
     if self == .ring { m.readsFromDepthBuffer = false }
     return m
   }
@@ -256,6 +256,12 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   private var sceneFile: SceneFile
   private var sceneNode = SCNNode()
   private var dockMarker: SCNNode?
+  /// The station's model, and what it is made from: the meshes read, and the
+  /// station's description they were read with.
+  private var station: SceneStation?
+  private var meshes: (robot: RobotMesh, station: URL?)?
+  private let robot: (description: URL, library: URL)?
+  private var stationShown: (@MainActor (Bool) -> Void)?
 
   private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [SceneLayer: SCNMaterial] {
     let backdrop = SceneBackdrop(theme: t, mesh: mesh)
@@ -280,7 +286,10 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   private var watch: Timer?
 
   init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?, robot: URL?,
-       library: URL? = ViewRuntime.bundled, meshFault: (@MainActor (String?) -> Void)? = nil) {
+       library: URL? = ViewRuntime.bundled, meshFault: (@MainActor (String?) -> Void)? = nil,
+       stationShown: (@MainActor (Bool) -> Void)? = nil) {
+    self.robot = robot.flatMap { description in library.map { (description, $0) } }
+    self.stationShown = stationShown
     chassis = sceneRobot(geometry)
     shell = (geometry?.radius ?? 0.17, geometry.map { Double($0.shellCentre(x: 0, y: 0, yaw: 0).x) } ?? 0)
     self.sceneFile = sceneFile
@@ -317,11 +326,14 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     root.addChildNode(chassis)
     root.addChildNode(robotMap.root)
     if let robot, let library, let place = chassis.childNodes.first {
-      SceneRobot.show(robot, in: place, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] model, fault in
+      let station = sceneFile.stationFile
+      SceneRobot.show(robot, station: station, in: place, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] model, mesh in
         self?.robotModel = model
         _ = model.fit(self?.changedParts ?? [:])
         self?.driver.stand(ScenePose(model.presentation))
-        meshFault?(fault)
+        meshFault?(mesh.fault)
+        self?.meshes = (mesh, station)
+        self?.standStation()
         self?.needsDisplay = true
       }
     }
@@ -332,8 +344,40 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     layers[.trail]!.addChildNode(tail)
     beam.renderingOrder = SceneLayer.rayNewest.order
     layers[.rayNewest]!.addChildNode(beam)
+    standStation()
   }
   required init?(coder: NSCoder) { fatalError("Use init(sceneFile:theme:geometry:)") }
+
+  /// Puts the station's model where the scene has its station, in place of the
+  /// one before. A station of another description is read first.
+  private func standStation() {
+    station?.root.removeFromParentNode()
+    station = nil
+    defer {
+      if let stationShown {
+        let drawn = station != nil
+        Task { stationShown(drawn) }
+      }
+    }
+    guard let meshes, let file = sceneFile.stationFile, let dock = sceneFile.dock else { return }
+    if file != meshes.station {
+      guard let robot else { return }
+      // Asked for once: the meshes are marked as this station's before they are.
+      self.meshes = (meshes.robot, file)
+      Task { [weak self] in
+        guard let mesh = await SceneRobot.read(robot.description, station: file, library: robot.library),
+          self?.meshes?.station == file else { return }
+        self?.meshes = (mesh, file)
+        self?.standStation()
+        self?.needsDisplay = true
+      }
+    }
+    guard let half = meshes.robot.station else { return }
+    let made = SceneRobot.station(half, fittedAtStart: meshes.robot.fittedAtStart, dock: dock)
+    _ = made.body.fit(changedParts)
+    scene!.rootNode.addChildNode(made.root)
+    station = made
+  }
 
   /// Another scene was chosen: its scene and dock replace the old ones; the
   /// trail starts again.
@@ -355,6 +399,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
       root.addChildNode(marker)
       dockMarker = marker
     }
+    standStation()
     for chunk in trailChunks { chunk.node.removeFromParentNode() }
     trailChunks = []
     trailWidth = nil
@@ -529,6 +574,10 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     SCNTransaction.disableActions = true
     changedParts = view.changedParts
     _ = robotModel?.fit(changedParts)
+    _ = station?.body.fit(changedParts)
+    // From above the marker stands for the station; else its model does.
+    station?.root.isHidden = depth.overhead
+    dockMarker?.isHidden = station != nil && !depth.overhead
     // The camera's place is the frame driver's (it follows the presented
     // robot); only its scale is set here.
     lens.camera?.orthographicScale = cam.span / 2

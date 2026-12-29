@@ -5,13 +5,21 @@ use super::{Ink::*, Surface};
 use crate::{strings as s, timeline::Lane, Session};
 use std::f64::consts::TAU;
 
-pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, span: f64) {
+pub fn logic(
+    p: &mut impl Surface,
+    lanes: &[Lane],
+    w: f64,
+    h: f64,
+    end: f64,
+    span: f64,
+    chosen: Option<usize>,
+) {
     if w < 170. || h < 50. {
         return;
     }
     let x = 132.;
     let len = w - x - 8.;
-    let step = ((h - 18.) / (lanes.len() + 2) as f64).clamp(13., 20.);
+    let step = lane_step(lanes, h);
     let time = |frac: f64| format!("{:.1} ms", 1000. * ((end - span).max(0.) + frac * span));
     // A time at every quarter, every half or only the ends, else the last one
     // alone: the end ones lie inside the axis, so their neighbour needs room
@@ -77,19 +85,19 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
         y += step;
         for (i, lane) in rows.enumerate() {
             let color = [Blue, Gold, Green, Red, Muted][i % 5];
+            if chosen == Some(lane.channel) {
+                p.rect((0., y), x - 2., step, Body);
+            }
             p.rect((7., y + 2.), 3., step - 4., color);
-            p.label(
-                14.,
-                y,
-                if lane.channel == 4 {
-                    "SPI2 MOSI/IO"
-                } else {
-                    &lane.name
-                },
-                Text,
-            );
+            p.fitted(14., y, &lane.name, x - 48., Text);
             if let Some(value) = lane.value {
-                p.text((x - 5., y), &format!("{value:02X}"), 12., Muted, 1.)
+                // A line is high or low, a byte is two digits.
+                let shown = if lane.level {
+                    value.to_string()
+                } else {
+                    format!("{value:02X}")
+                };
+                p.text((x - 5., y), &shown, 12., Muted, 1.)
             }
             let b = y + step - 2.;
             p.line((x, b), (w - 8., b), Edge, 0.8);
@@ -99,7 +107,7 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
                 if prev - a < 1. {
                     continue;
                 }
-                if matches!(lane.channel,1..=4|10..=12) {
+                if !lane.level {
                     let width = (prev - a).min(30.);
                     p.rect((a, y + 1.), width, step - 2., Body);
                     p.rect((a, y + 1.), 1.8, step - 2., color);
@@ -109,9 +117,10 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
                     prev = a;
                     continue;
                 }
-                if matches!(lane.channel, 8 | 9) && value != 0 {
+                if lane.input && value != 0 {
                     p.line((a, 18.), (a, h), color, 0.8);
-                    if lane.channel == 8 && prev - a > 17. {
+                    if crate::channels::data().channels[lane.channel].source == 8 && prev - a > 17.
+                    {
                         p.label(
                             a + 4.,
                             y,
@@ -137,6 +146,36 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
     if lanes.is_empty() {
         p.center(w / 2., h * 0.5, &s::analyzer_no_channels(), Muted)
     }
+}
+
+/// The height of a row of the analyzer's drawing.
+fn lane_step(lanes: &[Lane], h: f64) -> f64 {
+    ((h - 18.) / (lanes.len() + 2) as f64).clamp(13., 20.)
+}
+
+/// The height the drawing needs to show every lane.
+pub fn logic_height(lanes: usize) -> f64 {
+    18. + 13. * (lanes + 2) as f64
+}
+
+/// The channel of the lane under `y`, for a drawing `h` high.
+pub fn lane_at(lanes: &[Lane], h: f64, y: f64) -> Option<usize> {
+    let step = lane_step(lanes, h);
+    let mut top = 18.;
+    for linux in [true, false] {
+        let mut rows = lanes.iter().filter(|l| l.linux == linux).peekable();
+        if rows.peek().is_none() {
+            continue;
+        }
+        top += step;
+        for lane in rows {
+            if (top..top + step).contains(&y) {
+                return Some(lane.channel);
+            }
+            top += step;
+        }
+    }
+    None
 }
 
 /// The scanner's current rays around the robot, which faces up, to `range`
@@ -200,7 +239,7 @@ mod tests {
         for seconds in [0.5, 1087.71, 86_400.] {
             for w in 170..1400 {
                 let mut drawn = Times(Vec::new());
-                logic(&mut drawn, &[], f64::from(w), 200., seconds, 0.02);
+                logic(&mut drawn, &[], f64::from(w), 200., seconds, 0.02, None);
                 assert!(!drawn.0.is_empty(), "no time at {w} px");
                 for pair in drawn.0.windows(2) {
                     assert!(

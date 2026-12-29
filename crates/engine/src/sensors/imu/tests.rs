@@ -32,23 +32,44 @@ fn tick(n: u64) -> u64 {
 }
 
 #[test]
-fn every_model_ships_with_vibration_off_and_noise_where_its_programs_need_it() {
+fn every_model_ships_with_noise_bias_drift_and_vibration() {
     for text in MODELS {
         let f = figures_of(text);
-        // The programs of the robot with this part wait for ever on readings
-        // of exactly zero.
-        assert_eq!(f.noise_enabled, text.contains("imu icm43600"));
-        assert!(!f.vibration.enabled);
-        // The model uses 100 mg RMS while an actuator runs and 2 mg at rest.
-        assert_eq!(f.vibration.active_rms, 0.980665);
+        assert!(f.noise_enabled && f.vibration.enabled);
+        assert_eq!((f.gyro_bias_stddev, f.accel_bias_stddev), ([0.0087; 3], [0.1; 3]));
+        assert_eq!((f.gyro_drift, f.gyro_drift_time), ([0.001; 3], [300.0; 3]));
+        assert_eq!((f.accel_drift, f.accel_drift_time), ([0.01; 3], [300.0; 3]));
         assert_eq!(f.vibration.rest_rms, 0.0196133);
-        let shipped = Noise::new(Some(f), 7);
-        assert!(!shipped.vibration);
-        if !f.noise_enabled {
-            let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
-            assert_eq!(shipped.apply(tick(5), ACTIVE, sample.0, sample.1), sample);
-        }
+        // Switched off, the sensor is ideal.
+        let mut off = f;
+        (off.noise_enabled, off.vibration.enabled) = (false, false);
+        let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
+        assert_eq!(Noise::new(Some(off), 7).apply(tick(5), ACTIVE, sample.0, sample.1), sample);
     }
+}
+
+#[test]
+fn a_running_k10_reads_the_measured_spread_of_vertical_acceleration() {
+    let k10 = MODELS.iter().find(|text| text.contains("imu icm43600")).unwrap();
+    let noise = Noise::new(Some(figures_of(k10)), 0x5EED);
+    let z: Vec<f64> = (0..7030).map(|n| noise.apply(tick(n), ACTIVE, [0.0, 0.0, GRAVITY], [0.0; 3]).0[2]).collect();
+    let (low, high) = z.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| (l.min(v), h.max(v)));
+    // 9.1 to 11.0 about a mean of 10.0: about 1 m/s² either way.
+    assert!((1.6..2.6).contains(&(high - low)), "{low} {high}");
+}
+
+#[test]
+fn the_bias_drifts_slowly_by_the_described_spread() {
+    let mut f = figures_of(MODELS[0]);
+    f.gyro_stddev = [0.0; 3];
+    f.gyro_bias_stddev = [0.0; 3];
+    let noise = Noise::new(Some(f), 3);
+    let rate = |seconds: u64| noise.apply(tick(seconds * 100), Activity::default(), [0.0; 3], [0.0; 3]).1[2];
+    // Over one second almost nothing, over many correlation times its spread.
+    assert!((rate(1000) - rate(1001)).abs() < 2e-5);
+    let values: Vec<f64> = (0..4000).map(|n| rate(n * 300 + 150)).collect();
+    let rms = (values.iter().map(|v| v * v).sum::<f64>() / values.len() as f64).sqrt();
+    assert!((rms / 0.001 - 1.0).abs() < 0.1, "{rms}");
 }
 
 #[test]
@@ -71,24 +92,23 @@ fn model_seed_defaults_to_0x5eed_and_accepts_unsigned_overrides() {
     }
     // A different seed draws different values.
     let mut other = figures_of(MODELS[0]);
-    other.noise_enabled = true;
     other.seed = 99;
     let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
-    let (a, b) = (Noise::new(Some(other), other.seed), Noise::new(Some(figures_of(&MODELS[0].replace("<sim:noise_enabled>false", "<sim:noise_enabled>true"))), 0x5EED));
+    let (a, b) = (Noise::new(Some(other), other.seed), Noise::new(Some(figures_of(MODELS[0])), 0x5EED));
     assert_ne!(a.apply(tick(3), ACTIVE, sample.0, sample.1), b.apply(tick(3), ACTIVE, sample.0, sample.1));
 }
 
 #[test]
 fn the_flags_come_from_the_model_file() {
     let text = MODELS[0]
-        .replace("<sim:noise_enabled>false", "<sim:noise_enabled>true")
-        .replace("<sim:enabled>false", "<sim:enabled>true");
+        .replace("<sim:noise_enabled>true", "<sim:noise_enabled>false")
+        .replace("<sim:enabled>true", "<sim:enabled>false");
     assert_ne!(text, MODELS[0]);
-    let f = figures_of(&text);
-    assert!(f.noise_enabled && f.vibration.enabled);
-    let on = Noise::new(Some(f), 7);
+    let off = Noise::new(Some(figures_of(&text)), 7);
+    assert!(!off.enabled && !off.vibration);
+    let on = Noise::new(Some(figures_of(MODELS[0])), 7);
     assert!(on.enabled && on.vibration);
-    let bad = MODELS[0].replace("<sim:enabled>false", "<sim:enabled>maybe");
+    let bad = MODELS[0].replace("<sim:enabled>true", "<sim:enabled>maybe");
     assert!(crate::description::Model::parse(&bad).is_err());
     let negative = MODELS[0].replace("<sim:rest_rms>0.0196133", "<sim:rest_rms>-1");
     assert!(crate::description::Model::parse(&negative).is_err());
