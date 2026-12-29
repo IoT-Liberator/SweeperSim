@@ -13,5 +13,8 @@ enum SharedData {
   static let analyzerSpansMS: [UInt64] = $(array controls analyzer_spans_ms)
   static let roomTintsLight: [[Int]] = $(array palette room_tints_light)
   static let roomTintsDark: [[Int]] = $(array palette room_tints_dark)
+  static let physics = #"""
+$(cat "$data/physics.json")
+"""#
 }
 SWIFT

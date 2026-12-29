@@ -24,20 +24,26 @@ func checkPhysicsPanel() {
   row.rimR = -0.10
   row.loadL = 9
   row.loadR = 17
-  row.flags = 4
+  row.flags = 4 | 32
   row.swivel = 3 * .pi
   row.bumper = -0.0045
-  let expected: [PhysicsLane: Double] = [
-    .roll: 45, .pitch: -60, .accelX: -1.25, .accelY: 2, .accelZ: 9.80665, .yawRate: -90,
-    .springL: 11, .springR: 7, .wheelL: 60, .wheelR: -30, .rimL: 0.20, .rimR: -0.10,
-    .loadL: 9, .loadR: 17, .slipL: 1, .slipR: 0, .castor: 540, .bumper: 4.5,
+
+  let layout = PhysicsLayout.shared
+  precondition(layout.spansMS.first == 1 && layout.spansMS.last == 120_000)
+  precondition(layout.spansMS.contains(layout.defaultSpanMS))
+  precondition(layout.lanes.map(\.lines.count) == [2, 2, 1, 1, 2, 2, 2, 2, 2, 1, 1])
+  for lane in layout.lanes {
+    for key in [lane.title] + lane.lines.map(\.name) {
+      if let key { precondition(!physicsWord(key).isEmpty) }
+    }
+  }
+  let expected: [[Double]] = [
+    [45, -60], [-1.25, 2], [9.80665], [-90], [11, 7], [60, -30], [0.2, -0.1], [9, 17], [1, 0], [540], [4.5],
   ]
-  precondition(expected.count == PhysicsLane.allCases.count)
-  for (lane, value) in expected { precondition(abs(lane.value(row) - value) < 1e-10) }
-  let scales = PhysicsWindow.scales([row])
-  precondition(scales[PhysicsLane.loadL.scaleGroup] == 32)
-  precondition(scales[PhysicsLane.loadR.scaleGroup] == 32)
-  precondition(scales[PhysicsLane.wheelR.scaleGroup] == 64)
+  for (lane, values) in zip(layout.lanes, expected) {
+    for (line, value) in zip(lane.lines, values) { precondition(abs(line.read(row)! - value) < 1e-10) }
+  }
+
   let window = PhysicsWindow(end: row.ticks + PhysicsV1.stepTicks - 1, span: 72_000)
   precondition(window.firstTick <= row.ticks && row.ticks < window.start)
   precondition(window.current([row]) == row)
@@ -56,5 +62,47 @@ func checkPhysicsPanel() {
   second.sequence -= 1
   second.ticks += PhysicsV1.stepTicks
   precondition(!PhysicsWindow.adjacent(row, second))
-  print("PHYSICS_PANEL_OK \(expected.count) lanes, signed pairs, preload, sub-step cursor, gaps")
+
+  // Nine steps with one lost and a new world, step held and several to a pixel.
+  var steps = (1...9).map { n in
+    var step = row
+    step.sequence = UInt64(n)
+    step.ticks = UInt64(n) * PhysicsV1.stepTicks
+    return step
+  }
+  steps.remove(at: 2)
+  for i in 5..<steps.count { steps[i].epoch = 1 }
+  let nine = PhysicsWindow(end: 9 * PhysicsV1.stepTicks, span: 9 * PhysicsV1.stepTicks)
+  for columns in [900, 3] {
+    precondition(nine.plot(layout.lanes[0], steps, columns: columns).lines.map(\.count) == [3, 3])
+  }
+  // A step holds from where it is to the cursor.
+  let held = PhysicsWindow(end: PhysicsV1.stepTicks * 3 / 2, span: PhysicsV1.stepTicks)
+    .plot(layout.lanes[2], [steps[0]], columns: 1000)
+  precondition(held.lines == [[[SIMD2(0.5, 9.80665), SIMD2(1, 9.80665)]]] && held.scale == 10)
+  // A pair shares its scale.
+  precondition(nine.plot(layout.lanes[7], steps, columns: 900).scale == 20)
+
+  // A part the robot lacks reads nothing and draws nothing.
+  var bare = row
+  bare.flags = 0
+  precondition(layout.lanes[9].lines[0].read(bare) == nil)
+  precondition(PhysicsWindow(end: bare.ticks, span: 72_000).plot(layout.lanes[9], [bare], columns: 10).lines == [[]])
+  precondition(PhysicsWindow.reading(nil, digital: false) == L.sensorValueNoSignal)
+  precondition(PhysicsWindow.reading(1, digital: true) == L.physicsYes)
+  precondition(PhysicsWindow.reading(-0.000_000_1, digital: false) == "0.000")
+
+  // A peak shorter than a pixel stays while the plot moves on.
+  let span: UInt64 = 120 * 72_000_000, peak = 30_001 * PhysicsV1.stepTicks
+  for end in UInt64(48_000)..<48_020 {
+    let samples = (end - 47_999...end).map { i in
+      (i * PhysicsV1.stepTicks, i * PhysicsV1.stepTicks == peak ? 2.9 : 0.1)
+    }
+    let line = PhysicsWindow.envelope(samples, column: span / 900)
+    precondition(line.contains { $0 == (peak, 2.9) } && line.count <= 2 * 902)
+  }
+  for (peak, scale) in [(0.0, 0.01), (2.36, 3), (2.89, 3), (3, 3), (17.4, 20), (9.02, 10)] {
+    precondition(abs(PhysicsWindow.roundScale(peak) - scale) < 1e-9)
+  }
+  print("PHYSICS_PANEL_OK \(layout.lanes.count) lanes, signed pairs, preload, sub-step cursor, gaps, peaks")
 }
