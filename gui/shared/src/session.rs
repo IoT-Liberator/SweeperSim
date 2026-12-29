@@ -649,7 +649,7 @@ impl Session {
         if self.parts.map_mode(f.map) == 3 {
             self.request_reference()
         }
-        if f.coverage {
+        if f.main_brush || f.side_brush {
             self.motion.coverage(tick)
         }
         self.cloud.show(f.cloud);

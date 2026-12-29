@@ -10,6 +10,7 @@ use naui_winui3::Microsoft::UI::Xaml::{
     Controls::ToolTipService, DependencyObject, ElementTheme, FocusState, RoutedEventHandler,
     UIElement, Visibility,
 };
+use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::parts::{command_title, RobotCommand};
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 4] = ["Sim", "Focus", "Model", "Physics"];
@@ -193,7 +194,7 @@ impl Screen {
         self.show("BenchStep", self.sim.config.bench())?;
         let map = parts.map_mode(self.pick("MapMode")? as u32);
         self.show("Overlays", map != 1)?;
-        self.place_compare(sim)?;
+        self.place_map_card(sim)?;
         if !sim {
             self.show("Extras", false)?
         }
@@ -206,7 +207,6 @@ impl Screen {
         self.show("DockMcu", parts.mcu_console)?;
         self.show("StmPort", parts.motor_controller)?;
         self.show("DockAnalyzer", parts.logic_analyzer)?;
-        self.show("RobotLayer", parts.robot_map)?;
         if !focus {
             self.show_robot_column()?;
         }
@@ -231,15 +231,7 @@ impl Screen {
             .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
 
         self.scene_view.map = map;
-        self.scene_view.iso = self.checked("Iso")?;
-        self.scene_view.trail = self.checked("Trail")?;
-        self.scene_view.rays = self.checked("LiDAR")?;
-        self.scene_view.coverage = self.checked("Brushes")?;
-        self.scene_view.contacts = self.checked("Contacts")?;
-        self.scene_view.follow = self.checked("Follow")?;
-        self.scene_view.segments = self.checked("Zones")?;
-        self.scene_view.robot = self.checked("RobotLayer")?;
-        self.scene_view.cloud = self.checked("Cloud")?;
+        self.show_layers()?;
         self.sim.refresh_view(self.scene_view, u64::MAX);
         let controls = self.sim.controls;
         if !controls.pace {
@@ -313,6 +305,37 @@ impl Screen {
             self.show_dock()?;
         }
         Ok(())
+    }
+    /// The view's switches: what they show and whether the run has it.
+    fn show_layers(&mut self) -> Result<()> {
+        let iso = self.checked("Iso")?;
+        if iso != self.scene_view.iso {
+            // Either view starts unmoved.
+            self.scene_view.pan = (0., 0.);
+        }
+        self.scene_view.iso = iso;
+        self.scene_view.follow = self.checked("Follow")?;
+        self.show("Turns", iso)?;
+        for layer in Layer::all() {
+            let key = layer.key();
+            let offer = layer.offer(&self.sim);
+            self.show(key, offer.shown)?;
+            let switch = get::<ToggleButton>(&self.root, key)?;
+            switch.SetIsEnabled(offer.enabled)?;
+            // Set anew, a tooltip closes: only when it says something else.
+            let told = offer.help.as_deref();
+            if self.layer_help.borrow().get(key).map(String::as_str) != told {
+                tooltip(&switch, told)?;
+                let mut helps = self.layer_help.borrow_mut();
+                helps.insert(key, told.unwrap_or_default().to_owned());
+            }
+            let on = self.checked(key)?;
+            layer.set(&mut self.scene_view, on);
+        }
+        let view = self.scene_view;
+        self.show("BrushLegend", view.main_brush || view.side_brush)?;
+        self.show("MainLegend", view.main_brush)?;
+        self.show("SideLegend", view.side_brush)
     }
     pub fn ink(&self) -> Color {
         if self

@@ -1,0 +1,6 @@
+{
+  "groups": [
+    ["trail", "main_brush", "side_brush"],
+    ["lidar", "cloud", "robot_map", "contacts", "zones"]
+  ]
+}

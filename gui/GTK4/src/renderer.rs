@@ -261,12 +261,21 @@ impl Renderer {
                 }
                 Ok(read)
             });
-            if let Some(floor) = self.floor.as_mut().filter(|_| view.coverage) {
-                floor.draw(&run.motion.floor, camera, 1. / projection.z, dark);
+            let brushes = [view.main_brush, view.side_brush];
+            if let Some(floor) = self.floor.as_mut().filter(|_| brushes.contains(&true)) {
+                floor.draw(&run.motion.floor, camera, 1. / projection.z, dark, brushes);
             }
             self.bind();
-            gl::Disable(gl::BLEND);
+            // The robot's rooms are tints; all else here is opaque.
+            gl::Enable(gl::BLEND);
+            gl::BlendFuncSeparate(
+                gl::SRC_ALPHA,
+                gl::ONE_MINUS_SRC_ALPHA,
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+            );
             self.draw_loose();
+            gl::Disable(gl::BLEND);
             if let Some(dots) = self.dots.as_mut().filter(|_| view.cloud) {
                 dots.draw(&run.cloud, camera, point_cloud::DOT * scale);
                 self.bind();

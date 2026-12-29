@@ -9,6 +9,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
 use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler};
+use sweepersim_gui_shared::layers::Layer;
 use windows::Foundation::TypedEventHandler;
 use windows_core::{Interface, Result};
 
@@ -129,6 +130,9 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "CloseOptions",
         "CompareOpen",
         "CompareClose",
+        "CollapseMap",
+        "MapWindow",
+        "LidarScope",
         "TurnLeft",
         "TurnRight",
         "OpenScene",
@@ -183,14 +187,7 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
     use naui_winui3::Microsoft::UI::Xaml::Controls::{
         NavigationView, NavigationViewSelectionChangedEventArgs,
     };
-    for name in [
-        "Trail",
-        "LiDAR",
-        "Contacts",
-        "Zones",
-        "Brushes",
-        "RobotLayer",
-        "Cloud",
+    for name in Layer::all().map(Layer::key).chain([
         "SidebarToggle",
         "Iso",
         "Overhead",
@@ -205,7 +202,7 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         "WholeRobot",
         "MapSaving",
         "LibraryBoard",
-    ] {
+    ]) {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(|_, _| refresh_now()))?;
     }
     for name in [

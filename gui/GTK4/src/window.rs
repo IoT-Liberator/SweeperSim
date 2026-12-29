@@ -30,8 +30,8 @@ use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Settings;
 
-pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Option<String>) {
-    let state = Rc::new(RefCell::new(State::new(opts, iso)));
+pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String>) {
+    let state = Rc::new(RefCell::new(State::new(opts)));
     let win = adw::ApplicationWindow::builder()
         .application(app)
         .title("SweeperSim")
@@ -53,7 +53,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let shell = shell(&state, &win);
     let pages = &shell.pages;
     let mut areas = Vec::new();
-    let pane = scene_view(&state, pages, iso);
+    let pane = scene_view(&state, &win, pages);
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
     let maps = scope_controls(&state, &win, &pane.extra);
@@ -489,7 +489,6 @@ impl Ui {
             sync,
             ..
         } = &self.shell;
-        let ScenePane { percent, .. } = &self.pane;
         let RobotCard { twin, title, .. } = &self.card;
         let values = &self.telemetry.values;
         let ModelPage {
@@ -526,7 +525,7 @@ impl Ui {
             let line = e.sync_line();
             sync.set_visible(!line.is_empty());
             sync.set_label(&line);
-            percent.set_label(&format!("{:.0}%", s.view.zoom * 100.));
+            self.pane.refresh(s);
             for ((value, detail), tile) in values.iter().zip(e.tiles()) {
                 value.set_label(tile.shown());
                 if tile.value.is_some() {

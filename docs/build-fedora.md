@@ -71,5 +71,5 @@ Set `SWEEPERSIM_TEST_DARK=1` to run the native probe in the dark theme. An insta
 The board probe needs your own images and a saved preset. It presses Start at 120 simulated seconds and checks movement, sensors, map, consoles, pause, resume, stop and the electrical channels.
 
 ```sh
-target/release/sweepersim-gtk --last-board --isometric --record NEW_FILE.tlm --power --self-test board
+target/release/sweepersim-gtk --last-board --record NEW_FILE.tlm --power --self-test board
 ```

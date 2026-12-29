@@ -99,6 +99,12 @@ fn painter(c: &Context) -> Cairo<'_> {
 pub fn scene(c: &Context, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
     drawing::scene(&mut painter(c), s, f, w, h, mesh)
 }
+pub fn compare(c: &Context, s: &Session, pane: usize, w: f64, h: f64) {
+    drawing::compare(&mut painter(c), s, pane, w, h)
+}
+pub fn compare_legend(c: &Context, s: &Session, w: f64, h: f64) {
+    drawing::compare_legend(&mut painter(c), s, w, h)
+}
 pub fn twin(c: &Context, s: &Session, w: f64, h: f64) {
     drawing::twin(&mut painter(c), s, w, h)
 }

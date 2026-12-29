@@ -28,6 +28,8 @@ struct SessionChecks {
     checkRobotMap()
     checkSceneCamera()
     checkSceneMarks()
+    checkSceneLayerList()
+    checkRaysOnPaleFloor()
     checkMapLayer()
     checkRooms()
     checkUnplacedMap()

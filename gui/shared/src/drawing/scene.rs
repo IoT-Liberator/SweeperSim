@@ -2,7 +2,7 @@
 //! The scene drawn flat: floor, walls, traces, the dock and the robot.
 use super::{
     cells, inset,
-    robot_map::{map, summary},
+    robot_map::{map, summary, Style},
     Ink::*,
     Surface, P,
 };
@@ -28,7 +28,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     let pr = Projection::new(s, f, w, h);
     if f.map == 1 {
         p.rect((0., 0.), w, h, Tile);
-        map(p, s, None, (0., 0.), w, h, false, None);
+        map(p, s, None, (0., 0.), w, h, Style::Own, None);
         if f.map_summary {
             summary(p, s, 16., w, w, h);
         }
@@ -45,12 +45,12 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     let walls = f.robot && !(f.solid && f.iso);
     if f.map >= 2 {
         if s.map.fitted() {
-            map(p, s, Some(&pr), (0., 0.), w, h, false, under)
+            map(p, s, Some(&pr), (0., 0.), w, h, Style::Own, under)
         } else {
             p.label(14., h - 26., &s.map.unfitted(), Muted)
         }
     } else if walls && s.map.fitted() {
-        map(p, s, Some(&pr), (0., 0.), w, h, true, under)
+        map(p, s, Some(&pr), (0., 0.), w, h, Style::Walls, under)
     }
     if f.segments {
         room_names(p, s, &pr);
@@ -63,10 +63,10 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     robot(p, s, f, &pr, w, h);
     let scale_left = scale_bar(p, &pr, w, h);
     if f.map == 0 {
-        map_inset(p, s, w, h);
+        map_inset(p, s, f, w, h);
     }
     if f.map_summary && s.map.fitted() && (f.map >= 2 || walls) {
-        let beside_inset = inset(s, w, h).filter(|_| f.map == 0);
+        let beside_inset = inset(s, f, w, h).filter(|_| f.map == 0);
         let left = beside_inset.map_or(16., |(left, _, width, _)| left + width + 12.);
         summary(p, s, left, scale_left, w, h);
     }
@@ -140,7 +140,7 @@ fn room_names(p: &mut impl Surface, s: &Session, pr: &Projection) {
 /// The swept floor, the scanner's rays and the trail.
 fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
     let flat = |x, y| pr.at(x, y, 0.);
-    if f.coverage {
+    if f.main_brush || f.side_brush {
         let at = |q: [f32; 3]| pr.at(q[0] as f64, q[1] as f64, q[2] as f64);
         for (i, marks) in s.motion.marks.iter().enumerate() {
             for (a, b) in marks
@@ -148,10 +148,10 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
                 .zip(marks.iter().skip(1))
                 .filter(|(_, b)| b.join != 0)
             {
-                if i == 0 && b.join & JOIN_MAIN != 0 {
+                if f.main_brush && i == 0 && b.join & JOIN_MAIN != 0 {
                     p.polygon(&[at(a.a), at(a.b), at(b.b), at(b.a)], Sea)
                 }
-                if b.join & JOIN_SIDE != 0 {
+                if f.side_brush && b.join & JOIN_SIDE != 0 {
                     for (&from, &to) in a.tips[..b.blades as usize].iter().zip(&b.tips) {
                         p.line(at(from), at(to), Gold, 1.);
                     }
@@ -268,7 +268,7 @@ fn robot(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection, w: f6
 /// picture: beside the robot's map, above the scale bar, in as many lines as
 /// it takes.
 pub fn scene_notice(p: &mut impl Surface, s: &Session, f: SceneView, text: &str, w: f64, h: f64) {
-    let beside = inset(s, w, h).filter(|_| s.parts.map_mode(f.map) == 0);
+    let beside = inset(s, f, w, h).filter(|_| s.parts.map_mode(f.map) == 0);
     let left = beside.map_or(14., |(left, _, width, _)| left + width + 12.);
     let lines = wrapped(p, text, (w - left - 34.).max(60.));
     let width = lines
@@ -327,28 +327,44 @@ fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) -> f64 {
     origin - 7.
 }
 
-/// The robot's own map in its corner of the scene.
-fn map_inset(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
-    if let Some((left, top, width, height)) = inset(s, w, h) {
+/// The card of the robot's own map in its corner of the scene: title, map and
+/// figures. The apps put its buttons over the right end of the title.
+fn map_inset(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64) {
+    if let Some((left, top, width, height)) = inset(s, f, w, h) {
         p.panel(left, top, width, height, Edge);
-        p.label(left + 12., top + 8., &s::map_title(), Text);
-        p.label(left + width - 45., top + 8., "SLAM", Muted);
+        let title = s::map_title();
+        p.label(left + 12., top + 8., &title, Text);
+        let after = p.width(&title, 12.) + 20.;
+        p.label(left + after, top + 8., &s::map_slam(), Muted);
+        if f.map_collapsed {
+            return;
+        }
         p.line(
             (left + 1., top + 31.),
             (left + width - 2., top + 31.),
             Grid,
             1.,
         );
+        let figures = if s.map.is_empty() {
+            Vec::new()
+        } else {
+            wrapped(p, &s.map_line(), width - 24.)
+        };
+        let under = 17. * figures.len() as f64;
         map(
             p,
             s,
             None,
             (left + 1., top + 32.),
             width - 2.,
-            height - 34.,
-            false,
+            height - 36. - under,
+            Style::Own,
             None,
         );
+        for (i, line) in figures.iter().enumerate() {
+            let y = top + height - under - 4. + 17. * i as f64;
+            p.text((left + 12., y), line, 12., Muted, 0.)
+        }
     }
 }
 

@@ -15,6 +15,7 @@ pub mod geometry;
 mod inspector;
 mod joined_meshes;
 mod launch;
+pub mod layers;
 pub mod map;
 mod mcu_live;
 mod mcu_readouts;

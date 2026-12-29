@@ -54,7 +54,14 @@ impl Floor {
     ///
     /// # Safety
     /// The context of `new` is current.
-    pub unsafe fn draw(&mut self, floor: &BrushFloor, vp: Mat4, px: f64, dark: bool) {
+    pub unsafe fn draw(
+        &mut self,
+        floor: &BrushFloor,
+        vp: Mat4,
+        px: f64,
+        dark: bool,
+        brushes: [bool; 2],
+    ) {
         gl::UseProgram(self.program);
         gl::BindVertexArray(self.vao);
         let at = |name: &str| {
@@ -72,7 +79,7 @@ impl Floor {
         gl::StencilFunc(gl::EQUAL, 0, 0xff);
         gl::StencilOp(gl::KEEP, gl::KEEP, gl::INCR);
         let stride = size_of::<Corner>() as i32;
-        for (layer, buffers) in floor.layers(px, dark).iter().zip(&mut self.layers) {
+        for (layer, buffers) in floor.layers(px, dark, brushes).iter().zip(&mut self.layers) {
             gl::DepthMask(u8::from(!layer.once));
             if layer.once {
                 gl::Enable(gl::STENCIL_TEST);
