@@ -19,7 +19,7 @@ enum SceneOrder {
 
 /// What the lidar, the trail and the ring are drawn into: each with its place
 /// in the drawing order and its material.
-private enum SceneLayer: CaseIterable {
+enum SceneLayer: CaseIterable {
   case rayOld, rayNear, rayNewest, echo, trail, fan, ring
   /// What a pane of glass turned: rays and echo points.
   case mirroredRay, mirroredEcho
@@ -49,10 +49,10 @@ private enum SceneLayer: CaseIterable {
     case .ring: m = surface(t.ring)
     case .mirroredRay, .mirroredEcho: m = surface(backdrop.mirrored)
     }
-    // The ring is drawn over everything. The echo points read the depth
+    // The ring is drawn over everything. Rays hide nothing. The echo points read the depth
     // buffer in the oblique view (drawFrame switches that off from above) and
     // write none; they were drawn over everything before.
-    if [.echo, .mirroredRay, .mirroredEcho, .ring].contains(self) { m.writesToDepthBuffer = false }
+    if [.rayOld, .rayNear, .echo, .mirroredRay, .mirroredEcho, .ring].contains(self) { m.writesToDepthBuffer = false }
     if self == .ring { m.readsFromDepthBuffer = false }
     return m
   }

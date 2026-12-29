@@ -52,5 +52,8 @@ struct SceneTheme {
     ],
     lip: 0xd62839, tread: 0xe3c4cf,
     rayOld: 0x0b8a7e, rayNear: 0x0a7a70, rayNewest: 0x064e48, hit: 0xc2570a, trail: 0x0a5fd0,
-    fan: 0x0b8a7e, ring: 0x0a7a70, rayOldAlpha: 0.35, rayNearAlpha: 0.75, fanAlpha: 0.12)
+    fan: 0x0b8a7e, ring: 0x0a7a70,
+    // Opaque: SceneKit adds a colour that carries its own alpha to what is
+    // behind it, and on a pale floor a see-through ray comes out white.
+    rayOldAlpha: 1, rayNearAlpha: 1, fanAlpha: 0.12)
 }
