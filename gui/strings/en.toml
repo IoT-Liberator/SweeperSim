@@ -557,8 +557,8 @@ samples_lost = { args = { n = "int" }, plural = "n", one = "{n} sample lost", ot
 at_cursor = "At cursor"
 yes = "yes"
 no = "no"
-legend = "Body +X forward, +Y left, +Z up · +g at rest · Spring + compressed · Bumper + inward"
-help = "Positive: turning left, wheels forward, spring compressed. Lines in the same lane share a scale."
+legend = "Body +X forward, +Y left, +Z up · +g at rest · Suspension + compressed · Bumper + inward"
+help = "Positive: turning left, wheels forward, suspension compressed. Lines in the same lane share a scale."
 keys = "Arrows move one step. Return pins the cursor. Escape leaves."
 rapier = { text = "Rapier · 400 Hz", comment = "Name of the physics engine" }
 samples = { args = { n = "int" }, plural = "n", one = "{n} sample", other = "{n} samples" }
@@ -567,7 +567,7 @@ history = "Physics history"
 [physics.quantity]
 accel = "Accel"
 yaw_rate = "Yaw rate"
-spring = "Spring"
+suspension = "Suspension"
 wheel = "Wheel"
 rim = "Rim"
 load = "Load"

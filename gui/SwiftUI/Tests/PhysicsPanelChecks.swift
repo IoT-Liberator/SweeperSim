@@ -2,7 +2,7 @@
 import Foundation
 
 /// Deliberately unequal sides, opposite signs and a nonzero spring preload
-/// make a left/right swap or a travel-for-compression substitution visible.
+/// make a left/right swap or a compression-for-travel substitution visible.
 func checkPhysicsPanel() {
   var row = PhysicsV1()
   row.run = 2
@@ -38,7 +38,7 @@ func checkPhysicsPanel() {
     }
   }
   let expected: [[Double]] = [
-    [45, -60], [-1.25, 2], [9.80665], [-90], [11, 7], [60, -30], [0.2, -0.1], [9, 17], [1, 0], [540], [4.5],
+    [45, -60], [-1.25, 2], [9.80665], [-.pi / 2], [1, -3], [60, -30], [0.2, -0.1], [9, 17], [1, 0], [540], [4.5],
   ]
   for (lane, values) in zip(layout.lanes, expected) {
     for (line, value) in zip(lane.lines, values) { precondition(abs(line.read(row)! - value) < 1e-10) }

@@ -44,8 +44,8 @@ struct PhysicsLine: Decodable {
       case .accelY: sample.accelY
       case .accelZ: sample.accelZ
       case .yawRate: sample.yawRate
-      case .compressionL: sample.compressionL
-      case .compressionR: sample.compressionR
+      case .suspensionL: sample.suspensionL
+      case .suspensionR: sample.suspensionR
       case .speedL: sample.speedL
       case .speedR: sample.speedR
       case .rimL: sample.rimL
@@ -64,7 +64,7 @@ struct PhysicsLine: Decodable {
 enum PhysicsValue: String, Decodable {
   case roll, pitch, swivel, bumper
   case accelX = "accel_x", accelY = "accel_y", accelZ = "accel_z", yawRate = "yaw_rate"
-  case compressionL = "compression_l", compressionR = "compression_r"
+  case suspensionL = "suspension_l", suspensionR = "suspension_r"
   case speedL = "speed_l", speedR = "speed_r", rimL = "rim_l", rimR = "rim_r"
   case loadL = "load_l", loadR = "load_r", slipL = "slip_l", slipR = "slip_r"
 }
@@ -74,7 +74,7 @@ func physicsWord(_ key: String) -> String {
   switch key {
   case "accel": L.physicsQuantityAccel
   case "yaw_rate": L.physicsQuantityYawRate
-  case "spring": L.physicsQuantitySpring
+  case "suspension": L.physicsQuantitySuspension
   case "wheel": L.physicsQuantityWheel
   case "rim": L.physicsQuantityRim
   case "load": L.physicsQuantityLoad

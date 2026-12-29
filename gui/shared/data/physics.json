@@ -12,9 +12,9 @@
       {"value": "accel_z", "name": "z"}]},
     {"title": "yaw_rate", "unit": "rad/s", "lines": [
       {"value": "yaw_rate", "scale": 1}]},
-    {"title": "spring", "unit": "mm", "lines": [
-      {"value": "compression_l", "name": "left", "scale": 1000},
-      {"value": "compression_r", "name": "right", "scale": 1000}]},
+    {"title": "suspension", "unit": "mm", "lines": [
+      {"value": "suspension_l", "name": "left", "scale": 1000},
+      {"value": "suspension_r", "name": "right", "scale": 1000}]},
     {"title": "wheel", "unit": "rpm", "lines": [
       {"value": "speed_l", "name": "left", "scale": 9.549296585513721},
       {"value": "speed_r", "name": "right", "scale": 9.549296585513721}]},
