@@ -19,6 +19,8 @@ robots/NAME/
 
 The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved: never use it.
 
+Where the MJSTG1's inertial sensor sits is unknown: the figure in its description is a placeholder, not a measurement.
+
 The S6 Pure and the MJSTG1 have a station mesh but no `dock.sdf`: nothing simulates their stations. The K10+'s drawing is an original parametric model shaped by measurements and a phone scan; that of its station is estimated from published pictures and manuals.
 
 A station's description has box collisions: `plate`, the floor the robot drives onto, `upright`, and as many more as its shape needs. All but `plate` are walls, to the robot's body and to its scanner.
