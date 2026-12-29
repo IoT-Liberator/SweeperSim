@@ -14,7 +14,8 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 
 ## Scanner
 
-- Ranges have no noise. On a wall a K10+'s readings spread within a turn by about 1 mm at 1 m and 3 mm at 2.5 m, and at rest, from turn to turn, by 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
+- Range noise is two gaussian parts fitted on one K10+: on a wall its readings spread within a turn by about 1 mm at 1 m and 3 mm at 2.5 m, and at rest, from turn to turn, by 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m. The other scanners were not measured and use the same figures. It does not depend on the surface, the incidence or the light, and whether all bearings of a turn share their error was not measured.
+- The inertial sensors' bias, drift and vibration are estimates, but for the size of the K10+'s vibration. Vibration is white, on the accelerometer only, the same whichever motor runs, and no sensor filters it. The S50's is 100 mg, which its original programs' gyro calibration needed in the simulator: some three times what a K10+ logged.
 - Only the K10+'s beam has a width, and only in the scan plane: how tall it is was not measured. The other scanners' beams are lines.
 - The receiver is not shadowed: a real triangulating scanner gets no echo beside a near thing whose far side its receiver cannot see.
 - Glass in a scene ([`<glass>`](scene-format.md#surface-xml)) is modelled from scans of one K10+ and one shower pane; every other scanner gets the same model with its own range. A pane is flat, clear and smooth all over: no frame, rail or drops of water of its own. From inside the shower, where the beam meets the pane beyond 40 degrees from head on, the real scanner gets far fewer mirror images than the simulated one and mostly no echo; from outside, beyond 60 degrees, it sees less through the pane. The real mirror images are patches, the simulated ones thin.
@@ -35,7 +36,6 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - It drives over an 8 mm rubber sill from about 0.18 m/s (65 % of its motors' duty) head on, but a 9 mm one, which the robot itself crosses, usually stops it: its castor, 18 mm across (measured), meets such a sill level with its axle. With a sill bevelled over 4 mm it stops at every speed; with one bevelled over 10 mm it gets over head on from 70 % duty, not at every angle. It crosses no sill of 13 mm or more; the maker says it climbs 20 mm.
 - The main brush's floating housing, which hangs lowest under the body, is left out of its shape: it neither rests on anything nor catches.
 - The bumper's rubber lip grips a wall no more than plastic would: two surfaces in contact take the lower friction, the wall's.
-- Its inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
 - Its software may read a full pack as low, and then refuse to start.
 - The original software does not get back onto the station. It drives to it, comes in facing it, centred, finds the station's round bay with its scanner and turns round, but it takes the bay to be turned by some 40 degrees from where it is, so it backs off at an angle and gives up. A real station has two targets on the wall of its bay, shown in the maker's manual, which would tell the scanner which way the station faces; what they look like to the scanner is not known, so they are not modelled.
 - After the home key the robot pauses, and sent on it tries to localise itself again without end.

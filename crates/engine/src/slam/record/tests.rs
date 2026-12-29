@@ -204,6 +204,7 @@ fn reproject_recorded_scans() {
         bins: h("lds_bins") as u64,
         lens: [h("lds_lens_radius_m"), h("lds_lens_tilt_rad")],
         sector_time: h("lds_sector_time_s"),
+        noise: Default::default(),
     };
     assert_eq!(h("lds_phase_rad"), crate::sensors::lidar::PHASE);
     let truth: Vec<&Truth> = set.truth().collect();

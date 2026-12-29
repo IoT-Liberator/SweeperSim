@@ -65,28 +65,37 @@
         <always_on>true</always_on>
         <update_rate>100</update_rate>
         <imu>
-          <sim:noise_enabled>false</sim:noise_enabled> <!-- true: the Gaussian noise and bias below are applied to the readings (deterministic, from the tick); false: ideal sensor -->
-          <!-- stddev = density x sqrt(rate/2). Density: 0.00012 rad/s/sqrt(Hz) (BMI160 datasheet: 0.007 deg/s/sqrt(Hz), as on the S5; S6 Pure draft: 0.00017, more than the chip datasheet). Bias instability: 0.00005 rad/s [draft]. -->
+          <sim:noise_enabled>true</sim:noise_enabled>
+          <!-- stddev = density x sqrt(rate/2). Density: 0.00012 rad/s/sqrt(Hz) (BMI160 datasheet: 0.007 deg/s/sqrt(Hz), as on the S5; S6 Pure draft: 0.00017, more than the chip datasheet).
+               Bias, estimates of a factory-trimmed part of this class, far inside its
+               datasheet's limits: each run draws one per axis (0.0087 rad/s = 0.5 deg/s,
+               0.1 m/s^2 = 10 mg) and a part that wanders with temperature over 300 s. -->
           <angular_velocity>
             <x>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.000849</stddev>
-                <bias_stddev>0.00005</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </x>
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.000849</stddev>
-                <bias_stddev>0.00005</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </y>
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.000849</stddev>
-                <bias_stddev>0.00005</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </z>
           </angular_velocity>
@@ -96,35 +105,54 @@
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </x>
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </y>
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </z>
           </linear_acceleration>
         </imu>
-        <!-- Accelerometer vibration tied to actuator activity (currently: a wheel commanded or moving). ASSUMED values: in simulation 40 mg RMS was not enough for the firmware and 100 mg was (one run each); NOT measured on a robot. Disabled by default. active_rms and rest_rms are RMS per axis, m/s^2: 0.980665 = 100 mg, 0.0196133 = 2 mg. -->
+        <!-- Vibration of the accelerometer. ESTIMATE from another robot: one K10+ logged 9.1 to 11.0 m/s^2 upright
+             while running, which 0.3 m/s^2 gives. Not measured on this one.
+             RMS per axis in m/s^2, white, while a wheel, a brush or the fan runs
+             (active_rms) and otherwise (rest_rms, 2 mg). -->
         <sim:vibration>
-          <sim:enabled>false</sim:enabled>
-          <sim:active_rms>0.980665</sim:active_rms>
+          <sim:enabled>true</sim:enabled>
+          <sim:active_rms>0.3</sim:active_rms>
           <sim:rest_rms>0.0196133</sim:rest_rms>
         </sim:vibration>
       </sensor>
-      <!-- Position [x, y, z] [from S5] (0.031 m ahead of the origin [analysis]; +0.030 [photo]); unverified on the S6 Pure; draft: x = -0.045. Minimum range 0.15 m and maximum 6 m [from S5] (Roborock LDS datasheet, analysis); draft: 0.12 - 8.00 m. Noise 0.015 m [draft] (triangulation noise grows with distance). Rate 5 Hz = 300 RPM [draft; S5 analysis]. Samples: 360, 1 degree [draft; S5 analysis]. -->
+      <!-- Position [x, y, z] [from S5] (0.031 m ahead of the origin [analysis]; +0.030 [photo]); unverified on the S6 Pure; draft: x = -0.045. Minimum range 0.15 m and maximum 6 m [from S5] (Roborock LDS datasheet, analysis); draft: 0.12 - 8.00 m. Rate 5 Hz = 300 RPM [draft; S5 analysis]. Samples: 360, 1 degree [draft; S5 analysis]. -->
       <sensor name="lds" type="lidar">
         <pose>0.031 0 0.088 0 0 0</pose>
+        <!-- Range error, two gaussian parts, each in mm at no distance and mm for each
+             metre: one drawn for every ray, one once a turn. Fitted on what one K10+
+             read at rest on a wall: within a turn about 1 mm at 1 m and 3 mm at 2.5 m;
+             from turn to turn 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m. Not measured on this
+             scanner: the figures of the only one of its class that was.
+             Zero is exact ranges. -->
+        <sim:range_noise>
+          <sim:ray_mm>0 1.2</sim:ray_mm>
+          <sim:turn_mm>2.3 1.8</sim:turn_mm>
+        </sim:range_noise>
         <always_on>true</always_on>
         <update_rate>5</update_rate>
         <lidar>
@@ -140,11 +168,6 @@
             <min>0.15</min>
             <max>6</max>
           </range>
-          <noise>
-            <type>gaussian</type>
-            <mean>0</mean>
-            <stddev>0.015</stddev>
-          </noise>
         </lidar>
         <!-- The lens offset from the axis and the per-sector correction are known only for the S50's turret profile (see robots/s50/robot.sdf); nothing shows that the S6 Pure has the same head, so they are absent: lens on the axis, no correction. -->
       </sensor>

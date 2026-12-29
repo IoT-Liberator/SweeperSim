@@ -47,28 +47,37 @@
         <always_on>true</always_on>
         <update_rate>100</update_rate>
         <imu>
-          <sim:noise_enabled>false</sim:noise_enabled> <!-- true: the Gaussian noise and bias below are applied to the readings (deterministic, from the tick); false: ideal sensor -->
-          <!-- stddev = density x sqrt(rate/2). Density: 0.00015 rad/s/sqrt(Hz). Bias instability: 0.00004 rad/s. -->
+          <sim:noise_enabled>true</sim:noise_enabled>
+          <!-- stddev = density x sqrt(rate/2). Density: 0.00015 rad/s/sqrt(Hz).
+               Bias, estimates of a factory-trimmed part of this class, far inside its
+               datasheet's limits: each run draws one per axis (0.0087 rad/s = 0.5 deg/s,
+               0.1 m/s^2 = 10 mg) and a part that wanders with temperature over 300 s. -->
           <angular_velocity>
             <x>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.001061</stddev>
-                <bias_stddev>0.00004</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </x>
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.001061</stddev>
-                <bias_stddev>0.00004</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </y>
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.001061</stddev>
-                <bias_stddev>0.00004</bias_stddev>
+                <bias_stddev>0.0087</bias_stddev>
+                <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </z>
           </angular_velocity>
@@ -78,29 +87,38 @@
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </x>
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </y>
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
                 <stddev>0.012728</stddev>
-                <bias_stddev>0.0005</bias_stddev>
+                <bias_stddev>0.1</bias_stddev>
+                <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
+                <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
             </z>
           </linear_acceleration>
         </imu>
-        <!-- Accelerometer vibration tied to actuator activity (currently: a wheel commanded or moving). ASSUMED values: in simulation 40 mg RMS was not enough for the firmware and 100 mg was (one run each); NOT measured on a robot. Disabled by default. active_rms and rest_rms are RMS per axis, m/s^2: 0.980665 = 100 mg, 0.0196133 = 2 mg. -->
+        <!-- Vibration of the accelerometer. ESTIMATE from another robot: one K10+ logged 9.1 to 11.0 m/s^2 upright
+             while running, which 0.3 m/s^2 gives. Not measured on this one.
+             RMS per axis in m/s^2, white, while a wheel, a brush or the fan runs
+             (active_rms) and otherwise (rest_rms, 2 mg). -->
         <sim:vibration>
-          <sim:enabled>false</sim:enabled>
-          <sim:active_rms>0.980665</sim:active_rms>
+          <sim:enabled>true</sim:enabled>
+          <sim:active_rms>0.3</sim:active_rms>
           <sim:rest_rms>0.0196133</sim:rest_rms>
         </sim:vibration>
       </sensor>

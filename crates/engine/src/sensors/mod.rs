@@ -7,4 +7,5 @@ pub(crate) mod board_view;
 pub(crate) mod imu;
 pub(crate) mod lidar;
 pub(crate) mod motors;
+mod noise;
 pub(crate) mod switches_and_keys;
