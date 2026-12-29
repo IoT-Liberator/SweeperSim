@@ -56,7 +56,7 @@ import simd
     }
     if changed || darkTints != dark || overhead != depth.overhead {
       for (i, node) in tints.enumerated() {
-        let material = surface(RobotRoomTint.colour(i + 1, dark: dark), RobotRoomTint.inScene)
+        let material = wash(RobotRoomTint.colour(i + 1, dark: dark), RobotRoomTint.inScene)
         material.readsFromDepthBuffer = depth.testsPoints
         material.writesToDepthBuffer = false
         node.geometry?.materials = [material]
@@ -65,7 +65,7 @@ import simd
     }
     if changed || self.colour != colour || overhead != depth.overhead {
       for node in [walls, other, path, pose, floor] {
-        let material = surface(colour, node === other ? 0.6 : node === floor ? 0.22 : 1)
+        let material = wash(colour, node === other ? 0.6 : node === floor ? 0.22 : 1)
         material.readsFromDepthBuffer = depth.testsPoints
         material.writesToDepthBuffer = false
         node.geometry?.materials = [material]
@@ -80,6 +80,14 @@ import simd
     other.simdPosition = walls.simdPosition
     pose.simdPosition = SIMD3<Float>(depth.lift(LidarDepth.pointBias(radius: 0.1)))
     path.simdPosition = SIMD3<Float>(depth.lift(LidarDepth.lineBias))
+  }
+
+  /// Opacity as the material's transparency: SceneKit adds a colour that
+  /// carries its own alpha to what is behind it, and pale paint burns white.
+  private func wash(_ rgb: Int, _ alpha: Double) -> SCNMaterial {
+    let material = surface(rgb)
+    material.transparency = alpha
+    return material
   }
 
   private func rebuild(_ map: RobotMapModel, _ fit: RobotMapFit) {
