@@ -178,6 +178,9 @@ pub struct RobotDescriptor {
     pub choices: Vec<BTreeMap<SlotId, ImageKind>>,
     /// Why the robot's sets hold firmware libraries only.
     pub libraries_only: Option<String>,
+    /// The names of the ports, buses and timers of the board, each under the
+    /// word the views ask for it by; none where the wiring is not described.
+    pub board_names: BTreeMap<&'static str, String>,
     /// The panel keys it has, of `start`, `dock` and `spot`.
     pub buttons: Vec<&'static str>,
     /// The description wires the keys; they are not the software's stand-ins.

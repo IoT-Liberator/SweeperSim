@@ -47,7 +47,9 @@ typedef struct sweepersim_session sweepersim_session;
    libraries the caller brings, or NULL. out receives
    {"version":1,"robots":[...]} once.
    A robot: name, sdf, geometry, profile, libraries_only (why it takes no
-   emulated processor, or null), buttons (the panel keys it has, of start,
+   emulated processor, or null), board_names (the names of the board's ports,
+   buses, timers and clock by the word the views ask for them, {} where its
+   wiring is not described), buttons (the panel keys it has, of start,
    dock and spot), commands (those of the phone app that a run of its flash
    image takes: [{"id", "title": key in the string table}]), library_robot_map (a run of firmware libraries tells the
    robot's own map and path), removable (the parts a hand can take off it: id of bin,
