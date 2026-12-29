@@ -64,22 +64,39 @@ struct ScenePane: View {
   @ObservedObject var lens: SceneCamera
   /// Where the robot, the follow camera and the scanner's beam are drawn from.
   @State private var source = PoseSource()
+  /// The ideal scan of one scene as a scene, or that it cannot be made.
+  @State private var reference: (id: UUID, file: SceneFile?)?
 
   var body: some View {
+    let mode = ui.mapMode(in: run)
+    // A scene without a mesh is its own reference.
+    let wanted = mode == .reference ? ui.sceneFile.flatMap { $0.mesh == nil ? nil : $0 } : nil
+    let made = wanted.flatMap { file in reference?.id == file.comparison.id ? reference : nil }
     ZStack {
-      SceneContent(ui: ui, run: run, lens: lens, source: source)
-        .ignoresSafeArea(.container, edges: .top)
-      SceneOverlays(ui: ui, run: run, lens: lens, source: source)
+      SceneContent(
+        ui: ui, run: run, bump: run.robotLive.bump, lens: lens, source: source, mode: mode,
+        sceneFile: made?.file ?? ui.sceneFile
+      )
+      .ignoresSafeArea(.container, edges: .top)
+      .accessibilityHidden(mode == .alone)
+      if mode == .alone { RobotMapAlone(run: run).padding(.top, 48) }
+      SceneOverlays(
+        ui: ui, run: run, lens: lens, source: source, mode: mode,
+        referenceNote: wanted == nil ? nil : made == nil ? L.mapComputing : made?.file == nil ? L.mapIdealFailed : nil)
     }
     .background(Theme.window)
+    .task(id: wanted?.comparison.id) {
+      guard let wanted, reference?.id != wanted.comparison.id else { return }
+      let height = (try? run.geometry.get())?.lidar?.position[2]
+      let scan = try? await wanted.comparison.load(sceneFile: wanted, scannerHeight: height)
+      reference = (wanted.comparison.id, scan.map(wanted.reference))
+    }
     .onChange(of: ui.sceneFile?.source) {
       // A point frozen in one scene has no meaning in another.
       if lens.fixedCentre != nil { lens.showWholeScene() }
     }
   }
 }
-
-private func clampZoom(_ z: Double) -> Double { min(6, max(0.65, z)) }
 
 /// Freeze the view where the render loop last put it. The POSE sample alone can
 /// be several frames behind the robot on screen.
@@ -93,8 +110,12 @@ private func clampZoom(_ z: Double) -> Double { min(6, max(0.65, z)) }
 private struct SceneContent: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
+  @ObservedObject var bump: BumpMark
   @ObservedObject var lens: SceneCamera
   let source: PoseSource
+  let mode: MapMode
+  /// The scene that is drawn: the one in use, or its ideal scan.
+  let sceneFile: SceneFile?
   @GestureState private var drag = CGSize.zero
   @GestureState private var pinch: CGFloat = 1
 
@@ -104,7 +125,7 @@ private struct SceneContent: View {
   }
 
   var body: some View {
-    if let sceneFile = ui.sceneFile {
+    if let sceneFile {
       GeometryReader { proxy in
         let _ = source.attach(run.snapshots)
         let _ = source.push(pose, scene: "\(sceneFile.source) \(run.robot.value)")
@@ -118,11 +139,13 @@ private struct SceneContent: View {
             sceneFile: sceneFile, camera: camera, pose: at, history: history,
             emitted: history.last?.tick ?? 0,
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
-            active: ui.screen == .simulation, source: source,
+            active: ui.screen == .simulation && mode != .alone, source: source,
             softReader: run.snapshots, geometry: try? ui.geometry.get(), robot: run.robot.description,
             changedParts: run.changedParts,
             meshFault: { [value = run.robot.value] in run.drew(value, meshFault: $0) },
-            robotMap: ui.showRobotMap && run.tellsMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
+            robotMap: mode.robotMapInFull || ui.showRobotMap && run.tellsMap
+              ? .init(model: run.robotMap, revision: run.robotMapRevision, full: mode.robotMapInFull) : nil,
+            bumped: ui.showContacts && bump.time != nil,
             cloud: ui.showCloud ? run.cloud : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )
@@ -144,7 +167,7 @@ private struct SceneContent: View {
             .simultaneousGesture(
               MagnificationGesture()
                 .updating($pinch) { value, state, _ in state = value }
-                .onEnded { lens.zoom = clampZoom(lens.zoom * $0) }
+                .onEnded { lens.zoom(by: $0) }
             )
             .accessibilityElement()
             .accessibilityLabel(Text(sceneDescription))
@@ -157,8 +180,15 @@ private struct SceneContent: View {
       // did not paint a label again after the view changed, until something else
       // changed it.
       .overlay {
-        GeometryReader { proxy in labels(sceneFile, camera(sceneFile, proxy.size)) }
-          .clipped().allowsHitTesting(false)
+        GeometryReader { proxy in
+          let made = camera(sceneFile, proxy.size)
+          FollowShift(source: source, camera: made, sample: pose ?? sceneFile.start) { shifted in
+            SceneNames(
+              ui: ui, run: run, bump: bump, sceneFile: sceneFile, camera: shifted, pose: pose ?? sceneFile.start,
+              fullMap: mode.robotMapInFull)
+          }
+        }
+        .clipped().allowsHitTesting(false)
       }
       .overlay(alignment: .bottom) {
         if let why = sceneFile.meshViewProblem {
@@ -186,36 +216,9 @@ private struct SceneContent: View {
   private func camera(_ sceneFile: SceneFile, _ size: CGSize) -> SceneProjection {
     SceneProjection(
       sceneFile: sceneFile, size: size, pose: pose ?? sceneFile.start, quarter: lens.quarter,
-      overhead: lens.overhead, zoom: clampZoom(lens.zoom * pinch),
+      overhead: lens.overhead, zoom: SceneCamera.clamped(lens.zoom * pinch),
       pan: CGSize(width: lens.pan.width + drag.width, height: lens.pan.height + drag.height),
       follow: lens.follow && pose != nil, fixedCentre: lens.fixedCentre)
-  }
-
-  /// The dock's name and the robot's room numbers, where the scene has them.
-  private func labels(_ sceneFile: SceneFile, _ camera: SceneProjection) -> some View {
-    let at = pose ?? sceneFile.start
-    return ZStack {
-      if let dock = sceneFile.dock {
-        FollowShift(source: source, camera: camera, sample: at) { shifted in
-          Label(L.sceneDock, systemImage: "bolt.fill")
-            .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-            .position(shifted.project(dock[0], dock[1], 0.1))
-        }
-      }
-      if ui.showRobotMap, let rooms = run.robotMap.rooms, let fit = run.robotMap.fit {
-        FollowShift(source: source, camera: camera, sample: at) { shifted in
-          ForEach(rooms.labels, id: \.id) { label in
-            let at = fit.scene(rooms.centreMM(label))
-            Text("\(label.id)").font(.caption.weight(.bold).monospacedDigit())
-              .padding(.horizontal, 6).padding(.vertical, 3)
-              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-              .position(shifted.project(at.x, at.y, 0.1))
-              .accessibilityLabel(Text("\(L.mapRooms) \(label.id)"))
-          }
-        }
-      }
-    }
   }
 
   private var sceneDescription: String {
@@ -237,40 +240,61 @@ private struct SceneOverlays: View {
   let run: RobotRun
   @ObservedObject var lens: SceneCamera
   let source: PoseSource
+  let mode: MapMode
+  /// Why the ideal scan is not drawn yet.
+  let referenceNote: String?
 
   var body: some View {
     VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 12) {
         VStack(alignment: .leading, spacing: 8) {
-          LayerChips(ui: ui, run: run)
-          if run.isBench {
-            Label(L.mcuStandingStill, systemImage: "cpu")
-              .font(.caption).foregroundStyle(.secondary)
-              .fixedSize(horizontal: false, vertical: true)
-              .padding(.horizontal, 8).padding(.vertical, 4)
-              .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10))
-          }
-          if ui.showMainBrush || ui.showSideBrush { brushLegend }
-          if ui.showRobotMap && run.tellsMap && run.robotMap.fit == nil {
-            Label(RobotMapText.alignment(run.robotMap), systemImage: "map")
-              .font(.caption).foregroundStyle(.secondary)
-              .padding(.horizontal, 8).padding(.vertical, 4)
-              .glassEffect(.regular, in: Capsule())
+          if mode != .alone { LayerChips(ui: ui, run: run) }
+          if run.isBench { note(L.mcuStandingStill, "cpu") }
+          if mode != .alone {
+            if ui.showMainBrush || ui.showSideBrush { brushLegend }
+            if ui.showRobotMap && run.tellsMap || mode.robotMapInFull, run.robotMap.fit == nil {
+              note(RobotMapText.alignment(run.robotMap), "map")
+            }
+            if mode == .reference { note(referenceNote ?? L.mapIdealLegend, "ruler") }
           }
         }
         Spacer(minLength: 0)
         VStack(alignment: .trailing, spacing: 8) {
-          viewPicker
-          ZoomControls(run: run, lens: lens, source: source)
+          if mode != .alone {
+            viewPicker
+            ZoomControls(run: run, lens: lens, source: source)
+          }
+          mapMenu
         }
       }
       Spacer(minLength: 0)
       HStack(alignment: .bottom) {
-        if run.tellsMap { RobotMapInset(ui: ui, run: run) }
+        if run.tellsMap && mode == .scene { RobotMapInset(ui: ui, run: run) }
         Spacer(minLength: 0)
       }
     }
     .padding(12)
+  }
+
+  private func note(_ text: String, _ symbol: String) -> some View {
+    Label(text, systemImage: symbol)
+      .font(.caption).foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 8).padding(.vertical, 4)
+      .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10))
+  }
+
+  private var mapMenu: some View {
+    Menu {
+      MapMenuItems(ui: ui, run: run)
+    } label: {
+      Label(mode == .scene ? L.mapFloor : mode.title, systemImage: "map").font(.callout)
+    }
+    .menuStyle(.borderlessButton).fixedSize()
+    .padding(.horizontal, 10).frame(minHeight: 32).glassEffect(.regular, in: Capsule())
+    .help(L.mapFloor)
+    .accessibilityLabel(Text(L.mapFloor))
+    .accessibilityValue(Text(mode.title))
   }
 
   private var brushLegend: some View {
@@ -306,35 +330,43 @@ private struct LayerChips: View {
   let run: RobotRun
 
   var body: some View {
+    let toggles = LayerToggles(ui: ui, run: run)
     GlassEffectContainer(spacing: 6) {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 6) {
-          trackLayers
-          otherLayerChips
+          toggles.tracks
+          toggles.others
         }
         .toggleStyle(ChipToggleStyle()).fixedSize()
         .padding(4).glassEffect(.regular, in: Capsule())
         VStack(alignment: .leading, spacing: 6) {
-          HStack(spacing: 6) { trackLayers }
+          HStack(spacing: 6) { toggles.tracks }
             .padding(4).glassEffect(.regular, in: Capsule())
-          HStack(spacing: 6) { otherLayerChips }
+          HStack(spacing: 6) { toggles.others }
             .padding(4).glassEffect(.regular, in: Capsule())
         }
         .toggleStyle(ChipToggleStyle()).fixedSize()
-        Menu(L.layerGroup) {
-          trackLayers
-          otherLayers
-          mapLayer
-        }
-        .menuStyle(.borderlessButton).fixedSize()
-        .padding(.horizontal, 10).frame(minHeight: 32).glassEffect(.regular, in: Capsule())
+        Menu(L.layerGroup) { toggles }
+          .menuStyle(.borderlessButton).fixedSize()
+          .padding(.horizontal, 10).frame(minHeight: 32).glassEffect(.regular, in: Capsule())
       }
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(L.layerGroup))
   }
+}
 
-  @ViewBuilder private var trackLayers: some View {
+/// The scene's layers, as the chips over the scene and the menus offer them.
+struct LayerToggles: View {
+  @ObservedObject var ui: RobotUI
+  let run: RobotRun
+
+  var body: some View {
+    tracks
+    others
+  }
+
+  @ViewBuilder var tracks: some View {
     let main = ui.brushControls?.main == true
     let side = ui.brushControls?.side == true
     let mainTip = main ? "\(L.brushBand)\n\(L.brushEstimated)" : L.brushNoMain
@@ -346,26 +378,46 @@ private struct LayerChips: View {
       .disabled(!side).help(sideTip).accessibilityHint(Text(sideTip))
   }
 
-  @ViewBuilder private var otherLayers: some View {
+  @ViewBuilder var others: some View {
     Toggle(L.layerLidar, isOn: $ui.showLidar)
     Toggle(L.layerCloud, isOn: $ui.showCloud)
       .help(L.layerCloudHelp).accessibilityHint(Text(L.layerCloudHelp))
+    if run.tellsMap {
+      Toggle(L.mapTitle, isOn: $ui.showRobotMap)
+        .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain))
+        .disabled(run.isBench)
+        .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")
+    }
+    Toggle(L.layerContacts, isOn: $ui.showContacts)
+    Toggle(L.layerZones, isOn: $ui.showZones)
+      .disabled(ui.sceneFile?.segments.isEmpty != false)
   }
+}
 
-  @ViewBuilder private var mapLayer: some View {
-    if run.tellsMap { mapToggle }
-  }
+/// The map modes and the two windows, for the menu over the scene and the View
+/// menu.
+struct MapMenuItems: View {
+  @ObservedObject var ui: RobotUI
+  let run: RobotRun
+  @Environment(\.openWindow) private var openWindow
 
-  private var mapToggle: some View {
-    Toggle(L.mapTitle, isOn: $ui.showRobotMap)
+  var body: some View {
+    if run.tellsMap {
+      Picker(L.mapFloor, selection: $ui.mapMode) {
+        ForEach(MapMode.allCases) { Text($0.title).tag($0) }
+      }
+      .pickerStyle(.inline)
       .disabled(run.isBench)
-      .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")
+      Divider()
+      Button(L.mapWindow) { openWindow(id: MapWindowID.map) }
+        .disabled(run.isBench)
+    }
+    Button(L.mapScope) { openWindow(id: MapWindowID.scope) }
   }
+}
 
-  @ViewBuilder private var otherLayerChips: some View {
-    otherLayers
-    mapLayer.toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain))
-  }
+enum MapWindowID {
+  static let map = "map", scope = "scope"
 }
 
 private struct ZoomControls: View {
@@ -386,7 +438,7 @@ private struct ZoomControls: View {
         }
         Divider().frame(height: 16)
       }
-      iconButton("minus", L.viewZoomOut) { lens.zoom = clampZoom(lens.zoom / 1.3) }
+      iconButton("minus", L.viewZoomOut) { lens.zoom(by: 1 / 1.3) }
       Button(action: lens.showWholeScene) {
         Text(L.viewZoomValue(percent: Int((lens.zoom * 100).rounded()))).font(.callout.monospacedDigit())
           .frame(minWidth: 44, minHeight: 24)
@@ -394,7 +446,7 @@ private struct ZoomControls: View {
       .buttonStyle(.plain).help(L.viewFit)
       .accessibilityLabel(Text(L.viewFit))
       .accessibilityValue(Text(L.viewZoomSpoken(percent: Int((lens.zoom * 100).rounded()))))
-      iconButton("plus", L.viewZoomIn) { lens.zoom = clampZoom(lens.zoom * 1.3) }
+      iconButton("plus", L.viewZoomIn) { lens.zoom(by: 1.3) }
       Divider().frame(height: 16)
       let following = lens.follow && run.hasPose
       Toggle(isOn: Binding(

@@ -9,14 +9,19 @@ import simd
   struct Input {
     let model: RobotMapModel
     let revision: Int
+    /// With the robot's free floor, not only its walls and rooms.
+    var full = false
   }
 
   let root = SCNNode()
   let walls = SCNNode(), other = SCNNode(), path = SCNNode(), pose = SCNNode()
+  /// The free floor outside the rooms, while the map is laid over in full.
+  let floor = SCNNode()
   /// The floor of the robot's rooms, one node per tint.
   let tints = RobotRoomTint.light.map { _ in SCNNode() }
   private var darkTints: Bool?
   private var revision: Int?
+  private var full = false
   private var colour: Int?
   private var overhead: Bool?
 
@@ -32,7 +37,7 @@ import simd
       node.renderingOrder = SceneOrder.map
       root.addChildNode(node)
     }
-    for node in tints {
+    for node in tints + [floor] {
       node.renderingOrder = SceneOrder.roomTint
       root.addChildNode(node)
     }
@@ -44,10 +49,10 @@ import simd
       return
     }
     if root.isHidden { root.isHidden = false }
-    let changed = revision != input.revision
+    let changed = revision != input.revision || full != input.full
     if changed {
+      (revision, full) = (input.revision, input.full)
       rebuild(input.model, fit)
-      revision = input.revision
     }
     if changed || darkTints != dark || overhead != depth.overhead {
       for (i, node) in tints.enumerated() {
@@ -59,8 +64,8 @@ import simd
       darkTints = dark
     }
     if changed || self.colour != colour || overhead != depth.overhead {
-      for node in [walls, other, path, pose] {
-        let material = surface(colour, node === other ? 0.6 : 1)
+      for node in [walls, other, path, pose, floor] {
+        let material = surface(colour, node === other ? 0.6 : node === floor ? 0.22 : 1)
         material.readsFromDepthBuffer = depth.testsPoints
         material.writesToDepthBuffer = false
         node.geometry?.materials = [material]
@@ -106,6 +111,31 @@ import simd
       }
     }
     for (node, floor) in zip(tints, floors) { node.geometry = floor.geometry() }
+    var free = Mesh()
+    if full, let grid = map.grid {
+      // As the tints: one quad per run of free cells without a room.
+      let half = grid.cellMM / 2000
+      let across = forward * half, up = left * half
+      for row in 0..<grid.height {
+        func isFree(_ column: Int) -> Bool {
+          grid.cells[row * grid.width + column] == RobotMapGrid.free
+            && (map.rooms?.room(column: column, row: row) ?? 0) == 0
+        }
+        var start = 0
+        while start < grid.width {
+          var end = start + 1
+          let kind = isFree(start)
+          while end < grid.width, isFree(end) == kind { end += 1 }
+          if kind {
+            let a = fit.scene(grid.centreMM(start, row)) - across
+            let b = fit.scene(grid.centreMM(end - 1, row)) + across
+            free.quad(vertex(a - up), vertex(b - up), vertex(b + up), vertex(a + up))
+          }
+          start = end
+        }
+      }
+    }
+    floor.geometry = free.geometry()
     if let grid = map.grid {
       let radius = Self.radius(cellMM: grid.cellMM)
       let x = forward * radius, y = left * radius

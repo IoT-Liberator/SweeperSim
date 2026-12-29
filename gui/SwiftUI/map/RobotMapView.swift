@@ -48,6 +48,15 @@ enum RobotMapText {
     return parts.joined(separator: " · ")
   }
 
+  /// The size of the map, the poses that fit it and how well, or why not yet.
+  static func summary(_ map: RobotMapModel) -> String {
+    guard let grid = map.grid else { return L.mapWaiting }
+    let fit =
+      map.fit.map { L.mapFit(rms: String(format: "%.2f", $0.rms * 100), peak: String(format: "%.2f", $0.peak * 100)) }
+      ?? alignment(map)
+    return "\(L.mapSize(width: String(grid.width), height: String(grid.height), n: map.pairCount)) · \(fit)"
+  }
+
   /// How well the robot's map lines up with the scene, or why it does not yet.
   static func alignment(_ map: RobotMapModel) -> String {
     if map.unplaced { return L.mapUnplaced }

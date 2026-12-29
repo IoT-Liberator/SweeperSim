@@ -2,6 +2,18 @@
 import AppKit
 import SwiftUI
 
+/// The map windows show the run of the main window and close with it.
+private struct ClosesMapWindows: ViewModifier {
+  @Environment(\.dismissWindow) private var dismissWindow
+
+  func body(content: Content) -> some View {
+    content.onDisappear {
+      dismissWindow(id: MapWindowID.map)
+      dismissWindow(id: MapWindowID.scope)
+    }
+  }
+}
+
 @main
 struct SweeperSimApp: App {
   @NSApplicationDelegateAdaptor(Lifecycle.self) var app
@@ -38,7 +50,7 @@ struct SweeperSimApp: App {
     Window(L.appName, id: "robot") {
       Group {
         if let ui {
-          RobotWindow(ui: ui)
+          RobotWindow(ui: ui).modifier(ClosesMapWindows())
         } else if let failure {
           ContentUnavailableView {
             Label(L.errorRobotDescription, systemImage: "exclamationmark.triangle")
@@ -66,5 +78,20 @@ struct SweeperSimApp: App {
       }
       if let ui { RobotCommands(ui: ui) }
     }
+    mapWindow(L.mapWindow, id: MapWindowID.map) { MapWindow(ui: $0) }
+    mapWindow(L.mapScope, id: MapWindowID.scope) { ScopeWindow(ui: $0) }
+  }
+
+  /// A further window, open only when asked for.
+  private func mapWindow<Content: View>(
+    _ title: String, id: String, @ViewBuilder content: @escaping (RobotUI) -> Content
+  ) -> some Scene {
+    Window(title, id: id) {
+      if let ui { content(ui) }
+    }
+    .defaultSize(width: 760, height: 610)
+    .defaultLaunchBehavior(.suppressed)
+    .restorationBehavior(.disabled)
+    .commandsRemoved()
   }
 }

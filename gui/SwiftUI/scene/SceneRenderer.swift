@@ -268,6 +268,10 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   private var trailChunks = [TrailChunk]()
   private var trailWidth: Double?
   private let tail = SCNNode(), beam = SCNNode()
+  /// The pressed bumper's arc; it goes with the chassis.
+  let bumper = SCNNode()
+  /// The shell's radius and how far its centre is ahead of the pose.
+  private let shell: (radius: Double, ahead: Double)
   private let driver: FrameDriver
   private var source: PoseSource?
   private var continuous = false
@@ -278,6 +282,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?, robot: URL?,
        library: URL? = ViewRuntime.bundled, meshFault: (@MainActor (String?) -> Void)? = nil) {
     chassis = sceneRobot(geometry)
+    shell = (geometry?.radius ?? 0.17, geometry.map { Double($0.shellCentre(x: 0, y: 0, yaw: 0).x) } ?? 0)
     self.sceneFile = sceneFile
     self.theme = theme
     materials = Self.layerMaterials(theme, mesh: sceneFile.hasDisplay)
@@ -307,6 +312,8 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
       root.addChildNode(marker)
       dockMarker = marker
     }
+    bumper.renderingOrder = SceneOrder.ring
+    chassis.addChildNode(bumper)
     root.addChildNode(chassis)
     root.addChildNode(robotMap.root)
     if let robot, let library, let place = chassis.childNodes.first {
@@ -578,6 +585,20 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
       lines[.ring]!.stroke(
         ring * cos(phi), ring * sin(phi), ring * cos(end), ring * sin(end), scale * 1.6, 0.035)
     }
+    var arc = Mesh()
+    if view.bumped {
+      // Just outside the shell, so that it does not hide the arc.
+      let radius = shell.radius + 0.0055
+      for i in 0..<24 {
+        let a = Double(i) * .pi / 24 - .pi / 2, b = a + .pi / 24
+        arc.stroke(
+          shell.ahead + radius * cos(a), radius * sin(a), shell.ahead + radius * cos(b), radius * sin(b),
+          4 * scale, 0.07)
+      }
+    }
+    let red = surface(theme.lip)
+    red.readsFromDepthBuffer = false
+    bumper.geometry = arc.geometry(red)
     updateTrail(view.showTrail ? view.history.trail : [], scale: scale)
     // The trail's layer owns persistent chunks, independent of LiDAR redraws.
     for layer in SceneLayer.allCases where layer != .trail {

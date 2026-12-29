@@ -60,6 +60,9 @@ struct RobotCommands: Commands {
           .disabled(!RobotScreen.offered(mcuViews: run.hasMCUViews).contains(screen))
       }
       Divider()
+      Menu(L.layerGroup) { LayerToggles(ui: ui, run: run) }
+      Menu(L.mapFloor) { MapMenuItems(ui: ui, run: run) }
+      Divider()
       Button(ui.inspectorShown ? L.menuHideInspector : L.menuShowInspector) {
         ui.inspectorShown.toggle()
       }
