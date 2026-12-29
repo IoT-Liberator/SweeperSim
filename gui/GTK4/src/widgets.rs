@@ -296,6 +296,16 @@ impl Log {
     fn go_on(&self) {
         if self.follows.get() {
             let b = self.view.buffer();
+            // Text that fits stands at the top: scrolling to its end would move
+            // it by the view's margins and cut the first line.
+            let (last, high) = self.view.line_yrange(&b.end_iter());
+            let margins = self.view.top_margin() + self.view.bottom_margin();
+            if let Some(a) = self.view.vadjustment() {
+                if f64::from(last + high + margins) <= a.page_size() {
+                    a.set_value(0.);
+                    return;
+                }
+            }
             // A mark, as the new lines have no height yet: GTK scrolls to a mark
             // once they do, and to a place in the text at once, too short.
             let end = b

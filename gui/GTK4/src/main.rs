@@ -280,6 +280,12 @@ fn main() -> glib::ExitCode {
         eprintln!("{e}");
         std::process::exit(2)
     });
+    // GTK draws with Vulkan where it can. With Mesa's drivers for older NVIDIA cards
+    // the tiles of a picture that OpenGL drew, as our 3D views are, then come out of
+    // place; drawn with OpenGL throughout they do not.
+    if std::env::var_os("GSK_RENDERER").is_none() {
+        std::env::set_var("GSK_RENDERER", "ngl");
+    }
     let app = adw::Application::builder()
         .application_id("org.iot_liberator.SweeperSim")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
