@@ -55,8 +55,10 @@ final class RobotRun {
   var hasMcuConsole: Bool { motorController || mcuChannel != nil }
   /// The channel that feeds it, as this run names it.
   private(set) var mcuChannel: String?
-  /// The emulated board has that processor, and the views of it.
-  var hasMCUViews: Bool { hasBoard && motorController }
+  /// The description gives the robot that processor, whatever runs it.
+  var hasMCUViews: Bool { motorController }
+  /// Its pins are there to analyze: on an emulated board and on the bench.
+  var hasAnalyzer: Bool { hasBoard && motorController }
   private var linuxForm: RobotCatalog.Form? { hasLinux ? setup.linuxOption.form : nil }
   /// The run tells the robot's own map.
   var tellsMap: Bool {
@@ -84,8 +86,8 @@ final class RobotRun {
   var isBench: Bool { setup.isBench }
   var localMCU: Bool { hasBoard && setup.effectiveMCU == .library }
   var mcuFile: String? {
-    guard hasBoard else { return nil }
-    return setup.file(localMCU ? .mcuLibrary : .mcuImage, bundled)?.lastPathComponent
+    let file: SetupFile = !hasBoard && setup.usesWholeRobot ? .robotLibrary : localMCU || !hasBoard ? .mcuLibrary : .mcuImage
+    return setup.file(file, bundled)?.lastPathComponent
   }
   var modelName: String { robot.value }
   /// Why a mesh file of a robot that was drawn is not, until it is read.
@@ -202,7 +204,7 @@ final class RobotRun {
   /// `viewNeedsTrace` and `recordMCU`.
   var traceMCU = false {
     didSet {
-      guard traceMCU != oldValue, boardRun, commandable else { return }
+      guard traceMCU != oldValue, !isBenchRun, commandable else { return }
       if traceMCU { traceGaps.start(at: mcuNow) } else { traceGaps.stop(at: mcuNow) }
       send(.trace(traceMCU))
     }
@@ -220,7 +222,7 @@ final class RobotRun {
   /// What the views of the motion processor show of it, with the robot's latest
   /// live `sample`.
   func mcuOutputs(_ sample: RobotLiveV1?) -> McuOutputs {
-    McuOutputs(bench: isBench ? bench : nil, sample: hasBoard ? sample : nil)
+    McuOutputs(bench: isBench ? bench : nil, sample: sample)
   }
   private var mcuNow: UInt64 { max(physics.latest?.ticks ?? 0, recording.all.last?.tick ?? 0) }
   /// The traced transfers of this run, newest two million at most. Reading them
@@ -612,8 +614,10 @@ final class RobotRun {
     self.link = link
     let asked = speed
     var first = [SessionCommand]()
-    if boardRun {
+    if !isBenchRun {
       if traceMCU { first.append(.trace(true)) } else { traceGaps.stop(at: 0) }
+    }
+    if boardRun {
       if hasLinux, let robotMapPeriod { first.append(.robotMap(robotMapPeriod)) }
     }
     first.append(.start)

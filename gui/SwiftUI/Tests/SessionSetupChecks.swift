@@ -145,6 +145,7 @@ extension SessionChecks {
     precondition(SessionSetup(robot: s50, bundled: full).refusal(full) == nil)
 
     try checkOneProcessor(full: full, image: flash)
+    checkMotorControllerInLibraries(full: full)
 
     // A robot change: libraries only, and the S50 finds its choices again.
     precondition(RobotChoice.all.map(\.title) == RobotRecord.all.map(\.title) && RobotChoice.all.count >= 3)
@@ -366,6 +367,17 @@ extension SessionChecks {
     }
     precondition(opened > RobotChoice.all.count)
     print("CHOICES_OPEN_OK \(opened) configurations")
+  }
+
+  /// A robot with a motor controller has its views whatever runs it; the pins
+  /// are analyzed on an emulated board.
+  @MainActor static func checkMotorControllerInLibraries(full: BundledImages) {
+    let run = RobotRun(bundled: full)
+    var libraries = SessionSetup(robot: RobotChoice.resolve("roborock_s50"), bundled: full)
+    libraries.choose(ap: .library)
+    libraries.choose(mcu: .library)
+    run.apply(libraries)
+    precondition(run.setup.usesFirmware && run.hasMCUViews && !run.hasAnalyzer && run.mcuFile != nil)
   }
 
   /// A robot with one processor takes a library or its image, and its run has

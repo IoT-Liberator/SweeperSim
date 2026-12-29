@@ -23,7 +23,7 @@ struct DockView: View {
 
   /// The panels this run has.
   private var tabs: [Tab] {
-    Tab.allCases.filter { ($0 != .mcu || run.hasMcuConsole) && ($0 != .analyzer || run.hasMCUViews) }
+    Tab.allCases.filter { ($0 != .mcu || run.hasMcuConsole) && ($0 != .analyzer || run.hasAnalyzer) }
   }
   /// The chosen tab, or the first one where the run does not have that.
   private var shown: Tab { tabs.contains(tab) ? tab : .linux }
@@ -48,21 +48,21 @@ struct DockView: View {
           }
         } else {
           // The analyzer takes what the consoles leave; without it they share the dock.
-          let console = run.hasMCUViews ? min(340, max(230, geometry.size.width * 0.23)) : nil
+          let console = run.hasAnalyzer ? min(340, max(230, geometry.size.width * 0.23)) : nil
           HStack(spacing: 0) {
             LinuxConsolePanel(run: run).frame(width: console)
             if run.hasMcuConsole {
               Divider()
               McuConsolePanel(run: run).frame(width: console)
             }
-            if run.hasMCUViews {
+            if run.hasAnalyzer {
               Divider()
               AnalyzerPanel(ui: ui, run: run, state: ui.analyzer)
             }
           }
         }
       }
-      .onChange(of: run.hasMCUViews && (!compact || tab == .analyzer), initial: true) { _, visible in
+      .onChange(of: run.hasAnalyzer && (!compact || tab == .analyzer), initial: true) { _, visible in
         ui.analyzerVisible = visible
       }
     }
