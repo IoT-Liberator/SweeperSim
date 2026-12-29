@@ -239,6 +239,7 @@ fn parse() -> Result<(Settings, Option<String>), String> {
         };
         match key.as_str() {
             "--last-board" => cfg = Settings::load(&profile())?,
+            "--robot" => cfg.robot = value()?,
             "--scene" => cfg.scene = value()?.into(),
             "--library" => cfg.whole = value()?.into(),
             "--mcu" => cfg.mcu = value()?.into(),

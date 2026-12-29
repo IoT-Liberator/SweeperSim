@@ -99,7 +99,6 @@ pub(crate) fn model_page(
     bar.append(&rollers);
     stage_shell.append(&bar);
     let camera = bx(H, 4);
-    camera.set_halign(gtk::Align::End);
     for (icon, name, act) in [
         (
             "object-rotate-left-symbolic",
@@ -138,7 +137,8 @@ pub(crate) fn model_page(
         &s::view_reset_camera(),
         |s| s.camera.preset(0),
     ));
-    stage_shell.append(&camera);
+    tools.append(&flex());
+    tools.append(&camera);
     let caption = label("", "caption");
     caption.set_wrap(true);
     stage_shell.append(&caption);
