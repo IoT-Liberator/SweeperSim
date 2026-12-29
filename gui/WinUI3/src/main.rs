@@ -30,8 +30,8 @@ use naui_winui3::Microsoft::UI::{
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    background::Pending, parts::Removable, play, refresh::Stands, Opened, Opening, Play, Session,
-    Settings,
+    background::Pending, choices, parts::Removable, play, refresh::Stands, Opened, Opening, Play,
+    Session, Settings,
 };
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
@@ -250,8 +250,8 @@ impl Screen {
             }
             "Live" => get::<Slider>(&self.root, "Review")?.SetValue2(1000.)?,
             "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
-            "Minus" => self.scene_view.zoom = (self.scene_view.zoom * 0.8).max(0.25),
-            "Plus" => self.scene_view.zoom = (self.scene_view.zoom * 1.25).min(24.),
+            "Minus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 0.8),
+            "Plus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 1.25),
             "TurnLeft" => self.scene_view.angle += std::f64::consts::FRAC_PI_2,
             "TurnRight" => self.scene_view.angle -= std::f64::consts::FRAC_PI_2,
             "Options" | "CloseOptions" => {

@@ -6,11 +6,17 @@ set -eu
 data="$(dirname "$0")/../gui/shared/data"
 # plutil prints an array of numbers as Swift writes one.
 array() { plutil -extract "$2" json -o - "$data/$1.json"; }
+number() { plutil -extract "$2" raw -o - "$data/$1.json"; }
 cat > "$1" <<SWIFT
 // Written from gui/shared/data by tools/swift-data.sh.
 enum SharedData {
   static let speeds: [Double] = $(array controls speeds)
   static let analyzerSpansMS: [UInt64] = $(array controls analyzer_spans_ms)
+  static let zoomMin: Double = $(number controls zoom_min)
+  static let zoomMax: Double = $(number controls zoom_max)
+  static let mapModes: [String] = $(array controls map_modes)
+  static let scopeRanges: [Double] = $(array controls scope_ranges_m)
+  static let scopeRange: Double = $(number controls scope_range_m)
   static let roomTintsLight: [[Int]] = $(array palette room_tints_light)
   static let roomTintsDark: [[Int]] = $(array palette room_tints_dark)
 }

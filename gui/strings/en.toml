@@ -215,6 +215,7 @@ loading = "Loading the scene…"
 pose = { args = { x = "str", y = "str", deg = "str" }, text = "X {x} m · Y {y} m · yaw {deg}°" }
 choose_robot = { text = "Choose robot", title = "Choose Robot" }
 hint = "Scene · drag to pan, scroll to zoom"
+bump = { args = { time = "str" }, text = "BUMP · {time} s", comment = "Mark beside the robot while its bumper is pressed" }
 
 [brush]
 estimates = "Brush coverage"
@@ -265,13 +266,13 @@ hide = "Hide the robot map"
 fit = { args = { rms = "str", peak = "str" }, text = "error {rms} cm RMS, {peak} cm peak" }
 size = { args = { width = "str", height = "str", n = "int" }, plural = "n", one = "{width} × {height} · {n} pose", other = "{width} × {height} · {n} poses" }
 no_linux = "This run has no Linux CPU, so there is no robot map."
+scope_status = { args = { rpm = "str", rays = "str" }, text = "{rpm} rpm · {rays}" }
 reference_slam = "LiDAR reference and SLAM"
 scene_and_slam = "Scene and SLAM"
 registered = { text = "Registered map", title = "Registered Map" }
 window = { text = "Map window", title = "Map Window" }
 scope = { text = "LiDAR scope", title = "LiDAR Scope" }
 floor = "Floor view"
-reference = "LiDAR reference"
 
 [robot]
 sensors_from = "Sensors from the robot description"

@@ -8,6 +8,11 @@ use std::sync::OnceLock;
 struct Controls {
     speeds: Vec<f64>,
     analyzer_spans_ms: Vec<u64>,
+    zoom_min: f64,
+    zoom_max: f64,
+    map_modes: Vec<String>,
+    scope_ranges_m: Vec<f64>,
+    scope_range_m: f64,
 }
 #[derive(Deserialize)]
 pub(crate) struct Palette {
@@ -36,6 +41,31 @@ pub fn speeds() -> &'static [f64] {
 pub fn span(index: usize) -> f64 {
     let ms = &controls().analyzer_spans_ms;
     ms[index.min(ms.len() - 1)] as f64 / 1000.
+}
+/// `zoom` held within the range of the scene's zoom.
+pub fn zoom(zoom: f64) -> f64 {
+    zoom.clamp(controls().zoom_min, controls().zoom_max)
+}
+/// The map modes, in the order of `SceneView::map`.
+pub fn map_mode_labels() -> Vec<String> {
+    let label = |key: &String| match key.as_str() {
+        "scene_and_slam" => s::map_scene_and_slam(),
+        "title" => s::map_title(),
+        "registered" => s::map_registered(),
+        "reference_slam" => s::map_reference_slam(),
+        other => panic!("data/controls.json: map mode {other}"),
+    };
+    controls().map_modes.iter().map(label).collect()
+}
+/// The LiDAR scope's ranges in metres.
+pub fn scope_ranges() -> &'static [f64] {
+    &controls().scope_ranges_m
+}
+/// Which of them the scope opens with.
+pub fn scope_range_index() -> usize {
+    let chosen = controls().scope_range_m;
+    let at = scope_ranges().iter().position(|&m| m == chosen);
+    at.expect("data/controls.json: scope_range_m")
 }
 pub fn speed_labels() -> Vec<String> {
     let label = |&v: &f64| match v {
@@ -77,6 +107,9 @@ mod tests {
             span_labels(),
             ["1 ms", "5 ms", "20 ms", "100 ms", "1 s", "10 s"]
         );
+        assert_eq!(map_mode_labels().len(), 4);
+        assert_eq!(scope_ranges()[scope_range_index()], 4.);
+        assert!((zoom(0.01) - 0.25).abs() < 1e-9 && (zoom(100.) - 24.).abs() < 1e-9);
         assert_eq!(
             step_labels()[1..],
             ["1 µs", "100 µs", "1 ms", "10 ms", "200 ms"]

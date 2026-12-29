@@ -258,7 +258,7 @@ fn robot(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection, w: f6
         p.label(
             px + 7.,
             py + 5.,
-            &format!("BUMP · {:.2} s", r.ns as f64 / 1e9),
+            &s::scene_bump(&format!("{:.2}", r.ns as f64 / 1e9)),
             Red,
         )
     }

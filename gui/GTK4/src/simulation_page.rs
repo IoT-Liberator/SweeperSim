@@ -13,6 +13,7 @@ use adw::prelude::*;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use gtk::{gio, glib};
+use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::shortcuts;
@@ -106,9 +107,11 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     let percent = label("100%", "caption");
     percent.add_css_class("numeric");
     let minus = action(state, "−", |s| {
-        s.view.zoom = (s.view.zoom * 0.8).max(0.25)
+        s.view.zoom = choices::zoom(s.view.zoom * 0.8)
     });
-    let plus = action(state, "+", |s| s.view.zoom = (s.view.zoom * 1.25).min(24.));
+    let plus = action(state, "+", |s| {
+        s.view.zoom = choices::zoom(s.view.zoom * 1.25)
+    });
     let fit = action(state, &s::view_fit_short(), |s| s.view.reset());
     fit.set_icon_name("zoom-fit-best-symbolic");
     for (b, t) in [
@@ -370,17 +373,9 @@ pub(crate) fn scope_controls(
     win: &adw::ApplicationWindow,
     extra: &gtk::Box,
 ) -> [gtk::Widget; 2] {
-    let mode = combo(
-        state,
-        &[
-            &s::map_scene_and_slam(),
-            &s::map_title(),
-            &s::map_registered(),
-            &s::map_reference_slam(),
-        ],
-        0,
-        |s, i| s.view.map = i,
-    );
+    let maps = choices::map_mode_labels();
+    let maps: Vec<&str> = maps.iter().map(String::as_str).collect();
+    let mode = combo(state, &maps, 0, |s, i| s.view.map = i);
     extra.append(&mode);
     let scopes = bx(H, 6);
     let [map, _] = [(&s::map_window(), false), (&s::map_scope(), true)].map(|(name, laser)| {
@@ -419,15 +414,16 @@ pub fn scope_button(
         window.set(Some(&w));
         let content = bx(V, 3);
         let bar = adw::HeaderBar::new();
-        let maps = [s::map_title(), s::map_registered(), s::map_reference_slam()];
-        let modes = if laser {
-            ["1 m", "2 m", "4 m", "8 m"].to_vec()
+        let labels: Vec<String> = if laser {
+            let ranges = choices::scope_ranges().iter();
+            ranges.map(|m| format!("{m} m")).collect()
         } else {
-            maps.iter().map(String::as_str).collect()
+            choices::map_mode_labels().split_off(1)
         };
+        let modes: Vec<&str> = labels.iter().map(String::as_str).collect();
         let mode = gtk::DropDown::from_strings(&modes);
         if laser {
-            mode.set_selected(2);
+            mode.set_selected(choices::scope_range_index() as u32);
         }
         bar.set_title_widget(Some(&mode));
         content.append(&bar);
@@ -442,7 +438,8 @@ pub fn scope_button(
             let Some(e) = st.run.as_ref() else { return };
             let (w, h) = (width as f64, height as f64);
             if laser {
-                draw::laser(c, e, w, h, 2f64.powi(view.selected() as i32));
+                let range = choices::scope_ranges()[view.selected() as usize];
+                draw::laser(c, e, w, h, range);
             } else {
                 draw::scene(
                     c,

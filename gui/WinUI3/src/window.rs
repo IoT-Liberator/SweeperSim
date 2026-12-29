@@ -57,6 +57,7 @@ pub(crate) fn filled(markup: String) -> String {
     };
     let mut markup = markup
         .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
+        .replace("<!-- MAPS -->", &items(choices::map_mode_labels()))
         .replace("<!-- SPANS -->", &items(choices::span_labels()))
         .replace("<!-- STEPS -->", &items(choices::step_labels()));
     for (name, accelerator) in [

@@ -176,7 +176,7 @@ pub(crate) fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
         if stage {
             ui.camera.scale(f)
         } else {
-            ui.view.zoom = (ui.view.zoom * f).clamp(0.25, 24.);
+            ui.view.zoom = sweepersim_gui_shared::choices::zoom(ui.view.zoom * f);
         }
         glib::Propagation::Stop
     });
