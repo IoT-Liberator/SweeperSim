@@ -109,6 +109,14 @@ pub struct Row {
     pub selected: usize,
 }
 
+/// What the screen says beside a file's field.
+pub struct Field {
+    /// What an empty field stands for, or that the path is the bundled one.
+    pub note: Option<String>,
+    /// The button that puts the field back: its label and what it writes.
+    pub back: Option<(String, PathBuf)>,
+}
+
 /// What the reader changes on the screen, apart from the files.
 pub enum Change<'a> {
     /// Line `.1` of the picker of row `.0`.
@@ -454,6 +462,53 @@ impl Setup {
         }
     }
 
+    /// The example that comes with the app for `file`, if the engine offers one.
+    pub fn bundled(&self, file: File) -> Option<&Path> {
+        let of = |slot: usize| self.processor(slot).map(|p| p.slot.as_str());
+        // On the emulated board the fields take register libraries, of which
+        // there is no example.
+        let slot = match file {
+            File::RobotLibrary => Some("all"),
+            _ if self.is_board() => None,
+            File::McuLibrary => of(MOTION),
+            File::NavigationLibrary => of(LINUX),
+            _ => None,
+        };
+        slot.and_then(|slot| self.robot.offered.get(slot))
+            .map(PathBuf::as_path)
+    }
+
+    /// The note and the way back of the field of `file`, which holds `current`.
+    pub fn field(&self, file: File, current: &Path) -> Field {
+        let bundled = self.bundled(file);
+        let empty = current.as_os_str().is_empty();
+        if let Some(bundled) = bundled {
+            let name = bundled.file_name().unwrap_or_default().to_string_lossy();
+            let is_bundled = current == bundled;
+            return Field {
+                note: is_bundled.then(|| s::settings_bundled_example(&name)),
+                back: (!is_bundled).then(|| (s::btn_use_bundled(), bundled.to_owned())),
+            };
+        }
+        let kernel = file == File::Kernel;
+        let note = empty.then(|| {
+            if kernel {
+                s::settings_kernel_default()
+            } else {
+                s::settings_none_selected()
+            }
+        });
+        let label = if kernel {
+            s::btn_use_default
+        } else {
+            s::btn_clear
+        };
+        Field {
+            note,
+            back: (!empty).then(|| (label(), PathBuf::new())),
+        }
+    }
+
     pub fn offers_map_saving(&self) -> bool {
         self.form(LINUX).is_some_and(|f| f.map_saving)
     }
@@ -467,17 +522,6 @@ impl Setup {
     /// The library fields a change touches: those that are empty or hold an
     /// example that no longer fits get the one that does, if it is there.
     fn suggestions(&self, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
-        let board = self.is_board();
-        let offered = |slot: &str| self.robot.offered.get(slot);
-        let of = |processor: usize| self.processor(processor).and_then(|p| offered(&p.slot));
-        // On the emulated board the fields take register libraries, of which
-        // there is no example.
-        let fitting = |file| match file {
-            File::RobotLibrary => offered("all"),
-            _ if board => None,
-            File::McuLibrary => of(MOTION),
-            _ => of(LINUX),
-        };
         [
             File::RobotLibrary,
             File::McuLibrary,
@@ -487,11 +531,11 @@ impl Setup {
         .filter(|&file| self.shows(file))
         .filter_map(|file| {
             let current = path(file);
-            let fitting = fitting(file);
+            let fitting = self.bundled(file);
             // An example that came with the app gives way; the reader's stays.
             let example = current.parent() == Some(&self.examples);
-            let replace = current.as_os_str().is_empty() || example && fitting != Some(&current);
-            let new = fitting.cloned().unwrap_or_default();
+            let replace = current.as_os_str().is_empty() || example && fitting != Some(current.as_path());
+            let new = fitting.map(Path::to_owned).unwrap_or_default();
             (replace && new != current).then_some((file, new))
         })
         .collect()

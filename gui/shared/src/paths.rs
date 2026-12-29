@@ -29,6 +29,19 @@ pub fn check_output() -> PathBuf {
         std::env::temp_dir().join("sweepersim-probes")
     }
 }
+/// The page that shows a recording, where the program was installed with it.
+pub fn viewer() -> PathBuf {
+    let root = root();
+    // The Windows installer puts it beside the program; a build tree and the
+    // Linux packages keep the folder of the sources.
+    let installed = root.join("Viewer");
+    let folder = if installed.is_dir() {
+        installed
+    } else {
+        root.join("tools").join("telemetry")
+    };
+    folder.join("telemetry-view.html")
+}
 pub fn output() -> PathBuf {
     std::env::current_exe()
         .unwrap()

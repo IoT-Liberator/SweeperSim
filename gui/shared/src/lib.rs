@@ -22,6 +22,7 @@ pub mod parts;
 mod paths;
 pub mod physics;
 pub mod point_cloud;
+pub mod preferences;
 mod reading;
 pub mod readouts;
 mod recording;
@@ -44,13 +45,15 @@ mod test_libraries;
 pub mod timeline;
 mod transfers;
 mod units;
-pub use opening::{play, Opened, Opening, Play};
+pub use opening::{lacks_scene, play, Opened, Opening, Play};
 use paths::{beside, examples};
-pub use paths::{check_output, example, library, output, root};
+pub use paths::{check_output, example, library, output, root, viewer};
 pub use session::Session;
 pub use settings::{scenes, Settings};
 pub use sweepersim_engine::host::{leave_if_library_stuck, PhysicsRow};
 pub use sweepersim_engine::VERSION;
+/// Where the program's source and issues are, as the About boxes link it.
+pub const REPOSITORY: &str = "https://github.com/IoT-Liberator/SweeperSim";
 pub use timeline::{channel_name, CHANNEL_COUNT};
 
 /// The MCU's ticks in a second.
