@@ -6,7 +6,7 @@ use crate::inspector::inspector_action;
 use crate::widgets::off_thread;
 use crate::Shared;
 use adw::prelude::*;
-use gtk::gio;
+use gtk::{gio, glib};
 use std::cell::Cell;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::shortcuts;
@@ -19,21 +19,71 @@ pub fn menu(
     pages: &adw::ViewStack,
     side: &adw::OverlaySplitView,
 ) -> (gtk::MenuButton, PartsMenu) {
-    let menu = gio::Menu::new();
+    let parts = PartsMenu::new(win, st);
     let main = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .tooltip_text(&s::menu_main_tip(&shortcuts::label(shortcuts::MAIN_MENU)))
-        .menu_model(&menu)
+        .menu_model(&items(&parts.section))
         .build();
-    let actions = Actions { app, win, menu };
+    let actions = Actions { app, win };
     session_actions(&actions, st, pages, side);
-    let parts = PartsMenu::new(&actions, st);
     export_actions(&actions, st);
     app_actions(&actions, &main);
     (main, parts)
 }
 
-/// A checkable item for each removable part of the run's robot.
+/// The menu's items by what they are about: the session, the robot, recordings,
+/// the look, and the application.
+fn items(robot: &gio::Menu) -> gio::Menu {
+    let menu = gio::Menu::new();
+    menu.append_section(
+        None,
+        &section(&[
+            ("open", s::menu_open_scene()),
+            ("settings", s::menu_session_settings()),
+            ("stop", s::menu_stop_session()),
+        ]),
+    );
+    menu.append_section(None, robot);
+    menu.append_section(
+        None,
+        &section(&[
+            ("rays", s::menu_export_lidar()),
+            ("transfers", s::menu_export_transfers()),
+            ("viewer", s::menu_viewer()),
+        ]),
+    );
+    let look = gio::Menu::new();
+    look.append_submenu(
+        Some(&s::menu_appearance()),
+        &section(&[
+            ("appearance::system", s::menu_system()),
+            ("appearance::light", s::menu_light()),
+            ("appearance::dark", s::menu_dark()),
+        ]),
+    );
+    menu.append_section(None, &look);
+    menu.append_section(
+        None,
+        &section(&[
+            ("shortcuts", s::menu_shortcuts()),
+            ("about", s::about_item(&s::app_name())),
+            ("quit", s::menu_quit()),
+        ]),
+    );
+    menu
+}
+
+fn section(items: &[(&str, String)]) -> gio::Menu {
+    let section = gio::Menu::new();
+    for (action, title) in items {
+        section.append(Some(title), Some(&format!("win.{action}")));
+    }
+    section
+}
+
+/// The menu's section about the robot, which ends with a checkable item for each
+/// removable part of the run's robot.
 pub struct PartsMenu {
     section: gio::Menu,
     actions: [gio::SimpleAction; 3],
@@ -42,9 +92,13 @@ pub struct PartsMenu {
 }
 
 impl PartsMenu {
-    fn new(Actions { win, menu, .. }: &Actions, st: &Shared) -> Self {
-        let section = gio::Menu::new();
-        menu.append_section(None, &section);
+    /// The items before the parts.
+    const FIXED: [(&'static str, fn() -> String); 2] = [
+        ("sidebar", s::menu_show_robot),
+        ("inspect", s::menu_inspector_window),
+    ];
+
+    fn new(win: &adw::ApplicationWindow, st: &Shared) -> Self {
         let actions = Removable::ALL.map(|part| {
             let action =
                 gio::SimpleAction::new_stateful(&part_action(part), None, &false.to_variant());
@@ -59,7 +113,7 @@ impl PartsMenu {
             action
         });
         Self {
-            section,
+            section: section(&Self::FIXED.map(|(action, title)| (action, title()))),
             actions,
             listed: Default::default(),
         }
@@ -68,7 +122,10 @@ impl PartsMenu {
     pub fn show(&self, items: [Option<Item>; 3]) {
         let listed = items.map(|item| item.is_some());
         if self.listed.replace(listed) != listed {
-            self.section.remove_all();
+            let fixed = Self::FIXED.len() as i32;
+            while self.section.n_items() > fixed {
+                self.section.remove(fixed);
+            }
             for item in items.iter().flatten() {
                 let id = format!("win.{}", part_action(item.part));
                 self.section
@@ -86,25 +143,21 @@ fn part_action(part: Removable) -> String {
     format!("part-{}", part.id())
 }
 
-/// The window's actions, their shortcuts and their menu entries.
+/// The window's actions and their shortcuts.
 struct Actions<'a> {
     app: &'a adw::Application,
     win: &'a adw::ApplicationWindow,
-    menu: gio::Menu,
 }
 
 impl Actions<'_> {
-    fn add(&self, name: &str, title: &str, key: &str, f: Box<dyn Fn()>) {
-        let Actions { app, win, menu } = self;
+    fn add(&self, name: &str, key: &str, f: Box<dyn Fn()>) {
+        let Actions { app, win } = self;
         let action = gio::SimpleAction::new(name, None);
         action.connect_activate(move |_, _| f());
         win.add_action(&action);
         let id = format!("win.{name}");
         if !key.is_empty() {
             app.set_accels_for_action(&id, &[key]);
-        }
-        if !title.is_empty() {
-            menu.append(Some(title), Some(&id));
         }
     }
 }
@@ -124,12 +177,7 @@ fn session_actions(
         ("physics", shortcuts::PHYSICS),
     ] {
         let p = pages.clone();
-        actions.add(
-            name,
-            "",
-            key,
-            Box::new(move || p.set_visible_child_name(name)),
-        );
+        actions.add(name, key, Box::new(move || p.set_visible_child_name(name)));
     }
     for (ch, key) in [
         ('A', shortcuts::PANEL_KEY_A),
@@ -139,7 +187,6 @@ fn session_actions(
         let s = st.clone();
         actions.add(
             &format!("key-{ch}"),
-            "",
             key,
             Box::new(move || s.borrow_mut().key(ch)),
         );
@@ -148,7 +195,6 @@ fn session_actions(
     let w = win.downgrade();
     actions.add(
         "open",
-        &s::menu_open_scene(),
         shortcuts::OPEN_SCENE,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
@@ -166,7 +212,6 @@ fn session_actions(
     let w = win.downgrade();
     actions.add(
         "settings",
-        &s::menu_session_settings(),
         shortcuts::SESSION_SETTINGS,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
@@ -174,17 +219,14 @@ fn session_actions(
             }
         }),
     );
-    let b = side.clone();
-    actions.add(
-        "sidebar",
-        &s::menu_show_robot(),
-        shortcuts::ROBOT_SIDEBAR,
-        Box::new(move || b.set_show_sidebar(!b.shows_sidebar())),
-    );
+    // Checked while the column is there.
+    win.add_action(&gio::PropertyAction::new("sidebar", side, "show-sidebar"));
+    actions
+        .app
+        .set_accels_for_action("win.sidebar", &[shortcuts::ROBOT_SIDEBAR]);
     let inspector = inspector_action(st, win);
     actions.add(
         "inspect",
-        &s::menu_inspector_window(),
         shortcuts::INSPECTOR,
         Box::new(move || inspector.emit_clicked()),
     );
@@ -192,7 +234,6 @@ fn session_actions(
     let w = win.downgrade();
     actions.add(
         "play",
-        "",
         "",
         Box::new(move || {
             // Not while a dialog is in front, as the session settings are.
@@ -209,14 +250,12 @@ fn session_actions(
     let s = st.clone();
     actions.add(
         "step",
-        "",
         shortcuts::STEP,
         Box::new(move || s.borrow_mut().advance()),
     );
     let s = st.clone();
     actions.add(
         "restart",
-        "",
         shortcuts::RESTART,
         Box::new(move || {
             let mut s = s.borrow_mut();
@@ -227,7 +266,6 @@ fn session_actions(
     let s = st.clone();
     actions.add(
         "stop",
-        &s::menu_stop_session(),
         shortcuts::STOP,
         Box::new(move || s.borrow_mut().stop()),
     );
@@ -256,7 +294,6 @@ fn export_actions(actions: &Actions, st: &Shared) {
         let w = win.downgrade();
         actions.add(
             name,
-            &title.clone(),
             "",
             Box::new(move || {
                 if let Some(w) = w.upgrade() {
@@ -292,7 +329,6 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let w = win.downgrade();
     actions.add(
         "viewer",
-        &s::menu_viewer(),
         "",
         Box::new(move || {
             if let Some(w) = w.upgrade() {
@@ -304,22 +340,24 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
             }
         }),
     );
-    for (name, title, mode) in [
-        ("system", s::menu_system(), adw::ColorScheme::Default),
-        ("light", s::menu_light(), adw::ColorScheme::ForceLight),
-        ("dark", s::menu_dark(), adw::ColorScheme::ForceDark),
-    ] {
-        actions.add(
-            name,
-            &title,
-            "",
-            Box::new(move || adw::StyleManager::default().set_color_scheme(mode)),
-        );
-    }
+    let appearance = gio::SimpleAction::new_stateful(
+        "appearance",
+        Some(glib::VariantTy::STRING),
+        &"system".to_variant(),
+    );
+    appearance.connect_activate(|action, chosen| {
+        let Some(chosen) = chosen else { return };
+        adw::StyleManager::default().set_color_scheme(match chosen.str() {
+            Some("light") => adw::ColorScheme::ForceLight,
+            Some("dark") => adw::ColorScheme::ForceDark,
+            _ => adw::ColorScheme::Default,
+        });
+        action.set_state(chosen);
+    });
+    win.add_action(&appearance);
     let w = win.downgrade();
     actions.add(
         "about",
-        &s::about_item(&s::app_name()),
         "",
         Box::new(move || {
             if let Some(w) = w.upgrade() {
@@ -338,7 +376,6 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let w = win.downgrade();
     actions.add(
         "quit",
-        &s::menu_quit(),
         shortcuts::QUIT,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
@@ -349,7 +386,6 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let m = main.downgrade();
     actions.add(
         "menu",
-        "",
         shortcuts::MAIN_MENU,
         Box::new(move || {
             if let Some(b) = m.upgrade() {
@@ -360,7 +396,6 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let w = win.downgrade();
     actions.add(
         "shortcuts",
-        &s::menu_shortcuts(),
         shortcuts::SHORTCUTS,
         Box::new(move || {
             if let Some(w) = w.upgrade() {

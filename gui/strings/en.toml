@@ -62,9 +62,10 @@ quit = "Quit"
 main = "Main menu"
 shortcuts = { text = "Keyboard shortcuts", title = "Keyboard Shortcuts" }
 show_linux_channels = { text = "Show Linux CPU channels", title = "Show Linux CPU Channels" }
-system = "System appearance"
-show_robot = "Show or hide robot"
-stop_session = "Stop session"
+appearance = "Appearance"
+system = { text = "System", comment = "An appearance: as the desktop has it" }
+show_robot = { text = "Show robot", title = "Show Robot", comment = "A checkable item: the robot's column at the side" }
+stop_session = { text = "Stop session", title = "Stop Session" }
 main_tip = { args = { shortcut = "str" }, text = "Main menu · {shortcut}" }
 inspect = "Inspect"
 scan_csv = "Scan CSV"
