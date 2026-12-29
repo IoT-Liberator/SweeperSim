@@ -118,6 +118,10 @@ pub struct Session {
 }
 
 impl Session {
+    /// The station of the scene: its description and `[x, y, yaw]`.
+    pub fn station(&self) -> Option<(std::path::PathBuf, [f64; 3])> {
+        self.scene.station(&self.config.scene)
+    }
     /// Open the run `config` asks for and start it. It may wait for the
     /// engine, the files and the robot's libraries.
     pub fn start(config: Settings) -> Result<Self> {

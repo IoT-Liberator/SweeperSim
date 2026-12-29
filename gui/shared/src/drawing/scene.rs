@@ -59,7 +59,9 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     if !f.solid {
         traces(p, s, f, &pr);
     }
-    dock(p, s, f.solid, &pr);
+    if !(f.solid && crate::robot_model::station_drawn(s, f.iso)) {
+        dock(p, s, f.solid, &pr);
+    }
     robot(p, s, f, &pr, w, h);
     let scale_left = scale_bar(p, &pr, w, h);
     if f.map == 0 {
