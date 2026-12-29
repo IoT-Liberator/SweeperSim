@@ -58,6 +58,9 @@ import Foundation
   private let observe3D: Observe3D?
   private let sweeps: Sweeps?
   private let brushTime: Cursor?
+  private typealias Feed = @convention(c) (OpaquePointer, UnsafeRawPointer, UInt32) -> Int32
+  private let telemetry: Feed?
+  private let electricalRead: Read?
 
   init?(library engine: URL, packaged: URL? = ViewRuntime.bundled) {
     let url = packaged ?? engine
@@ -80,6 +83,24 @@ import Foundation
     observe3D = symbol("observe_3d", Observe3D.self)
     sweeps = symbol("sweeps", Sweeps.self)
     brushTime = symbol("brush_time", Cursor.self)
+    telemetry = symbol("telemetry", Feed.self)
+    electricalRead = symbol("electrical", Read.self)
+  }
+
+  /// The next bytes of a recording's telemetry file.
+  func feed(telemetry bytes: Data) -> Bool {
+    guard let telemetry else { return false }
+    return bytes.withUnsafeBytes { telemetry(view, $0.baseAddress!, UInt32($0.count)) } == 0
+  }
+
+  func electrical() -> Electrical? {
+    guard let electricalRead else { return nil }
+    var bytes = [UInt64](repeating: 0, count: Electrical.size / 8)
+    return bytes.withUnsafeMutableBytes { raw in
+      raw.storeBytes(of: UInt32(Electrical.size), toByteOffset: 4, as: UInt32.self)
+      guard electricalRead(view, raw.baseAddress!) == 0 else { return nil }
+      return Electrical(UnsafeRawBufferPointer(raw))
+    }
   }
 
   deinit {

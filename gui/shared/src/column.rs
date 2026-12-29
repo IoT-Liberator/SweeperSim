@@ -411,7 +411,7 @@ pub fn joints(p: &PhysicsRow) -> (Vec<Joint>, Vec<Joint>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::Value;
 

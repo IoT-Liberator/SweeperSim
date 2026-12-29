@@ -73,6 +73,27 @@ pub(crate) fn action(s: &Shared, name: &str, f: impl Fn(&mut State) + 'static) -
     button(name, move || f(&mut s.borrow_mut()))
 }
 
+pub(crate) fn icon_button(icon: &str, name: &str) -> gtk::Button {
+    let b = gtk::Button::from_icon_name(icon);
+    b.add_css_class("flat");
+    b.set_tooltip_text(Some(name));
+    b.update_property(&[gtk::accessible::Property::Label(name)]);
+    b
+}
+
+/// An action behind a symbol, named for a pointer and a screen reader.
+pub(crate) fn icon_action(
+    s: &Shared,
+    icon: &str,
+    name: &str,
+    f: impl Fn(&mut State) + 'static,
+) -> gtk::Button {
+    let s = s.clone();
+    let b = icon_button(icon, name);
+    b.connect_clicked(move |_| f(&mut s.borrow_mut()));
+    b
+}
+
 pub(crate) fn toggle(
     s: &Shared,
     name: &str,

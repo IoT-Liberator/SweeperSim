@@ -147,6 +147,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(outputs.ticks == 7_200 && outputs.duty == [-0.25, 0.5] && outputs.bumper == 2)
   precondition(McuOutputs(bench: nil, sample: nil) == McuOutputs())
   try checkColumnSample(api: api, callouts: callouts)
+  try checkInspectorSample(api: api)
   print("ROBOT_LIVE_FORMATTING_OK 11 callouts, 6 tiles, signed wheels, ADC phases, SIL, missing models, stop")
 }
 

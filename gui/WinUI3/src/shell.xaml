@@ -70,17 +70,27 @@
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
     <StackPanel x:Name="ModelBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="6">
+        <TextBlock x:Name="ModelName" Visibility="Collapsed" FontWeight="SemiBold" VerticalAlignment="Center"/>
         <ComboBox x:Name="Models" AutomationProperties.Name="$(model.preview)" Width="220" SelectedIndex="0">
           <ComboBoxItem Content="$(model.follow)"/>
           <!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
         </ComboBox>
         <Button x:Name="Top" Content="$(view.top)"/><Button x:Name="Under" Content="$(model.underside)"/>
-        <Button x:Name="Label" Content="$(model.label)"/><Button x:Name="Fit" Content="$(view.fit_short)"/>
+        <Button x:Name="Label" Content="$(model.label)"/><Button x:Name="ModelInspect" Content="$(menu.inspect)"/>
+        <Button x:Name="RotateLeft" Content="↺" AutomationProperties.Name="$(view.rotate_left)" ToolTipService.ToolTip="$(view.rotate_left)"/>
+        <Button x:Name="RotateRight" Content="↻" AutomationProperties.Name="$(view.rotate_right)" ToolTipService.ToolTip="$(view.rotate_right)"/>
+        <Button x:Name="TiltUp" Content="▲" AutomationProperties.Name="$(view.tilt_up)" ToolTipService.ToolTip="$(view.tilt_up)"/>
+        <Button x:Name="TiltDown" Content="▼" AutomationProperties.Name="$(view.tilt_down)" ToolTipService.ToolTip="$(view.tilt_down)"/>
+        <Button x:Name="ModelMinus" Content="−" AutomationProperties.Name="$(view.zoom_out)" ToolTipService.ToolTip="$(view.zoom_out)"/>
+        <TextBlock x:Name="ModelPercent" Width="48" TextAlignment="Center" VerticalAlignment="Center"/>
+        <Button x:Name="ModelPlus" Content="+" AutomationProperties.Name="$(view.zoom_in)" ToolTipService.ToolTip="$(view.zoom_in)"/>
+        <Button x:Name="Fit" Content="$(view.fit_short)"/>
         <StackPanel x:Name="BrushPreview" Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(model.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
       </StackPanel>
    </ScrollViewer>
    <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock x:Name="DiagramName" FontWeight="SemiBold"/><TextBlock x:Name="DiagramBeside" HorizontalAlignment="Right" FontSize="12"/></Grid>
    <ScrollViewer Grid.Row="1" x:Name="SurfaceScroll" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"><Grid x:Name="Surface" AutomationProperties.Name="$(menu.scene)"/></ScrollViewer>
+   <TextBlock Grid.Row="2" x:Name="ModelCaption" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Padding="12,0,12,6"/>
    <Grid Grid.Row="2" x:Name="PhysicsBar" Padding="12,0,12,6" ColumnSpacing="8" Visibility="Collapsed">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <ComboBox x:Name="PlotSpan" AutomationProperties.Name="$(analyzer.time_span)"><!-- PLOT_SPANS --></ComboBox>

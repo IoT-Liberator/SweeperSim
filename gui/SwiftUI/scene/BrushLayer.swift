@@ -90,12 +90,6 @@ import SceneKit
     return (now.main > then.main, now.side > then.side)
   }
 
-  /// Use the native motor-on clock for the UI's estimated-motion badge.
-  func moving(at frame: PhysicsV1) -> Bool {
-    let turns = turning(at: frame)
-    return turns.main || turns.side
-  }
-
   func suspend() { look = nil }
 
   func display(_ new: BrushFloor.Look, main: Bool, side: Bool) {

@@ -11,11 +11,14 @@ cat > "$1" <<SWIFT
 // Written from gui/shared/data by tools/swift-data.sh.
 enum SharedData {
   static let speeds: [Double] = $(array controls speeds)
+  static let inspectorPages: [String] = $(array controls inspector_pages)
   static let runStepNS: UInt64 = $(number controls run_step_ns)
   static let analyzerSpansMS: [UInt64] = $(array controls analyzer_spans_ms)
   static let zoomMin: Double = $(number controls zoom_min)
   static let zoomMax: Double = $(number controls zoom_max)
   static let layerGroups: [[String]] = $(array layers groups)
+  static let modelZoomMin: Double = $(number controls model_zoom_min)
+  static let modelZoomMax: Double = $(number controls model_zoom_max)
   static let mapModes: [String] = $(array controls map_modes)
   static let scopeRanges: [Double] = $(array controls scope_ranges_m)
   static let scopeRange: Double = $(number controls scope_range_m)

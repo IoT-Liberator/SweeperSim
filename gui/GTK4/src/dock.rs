@@ -3,8 +3,8 @@
 
 use crate::draw;
 use crate::widgets::{
-    area, button, bx, check_button, combo, console, flex, horizontal, label, pad, scroll, slider,
-    strs, Pane,
+    area, button, bx, check_button, combo, console, flex, horizontal, icon_button, label, pad,
+    scroll, slider, strs, Pane,
 };
 use crate::Shared;
 use adw::prelude::*;
@@ -82,14 +82,6 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
         typing: tx,
         log_file,
     }
-}
-
-fn icon_button(icon: &str, name: &str) -> gtk::Button {
-    let b = gtk::Button::from_icon_name(icon);
-    b.add_css_class("flat");
-    b.set_tooltip_text(Some(name));
-    b.update_property(&[gtk::accessible::Property::Label(name)]);
-    b
 }
 
 pub(crate) struct Analyzer {

@@ -172,6 +172,13 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "Under",
         "Fit",
         "Label",
+        "ModelInspect",
+        "RotateLeft",
+        "RotateRight",
+        "TiltUp",
+        "TiltDown",
+        "ModelMinus",
+        "ModelPlus",
     ] {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(move |_, _| {
             access(|s| s.click(name))?;

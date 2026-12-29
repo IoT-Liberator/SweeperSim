@@ -155,11 +155,11 @@ impl SelfTest {
             let name = match self.step {
                 1 => "simulation",
                 2 => "focus",
-                10 => "s6",
-                13 => "g1",
-                16 => "s50",
-                36 => "label",
-                38 => "compact",
+                12 => "s6",
+                15 => "g1",
+                18 => "s50",
+                38 => "label",
+                40 => "compact",
                 _ => "",
             };
             if !name.is_empty() && self.captured != Some(self.step) {
@@ -192,13 +192,29 @@ impl SelfTest {
                 assert!(self.joints.is_visible(), "no joint values there");
                 self.pages.set_visible_child_name("model");
                 self.held = ticks;
+                self.play.emit_clicked();
                 self.next()
             }
-            5..=34 => {
-                let i = (self.step - 5) / 3;
+            5 if !paused && ticks > self.held => {
+                self.stop.emit_clicked();
+                self.next()
+            }
+            // The picker is there once no run is.
+            6 if stopped && self.models.button.is_visible() => {
+                s.borrow_mut()
+                    .run
+                    .as_mut()
+                    .unwrap()
+                    .verify_recording(false)
+                    .unwrap();
+                self.held = ticks;
+                self.next()
+            }
+            7..=36 => {
+                let i = (self.step - 7) / 3;
                 let wanted = MODEL_PICKS[i];
                 assert_eq!(ticks, self.held);
-                match (self.step - 5) % 3 {
+                match (self.step - 7) % 3 {
                     0 => {
                         self.models.button.emit_clicked();
                     }
@@ -216,34 +232,19 @@ impl SelfTest {
                 }
                 self.next()
             }
-            35 => {
+            37 => {
                 self.plate.emit_clicked();
                 self.next()
             }
-            36 => {
+            38 => {
                 assert!(s.borrow().camera.plate);
                 win.set_default_size(850, 650);
                 self.next()
             }
-            37 => {
+            39 => {
                 self.pages.set_visible_child_name("sim");
-                self.play.emit_clicked();
+                s.borrow_mut().restart(Settings::example());
                 self.next()
-            }
-            38 if !paused && ticks > self.held => {
-                self.stop.emit_clicked();
-                self.next()
-            }
-            39 if stopped => {
-                s.borrow_mut()
-                    .run
-                    .as_mut()
-                    .unwrap()
-                    .verify_recording(false)
-                    .unwrap();
-                let mut ui = s.borrow_mut();
-                ui.restart(Settings::example());
-                self.next();
             }
             40 if !stopped && history > 5 && scanned => {
                 self.stop.emit_clicked();

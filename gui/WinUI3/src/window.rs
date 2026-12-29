@@ -101,6 +101,7 @@ pub(crate) fn filled(markup: String) -> String {
     let channels = data().channels.iter().map(|c| c.name()).collect();
     let mut markup = markup
         .replace("<!-- PERIPHERALS -->", &peripherals)
+        .replace("<!-- PAGES -->", &items(choices::inspector_pages()))
         .replace("<!-- CHANNELS -->", &items(channels))
         .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
         .replace("<!-- MAPS -->", &items(choices::map_mode_labels()))

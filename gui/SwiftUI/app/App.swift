@@ -10,6 +10,7 @@ private struct ClosesMapWindows: ViewModifier {
     content.onDisappear {
       dismissWindow(id: MapWindowID.map)
       dismissWindow(id: MapWindowID.scope)
+      dismissWindow(id: InspectorWindow.id)
     }
   }
 }
@@ -84,6 +85,7 @@ struct SweeperSimApp: App {
     Settings { AppSettingsView() }
     further(L.mapWindow, id: MapWindowID.map, width: 760, height: 610) { MapWindow(ui: $0) }
     further(L.mapScope, id: MapWindowID.scope, width: 760, height: 610) { ScopeWindow(ui: $0) }
+    further(L.inspectorTitle, id: InspectorWindow.id, width: 560, height: 640) { InspectorWindow(ui: $0) }
     further(L.analyzerWindowTitle, id: AnalyzerWindow.id, width: 900, height: 560) { AnalyzerWindow(ui: $0) }
   }
 

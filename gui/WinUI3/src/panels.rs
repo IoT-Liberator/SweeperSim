@@ -185,7 +185,9 @@ impl Screen {
         self.show("JointsPanel", joints)?;
         if model {
             self.show_preview_controls()?;
+            self.show_model_readout()?;
         }
+        self.show("ModelCaption", model)?;
         // The robot's column is the same on every page but MCU Focus.
         self.show("Sidebar", focus || self.checked("SidebarToggle")?)?;
         self.show("RobotPanel", !focus)?;

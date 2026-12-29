@@ -16,10 +16,11 @@ use crate::description::Robot;
 use crate::session::{MainBrush, SideBrush};
 use crate::tick;
 use crate::host::PhysicsRow;
-pub use crate::observe::physics_history::PhysicsV1;
-use crate::observe::physics_history::{MAIN_BRUSH, SIDE_BRUSH, SIZE};
+pub use crate::observe::physics_history::{PhysicsV1, MAIN_BRUSH, SIDE_BRUSH};
+use crate::observe::physics_history::SIZE;
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
+pub use bench::scan_csv;
 pub use model::{robot_model, scene_drawing, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
 pub use rig::rig_pose;
 pub use scan::reference_slice;
@@ -382,6 +383,17 @@ api!(sweepersim_native_view_stats_v1(v,out:*mut Stats){
     let size=size_of::<Stats>() as u32;
     if out.is_null() || unsafe{(*out).size}!=size{return -1}
     unsafe{out.write(v.stats())}
+    0
+});
+api!(sweepersim_native_view_telemetry_v1(v,bytes:*const u8,len:u32){
+    if bytes.is_null() || len==0{return 0}
+    if !v.feed_telemetry(unsafe{std::slice::from_raw_parts(bytes,len as usize)}){return -1}
+    0
+});
+api!(sweepersim_native_view_electrical_v1(v,out:*mut Electrical){
+    let size=size_of::<Electrical>() as u32;
+    if out.is_null() || unsafe{(*out).size}!=size{return -1}
+    unsafe{out.write(v.electrical())}
     0
 });
 api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut [f64;2]){

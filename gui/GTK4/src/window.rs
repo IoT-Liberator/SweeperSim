@@ -400,6 +400,7 @@ impl Ui {
             e.set_tracing(shown);
         }
         self.show_parts(s.run.as_ref().map(|run| run.parts).unwrap_or_default());
+        self.follow_a_run(s);
         // The bench shows the field too, with nothing behind it.
         let typing = s.run.as_ref().is_none_or(|run| run.shows_input());
         self.consoles.typing.set_visible(typing);
@@ -431,6 +432,22 @@ impl Ui {
         if let Some(run) = &s.run {
             self.card.keys_title.set_label(&run.keys_title());
         }
+    }
+
+    /// While a run goes on the 3D Model follows it: its robot is named and no
+    /// other can be picked.
+    fn follow_a_run(&self, s: &mut State) {
+        let ModelPage { models, name, .. } = &self.model;
+        let going = s.run.as_ref().filter(|run| run.running());
+        name.set_visible(going.is_some());
+        models.button.set_visible(going.is_none());
+        let Some(run) = going else { return };
+        name.set_label(&robot_model::name_of(run.config.robot_value()));
+        models.button.set_active(false);
+        models
+            .button
+            .set_label(&format!("{}  ▾", s::model_follow()));
+        s.camera.model = 0;
     }
 
     /// Show only what the run has; before the first one, everything.
@@ -494,6 +511,8 @@ impl Ui {
         let ModelPage {
             rollers,
             plate,
+            status: model_status,
+            percent: model_percent,
             caption,
             ..
         } = &self.model;
@@ -514,7 +533,6 @@ impl Ui {
         notice.set_label(&s.warning());
         notice.set_visible(!s.warning().is_empty());
         if let Some(e) = &s.run {
-            let phase = e.phase();
             play.set_icon_name(if e.running() && !e.paused {
                 "media-playback-pause-symbolic"
             } else {
@@ -552,17 +570,16 @@ impl Ui {
             let preview = robot_model::Preview::active(s.camera, e);
             rollers.set_visible(preview);
             plate.set_sensitive(s.plate);
-            caption.set_label(&format!(
-                "{}   ·   {}   ·   {}   ·   {}",
-                if preview {
-                    s::model_preview()
-                } else {
-                    phase.clone()
-                },
-                s::view_zoom_value((s.camera.zoom * 100.).round() as u64),
-                s::view_hint(),
-                s::model_estimated_motion()
-            ));
+            model_percent.set_label(&s.camera.percent());
+            let drawn = robot_model::drawn(s.camera, Some(e));
+            if let Some(Ok(model)) = robot_model::shared(drawn) {
+                let said = model.readout(robot_model::run_of_drawn(s.camera, Some(e)));
+                model_status.set_label(&said.status);
+                let mut words = said.figures;
+                words.extend(said.note);
+                words.push(s::view_hint());
+                caption.set_label(&words.join("   ·   "));
+            }
             for (pane, linux) in [(linux, true), (stm, false)] {
                 pane.title.set_label(&e.console_title(linux));
                 pane.lines.set_label(&e.console_count(linux));
@@ -581,8 +598,10 @@ impl Ui {
                 shown.set_label(&format!("{} / {}", table.shown, table.total));
                 update_text(bytes, &table.rows);
             }
-            if let Some((_, sel, l)) = &s.inspector {
-                l.set_label(&e.report(sel.selected(), s.cursor));
+            if let Some((_, page, seek, text)) = &s.inspector {
+                // Only the joints have a history.
+                seek.set_sensitive(page.selected() == choices::inspector_page("chassis"));
+                text.set_label(&e.report(page.selected(), e.history_tick(seek.value())));
             }
         }
     }

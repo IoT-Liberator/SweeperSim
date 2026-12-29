@@ -87,7 +87,7 @@ private struct CpuColumn: View {
 
   /// A row of the CPU card, named in data/channels.json.
   private func row(_ id: String) -> (String, String?) {
-    let sample = run.hasBoard ? live.latest : nil
+    let sample = live.latest
     switch id {
     case "engine": return (L.mcuEngine, emulated ? "Rust · Thumb-2" : "Rust · MMIO")
     case "clock":
@@ -138,6 +138,7 @@ private struct CpuColumn: View {
             Text(L.mcuNoRegisters).font(.callout).foregroundStyle(.secondary)
           }
         }
+        OpenInspector(ui: ui, page: "processors", title: "\(L.inspectorFull)  ›")
         peripherals
         Menu(L.latestExport) { ExportButtons(run: run) }.fixedSize()
       }
@@ -295,7 +296,7 @@ private struct McuBench: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Text(L.benchTitle).font(.headline)
+        Text(run.isBench ? L.benchTitle : run.hasBoard ? L.statusModeBoard : L.settingsNativeLibrary).font(.headline)
         Text("·").foregroundStyle(.secondary)
         Text(run.mcuFile ?? L.sensorValueNoSignal)
           .foregroundStyle(.secondary)
@@ -409,7 +410,7 @@ private struct McuBench: View {
   private var chip: some View {
     VStack(spacing: 6) {
       Text(run.robot.motion?.chip ?? L.termMcu).font(.title3.weight(.bold))
-      Text([run.robot.motion?.core, "72 MHz"].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+      Text([run.hasBoard ? run.robot.motion?.core : L.settingsNativeLibrary, "72 MHz"].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
       Divider().padding(.vertical, 4)
       VStack(spacing: 3) {
         ForEach(run.isBench ? ["PC", "SP", "Tick"] : ["Tick"], id: \.self) { name in

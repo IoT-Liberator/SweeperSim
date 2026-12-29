@@ -576,6 +576,7 @@ fn a_bench_shows_what_its_chip_writes_to_the_console() {
 #[test]
 fn the_bumper_travel_is_shown_in_millimetres() {
     let mut s = bench();
+    s.live.sequence = 1;
     s.live.travel_mm = 2.5;
     let report = s.report(1, 0);
     let travel = report
@@ -619,6 +620,22 @@ fn a_recording_takes_two_new_files_or_none_and_names_the_one_in_the_way() {
             assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1, "{name}, {there}");
         }
     }
+}
+
+#[test]
+fn a_run_without_a_chosen_recording_still_has_a_log() {
+    let (capture, telemetry) = Capture::create(&libraries()).unwrap();
+    assert!(telemetry.is_none());
+    let log = capture.events_path().unwrap();
+    assert!(log.is_file(), "{}", log.display());
+    drop(capture);
+    assert!(!log.exists(), "a run that never started keeps its log");
+    let bench = Settings {
+        flash: "flash.bin".into(),
+        whole: Default::default(),
+        ..libraries()
+    };
+    assert!(Capture::create(&bench).unwrap().0.events_path().is_none());
 }
 
 #[test]

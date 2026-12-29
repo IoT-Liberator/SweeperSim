@@ -59,7 +59,7 @@ final class TraceLibrary: @unchecked Sendable {
   let benchCreate: @convention(c) () -> OpaquePointer
   let benchFree: @convention(c) (OpaquePointer) -> Void
   let benchScan: @convention(c) (OpaquePointer, UInt32, Double, Double, UnsafeRawPointer?, UInt32, UnsafeMutableRawPointer) -> Int32
-  private let benchCSV: @convention(c) (OpaquePointer, UInt32, Write, UnsafeMutableRawPointer) -> Int32
+  private let benchCSV: @convention(c) (OpaquePointer, Write, UnsafeMutableRawPointer) -> Int32
   let signalsCall: @convention(c) (UnsafeRawPointer, UnsafeMutableRawPointer) -> Int32
   let create: @convention(c) () -> OpaquePointer
   let free: @convention(c) (OpaquePointer) -> Void
@@ -111,7 +111,7 @@ final class TraceLibrary: @unchecked Sendable {
     }
   }
   func raysCSV(_ bench: OpaquePointer) throws -> String {
-    try render { write, destination in benchCSV(bench, 0, write, destination) }
+    try render { write, destination in benchCSV(bench, write, destination) }
   }
   /// The transfers in the order of their ticks. A span of `gaps` is a row of
   /// no channel, with the tick at which recording began again.

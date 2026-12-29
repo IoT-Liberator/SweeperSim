@@ -484,10 +484,6 @@ window_title = "Signal analyzer"
 [inspector]
 title = { text = "Robot inspector", title = "Robot Inspector" }
 full = { text = "Full inspector", title = "Full Inspector" }
-motion = "Motion"
-lidar_imu = "LiDAR and IMU"
-sensors = "Sensors"
-electrical = "Electrical"
 new_recording = "Choose a new recording with electrical channels in Session settings."
 no_counters = "No Linux CPU counters yet"
 current_rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
@@ -746,7 +742,6 @@ imu = "IMU and LiDAR"
 sensors = "Sensors and contacts"
 processors = "Linux CPU and MCU"
 power = "Power and compasses"
-timing = "MCU and timing"
 
 # The engine's sentences. crates/engine generates them at build, so the English
 # is written only here.

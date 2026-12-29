@@ -244,10 +244,14 @@ impl Screen {
                 self.show("Placement", false)?;
                 self.problem.clear();
             }
-            "InspectWindow" | "FullCpu" => {
+            "InspectWindow" | "FullCpu" | "ModelInspect" => {
                 self.open_panel(false)?;
                 if let Some(panel) = &self.inspector {
-                    panel.choose_inspector(if cmd == "FullCpu" { 4 } else { 1 })?;
+                    panel.choose_inspector(choices::inspector_page(match cmd {
+                        "FullCpu" => "processors",
+                        "ModelInspect" => "chassis",
+                        _ => "motors",
+                    }) as usize)?;
                 }
             }
             "OpenScene" => self.click("Sim")?,
@@ -312,6 +316,12 @@ impl Screen {
             "Under" => self.stage.camera.preset(2),
             "Label" if self.stage.has_plate() => self.stage.camera.preset(3),
             "Fit" => self.stage.camera.preset(0),
+            "RotateLeft" => self.stage.camera.turn(-1, 0),
+            "RotateRight" => self.stage.camera.turn(1, 0),
+            "TiltUp" => self.stage.camera.turn(0, 1),
+            "TiltDown" => self.stage.camera.turn(0, -1),
+            "ModelMinus" => self.stage.camera.scale(0.8),
+            "ModelPlus" => self.stage.camera.scale(1.25),
             "Sim" | "Focus" | "Model" | "Physics" => {
                 self.view = panels::VIEWS
                     .iter()

@@ -383,7 +383,7 @@ impl Session {
         self.parts.console_input && self.takes_commands() && !self.paused
     }
 
-    /// The file of the run's events, when the run is recorded.
+    /// The file of the run's events; the MCU alone has none.
     pub fn log_file(&self) -> Option<PathBuf> {
         self.capture.events_path()
     }
