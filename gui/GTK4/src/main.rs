@@ -25,7 +25,7 @@ use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{play, robot_model, Opened, Opening, Play, Session, Settings, HZ};
+use sweepersim_gui_shared::{physics, play, robot_model, Opened, Opening, Play, Session, Settings};
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct State {
@@ -75,7 +75,7 @@ impl State {
             preview: Default::default(),
             step: sweepersim_gui_shared::choices::STEPS[3],
             cursor: u64::MAX,
-            plot_span: 5 * HZ as u64,
+            plot_span: physics::span_ticks(physics::default_span()),
             review: u64::MAX,
             span: 0.02,
             mcu: true,

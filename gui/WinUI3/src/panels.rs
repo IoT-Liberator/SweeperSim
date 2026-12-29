@@ -193,7 +193,8 @@ impl Screen {
         }
         self.show("FocusBar", self.view == 1)?;
         self.show("ModelBar", model)?;
-        self.show("Seek", self.view == PHYSICS)?;
+        self.show("PhysicsBar", self.view == PHYSICS)?;
+        self.scroll_lanes(self.view == PHYSICS)?;
         self.arrange(
             self.root.ActualWidth()? < 1110.,
             self.root.ActualHeight()? < 735.,

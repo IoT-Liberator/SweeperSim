@@ -559,7 +559,7 @@ at_cursor = "At cursor"
 yes = "yes"
 no = "no"
 legend = "Body +X forward, +Y left, +Z up · +g at rest · Spring + compressed · Bumper + inward"
-help = "Positive: turning left, wheels forward, spring compressed. Left and right share a scale."
+help = "Positive: turning left, wheels forward, spring compressed. Lines in the same lane share a scale."
 keys = "Arrows move one step. Return pins the cursor. Escape leaves."
 rapier = { text = "Rapier · 400 Hz", comment = "Name of the physics engine" }
 samples = { args = { n = "int" }, plural = "n", one = "{n} sample", other = "{n} samples" }
@@ -581,6 +581,26 @@ wheel_speed = "Wheel speed · rad/s"
 suspension = "Suspension · mm"
 wheel_load = "Wheel load · N"
 attitude = "Body roll and pitch · °"
+
+[physics.quantity]
+accel = "Accel"
+yaw_rate = "Yaw rate"
+spring = "Spring"
+wheel = "Wheel"
+rim = "Rim"
+load = "Load"
+slip = "Slip"
+castor = "Castor"
+bumper = "Bumper"
+
+[physics.line]
+roll = "Roll"
+pitch = "Pitch"
+x = "X"
+y = "Y"
+z = "Z"
+left = "L"
+right = "R"
 
 [model]
 preview = "Model preview"

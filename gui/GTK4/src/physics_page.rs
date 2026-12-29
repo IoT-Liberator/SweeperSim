@@ -3,14 +3,14 @@
 
 use crate::draw;
 use crate::simulation_page::beside;
-use crate::widgets::{area, button, bx, combo, slider};
+use crate::widgets::{area, button, bx, combo, slider, strs};
 use crate::window::page;
 use crate::Shared;
 use adw::prelude::*;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::HZ;
+use sweepersim_gui_shared::{drawing, physics};
 
 pub(crate) struct PhysicsPage {
     /// The page, whose first child holds the robot's column beside it.
@@ -28,20 +28,24 @@ pub(crate) fn physics_page(
     let frame = page(pages, "physics", &s::screen_physics());
     frame.append(&beside(sidebar, &charts));
     let history = area(state, &s::physics_history(), |s, e, c, w, h| {
-        draw::history(c, e, w, h, s.cursor, s.plot_span)
+        draw::physics(c, e, w, h, s.cursor, s.plot_span)
     });
     areas.push(history.clone());
-    history.add_css_class("card");
-    charts.append(&history);
+    // The lanes fill the page, and scroll where they would get too low.
+    history.set_height_request(drawing::physics_height() as i32);
+    let lanes = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .child(&history)
+        .build();
+    lanes.add_css_class("card");
+    charts.append(&lanes);
     let ch = bx(H, 6);
     ch.append(&combo(
         state,
-        &["0.1 s", "0.5 s", "1 s", "5 s", "15 s", "60 s", "120 s"],
-        3,
-        |s, i| {
-            s.plot_span =
-                [100, 500, 1000, 5000, 15000, 60000, 120000][i as usize] * (HZ as u64 / 1000)
-        },
+        &strs(&physics::span_labels()),
+        physics::default_span() as u32,
+        |s, i| s.plot_span = physics::span_ticks(i as usize),
     ));
     let seek = slider();
     let st = state.clone();
