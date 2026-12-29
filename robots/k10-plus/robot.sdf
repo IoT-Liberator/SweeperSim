@@ -175,8 +175,12 @@
         </geometry>
       </collision>
       <sensor name="imu" type="imu">
-        <!-- The chip is mounted face down (unconfirmed, as are its axes). -->
-        <pose>0.005 0 0.032 3.141593 0 0</pose>
+        <!-- An ICM-42607-P on the underside of the main board, so face down.
+             Place estimated from photos of the board and of the buttons above
+             it: x and y to about 5 mm, the height to about 15 mm. The robot's
+             own accelerometer and gyro, recorded while it turned, agree in x and
+             y to a few mm. The chip's axes in its own plane are unconfirmed. -->
+        <pose>0.049 0.007 0.045 3.141593 0 0</pose>
         <always_on>true</always_on>
         <update_rate>100</update_rate>
         <imu>
