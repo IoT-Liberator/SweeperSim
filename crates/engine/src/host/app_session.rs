@@ -102,6 +102,7 @@ pub struct AppSession {
     session: Arc<Handle>,
     robot: String,
     commands: &'static [RobotCommand],
+    controls: Controls,
     mcu_console: Option<String>,
     feed: Mutex<Feed>,
     readouts: Arc<Readouts>,
@@ -197,6 +198,7 @@ impl AppSession {
         let readouts = session.published();
         readouts.posted.keep();
         let commands = capabilities.commands;
+        let controls = capabilities.controls();
         let mcu_console = capabilities.mcu_console.as_ref().map(|channel| channel.0.clone());
         Ok(Self {
             readouts,
@@ -208,6 +210,7 @@ impl AppSession {
             session,
             robot,
             commands,
+            controls,
             mcu_console,
             feed: Mutex::new(feed),
             map,
@@ -227,6 +230,11 @@ impl AppSession {
     /// The commands the run takes.
     pub fn commands(&self) -> &'static [RobotCommand] {
         self.commands
+    }
+
+    /// Whether the run takes a speed and can be stepped.
+    pub fn controls(&self) -> Controls {
+        self.controls
     }
 
     /// The channel of the run's MCU console, if it has one.
