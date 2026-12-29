@@ -77,6 +77,19 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.2.1" date="2026-12-30">
+      <url type="details">https://github.com/IoT-Liberator/SweeperSim/releases/tag/v0.2.1</url>
+      <description>
+        <p>The same elements on all three systems, and sensors that are not perfect.</p>
+        <ul>
+          <li>Calmer plots, with left and right in one lane</li>
+          <li>The station drawn in 3D</li>
+          <li>Noise of the lidar and the inertial sensor</li>
+          <li>The robot's map compared with the house</li>
+          <li>Fixed: a torn 3D view with the nouveau driver</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-29">
       <url type="details">https://github.com/IoT-Liberator/SweeperSim/releases/tag/v0.2.0</url>
       <description>
