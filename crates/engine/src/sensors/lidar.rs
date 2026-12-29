@@ -721,12 +721,19 @@ impl Lidar {
     /// First dock surface along a world ray. Shared by the LDS and the
     /// wall-following sensor. The dock has the same pose as in the solver.
     pub(crate) fn dock_ray(&self, origin: [f64; 3], dir: [f64; 3], max: f64) -> Option<f64> {
+        self.dock_surface(origin, dir, max).map(|(t, _)| t)
+    }
+
+    /// [`Self::dock_ray`], and whether the surface met returns a scanner's
+    /// light (see `sim:echo` of a station's pieces).
+    fn dock_surface(&self, origin: [f64; 3], dir: [f64; 3], max: f64) -> Option<(f64, bool)> {
         use rapier3d_f64::prelude::{Cuboid, Ray, RayCast, Vector};
         let dock = self.dock.as_ref()?;
         let ray = Ray::new(origin.into(), dir.into());
         dock.walls.iter().chain([&dock.plate]).filter_map(|b| {
-            Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, max, true)
-        }).reduce(f64::min)
+            let t = Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, max, true)?;
+            Some((t, !b.dark))
+        }).reduce(|near, other| if other.0 < near.0 { other } else { near })
     }
 
     /// Scanner and beacon sample the same moving, deforming occluders.
@@ -933,7 +940,7 @@ impl Lidar {
             let world = self.world_in_map().inverse();
             let p = world * rapier3d_f64::prelude::Vector::from(origin);
             let d = world.rotation * rapier3d_f64::prelude::Vector::from(dir);
-            self.dock_ray(p.into(), d.into(), bound).map_or((bound, rigid_hit), |t| (t, true))
+            self.dock_surface(p.into(), d.into(), bound).unwrap_or((bound, rigid_hit))
         } else {
             (bound, rigid_hit)
         };

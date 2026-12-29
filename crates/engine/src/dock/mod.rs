@@ -33,6 +33,9 @@ pub(crate) struct RobotSide {
 pub(crate) struct Block {
     pub pose: Pose,
     pub size: [f64; 3],
+    /// `sim:echo` none: a scanner's light does not come back from the piece.
+    /// It stops the beam and gives no reading.
+    pub dark: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -159,9 +162,16 @@ impl Dock {
             if size.iter().any(|&v| v <= 0.) {
                 return Err("invalid dock box size".into());
             }
+            let echo = item.children().find(|n| n.has_tag_name(("urn:iot-liberator:sim", "echo")));
+            let dark = match echo.map(|n| n.text().unwrap_or_default().trim()) {
+                None => false,
+                Some("none") => true,
+                Some(other) => return Err(format!("dock echo: {other}: only none is known")),
+            };
             Ok(Block {
                 pose: base * pose(numbers(item, "pose")?),
                 size,
+                dark,
             })
         };
         let mut walls = vec![block(named("upright")?)?];
