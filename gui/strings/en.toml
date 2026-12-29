@@ -36,9 +36,7 @@ resume = "Resume"
 stop = "Stop"
 reset = "Reset"
 step = "Step"
-step_one = { text = "Step 1 instruction", comment = "One instruction of the emulated MCU" }
 speed = "Speed"
-speed_max = "Maximum"
 tip = { args = { action = "str", shortcut = "str" }, text = "{action} ({shortcut})" }
 run_pause_tip = { args = { shortcut = "str" }, text = "Run or pause ({shortcut})" }
 run_or_pause = "Run or pause"
@@ -710,9 +708,8 @@ choose_preset = "Choose a local board preset."
 awake_reason = { text = "A simulation is running", comment = "Why macOS is kept awake" }
 
 [run]
-no_step = "This run cannot be stepped yet."
-no_reset = "This run cannot be reset. Stop it and run it again."
-fixed_speed = "This run plays at 1× only."
+no_step = "This run cannot be stepped."
+fixed_speed = "This run goes in real time only."
 
 [map.reason]
 kernel = "unrecognised Linux kernel"

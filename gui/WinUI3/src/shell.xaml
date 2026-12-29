@@ -30,7 +30,7 @@
    </CommandBar.SecondaryCommands>
   </CommandBar>
   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-  <ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox>
+  <Border x:Name="SpeedBox"><ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox></Border>
   <Border x:Name="SyncBadge" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6"><TextBlock x:Name="Sync" FontSize="12"/></Border>
   </StackPanel>
  </Grid>

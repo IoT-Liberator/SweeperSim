@@ -3,8 +3,8 @@ use super::*;
 use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    AppBarButton, Button, CommandBar, Control, ICommandBarElement, MenuFlyout, MenuFlyoutItem,
-    NavigationView, Primitives::ToggleButton,
+    AppBarButton, Button, CommandBar, ComboBox, Control, ICommandBarElement, MenuFlyout,
+    MenuFlyoutItem, NavigationView, Primitives::ToggleButton, ToolTipService,
 };
 use naui_winui3::Microsoft::UI::Xaml::{
     ElementTheme, FocusState, RoutedEventHandler, UIElement, Visibility,
@@ -47,6 +47,17 @@ impl Screen {
             target.SetText(&v)?
         }
         Ok(())
+    }
+    /// A tooltip on `key`, or none for an empty text.
+    pub fn tooltip(&self, key: &str, text: &str) -> Result<()> {
+        let target = get::<UIElement>(&self.root, key)?;
+        if text.is_empty() {
+            return ToolTipService::SetToolTip(&target, None::<&IInspectable>);
+        }
+        ToolTipService::SetToolTip(
+            &target,
+            &PropertyValue::CreateString(&HSTRING::from(text))?,
+        )
     }
     pub fn select_view(&self) -> Result<()> {
         let nav = get::<NavigationView>(&self.root, "Nav")?;
@@ -219,9 +230,21 @@ impl Screen {
         self.scene_view.robot = self.checked("RobotLayer")?;
         self.scene_view.cloud = self.checked("Cloud")?;
         self.sim.refresh_view(self.scene_view, u64::MAX);
+        let controls = self.sim.controls;
+        if !controls.pace {
+            let real_time = choices::real_time() as i32;
+            if self.pick("Speed")? != real_time as usize {
+                get::<ComboBox>(&self.root, "Speed")?.SetSelectedIndex(real_time)?;
+            }
+        }
         self.sim.set_speed(self.pick("Speed")?);
+        let fixed = if controls.pace {
+            String::new()
+        } else {
+            s::run_fixed_speed()
+        };
+        self.tooltip("SpeedBox", &fixed)?;
         let running = self.sim.running();
-        let board = self.sim.config.board();
         let bench = self.sim.config.bench();
         self.show("Bench", bench && running)?;
         self.show("RobotKeys", !bench)?;
@@ -236,7 +259,7 @@ impl Screen {
         let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
-            ("Step", !board && running),
+            ("Step", controls.step && running),
             ("Send", parts.console_input && running),
             ("UntilReply", bench && running),
             ("UntilImu", bench && running),
@@ -244,7 +267,7 @@ impl Screen {
             ("Home", !bench && running),
             ("Spot", !bench && running),
             ("PhoneCommands", running),
-            ("Speed", !board),
+            ("Speed", controls.pace),
             ("Label", self.stage.has_plate()),
         ] {
             get::<naui_winui3::Microsoft::UI::Xaml::Controls::Control>(&self.root, name)?

@@ -34,13 +34,13 @@ struct RobotCommands: Commands {
       Button(L.cmdStop, action: ui.stop)
         .keyboardShortcut(".", modifiers: .command)
         .disabled(!run.running)
-      Button(run.isBench ? L.cmdStep : L.cmdStepOne, action: ui.stepBench)
+      Button(L.cmdStep, action: ui.step)
         .keyboardShortcut(.rightArrow, modifiers: .command)
-        .disabled(!ui.canStepBench)
+        .disabled(!ui.canStep)
       if run.isBench { BenchStepMenuItems(ui: ui) }
-      Button(L.cmdReset, action: run.resetBench)
+      Button(L.cmdReset, action: run.reset)
         .keyboardShortcut("r", modifiers: .command)
-        .disabled(!ui.canResetBench)
+        .disabled(!run.canReset)
       Menu(L.cmdSpeed) { SpeedMenuItems(run: run) }
       if !run.removableParts.isEmpty {
         Divider()

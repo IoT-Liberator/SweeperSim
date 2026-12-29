@@ -38,6 +38,7 @@ pub mod setup;
 pub mod shortcuts;
 mod speed;
 pub mod strings;
+mod sync;
 #[cfg(test)]
 mod test_libraries;
 pub mod timeline;

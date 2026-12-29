@@ -31,13 +31,11 @@ use sweepersim_engine::{
         MARK_FAILED, MARK_LOSS, MARK_PAUSED, MARK_RUNNING, MARK_STOPPED, MCU_HALTED, PROGRESS_GAP,
         PROGRESS_LAGGING, PROGRESS_SPEED, SIGNAL_NAMES,
     },
-    session::{Input, Milestone, Pace, VirtualDuration},
+    session::{Controls, Input, Milestone, Pace, VirtualDuration},
 };
 
 /// How long the MCU alone runs between two tellings of its state.
 const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
-/// One control tick of firmware libraries.
-const TICK: VirtualDuration = VirtualDuration(1_000_000);
 /// How long a panel key is held.
 const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
 
@@ -111,6 +109,8 @@ pub struct Session {
     /// The last drive the run took.
     drove: Option<[f64; 2]>,
     pub speed: f64,
+    /// Whether the run takes a speed and a step.
+    pub controls: Controls,
 }
 
 impl Session {
@@ -140,6 +140,7 @@ impl Session {
         let news = reading::start(run.clone(), scene.soft.is_some()).map_err(err)?;
         let cloud = PointCloud::of(run.clone()).map_err(err)?;
         let commands = run.commands();
+        let controls = run.controls();
         let consoles = Consoles {
             mcu: run.mcu_console().map(String::from),
             ..Consoles::default()
@@ -215,6 +216,7 @@ impl Session {
             awaiting: false,
             drove: None,
             speed: 1.,
+            controls,
         })
     }
 
@@ -286,14 +288,14 @@ impl Session {
     }
 
     pub fn advance(&mut self, ticks: u64) {
-        if self.config.board() {
+        if !self.controls.step {
             return;
         }
         if !self.paused {
             self.send(Command::Pause);
         }
         if !self.config.bench() {
-            if self.send(Command::Step(TICK)) {
+            if self.send(Command::Step(choices::run_step())) {
                 self.under_way += 1;
             }
             return;
@@ -590,7 +592,7 @@ impl Session {
 
     pub fn set_speed(&mut self, index: usize) {
         if let Some(&v) = choices::speeds().get(index) {
-            if !self.config.board() && self.speed != v {
+            if self.controls.pace && self.speed != v {
                 self.speed = v;
                 self.progress.flags &= !PROGRESS_SPEED;
                 let thousandths = std::num::NonZeroU64::new((v * 1000.).round() as u64);

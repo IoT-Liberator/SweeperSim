@@ -1035,3 +1035,25 @@ fn room_names_do_not_cover_each_other() {
         }
     }
 }
+
+/// Speed and Step follow what the session says it can do, not what kind of
+/// screen it is.
+#[test]
+fn speed_and_step_are_what_the_session_can_do() {
+    let mut libraries = Session::start(libraries()).unwrap();
+    assert!(libraries.controls.pace && libraries.controls.step);
+    let mut board = Session::start(in_room(Settings {
+        linux_library: true,
+        nav: built("s50_ap_registers"),
+        mcu: built("s50_mcu_registers"),
+        ..Settings::default()
+    }))
+    .unwrap();
+    assert!(!board.controls.pace && !board.controls.step);
+    board.set_speed(4);
+    board.advance(1);
+    assert!((board.speed - 1.).abs() < 1e-9 && !board.paused);
+    end(&mut board);
+    assert_eq!(board.error, "");
+    end(&mut libraries);
+}

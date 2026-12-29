@@ -293,6 +293,11 @@ impl Ui {
         models.set_label(&format!("{}  ▾", s::model_follow()));
         seek.set_value(1.);
         review.set_value(1.);
+        // A new run starts at 1×: tell it the speed the list shows.
+        let speed = self.shell.speed.selected() as usize;
+        if let Some(run) = &mut state.borrow_mut().run {
+            run.set_speed(speed);
+        }
         if state.borrow().settings.bench() {
             pages.set_visible_child_name("focus");
         }
@@ -391,8 +396,22 @@ impl Ui {
         self.show_parts(s.run.as_ref().map(|run| run.parts).unwrap_or_default());
         let removable = s.run.as_ref().map(|run| run.removable());
         self.parts_menu.show(removable.unwrap_or_default());
-        speed.set_sensitive(!board);
-        step.set_sensitive(!board);
+        let run = s.run.as_ref();
+        let controls = run.map(|r| r.controls).unwrap_or_default();
+        speed.set_sensitive(controls.pace);
+        if !controls.pace {
+            speed.set_selected(choices::real_time() as u32);
+        }
+        let fixed = (run.is_some() && !controls.pace).then(s::run_fixed_speed);
+        speed.set_tooltip_text(fixed.as_deref());
+        step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
+        let mut tip = s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP));
+        if run.is_some() && !controls.step {
+            tip = format!("{tip}\n{}", s::run_no_step());
+        }
+        if step.tooltip_text().as_deref() != Some(&tip) {
+            step.set_tooltip_text(Some(&tip));
+        }
         for b in key_buttons {
             b.set_sensitive(!is_bench);
         }

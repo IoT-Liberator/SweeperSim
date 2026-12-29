@@ -2,6 +2,11 @@
 import Darwin
 import Foundation
 
+struct RecordingExists: LocalizedError {
+  let file: URL
+  var errorDescription: String? { L.errorRecordingExists(file: file.path) }
+}
+
 /// The files the engine records a run into: the lines the command line writes
 /// (`.jsonl`) and the telemetry (`.tlm`). The app only makes them; the engine
 /// writes through its own copies of the descriptors.
@@ -16,12 +21,20 @@ struct RunRecording {
     let root = recordings.standardizedFileURL.resolvingSymlinksInPath()
     try FileManager.default.createDirectory(
       at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let stem = "linux-\(UUID().uuidString)"
-    events = root.appendingPathComponent("\(stem).jsonl")
-    telemetry = root.appendingPathComponent("\(stem).tlm")
+    try self.init(at: root.appendingPathComponent("linux-\(UUID().uuidString).tlm"))
+  }
+
+  /// A new recording into `file`, with the run's events beside it: neither
+  /// overwrites a file.
+  init(at file: URL) throws {
+    telemetry = file
+    events = RunRecording.events(beside: file)
     func exclusive(_ url: URL) throws -> Int32 {
       let descriptor = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-      guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+      guard descriptor >= 0 else {
+        if errno == EEXIST { throw RecordingExists(file: url) }
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+      }
       return descriptor
     }
     eventsDescriptor = try exclusive(events)
@@ -30,6 +43,13 @@ struct RunRecording {
       try? FileManager.default.removeItem(at: events)
       throw error
     }
+  }
+
+  /// `x.tlm` has `x.jsonl` beside it, any other name gets `.jsonl` added.
+  static func events(beside telemetry: URL) -> URL {
+    telemetry.pathExtension == "tlm"
+      ? telemetry.deletingPathExtension().appendingPathExtension("jsonl")
+      : telemetry.appendingPathExtension("jsonl")
   }
 
   /// The engine has taken its copies.

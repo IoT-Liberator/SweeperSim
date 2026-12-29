@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 struct Controls {
     speeds: Vec<f64>,
+    run_step_ns: u64,
     analyzer_spans_ms: Vec<u64>,
     zoom_min: f64,
     zoom_max: f64,
@@ -36,6 +37,14 @@ pub const STEPS: [u64; 6] = [1, 72, 7200, 72_000, 720_000, 14_400_000];
 /// The speed multipliers of the speed list.
 pub fn speeds() -> &'static [f64] {
     &controls().speeds
+}
+/// Where 1× stands in the speed list.
+pub fn real_time() -> usize {
+    speeds().iter().position(|&v| v == 1.).expect("data/controls.json: 1")
+}
+/// How far one Step takes a run of a whole robot.
+pub fn run_step() -> sweepersim_engine::session::VirtualDuration {
+    sweepersim_engine::session::VirtualDuration(controls().run_step_ns)
 }
 /// The analyzer's time windows in seconds.
 pub fn span(index: usize) -> f64 {

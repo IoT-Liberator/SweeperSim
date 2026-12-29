@@ -113,7 +113,12 @@ pub(crate) fn combo(
     let b = gtk::DropDown::from_strings(items);
     b.set_selected(idx);
     let s = s.clone();
-    b.connect_selected_notify(move |b| f(&mut s.borrow_mut(), b.selected()));
+    // Also set while the window shows the state it holds, which needs nothing back.
+    b.connect_selected_notify(move |b| {
+        if let Ok(mut s) = s.try_borrow_mut() {
+            f(&mut s, b.selected())
+        }
+    });
     b
 }
 

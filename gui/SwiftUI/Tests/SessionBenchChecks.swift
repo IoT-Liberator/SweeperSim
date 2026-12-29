@@ -71,7 +71,7 @@ extension SessionChecks {
     try await benchIdle(run)
     precondition(run.bench!.ticks == 72_001 && run.paused)
 
-    run.benchSpeed = 4
+    run.speed = 4
     run.togglePause()
     precondition(!run.paused && run.phase == L.phaseRunning)
     try await until { (run.bench?.ticks ?? 0) > 20_000_000 }
@@ -127,13 +127,13 @@ extension SessionChecks {
     let scanRows = try run.mcuRecording.scan.csv().split(separator: "\n").count
     precondition(scanRows > 1)
 
-    run.resetBench()
+    run.reset()
     try await benchIdle(run)
     precondition(run.running && run.paused && run.bench!.ticks == 0)
     precondition(abs(run.livePose!.x - start[0]) < 1e-8)
     run.stop()
     precondition(!run.running && run.phase == L.phaseStopped && run.bench != nil)
-    run.resetBench()
+    run.reset()
     try await benchIdle(run)
     precondition(run.running && run.bench!.ticks == 0)
     run.stop()
@@ -246,7 +246,7 @@ extension SessionChecks {
     precondition(!swept.contains("\npreview,"))
     print("LIDAR_OK preview then \(history.beams.count) samples, hits=\(history.hits)")
 
-    run.benchSpeed = 0
+    run.speed = 0
     for (name, probe) in [("wall", sceneFile.wall), ("stairs", sceneFile.stairs)] {
       guard let at = probe else {
         print("SENSOR_SKIPPED \(name): the scene has no such pose")
