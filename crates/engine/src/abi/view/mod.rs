@@ -20,6 +20,7 @@ pub use crate::observe::physics_history::PhysicsV1;
 use crate::observe::physics_history::{MAIN_BRUSH, SIDE_BRUSH, SIZE};
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
+pub use bench::scan_csv;
 pub use model::{robot_model, scene_drawing, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
 pub use rig::rig_pose;
 pub use scan::reference_slice;

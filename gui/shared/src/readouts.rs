@@ -159,19 +159,7 @@ impl Session {
     ) -> Box<dyn FnOnce() -> String + Send> {
         if rays {
             let rays = self.rays.clone();
-            return Box::new(move || {
-                let mut s = String::from("bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n");
-                for r in &rays {
-                    let ([a, b, _], [c, d, _]) = (r.from, r.to);
-                    s += &format!(
-                        "{},{},{a},{b},{c},{d},{}\n",
-                        r.bin,
-                        crate::ticks(r.ns),
-                        r.metres
-                    );
-                }
-                s
-            });
+            return Box::new(move || scan_csv(&rays));
         }
         let events = self.transfers.events.clone();
         let gaps = self.transfers.gaps.clone();
@@ -231,5 +219,37 @@ pub fn mirrored(ray: &RayRow) -> &[[f64; 3]] {
     match ray.turns {
         0 => &[],
         turns => &ray.path[..ray.path.len().min(turns as usize + 1)],
+    }
+}
+
+/// The turn of the scanner as a CSV, in the columns the engine defines.
+fn scan_csv(rays: &[RayRow]) -> String {
+    let preview = rays.first().is_some_and(|r| r.preview == 1);
+    let rows = rays.iter().map(|r| {
+        let ([ox, oy, _], [x, y, _]) = (r.from, r.to);
+        (crate::ticks(r.ns), r.bin, [ox, oy, x, y, r.metres])
+    });
+    sweepersim_engine::view::scan_csv(rows, preview)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scan_csv_has_the_columns_of_every_app() {
+        let ray = RayRow {
+            ns: 1_000_000,
+            bin: 3,
+            from: [1., 2., 0.1],
+            to: [3.5, 2., 0.1],
+            metres: 2.5,
+            ..RayRow::default()
+        };
+        assert_eq!(
+            scan_csv(&[ray]),
+            "source,tick,bin,origin_x_m,origin_y_m,end_x_m,end_y_m,range_m,valid\n\
+             scan,72000,3,1.0,2.0,3.5,2.0,2.5,1\n"
+        );
     }
 }

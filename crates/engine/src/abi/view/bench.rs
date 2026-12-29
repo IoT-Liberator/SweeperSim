@@ -149,43 +149,34 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_bench_csv_v1(
     handle: *const Bench,
-    format: u32,
     write: Option<WriteChunk>,
     ctx: *mut c_void,
 ) -> i32 {
     let (Some(b), Some(write)) = (handle.as_ref(), write) else {
         return -1;
     };
-    let mut rows: Vec<_> = b.rays.iter().collect();
-    let mut csv = match format {
-        0 => {
-            rows.sort_unstable_by_key(|r| (r.tick, r.bin));
-            "source,tick,bin,origin_x_m,origin_y_m,end_x_m,end_y_m,range_m,valid\n"
-        }
-        1 => "bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n",
-        _ => return -1,
-    }
-    .to_owned();
-    let label = if b.preview { "preview" } else { "scan" };
-    for r in rows {
-        if format == 0 {
-            let _ = write!(csv, "{label},{},{}", r.tick, r.bin);
-            for v in r.points {
-                csv.push(',');
-                decimal(&mut csv, v);
-            }
-            let _ = writeln!(csv, ",{}", u32::from(r.points[4] > 0.));
-        } else {
-            let [ox, oy, x, y, d] = r.points;
-            let _ = writeln!(csv, "{},{},{ox},{oy},{x},{y},{d}", r.bin, r.tick);
-        }
-        if csv.len() >= 64 * 1024 {
-            write(ctx, csv.as_ptr(), csv.len() as u32);
-            csv.clear();
-        }
-    }
-    if !csv.is_empty() {
-        write(ctx, csv.as_ptr(), csv.len() as u32);
-    }
+    let rows = b.rays.iter().map(|r| (r.tick, r.bin, r.points));
+    let csv = scan_csv(rows, b.preview);
+    write(ctx, csv.as_ptr(), csv.len() as u32);
     0
+}
+
+/// The CSV of a turn of the scanner, its rows in the order they were taken. A
+/// row is a tick, a bearing, and where the light left and ended (x, y) with the
+/// range in metres; a range of zero saw nothing.
+pub fn scan_csv(rows: impl Iterator<Item = (u64, u32, [f64; 5])>, preview: bool) -> String {
+    let mut rows: Vec<_> = rows.collect();
+    rows.sort_unstable_by_key(|r| (r.0, r.1));
+    let label = if preview { "preview" } else { "scan" };
+    let mut csv =
+        String::from("source,tick,bin,origin_x_m,origin_y_m,end_x_m,end_y_m,range_m,valid\n");
+    for (tick, bin, points) in rows {
+        let _ = write!(csv, "{label},{tick},{bin}");
+        for v in points {
+            csv.push(',');
+            decimal(&mut csv, v);
+        }
+        let _ = writeln!(csv, ",{}", u32::from(points[4] > 0.));
+    }
+    csv
 }
