@@ -82,6 +82,11 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// The robot's own map laid over the scene (off: the scene shows reality).
   @Published var showRobotMap = false
   @Published var mapInsetExpanded = true
+  /// The bumper's arc and mark on the scene.
+  @Published var showContacts = true
+  /// The rooms' names.
+  @Published var showZones = true
+  @Published var mapMode = MapMode.scene
   @Published var selectedPeripheral = McuPeripheral.usart2
   @Published var dockHeight: Double {
     didSet { UserDefaults.standard.set(dockHeight, forKey: Self.dockHeightKey) }
@@ -89,6 +94,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published private(set) var sceneFile: SceneFile?
   @Published private(set) var planProblem: String?
   private var sceneWatch: AnyCancellable?
+
+  /// The map mode in effect: the scene in a run that tells no map.
+  func mapMode(in run: RobotRun) -> MapMode { run.tellsMap && !run.isBench ? mapMode : .scene }
 
   /// The drawn figures of the chosen robot.
   var geometry: Result<RobotGeometry, Error> { run.geometry }
@@ -114,8 +122,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     run.brushes.controls = (try? run.geometry.get()).map(BrushControls.init)
     let stored = UserDefaults.standard.double(forKey: Self.dockHeightKey)
     dockHeight = stored > 0 ? stored : Self.defaultDockHeight
-    // The scene opens from above and does not chase the robot until asked.
-    lens.overhead = true
+    // The scene opens whole and does not chase the robot until asked.
     lens.follow = false
     sceneWatch = scenes.$current.dropFirst().removeDuplicates().sink { [weak self] _ in
       // Published before it is set: load once the new scene is in place.
