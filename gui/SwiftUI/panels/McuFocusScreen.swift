@@ -89,7 +89,7 @@ private struct CpuColumn: View {
   private func row(_ id: String) -> (String, String?) {
     let sample = live.latest
     switch id {
-    case "engine": return (L.mcuEngine, emulated ? "Rust · Thumb-2" : "Rust · MMIO")
+    case "engine": return (L.mcuEngine, emulated ? "Rust · Thumb-2" : L.settingsNativeLibrary)
     case "clock":
       return (L.mcuClock, emulated ? "\((run.bench?.hclk ?? 72_000_000) / 1_000_000) MHz" : nil)
     case "tick": return (L.mcuTick, run.mcuOutputs(live.latest).ticks.map { String($0) })
@@ -104,6 +104,12 @@ private struct CpuColumn: View {
     }
   }
 
+  /// A firmware library runs on this computer; no core is emulated.
+  private var title: String {
+    let core = run.robot.motion?.core ?? L.termMcu
+    return emulated ? L.mcuEmulatedCore(core: core) : core
+  }
+
   private var waiting: String? {
     switch run.benchUntil {
     case .reply: L.benchWaitingReply
@@ -116,7 +122,7 @@ private struct CpuColumn: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         VStack(alignment: .leading, spacing: 6) {
-          PanelHeader(title: L.mcuEmulatedCore(core: run.robot.motion?.core ?? L.termMcu)) { Text(run.running ? waiting ?? run.phase : "") }
+          PanelHeader(title: title) { Text(run.running ? waiting ?? run.phase : "") }
           ForEach(ChannelList.shared.cpu, id: \.self) { id in
             let (name, value) = row(id)
             KeyValueRow(key: name, value: value)

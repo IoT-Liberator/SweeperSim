@@ -31,7 +31,12 @@ impl Session {
 
     /// The CPU card's title: the core the robot's description gives its MCU.
     pub fn processor_title(&self) -> String {
-        s::mcu_emulated_core(&self.core_name())
+        // A firmware library runs on this computer; no core is emulated.
+        if self.emulated_mcu() {
+            s::mcu_emulated_core(&self.core_name())
+        } else {
+            self.core_name()
+        }
     }
     pub(crate) fn core_name(&self) -> String {
         self.mcu_chip.core.clone().unwrap_or_else(s::term_mcu)
@@ -72,7 +77,7 @@ impl Session {
                     if emulated {
                         "Rust · Thumb-2".into()
                     } else {
-                        "Rust · MMIO".into()
+                        s::settings_native_library()
                     },
                 ),
                 "clock" => {
