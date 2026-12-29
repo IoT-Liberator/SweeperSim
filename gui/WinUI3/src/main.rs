@@ -84,6 +84,8 @@ pub(crate) struct Screen {
     pub(crate) detail: Canvas,
     pub(crate) scale: (f64, f64),
     pub(crate) bus: usize,
+    /// Where the dock's analyzer stands.
+    pub(crate) cursor: dock::Cursor,
     pub(crate) lanes: Vec<sweepersim_gui_shared::timeline::Lane>,
     /// The settings page's choices and the picker lines last drawn.
     pub(crate) setup: RefCell<Option<sweepersim_gui_shared::setup::Setup>>,
@@ -245,10 +247,20 @@ impl Screen {
             }
             "Send" => {
                 let input = get::<TextBox>(&self.root, "Input")?;
-                self.sim.uart(&input.Text()?.to_string());
-                input.SetText(&HSTRING::new())?;
+                if self.sim.takes_input() {
+                    self.sim.uart(&input.Text()?.to_string());
+                    input.SetText(&HSTRING::new())?;
+                }
             }
-            "Live" => get::<Slider>(&self.root, "Review")?.SetValue2(1000.)?,
+            "Live" => self.cursor.live(&self.root)?,
+            "Previous" | "Next" => {
+                let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
+                self.cursor
+                    .step(&self.root, &self.sim, span, cmd == "Next")?;
+            }
+            "LinuxFollow" => self.followed[0] = dock::Followed::START,
+            "StmFollow" => self.followed[1] = dock::Followed::START,
+            "LogFile" => self.show_log_file(),
             "PlotLive" => get::<Slider>(&self.root, "Seek")?.SetValue2(1000.)?,
             "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
             "Minus" => self.scene_view.zoom = (self.scene_view.zoom * 0.8).max(0.25),

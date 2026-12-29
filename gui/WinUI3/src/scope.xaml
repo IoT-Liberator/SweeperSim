@@ -7,14 +7,18 @@
     <StackPanel Orientation="Horizontal" Spacing="8">
         <ComboBox x:Name="Channels" AutomationProperties.Name="$(analyzer.filter)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><ComboBoxItem Content="$(term.mcu)"/><ComboBoxItem Content="$(term.linux_cpu)"/></ComboBox>
         <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><!-- SPANS --></ComboBox>
+        <ComboBox x:Name="Channel" AutomationProperties.Name="$(analyzer.one_channel)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><!-- CHANNELS --></ComboBox>
     </StackPanel>
     <Grid Grid.Row="1" x:Name="Plot" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="8"/>
     <Grid Grid.Row="2" ColumnSpacing="10">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Slider x:Name="Review" Maximum="1000" Value="1000" AutomationProperties.Name="$(analyzer.history_tab)"/>
-        <Button Grid.Column="1" x:Name="Now" Content="$(model.live)"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button x:Name="Previous" Content="$(analyzer.previous)"/><Button x:Name="Next" Content="$(analyzer.next)"/><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas"/><Button x:Name="Now" Content="$(analyzer.latest)"/></StackPanel>
     </Grid>
-    <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto">
-        <TextBlock x:Name="Details" FontFamily="Cascadia Mono, Consolas" FontSize="13" IsTextSelectionEnabled="True"/>
-    </ScrollViewer>
+    <Grid Grid.Row="3"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock x:Name="Columns" FontFamily="Cascadia Mono, Consolas" FontSize="13"/><TextBlock x:Name="Shown" HorizontalAlignment="Right" FontSize="12"/>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto">
+            <TextBlock x:Name="Details" FontFamily="Cascadia Mono, Consolas" FontSize="13" IsTextSelectionEnabled="True"/>
+        </ScrollViewer>
+    </Grid>
 </Grid>

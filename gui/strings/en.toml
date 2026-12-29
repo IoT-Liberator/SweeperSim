@@ -468,6 +468,8 @@ not_recorded_range = { args = { from = "str", to = "str" }, text = "Not recorded
 stopped_at = { args = { time = "str" }, text = "Recording stopped at {time} ms" }
 started = "Recording started"
 time_column = "Time (ms)"
+channel_column = "Channel"
+one_channel = "Channel"
 data = "Data"
 direction = "Direction"
 timing_note = "Marks show transfers, not electrical signals. Their times are approximate."
@@ -728,7 +730,6 @@ bumper = "Bumper"
 scanner = "LiDAR UART"
 drdy = "IMU · DRDY"
 buttons = "Buttons A·B·C"
-lidar = "LiDAR · UART"
 
 [latest]
 export = "Export CSV"

@@ -1,41 +1,80 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The analyzer's channels: what happened when.
-use crate::strings as s;
-use crate::{Session, HZ};
+use crate::{channels, channels::data, strings as s, Session, HZ};
 
-pub const CHANNEL_COUNT: usize = 13;
-/// The name of an analyzer channel; 0 is none.
-pub fn channel_name(channel: usize) -> String {
-    match channel {
-        1 => "USART1 TX".into(),
-        2 => "USART2 TX".into(),
-        3 => "USART2 RX".into(),
-        4 => "SPI2 MOSI / MISO".into(),
-        5 => s::analyzer_channel_drdy(),
-        6 => s::analyzer_channel_encoder_left(),
-        7 => s::analyzer_channel_encoder_right(),
-        8 => s::analyzer_channel_buttons(),
-        9 => s::analyzer_channel_bumper(),
-        10 => "UART0 TX".into(),
-        11 => "UART0 RX".into(),
-        12 => s::analyzer_channel_scanner(),
-        _ => String::new(),
-    }
-}
-/// How far before the analyzer window a silent channel is still looked up.
-const LOOKBACK: usize = 200_000;
+/// The transfers a table of bytes lists, newest first.
+const ROWS: usize = 300;
+/// The marks a lane gets at most, about one for each pixel of a wide window.
+const MARKS: u64 = 2000;
+
 pub struct Lane {
+    /// Its place in the list of channels.
+    pub channel: usize,
     pub name: String,
     pub linux: bool,
+    /// A line that is high or low.
+    pub level: bool,
+    /// The panel's keys and the bumper, whose marks cross every lane.
+    pub input: bool,
+    /// Newest first: the place in the window and the value.
     pub markers: Vec<(f64, u64)>,
-    pub channel: usize,
     pub value: Option<u64>,
     /// Spans of the window, as fractions of it, that were not recorded.
     pub gaps: Vec<(f64, f64)>,
 }
 
+/// The transfers up to the analyzer's cursor, as text in columns.
+pub struct Bytes {
+    pub header: String,
+    pub rows: String,
+    /// The retained transfers up to the cursor, and all retained.
+    pub shown: usize,
+    pub total: usize,
+}
+
 impl Session {
-    pub fn byte_rows(&self, review: u64, mcu: bool, linux: bool) -> String {
+    /// The channels a view lists: those of the processors it is asked for.
+    /// Without a Linux that runs, its channels are not listed.
+    fn listed(&self, mcu: bool, linux: bool) -> impl Iterator<Item = usize> + '_ {
+        let mcu = mcu && self.parts.motor_controller;
+        let linux = linux && self.config.board();
+        (0..data().channels.len()).filter(
+            move |&i| {
+                if data().channels[i].linux {
+                    linux
+                } else {
+                    mcu
+                }
+            },
+        )
+    }
+
+    /// The tick the cursor at `review` stands on.
+    fn end(&self, review: u64) -> u64 {
+        review.min(self.ticks().max(self.transfers.newest()))
+    }
+
+    /// The table of one channel's bytes, or of every listed channel.
+    pub fn bytes(&self, review: u64, channel: Option<usize>, mcu: bool, linux: bool) -> Bytes {
+        let ms = |tick: u64| format!("{:.3}", tick as f64 / (HZ / 1000.));
+        let listed: Vec<usize> = self.listed(mcu, linux).collect();
+        let channel = channel.filter(|i| listed.contains(i));
+        let mut sources: Vec<usize> = match channel {
+            Some(i) => vec![data().channels[i].source],
+            None => listed.iter().map(|&i| data().channels[i].source).collect(),
+        };
+        sources.dedup();
+        let end = self.end(review);
+        let (mut shown, mut total) = (0, 0);
+        let mut events = Vec::new();
+        for &source in &sources {
+            let upto = self.transfers.upto(source, review);
+            shown += upto;
+            total += self.transfers.retained(source);
+            events.extend((upto.saturating_sub(ROWS)..upto).map(|i| self.transfers.of(source, i)));
+        }
+        events.sort_by_key(|e| std::cmp::Reverse((e.0, e.1)));
+        events.truncate(ROWS);
         // Newest first. An unrecorded span is a line of its own between the
         // transfers on either side of it.
         let mut spans = self
@@ -43,163 +82,170 @@ impl Session {
             .gaps
             .iter()
             .rev()
-            .filter(|g| g.0 <= review)
+            .filter(|g| g.0 <= end)
             .peekable();
-        let ms = |tick: u64| tick as f64 / (HZ / 1000.);
         let words = |g: &(u64, Option<u64>)| match g.1 {
-            Some(to) => {
-                let (from, to) = (format!("{:.3}", ms(g.0)), format!("{:.3}", ms(to)));
-                format!("--- {} ---", s::analyzer_not_recorded_range(&from, &to))
-            }
-            None => format!(
+            Some(to) => format!(
                 "--- {} ---",
-                s::analyzer_stopped_at(&format!("{:.3}", ms(g.0)))
+                s::analyzer_not_recorded_range(&ms(g.0), &ms(to))
             ),
+            None => format!("--- {} ---", s::analyzer_stopped_at(&ms(g.0))),
         };
+        let name = |source| match channel {
+            Some(_) => String::new(),
+            None => format!("{:16} ", channels::source_name(source)),
+        };
+        let header = format!(
+            "{:>12} {}{:<6} {:<6} {}",
+            s::analyzer_time_column(),
+            match channel {
+                Some(_) => String::new(),
+                None => format!("{:16} ", s::analyzer_channel_column()),
+            },
+            s::analyzer_data(),
+            "MISO",
+            "ASCII"
+        );
         let mut lines = Vec::new();
-        for v in self
-            .transfers
-            .events
-            .iter()
-            .rev()
-            .filter(|v| v.0 <= review && if v.1 >= 10 { linux } else { mcu })
-            .take(200)
-        {
-            while let Some(gap) = spans.next_if(|g| g.0 >= v.0) {
+        for e in &events {
+            while let Some(gap) = spans.next_if(|g| g.0 >= e.0) {
                 lines.push(words(gap));
             }
+            let level = data().channels.iter().any(|c| c.source == e.1 && c.level);
+            // A MISO channel reads the reply.
+            let reply = channel.is_some_and(|i| data().channels[i].reply);
+            let value = if reply { e.3 } else { e.2 };
+            let ascii = u8::try_from(value)
+                .ok()
+                .filter(|b| !level && e.1 != 4 && (b.is_ascii_graphic() || *b == b' '))
+                .map_or('·', char::from);
             lines.push(format!(
-                "{:10.3} {:16} {:04X} {:04X}   {}",
-                v.0 as f64 / (HZ / 1000.),
-                channel_name(v.1),
-                v.2,
-                v.3,
-                if matches!(v.1,1..=4|10..=12) && v.2 <= 255 && (v.2 as u8).is_ascii_graphic() {
-                    (v.2 as u8) as char
-                } else {
-                    '.'
-                }
+                "{:>12} {}{:<6} {:<6} {}",
+                ms(e.0),
+                name(e.1),
+                format!("{:02X}", e.2),
+                // The other byte of an exchange; the bytes a burst stands for.
+                match e.1 {
+                    4 => format!("{:02X}", e.3),
+                    12 => format!("{} B", e.3),
+                    _ => String::new(),
+                },
+                ascii
             ));
         }
         if lines.is_empty() {
             lines.extend(spans.map(words));
         }
-        lines.join("\n")
+        Bytes {
+            header,
+            rows: lines.join("\n"),
+            shown,
+            total,
+        }
     }
+
     pub fn review_tick(&self, position: f64) -> u64 {
         if position >= 1. {
             return u64::MAX;
         }
-        let end = self
-            .ticks()
-            .max(self.transfers.events.back().map(|e| e.0).unwrap_or(0));
-        let begin = self
-            .transfers
-            .events
-            .front()
-            .map(|e| e.0)
-            .unwrap_or(0)
-            .min(end);
+        let end = self.end(u64::MAX);
+        let begin = self.transfers.events.front().map_or(0, |e| e.0).min(end);
         begin + ((end - begin) as f64 * position.max(0.)) as u64
     }
+
+    /// The cursor one window earlier or later, and the newest again at the end.
+    pub fn step_review(&self, review: u64, span: f64, later: bool) -> u64 {
+        let range = ((span * HZ) as u64).max(1);
+        let end = self.end(review);
+        if !later {
+            return end.saturating_sub(range).max(1);
+        }
+        let next = end.saturating_add(range);
+        if next >= self.end(u64::MAX) {
+            u64::MAX
+        } else {
+            next
+        }
+    }
+
+    /// Where the cursor at `review` stands on a slider from 0 to 1.
+    pub fn review_position(&self, review: u64) -> f64 {
+        let end = self.end(u64::MAX);
+        let begin = self.transfers.events.front().map_or(0, |e| e.0).min(end);
+        if review >= end || end == begin {
+            1.
+        } else {
+            review.saturating_sub(begin) as f64 / (end - begin) as f64
+        }
+    }
+
+    /// The lanes of the window that ends at `review`. Its cost goes with what
+    /// is on screen, not with the length of the history.
     pub fn lanes(&self, review: u64, span: f64, mcu: bool, linux: bool) -> Vec<Lane> {
-        let end = review.min(
-            self.ticks()
-                .max(self.transfers.events.back().map(|e| e.0).unwrap_or(0)),
-        );
+        let end = self.end(review);
         let range = ((span * HZ) as u64).max(1);
         let start = end.saturating_sub(range);
-        // One pass from the newest row serves every lane: its markers inside
-        // the window and its last value. A silent channel is looked up only a
-        // bounded distance back, so a long history costs nothing per frame.
-        let mut markers: [Vec<(f64, u64)>; CHANNEL_COUNT] = Default::default();
-        let mut last: [Option<(u64, u64)>; CHANNEL_COUNT] = Default::default();
-        let mut older = 0;
-        for e in self.transfers.events.iter().rev() {
-            if e.0 < start {
-                older += 1;
-                if older > LOOKBACK {
-                    break;
-                }
-            }
-            if e.0 > end || e.1 >= CHANNEL_COUNT {
-                continue;
-            }
-            last[e.1].get_or_insert((e.0, e.2));
-            if e.0 >= start {
-                markers[e.1].push(((e.0 - start) as f64 / range as f64, e.2));
-            }
-        }
-        let mut lanes = Vec::new();
-        for i in 1..CHANNEL_COUNT {
-            let name = channel_name(i);
-            // The keys and bumpers, which firmware libraries tell too.
-            let inputs = i == 8 || i == 9;
-            let available = if i >= 10 {
-                linux && self.config.board()
-            } else {
-                mcu && self.parts.motor_controller
-                    && (self.config.board() || self.config.bench() || inputs)
-            };
-            if !available {
-                continue;
-            }
-            lanes.push(Lane {
-                channel: i,
-                value: last[i]
+        let step = (range / MARKS).max(1);
+        let gaps: Vec<_> = self
+            .transfers
+            .gaps
+            .iter()
+            .filter(|g| g.0 < end && g.1.unwrap_or(end) > start)
+            .map(|g| {
+                let at = |tick: u64| (tick.clamp(start, end) - start) as f64 / range as f64;
+                (at(g.0), at(g.1.unwrap_or(end)))
+            })
+            .collect();
+        self.listed(mcu, linux)
+            .map(|i| {
+                let channel = &data().channels[i];
+                let value = |reply: u64, byte: u64| if channel.reply { reply } else { byte };
+                let mut upto = self.transfers.upto(channel.source, end);
+                let last = upto
+                    .checked_sub(1)
+                    .map(|at| self.transfers.of(channel.source, at))
                     // Not one from before an unrecorded span.
-                    .filter(|&(tick, _)| {
+                    .filter(|e| {
                         !self
                             .transfers
                             .gaps
                             .iter()
-                            .any(|g| g.0 < end && g.1.is_none_or(|to| to > tick))
+                            .any(|g| g.0 < end && g.1.is_none_or(|to| to > e.0))
                     })
-                    .map(|(_, value)| value),
-                name,
-                linux: i >= 10,
-                markers: std::mem::take(&mut markers[i]),
-                gaps: self
-                    .transfers
-                    .gaps
-                    .iter()
-                    .filter(|g| g.0 < end && g.1.unwrap_or(end) > start)
-                    .map(|g| {
-                        let at = |tick: u64| (tick.clamp(start, end) - start) as f64 / range as f64;
-                        (at(g.0), at(g.1.unwrap_or(end)))
-                    })
-                    .collect(),
-            });
-        }
-        lanes
+                    .map(|e| value(e.3, e.2));
+                let mut markers = Vec::new();
+                while upto > 0 {
+                    let e = self.transfers.of(channel.source, upto - 1);
+                    if e.0 < start {
+                        break;
+                    }
+                    markers.push(((e.0 - start) as f64 / range as f64, value(e.3, e.2)));
+                    // Those that share its pixel are passed over.
+                    let next = match e.0.checked_sub(step) {
+                        Some(tick) => self.transfers.upto(channel.source, tick),
+                        None => 0,
+                    };
+                    upto = next.min(upto - 1);
+                }
+                Lane {
+                    channel: i,
+                    name: channel.name(),
+                    linux: channel.linux,
+                    level: channel.level,
+                    input: matches!(channel.source, 8 | 9),
+                    markers,
+                    value: last,
+                    gaps: gaps.clone(),
+                }
+            })
+            .collect()
     }
-}
-impl Session {
+
     pub fn history_tick(&self, position: f64) -> u64 {
         if position >= 1. {
             return u64::MAX;
         }
         let t = self.motion.stats();
         t.first + (t.last.saturating_sub(t.first) as f64 * position.max(0.)) as u64
-    }
-    pub fn recent(&self, channel: usize) -> String {
-        let mut lines = vec![channel_name(channel)];
-        lines.extend(
-            self.transfers
-                .events
-                .iter()
-                .rev()
-                .filter(|v| v.1 == channel)
-                .take(7)
-                .map(|v| {
-                    format!(
-                        "{:10.3} ms  {:04X} {:04X}",
-                        v.0 as f64 / (HZ / 1000.),
-                        v.2,
-                        v.3
-                    )
-                }),
-        );
-        lines.join("\n")
     }
 }

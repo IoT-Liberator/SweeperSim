@@ -95,6 +95,11 @@ impl Capture {
         ))
     }
 
+    /// Where the run's events go, if it is recorded.
+    pub(crate) fn events_path(&self) -> Option<PathBuf> {
+        (!self.path.as_os_str().is_empty()).then(|| events_file(&self.path))
+    }
+
     /// Ask the engine to write the run's events; before the start.
     pub(crate) fn record_events(&mut self, run: &AppSession) -> Result<()> {
         match self.events.take() {

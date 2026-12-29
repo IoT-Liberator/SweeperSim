@@ -228,8 +228,9 @@ impl Screen {
         for (name, shown) in ["Start", "Home", "Spot"].into_iter().zip(parts.keys) {
             self.show(name, shown)?;
         }
+        let typing = self.sim.shows_input();
         for name in ["Input", "Send"] {
-            self.show(name, parts.console_input)?;
+            self.show(name, typing)?;
         }
         self.show_removable()?;
         self.show_commands(parts.commands)?;
@@ -237,7 +238,8 @@ impl Screen {
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
             ("Step", !board && running),
-            ("Send", parts.console_input && running),
+            ("Input", self.sim.takes_input()),
+            ("Send", self.sim.takes_input()),
             ("UntilReply", bench && running),
             ("UntilImu", bench && running),
             ("Start", !bench && running),

@@ -361,12 +361,10 @@ impl Screen {
                     }
                 };
                 let (mcu, linux) = screen.domains()?;
-                let end = screen
-                    .sim
-                    .review_tick(get::<Slider>(&screen.root, "Review")?.Value()? / 1000.);
-                let data = screen.sim.csv(scans, mcu, linux, end);
+                let end = screen.cursor.follow(&screen.root, &screen.sim)?;
+                let csv = screen.sim.csv(scans, mcu, linux, end);
                 screen.off_thread(
-                    move || std::fs::write(path, data),
+                    move || std::fs::write(path, csv()),
                     |screen, written| {
                         screen.problem = written
                             .err()

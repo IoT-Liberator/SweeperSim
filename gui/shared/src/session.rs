@@ -24,6 +24,7 @@ use crate::{
     transfers::Transfers,
     Result, HZ,
 };
+use std::path::PathBuf;
 use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_engine::{
     host::{
@@ -82,7 +83,10 @@ pub struct Session {
     counters: Vec<ValueRow>,
     pub(crate) progress: ProgressRow,
     /// The lamp's brightness, percent.
-    led: Option<f64>,
+    pub(crate) led: Option<f64>,
+    /// The MCU's chip and core and the Linux chip, as the description names them.
+    pub(crate) mcu_chip: catalog::Processor,
+    pub(crate) linux_chip: Option<String>,
     /// The MCU alone and its registers.
     pub(crate) mcu: McuRow,
     pub(crate) registers: Vec<ValueRow>,
@@ -166,6 +170,12 @@ impl Session {
             commands,
             ..of_the_robot
         };
+        let processor = |motion: bool| {
+            let mut all = robot.processors.iter();
+            all.find(|p| (p.role == "motion") == motion)
+        };
+        let mcu_chip = processor(true).cloned().unwrap_or_default();
+        let linux_chip = processor(false).and_then(|p| p.chip.clone());
         Ok(Self {
             engine,
             news,
@@ -199,6 +209,8 @@ impl Session {
             counters: Vec::new(),
             progress: ProgressRow::default(),
             led: None,
+            mcu_chip,
+            linux_chip,
             mcu: McuRow::default(),
             registers: Vec::new(),
             refused: String::new(),
@@ -355,8 +367,33 @@ impl Session {
         }
     }
 
+    /// Whether the Linux console shows a field to type into; the bench has one
+    /// with nothing behind it.
+    pub fn shows_input(&self) -> bool {
+        self.parts.console_input || self.config.bench()
+    }
+
+    /// The field takes what is typed only while Linux is running.
+    pub fn takes_input(&self) -> bool {
+        self.parts.console_input && self.takes_commands() && !self.paused
+    }
+
+    /// The file of the run's events, when the run is recorded.
+    pub fn log_file(&self) -> Option<PathBuf> {
+        self.capture.events_path()
+    }
+
+    pub fn console_title(&self, linux: bool) -> String {
+        match (linux, self.config.board(), self.config.bench()) {
+            (true, false, false) => s::panel_firmware_console(),
+            (true, ..) => s::panel_linux_console(),
+            (false, true, _) => s::panel_mcu_console(),
+            (false, ..) => s::term_mcu(),
+        }
+    }
+
     pub fn uart(&mut self, text: &str) {
-        if self.parts.console_input {
+        if self.takes_input() {
             self.send(Command::Type(format!("{text}\r").into_bytes()));
         }
     }

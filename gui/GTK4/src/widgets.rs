@@ -10,6 +10,7 @@ use gtk::Orientation::Vertical as V;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{consoles, Session};
 
 /// Do `work` off the thread that draws, then `then` with its value on it.
@@ -203,7 +204,16 @@ pub(crate) fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
     }
 }
 
-pub(crate) fn console(title: &str) -> (gtk::Box, Log, gtk::Label) {
+/// A console's panel: its title, its buttons, its count and its text.
+pub(crate) struct Pane {
+    pub(crate) title: gtk::Label,
+    pub(crate) head: gtk::Box,
+    pub(crate) follow: gtk::Button,
+    pub(crate) lines: gtk::Label,
+    pub(crate) log: Rc<Log>,
+}
+
+pub(crate) fn console(title: &str) -> (gtk::Box, Pane) {
     let panel = bx(V, 5);
     panel.set_hexpand(true);
     panel.add_css_class("card");
@@ -230,7 +240,19 @@ pub(crate) fn console(title: &str) -> (gtk::Box, Log, gtk::Label) {
     let sw = scroll(&view);
     sw.set_min_content_height(70);
     panel.append(&sw);
-    (panel, Log::new(view, &sw), count)
+    let log = Rc::new(Log::new(view, &sw));
+    let followed = log.clone();
+    let follow = button(&s::console_follow(), move || followed.follow());
+    follow.set_visible(false);
+    head.append(&follow);
+    let pane = Pane {
+        title: header,
+        head,
+        follow,
+        lines: count,
+        log,
+    };
+    (panel, pane)
 }
 
 /// A console's text, which follows its end until the reader scrolls away from it,
@@ -264,6 +286,18 @@ impl Log {
             follows: Cell::new(true),
             touched,
         }
+    }
+
+    /// Whether the text goes on with what comes.
+    pub(crate) fn follows(&self) -> bool {
+        self.follows.get()
+    }
+
+    /// Back to the end, and on with it.
+    pub(crate) fn follow(&self) {
+        self.follows.set(true);
+        self.touched.set(None);
+        self.go_on();
     }
 
     pub(crate) fn show(&self, text: &str) {

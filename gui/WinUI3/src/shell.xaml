@@ -58,19 +58,8 @@
    </StackPanel>
    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="6" Spacing="6">
     <TextBlock Text="$(mcu.peripherals)" FontWeight="SemiBold" Margin="6"/>
-    <ListView x:Name="Bus" AutomationProperties.Name="$(mcu.peripheral)" SelectedIndex="1" SingleSelectionFollowsFocus="True">
-    <ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="USART1 TX" FontSize="12"/><TextBlock x:Name="Count1" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="USART2 TX" FontSize="12"/><TextBlock x:Name="Count2" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="USART2 RX" FontSize="12"/><TextBlock x:Name="Count3" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="SPI2 MOSI / MISO" FontSize="12"/><TextBlock x:Name="Count4" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.drdy)" FontSize="12"/><TextBlock x:Name="Count5" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.encoder_left)" FontSize="12"/><TextBlock x:Name="Count6" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.encoder_right)" FontSize="12"/><TextBlock x:Name="Count7" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.buttons)" FontSize="12"/><TextBlock x:Name="Count8" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(sensor.bumper)" FontSize="12"/><TextBlock x:Name="Count9" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="UART0 TX" FontSize="12"/><TextBlock x:Name="Count10" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="UART0 RX" FontSize="12"/><TextBlock x:Name="Count11" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
-<ListViewItem MinHeight="30"><Grid Width="226"><TextBlock Text="$(analyzer.channel.scanner)" FontSize="12"/><TextBlock x:Name="Count12" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
+    <ListView x:Name="Bus" AutomationProperties.Name="$(mcu.peripheral)" SingleSelectionFollowsFocus="True">
+     <!-- PERIPHERALS -->
     </ListView>
    </StackPanel>
   </StackPanel>
@@ -195,7 +184,8 @@
     </Grid>
    </StackPanel>
    <StackPanel x:Name="Activity" Spacing="10" Visibility="Collapsed">
-    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Spacing="8" MinHeight="170"><TextBlock Text="$(mcu.latest.title)" FontWeight="SemiBold"/><TextBlock x:Name="Recent" FontFamily="Cascadia Mono, Consolas" FontSize="12" IsTextSelectionEnabled="True"/></StackPanel>
+    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Spacing="8"><TextBlock x:Name="DetailTitle" FontWeight="SemiBold"/><TextBlock x:Name="Detail" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></StackPanel>
+    <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Spacing="8"><TextBlock Text="$(mcu.latest.title)" FontWeight="SemiBold"/><TextBlock x:Name="Recent" FontFamily="Cascadia Mono, Consolas" FontSize="12" IsTextSelectionEnabled="True"/></StackPanel>
     <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"><Grid Padding="8,3"><TextBlock Text="$(mcu.physical_context)" VerticalAlignment="Center" FontWeight="SemiBold"/><Button x:Name="OpenScene" HorizontalAlignment="Right" Content="$(mcu.open_scene)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Grid>
      <Grid x:Name="Mini" Height="270" AutomationProperties.Name="$(mcu.physical_context)"/>
     </StackPanel>
@@ -235,7 +225,7 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
     <Grid x:Name="LinuxPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid><TextBlock Text="$(panel.linux_console)" Margin="4,6" FontWeight="SemiBold"/><TextBlock x:Name="LinuxCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Margin="4"/></Grid>
+      <Grid><TextBlock x:Name="LinuxTitle" Text="$(panel.linux_console)" Margin="4,6" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6"><Button x:Name="LinuxFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="LinuxCount" VerticalAlignment="Center" FontSize="12" Margin="4"/><Button x:Name="LogFile" Content="&#xE8A5;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(console.show_log)" ToolTipService.ToolTip="$(console.show_log)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/></StackPanel></Grid>
       <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
        <ScrollViewer x:Name="LinuxScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
         <TextBlock x:Name="Linux" AutomationProperties.Name="$(panel.linux_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
@@ -248,7 +238,7 @@
     </Grid>
     <Grid x:Name="McuPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="1" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid><TextBlock Text="$(panel.mcu_console)" Margin="4,6" FontWeight="SemiBold"/><TextBlock x:Name="StmCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Margin="4"/></Grid>
+      <Grid><TextBlock x:Name="StmTitle" Text="$(panel.mcu_console)" Margin="4,6" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6"><Button x:Name="StmFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="StmCount" VerticalAlignment="Center" FontSize="12" Margin="4"/></StackPanel></Grid>
       <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
        <ScrollViewer x:Name="StmScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
         <TextBlock x:Name="Stm" AutomationProperties.Name="$(panel.mcu_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
@@ -258,18 +248,22 @@
     </Grid>
     <Grid x:Name="AnalyzerPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="2" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <StackPanel Orientation="Horizontal" Spacing="6">
+      <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled"><StackPanel Orientation="Horizontal" Spacing="6">
         <RadioButton x:Name="LogicTab" Content="$(analyzer.title)" MinWidth="0" GroupName="SignalsView" IsChecked="True"/>
 <RadioButton x:Name="BytesTab" Content="$(analyzer.bytes)" MinWidth="0" GroupName="SignalsView"/>
 <CheckBox MinWidth="0" x:Name="McuDomain" Content="$(term.mcu)" IsChecked="True"/>
 <CheckBox MinWidth="0" x:Name="LinuxDomain" Content="$(term.linux_cpu)" IsChecked="True"/>
         <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><!-- SPANS --></ComboBox>
-      </StackPanel>
+        <ComboBox x:Name="Channel" AutomationProperties.Name="$(analyzer.one_channel)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><!-- CHANNELS --></ComboBox>
+      </StackPanel></ScrollViewer>
       <Grid Grid.Row="1" x:Name="Signals" AutomationProperties.Name="$(analyzer.title)"/>
-      <TextBox x:Name="Bytes" AutomationProperties.Name="$(analyzer.channel_bytes)" Grid.Row="1" Visibility="Collapsed" IsReadOnly="True" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"/>
+      <Grid Grid.Row="1" x:Name="Table" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock x:Name="Columns" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="11,0"/><TextBlock x:Name="Shown" HorizontalAlignment="Right" FontSize="12"/>
+        <TextBox x:Name="Bytes" Grid.Row="1" AutomationProperties.Name="$(analyzer.channel_bytes)" IsReadOnly="True" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"/>
+      </Grid>
       <Grid Grid.Row="2">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Slider x:Name="Review" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000" Margin="4,0,10,0"/>
+        <Grid ColumnSpacing="4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Button x:Name="Previous" Content="&#xE76B;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.previous)" ToolTipService.ToolTip="$(analyzer.previous)"/><Slider x:Name="Review" Grid.Column="1" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000"/><Button x:Name="Next" Grid.Column="2" Content="&#xE76C;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.next)" ToolTipService.ToolTip="$(analyzer.next)"/></Grid>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12"/><Button x:Name="Live" Content="$(analyzer.latest)" ToolTipService.ToolTip="$(analyzer.return_latest)"/><Button x:Name="ScopeWindow" Content="$(btn.expand)" ToolTipService.ToolTip="$(analyzer.separate) (%ANALYZER%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%ANALYZER.key%" Modifiers="%ANALYZER.modifiers%"/></Button.KeyboardAccelerators></Button><Button x:Name="ExportEvents" Content="CSV" ToolTipService.ToolTip="$(analyzer.export_tip)"/></StackPanel>
       </Grid>
     </Grid>

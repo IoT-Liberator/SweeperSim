@@ -114,6 +114,11 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "PickRecord",
         "ExportScan",
         "ExportEvents",
+        "Previous",
+        "Next",
+        "LinuxFollow",
+        "StmFollow",
+        "LogFile",
         "Minus",
         "Plus",
         "Options",
@@ -190,7 +195,7 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
     }
     for name in [
         "Speed", "Bus", "Models", "MapMode", "DockPage", "Span", "House", "Robot", "McuKind",
-        "ApKind", "Power", "PlotSpan",
+        "ApKind", "Power", "PlotSpan", "Channel",
     ] {
         connect_picker(root, name)?;
     }

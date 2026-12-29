@@ -2,7 +2,7 @@
 //! The transfers on the buses and the edges of the pins that the analyzer and
 //! the MCU's diagram draw, from the pin rows, and the spans in which none were
 //! asked for.
-use crate::timeline::CHANNEL_COUNT;
+use crate::channels::SOURCES;
 use std::collections::VecDeque;
 use sweepersim_engine::{host::PinRow, view::events_csv};
 
@@ -18,7 +18,12 @@ pub struct Event(pub u64, pub usize, pub u64, pub u64);
 pub(crate) struct Transfers {
     pub events: VecDeque<Event>,
     /// Transfers of each channel since the start.
-    pub counts: [u64; CHANNEL_COUNT],
+    pub counts: [u64; SOURCES],
+    /// Of each channel the places of its retained events, counted from the
+    /// run's first, so that a quiet channel is found without a search.
+    of: [VecDeque<u64>; SOURCES],
+    /// Events dropped from the front of `events`.
+    dropped: u64,
     /// The spans (the run's ticks) in which the run was not asked for transfers.
     pub gaps: Vec<(u64, Option<u64>)>,
 }
@@ -64,16 +69,39 @@ impl Transfers {
                 1
             };
             self.counts[channel] = self.counts[channel].saturating_add(count);
-            if self.events.len() == HISTORY {
-                self.events.pop_front();
-            }
-            self.events.push_back(Event(
+            self.keep(Event(
                 crate::ticks(row.ns),
                 channel,
                 row.value.into(),
                 row.reply.into(),
             ));
         }
+    }
+
+    pub(crate) fn keep(&mut self, event: Event) {
+        if self.events.len() == HISTORY {
+            if let Some(oldest) = self.events.pop_front() {
+                self.of[oldest.1].pop_front();
+                self.dropped += 1;
+            }
+        }
+        self.of[event.1].push_back(self.dropped + self.events.len() as u64);
+        self.events.push_back(event);
+    }
+
+    /// How many events of `source` are retained.
+    pub(crate) fn retained(&self, source: usize) -> usize {
+        self.of[source].len()
+    }
+
+    /// The event of `source` at `index`, the oldest retained one being 0.
+    pub(crate) fn of(&self, source: usize, index: usize) -> Event {
+        self.events[(self.of[source][index] - self.dropped) as usize]
+    }
+
+    /// How many events of `source` came up to `tick`.
+    pub(crate) fn upto(&self, source: usize, tick: u64) -> usize {
+        self.of[source].partition_point(|&at| self.events[(at - self.dropped) as usize].0 <= tick)
     }
 
     /// Note that transfers are asked for from the tick `now` on, or no more.

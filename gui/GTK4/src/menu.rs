@@ -299,17 +299,17 @@ fn export_actions(actions: &Actions, st: &Shared) {
                 if let Some(w) = w.upgrade() {
                     let state = state.clone();
                     choose(&w, &title, false, true, move |path| {
-                        let data = {
+                        let csv = {
                             let s = state.borrow();
                             s.run
                                 .as_ref()
                                 .map(|e| e.csv(rays, s.mcu, s.linux, s.review))
                         };
-                        let Some(data) = data else { return };
+                        let Some(csv) = csv else { return };
                         let state = state.clone();
                         off_thread(
                             // The dialog has asked before it names a file that is there.
-                            move || std::fs::write(path, data),
+                            move || std::fs::write(path, csv()),
                             move |written| {
                                 if let Err(error) = written {
                                     state.borrow_mut().problem = s::error_csv(&error.to_string());
