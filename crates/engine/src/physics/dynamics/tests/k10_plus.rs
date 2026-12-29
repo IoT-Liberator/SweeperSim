@@ -89,3 +89,42 @@ fn the_rear_lip_stays_inside_the_round_shell() {
     // As measured: 105 mm wide, its lowest edge 9 mm up, about 120 mm behind the axle.
     assert!((widest - 0.105).abs() < 1e-6 && (lowest - 0.009).abs() < 2e-4 && (rearmost + 0.120).abs() < 5e-4, "{widest} {lowest} {rearmost}");
 }
+
+/// The robot in front of its station, tail to the bay: `x` and `y` from the
+/// station's origin, m, and its heading off the station's axis, degrees.
+fn before_its_station(x: f64, y: f64, degrees: f64) -> (Dynamics, crate::dock::Dock) {
+    let text = include_str!("../../../../../../robots/k10-plus/robot.sdf");
+    let robot = crate::description::Robot::parse(text).unwrap();
+    let spec = crate::dock::fixture([0.; 3]);
+    let dock = crate::dock::Dock::load_for(&spec, rapier3d_f64::prelude::Pose::IDENTITY, &robot).unwrap().unwrap();
+    let mut d = Dynamics::new(&k10_plus(), 0.68);
+    d.add_dock(&dock, 0.5);
+    d.place(x, y, degrees.to_radians());
+    (d, dock)
+}
+
+/// Whether the robot's bars press the station's springs within their stroke.
+fn seated(d: &Dynamics, dock: &crate::dock::Dock) -> bool {
+    let s = d.state();
+    let pose = [s.axle[0], s.axle[1], s.attitude[2]];
+    dock.seated(&crate::physics::protocol::Body { pose, z: s.axle[2], roll: s.attitude[0], pitch: s.attitude[1], ..Default::default() })
+}
+
+/// Backing into the bay, the robot comes to rest on the station's mouth with
+/// its bars on the springs, and stays there while its wheels push on: a
+/// program that is late to stop them does not drive the springs past their
+/// stroke.
+#[test]
+fn backing_into_its_bay_it_rests_seated_while_the_wheels_push() {
+    for (y, degrees) in [(0., 0.), (0.004, 0.), (0., 2.)] {
+        let (mut d, dock) = before_its_station(0.295, y, degrees);
+        run(&mut d, 0.5, [0.; 2]);
+        assert!(!seated(&d, &dock));
+        run(&mut d, 2.5, [-0.5; 2]);
+        for _ in 0..(0.5 * RATE) as usize {
+            d.step_powered([-0.5; 2], 15.5);
+            let s = d.state();
+            assert!(seated(&d, &dock), "{y} m aside, {degrees} degrees: at x {:.1} mm, {:.1} degrees", s.axle[0] * 1e3, s.attitude[2].to_degrees());
+        }
+    }
+}
