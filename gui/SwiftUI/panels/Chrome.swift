@@ -61,7 +61,7 @@ struct ChipToggleStyle: ToggleStyle {
       } label: {
         HStack(spacing: 4) {
           if configuration.isOn { Image(systemName: symbol).font(.caption.weight(.bold)) }
-          configuration.label
+          configuration.label.lineLimit(1).fixedSize()
         }
         .font(.callout.weight(.medium))
         .padding(.horizontal, 10).frame(minHeight: 24)

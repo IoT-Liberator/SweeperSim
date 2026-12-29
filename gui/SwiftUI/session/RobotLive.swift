@@ -56,17 +56,36 @@ extension TraceLibrary {
   }
 }
 
+/// The time of the bumper's mark, apart from the samples: what shows it is
+/// built again only while the bumper is or was pressed.
+@MainActor final class BumpMark: ObservableObject {
+  @Published private(set) var time: Double?
+
+  /// Seconds of the run while the sample has the bumper pressed.
+  nonisolated static func seconds(_ row: RobotLiveV1?) -> Double? {
+    guard let row, row.bumper != 0 else { return nil }
+    return Double(row.ticks) / 72e6
+  }
+
+  func take(_ row: RobotLiveV1?) {
+    let next = Self.seconds(row)
+    if next != time { time = next }
+  }
+}
+
 /// Only the inspector subscribes, and its numbers change ten times a second at
 /// most. Sampling does not wake the whole window.
 @MainActor final class RobotLive: ObservableObject {
   @Published private(set) var latest: RobotLiveV1?
   private var timer: AnyCancellable?
   private var snapshots: Snapshots?
+  let bump = BumpMark()
 
   func attach(_ snapshots: Snapshots?) {
     timer = nil
     self.snapshots = snapshots
     latest = nil
+    bump.take(nil)
     guard snapshots != nil else { return }
     timer = Timer.publish(every: 1.0 / 10, on: .main, in: .common)
       .autoconnect().sink { [weak self] _ in self?.sample() }
@@ -75,5 +94,6 @@ extension TraceLibrary {
   func sample() {
     let next = snapshots?.live
     if next != latest { latest = next }
+    bump.take(next)
   }
 }

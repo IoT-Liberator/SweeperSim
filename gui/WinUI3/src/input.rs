@@ -255,7 +255,7 @@ pub(crate) fn connect_pointer(canvas: &Canvas) {
             if s.view == panels::MODEL {
                 s.stage.camera.scale(scale);
             } else if s.view == 0 {
-                s.scene_view.zoom = (s.scene_view.zoom * scale).clamp(0.25, 24.);
+                s.scene_view.zoom = sweepersim_gui_shared::choices::zoom(s.scene_view.zoom * scale);
             }
             Ok(())
         });

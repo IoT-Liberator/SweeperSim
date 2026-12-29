@@ -26,6 +26,8 @@ struct SceneViewport: NSViewRepresentable {
   /// Gets why a mesh file of `robot` is not drawn.
   var meshFault: (@MainActor (String?) -> Void)?
   var robotMap: RobotMapLayer.Input?
+  /// The bumper's arc is shown, round the front of the shell.
+  var bumped = false
   /// The run's point cloud, while it is shown.
   var cloud: PointCloud?
   var brushes: BrushLayer?

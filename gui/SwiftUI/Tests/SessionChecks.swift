@@ -27,6 +27,7 @@ struct SessionChecks {
     await checkCSVWrite()
     checkRobotMap()
     checkSceneCamera()
+    checkSceneMarks()
     checkMapLayer()
     checkRooms()
     checkUnplacedMap()

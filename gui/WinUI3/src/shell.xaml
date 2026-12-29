@@ -135,7 +135,7 @@
     <TextBlock Grid.Row="3" Grid.ColumnSpan="3" FontSize="12" TextWrapping="Wrap" Text="$(map.compare_legend)"/>
    </Grid>
    <StackPanel Grid.Row="1" x:Name="Extras" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,12,0" Spacing="6" Padding="10" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-    <ComboBox x:Name="MapMode" AutomationProperties.Name="$(map.floor)" SelectedIndex="0"><ComboBoxItem Content="$(map.scene_and_slam)"/><ComboBoxItem Content="$(map.title)"/><ComboBoxItem Content="$(map.registered)"/><ComboBoxItem Content="$(map.reference)"/></ComboBox>
+    <ComboBox x:Name="MapMode" AutomationProperties.Name="$(map.floor)" SelectedIndex="0"><!-- MAPS --></ComboBox>
     <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Name="ExportScan" Content="$(menu.scan_csv)"/></StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="4"><Button x:Name="TurnLeft" Content="↶" ToolTipService.ToolTip="$(view.rotate_left)"/><Button x:Name="TurnRight" Content="↷" ToolTipService.ToolTip="$(view.rotate_right)"/><Button x:Name="CloseOptions" Content="$(btn.close)"/></StackPanel>
    </StackPanel>

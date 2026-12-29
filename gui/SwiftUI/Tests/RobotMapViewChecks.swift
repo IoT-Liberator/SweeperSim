@@ -145,7 +145,11 @@ extension SessionChecks {
     // Two rows of one run per room: two quads in each of two tints.
     let counts = layer.tints.map { $0.geometry.map { $0.sources(for: .vertex)[0].vectorCount } ?? 0 }
     precondition(counts[0] == 8 && counts[1] == 8 && counts[2...].allSatisfy { $0 == 0 }, "\(counts)")
-    precondition(layer.tints[0].geometry?.firstMaterial != nil)
+    // A tint washes the floor; as an alpha in its colour SceneKit adds it, and
+    // the floor burns white.
+    let tint = layer.tints[0].geometry!.firstMaterial!
+    precondition((tint.diffuse.contents as! NSColor).alphaComponent == 1)
+    precondition(abs(tint.transparency - RobotRoomTint.inScene) < 1e-6)
     map.rooms = nil
     layer.update(.init(model: map, revision: 2), depth: top, colour: RobotMapPalette(.light).believed)
     precondition(layer.tints.allSatisfy { $0.geometry == nil })
