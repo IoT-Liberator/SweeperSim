@@ -65,3 +65,27 @@ fn the_bumper_switch_clicks_at_3_mm_under_its_measured_force() {
     let force = slide.spring_stiffness * (model.bumper_trigger + slide.spring_reference);
     assert!((force - grams(420.0 - 120.0)).abs() < 0.01, "{force} N");
 }
+
+/// The dust bin's lip follows the round rear of the robot, as photographs of
+/// a K10+ and its drawing show it: nothing of it stands outside the shell,
+/// 124 mm round the middle, where it alone would meet a station's bay.
+#[test]
+fn the_rear_lip_stays_inside_the_round_shell() {
+    let model = k10_plus();
+    let lip: Vec<_> = model.links[0].collisions.iter().filter(|c| c.name.starts_with("rear_lip")).collect();
+    assert!(!lip.is_empty());
+    let (mut widest, mut lowest, mut rearmost) = (0.0_f64, f64::MAX, f64::MAX);
+    for piece in lip {
+        let Shape::Box { size } = piece.shape else { panic!("{}: not a box", piece.name) };
+        let turned = crate::description::rotation(piece.pose);
+        for corner in 0..8 {
+            let local: [f64; 3] = std::array::from_fn(|i| if corner >> i & 1 == 0 { -0.5 } else { 0.5 } * size[i]);
+            let at: [f64; 3] = std::array::from_fn(|i| piece.pose[i] + (0..3).map(|j| turned[i][j] * local[j]).sum::<f64>());
+            let radius = at[0].hypot(at[1]);
+            assert!(radius < 0.123, "{}: a corner {:.1} mm from the middle", piece.name, radius * 1e3);
+            (widest, lowest, rearmost) = (widest.max(2.0 * at[1].abs()), lowest.min(at[2]), rearmost.min(at[0]));
+        }
+    }
+    // As measured: 105 mm wide, its lowest edge 9 mm up, about 120 mm behind the axle.
+    assert!((widest - 0.105).abs() < 1e-6 && (lowest - 0.009).abs() < 2e-4 && (rearmost + 0.120).abs() < 5e-4, "{widest} {lowest} {rearmost}");
+}
