@@ -13,6 +13,10 @@ const PACK: Pack = Pack { charge_a: 1.3, low_v: 13.5, charged_v: 16.0 };
 /// there draws some 50 mA. Neither is measured.
 const WHEEL: Wheel = Wheel { full_duty_m_s: 0.34, open_a: 0.02 };
 
+/// The long cell of each of the station's four beams, which it sends together:
+/// inner left and right, outer left and right (the station's description).
+const STATION_CODES: [u8; 4] = [4, 2, 16, 8];
+
 struct K10Plus {
     motor: Motor,
     navigator: Navigator,
@@ -25,7 +29,9 @@ impl Firmware for K10Plus {
         let mut navigator = Navigator::new(robot, PACK)?;
         // The K10+ starts on its station with its rear to it.
         navigator.leave_forward();
-        Ok(Self { motor: Motor::new(robot, WHEEL, PACK)?, navigator, status: None })
+        let mut motor = Motor::new(robot, WHEEL, PACK)?;
+        motor.station_codes(STATION_CODES);
+        Ok(Self { motor, navigator, status: None })
     }
 
     fn step(&mut self, step: &mut Step) -> Result<(), Refusal> {

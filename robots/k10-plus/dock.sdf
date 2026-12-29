@@ -66,6 +66,16 @@
         <pose>0.1045 -0.128 0.0575 0 0 0</pose>
         <geometry><box><size>0.209 0.005 0.115</size></box></geometry>
       </collision>
+      <!-- The mouth through which the station empties the dust bin, in the
+           middle of the bay under the scanner's and the emitters' heights: as
+           drawn, 76 mm wide and from 18 mm up. The robot's rear comes to rest
+           on it. Its seal gives; it is taken as rigid, its face 1.5 mm behind
+           the rear of a robot whose bars press the springs half their stroke
+           (an estimate: the drawing has it some 4 mm farther out). -->
+      <collision name="mouth">
+        <pose>0.14855 0 0.033 0 0 0</pose>
+        <geometry><box><size>0.0091 0.076 0.03</size></box></geometry>
+      </collision>
       <collision name="plate">
         <pose>0.145 0 0.0005 0 0 0</pose>
         <geometry><box><size>0.13 0.261 0.001</size></box></geometry>

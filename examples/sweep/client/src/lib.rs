@@ -35,6 +35,12 @@ impl Paths {
         let mut server = Server::start(&self.sweepersim, &self.workspace)?;
         server
             .tool("firmware_register", serde_json::json!({"id": "sweep", "kind": "firmware_library", "path": name}))?;
+        // The library that is a whole one-processor robot, where it is built.
+        let whole = format!("{DLL_PREFIX}sweep_k10plus{DLL_SUFFIX}");
+        if std::fs::copy(self.library.with_file_name(&whole), self.workspace.join(&whole)).is_ok() {
+            let library = serde_json::json!({"id": "sweep-whole", "kind": "firmware_library", "path": whole});
+            server.tool("firmware_register", library)?;
+        }
         Ok(server)
     }
 }

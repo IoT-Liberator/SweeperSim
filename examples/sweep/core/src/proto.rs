@@ -71,7 +71,8 @@ pub struct Status {
     /// Presses of Start, Dock and Spot so far, wrapping.
     pub keys: [u8; 3],
     pub current_ma: [u16; 2],
-    /// Receivers that lately heard the dock's left, right, far left, far right.
+    /// Which receivers lately heard the dock's left, right, far left and far
+    /// right beam: a bit for each receiver.
     pub ir: [u8; 4],
     pub battery_mv: u16,
 }

@@ -155,11 +155,31 @@
           </box>
         </geometry>
       </collision>
+      <!-- The lip in three pieces on one slope, each shorter than the next
+           narrower one, so that its rear edge follows the round shell as on the
+           robot: as one box its corners stood 7 mm outside the shell and were
+           what met a station's bay. -->
       <collision name="rear_lip">
+        <pose>-0.099031 0 0.011636 0 -0.030294 0</pose>
+        <geometry>
+          <box>
+            <size>0.02395 0.105 0.004</size>
+          </box>
+        </geometry>
+      </collision>
+      <collision name="rear_lip_middle">
+        <pose>-0.101531 0 0.011561 0 -0.030294 0</pose>
+        <geometry>
+          <box>
+            <size>0.028952 0.08 0.004</size>
+          </box>
+        </geometry>
+      </collision>
+      <collision name="rear_lip_end">
         <pose>-0.103561 0 0.011499 0 -0.030294 0</pose>
         <geometry>
           <box>
-            <size>0.033015 0.105 0.004</size>
+            <size>0.033015 0.052 0.004</size>
           </box>
         </geometry>
       </collision>

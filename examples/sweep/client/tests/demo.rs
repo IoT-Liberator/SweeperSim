@@ -89,3 +89,20 @@ fn a_drop_is_not_met_again_and_again_and_the_map_arrives() {
     s.picture("map", "out/map.png").unwrap();
     s.close().unwrap();
 }
+
+/// A robot that stands backed onto its station: off it forwards, and from
+/// close by round and back onto it, rear first.
+#[test]
+#[ignore = "needs the sweepersim server built into the same target directory"]
+fn a_robot_with_its_contacts_at_the_rear_backs_onto_its_station() {
+    let mut server = paths("back-in").server().unwrap();
+    let setup = Setup { one_processor: Some("switchbot_k10_plus"), ..Setup::scene("dock_room") };
+    let mut s = Session::create(&mut server, &setup).unwrap();
+    s.press("start").unwrap();
+    s.run(8_000).unwrap();
+    s.press("dock").unwrap();
+    assert!(s.run_until_charging(120_000).unwrap(), "{:?}", s.console("ev "));
+    assert!(s.console("dock_miss").unwrap().is_empty(), "{:?}", s.console("ev "));
+    assert!(s.metrics().unwrap()["battery"]["docked"] == true);
+    s.close().unwrap();
+}

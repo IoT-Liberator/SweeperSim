@@ -42,6 +42,11 @@ pub struct Mcu {
 }
 
 impl Mcu {
+    /// See [`DockIr::listen_for`].
+    pub fn station_codes(&mut self, codes: [u8; 4]) {
+        self.ir.listen_for(codes);
+    }
+
     pub fn new(body: Body, wheel: Wheel, pack: Pack) -> Self {
         Mcu {
             body,
