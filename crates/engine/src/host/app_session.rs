@@ -22,7 +22,6 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::Write,
-    num::NonZeroU64,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -165,7 +164,7 @@ impl AppSession {
             seed: 0,
             pace: Pace::RealTime,
             coupling: Coupling::Parallel,
-            recording: RecordingConfig { max_trace_bytes: NonZeroU64::new(1 << 24).unwrap(), signal_interval: None },
+            recording: RecordingConfig { max_trace_bytes: super::WRITTEN_EVENT_BYTES, signal_interval: None },
             battery_soc: None,
             board: BoardOptions::default(),
             libraries: Default::default(),

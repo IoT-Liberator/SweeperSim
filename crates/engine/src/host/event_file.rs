@@ -7,8 +7,12 @@ use super::json;
 use crate::session::*;
 use std::{
     io::{self, Write},
-    num::NonZeroUsize,
+    num::{NonZeroU64, NonZeroUsize},
 };
+
+/// What a session whose events go to a file keeps of them: they need only
+/// last until the next write, and a run of a whole night must not collect them.
+pub const WRITTEN_EVENT_BYTES: NonZeroU64 = NonZeroU64::new(16 << 20).expect("not zero");
 
 pub struct EventFile<W> {
     out: W,

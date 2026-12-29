@@ -290,6 +290,20 @@ mod tests {
     }
 
     #[test]
+    fn a_long_written_run_does_not_collect_its_events() {
+        let mut store = store(crate::host::WRITTEN_EVENT_BYTES.get() as usize);
+        // Two simulated hours at the rate of a library's run, about 3000 a minute.
+        for i in 0..360_000u64 {
+            let event = Event::Signal { id: crate::session::SignalId("wheel.left.duty".into()), value: 0.5 };
+            store.push(VirtualTime(i * 20_000_000), StampTiming::Exact, None, event);
+        }
+        let (lost, held) = store.since(0);
+        let held = held.count() as u64;
+        assert_eq!(lost + held, 360_000);
+        assert!(held < 150_000, "{held} events are kept");
+    }
+
+    #[test]
     fn a_slot_named_linux_owns_its_events() {
         let linux = SlotId("linux".into());
         let sdf = include_str!("../../../../robots/s50/robot.sdf")
