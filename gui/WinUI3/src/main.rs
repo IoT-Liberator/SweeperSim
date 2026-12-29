@@ -249,6 +249,7 @@ impl Screen {
                 input.SetText(&HSTRING::new())?;
             }
             "Live" => get::<Slider>(&self.root, "Review")?.SetValue2(1000.)?,
+            "PlotLive" => get::<Slider>(&self.root, "Seek")?.SetValue2(1000.)?,
             "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
             "Minus" => self.scene_view.zoom = (self.scene_view.zoom * 0.8).max(0.25),
             "Plus" => self.scene_view.zoom = (self.scene_view.zoom * 1.25).min(24.),
@@ -291,7 +292,7 @@ impl Screen {
             return;
         }
         if self.view == PHYSICS {
-            self.history_plots(p);
+            self.physics_plots(p);
             return;
         }
         let s = &self.sim;

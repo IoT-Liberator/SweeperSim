@@ -1,47 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
-private extension PhysicsLane {
-  var title: String {
-    switch self {
-    case .roll: L.physicsLaneRoll
-    case .pitch: L.physicsLanePitch
-    case .accelX: L.physicsLaneAcceleration(axis: "X")
-    case .accelY: L.physicsLaneAcceleration(axis: "Y")
-    case .accelZ: L.physicsLaneAcceleration(axis: "Z")
-    case .yawRate: L.physicsLaneYawRate
-    case .springL: L.physicsLaneSpring(side: "L")
-    case .springR: L.physicsLaneSpring(side: "R")
-    case .wheelL: L.physicsLaneWheelRpm(side: "L")
-    case .wheelR: L.physicsLaneWheelRpm(side: "R")
-    case .rimL: L.physicsLaneRim(side: "L")
-    case .rimR: L.physicsLaneRim(side: "R")
-    case .loadL: L.physicsLaneLoad(side: "L")
-    case .loadR: L.physicsLaneLoad(side: "R")
-    case .slipL: L.physicsLaneSlip(side: "L")
-    case .slipR: L.physicsLaneSlip(side: "R")
-    case .castor: L.physicsLaneCastor
-    case .bumper: L.physicsLaneBumper
-    }
-  }
-
-  var tint: Color {
-    switch self {
-    case .springL, .wheelL, .rimL, .loadL, .slipL: Channel.left.tint
-    case .springR, .wheelR, .rimR, .loadR, .slipR: Channel.right.tint
-    case .bumper: Theme.danger
-    case .accelX, .accelY, .accelZ: Channel.drdy.tint
-    default: Channel.console.tint
-    }
-  }
-
-  func readout(_ sample: PhysicsV1) -> String {
-    let v = value(sample)
-    if digital { return v == 0 ? L.physicsNo : L.physicsYes }
-    let text = Units.fixed(v, 3)
-    return text.count <= 8 ? text : String(format: "%.4g", v)
-  }
-}
+/// The first line of a lane, then the second.
+private let lineTints = [adaptive(0x005e9c, 0x7ad1ff), adaptive(0x924e09, 0xffc56e)]
 
 /// The physics graphs, a lane for each quantity, over the whole height they
 /// are given. The span and the cursor are the caller's, and work while paused.
@@ -51,9 +12,10 @@ struct PhysicsPanel: View {
   let span: UInt64
   @FocusState private var focused: Bool
 
-  private let nameWidth = 132.0
+  private let namesWidth = 172.0
+  private let readingsWidth = 140.0
   /// A lane is no lower than this; below it the lanes scroll.
-  private let minRowHeight = 15.0
+  private let minRowHeight = 22.0
 
   var body: some View {
     let latest = history.latest?.ticks
@@ -98,7 +60,7 @@ struct PhysicsPanel: View {
       Divider()
       AnalyzerPlayback(
         cursor: $cursor, span: span, last: last,
-        empty: latest == nil ? L.sensorValueNoSignal : nil)
+        empty: latest == nil ? L.sensorValueNoSignal : nil, live: L.modelLive)
     }
   }
 
@@ -113,98 +75,118 @@ struct PhysicsPanel: View {
 
   private func plots(_ samples: [PhysicsV1], window: PhysicsWindow) -> some View {
     let current = window.current(samples)
-    let scales = PhysicsWindow.scales(samples)
-    let ruler = AnalyzerRuler(start: window.start, span: window.span)
+    let lanes = PhysicsLayout.shared.lanes
     return VStack(alignment: .leading, spacing: 0) {
       HStack {
-        Text(L.physicsLegend).foregroundStyle(.secondary)
         losses
+        Text(L.physicsLegend).foregroundStyle(.secondary).lineLimit(1)
+        Spacer(minLength: 8)
+        Text(L.physicsAtCursor).foregroundStyle(.secondary).fixedSize()
       }
-      .font(.caption).padding(.leading, 6).padding(.vertical, 3)
+      .font(.caption).padding(.horizontal, 8).padding(.vertical, 3)
       .help(L.physicsHelp).accessibilityHint(Text(L.physicsHelp))
       GeometryReader { geometry in
-        let rowHeight = max(minRowHeight, (geometry.size.height - 18) / Double(PhysicsLane.allCases.count))
+        let rowHeight = max(minRowHeight, (geometry.size.height - 18) / Double(lanes.count))
+        let width = max(1, geometry.size.width - namesWidth - readingsWidth)
+        let drawn = lanes.map { window.plot($0, samples, columns: Int(width)) }
+        let ruler = AnalyzerRuler(start: window.start, span: window.span)
         ScrollView(.vertical) {
           HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
-              Text(L.physicsAtCursor).font(.caption).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6).frame(height: 18)
-              ForEach(PhysicsLane.allCases, id: \.self) { lane in
-                row(lane, height: rowHeight, current: current, scale: scales[lane.scaleGroup] ?? 1)
+              Color.clear.frame(height: 18)
+              ForEach(lanes.indices, id: \.self) { i in
+                name(lanes[i], scale: drawn[i].scale).frame(height: rowHeight)
               }
             }
-            .frame(width: nameWidth)
+            .frame(width: namesWidth)
             VStack(spacing: 0) {
               ruler.frame(height: 18)
-              timeline(samples, rowHeight: rowHeight, window: window, scales: scales, ruler: ruler)
-                .frame(height: rowHeight * Double(PhysicsLane.allCases.count))
+              timeline(lanes, drawn, rowHeight: rowHeight, ruler: ruler)
+                .frame(height: rowHeight * Double(lanes.count))
             }
+            VStack(spacing: 0) {
+              Color.clear.frame(height: 18)
+              ForEach(lanes.indices, id: \.self) { i in
+                readings(lanes[i], current: current).frame(height: rowHeight)
+              }
+            }
+            .frame(width: readingsWidth)
           }
-          .padding(.trailing, 8)
         }
       }
     }
     .background(Theme.wellBackground)
   }
 
-  private func row(_ lane: PhysicsLane, height: Double, current: PhysicsV1?, scale: Double) -> some View {
-    let reading = current.map(lane.readout) ?? L.sensorValueNoSignal
-    let range = lane.digital ? "" : " · ±" + String(format: "%.4g", scale)
-    return HStack(spacing: 3) {
-      RoundedRectangle(cornerRadius: 1).fill(lane.tint).frame(width: 3, height: 10)
-      Text(lane.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-      Spacer(minLength: 0)
-      Text(reading).font(.system(size: 10, weight: .semibold, design: .monospaced))
-        .foregroundStyle(current == nil ? Color.secondary : Color.primary)
-        .fixedSize()
+  /// The title, with each line's name in its colour, and the scale.
+  private func name(_ lane: PhysicsLane, scale: Double) -> some View {
+    HStack(spacing: 4) {
+      if let title = lane.title { Text(physicsWord(title)) }
+      ForEach(Array(zip(lane.lines, lineTints).enumerated()), id: \.offset) { _, pair in
+        if let name = pair.0.name { Text(physicsWord(name)).foregroundStyle(pair.1) }
+      }
+      if !lane.unit.isEmpty { Text(lane.unit).foregroundStyle(.secondary) }
+      Spacer(minLength: 2)
+      if lane.digital != true {
+        Text("±" + String(format: "%.4g", scale)).font(.system(size: 10).monospacedDigit())
+          .foregroundStyle(.secondary).fixedSize()
+      }
     }
-    .padding(.horizontal, 4).frame(height: height)
-    .help(lane.title + " · " + reading + range)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(lane.title))
-    .accessibilityValue(Text(reading))
+    .font(.system(size: 11, weight: .medium)).lineLimit(1)
+    .padding(.horizontal, 6)
+    .accessibilityElement(children: .combine)
+  }
+
+  /// Each line's value at the cursor, at a place of its own.
+  private func readings(_ lane: PhysicsLane, current: PhysicsV1?) -> some View {
+    HStack(spacing: 0) {
+      ForEach(0..<2, id: \.self) { i in
+        let line = i < lane.lines.count ? lane.lines[i] : nil
+        let value = current.flatMap { line?.read($0) }
+        Text(line == nil ? "" : PhysicsWindow.reading(value, digital: lane.digital == true))
+          .foregroundStyle(value == nil ? Color.secondary : lineTints[i])
+          .frame(width: (readingsWidth - 8) / 2, alignment: .trailing)
+      }
+    }
+    .font(.system(size: 11, weight: .semibold, design: .monospaced)).lineLimit(1)
+    .frame(width: readingsWidth, alignment: .leading)
+    .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.updatesFrequently)
   }
 
   private func timeline(
-    _ samples: [PhysicsV1], rowHeight: Double, window: PhysicsWindow, scales: [PhysicsLane: Double],
-    ruler: AnalyzerRuler
+    _ lanes: [PhysicsLane], _ drawn: [PhysicsPlot], rowHeight: Double, ruler: AnalyzerRuler
   ) -> some View {
     Canvas { g, size in
       let w = size.width
-      func x(_ tick: UInt64) -> Double {
-        Double(max(tick, window.start) - window.start) * w / Double(window.span)
-      }
       for (xx, _) in ruler.axis(width: w) {
         g.seg([p(xx, 0), p(xx, size.height)], Theme.hairline.opacity(0.6), 0.6, [3, 3])
       }
-      for (i, lane) in PhysicsLane.allCases.enumerated() {
+      for (i, (lane, plot)) in zip(lanes, drawn).enumerated() {
         let middle = rowHeight * (Double(i) + 0.5)
         let bottom = middle + rowHeight / 2
-        let scale = scales[lane.scaleGroup] ?? 1
+        let digital = lane.digital == true
         g.seg([p(0, bottom), p(w, bottom)], Theme.hairline.opacity(0.7), 0.5)
-        if !lane.digital {
+        if !digital {
           g.seg([p(0, middle), p(w, middle)], Theme.hairline, 0.6, [2, 3])
         }
-        var trace = Path()
-        var y = middle
-        for (index, sample) in samples.enumerated() {
-          let v = lane.value(sample)
-          let level = lane.digital ? 2 * v - 1 : v / scale
-          y = middle - level * rowHeight * 0.35
-          let point = p(x(sample.ticks), y)
-          if index > 0 && PhysicsWindow.adjacent(samples[index - 1], sample) {
-            trace.addLine(to: point)
-          } else {
-            trace.move(to: point)
+        for (k, (segments, tint)) in zip(plot.lines, lineTints).enumerated() {
+          var trace = Path()
+          for segment in segments {
+            for (index, point) in segment.enumerated() {
+              // Each side of yes or no a little apart, so that both show when alike.
+              let y =
+                digital
+                ? middle - (2 * point.y - 1) * rowHeight * 0.3 + (k == 0 ? -2 : 2)
+                : middle - point.y / plot.scale * rowHeight * 0.4
+              let at = p(point.x * w, y)
+              if index == 0 { trace.move(to: at) } else { trace.addLine(to: at) }
+            }
           }
-          trace.addLine(to: p(x(min(window.end, sample.ticks + PhysicsV1.stepTicks)), y))
+          g.stroke(trace, with: .color(tint), lineWidth: 1.3)
         }
-        g.stroke(trace, with: .color(lane.tint), lineWidth: 1.3)
-        if window.current(samples) != nil { g.oval(x(window.end), y, 2, 2, lane.tint) }
       }
-      let marker = min(x(window.end), w - 0.5)
-      g.seg([p(marker, 0), p(marker, size.height)], Color.accentColor, 1.5)
+      g.seg([p(w - 0.75, 0), p(w - 0.75, size.height)], Color.accentColor, 1.5)
     }
     .clipped()
     .accessibilityHidden(true)

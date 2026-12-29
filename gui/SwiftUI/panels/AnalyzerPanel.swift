@@ -264,11 +264,12 @@ private struct AnalyzerHeader: View {
 /// The width of a timeline's time window, as a menu.
 struct TimeSpanMenu: View {
   @Binding var span: UInt64
+  var spans = SharedData.analyzerSpansMS
 
   var body: some View {
     Menu {
       Picker(L.analyzerTimeSpan, selection: $span) {
-        ForEach(SharedData.analyzerSpansMS, id: \.self) { n in
+        ForEach(spans, id: \.self) { n in
           Text(spanText(n * ticksPerMS)).tag(n * ticksPerMS)
         }
       }
@@ -514,6 +515,8 @@ struct AnalyzerPlayback: View {
   @Binding var cursor: UInt64?
   let span, last: UInt64
   let empty: String?
+  /// What the button that follows the run again is called.
+  var live = L.analyzerLatest
   private var end: UInt64 { min(cursor ?? last, max(last, 1)) }
 
   var body: some View {
@@ -547,7 +550,7 @@ struct AnalyzerPlayback: View {
       Button {
         cursor = nil
       } label: {
-        Label(L.analyzerLatest, systemImage: "arrow.right.to.line")
+        Label(live, systemImage: "arrow.right.to.line")
       }
       .disabled(cursor == nil)
       .font(.caption)

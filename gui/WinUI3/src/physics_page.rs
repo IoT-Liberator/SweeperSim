@@ -1,18 +1,41 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Physics page: the run's physics graphs.
 
-use crate::scene_canvas;
-use crate::Screen;
+use crate::{get, scene_canvas, Screen};
 use naui_core::Painter;
-use sweepersim_gui_shared::drawing;
-use sweepersim_gui_shared::HZ;
+use naui_winui3::Microsoft::UI::Xaml::Controls::{
+    ComboBox, Grid, ScrollBarVisibility, ScrollMode, ScrollViewer,
+};
+use sweepersim_gui_shared::{drawing, physics};
+use windows_core::Result;
 
 impl Screen {
-    pub(crate) fn history_plots(&self, p: &mut Painter) {
+    pub(crate) fn physics_plots(&self, p: &mut Painter) {
         let (w, h) = (p.width(), p.height());
-        let plots = self
+        let span = get::<ComboBox>(&self.root, "PlotSpan")
+            .and_then(|spans| spans.SelectedIndex())
+            .map_or(physics::default_span(), |i| i.max(0) as usize);
+        let columns = drawing::physics_columns(w);
+        let plot = self
             .sim
-            .plots(self.history, 5 * HZ as u64, w.max(2.) as usize);
-        drawing::history(&mut scene_canvas::Fluent(p, self.dark()), &plots, w, h)
+            .physics(self.history, physics::span_ticks(span), columns);
+        drawing::physics(&mut scene_canvas::Fluent(p, self.dark()), &plot, w, h)
+    }
+
+    /// The lanes scroll where they would get too low; no other view does.
+    pub(crate) fn scroll_lanes(&self, lanes: bool) -> Result<()> {
+        let height = if lanes { drawing::physics_height() } else { 0. };
+        get::<Grid>(&self.root, "Surface")?.SetMinHeight(height)?;
+        let scroller = get::<ScrollViewer>(&self.root, "SurfaceScroll")?;
+        scroller.SetVerticalScrollMode(if lanes {
+            ScrollMode::Auto
+        } else {
+            ScrollMode::Disabled
+        })?;
+        scroller.SetVerticalScrollBarVisibility(if lanes {
+            ScrollBarVisibility::Auto
+        } else {
+            ScrollBarVisibility::Disabled
+        })
     }
 }

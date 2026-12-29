@@ -1,0 +1,35 @@
+{
+  "spans_ms": [1, 5, 20, 100, 500, 1000, 5000, 10000, 15000, 60000, 120000],
+  "default_span_ms": 5000,
+  "lanes": [
+    {"unit": "°", "lines": [
+      {"value": "roll", "name": "roll", "scale": 57.29577951308232},
+      {"value": "pitch", "name": "pitch", "scale": 57.29577951308232}]},
+    {"title": "accel", "unit": "m/s²", "lines": [
+      {"value": "accel_x", "name": "x"},
+      {"value": "accel_y", "name": "y"}]},
+    {"title": "accel", "unit": "m/s²", "lines": [
+      {"value": "accel_z", "name": "z"}]},
+    {"title": "yaw_rate", "unit": "°/s", "lines": [
+      {"value": "yaw_rate", "scale": 57.29577951308232}]},
+    {"title": "spring", "unit": "mm", "lines": [
+      {"value": "compression_l", "name": "left", "scale": 1000},
+      {"value": "compression_r", "name": "right", "scale": 1000}]},
+    {"title": "wheel", "unit": "rpm", "lines": [
+      {"value": "speed_l", "name": "left", "scale": 9.549296585513721},
+      {"value": "speed_r", "name": "right", "scale": 9.549296585513721}]},
+    {"title": "rim", "unit": "m/s", "lines": [
+      {"value": "rim_l", "name": "left"},
+      {"value": "rim_r", "name": "right"}]},
+    {"title": "load", "unit": "N", "lines": [
+      {"value": "load_l", "name": "left"},
+      {"value": "load_r", "name": "right"}]},
+    {"title": "slip", "unit": "", "digital": true, "lines": [
+      {"value": "slip_l", "name": "left"},
+      {"value": "slip_r", "name": "right"}]},
+    {"title": "castor", "unit": "°", "lines": [
+      {"value": "swivel", "scale": 57.29577951308232, "requires": 32}]},
+    {"title": "bumper", "unit": "mm", "lines": [
+      {"value": "bumper", "scale": -1000}]}
+  ]
+}

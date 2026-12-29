@@ -89,8 +89,13 @@
       </StackPanel>
    </ScrollViewer>
    <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock x:Name="DiagramName" FontWeight="SemiBold"/><TextBlock x:Name="DiagramBeside" HorizontalAlignment="Right" FontSize="12"/></Grid>
-   <Grid Grid.Row="1" x:Name="Surface" AutomationProperties.Name="$(menu.scene)"/>
-   <Slider Grid.Row="2" x:Name="Seek" AutomationProperties.Name="$(physics.history)" Maximum="1000" Value="1000" Margin="12,0" Visibility="Collapsed"/>
+   <ScrollViewer Grid.Row="1" x:Name="SurfaceScroll" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"><Grid x:Name="Surface" AutomationProperties.Name="$(menu.scene)"/></ScrollViewer>
+   <Grid Grid.Row="2" x:Name="PhysicsBar" Padding="12,0,12,6" ColumnSpacing="8" Visibility="Collapsed">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <ComboBox x:Name="PlotSpan" AutomationProperties.Name="$(analyzer.time_span)"><!-- PLOT_SPANS --></ComboBox>
+    <Slider Grid.Column="1" x:Name="Seek" AutomationProperties.Name="$(physics.history)" Maximum="1000" Value="1000"/>
+    <Button Grid.Column="2" x:Name="PlotLive" Content="$(model.live)"/>
+   </Grid>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
     <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">
      <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">

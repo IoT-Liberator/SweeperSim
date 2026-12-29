@@ -25,7 +25,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
 /// What the physics graphs show; kept beside the window, as the analyzer's.
 @MainActor final class PhysicsViewState: ObservableObject {
   /// The width of the time window, in MCU ticks (72 MHz).
-  @Published var span: UInt64 = 1000 * ticksPerMS
+  @Published var span: UInt64 = PhysicsLayout.shared.defaultSpanMS * ticksPerMS
   /// The end of the visible window; nil follows the latest sample.
   @Published var cursor: UInt64?
 }

@@ -10,6 +10,7 @@ use naui_windows::Ui;
 use naui_windows::Window;
 use naui_winui3::Microsoft::UI::Dispatching::DispatcherQueue;
 use naui_winui3::Microsoft::UI::Dispatching::DispatcherQueueTimer;
+use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
@@ -50,7 +51,7 @@ fn shell_markup() -> String {
 /// The markup with the shared lists in the pickers that offer them, and the
 /// shared shortcuts where it names them.
 pub(crate) fn filled(markup: String) -> String {
-    use sweepersim_gui_shared::{choices, shortcuts};
+    use sweepersim_gui_shared::{choices, physics, shortcuts};
     let items = |labels: Vec<String>| -> String {
         let item = |label| format!("<ComboBoxItem Content=\"{label}\"/>");
         labels.iter().map(item).collect()
@@ -58,7 +59,8 @@ pub(crate) fn filled(markup: String) -> String {
     let mut markup = markup
         .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
         .replace("<!-- SPANS -->", &items(choices::span_labels()))
-        .replace("<!-- STEPS -->", &items(choices::step_labels()));
+        .replace("<!-- STEPS -->", &items(choices::step_labels()))
+        .replace("<!-- PLOT_SPANS -->", &items(physics::span_labels()));
     for (name, accelerator) in [
         ("OPEN", shortcuts::OPEN_SCENE),
         ("STOP", shortcuts::STOP),
@@ -260,6 +262,8 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     timer.SetIsRepeating(true)?;
     timer.Tick(&TypedEventHandler::<DispatcherQueueTimer, IInspectable>::new(|_, _| tick()))?;
     connect_buttons(&root)?;
+    get::<ComboBox>(&root, "PlotSpan")?
+        .SetSelectedIndex(sweepersim_gui_shared::physics::default_span() as i32)?;
     connect_choices(&root)?;
     connect_pointer(&canvas);
     win.on_close_request(|| {

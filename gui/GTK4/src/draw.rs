@@ -106,13 +106,9 @@ pub fn logic(
         span,
     )
 }
-pub fn history(c: &Context, s: &Session, w: f64, h: f64, tick: u64, span: u64) {
-    drawing::history(
-        &mut painter(c),
-        &s.plots(tick, span, w.max(2.) as usize),
-        w,
-        h,
-    )
+pub fn physics(c: &Context, s: &Session, w: f64, h: f64, tick: u64, span: u64) {
+    let columns = drawing::physics_columns(w);
+    drawing::physics(&mut painter(c), &s.physics(tick, span, columns), w, h)
 }
 pub fn laser(c: &Context, s: &Session, w: f64, h: f64, range: f64) {
     drawing::laser(&mut painter(c), s, w, h, range)
