@@ -27,7 +27,7 @@ mod session_loop;
 mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
-pub use event_file::{verdict, Closing, EventFile};
+pub use event_file::{verdict, Closing, EventFile, WRITTEN_EVENT_BYTES};
 pub use history::Taken;
 pub use rows::*;
 pub(crate) use posted::{MapGrid, MapRead, Posted};

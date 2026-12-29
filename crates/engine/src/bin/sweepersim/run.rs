@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec, START_PRESS_AT};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, verdict, Closing, EventFile, offered_firmware, read_firmware, robot_facts, scene_berth, request_board_features, robot_model, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, verdict, Closing, EventFile, offered_firmware, read_firmware, robot_facts, scene_berth, request_board_features, robot_model, EngineHost, HostSettings, WRITTEN_EVENT_BYTES};
 use sweepersim_engine::session::*;
 use sweepersim_engine::derived::{Berth, Travel};
 use std::{
@@ -215,6 +215,11 @@ pub fn run(spec: RunSpec) -> Exit {
 fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
     let mut config = session_config(&spec)?;
     let end = config.end;
+    // This run writes its events as they come; a session that is read back
+    // later (MCP) keeps the longer history.
+    if spec.max_trace_bytes.is_none() {
+        config.recording.max_trace_bytes = WRITTEN_EVENT_BYTES;
+    }
     // Registers are read from a paused session: the run pauses at its end
     // instead of stopping there.
     if spec.registers {

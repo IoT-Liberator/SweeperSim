@@ -90,7 +90,8 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
                              ID is ",
     sweepersim_robot_catalog::id_list!(),
     "\n                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
-  --seed N --max-trace-bytes N",
+  --seed N
+  --max-trace-bytes N        events held until they are written (default 16 MiB)",
 );
 
 const OTHER_USAGE: &str = "\
