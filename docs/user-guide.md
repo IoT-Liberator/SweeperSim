@@ -143,6 +143,19 @@ The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [fir
 | `--command-at TIME ID` | Give the command `clean` or `dock` at a virtual time, such as `--command-at 2m clean`; repeatable. A command given before the robot's programs listen is lost |
 | `commands = ["2m clean"]` | The same in a `--config` file, under `[run]` |
 
+### Repeated runs
+
+One cleaning compared with one says little: with another noise seed the robot drives another way. `sweepersim repeat` does the same run with seeds 1..N, one after another (`--jobs J` for J at a time), and prints each run's figures with their median, smallest and largest:
+
+```sh
+sweepersim repeat --runs 5 --robot switchbot_k10_plus --scene scenes/bathroom/bathroom.json \
+  --processor all=library:libsweep_k10plus.dylib --press-start-at 1s --for 600s
+```
+
+It takes the options of `run`, with a scene JSON file and `--for`. `--keep DIR` keeps each run's recording as `seed-N.ndjson`; `--beside FILE` adds a row for another recording of that format, taken as made in the same scene. The same seed gives the same figures.
+
+`end` is the last `@phase` the firmware [printed](firmware-interface.md#console-and-evaluation) and `end at s` when it began; `pose err m` is the RMS error of its `@pose`. Without those lines the columns show `-`. Wheel slip and sill crossings are not in a recording, so not in the table.
+
 ### macOS
 
 | Option or variable | Meaning |
