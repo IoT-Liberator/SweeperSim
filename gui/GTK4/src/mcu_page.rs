@@ -15,10 +15,10 @@ use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Session;
 
-/// One line of a card: a name and, at the right, its value.
 /// The most rows a peripheral's detail has.
 const DETAIL_LINES: usize = 10;
 
+/// One line of a card: a name and, at the right, its value.
 pub(crate) struct Line {
     row: gtk::Box,
     key: gtk::Label,
@@ -32,6 +32,8 @@ impl Line {
         let value = label("", "caption");
         value.add_css_class("monospace");
         value.set_selectable(true);
+        // Marked with the pointer; opening the page puts no caret in it.
+        value.set_focusable(false);
         value.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         row.append(&key);
         row.append(&flex());
@@ -134,11 +136,14 @@ pub(crate) fn focus_page(
     let (bench, setpoints) = bench(state, win);
     left.append(&bench);
     let (peripherals, counts) = peripherals(state);
-    left.append(&peripherals);
     let sc = scroll(&left);
     sc.set_min_content_width(289);
-    sc.set_hexpand(false);
-    layout.append(&sc);
+    // The list, which the rest of the page follows, stays in sight.
+    let side = bx(V, 9);
+    side.set_hexpand(false);
+    side.append(&sc);
+    side.append(&peripherals);
+    layout.append(&side);
     let wire = area(state, &s::mcu_node_signal_paths(), |s, e, c, w, h| {
         draw::wiring(c, e, w, h, s.bus)
     });
@@ -249,7 +254,9 @@ fn peripherals(state: &Shared) -> (gtk::Box, Vec<gtk::Label>) {
             st.borrow_mut().bus = r.index() as usize
         }
     });
-    peripherals.append(&list);
+    let rows = scroll(&list);
+    rows.set_min_content_height(190);
+    peripherals.append(&rows);
     (peripherals, counts)
 }
 

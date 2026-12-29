@@ -81,6 +81,8 @@ fn crosses((a, b): (P, P), (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
     }
     from <= to
 }
+/// Between a value and the edge of the drawing.
+const MARGIN: f64 = 6.;
 /// The robot from above with its sensors, their values and FRONT.
 fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
     if w < 250. || h < 150. {
@@ -92,7 +94,9 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
     let widest = p.figures_width(WIDEST, SIZE);
     let mut column = |left: bool| {
         let names = callouts.iter().filter(|c| c.left == left);
-        names.fold(widest, |width, c| width.max(p.width(&c.name, 12.) + 4.))
+        names.fold(widest + MARGIN, |width, c| {
+            width.max(p.width(&c.name, 12.) + 4.)
+        })
     };
     let (west, east) = (column(true), column(false));
     let (x, y) = ((west + w - east) * 0.5, h * 0.5);
@@ -152,9 +156,9 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
     for (callout, yy) in callouts.iter().zip(tops(&callouts, h)) {
         let left = callout.left;
         let (tx, edge, align, room) = if left {
-            (west, west + 4., 1., west)
+            (west, west + 4., 1., west - MARGIN)
         } else {
-            (w - east, w - east - 4., 0., east)
+            (w - east, w - east - 4., 0., east - MARGIN)
         };
         let value = reading(live, callout.part);
         let q = at(callout.at.0, callout.at.1);

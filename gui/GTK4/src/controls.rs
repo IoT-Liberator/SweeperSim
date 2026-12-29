@@ -49,7 +49,7 @@ fn path_row(
     let title = title.to_owned();
     let w = win.downgrade();
     let dst = entry.downgrade();
-    let browse = button(&s::btn_browse_short(), move || {
+    let browse = button(&s::btn_browse(), move || {
         if let (Some(win), Some(e)) = (w.upgrade(), dst.upgrade()) {
             choose(&win, &title, folder, save, move |path| {
                 e.set_text(&path.to_string_lossy())

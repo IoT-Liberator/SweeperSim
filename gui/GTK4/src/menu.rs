@@ -389,18 +389,42 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
         shortcuts::SHORTCUTS,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
-                let body = shortcuts::listed(&[shortcuts::ANALYZER_WINDOW])
-                    .into_iter()
-                    .map(|(key, what)| format!("{key}    {what}"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let dialog = adw::AlertDialog::builder()
-                    .heading(&s::menu_shortcuts())
-                    .body(&body)
-                    .build();
-                dialog.add_response("ok", &s::btn_close());
-                dialog.present(Some(&w))
+                shortcuts_dialog().present(Some(&w))
             }
         }),
     );
+}
+
+/// The shortcuts, one to a row, with their keys at the right.
+fn shortcuts_dialog() -> adw::Dialog {
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    list.set_selection_mode(gtk::SelectionMode::None);
+    for (keys, what) in shortcuts::listed(&[shortcuts::ANALYZER_WINDOW]) {
+        let row = adw::ActionRow::builder().title(what).build();
+        let keys = gtk::Label::new(Some(&keys));
+        keys.add_css_class("dim-label");
+        row.add_suffix(&keys);
+        list.append(&row);
+    }
+    let page = adw::Clamp::builder()
+        .child(&list)
+        .margin_top(12)
+        .margin_bottom(18)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&adw::HeaderBar::new());
+    let scrolled = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .child(&page)
+        .build();
+    content.set_content(Some(&scrolled));
+    adw::Dialog::builder()
+        .title(s::menu_shortcuts())
+        .content_width(420)
+        .child(&content)
+        .build()
 }

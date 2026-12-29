@@ -93,7 +93,6 @@ load = "Load"
 use_bundled = { text = "Use bundled", title = "Use Bundled" }
 use_default = { text = "Use default", title = "Use Default" }
 clear = "Clear"
-browse_short = "Browse"
 return_without = "Return without applying"
 expand = "Expand"
 

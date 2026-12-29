@@ -30,20 +30,12 @@ fn line(at: Standing) -> String {
         parts.push(s::status_not_simulated());
         parts.extend(speed.filter(|_| at.running));
     } else if at.motor {
-        // Only the two processors have a gap, so Rapier has no verdict.
-        let mark = match at.gap {
-            Some((_, lagging)) if at.running => {
-                if lagging {
-                    LAGGING
-                } else {
-                    OK
-                }
-            }
-            _ => NONE,
-        };
-        parts.push(format!("{NONE} {}", s::status_sync_rapier()));
-        parts.push(format!("{mark} {}", s::term_mcu()));
-        parts.push(format!("{mark} {}", s::term_linux_cpu()));
+        // A firmware library is both processors in one, with nothing to compare.
+        if let Some((_, lagging)) = at.gap.filter(|_| at.running) {
+            let mark = if lagging { LAGGING } else { OK };
+            parts.push(format!("{mark} {}", s::term_mcu()));
+            parts.push(format!("{mark} {}", s::term_linux_cpu()));
+        }
         if at.running {
             parts.push(speed.unwrap_or_else(s::sensor_value_no_signal));
             if let Some((ms, lagging)) = at.gap {
@@ -93,18 +85,15 @@ mod tests {
     }
 
     #[test]
-    fn a_robot_run_marks_the_two_processors_and_leaves_rapier_without_a_verdict() {
-        assert_eq!(
-            line(running()),
-            "– Rapier   ✓ MCU   ✓ Linux CPU   1.00×   Δ 0.500 ms"
-        );
+    fn a_robot_run_marks_the_two_processors() {
+        assert_eq!(line(running()), "✓ MCU   ✓ Linux CPU   1.00×   Δ 0.500 ms");
         let lagging = Standing {
             gap: Some((12., true)),
             ..running()
         };
         assert_eq!(
             line(lagging),
-            "– Rapier   ⚠ MCU   ⚠ Linux CPU   1.00×   Δ 12.000 ms   out of sync"
+            "⚠ MCU   ⚠ Linux CPU   1.00×   Δ 12.000 ms   out of sync"
         );
     }
 
@@ -115,12 +104,12 @@ mod tests {
             gap: None,
             ..running()
         };
-        assert_eq!(line(starting), "– Rapier   – MCU   – Linux CPU   no signal");
+        assert_eq!(line(starting), "no signal");
         let over = Standing {
             running: false,
             ..running()
         };
-        assert_eq!(line(over), "– Rapier   – MCU   – Linux CPU");
+        assert_eq!(line(over), "");
     }
 
     #[test]
