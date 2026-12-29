@@ -95,6 +95,14 @@ setup.rs|Example
 stage.rs|Direct3D floor probe did not reproduce the test triangle
 window.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
 window.rs|<!-- SCENES: one item per packaged scene, filled in when loaded. -->
+window.rs|<!-- LAYERS: one row of switches per group of gui/shared/data/layers.json. -->
+window.rs|True
+window.rs|False
+window.rs|<ToggleButton x:Name=" " Content=" " IsChecked=" " FontSize="12" Padding="10,4"/>
+window.rs|<Border Background="{ }" BorderBrush="{ }" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left"><StackPanel Orientation="Horizontal" Spacing="3"> </StackPanel></Border>
+map_windows.rs|<ComboBoxItem Content=" "/>
+# The mark of a legend's entry in its colour, then the entry's words.
+simulation_page.rs|<span foreground="#   "> </span>   
 window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 inspector.rs|XYZ          µT

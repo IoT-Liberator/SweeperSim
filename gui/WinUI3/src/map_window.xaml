@@ -1,7 +1,7 @@
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" RowSpacing="8" Padding="12">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <ComboBox x:Name="Choice" HorizontalAlignment="Center" AutomationProperties.Name="%NAME%" SelectedIndex="%SELECTED%">%ITEMS%</ComboBox>
-    <Grid Grid.Row="1" x:Name="Plot" AutomationProperties.Name="%NAME%"/>
+    <ComboBox x:Name="Choice" HorizontalAlignment="Center" SelectedIndex="%SELECTED%">%ITEMS%</ComboBox>
+    <Grid Grid.Row="1" x:Name="Plot"/>
     <TextBlock Grid.Row="2" x:Name="Summary" FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center"/>
 </Grid>

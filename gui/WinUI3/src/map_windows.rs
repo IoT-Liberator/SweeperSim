@@ -2,6 +2,8 @@
 //! The window of the robot's map and that of the LiDAR scope.
 use super::*;
 use crate::input::connect_picker;
+use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
+use naui_winui3::Microsoft::UI::Xaml::UIElement;
 use sweepersim_gui_shared::scene_view::SceneView;
 
 pub struct MapWindow {
@@ -26,11 +28,14 @@ impl MapWindow {
             .iter()
             .map(|item| format!("<ComboBoxItem Content=\"{item}\"/>"))
             .collect();
-        let markup = s::xaml(include_str!("map_window.xaml"))
-            .replace("%NAME%", &name)
+        let markup = include_str!("map_window.xaml")
             .replace("%SELECTED%", &selected.to_string())
             .replace("%ITEMS%", &items);
         let root: Grid = XamlReader::Load(&HSTRING::from(markup))?.cast()?;
+        for part in ["Choice", "Plot"] {
+            let element = get::<UIElement>(&root, part)?;
+            AutomationProperties::SetName(&element, &HSTRING::from(&name))?;
+        }
         let win = ui
             .window(&s::status_window(&name), 760., 610.)
             .map_err(fail)?;
