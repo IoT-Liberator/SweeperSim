@@ -10,6 +10,7 @@
 
 mod options;
 mod run;
+mod repeat;
 mod replay;
 mod mcp;
 
@@ -94,6 +95,11 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
 );
 
 const OTHER_USAGE: &str = "\
+sweepersim repeat --runs N [--jobs J] [--keep DIR] [--beside FILE]... RUN_OPTIONS
+  Do the same run with seeds 1..N, one after another unless --jobs says more, and print a
+  table of each with their median, smallest and largest. RUN_OPTIONS are those of run, with
+  a scene file and --for. --beside adds a row for a recording of the same format (--output
+  of run). --keep leaves seed-N.ndjson in DIR.
 sweepersim replay RECORDING --processor SLOT=library:FILE ... [--json]
     one library for each processor of the recording
   Feed a recording to new builds and report the first step and output that differs
@@ -222,6 +228,7 @@ fn dispatch(args: &[String]) -> Exit {
             Ok(spec) => run::run(spec),
             Err(message) => exit(2, format!("configuration error: {message}")),
         },
+        Some("repeat") => repeat::run(&args[1..]),
         Some("names") => names(&args[1..]),
         Some("capabilities") => capabilities(&args[1..]),
         Some("replay") => replay::run(&args[1..]),

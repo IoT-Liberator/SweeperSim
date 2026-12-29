@@ -4,9 +4,9 @@
 //! holds the tools and `worker` the process each session runs in.
 mod adapter;
 mod assert;
-mod library;
+pub(crate) mod library;
 mod process;
-mod record;
+pub(crate) mod record;
 mod render;
 pub mod worker;
 mod world;
