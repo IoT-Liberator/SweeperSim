@@ -565,23 +565,6 @@ rapier = { text = "Rapier · 400 Hz", comment = "Name of the physics engine" }
 samples = { args = { n = "int" }, plural = "n", one = "{n} sample", other = "{n} samples" }
 history = "Physics history"
 
-[physics.lane]
-roll = "Roll °"
-pitch = "Pitch °"
-acceleration = { args = { axis = "str" }, text = "Accel {axis} m/s²" }
-yaw_rate = "Yaw °/s"
-spring = { args = { side = "str" }, text = "Spring {side} mm" }
-wheel_rpm = { args = { side = "str" }, text = "Wheel {side} rpm" }
-rim = { args = { side = "str" }, text = "Rim {side} m/s" }
-load = { args = { side = "str" }, text = "Load {side} N" }
-slip = { args = { side = "str" }, text = "Slip {side}" }
-castor = "Castor °"
-bumper = "Bumper mm"
-wheel_speed = "Wheel speed · rad/s"
-suspension = "Suspension · mm"
-wheel_load = "Wheel load · N"
-attitude = "Body roll and pitch · °"
-
 [physics.quantity]
 accel = "Accel"
 yaw_rate = "Yaw rate"
