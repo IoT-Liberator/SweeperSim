@@ -48,12 +48,12 @@ enum InspectorPages {
   }
 
   /// The joints at a step of the physics, under how much of the run it holds.
-  static func chassis(count: Int, lost: UInt64, events: UInt64, sample: PhysicsV1) -> String {
+  static func chassis(count: Int, lost: UInt64, events: UInt64, sample: PhysicsV1, lidar: Bool) -> String {
     var held = "T+\(String(format: "%.4f", Double(sample.ticks) / 72_000_000)) s\n"
     held += "\(L.physicsSamples(n: count))   \(L.physicsSamplesLost(n: Int(clamping: lost)))"
     if events > 0 { held += "   " + L.inspectorEventsLost(n: Int(clamping: events)) }
     if count == 0 { return held + "\n\n" + L.sensorValueNoSignal }
-    let joints = Joints(sample)
+    let joints = Joints(sample, lidar: lidar)
     func line(_ j: Joint) -> String {
       padded(j.label, 16) + right(j.value, 12) + (j.right.map { right($0, 12) } ?? "")
     }
@@ -63,9 +63,9 @@ enum InspectorPages {
   }
 
   /// Where the robot is and how it moves.
-  static func motion(_ row: RobotLiveV1?) -> String {
+  static func motion(_ row: RobotLiveV1?, lidar: Bool) -> String {
     guard let r = row, r.sequence != 0 else { return L.sensorValueNoSignal }
-    return rows([
+    var all = [
       (L.inspectorLabelPosition, "\(Units.metres(r.x))   \(Units.metres(r.y)) m"),
       (L.inspectorLabelHeading, "\(Units.degrees(r.yaw))°"),
       (L.inspectorLabelVelocity, "\(Units.millimetresPerSecond(r.forward)) mm/s"),
@@ -74,12 +74,13 @@ enum InspectorPages {
       (L.inspectorLabelRims, "\(Units.millimetresPerSecond(r.rimL)) / \(Units.millimetresPerSecond(r.rimR)) mm/s"),
       (L.inspectorLabelEncoders, "\(r.pulsesL) / \(r.pulsesR)"),
       (L.inspectorLabelTravel, "\(Units.millimetres(r.travelMM)) mm"),
-      (L.inspectorLabelLidar, "\(Units.rpm(r.rpm)) rpm"),
-    ])
+    ]
+    if lidar { all.append((L.inspectorLabelLidar, "\(Units.rpm(r.rpm)) rpm")) }
+    return rows(all)
   }
 
   /// The inertial sensor and the scanner. `sample` is the newest step, if any.
-  static func imu(_ row: RobotLiveV1?, signals: SignalInfo?, sample: PhysicsV1?, truth: BrushTruth) -> String {
+  static func imu(_ row: RobotLiveV1?, signals: SignalInfo?, sample: PhysicsV1?, truth: BrushTruth, lidar: Bool) -> String {
     guard let r = row, r.sequence != 0, let signals else { return L.sensorValueNoSignal }
     func raw(_ v: [Int16]) -> String {
       signals.imu == 0 ? L.sensorValueNoSignal : v.map { String($0) }.joined(separator: " ")
@@ -89,15 +90,20 @@ enum InspectorPages {
       String(format: "%.2f %.2f %.2f m/s²", $0.accelX, $0.accelY, $0.accelZ)
     }
     let head = r.imuHz > 0 ? "IMU \(r.imuHz) Hz" : "IMU"
-    return head + "\n" + rows([
+    var all = [
       (L.inspectorLabelGyroscope, raw([r.rawGX, r.rawGY, r.rawGZ])),
       (L.inspectorLabelAcceleration, raw([r.rawAX, r.rawAY, r.rawAZ])),
       (L.inspectorLabelBody, body ?? L.sensorValueNoSignal),
-      (L.inspectorLabelLidar, scanner("\(Units.rpm(r.rpm)) rpm · \(L.telemetryRays(n: Int(clamping: r.rays)))")),
-      (L.inspectorLabelBearing, scanner("\(Units.degrees(truth.head + truth.yaw))°")),
-      (L.inspectorLabelPlane, scanner(String(format: "%.4f m", truth.scannerZ))),
-      (L.inspectorLabelBin, scanner(String(format: "%.1f / %u", truth.bin, truth.bins))),
-    ])
+    ]
+    if lidar {
+      all += [
+        (L.inspectorLabelLidar, scanner("\(Units.rpm(r.rpm)) rpm · \(L.telemetryRays(n: Int(clamping: r.rays)))")),
+        (L.inspectorLabelBearing, scanner("\(Units.degrees(truth.head + truth.yaw))°")),
+        (L.inspectorLabelPlane, scanner(String(format: "%.4f m", truth.scannerZ))),
+        (L.inspectorLabelBin, scanner(String(format: "%.1f / %u", truth.bin, truth.bins))),
+      ]
+    }
+    return head + "\n" + rows(all)
   }
 
   /// Every sensor of the drawing with what it reads.

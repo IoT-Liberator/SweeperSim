@@ -257,9 +257,16 @@ fn pair_of_counts([left, right]: [u64; 2]) -> String {
     }
 }
 
-/// The six tiles, in the order of their titles. `bench_edges` is the count an
-/// MCU alone tells; `drdy` the data-ready edges a whole recording has.
-pub fn tiles(r: LiveRow, motor_controller: bool, bench_edges: Option<u64>, drdy: u64) -> [Tile; 6] {
+/// The tiles, in the order of their titles; the scanner's only where the robot
+/// has one. `bench_edges` is the count an MCU alone tells; `drdy` the
+/// data-ready edges a whole recording has.
+pub fn tiles(
+    r: LiveRow,
+    motor_controller: bool,
+    bench_edges: Option<u64>,
+    drdy: u64,
+    lidar_fitted: bool,
+) -> Vec<Tile> {
     let has = r.sequence != 0;
     let signals = Signals::from(&r);
     let position = Tile::new(
@@ -328,7 +335,11 @@ pub fn tiles(r: LiveRow, motor_controller: bool, bench_edges: Option<u64>, drdy:
     if has && signals.lidar == 0 {
         scan.unavailable = s::sensor_value_not_modelled();
     }
-    [position, velocity, pwm, encoders, inertial, scan]
+    let mut all = vec![position, velocity, pwm, encoders, inertial];
+    if lidar_fitted {
+        all.push(scan);
+    }
+    all
 }
 
 /// One line of the joints: a value, or a left and a right one.
@@ -339,8 +350,9 @@ pub struct Joint {
     pub right: Option<String>,
 }
 
-/// The joints of one physics step, in the units of the plots.
-pub fn joints(p: &PhysicsRow) -> (Vec<Joint>, Vec<Joint>) {
+/// The joints of one physics step, in the units of the plots. A robot without
+/// a scanner has no lines for one.
+pub fn joints(p: &PhysicsRow, lidar_fitted: bool) -> (Vec<Joint>, Vec<Joint>) {
     let has = |bit: u32| p.flags & bit != 0;
     let head = has(1);
     let single = |label: String, unit: &str, value: Option<String>| Joint {
@@ -352,7 +364,7 @@ pub fn joints(p: &PhysicsRow) -> (Vec<Joint>, Vec<Joint>) {
     let tilt = |radians: f64| units::fixed(radians.to_degrees(), 2);
     // Inward is positive, as on the plots.
     let travel = |metres: f64| units::fixed(-metres * 1e3, 2);
-    let singles = vec![
+    let mut singles = vec![
         single(s::inspector_label_pitch(), "°", Some(tilt(p.pitch))),
         single(s::inspector_label_roll(), "°", Some(tilt(p.roll))),
         single(
@@ -361,28 +373,32 @@ pub fn joints(p: &PhysicsRow) -> (Vec<Joint>, Vec<Joint>) {
             Some(units::radians_per_second(p.yaw_rate)),
         ),
         single(s::inspector_label_bumper(), "mm", Some(travel(p.bumper))),
-        single(
-            s::inspector_label_scanner_cap(),
-            "mm",
-            has(16).then(|| travel(p.cap)),
-        ),
         single(s::inspector_label_castor(), "°", Some(angle(p.swivel))),
         single(
             s::inspector_label_roller(),
             "°",
             has(32).then(|| angle(p.roller)),
         ),
-        single(
+    ];
+    if lidar_fitted {
+        let cap = single(
+            s::inspector_label_scanner_cap(),
+            "mm",
+            has(16).then(|| travel(p.cap)),
+        );
+        // It stands on the bumper's side of the list.
+        singles.insert(4, cap);
+        singles.push(single(
             s::inspector_label_lidar(),
             "rpm",
             head.then(|| units::rpm(p.rpm)),
-        ),
-        single(
+        ));
+        singles.push(single(
             s::inspector_label_bearing(),
             "°",
             head.then(|| angle(p.head)),
-        ),
-    ];
+        ));
+    }
     let pair = |label: String, unit: &str, [l, r]: [String; 2]| Joint {
         label: format!("{label} {unit}"),
         value: l,
@@ -485,7 +501,8 @@ pub(crate) mod tests {
                 assert_eq!(got.text, want[0].as_str().unwrap(), "{name} {id}");
                 assert_eq!(state, want[1].as_str().unwrap(), "{name} {id}");
             }
-            let got = tiles(row, true, None, 0);
+            let got = tiles(row, true, None, 0, case["lidar"] != false);
+            assert_eq!(got.len() == 6, case["lidar"] != false, "{name}");
             for (i, want) in case["tiles"].as_array().unwrap().iter().enumerate() {
                 assert_eq!(got[i].shown(), want[0].as_str().unwrap(), "{name} tile {i}");
                 assert_eq!(got[i].note, want[1].as_str().unwrap(), "{name} tile {i}");
@@ -527,7 +544,7 @@ pub(crate) mod tests {
                 flags: number(v, "flags") as u32,
                 ..PhysicsRow::default()
             };
-            let (singles, pairs) = joints(&row);
+            let (singles, pairs) = joints(&row, case["lidar"] != false);
             let got: Vec<Vec<String>> = singles
                 .into_iter()
                 .chain(pairs)
@@ -543,10 +560,10 @@ pub(crate) mod tests {
         let row = live(&sample()["rows"][0]["live"]);
         assert!(reading(row, Part::Wheel(1)).detail.contains("reverse"));
         assert!(reading(row, Part::Imu).detail.contains("m/s²"));
-        let tile = &tiles(row, true, None, 3)[4];
+        let tile = &tiles(row, true, None, 3, true)[4];
         assert!(tile.help.as_ref().unwrap().ends_with("3 DRDY edges"));
         assert_eq!(
-            tiles(row, true, Some(7), 0)[4].note,
+            tiles(row, true, Some(7), 0, true)[4].note,
             "Z rad/s · DRDY 7",
             "a bench counts the edges"
         );

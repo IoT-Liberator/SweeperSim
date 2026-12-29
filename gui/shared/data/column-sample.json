@@ -450,7 +450,8 @@
    ]
   },
   {"name": "a library run tells its pins", "live": {"sequence": 1, "imu_hz": 1000, "raw_accel": [0, 0, 16384], "flags": 8156, "wall": 1794, "cliff_adc": [2300, 2300, 300, 2300], "cliff": 4}, "parts": {"cliff0": ["floor · ADC 2300", "normal"], "cliff2": ["drop · ADC 300", "alert"], "wall": ["ADC 1794", "normal"], "dock": ["L 0 · T 0 · R 0", "normal"]}, "tiles": []},
-  {"name": "no station in the scene", "live": {"sequence": 1, "imu_hz": 1000, "raw_accel": [0, 0, 16384], "flags": 1073741968}, "parts": {"dock": ["no station in the scene", "no signal"], "wall": ["not modelled", "not modelled"]}, "tiles": []}
+  {"name": "no station in the scene", "live": {"sequence": 1, "imu_hz": 1000, "raw_accel": [0, 0, 16384], "flags": 1073741968}, "parts": {"dock": ["no station in the scene", "no signal"], "wall": ["not modelled", "not modelled"]}, "tiles": []},
+  {"name": "a robot without a scanner", "lidar": false, "live": {"sequence": 1, "flags": 3967, "x": 1.25, "y": -4.5, "yaw": 1.5707963267948966, "rpm": 300, "rays": 17, "forward": -0.245, "yaw_rate": 0.875, "cliff": 10, "cliff_adc": [2300, 301, 300, 302], "wall": 1794, "bumper": 2, "travel_mm": 4.75, "rim": [0.125, -0.25], "duty": [-0.25, 0.5], "pulses": [123456, 654321], "imu_hz": 100, "raw_gyro": [1024, -512, -1024], "raw_accel": [-2048, 1024, 16384]}, "parts": {}, "tiles": [["1.25 · -4.50 m", "Yaw 90.0°"], ["-245 · 0.88", "mm/s · rad/s"], ["-25.0 / 50.0", "left / right, %"], ["123456 / 654321", "pulses · left / right"], ["-1.09", "Z rad/s · DRDY 100 Hz"]]}
  ],
  "keys_titles": {
   "roborock_s50": "Physical buttons",
@@ -636,6 +637,7 @@
      "-0.50"
     ]
    ]
-  }
+  },
+  {"name": "no scanner on the robot", "lidar": false, "physics": {"pitch": 0.01, "roll": -1e-07, "yaw_rate": 0.875, "bumper": -0.002, "cap": 0.0, "swivel": 3.5, "roller": 7.0, "rpm": 300, "head": 1.0, "angle": [1.0, -4.0], "speed": [10.0, -10.0], "load": [12.345, 0.0], "suspension": [0.00125, -0.0005], "flags": 0}, "rows": [["Pitch °", "0.57"], ["Roll °", "0.00"], ["Yaw rate rad/s", "0.88"], ["Bumper mm", "2.00"], ["Castor °", "-159.5"], ["Roller °", "not modelled"], ["Angle °", "57.3", "130.8"], ["Speed rpm", "95.5", "-95.5"], ["Load N", "12.35", "0.00"], ["Suspension mm", "1.25", "-0.50"]]}
  ]
 }

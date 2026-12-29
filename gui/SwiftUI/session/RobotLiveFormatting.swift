@@ -64,7 +64,8 @@ struct Joints {
   let single: [Joint]
   let paired: [Joint]
 
-  init(_ s: PhysicsV1) {
+  /// A robot without a scanner has no lines for one.
+  init(_ s: PhysicsV1, lidar: Bool) {
     func angle(_ radians: Double) -> String { Units.degrees(radians) }
     func tilt(_ radians: Double) -> String { Units.fixed(radians * 180 / .pi, 2) }
     // Inward is positive, as on the plots.
@@ -75,17 +76,21 @@ struct Joints {
     func pair(_ label: String, _ unit: String, _ l: Double, _ r: Double, _ text: (Double) -> String) -> Joint {
       Joint(label: "\(label) \(unit)", value: text(l), right: text(r))
     }
-    single = [
+    var all = [
       one(L.inspectorLabelPitch, "°", tilt(s.pitch)),
       one(L.inspectorLabelRoll, "°", tilt(s.roll)),
       one(L.inspectorLabelYawRate, "rad/s", Units.radiansPerSecond(s.yawRate)),
       one(L.inspectorLabelBumper, "mm", travel(s.bumper)),
-      one(L.inspectorLabelScannerCap, "mm", s.hasCap ? travel(s.cap) : nil),
       one(L.inspectorLabelCastor, "°", angle(s.swivel)),
       one(L.inspectorLabelRoller, "°", s.hasRoller ? angle(s.roller) : nil),
-      one(L.inspectorLabelLidar, "rpm", s.hasHead ? Units.rpm(s.rpm) : nil),
-      one(L.inspectorLabelBearing, "°", s.hasHead ? angle(s.head) : nil),
     ]
+    if lidar {
+      // It stands on the bumper's side of the list.
+      all.insert(one(L.inspectorLabelScannerCap, "mm", s.hasCap ? travel(s.cap) : nil), at: 4)
+      all.append(one(L.inspectorLabelLidar, "rpm", s.hasHead ? Units.rpm(s.rpm) : nil))
+      all.append(one(L.inspectorLabelBearing, "°", s.hasHead ? angle(s.head) : nil))
+    }
+    single = all
     paired = [
       pair(L.inspectorLabelAngle, "°", s.angleL, s.angleR, angle),
       pair(L.inspectorLabelSpeed, "rpm", s.speedL, s.speedR) { Units.fixed($0 * 30 / .pi, 1) },
@@ -112,12 +117,15 @@ struct RobotReadings {
   private let imu: TwinReading
   /// The bus of the IMU on a motor controller; nil for a robot without one.
   private let imuBus: String?
+  /// The robot has a scanner.
+  private let hasLidar: Bool
 
   init(
     api: TraceLibrary? = TraceLibrary.bundled, running: Bool, sample: RobotLiveV1?, pose: (x: Double, y: Double, yaw: Double)? = nil,
-    scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: BenchState? = nil, imuBus: String? = "SPI2"
+    scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: BenchState? = nil, imuBus: String?, lidar: Bool
   ) {
     self.imuBus = imuBus
+    hasLidar = lidar
     self.sample = running ? sample.flatMap { $0.sequence == 0 ? nil : $0 } : nil
     self.bench = running && self.sample == nil ? bench : nil
     benchEdges = running ? bench?.edges : nil
@@ -285,6 +293,11 @@ struct RobotReadings {
 
   private var benchTiles: [TelemetryTile] {
     let m = bench.flatMap { $0.moves ? $0 : nil }
+    let scan = TelemetryTile(
+      title: L.telemetryLidar,
+      value: scanner == nil ? nil : L.telemetryRays(n: Int(clamping: rays)),
+      note: scanner == nil ? L.telemetryNoScene : lidar.text,
+      unavailable: L.sensorValueNotModelled)
     let yaw = pose.map { L.telemetryYaw(deg: Units.degrees($0.yaw)) } ?? L.telemetryPoseNote
     return [
       TelemetryTile(
@@ -304,12 +317,7 @@ struct RobotReadings {
       TelemetryTile(
         title: L.telemetryImu(bus: "SPI2"), value: m.map { Units.radiansPerSecond($0.gyro[2]) },
         note: "Z rad/s · DRDY \(bench?.edges ?? 0)"),
-      TelemetryTile(
-        title: L.telemetryLidar,
-        value: scanner == nil ? nil : L.telemetryRays(n: Int(clamping: rays)),
-        note: scanner == nil ? L.telemetryNoScene : lidar.text,
-        unavailable: L.sensorValueNotModelled),
-    ]
+    ] + (hasLidar ? [scan] : [])
   }
 
   var tiles: [TelemetryTile] {
@@ -329,6 +337,9 @@ struct RobotReadings {
       ?? (imuBus == nil ? "Z rad/s" : "Z rad/s · DRDY")
     let trace = drdy > 0 ? "\n" + L.sensorValueEdges(n: drdy) : ""
     let lidarValue = (rays > 0 || scanner != nil) ? L.telemetryRays(n: Int(clamping: rays)) : nil
+    let scan = TelemetryTile(title: L.telemetryLidar, value: lidarValue,
+      note: scanner == nil ? L.telemetryRpmState : lidar.text,
+      unavailable: lidar.state == .notModelled ? L.sensorValueNotModelled : L.sensorValueNoSignal)
     return [
       TelemetryTile(title: L.telemetryPosition, value: position, note: yaw),
       TelemetryTile(
@@ -337,9 +348,6 @@ struct RobotReadings {
       TelemetryTile(title: L.telemetryWheelPwm, value: duty, note: L.telemetryLeftRight),
       TelemetryTile(title: L.telemetryEncoders, value: pulses, note: L.telemetryPulses),
       TelemetryTile(title: imuBus.map { L.telemetryImu(bus: $0) } ?? L.sensorImu, value: z, note: imuNote, help: imu.detail + trace),
-      TelemetryTile(title: L.telemetryLidar, value: lidarValue,
-        note: scanner == nil ? L.telemetryRpmState : lidar.text,
-        unavailable: lidar.state == .notModelled ? L.sensorValueNotModelled : L.sensorValueNoSignal),
-    ]
+    ] + (hasLidar ? [scan] : [])
   }
 }

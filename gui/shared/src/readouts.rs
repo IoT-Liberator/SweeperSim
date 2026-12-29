@@ -12,8 +12,8 @@ use sweepersim_engine::host::RayRow;
 
 /// The titles of [`Session::tiles`]; the IMU of a motor controller is named
 /// with its bus.
-pub fn tile_titles(motor_controller: bool) -> [String; 6] {
-    [
+pub fn tile_titles(motor_controller: bool, lidar: bool) -> Vec<String> {
+    let mut all = vec![
         s::telemetry_position(),
         s::telemetry_velocity(),
         s::telemetry_wheel_pwm(),
@@ -23,8 +23,11 @@ pub fn tile_titles(motor_controller: bool) -> [String; 6] {
         } else {
             s::sensor_imu()
         },
-        s::telemetry_lidar(),
-    ]
+    ];
+    if lidar {
+        all.push(s::telemetry_lidar());
+    }
+    all
 }
 
 /// An IMU's sample rate, nothing where none is told.
@@ -107,7 +110,7 @@ impl Session {
     pub fn keys_act(&self) -> bool {
         self.running() && !self.paused
     }
-    pub fn tiles(&self) -> [Tile; 6] {
+    pub fn tiles(&self) -> Vec<Tile> {
         // A count is only true if the run was recorded throughout.
         let whole = self.transfers.gaps.is_empty();
         column::tiles(
@@ -115,6 +118,7 @@ impl Session {
             self.parts.motor_controller,
             self.bench_figure(self.mcu.imu_edges).filter(|_| whole),
             if whole { self.counts()[DRDY] } else { 0 },
+            self.geometry.lidar.is_some(),
         )
     }
     pub fn sensor_summary(&self) -> String {

@@ -488,7 +488,7 @@ impl Ui {
             }
             self.card.commands.set_visible(!parts.commands.is_empty());
         }
-        let titles = sweepersim_gui_shared::readouts::tile_titles(motor);
+        let titles = sweepersim_gui_shared::readouts::tile_titles(motor, true);
         for (label, title) in self.telemetry.titles.iter().zip(titles) {
             if label.label() != title {
                 label.set_label(&title);
@@ -544,7 +544,9 @@ impl Ui {
             sync.set_visible(!line.is_empty());
             sync.set_label(&line);
             self.pane.refresh(s);
-            for ((value, detail), tile) in values.iter().zip(e.tiles()) {
+            let tiles = e.tiles();
+            self.telemetry.show(tiles.len());
+            for ((value, detail), tile) in values.iter().zip(tiles) {
                 value.set_label(tile.shown());
                 if tile.value.is_some() {
                     value.remove_css_class("secondary");

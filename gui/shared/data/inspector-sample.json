@@ -1,5 +1,6 @@
 {
   "chassis": [
+  {"count": 834, "events": 3, "lost": 2, "name": "a robot without a scanner", "page": "T+12.3456 s\n834 samples   2 samples lost   3 events lost\n\nPitch °                 0.57\nRoll °                  0.00\nYaw rate rad/s          0.88\nBumper mm               2.00\nCastor °              -159.5\nRoller °                41.1\n\n                        Left       Right\nAngle °                 57.3       130.8\nSpeed rpm               95.5       -95.5\nLoad N                 12.35        0.00\nSuspension mm           1.25       -0.50", "physics": {"accel": [0.1, -0.25, 9.81], "angle": [1.0, -4.0], "bumper": -0.002, "cap": 0.0, "flags": 49, "head": 1.0, "load": [12.345, 0.0], "ns": 12345600000, "pitch": 0.01, "roll": -1e-07, "roller": 7.0, "rpm": 300, "speed": [10.0, -10.0], "suspension": [0.00125, -0.0005], "swivel": 3.5, "yaw_rate": 0.875}, "lidar": false},
     {
       "count": 834,
       "events": 3,
@@ -67,6 +68,7 @@
     }
   ],
   "imu": [
+  {"live": {"bumper": 2, "cliff": 10, "cliff_adc": [2300, 301, 300, 302], "duty": [-0.25, 0.5], "flags": 3967, "forward": -0.245, "imu_hz": 100, "pulses": [123456, 654321], "raw_accel": [-2048, 1024, 16384], "raw_gyro": [1024, -512, -1024], "rays": 17, "rim": [0.125, -0.25], "rpm": 300, "sequence": 1, "travel_mm": 4.75, "wall": 1794, "x": 1.25, "y": -4.5, "yaw": 1.5707963267948966, "yaw_rate": 0.875}, "name": "a robot without a scanner", "page": "IMU 100 Hz\nGyroscope    1024 -512 -1024\nAcceleration -2048 1024 16384\nBody         0.10 -0.25 9.81 m/s²", "physics": {"accel": [0.1, -0.25, 9.81]}, "truth": {"bin": 41.5, "bins": 360, "head": 1.5707963267948966, "scanner_z": 0.0921, "yaw": 0.5235987755982988}, "lidar": false},
     {
       "live": {
         "bumper": 2,
@@ -138,6 +140,7 @@
     }
   ],
   "motors": [
+  {"live": {"bumper": 2, "cliff": 10, "cliff_adc": [2300, 301, 300, 302], "duty": [-0.25, 0.5], "flags": 3967, "forward": -0.245, "imu_hz": 100, "pulses": [123456, 654321], "raw_accel": [-2048, 1024, 16384], "raw_gyro": [1024, -512, -1024], "rays": 17, "rim": [0.125, -0.25], "rpm": 300, "sequence": 1, "travel_mm": 4.75, "wall": 1794, "x": 1.25, "y": -4.5, "yaw": 1.5707963267948966, "yaw_rate": 0.875}, "name": "a robot without a scanner", "page": "Position     1.25   -4.50 m\nHeading      90.0°\nVelocity     -245 mm/s\nYaw rate     0.88 rad/s\nWheel PWM    -25.0 / 50.0 %\nRims         125 / -250 mm/s\nEncoders     123456 / 654321\nTravel       4.75 mm", "lidar": false},
     {
       "live": {
         "bumper": 2,

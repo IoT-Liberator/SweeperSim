@@ -6,12 +6,13 @@ import SwiftUI
 struct JointPositions: View {
   @ObservedObject var history: PhysicsHistory
   @ObservedObject var view: PhysicsViewState
+  let lidar: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       PanelHeader(title: L.inspectorPageChassis) { EmptyView() }
       if let s = view.cursor.flatMap(history.sample(at:)) ?? history.latest {
-        let joints = Joints(s)
+        let joints = Joints(s, lidar: lidar)
         VStack(alignment: .leading, spacing: 2) {
           Text("T+\(Units.fixed(Double(s.ticks) / 72_000_000, 4)) s")
           Text(held)

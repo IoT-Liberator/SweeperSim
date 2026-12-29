@@ -44,7 +44,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   s.rawAZ = 16384
 
   let pose = (x: 2.0, y: 3.0, yaw: 0.0)
-  let live = RobotReadings(api: api, running: true, sample: s, pose: pose, scanner: .turning(rpm: 120), rays: 91)
+  let live = RobotReadings(api: api, running: true, sample: s, pose: pose, scanner: .turning(rpm: 120), rays: 91, imuBus: "SPI2", lidar: true)
   let byName = values(live)
   precondition(byName["Cliff front-left"]?.text == "floor · ADC 2300")
   precondition(byName["Cliff front-right"] == TwinReading("drop · ADC 301", .alert))
@@ -58,27 +58,27 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(byName["Left wheel"]!.detail.contains("forward") && byName["Right wheel"]!.detail.contains("reverse"))
   var dock = s
   dock.flags |= 0x0231_1000
-  let aligned = values(RobotReadings(api: api, running: true, sample: dock))["Dock IR ×3"]!
+  let aligned = values(RobotReadings(api: api, running: true, sample: dock, imuBus: "SPI2", lidar: true))["Dock IR ×3"]!
   precondition(aligned.text == "L 1 · T 3 · R 2" && aligned.state == .normal)
   precondition(aligned.detail.contains("Top inner left, inner right"))
   precondition(aligned.detail.contains("Pad contact: unknown") && aligned.detail.contains("Battery charging: unknown"))
   dock.flags |= 0x0000_e000
-  let pilot = values(RobotReadings(api: api, running: true, sample: dock))["Dock IR ×3"]!
+  let pilot = values(RobotReadings(api: api, running: true, sample: dock, imuBus: "SPI2", lidar: true))["Dock IR ×3"]!
   precondition(pilot.detail.contains("Pad contact: yes. Pilot: yes."))
   precondition(pilot.detail.contains("Rated voltage: no. Battery charging: no."))
   dock.flags = 0x1000_7000
-  let full = values(RobotReadings(api: api, running: true, sample: dock))["Dock IR ×3"]!
+  let full = values(RobotReadings(api: api, running: true, sample: dock, imuBus: "SPI2", lidar: true))["Dock IR ×3"]!
   precondition(full.detail.contains("Rated voltage: yes. Battery charging: no."))
   dock.flags |= 0x2000_0000
-  let charging = values(RobotReadings(api: api, running: true, sample: dock))["Dock IR ×3"]!
+  let charging = values(RobotReadings(api: api, running: true, sample: dock, imuBus: "SPI2", lidar: true))["Dock IR ×3"]!
   precondition(charging.detail.contains("Battery charging: yes."))
   print("ROBOT_SIGNALS_OK 208 bytes, unknown, pilot, rated and positive battery current")
   dock.flags = 0x1000
-  let dark = values(RobotReadings(api: api, running: true, sample: dock))["Dock IR ×3"]!
+  let dark = values(RobotReadings(api: api, running: true, sample: dock, imuBus: "SPI2", lidar: true))["Dock IR ×3"]!
   precondition(dark.text == "L 0 · T 0 · R 0" && dark.detail.contains("dark"))
   dock.flags = 0x0FA4_1000
-  precondition(values(RobotReadings(api: api, running: true, sample: dock))["Dock IR ×3"]?.text == "L 4 · T A · R F")
-  precondition(values(RobotReadings(api: api, running: false, sample: dock))["Dock IR ×3"] == TwinReading.none)
+  precondition(values(RobotReadings(api: api, running: true, sample: dock, imuBus: "SPI2", lidar: true))["Dock IR ×3"]?.text == "L 4 · T A · R F")
+  precondition(values(RobotReadings(api: api, running: false, sample: dock, imuBus: "SPI2", lidar: true))["Dock IR ×3"] == TwinReading.none)
   let imu = byName["IMU"]!
   precondition(imu.text == "ω 1.09 -0.55 -1.09\na -1.23 0.61 9.81" && imu.rate == "100 Hz")
   precondition(imu.detail.contains("rad/s") && imu.detail.contains("m/s²"))
@@ -91,12 +91,12 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(tiles[4].note == "Z rad/s · DRDY 100 Hz" && tiles[4].help == imu.detail)
   precondition(tiles.allSatisfy { !$0.accessible.contains(L.sensorValueNoSignal) })
 
-  let stopped = RobotReadings(api: api, running: false, sample: s, pose: pose, scanner: .turning(rpm: 120), rays: 18, drdy: 9)
-  for empty in [stopped, RobotReadings(api: api, running: true, sample: nil)] {
+  let stopped = RobotReadings(api: api, running: false, sample: s, pose: pose, scanner: .turning(rpm: 120), rays: 18, drdy: 9, imuBus: "SPI2", lidar: true)
+  for empty in [stopped, RobotReadings(api: api, running: true, sample: nil, imuBus: "SPI2", lidar: true)] {
     precondition(values(empty).values.allSatisfy { $0 == .none })
     precondition(empty.tiles.allSatisfy { $0.value == nil })
   }
-  let older = RobotReadings(api: api, running: true, sample: nil, pose: pose, scanner: .stopped)
+  let older = RobotReadings(api: api, running: true, sample: nil, pose: pose, scanner: .stopped, imuBus: "SPI2", lidar: true)
   precondition(older.tiles[0].value == "2.00 · 3.00 m" && older.tiles.last?.note == "stopped")
   precondition(values(older)["LiDAR"]?.text == "stopped")
 
@@ -109,7 +109,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   s.dutyR = -1
   s.pulsesL = 1_234_567
   s.pulsesR = 7_654_321
-  let narrow = RobotReadings(api: api, running: true, sample: s)
+  let narrow = RobotReadings(api: api, running: true, sample: s, imuBus: "SPI2", lidar: true)
   let lines = values(narrow).values.flatMap { $0.text.split(separator: "\n") }
   precondition(lines.allSatisfy { $0.count <= 18 })
   precondition(narrow.tiles[2].value == "-100.0 / -100.0")
@@ -118,14 +118,14 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
 
   s.flags = 0xF00 | 4 | 64
   s.bumper = 0
-  let headless = RobotReadings(api: api, running: true, sample: s, scanner: .turning(rpm: 120), rays: 91)
+  let headless = RobotReadings(api: api, running: true, sample: s, scanner: .turning(rpm: 120), rays: 91, imuBus: "SPI2", lidar: true)
   let early = values(headless)
   precondition(early["LiDAR"] == TwinReading.notModelled)
   precondition(headless.tiles.last?.value == nil && headless.tiles.last?.unavailable == L.sensorValueNotModelled)
   precondition(early["IMU"] == TwinReading.none && early["Wall follow"] == TwinReading.none)
   precondition(early["Bumper"]?.state == .normal)
   s.flags = 0xB00 | 128
-  let sil = values(RobotReadings(api: api, running: true, sample: s))
+  let sil = values(RobotReadings(api: api, running: true, sample: s, imuBus: "SPI2", lidar: true))
   precondition(sil["Cliff front-right"]?.text == "drop · bit 1")
   precondition(sil["Cliff front-left"]?.text == "floor · bit 0")
   precondition(sil["Cliff side-left"] == TwinReading.notModelled && sil["Wall follow"] == TwinReading.notModelled)
@@ -198,7 +198,9 @@ private func checkColumnSample(api: TraceLibrary, callouts: [TwinCallout]) throw
     row.rawAY = Int16(list(v, "raw_accel", 1))
     row.rawAZ = Int16(list(v, "raw_accel", 2))
     (row.imuHz, row.rays) = (UInt32(number(v, "imu_hz")), UInt64(number(v, "rays")))
-    let readings = RobotReadings(api: api, running: true, sample: row)
+    let lidar = test["lidar"] as? Bool ?? true
+    let readings = RobotReadings(api: api, running: true, sample: row, imuBus: "SPI2", lidar: lidar)
+    precondition(readings.tiles.count == (lidar ? 6 : 5), "\(name): tiles")
     let parts = test["parts"] as! [String: [String]]
     for callout in callouts {
       guard let want = parts[part(callout.kind)] else { continue }
@@ -225,7 +227,7 @@ private func checkColumnSample(api: TraceLibrary, callouts: [TwinCallout]) throw
     (s.speedL, s.speedR) = (list(v, "speed", 0), list(v, "speed", 1))
     (s.loadL, s.loadR) = (list(v, "load", 0), list(v, "load", 1))
     (s.suspensionL, s.suspensionR) = (list(v, "suspension", 0), list(v, "suspension", 1))
-    let joints = Joints(s)
+    let joints = Joints(s, lidar: test["lidar"] as? Bool ?? true)
     let got = (joints.single + joints.paired).map { [$0.label, $0.value] + ($0.right.map { [$0] } ?? []) }
     precondition(got == test["rows"] as! [[String]], "\(test["name"]!): \(got)")
   }

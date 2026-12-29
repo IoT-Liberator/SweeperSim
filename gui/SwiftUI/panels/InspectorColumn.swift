@@ -19,7 +19,7 @@ struct InspectorColumn: View {
       running: run.running, sample: live.latest, pose: live.latest == nil || run.isBench ? run.livePose : nil,
       scanner: run.scanner,
       rays: run.scanBeamCount, drdy: run.imuReads,
-      bench: run.isBench ? run.bench : nil, imuBus: run.motorController ? "SPI2" : nil)
+      bench: run.isBench ? run.bench : nil, imuBus: run.motorController ? "SPI2" : nil, lidar: run.hasLidar)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
         RobotTwinSection(title: "\(run.robot.title)  ·  \(run.phase)", robot: ui.geometry, readings: readings)
@@ -32,7 +32,7 @@ struct InspectorColumn: View {
         if !run.commands.isEmpty { PhoneCommandMenu(run: run) }
         Telemetry(tiles: readings.tiles)
         OpenInspector(ui: ui, page: "motors", title: "\(L.inspectorFull)  ›")
-        if ui.screen.showsJoints { JointPositions(history: run.physics, view: ui.physics) }
+        if ui.screen.showsJoints { JointPositions(history: run.physics, view: ui.physics, lidar: run.hasLidar) }
       }
       .padding(16)
     }
@@ -190,7 +190,7 @@ struct Telemetry: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       PanelHeader(title: L.telemetryTitle) { EmptyView() }
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 8)], spacing: 8) {
+      TileGrid(minimum: 118, spacing: 8) {
         ForEach(tiles) { tile in
           VStack(alignment: .leading, spacing: 3) {
             Text(tile.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -216,6 +216,41 @@ struct Telemetry: View {
           .accessibilityAddTraits(.updatesFrequently)
         }
       }
+    }
+  }
+}
+
+/// As many columns of at least `minimum` as fit. The tiles of a last row that
+/// is not full share its width, so that no place in the grid stays empty.
+struct TileGrid: Layout {
+  let minimum, spacing: CGFloat
+
+  private func frames(width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+    let columns = max(1, Int((width + spacing) / (minimum + spacing)))
+    var frames = [CGRect](), y: CGFloat = 0
+    for start in stride(from: 0, to: subviews.count, by: columns) {
+      let row = start..<min(start + columns, subviews.count)
+      let each = (width - spacing * CGFloat(row.count - 1)) / CGFloat(row.count)
+      let proposal = ProposedViewSize(width: each, height: nil)
+      let height = row.map { subviews[$0].sizeThatFits(proposal).height }.max() ?? 0
+      for (i, _) in row.enumerated() {
+        frames.append(CGRect(x: CGFloat(i) * (each + spacing), y: y, width: each, height: height))
+      }
+      y += height + spacing
+    }
+    return frames
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = proposal.replacingUnspecifiedDimensions().width
+    return CGSize(width: width, height: frames(width: width, subviews).last?.maxY ?? 0)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews)) {
+      subview.place(
+        at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+        proposal: ProposedViewSize(frame.size))
     }
   }
 }

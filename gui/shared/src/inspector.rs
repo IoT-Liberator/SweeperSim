@@ -22,7 +22,7 @@ fn rows(rows: &[(String, String)]) -> String {
 }
 
 /// The joints at a step of the physics, under how much of the run it holds.
-fn chassis_page(count: u64, lost: u64, events: u64, p: &PhysicsRow) -> String {
+fn chassis_page(count: u64, lost: u64, events: u64, p: &PhysicsRow, lidar: bool) -> String {
     let events = match events {
         0 => String::new(),
         n => format!("   {}", s::inspector_events_lost(n)),
@@ -36,7 +36,7 @@ fn chassis_page(count: u64, lost: u64, events: u64, p: &PhysicsRow) -> String {
     if count == 0 {
         return format!("{held}\n\n{}", s::sensor_value_no_signal());
     }
-    let (singles, pairs) = column::joints(p);
+    let (singles, pairs) = column::joints(p, lidar);
     let line = |j: &Joint| {
         let right = j
             .right
@@ -56,13 +56,13 @@ fn chassis_page(count: u64, lost: u64, events: u64, p: &PhysicsRow) -> String {
 }
 
 /// Where the robot is and how it moves.
-fn motion_page(r: LiveRow) -> String {
+fn motion_page(r: LiveRow, lidar: bool) -> String {
     if r.sequence == 0 {
         return s::sensor_value_no_signal();
     }
     let both = |a: String, b: String, unit: &str| format!("{a} / {b}{unit}");
     let [l, t] = r.pulses;
-    rows(&[
+    let mut all = vec![
         (
             s::inspector_label_position(),
             format!(
@@ -100,15 +100,18 @@ fn motion_page(r: LiveRow) -> String {
             s::inspector_label_travel(),
             format!("{} mm", units::millimetres(r.travel_mm)),
         ),
-        (
+    ];
+    if lidar {
+        all.push((
             s::inspector_label_lidar(),
             format!("{} rpm", units::rpm(r.rpm)),
-        ),
-    ])
+        ));
+    }
+    rows(&all)
 }
 
 /// The inertial sensor and the scanner. `p` is the newest step, if any.
-fn imu_page(r: LiveRow, p: Option<&PhysicsRow>, t: &TruthRow) -> String {
+fn imu_page(r: LiveRow, p: Option<&PhysicsRow>, t: &TruthRow, lidar: bool) -> String {
     if r.sequence == 0 {
         return s::sensor_value_no_signal();
     }
@@ -128,19 +131,19 @@ fn imu_page(r: LiveRow, p: Option<&PhysicsRow>, t: &TruthRow) -> String {
         }
     };
     let rate = crate::readouts::rate(r.imu_hz);
-    format!(
-        "{}\n{}",
-        format!("IMU {rate}").trim_end(),
-        rows(&[
-            (s::inspector_label_gyroscope(), raw(r.raw_gyro)),
-            (s::inspector_label_acceleration(), raw(r.raw_accel)),
-            (
-                s::inspector_label_body(),
-                p.map_or_else(s::sensor_value_no_signal, |p| {
-                    let [x, y, z] = p.accel;
-                    format!("{x:.2} {y:.2} {z:.2} m/s²")
-                }),
-            ),
+    let mut all = vec![
+        (s::inspector_label_gyroscope(), raw(r.raw_gyro)),
+        (s::inspector_label_acceleration(), raw(r.raw_accel)),
+        (
+            s::inspector_label_body(),
+            p.map_or_else(s::sensor_value_no_signal, |p| {
+                let [x, y, z] = p.accel;
+                format!("{x:.2} {y:.2} {z:.2} m/s²")
+            }),
+        ),
+    ];
+    if lidar {
+        all.extend([
             (
                 s::inspector_label_lidar(),
                 scanner(format!(
@@ -161,8 +164,9 @@ fn imu_page(r: LiveRow, p: Option<&PhysicsRow>, t: &TruthRow) -> String {
                 s::inspector_label_bin(),
                 scanner(format!("{:.1} / {}", t.bin, t.bins)),
             ),
-        ])
-    )
+        ]);
+    }
+    format!("{}\n{}", format!("IMU {rate}").trim_end(), rows(&all))
 }
 
 /// What the engine and the chips of a run count.
@@ -265,18 +269,20 @@ impl Session {
     /// The text of page `page` of the inspector; `tick` is where its history
     /// stands, which the joints follow.
     pub fn report(&self, page: u32, tick: u64) -> String {
+        let lidar = self.geometry.lidar.is_some();
         match page {
             0 => chassis_page(
                 self.motion.stats().count.into(),
                 self.samples_lost,
                 self.events_lost,
                 &self.motion.cursor(tick),
+                lidar,
             ),
-            1 => motion_page(self.live),
+            1 => motion_page(self.live, lidar),
             2 => {
                 let held = self.motion.stats().count > 0;
                 let p = held.then(|| self.motion.cursor(u64::MAX));
-                imu_page(self.live, p.as_ref(), &self.truth)
+                imu_page(self.live, p.as_ref(), &self.truth, lidar)
             }
             3 => self.reading_report(),
             4 => self.counter_report(),
@@ -367,13 +373,14 @@ mod tests {
     /// The page each case of `kind` reads as.
     fn page(kind: &str, case: &Value) -> String {
         let row = |key: &str| live(&case[key]);
+        let lidar = case["lidar"] != false;
         match kind {
             "chassis" => {
                 let n = |key| number(case, key) as u64;
                 let p = physics(&case["physics"]);
-                chassis_page(n("count"), n("lost"), n("events"), &p)
+                chassis_page(n("count"), n("lost"), n("events"), &p, lidar)
             }
-            "motors" => motion_page(row("live")),
+            "motors" => motion_page(row("live"), lidar),
             "imu" => {
                 let t = &case["truth"];
                 let truth = TruthRow {
@@ -387,7 +394,7 @@ mod tests {
                 let p = case["physics"]
                     .is_object()
                     .then(|| physics(&case["physics"]));
-                imu_page(row("live"), p.as_ref(), &truth)
+                imu_page(row("live"), p.as_ref(), &truth, lidar)
             }
             "counters" => {
                 let counters = case["counters"].as_object().unwrap();

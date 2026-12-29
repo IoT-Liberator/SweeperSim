@@ -53,20 +53,22 @@ func checkInspectorSample(api: TraceLibrary) throws {
   var checked = 0
   for (kind, cases) in sample {
     for test in cases {
+      let lidar = test["lidar"] as? Bool ?? true
       let page: String
       switch kind {
       case "chassis":
         page = InspectorPages.chassis(
           count: Int(number(test, "count")), lost: UInt64(number(test, "lost")), events: UInt64(number(test, "events")),
-          sample: physics(test["physics"] as! [String: Any]))
-      case "motors": page = InspectorPages.motion(live(test["live"] as! [String: Any]))
+          sample: physics(test["physics"] as! [String: Any]), lidar: lidar)
+      case "motors": page = InspectorPages.motion(live(test["live"] as! [String: Any]), lidar: lidar)
       case "imu":
         let row = live(test["live"] as! [String: Any]), t = test["truth"] as! [String: Any]
         var truth = BrushTruth()
         (truth.head, truth.yaw, truth.scannerZ) = (number(t, "head"), number(t, "yaw"), number(t, "scanner_z"))
         (truth.bin, truth.bins) = (number(t, "bin"), UInt32(number(t, "bins")))
         page = InspectorPages.imu(
-          row, signals: api.signals(row), sample: (test["physics"] as? [String: Any]).map(physics), truth: truth)
+          row, signals: api.signals(row), sample: (test["physics"] as? [String: Any]).map(physics), truth: truth,
+          lidar: lidar)
       case "counters": page = InspectorPages.counters(test["counters"] as! [String: String])
       case "power": page = InspectorPages.power(electrical(test["electrical"] as! [String: Any]))
       default: preconditionFailure("no page \(kind)")

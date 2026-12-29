@@ -71,6 +71,7 @@ impl Session {
         data()
             .cpu
             .iter()
+            .filter(|row| *row != "rays" || self.geometry.lidar.is_some())
             .map(|row| match row.as_str() {
                 "engine" => (
                     s::mcu_engine(),

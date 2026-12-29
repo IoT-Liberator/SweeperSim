@@ -123,7 +123,7 @@ private struct CpuColumn: View {
       VStack(alignment: .leading, spacing: 18) {
         VStack(alignment: .leading, spacing: 6) {
           PanelHeader(title: title) { Text(run.running ? waiting ?? run.phase : "") }
-          ForEach(ChannelList.shared.cpu, id: \.self) { id in
+          ForEach(ChannelList.shared.cpu.filter { $0 != "rays" || run.hasLidar }, id: \.self) { id in
             let (name, value) = row(id)
             KeyValueRow(key: name, value: value)
           }
