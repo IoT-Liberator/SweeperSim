@@ -71,6 +71,7 @@ impl Session {
         data()
             .cpu
             .iter()
+            .filter(|row| *row != "rays" || self.geometry.lidar.is_some())
             .map(|row| match row.as_str() {
                 "engine" => (
                     s::mcu_engine(),
@@ -107,8 +108,8 @@ impl Session {
                         none()
                     },
                 ),
-                "encoder_left" => (s::analyzer_channel_encoder_left(), pulses(0)),
-                "encoder_right" => (s::analyzer_channel_encoder_right(), pulses(1)),
+                "encoder_left" => (self.board.encoder(true), pulses(0)),
+                "encoder_right" => (self.board.encoder(false), pulses(1)),
                 other => panic!("data/channels.json names no CPU row: {other}"),
             })
             .collect()
@@ -216,6 +217,11 @@ impl Session {
             .collect()
     }
 
+    /// The name of each row of [`Row::all`]; see [`channels::row_names`].
+    pub fn row_names(&self) -> Vec<Option<String>> {
+        channels::row_names(&self.board, self.geometry.lidar.is_some())
+    }
+
     /// What the inspector says of the chosen row's peripheral.
     pub fn peripheral_detail(&self, row: Row) -> Vec<(String, String)> {
         let none = s::sensor_value_no_signal;
@@ -242,8 +248,12 @@ impl Session {
                 last = status("usart1.sr");
             }
             "usart2" => {
-                put("RX · CH6".into(), self.count(3));
-                put("TX · CH7".into(), self.count(2));
+                let on = |way: &str, channel: &str| match self.board.get(channel) {
+                    Some(channel) => format!("{way} · {channel}"),
+                    None => way.to_owned(),
+                };
+                put(on("RX", "link_rx"), self.count(3));
+                put(on("TX", "link_tx"), self.count(2));
                 let version = self.bench_figure(u64::from(self.mcu.flags)).map(|flags| {
                     if flags & u64::from(MCU_VERSION) != 0 {
                         s::mcu_report_received()
@@ -253,7 +263,9 @@ impl Session {
                 });
                 put(s::mcu_report_version(), version);
                 put(s::mcu_report_replies(), told(self.mcu.replies));
-                put("TLV 7".into(), told(self.mcu.reports));
+                if self.board.get("link").is_some() {
+                    put("TLV 7".into(), told(self.mcu.reports));
+                }
                 let request = self
                     .bench_figure(u64::from(self.mcu.flags))
                     .filter(|&flags| flags & u64::from(MCU_MOVES) != 0)
@@ -282,21 +294,38 @@ impl Session {
                 last = status("spi2.sr");
             }
             "timers" => {
-                let lamp = self.lamp().map(|pct| format!("{pct:.1} %"));
-                put("TIM2 CH3 · LED".into(), lamp);
-                put(format!("TIM3 · {}", left()), duty(0));
-                put(format!("TIM3 · {}", right()), duty(1));
+                if let Some(lamp) = self.board.get("lamp") {
+                    let value = self.lamp().map(|pct| format!("{pct:.1} %"));
+                    put(format!("{lamp} · LED"), value);
+                }
+                let motor = |key: &str, side: String, part: String| match self.board.get(key) {
+                    Some(timer) => format!("{timer} · {side}"),
+                    None => part,
+                };
+                put(
+                    motor("left_motor", left(), s::mcu_node_left_motor()),
+                    duty(0),
+                );
+                put(
+                    motor("right_motor", right(), s::mcu_node_right_motor()),
+                    duty(1),
+                );
             }
             "gpio" => {
-                put(format!("PE9 · {}", left()), self.count(6));
-                put(format!("PE11 · {}", right()), self.count(7));
-                put("EXTI15 · DRDY".into(), self.count(5));
+                put(self.board.encoder(true), self.count(6));
+                put(self.board.encoder(false), self.count(7));
+                let ready = self.board.get("ready");
+                let ready = ready.map_or_else(|| "DRDY".into(), |line| format!("{line} · DRDY"));
+                put(ready, self.count(5));
                 put(s::bus_buttons(), bench.then(s::mcu_node_released));
                 put(s::sensor_bumper(), live.then(|| switches(self.live.bumper)));
             }
             _ => {
                 for channel in data().channels.iter().filter(|c| c.linux) {
-                    put(channel.name(), self.count(channel.source));
+                    let fitted = self.geometry.lidar.is_some();
+                    if let Some(name) = channel.listed(&self.board, fitted) {
+                        put(name, self.count(channel.source));
+                    }
                 }
             }
         }
@@ -326,7 +355,7 @@ impl Session {
         }
         let line = |e: &crate::transfers::Event| {
             let name = if sources.len() > 1 {
-                format!("{:10} ", channels::source_name(e.1))
+                format!("{:10} ", channels::source_name(e.1, &self.board))
             } else {
                 String::new()
             };

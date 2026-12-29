@@ -130,6 +130,7 @@ show_log = "Show the full log in Finder"
 cannot_send = "Commands work while Linux is running."
 waiting_linux = "Waiting for Linux output…"
 linux_inactive = "Linux is not running."
+firmware_silent = "The firmware has printed nothing yet."
 no_mcu_console = "This firmware has no MCU console."
 
 [status]
@@ -408,7 +409,9 @@ peripheral = "Peripheral"
 console = { args = { port = "str" }, text = "{port} console" }
 readonly = "read-only"
 buttons = "Buttons A · B · C"
-imu = "Bosch IMU"
+imu_of = { args = { maker = "str" }, text = "{maker} IMU" }
+motors = "Motors"
+lines = "Switches and encoders"
 left_motor = "Left motor"
 right_motor = "Right motor"
 encoders = "Encoders"
@@ -704,8 +707,10 @@ corrupt = "inconsistent kernel data"
 size = "unexpected map size"
 
 [analyzer.channel]
-encoder_left = "PE9 · Left"
-encoder_right = "PE11 · Right"
+encoder_left = { args = { pin = "str" }, text = "{pin} · Left" }
+encoder_right = { args = { pin = "str" }, text = "{pin} · Right" }
+left_encoder = "Left encoder"
+right_encoder = "Right encoder"
 bumper = "Bumper"
 scanner = "LiDAR UART"
 drdy = "IMU · DRDY"

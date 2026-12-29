@@ -99,6 +99,7 @@ impl Layer {
             };
             (true, has, Some(help))
         };
+        let scans = session.geometry.lidar.is_some();
         let (shown, enabled, help) = match self {
             Self::MainBrush => brush(
                 session.geometry.main_brush.is_some(),
@@ -110,7 +111,9 @@ impl Layer {
                 s::brush_arc_help(),
                 s::brush_no_side(),
             ),
-            Self::Cloud => (true, true, Some(s::layer_cloud_help())),
+            // A robot without a scanner has nothing to show there.
+            Self::Cloud => (scans, true, Some(s::layer_cloud_help())),
+            Self::Lidar => (scans, true, None),
             Self::RobotMap => robot_map(&session.parts, session.config.bench()),
             Self::Zones => {
                 let any = session
@@ -120,7 +123,7 @@ impl Layer {
                     .is_some_and(|z| !z.is_empty());
                 (true, any, None)
             }
-            Self::Trail | Self::Lidar | Self::Contacts => (true, true, None),
+            Self::Trail | Self::Contacts => (true, true, None),
         };
         Offer {
             shown,

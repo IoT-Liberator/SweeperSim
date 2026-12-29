@@ -2,7 +2,7 @@
 //! The analyzer's channels, the peripherals they belong to and the rows of the
 //! CPU card, in the order every app shows them. They are data/channels.json,
 //! which the macOS app reads too.
-use crate::strings as s;
+use crate::{board::Board, strings as s};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -42,28 +42,44 @@ pub struct Peripheral {
     text: Option<String>,
 }
 
-fn word(name: &Option<String>, text: &Option<String>) -> String {
-    match (name, text.as_deref()) {
-        (Some(name), _) => name.clone(),
-        (_, Some("drdy")) => s::analyzer_channel_drdy(),
-        (_, Some("encoder_left")) => s::analyzer_channel_encoder_left(),
-        (_, Some("encoder_right")) => s::analyzer_channel_encoder_right(),
-        (_, Some("buttons")) => s::analyzer_channel_buttons(),
-        (_, Some("bumper")) => s::analyzer_channel_bumper(),
-        (_, Some("scanner")) => s::analyzer_channel_scanner(),
-        (_, Some("linux_cpu")) => s::term_linux_cpu(),
-        _ => panic!("data/channels.json names no string: {text:?}"),
+/// A row's name: the board's names where it tells them all, else the part.
+/// None for a port or bus of a board that does not name it.
+fn word(name: &Option<String>, text: &Option<String>, board: &Board) -> Option<String> {
+    if let Some(named) = name.as_deref().and_then(|name| board.fill(name)) {
+        return Some(named);
     }
+    Some(match text.as_deref()? {
+        "drdy" => s::analyzer_channel_drdy(),
+        "encoder_left" => board.encoder(true),
+        "encoder_right" => board.encoder(false),
+        "buttons" => s::analyzer_channel_buttons(),
+        "bumper" => s::analyzer_channel_bumper(),
+        "scanner" if board.get("linux_port").is_some() => s::analyzer_channel_scanner(),
+        "scanner" => s::sensor_lidar(),
+        "console" => s::panel_mcu_console(),
+        "link" => s::mcu_node_link(&s::term_linux_cpu()),
+        "imu" => s::sensor_imu(),
+        "motors" => s::mcu_node_motors(),
+        "lines" => s::mcu_node_lines(),
+        "linux_cpu" => s::term_linux_cpu(),
+        other => panic!("data/channels.json names no string: {other}"),
+    })
 }
 
 impl Channel {
-    pub fn name(&self) -> String {
-        word(&self.name, &self.text)
+    pub fn name(&self, board: &Board) -> Option<String> {
+        word(&self.name, &self.text, board)
+    }
+    /// The name in the list of peripherals; none for the scanner's channel of
+    /// a robot without a scanner.
+    pub fn listed(&self, board: &Board, lidar: bool) -> Option<String> {
+        let fitted = lidar || self.text.as_deref() != Some("scanner");
+        self.name(board).filter(|_| fitted)
     }
 }
 impl Peripheral {
-    pub fn name(&self) -> String {
-        word(&self.name, &self.text)
+    pub fn name(&self, board: &Board) -> Option<String> {
+        word(&self.name, &self.text, board)
     }
 }
 
@@ -76,12 +92,12 @@ pub fn data() -> &'static Data {
 
 /// The name of an engine's pin channel, where one row holds what two channels
 /// show: that of the peripheral's bus.
-pub(crate) fn source_name(source: usize) -> String {
+pub(crate) fn source_name(source: usize, board: &Board) -> String {
     let mut of = data().channels.iter().filter(|c| c.source == source);
+    let name = |c: &Channel| c.name(board).unwrap_or_default();
     match (of.next(), of.next()) {
-        (Some(one), None) => one.name(),
-        (Some(first), Some(_)) => first
-            .name()
+        (Some(one), None) => name(one),
+        (Some(first), Some(_)) => name(first)
             .split_whitespace()
             .next()
             .unwrap_or_default()
@@ -118,10 +134,10 @@ impl Row {
         let rows = Row::all();
         rows[index.min(rows.len() - 1)]
     }
-    pub fn name(self) -> String {
+    pub fn name(self, board: &Board) -> Option<String> {
         match self {
-            Row::Peripheral(i) => data().peripherals[i].name(),
-            Row::Channel(i) => data().channels[i].name(),
+            Row::Peripheral(i) => data().peripherals[i].name(board),
+            Row::Channel(i) => data().channels[i].name(board),
         }
     }
     /// The id of the peripheral the row is, or belongs to.
@@ -149,9 +165,42 @@ impl Row {
     }
 }
 
+/// The name of each row of [`Row::all`]; none where the robot has no such
+/// thing to list.
+pub fn row_names(board: &Board, lidar: bool) -> Vec<Option<String>> {
+    let channel = |c: &Channel| c.listed(board, lidar);
+    let name = |row: Row| match row {
+        Row::Channel(i) => channel(&data().channels[i]),
+        Row::Peripheral(i) => {
+            let peripheral = &data().peripherals[i];
+            let mut channels = data().channels.iter();
+            // The Linux CPU is listed for its channels alone.
+            let listed = peripheral.id != "linux"
+                || channels.any(|c| c.peripheral == peripheral.id && channel(c).is_some());
+            peripheral.name(board).filter(|_| listed)
+        }
+    };
+    Row::all().into_iter().map(name).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sample_lists_read_as_the_mac_app_lists_them() {
+        let sample: serde_json::Value =
+            serde_json::from_str(include_str!("../data/board-sample.json")).unwrap();
+        for (robot, want) in sample.as_object().unwrap() {
+            let robot = crate::catalog::robot(robot).unwrap();
+            for key in ["clock", "link_dma"] {
+                assert_eq!(robot.board.get(key), want[key].as_str(), "{key}");
+            }
+            let rows: Vec<Option<String>> = serde_json::from_value(want["rows"].clone()).unwrap();
+            let got = row_names(&robot.board, robot.geometry.lidar.is_some());
+            assert_eq!(got, rows, "{}", robot.name);
+        }
+    }
 
     #[test]
     fn every_channel_stands_once_and_on_its_own() {
@@ -175,7 +224,8 @@ mod tests {
             ]
         );
         for channel in &data().channels {
-            assert!(!channel.name().is_empty() && channel.source < SOURCES);
+            // Every channel is a part or a port some board names.
+            assert!(channel.source < SOURCES);
             let listed = data()
                 .peripherals
                 .iter()
@@ -186,6 +236,9 @@ mod tests {
             .into_iter()
             .filter(|row| matches!(row, Row::Channel(_)));
         assert_eq!(channels.count(), ids.len());
-        assert_eq!(source_name(4), "SPI2");
+        let board: Board = [("imu", "SPI2".to_owned())].into_iter().collect();
+        assert_eq!(source_name(4, &board), "SPI2");
+        assert_eq!(board.fill("{imu} MOSI").as_deref(), Some("SPI2 MOSI"));
+        assert_eq!(board.fill("{imu} {link}"), None);
     }
 }

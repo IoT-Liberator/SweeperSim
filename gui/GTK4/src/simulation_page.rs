@@ -513,6 +513,8 @@ pub(crate) fn joints_card(details: &gtk::Box) -> (gtk::Box, gtk::Label) {
 }
 
 pub(crate) struct TelemetryCard {
+    grid: gtk::Grid,
+    cells: Vec<gtk::Box>,
     pub(crate) titles: Vec<gtk::Label>,
     pub(crate) values: Vec<(gtk::Label, gtk::Label)>,
 }
@@ -543,7 +545,8 @@ pub(crate) fn telemetry_card(
     pad(&grid, 6);
     let mut titles = Vec::new();
     let mut values = Vec::new();
-    for (i, key) in sweepersim_gui_shared::readouts::tile_titles(true)
+    let mut cells = Vec::new();
+    for (i, key) in sweepersim_gui_shared::readouts::tile_titles(None, true)
         .into_iter()
         .enumerate()
     {
@@ -566,10 +569,32 @@ pub(crate) fn telemetry_card(
         // Two a row: a pair of signed values has one line.
         grid.attach(&cell, i as i32 % 2, i as i32 / 2, 1, 1);
         values.push((value, detail));
+        cells.push(cell);
     }
     telemetry.append(&grid);
     details.append(&telemetry);
-    TelemetryCard { titles, values }
+    TelemetryCard {
+        grid,
+        cells,
+        titles,
+        values,
+    }
+}
+
+impl TelemetryCard {
+    /// Show `count` tiles. One left alone in a row takes the whole of it.
+    pub(crate) fn show(&self, count: usize) {
+        let layout = self.grid.layout_manager();
+        for (i, cell) in self.cells.iter().enumerate() {
+            cell.set_visible(i < count);
+            let Some(layout) = &layout else { continue };
+            let alone = i + 1 == count && count % 2 == 1;
+            let child = layout.layout_child(cell);
+            if let Ok(child) = child.downcast::<gtk::GridLayoutChild>() {
+                child.set_column_span(if alone { 2 } else { 1 });
+            }
+        }
+    }
 }
 
 /// The map choice and the scope windows, in the scene's options; returns what

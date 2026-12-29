@@ -97,7 +97,7 @@ extension SessionChecks {
     // No live sample from a standalone bench: the inspector reads its reply.
     let readings = RobotReadings(
       running: true, sample: nil, pose: run.livePose, scanner: run.scanner,
-      rays: run.scanBeams.count, bench: run.bench)
+      rays: run.scanBeams.count, bench: run.bench, imuBus: "SPI2", lidar: true)
     precondition(readings.tiles.allSatisfy { $0.value != nil })
     precondition(readings.bumperContact == 0)
 

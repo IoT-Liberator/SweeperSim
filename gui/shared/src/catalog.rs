@@ -2,6 +2,7 @@
 //! The engine's list of robots, read once and kept: a read parses every
 //! description and loads the example libraries, so it belongs off the thread
 //! that draws.
+use crate::board::Board;
 use crate::parts::Removable;
 use crate::strings as s;
 use crate::Result;
@@ -46,6 +47,7 @@ pub struct Robot {
     /// The number a firmware library states it is for.
     pub profile: u32,
     pub geometry: Geometry,
+    pub board: Board,
     pub processors: Vec<Processor>,
     /// Every set of processors a session may fill, by slot.
     pub choices: Vec<BTreeMap<String, ImageKind>>,
@@ -100,6 +102,7 @@ impl Robot {
             name: r.model.id,
             profile: r.profile,
             geometry: r.geometry,
+            board: r.board_names.into_iter().collect(),
         }
     }
 }

@@ -2,6 +2,7 @@
 use super::*;
 use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
+use naui_winui3::Microsoft::UI::Xaml::Controls::ContentControl;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     AppBarButton, Button, ComboBox, CommandBar, Control, ICommandBarElement, MenuFlyout,
     MenuFlyoutItem, NavigationView, Primitives::ToggleButton,
@@ -61,6 +62,11 @@ impl Screen {
             target.SetText(&v)?
         }
         Ok(())
+    }
+    /// The text of a choice's item `key`.
+    fn label(&self, key: &str, text: &str) -> Result<()> {
+        let item = get::<ContentControl>(&self.root, key)?;
+        item.SetContent(&PropertyValue::CreateString(&HSTRING::from(text))?)
     }
     /// A tooltip on `key`, or none for an empty text.
     pub fn tooltip(&self, key: &str, text: &str) -> Result<()> {
@@ -208,6 +214,10 @@ impl Screen {
         self.show("McuDomain", parts.motor_controller)?;
         self.show("DockMcu", parts.mcu_console)?;
         self.show("StmPort", parts.motor_controller)?;
+        self.block("StmPort", &self.sim.console_port())?;
+        for (i, name) in self.sim.channel_names().iter().enumerate() {
+            self.label(&format!("Lane{i}"), name)?;
+        }
         self.show("DockAnalyzer", parts.logic_analyzer)?;
         if !focus {
             self.show_robot_column()?;

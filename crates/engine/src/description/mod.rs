@@ -19,12 +19,14 @@ use std::path::Path;
 #[cfg(test)]
 use std::sync::OnceLock;
 
+mod board_names;
 mod choices;
 mod geometry;
 pub(crate) mod mesh_file;
 pub(crate) mod mesh_from_shapes;
 mod selection;
 mod sdf;
+pub(crate) use board_names::board_names;
 pub use choices::*;
 pub use selection::*;
 

@@ -161,8 +161,8 @@ extension SessionChecks {
     precondition(asked.filter(text.contains).isEmpty && run.mcuTransfers == traced.total)
     for channel in [Channel.console, .tx, .rx, .spi, .drdy] {
       let list = traced.channels[channel] ?? []
-      precondition(!list.isEmpty, channel.title)
-      precondition(zip(list, list.dropFirst()).allSatisfy { $0.tick <= $1.tick }, channel.title)
+      precondition(!list.isEmpty, channel.title(run.board))
+      precondition(zip(list, list.dropFirst()).allSatisfy { $0.tick <= $1.tick }, channel.title(run.board))
     }
     try checkTelemetry(telemetry, drdy: traced.channels[.drdy]!, keys: traced.channels[.keys] ?? [])
     // The console channel carries the text of the MCU log lines.
@@ -183,7 +183,7 @@ extension SessionChecks {
     print("ROBOT_MAP_BOARD_OK status \(run.robotMap.status!) at \(run.robotMap.time ?? 0) s")
     print(
       "MCU_TRACE_OK \(traced.total) transfers from tick \(traced.all.first!.tick): "
-        + [Channel.console, .tx, .rx, .spi, .drdy].map { "\($0.title) \(traced.count($0))" }
+        + [Channel.console, .tx, .rx, .spi, .drdy].map { "\($0.title(run.board)) \(traced.count($0))" }
         .joined(separator: ", "))
     print(
       "NATIVE_BOARD_OK \(virtual()) s in process, pause held at \(frozen) s, "

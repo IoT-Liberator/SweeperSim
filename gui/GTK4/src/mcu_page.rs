@@ -73,7 +73,8 @@ pub(crate) struct Focus {
     pub(crate) bench: gtk::Box,
     /// The bench's forward and turn setpoints.
     pub(crate) setpoints: [gtk::Scale; 2],
-    counts: Vec<gtk::Label>,
+    /// The rows of the list of peripherals: its name and its count.
+    list: Vec<(gtk::Label, gtk::Label)>,
     pub(crate) diagram: gtk::Box,
     /// The diagram's title and what runs beside the MCU.
     heading: (gtk::Label, gtk::Label),
@@ -94,10 +95,17 @@ impl Focus {
         let (title, beside) = e.diagram_heading();
         self.heading.0.set_label(&title);
         self.heading.1.set_label(&beside);
-        for (label, count) in self.counts.iter().zip(e.peripheral_counts()) {
-            label.set_label(&count);
+        let rows = self.list.iter().zip(e.row_names());
+        for (((name, count), named), value) in rows.zip(e.peripheral_counts()) {
+            // A row the robot has no such thing for takes no room.
+            if let Some(row) = name.parent().and_then(|line| line.parent()) {
+                row.set_visible(named.is_some());
+            }
+            name.set_label(named.as_deref().unwrap_or_default());
+            count.set_label(&value);
         }
-        self.detail.set_label(&chosen.name());
+        self.detail
+            .set_label(&chosen.name(&e.board).unwrap_or_default());
         fill(&self.detail_lines, &e.peripheral_detail(chosen));
         self.recent.set_label(&e.latest_transfers(chosen));
     }
@@ -135,7 +143,7 @@ pub(crate) fn focus_page(
     left.append(&processor);
     let (bench, setpoints) = bench(state, win);
     left.append(&bench);
-    let (peripherals, counts) = peripherals(state);
+    let (peripherals, list) = peripherals(state);
     let sc = scroll(&left);
     sc.set_min_content_width(289);
     // The list, which the rest of the page follows, stays in sight.
@@ -211,7 +219,7 @@ pub(crate) fn focus_page(
         no_registers,
         bench,
         setpoints,
-        counts,
+        list,
         diagram,
         heading: (title, beside),
         detail,
@@ -221,7 +229,7 @@ pub(crate) fn focus_page(
 }
 
 /// The list of peripherals and their channels, each channel with its count.
-fn peripherals(state: &Shared) -> (gtk::Box, Vec<gtk::Label>) {
+fn peripherals(state: &Shared) -> (gtk::Box, Vec<(gtk::Label, gtk::Label)>) {
     let peripherals = bx(V, 3);
     peripherals.add_css_class("card");
     let cap = label(&s::mcu_peripherals(), "heading");
@@ -229,11 +237,12 @@ fn peripherals(state: &Shared) -> (gtk::Box, Vec<gtk::Label>) {
     peripherals.append(&cap);
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
-    let mut counts = vec![];
+    let mut lines = vec![];
     for row in Row::all() {
         let h = bx(H, 5);
         pad(&h, 5);
-        let name = label(&row.name(), "caption");
+        // Named once a run says which robot it is.
+        let name = label("", "caption");
         match row {
             Row::Peripheral(_) => name.add_css_class("heading"),
             Row::Channel(_) => name.set_margin_start(12),
@@ -244,7 +253,7 @@ fn peripherals(state: &Shared) -> (gtk::Box, Vec<gtk::Label>) {
         l.add_css_class("caption");
         h.append(&l);
         list.append(&h);
-        counts.push(l);
+        lines.push((name, l));
     }
     let chosen = state.borrow().bus;
     list.select_row(list.row_at_index(chosen as i32).as_ref());
@@ -257,7 +266,7 @@ fn peripherals(state: &Shared) -> (gtk::Box, Vec<gtk::Label>) {
     let rows = scroll(&list);
     rows.set_min_content_height(190);
     peripherals.append(&rows);
-    (peripherals, counts)
+    (peripherals, lines)
 }
 
 fn bench(state: &Shared, win: &adw::ApplicationWindow) -> (gtk::Box, [gtk::Scale; 2]) {
