@@ -119,7 +119,7 @@ On macOS you can also set these when you build. The paths are written into the l
 | Speed ¼× to 4× | MCU bench only; other runs are 1× | MCU bench and firmware libraries |
 | UART0 command | Running session on the emulated board | Running session with the emulated R16 |
 
-A value the engine does not report is shown as "no signal", "not modelled" or "—".
+A value the engine does not report is shown as "no signal", "not modelled" or "—". "Not modelled" means that the robot has the part and the engine does not simulate it; the dock receivers read "no station in the scene" where it is simulated and the scene has no station.
 
 ### MCU bench
 

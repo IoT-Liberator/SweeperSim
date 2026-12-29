@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::sensors::battery::{Battery, ChargeLimits};
+use crate::observe::latest_io;
 use crate::tick;
 
 /// Belongs to the powered robot. Only the optics and the external supply
@@ -54,6 +55,17 @@ impl Charging {
     /// A station stands in the scene.
     pub fn stationed(&self) -> bool {
         self.supply[1] > 0.
+    }
+
+    /// What a viewer's row says of this side: the receivers and the contacts,
+    /// or that the scene has no station for them. `rated` is the board's
+    /// contact input.
+    pub(crate) fn live_flags(&self, rated: bool) -> u32 {
+        if !self.stationed() {
+            return latest_io::NO_STATION;
+        }
+        latest_io::dock_flags(self.ir.masks)
+            | latest_io::dock_power_flags(self.seated, self.pilot_active, rated, self.battery.cell_a)
     }
 
     pub fn next_sample(&self) -> u64 {

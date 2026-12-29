@@ -113,8 +113,9 @@ impl Worker {
         let snap = self.view(false);
         // Native SIL consumes Tick at 1 ms with an IMU sample. At a 2.5 ms
         // boundary inside a control tick, wait for that tick's actual inputs.
-        // This path has no GPIO/ADC pins and no wall field in Sensors.
-        let mut captured = None;
+        // The pins are the board's: the caller completes the row and
+        // publishes it.
+        let (mut live, mut captured) = (None, None);
         if let (Some(v), Some(((gyro, accel), _, _))) = (&mut self.viewer, imu) {
             if let (false, Some(mut row)) = (v.bench, v.boundary.take()) {
                 row.ticks = now;
@@ -128,9 +129,8 @@ impl Worker {
                 row.raw_gyro = gyro;
                 row.raw_accel = accel;
                 row.imu_hz = 1000;
-                v.readouts.live.publish(row);
+                live = Some(row);
                 captured = v.captured.take();
-                if let Some(snapshot) = &mut captured { snapshot.live = row; }
             }
         }
         // Kept only for a session whose libraries asked for the board.
@@ -149,6 +149,7 @@ impl Worker {
         }
         TickReply {
             captured,
+            live,
             #[cfg(test)]
             stimuli: Stimuli { events },
             imu,

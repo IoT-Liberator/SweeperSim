@@ -31,10 +31,8 @@ impl McuHalf {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }
-        if let Some((board, c)) = self.power.as_ref().zip(self.world.charging.as_ref().filter(|c| c.ir.active())) {
-            row.flags |= latest_io::dock_flags(c.ir.masks);
-            // active() tracks a configured station even with all beams dark.
-            row.flags |= latest_io::dock_power_flags(c.seated, c.pilot_active, board.contact(&self.chip), c.battery.cell_a);
+        if let Some((board, c)) = self.power.as_ref().zip(self.world.charging.as_ref()) {
+            row.flags |= c.live_flags(board.contact(&self.chip));
         }
         if m.wall.response.is_some() {
             row.flags |= latest_io::HAS_WALL;

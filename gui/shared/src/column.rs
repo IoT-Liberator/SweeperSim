@@ -83,8 +83,10 @@ fn lidar(r: LiveRow, s: &Signals) -> Reading {
 }
 
 fn dock(s: &Signals) -> Reading {
-    if s.ir == 0 {
-        return Reading::not_modelled();
+    match s.ir {
+        0 => return Reading::not_modelled(),
+        2 => return Reading::new(State::NoSignal, s::sensor_value_no_station()),
+        _ => {}
     }
     let [left, top, right] = s.masks.map(|mask| format!("{mask:X}"));
     let names = [
@@ -184,7 +186,10 @@ pub fn reading(r: LiveRow, part: Part) -> Reading {
             2 => {
                 let code = r.wall.to_string();
                 Reading::new(State::Normal, s::sensor_value_adc(&code)).detail(
-                    if s.wall_selected != 0 {
+                    // A library is given the code itself, with no pin to select.
+                    if s.sil != 0 {
+                        s::sensor_value_adc(&code)
+                    } else if s.wall_selected != 0 {
                         s::sensor_value_pa0_selected(&code)
                     } else {
                         s::sensor_value_pa0_not_selected(&code)

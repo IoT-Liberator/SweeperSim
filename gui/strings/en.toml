@@ -297,6 +297,7 @@ drop = "drop"
 adc = { args = { code = "str" }, text = "ADC {code}" }
 bit = { args = { bit = "str" }, text = "bit {bit}" }
 no_signal = "no signal"
+no_station = "no station in the scene"
 pa0_selected = { args = { code = "str" }, text = "ADC {code}; PA0 is selected" }
 pa0_not_selected = { args = { code = "str" }, text = "ADC {code}; PA0 is not selected" }
 inner_left = "inner left"

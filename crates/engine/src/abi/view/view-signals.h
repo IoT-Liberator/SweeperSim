@@ -17,7 +17,8 @@ typedef struct {
     uint32_t wall,wallSelected;   /* wall 0 absent, 1 pending, 2 valid */
     uint32_t cliffAdc,cliff[4];   /* 0 absent, 1 pending, 2 floor, 3 drop */
     uint32_t bumper[2],wheel[2];  /* closed switches, wheel 0 still 1 forward 2 reverse */
-    uint32_t ir,masks[3],sectors[3][4]; /* L/T/R, each inner L/R then outer L/R */
+    uint32_t ir,masks[3],sectors[3][4]; /* ir 0 not modelled, 1 told, 2 no station;
+                                          L/T/R, each inner L/R then outer L/R */
     uint32_t seated,pilot,rated,charging; /* each 0 unknown, 1 no, 2 yes */
 } SweeperSimViewSignalsV1;
 int32_t sweepersim_native_view_signals_v1(const void *robotLiveV1,SweeperSimViewSignalsV1 *out);
@@ -26,7 +27,8 @@ int32_t sweepersim_native_view_signals_v1(const void *robotLiveV1,SweeperSimView
    observations are unknown. Otherwise bit 14 = both pad contacts,
    15 = pilot present, 28 = rated-voltage detector, 29 = positive cell
    current. These are physical model readings, independent of beacon masks
-   and of navigation state codes. A full pack can be seated but not charging. */
+   and of navigation state codes. A full pack can be seated but not charging.
+   Bit 30 = receivers and contacts are modelled and the scene has no station. */
 
 #ifdef __cplusplus
 }

@@ -72,6 +72,29 @@ fn firmware_engine(name: &str) -> (Engine, Arc<crate::description::Robot>) {
     (engine, robot)
 }
 
+/// The row has the codes the firmware is given at the board's pins.
+#[test]
+fn the_live_row_has_the_boards_codes() {
+    let robot = crate::description::s50().clone();
+    let library = crate::library_runner::firmware::test_library("set_once");
+    let spec = SceneSpec::parse(&room()).unwrap();
+    let graph = Graph::of(robot, &[("all".to_string(), library.clone())]).unwrap();
+    let readouts: Arc<Readouts> = Default::default();
+    let mut engine = Engine::open(&graph, &spec, None, None, readouts.clone()).unwrap();
+    std::fs::remove_file(library).unwrap();
+    for _ in 0..50 {
+        engine.tick().unwrap();
+    }
+    let row = readouts.live().expect("a live row");
+    let signals = engine.board_signals();
+    let pin = |name: &str| signals.iter().find(|s| &*s.0 == name).expect("a signal").2;
+    assert_eq!(f64::from(row.wall), pin("wall_follow.code"));
+    let floor = ["front_left", "front_right", "side_left", "side_right"];
+    for (code, sensor) in row.cliff_adc.into_iter().zip(floor) {
+        assert_eq!(f64::from(code), pin(&format!("cliff_{sensor}.code")), "{sensor}");
+    }
+}
+
 /// The header's formula, with the robot's figures, puts every return on a wall.
 #[test]
 fn a_ray_ends_on_the_wall() {

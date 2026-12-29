@@ -413,6 +413,8 @@ fn an_app_is_shown_the_body_and_the_scan() {
     assert_eq!((row.flags & 0xf00, row.cliff), (0x700, 0));
     assert!(row.flags & IMU_VALID != 0 && row.raw_accel[2].unsigned_abs() > 1000, "{:?}", row.raw_accel);
     assert_eq!(row.flags & (HAS_WALL | HAS_DOCK_IR | HAS_DOCK_POWER | CLIFF_ADC), 0);
+    // It has receivers and no station stands here.
+    assert_ne!(row.flags & NO_STATION, 0);
     let mut rays = vec![Default::default(); crate::host::SCAN_RAYS];
     let taken = readouts.posted.read_scan(0, &mut rays).expect("a scan");
     assert!(taken.count > 300, "{}", taken.count);
