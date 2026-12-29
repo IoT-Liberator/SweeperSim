@@ -433,7 +433,6 @@ requests = "Request"
 imu_rate = "IMU rate"
 imu_bytes = "IMU bytes"
 transfers = "Transfers"
-edges = "Edges"
 received = "Received"
 
 [mcu.latest]
@@ -457,7 +456,6 @@ next = "Next"
 position = "Position in time"
 empty = "No transfers yet."
 starts = "Recording starts with the simulation."
-choose = "Choose a channel."
 turn_on = "Turn on MCU or Linux CPU."
 not_recorded = "Not recorded"
 not_recorded_range = { args = { from = "str", to = "str" }, text = "Not recorded from {from} to {to} ms" }
@@ -467,7 +465,6 @@ time_column = "Time (ms)"
 channel_column = "Channel"
 one_channel = "Channel"
 data = "Data"
-direction = "Direction"
 timing_note = "Marks show transfers, not electrical signals. Their times are approximate."
 stopped = "Recording stopped"
 toggle_mcu = "Show or hide the MCU channels"
@@ -723,8 +720,6 @@ buttons = "Buttons A·B·C"
 export = "Export CSV"
 export_transfers = "Transfers…"
 export_scan = "LiDAR Scan…"
-no_position = "No position yet"
-events = { args = { n = "int" }, plural = "n", one = "{n} event", other = "{n} events" }
 
 [fault]
 no_recording = "No recording"

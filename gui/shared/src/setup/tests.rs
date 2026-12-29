@@ -398,11 +398,10 @@ fn a_linux_image_stays_with_its_robot() {
 
 #[test]
 fn a_file_field_says_what_stands_in_it_and_how_to_go_back() {
-    let setup = built_in();
-    let bundled = setup
-        .bundled(File::RobotLibrary)
-        .expect("the offered example")
-        .to_owned();
+    // Named here: a build tree may not hold the example yet.
+    let mut setup = built_in();
+    let bundled = PathBuf::from("examples/library");
+    setup.robot.offered.insert("all".into(), bundled.clone());
     let name = bundled.file_name().unwrap().to_string_lossy().into_owned();
     let at = setup.field(File::RobotLibrary, &bundled);
     assert_eq!(at.note, Some(s::settings_bundled_example(&name)));

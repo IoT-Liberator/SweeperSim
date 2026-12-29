@@ -107,6 +107,7 @@ window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 inspector.rs|XYZ          µT
 inspector.rs|IMU   Hz  
+JointPositions.swift|T+  s
 # Accelerators and key names as GTK and XAML write them.
 shortcuts.rs|<Control>1
 shortcuts.rs|<Control>2
@@ -133,3 +134,12 @@ self_test.rs|Example
 self_test.rs|STM32 bench 1 ms and 1 µs steps, pose, drive, brake
 self_test.rs|external worker, UART0 echo, USART1, pause, resume, TLM2 and shutdown
 self_test.rs|board, scene mesh, movement, encoders, SLAM, IMU, UART, control and stop
+# Files and folders.
+paths.rs|Viewer
+RobotCommands.swift|Viewer
+RunRecording.swift|linux- .tlm
+# A key of the system's About panel.
+RobotCommands.swift|Copyright
+# WinUI markup built in code.
+window.rs|Normal
+window.rs|<ListViewItem MinHeight="28"><Grid Width="226"><TextBlock Text=" " Margin=" ,0,0,0" FontWeight=" " FontSize="12"/><TextBlock x:Name="Count " FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
