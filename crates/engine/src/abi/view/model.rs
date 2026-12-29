@@ -3,7 +3,7 @@
 //! else a mesh made from the description's collision shapes. The apps read no
 //! mesh files themselves.
 use crate::messages::Message;
-use crate::description;
+use crate::description::{self, mesh_from_shapes};
 use crate::session::Removable;
 pub use crate::description::mesh_file::{Image, Manifest, Material, Mesh, Part, Plate, BONES};
 use serde_json::{json, Value};
@@ -30,10 +30,11 @@ pub struct RobotModel {
     pub fault: Option<String>,
 }
 
-/// The model of the robot that the description file `description` describes.
-/// A mesh file that cannot be drawn costs the files, not the robot: it is then
-/// made from the collision shapes, and `fault` says why.
-pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
+/// The model of the robot that the description file `description` describes,
+/// at the station that the description file `station` describes, where a scene
+/// stands one. A mesh file that cannot be drawn costs the files, not the robot:
+/// it is then made from the collision shapes, and `fault` says why.
+pub fn robot_model(description: &Path, station: Option<&Path>) -> Result<RobotModel, String> {
     let value = description.to_str().ok_or("the path of the description is not text")?;
     let robot = description::resolve_value(value)?.robot;
     let profile = robot.model.profile;
@@ -52,19 +53,25 @@ pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
         }
         None => None,
     };
-    let (mesh, station) = match files {
-        Some(mesh) => match described("dock") {
-            Some(Ok(station)) => (mesh, Some(station)),
-            Some(Err(why)) => {
-                fault = Some(Message::MeshNoStation { why: &why }.text());
-                (mesh, None)
-            }
-            None => (mesh, None),
-        },
-        // A station beside a made robot is not drawn.
+    let mesh = match files {
+        Some(mesh) => mesh,
         None => {
             let (manifest, data) = robot.model.mesh();
-            (Mesh::made(manifest.to_string().as_bytes(), data, profile)?, None)
+            Mesh::made(manifest.to_string().as_bytes(), data, profile)?
+        }
+    };
+    let station = match described("dock") {
+        Some(Ok(drawing)) => Some(drawing),
+        broken => {
+            if let Some(Err(why)) = broken {
+                fault.get_or_insert_with(|| Message::MeshStationDrawing { why: &why }.text());
+            }
+            // A robot with a station of its own meets that one.
+            let made = shapes(robot.station, station, profile);
+            made.unwrap_or_else(|why| {
+                fault.get_or_insert(why);
+                None
+            })
         }
     };
     let geometry = robot.geometry();
@@ -81,6 +88,17 @@ pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
         fitted_at_start: Removable::ALL.map(|part| robot.has_removable(part) && robot.fitted_at_start(part)),
         fault,
     })
+}
+
+/// A station made from its collision shapes: the robot's own, else the one the
+/// file `scene` describes.
+fn shapes(own: Option<&str>, scene: Option<&Path>, profile: u32) -> Result<Option<Mesh>, String> {
+    let read = |file: &Path| std::fs::read_to_string(file).map_err(|e| format!("dock {}: {e}", file.display()));
+    let Some(text) = own.map(|text| Ok(text.to_string())).or_else(|| scene.map(read)).transpose()? else {
+        return Ok(None);
+    };
+    let (manifest, data) = mesh_from_shapes::station(&text, profile)?;
+    Mesh::made(manifest.to_string().as_bytes(), data, profile).map(Some)
 }
 
 /// A scene's drawing, in the format of a robot's mesh: the directory, or its
@@ -102,11 +120,12 @@ type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 /// or 1 after handing over why there is no model.
 ///
 /// # Safety
-/// `description` must be a C string and `output` must accept `user`. The bytes
-/// are valid only during the call that hands them over.
+/// `description` must be a C string, `station` one or null, and `output` must
+/// accept `user`. The bytes are valid only during the call that hands them over.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_model_v1(
     description: *const c_char,
+    station: *const c_char,
     output: Option<Output>,
     user: *mut c_void,
 ) -> i32 {
@@ -116,8 +135,9 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
         if description.is_null() {
             return Err("no description is named".to_string());
         }
-        let path = unsafe { CStr::from_ptr(description) }.to_str().map_err(|e| e.to_string())?;
-        robot_model(Path::new(path))
+        let text = |path| unsafe { CStr::from_ptr(path) }.to_str().map_err(|e| e.to_string());
+        let station = (!station.is_null()).then(|| text(station)).transpose()?;
+        robot_model(Path::new(text(description)?), station.map(Path::new))
     }));
     let model = match read {
         Ok(Ok(model)) => model,

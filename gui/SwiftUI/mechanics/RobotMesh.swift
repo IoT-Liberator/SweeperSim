@@ -74,6 +74,9 @@ struct RobotMesh: Sendable {
   private typealias Call = @convention(c) (
     UnsafePointer<CChar>?, Output, UnsafeMutableRawPointer?
   ) -> Int32
+  private typealias ModelCall = @convention(c) (
+    UnsafePointer<CChar>?, UnsafePointer<CChar>?, Output, UnsafeMutableRawPointer?
+  ) -> Int32
 
   private struct Head: Decodable {
     let profile: UInt32
@@ -84,9 +87,17 @@ struct RobotMesh: Sendable {
     let meshes: [Manifest]
   }
 
-  /// Reads files and decodes textures: never on the thread that draws.
-  static func read(_ description: URL, library: URL) throws -> RobotMesh {
-    var replies = try replies("sweepersim_native_view_model_v1", to: description, library: library)
+  /// `station` describes the scene's station, from whose shapes a robot without
+  /// a drawing of its station gets one. Reads files and decodes textures: never
+  /// on the thread that draws.
+  static func read(_ description: URL, station: URL? = nil, library: URL) throws -> RobotMesh {
+    var replies = try replies("sweepersim_native_view_model_v1", library: library) { address, output, user in
+      let call = unsafeBitCast(address, to: ModelCall.self)
+      return description.path.withCString { path in
+        guard let station else { return call(path, nil, output, user) }
+        return station.path.withCString { call(path, $0, output, user) }
+      }
+    }
     let head = try JSONDecoder().decode(Head.self, from: try next(&replies))
     let halves = try head.meshes.map { try half($0, from: &replies) }
     guard let robot = halves.first, head.rpm.count == 2 else { throw Failure(errorDescription: L.errorModel) }
@@ -97,24 +108,27 @@ struct RobotMesh: Sendable {
   /// A scene's drawing in the format of a robot's mesh: its directory or its
   /// `scene.json`. Its vertices are map metres. Reads files, as `read` does.
   static func drawing(_ url: URL, library: URL) throws -> Half {
-    var replies = try replies("sweepersim_native_view_drawing_v1", to: url, library: library)
+    var replies = try replies("sweepersim_native_view_drawing_v1", library: library) { address, output, user in
+      url.path.withCString { unsafeBitCast(address, to: Call.self)($0, output, user) }
+    }
     return try half(try JSONDecoder().decode(Manifest.self, from: try next(&replies)), from: &replies)
   }
 
-  /// What the engine's `symbol` hands over for `url`, else why it hands over nothing.
-  private static func replies(_ symbol: String, to url: URL, library: URL) throws -> ArraySlice<Data> {
+  /// What the engine's `symbol`, run by `call`, hands over, else why it hands
+  /// over nothing.
+  private static func replies(
+    _ symbol: String, library: URL,
+    call: (UnsafeMutableRawPointer, Output, UnsafeMutableRawPointer?) -> Int32
+  ) throws -> ArraySlice<Data> {
     guard let handle = AppLibrary.handle(library), let address = dlsym(handle, symbol) else {
       throw Failure(errorDescription: dlerror().map { String(cString: $0) })
     }
-    let call = unsafeBitCast(address, to: Call.self)
     var replies = [Data]()
     let status = withUnsafeMutablePointer(to: &replies) { replies in
-      url.path.withCString { path in
-        call(path, { user, bytes, count in
-          guard let bytes else { return }
-          user?.assumingMemoryBound(to: [Data].self).pointee.append(Data(bytes: bytes, count: count))
-        }, replies)
-      }
+      call(address, { user, bytes, count in
+        guard let bytes else { return }
+        user?.assumingMemoryBound(to: [Data].self).pointee.append(Data(bytes: bytes, count: count))
+      }, replies)
     }
     guard status == 0 else {
       throw Failure(errorDescription: replies.first.map { String(decoding: $0, as: UTF8.self) })
