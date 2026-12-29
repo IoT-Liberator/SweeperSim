@@ -18,7 +18,6 @@ TIM2 CH3 · LED
 SPI2 · DRDY
 TIM3 · PWM
 TIM3 PWM
-Rust · MMIO
 Rust · Thumb-2
 64 B · CRC OK
 # Commands and log lines of the firmware and the engine.
