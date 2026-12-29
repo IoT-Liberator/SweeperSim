@@ -134,6 +134,44 @@ final class RobotRun {
   var logRevision: Int { linuxConsole.total }
   var mcuLogRevision: Int { mcuConsole.total }
   private(set) var rawOutputURL: URL?
+  /// The run's telemetry file, and whether the electrical channels are in it.
+  private(set) var telemetryURL: URL?
+  private(set) var recordsPower = false
+  @ObservationIgnored private var counters = [String: UInt64]()
+  /// The last row and truth of a run that has ended.
+  @ObservationIgnored private var lastRow: RobotLiveV1?
+  @ObservationIgnored private var lastTruth: BrushTruth?
+
+  /// The counters of an emulated board, with what its drawings say beside them.
+  var counted: [String: String] {
+    var told = [String: String]()
+    if hasBoard { told = counters.mapValues { String($0) } }
+    if let gap = syncGapMs {
+      let state = syncLagging == true ? L.statusSyncLagging : L.statusSyncInSync
+      told["clock_gap"] = String(format: "%.3f ms · ", gap) + state
+    }
+    if let pct = liveLedPwmPct { told["led_pwm"] = String(format: "%.1f %%", pct) }
+    return told
+  }
+
+  /// The row the inspector reads: the run's newest, else the one it ended with.
+  /// An MCU alone is told where it stands by its own row.
+  var inspectorRow: RobotLiveV1? {
+    var row = snapshots?.live ?? lastRow
+    guard isBench, let bench else { return row }
+    if row == nil {
+      var alone = RobotLiveV1()
+      alone.sequence = bench.ticks + 1
+      (alone.forward, alone.rimL, alone.rimR) = ((bench.wheels[0] + bench.wheels[1]) / 2, bench.wheels[0], bench.wheels[1])
+      (alone.dutyL, alone.dutyR) = (bench.duty[0], bench.duty[1])
+      (alone.pulsesL, alone.pulsesR) = (bench.pulses[0], bench.pulses[1])
+      alone.rpm = bench.scannerRPM ?? 0
+      row = alone
+    }
+    (row!.x, row!.y, row!.yaw) = bench.pose
+    return row
+  }
+  var inspectorTruth: BrushTruth { snapshots?.truth ?? lastTruth ?? BrushTruth() }
   /// Simulated seconds the run has reached.
   private(set) var virtualSeconds: Double?
   private(set) var phase = L.phaseReady
@@ -301,7 +339,11 @@ final class RobotRun {
     mcuChannel = nil
     if !running {
       rawOutputURL = nil
+      telemetryURL = nil
     }
+    recordsPower = false
+    counters = [:]
+    (lastRow, lastTruth) = (nil, nil)
     virtualSeconds = nil
     syncLagging = nil
     syncGapMs = nil
@@ -584,6 +626,7 @@ final class RobotRun {
     let api: TraceLibrary
     /// The bench keeps none: its states have no end.
     let recording: URL?
+    let telemetry: URL?
     let snapshots: Snapshots
     /// What the run is, as it says before its start.
     let info: SessionReply
@@ -604,6 +647,7 @@ final class RobotRun {
     paused = isBenchRun
     phase = isBenchRun ? L.phaseLoading : L.phaseRunning
     lastRequest = (request, library, recordings)
+    recordsPower = request.recordPower
     if isBenchRun {
       benchBusy = true
       benchHouse = true
@@ -642,7 +686,8 @@ final class RobotRun {
         link.session = session
         let info = try session.command(.info)
         let opened = Opened(
-          session: session, api: trace, recording: files?.events, snapshots: snapshots, info: info)
+          session: session, api: trace, recording: files?.events, telemetry: files?.telemetry,
+          snapshots: snapshots, info: info)
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self?.opened(opened, link: link, library: library) }
         }
@@ -685,6 +730,7 @@ final class RobotRun {
     snapshots = opened.snapshots
     opened.snapshots.wantsCloud = wantsCloud
     rawOutputURL = opened.recording
+    telemetryURL = opened.telemetry
     recording = RobotRun.emptyRecording(opened.api)
     if !isBenchRun {
       robotLive.attach(opened.snapshots)
@@ -738,6 +784,7 @@ final class RobotRun {
     if case .success(let reply) = result, reply.error != nil, reply.state == "stopped" { outputFailed = true }
     drop(link)
     link = nil
+    (lastRow, lastTruth) = (snapshots?.live, snapshots?.truth)
     snapshots = nil
     robotLive.attach(nil)
     awake.hold(false)
@@ -796,6 +843,7 @@ final class RobotRun {
       if livePose.map({ $0 != pose }) ?? true { livePose = pose }
     }
     if let state = update.bench, isBenchRun { receive(bench: state) }
+    if let told = update.counters { counters = told }
     if update.paused && isBenchRun { benchPaused() }
     if let problem = update.failure { linuxConsole.append([L.errorOutput(detail: problem)]) }
     if let ended = update.ended { finish(ended, readFailed: update.failure != nil) }

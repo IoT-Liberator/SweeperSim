@@ -1,11 +1,11 @@
 {
   "chassis": [
     {
-      "count": 1234,
+      "count": 834,
       "events": 3,
       "lost": 2,
       "name": "held",
-      "page": "T+12.3456 s\n1234 samples   2 samples lost   3 events lost\n\nPitch °                 0.57\nRoll °                  0.00\nYaw rate rad/s          0.88\nBumper mm               2.00\nScanner cap mm          0.00\nCastor °              -159.5\nRoller °                41.1\nLiDAR rpm                300\nBearing °               57.3\n\n                        Left       Right\nAngle °                 57.3       130.8\nSpeed rpm               95.5       -95.5\nLoad N                 12.35        0.00\nSuspension mm           1.25       -0.50",
+      "page": "T+12.3456 s\n834 samples   2 samples lost   3 events lost\n\nPitch °                 0.57\nRoll °                  0.00\nYaw rate rad/s          0.88\nBumper mm               2.00\nScanner cap mm          0.00\nCastor °              -159.5\nRoller °                41.1\nLiDAR rpm                300\nBearing °               57.3\n\n                        Left       Right\nAngle °                 57.3       130.8\nSpeed rpm               95.5       -95.5\nLoad N                 12.35        0.00\nSuspension mm           1.25       -0.50",
       "physics": {
         "accel": [
           0.1,

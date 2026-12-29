@@ -34,6 +34,8 @@ struct RunUpdate: Sendable {
   /// The cloud began anew: what was handed before is to be dropped.
   var cloudBegan = false
   var bench: BenchState?
+  /// What the engine and the chips count, when it changed.
+  var counters: [String: UInt64]?
   /// The last of the run, with where it then stood.
   var ended: Result<SessionReply, Error>?
   /// Why reading failed.
@@ -51,6 +53,7 @@ struct RunTranslation {
   private var trailRevision: UInt64 = 0, truthRevision: UInt64 = 0, liveRevision: UInt64 = 0
   private var scanRevision: UInt64 = 0, mapRevision: UInt64 = 0, pathRevision: UInt64 = 0
   private var progressRevision: UInt64 = 0, mcuRevision: UInt64 = 0, registerRevision: UInt64 = 0
+  private var counterRevision: UInt64 = 0
   private var skinRevision: UInt64 = 0, cloudCursor: UInt64 = 0
 
   private var nameRows = [sweepersim_name_v1](repeating: .init(), count: 64)
@@ -67,6 +70,7 @@ struct RunTranslation {
   private var progressRows = [sweepersim_progress_v1](repeating: .init(), count: 1)
   private var mcuRows = [sweepersim_mcu_v1](repeating: .init(), count: 1)
   private var registerRows = [sweepersim_value_v1](repeating: .init(), count: Int(SWEEPERSIM_VALUES))
+  private var counterRows = [sweepersim_value_v1](repeating: .init(), count: Int(SWEEPERSIM_VALUES))
   private var mapBlock = [UInt8]()
   private var pathRows = [sweepersim_point_v1]()
   private var skinRows = [sweepersim_triangle_v1]()
@@ -287,6 +291,9 @@ struct RunTranslation {
     }
     if mapChanged { update.map = map }
     update.progress = try session.latest(SWEEPERSIM_READ_PROGRESS, &progressRevision, &progressRows)?.first
+    if let rows = try session.latest(SWEEPERSIM_READ_COUNTERS, &counterRevision, &counterRows) {
+      update.counters = Dictionary(rows.map { (rowText($0.name), $0.value) }) { _, last in last }
+    }
 
     var told = false
     if let row = try session.latest(SWEEPERSIM_READ_MCU, &mcuRevision, &mcuRows)?.first {

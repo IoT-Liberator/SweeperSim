@@ -36,7 +36,7 @@ struct RobotWindow: View {
         switch ui.screen {
         case .simulation: EmptyView()
         case .mcuFocus: McuFocusScreen(ui: ui, run: run)
-        case .model: ModelScreen(run: run, state: ui.modelView)
+        case .model: ModelScreen(run: run, ui: ui, state: ui.modelView)
         case .physics: PhysicsScreen(run: run, state: ui.physics)
         }
       }

@@ -6,6 +6,7 @@ import SwiftUI
 /// The 3D Model screen: a robot's model, its camera and its brushes.
 struct ModelScreen: View {
   let run: RobotRun
+  let ui: RobotUI
   @ObservedObject var state: ModelViewState
   @ObservedObject private var history: PhysicsHistory
   @Environment(\.colorScheme) private var scheme
@@ -14,8 +15,9 @@ struct ModelScreen: View {
   @State private var loaded: String?
   @State private var failed = false
 
-  init(run: RobotRun, state: ModelViewState) {
+  init(run: RobotRun, ui: RobotUI, state: ModelViewState) {
     self.run = run
+    self.ui = ui
     self.state = state
     history = run.physics
   }
@@ -118,6 +120,7 @@ struct ModelScreen: View {
         state.camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
       }
     }
+    OpenInspector(ui: ui, page: "chassis", title: L.menuInspect)
   }
 
   /// The preview's brush switches, or how fast the run's brushes turn and,

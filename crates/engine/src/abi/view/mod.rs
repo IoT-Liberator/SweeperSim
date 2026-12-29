@@ -385,6 +385,17 @@ api!(sweepersim_native_view_stats_v1(v,out:*mut Stats){
     unsafe{out.write(v.stats())}
     0
 });
+api!(sweepersim_native_view_telemetry_v1(v,bytes:*const u8,len:u32){
+    if bytes.is_null() || len==0{return 0}
+    if !v.feed_telemetry(unsafe{std::slice::from_raw_parts(bytes,len as usize)}){return -1}
+    0
+});
+api!(sweepersim_native_view_electrical_v1(v,out:*mut Electrical){
+    let size=size_of::<Electrical>() as u32;
+    if out.is_null() || unsafe{(*out).size}!=size{return -1}
+    unsafe{out.write(v.electrical())}
+    0
+});
 api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut [f64;2]){
     if out.is_null(){return -1}
     if v.rows.is_empty(){return 0}

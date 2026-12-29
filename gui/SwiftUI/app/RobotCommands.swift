@@ -19,6 +19,7 @@ struct RobotCommands: Commands {
   let run: RobotRun
   @ObservedObject var analyzer: AnalyzerState
   @FocusedValue(\.textEntryActive) private var typing
+  @Environment(\.openWindow) private var openWindow
 
   init(ui: RobotUI) {
     self.ui = ui
@@ -71,6 +72,8 @@ struct RobotCommands: Commands {
       }
       .keyboardShortcut("0", modifiers: [.command, .option])
       .disabled(ui.screen == .mcuFocus)
+      Button(L.menuInspectorWindow) { openWindow(id: InspectorWindow.id) }
+        .keyboardShortcut("i", modifiers: [.command, .shift])
       Toggle(L.menuShowMcuChannels, isOn: $analyzer.showMCU)
         .keyboardShortcut("m", modifiers: [.command, .option])
         .disabled(!run.motorController)

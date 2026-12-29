@@ -261,7 +261,9 @@ extension SessionChecks {
     precondition(run.localMCU && run.mcuFile == nil)
     next.choose(ap: .library)
     run.apply(next)
-    precondition(!run.hasBoard && !run.hasLinux && run.mcuFile == nil)
+    // Libraries alone name their firmware too, as on Linux and Windows.
+    let firmwareFile = run.setup.usesWholeRobot ? SetupFile.robotLibrary : .mcuLibrary
+    precondition(!run.hasBoard && !run.hasLinux && run.mcuFile == run.setup.file(firmwareFile, full)?.lastPathComponent)
     next.wholeRobot = false
     next.libraryBoard = true
     run.apply(next)
