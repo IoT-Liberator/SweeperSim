@@ -27,7 +27,7 @@ impl Folder {
     }
 
     fn model(&self) -> RobotModel {
-        robot_model(&self.0.join("robot.sdf")).unwrap()
+        robot_model(&self.0.join("robot.sdf"), None).unwrap()
     }
 
     fn replace(&self, file: &str, sound: &str, wrong: &str) {
@@ -167,17 +167,75 @@ fn a_broken_robot_mesh_is_replaced_by_the_collision_shapes_and_named() {
         let fault = model.fault.unwrap_or_else(|| panic!("{name}: drawn as it is"));
         assert!(fault.contains(&*folder.0.join("robot").to_string_lossy()), "{name}: {fault}");
         assert!(fault.ends_with("drawn from its collision shapes."), "{name}: {fault}");
-        assert!(model.station.is_none(), "{name}");
+        assert!(model.station.is_some(), "{name}: the station's own drawing is sound");
         assert!(model.robot.manifest.pivots.contains_key("Scanner"), "{name}: not the shapes");
     }
 }
 
 #[test]
-fn a_broken_station_mesh_leaves_the_station_out() {
+fn a_broken_station_mesh_gives_way_to_the_shapes() {
     let folder = Folder::new("station");
     folder.replace("dock/scene.json", "\"version\": 1,", "\"version\": 2,");
     let model = folder.model();
     let fault = model.fault.unwrap();
-    assert!(fault.contains("dock") && fault.ends_with("The station is not drawn."), "{fault}");
+    assert!(fault.contains("dock") && fault.ends_with("drawing is not used."), "{fault}");
     assert!(model.station.is_none() && model.robot.manifest.parts.len() == 4);
+    let scenes = repository().join("robots/s50/dock.sdf");
+    let model = robot_model(&folder.0.join("robot.sdf"), Some(&scenes)).unwrap();
+    assert!(model.station.is_some() && model.fault.is_some());
+}
+
+/// Where each vertex of a mesh is, millimetres.
+fn places(mesh: &sweepersim_engine::view::Mesh) -> Vec<[f32; 3]> {
+    mesh.data[..32 * mesh.manifest.vertex_count]
+        .chunks_exact(32)
+        .map(|v| std::array::from_fn(|i| f32::from_le_bytes(v[4 * i..4 * i + 4].try_into().unwrap())))
+        .collect()
+}
+
+fn bounds(places: &[[f32; 3]]) -> [[f32; 3]; 2] {
+    places.iter().fold([[f32::MAX; 3], [f32::MIN; 3]], |[lo, hi], p| {
+        [std::array::from_fn(|i| lo[i].min(p[i])), std::array::from_fn(|i| hi[i].max(p[i]))]
+    })
+}
+
+/// A station's drawing stands where its description does: the origin at the
+/// middle of its rear edge on the floor, +X into the room, so that a scene's
+/// pose places both.
+#[test]
+fn a_stations_drawing_is_in_the_frame_of_its_description() {
+    for (robot, depth, width) in [("s50", 130., 151.), ("s6-pure", 130., 151.), ("mjstg1", 126., 145.), ("k10-plus", 210., 261.)] {
+        let model = robot_model(&repository().join("robots").join(robot).join("robot.sdf"), None).unwrap();
+        let at = places(&model.station.unwrap());
+        let [lo, hi] = bounds(&at);
+        for (got, want) in [(lo[0], 0.), (hi[0], depth), (lo[1], -width / 2.), (hi[1], width / 2.), (lo[2], 0.)] {
+            assert!((got - want).abs() < 1.5, "{robot}: {lo:?} {hi:?}");
+        }
+        // What stands up is at the back.
+        let high: Vec<f32> = at.iter().filter(|p| p[2] > 60.).map(|p| p[0]).collect();
+        assert!(high.iter().sum::<f32>() / (high.len() as f32) < depth / 2., "{robot}");
+    }
+}
+
+/// Without a drawing of its station a robot has one made from the station's
+/// boxes: its own station's, else the scene's.
+#[test]
+fn a_station_without_a_drawing_is_made_from_its_shapes() {
+    let folder = Folder::new("station-shapes");
+    std::fs::remove_dir_all(folder.0.join("dock")).unwrap();
+    let scenes = repository().join("robots/s50/dock.sdf");
+    let at = |scene: Option<&Path>| {
+        let model = robot_model(&folder.0.join("robot.sdf"), scene).unwrap();
+        assert_eq!(model.fault, None);
+        model.station.map(|mesh| bounds(&places(&mesh)))
+    };
+    assert_eq!(at(None), None, "no station anywhere");
+    assert_eq!(at(Some(&scenes)), Some([[0., -75.5, 0.], [130., 75.5, 98.]]));
+    // A robot drawn from its shapes too.
+    std::fs::remove_dir_all(folder.0.join("robot")).unwrap();
+    assert!(at(Some(&scenes)).is_some());
+    let own = repository().join("robots/k10-plus/robot.sdf");
+    std::fs::copy(own, folder.0.join("robot.sdf")).unwrap();
+    let [_, high] = at(Some(&scenes)).unwrap();
+    assert!((high[2] - 115.).abs() < 0.01, "the K10+ meets its own station: {high:?}");
 }

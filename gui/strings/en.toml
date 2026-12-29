@@ -799,7 +799,7 @@ texture_name = { args = { file = "str", name = "str" }, text = "{file} names the
 texture_kind = { args = { file = "str" }, text = "{file} is a kind of PNG that is not read." }
 texture_size = { args = { file = "str" }, text = "{file} is too large: a texture has at most 4096 by 4096 pixels, and those of a mesh together at most 33554432." }
 robot_from_shapes = { args = { why = "str" }, text = "{why} The robot is drawn from its collision shapes." }
-no_station = { args = { why = "str" }, text = "{why} The station is not drawn." }
+station_drawing = { args = { why = "str" }, text = "{why} The station's drawing is not used." }
 
 [engine.image]
 changes = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image the robot writes to is chosen" }

@@ -1306,3 +1306,42 @@ fn speed_and_step_are_what_the_session_can_do() {
     assert_eq!(board.error, "");
     end(&mut libraries);
 }
+
+/// The station's model stands where the scene's `dock` puts it, turned the same
+/// way, in the isometric view alone, and its marker goes once it is drawn.
+#[test]
+fn a_scenes_station_is_drawn_in_the_isometric_view() {
+    use crate::robot_model::{shared, station_drawn, Vec3};
+    let mut s = bench();
+    end(&mut s);
+    // By its file: a build tree elsewhere has no built-in robots beside it.
+    s.config.robot = repository("robots/s50/robot.sdf").display().to_string();
+    s.scene.dock = Some(vec![2., 3., std::f64::consts::FRAC_PI_2]);
+    s.scene.dock_file = Some(repository("robots/s50/dock.sdf").display().to_string());
+    let (file, _) = s.station().unwrap();
+    assert!(!station_drawn(&s, true), "before the model is read");
+    let begun = Instant::now();
+    let model = loop {
+        if let Some(model) = shared(s.config.robot_value(), Some(&file)) {
+            break model.unwrap();
+        }
+        assert!(begun.elapsed() < Duration::from_secs(60));
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(station_drawn(&s, true) && !station_drawn(&s, false));
+    let placed = model.in_scene(&s, true).unwrap()[12].unwrap();
+    // 100 mm ahead of its origin, into the room.
+    let ahead = placed.transform_point3(Vec3::new(100., 0., 0.));
+    assert!(ahead.distance(Vec3::new(2., 3.1, 0.)) < 1e-5, "{ahead}");
+    assert!(
+        model.in_scene(&s, false).unwrap()[12].is_none(),
+        "from above"
+    );
+
+    s.scene.dock_file = None;
+    assert!(
+        model.in_scene(&s, true).unwrap()[12].is_none(),
+        "a marker only"
+    );
+    assert!(!station_drawn(&s, true));
+}

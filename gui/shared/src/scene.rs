@@ -4,7 +4,12 @@ use crate::robot_model::{triangle, Figures, Model};
 use crate::strings as s;
 use crate::{err, Result};
 use serde::Deserialize;
-use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use sweepersim_engine::view::scene_drawing;
 
 #[derive(serde::Deserialize)]
@@ -18,6 +23,9 @@ pub struct Scene {
     pub soft: Option<String>,
     pub view: Option<String>,
     pub dock: Option<Vec<f64>>,
+    /// The station's description: without one `dock` is only a marker.
+    #[serde(rename = "dockFile")]
+    pub dock_file: Option<String>,
     pub segments: Option<Vec<Room>>,
 }
 #[derive(serde::Deserialize)]
@@ -38,6 +46,13 @@ impl Scene {
             return Err(unreadable(s::fault_invalid_scene()));
         }
         Ok(scene)
+    }
+    /// The station this scene, read from `file`, stands: its description and
+    /// `[x, y, yaw]`.
+    pub fn station(&self, file: &Path) -> Option<(PathBuf, [f64; 3])> {
+        let at = <[f64; 3]>::try_from(self.dock.as_deref()?).ok()?;
+        let folder = file.parent().unwrap_or(Path::new("."));
+        Some((folder.join(self.dock_file.as_ref()?), at))
     }
     pub fn extent(&self) -> (f64, f64) {
         (
@@ -163,6 +178,22 @@ mod tests {
     fn read(folder: &Path) -> Result<Display> {
         let file = folder.join("scene.json");
         mesh(&file, &Scene::read(&file).unwrap())
+    }
+
+    #[test]
+    fn a_station_stands_only_where_the_scene_names_its_description() {
+        let scene = |more: &str| -> Scene {
+            let text = format!(r#"{{"width":1,"height":1,"cell":1,"grid":"."{more}}}"#);
+            serde_json::from_str(&text).unwrap()
+        };
+        let file = Path::new("/scenes/house/house.json");
+        let at = r#","dock":[1,2,3],"dockFile":"../dock.sdf""#;
+        let (description, pose) = scene(at).station(file).unwrap();
+        assert_eq!(pose, [1., 2., 3.]);
+        assert_eq!(description, Path::new("/scenes/house/../dock.sdf"));
+        assert!(scene(r#","dock":[1,2,3]"#).station(file).is_none());
+        assert!(scene(r#","dockFile":"dock.sdf""#).station(file).is_none());
+        assert!(scene("").station(file).is_none());
     }
 
     #[test]

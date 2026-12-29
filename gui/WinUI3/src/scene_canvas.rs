@@ -3,7 +3,7 @@ use super::*;
 use naui_core::Bitmap;
 use sweepersim_gui_shared::{
     drawing::{self, Ink, Surface, P},
-    point_cloud,
+    point_cloud, robot_model,
     scene::Display,
     scene_overlay::{self, Vertex},
     scene_view::{Projection, SceneView},
@@ -93,6 +93,7 @@ impl SceneCanvas {
             let mat = pr.direct3d();
             let scale = density.min(3200. / w).min(2000. / h);
             let (x, y) = (((scale * w) as u32).max(1), ((scale * h) as u32).max(1));
+            let marked = !robot_model::station_drawn(s, f.iso);
             scene_overlay::triangles(s, f, &pr, dark, &mut self.over);
             let brushes = [f.main_brush, f.side_brush];
             let floor = brushes.contains(&true).then_some(1. / pr.z);
@@ -135,6 +136,7 @@ impl SceneCanvas {
                     y,
                     dark,
                     Some(s),
+                    f.iso,
                     dots,
                     floor,
                     brushes,
@@ -142,7 +144,8 @@ impl SceneCanvas {
                 ) {
                     Ok(bitmap) => {
                         // Drawn without the robot: not to be kept.
-                        if self.stage.waiting {
+                        // Nor with the marker of a station that now stands.
+                        if self.stage.waiting || marked == robot_model::station_drawn(s, f.iso) {
                             key.clear();
                         }
                         self.cache = Some((key, bitmap));

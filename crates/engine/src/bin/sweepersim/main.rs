@@ -141,7 +141,7 @@ fn mesh_fault(robot: Option<&str>) -> Option<String> {
     if !description.is_file() {
         return None;
     }
-    sweepersim_engine::view::robot_model(&description).ok()?.fault
+    sweepersim_engine::view::robot_model(&description, None).ok()?.fault
 }
 
 /// `SWEEPERSIM_ROBOT`, the robot of a command that names none.

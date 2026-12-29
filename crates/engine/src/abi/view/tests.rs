@@ -12,7 +12,7 @@ fn the_marks_lie_under_the_drawn_blades() {
     const SECONDS: f64 = 0.37;
     for entry in sweepersim_robot_catalog::ROBOTS {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots").join(entry.dir).join("robot.sdf");
-        let model = robot_model(&file).unwrap();
+        let model = robot_model(&file, None).unwrap();
         let manifest = &model.robot.manifest;
         let mut view = View::default();
         view.mark(entry.id, 1, [0.; 6], SECONDS, 0);

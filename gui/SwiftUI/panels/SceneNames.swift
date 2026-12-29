@@ -13,13 +13,15 @@ struct SceneNames: View {
   let pose: [Double]
   /// The whole robot map is laid over the scene.
   let fullMap: Bool
+  /// The station's model stands in the scene: seen aslant it needs no mark.
+  var stationDrawn = false
 
   var body: some View {
     // In order of rank: a later one that would cover an earlier one is left out.
     SceneLabelLayout {
       scaleBar.layoutValue(key: SceneLabelPlace.self, value: .corner)
       if ui.showContacts, let time = bump.time { bumpLabel(time) }
-      if let dock = sceneFile.dock {
+      if let dock = sceneFile.dock, !stationDrawn || LidarDepth.isOverhead(elevation: camera.elevation) {
         plate { Label(L.sceneDock, systemImage: "bolt.fill").fontWeight(.semibold) }
           .layoutValue(key: SceneLabelPlace.self, value: .centre(camera.project(dock[0], dock[1], 0.1)))
       }

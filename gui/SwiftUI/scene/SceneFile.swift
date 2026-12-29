@@ -30,6 +30,7 @@ struct SceneFile: Sendable {
     let drop, wall, stairs: [Double]?
     let segments: [Room]?
     let dock, dockApproach: [Double]?
+    let dockFile: String?
     let mesh: String?
     let view: String?
     let soft: String?
@@ -64,6 +65,9 @@ struct SceneFile: Sendable {
   /// it is not drawn (the grid is drawn instead).
   let meshView: MeshView?
   let meshViewProblem: String?
+  /// The description of the station at `dock`; without one `dock` is only a
+  /// marker.
+  var stationFile: URL? = nil
   /// Rest geometry for the scene view, read by the engine from this file.
   var softPreview: NativeRuntime.SoftPreview? = nil
   /// The mesh's drawing, where `viewFile` names one instead of a display file.
@@ -125,6 +129,7 @@ struct SceneFile: Sendable {
       drop: drop, wall: pose(file.wall), stairs: pose(file.stairs), segments: file.segments ?? [],
       dock: pose(file.dock), dockApproach: pose(file.dockApproach),
       mesh: mesh, viewFile: viewFile, meshView: view, meshViewProblem: problem,
+      stationFile: pose(file.dock).flatMap { _ in file.dockFile.map(named) },
       softPreview: try file.soft.map { try NativeRuntime.SoftPreview(library: runtime, file: named($0)) },
       drawing: drawing)
   }

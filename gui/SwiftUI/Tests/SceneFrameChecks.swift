@@ -111,11 +111,13 @@ extension SessionChecks {
   }
 
   /// A room of 2 m by 2 m without a wall.
-  static func madeUpScene(_ grid: String = String(repeating: ".", count: 1600)) -> SceneFile {
+  static func madeUpScene(
+    _ grid: String = String(repeating: ".", count: 1600), dock: [Double]? = nil
+  ) -> SceneFile {
     SceneFile(
-      source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 40, height: 40, cell: 0.05,
-      grid: grid, start: [1, 1, 0],
-      drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
+      source: URL(fileURLWithPath: dock == nil ? "synthetic" : "docked"), name: "Synthetic", width: 40, height: 40,
+      cell: 0.05, grid: grid, start: [1, 1, 0],
+      drop: nil, wall: nil, stairs: nil, segments: [], dock: dock, dockApproach: nil,
       mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
   }
 
@@ -184,6 +186,40 @@ extension SessionChecks {
     precondition(abs(frame(6, ticks: ticks)) < 1e-4, "the brush is not back after a reset")
     try checkBladeTraces(runtime: runtime, model: mesh.profile, controls: brushes.controls!)
     print("SCENE_ROBOT_OK brushes turn between samples, hold when paused, neutral after a reset")
+  }
+
+  /// Seen aslant, the station's model stands where the scene has its station and
+  /// its marker is gone; from above it is the other way round. A scene without a
+  /// station has neither.
+  @MainActor static func checkSceneStation(runtime: URL) async throws {
+    let record = RobotRecord.all.first { $0.directory == "s50" }!
+    let description = record.description
+    var scene = madeUpScene(dock: [1, 0.5, Double.pi / 2])
+    scene.stationFile = description.deletingLastPathComponent().appendingPathComponent("dock.sdf")
+    let renderer = MapRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: description, library: runtime)
+    defer { renderer.show(onScreen: false) }
+    let root = renderer.scene!.rootNode
+    func node(_ name: String) -> SCNNode? { root.childNode(withName: name, recursively: false) }
+    for _ in 0..<500 where node("station") == nil { try await Task.sleep(for: .milliseconds(10)) }
+    func draw(overhead: Bool) {
+      let camera = SceneProjection(
+        sceneFile: scene, size: CGSize(width: 800, height: 600), pose: [1, 1, 0], quarter: 0, overhead: overhead,
+        zoom: 1, pan: .zero, follow: false)
+      renderer.drawFrame(SceneViewport(
+        sceneFile: scene, camera: camera, pose: [1, 1, 0], history: ScanHistory(api: TraceLibrary.load(runtime)!),
+        emitted: 0, showRays: false, showHits: false, showTrail: false, changedParts: [:]))
+    }
+    draw(overhead: false)
+    let station = node("station")!
+    let ahead = station.simdConvertPosition(SIMD3(100, 0, 0), to: nil)
+    precondition(simd_distance(ahead, SIMD3(1, 0.6, 0)) < 1e-4, "\(ahead)")
+    precondition(!station.isHidden && node("dockMarker")!.isHidden)
+    draw(overhead: true)
+    precondition(station.isHidden && !node("dockMarker")!.isHidden)
+    scene = madeUpScene()
+    renderer.show(scene)
+    precondition(node("station") == nil && node("dockMarker") == nil)
+    print("SCENE_STATION_OK the model aslant, the marker from above")
   }
 
   /// The engine's marks reach the floor as one trace for every blade.

@@ -195,7 +195,8 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool, out: &m
             m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, ink)
         }
     }
-    if let Some(q) = s.scene.dock.as_ref().filter(|v| v.len() >= 2) {
+    let marked = !crate::robot_model::station_drawn(s, f.iso);
+    if let Some(q) = s.scene.dock.as_ref().filter(|v| marked && v.len() >= 2) {
         m.disc([q[0], q[1], TRAIL], (4. * px).max(0.09), Ink::Green);
     }
     if f.rays {

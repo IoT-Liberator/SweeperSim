@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 mod choices;
 mod geometry;
 pub(crate) mod mesh_file;
-mod mesh_from_shapes;
+pub(crate) mod mesh_from_shapes;
 mod selection;
 mod sdf;
 pub use choices::*;
