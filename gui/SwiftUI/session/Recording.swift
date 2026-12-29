@@ -15,25 +15,8 @@ enum Channel: Int, CaseIterable, Identifiable {
   var level: Bool { self == .drdy || self == .left || self == .right || self == .keys || self == .bumper }
   /// One transfer stands for `b` bytes starting with `a`.
   var burst: Bool { self == .scanner }
-  /// Part of the MCU bench's own recording. The bench takes no other.
-  var onBench: Bool { rawValue <= 7 }
   var id: Int { rawValue }
-  var title: String {
-    switch self {
-    case .console: return "USART1 TX"
-    case .tx: return "USART2 TX"
-    case .rx: return "USART2 RX"
-    case .spi: return "SPI2"
-    case .drdy: return L.analyzerChannelDrdy
-    case .left: return L.analyzerChannelEncoderLeft
-    case .right: return L.analyzerChannelEncoderRight
-    case .keys: return L.analyzerChannelButtons
-    case .bumper: return L.analyzerChannelBumper
-    case .uart0Tx: return "UART0 TX"
-    case .uart0Rx: return "UART0 RX"
-    case .scanner: return L.analyzerChannelScanner
-    }
-  }
+  var title: String { ChannelList.shared.name(of: self) }
 }
 
 struct Transfer: Identifiable {
@@ -170,6 +153,8 @@ final class Recording {
   private(set) var all = [Transfer]()
   private(set) var channels = [Channel: [Transfer]]()
   private(set) var total = 0
+  /// Bytes and edges of each channel since the start, the dropped ones too.
+  private(set) var counted = [Channel: Int]()
   var limit: Int?
   var wide = false
   func count(_ c: Channel) -> Int { channels[c]?.count ?? 0 }
@@ -196,6 +181,8 @@ final class Recording {
                          a: UInt8(truncatingIfNeeded: e.a), b: UInt8(truncatingIfNeeded: e.b))
       all.append(row)
       channels[row.channel, default: []].append(row)
+      // The scanner's bytes are told a burst at a time.
+      counted[row.channel, default: 0] += row.channel.burst ? Int(row.b) : 1
     }
   }
 }

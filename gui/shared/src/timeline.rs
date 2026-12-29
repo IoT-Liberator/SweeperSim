@@ -112,10 +112,7 @@ impl Session {
                 lines.push(words(gap));
             }
             let level = data().channels.iter().any(|c| c.source == e.1 && c.level);
-            // A MISO channel reads the reply.
-            let reply = channel.is_some_and(|i| data().channels[i].reply);
-            let value = if reply { e.3 } else { e.2 };
-            let ascii = u8::try_from(value)
+            let ascii = u8::try_from(e.2)
                 .ok()
                 .filter(|b| !level && e.1 != 4 && (b.is_ascii_graphic() || *b == b' '))
                 .map_or('·', char::from);

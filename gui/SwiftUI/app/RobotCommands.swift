@@ -52,6 +52,9 @@ struct RobotCommands: Commands {
       Divider()
       Button(L.menuSessionSettings) { ui.showSettings = true }
     }
+    CommandGroup(replacing: .importExport) {
+      Menu(L.latestExport) { ExportButtons(run: ui.run) }
+    }
     CommandGroup(after: .toolbar) {
       Divider()
       ForEach(RobotScreen.allCases) { screen in

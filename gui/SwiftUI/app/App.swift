@@ -66,5 +66,12 @@ struct SweeperSimApp: App {
       }
       if let ui { RobotCommands(ui: ui) }
     }
+    Window(L.analyzerWindowTitle, id: AnalyzerWindow.id) {
+      if let ui { AnalyzerWindow(ui: ui) }
+    }
+    .defaultSize(width: 900, height: 560)
+    .defaultLaunchBehavior(.suppressed)
+    .restorationBehavior(.disabled)
+    .commandsRemoved()
   }
 }
