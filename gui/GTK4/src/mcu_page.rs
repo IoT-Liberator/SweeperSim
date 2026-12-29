@@ -9,24 +9,96 @@ use crate::{Shared, State};
 use adw::prelude::*;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
-use sweepersim_gui_shared::channel_name;
+use sweepersim_gui_shared::channels::{data, Row};
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::CHANNEL_COUNT;
+use sweepersim_gui_shared::Session;
+
+/// One line of a card: a name and, at the right, its value.
+/// The most rows a peripheral's detail has.
+const DETAIL_LINES: usize = 10;
+
+pub(crate) struct Line {
+    row: gtk::Box,
+    key: gtk::Label,
+    value: gtk::Label,
+}
+
+impl Line {
+    fn new(card: &gtk::Box) -> Self {
+        let row = bx(H, 3);
+        let key = label("", "caption");
+        let value = label("", "caption");
+        value.add_css_class("monospace");
+        value.set_selectable(true);
+        value.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        row.append(&key);
+        row.append(&flex());
+        row.append(&value);
+        card.append(&row);
+        Line { row, key, value }
+    }
+}
+
+/// Show `rows` in `lines`, and no line beyond them.
+fn fill(lines: &[Line], rows: &[(String, String)]) {
+    for (i, line) in lines.iter().enumerate() {
+        line.row.set_visible(i < rows.len());
+        if let Some((key, value)) = rows.get(i) {
+            line.key.set_label(key);
+            line.value.set_label(value);
+        }
+    }
+}
+
+fn card(title: &str) -> (gtk::Box, gtk::Label) {
+    let card = bx(V, 5);
+    card.add_css_class("card");
+    card.add_css_class("inset");
+    let heading = label(title, "heading");
+    card.append(&heading);
+    card.append(&gtk::Separator::new(H));
+    (card, heading)
+}
 
 pub(crate) struct Focus {
     pub(crate) page: gtk::Box,
-    pub(crate) cpu: gtk::Label,
-    pub(crate) registers_rows: Vec<(gtk::Box, gtk::Label, gtk::Label)>,
+    cpu: gtk::Label,
+    cpu_lines: Vec<Line>,
+    registers: Vec<Line>,
+    no_registers: gtk::Label,
     pub(crate) bench: gtk::Box,
     /// The bench's forward and turn setpoints.
     pub(crate) setpoints: [gtk::Scale; 2],
-    pub(crate) counts: Vec<gtk::Label>,
+    counts: Vec<gtk::Label>,
     pub(crate) diagram: gtk::Box,
     /// The diagram's title and what runs beside the MCU.
-    pub(crate) heading: (gtk::Label, gtk::Label),
+    heading: (gtk::Label, gtk::Label),
+    detail: gtk::Label,
+    detail_lines: Vec<Line>,
     pub(crate) recent: gtk::Label,
+}
+
+impl Focus {
+    /// The page's texts, for the chosen row of the list of peripherals.
+    pub(crate) fn show(&self, e: &Session, chosen: usize) {
+        let chosen = Row::at(chosen);
+        self.cpu.set_label(&e.processor_title());
+        fill(&self.cpu_lines, &e.processor());
+        let registers = e.cpu_registers();
+        self.no_registers.set_visible(registers.is_none());
+        fill(&self.registers, &registers.unwrap_or_default());
+        let (title, beside) = e.diagram_heading();
+        self.heading.0.set_label(&title);
+        self.heading.1.set_label(&beside);
+        for (label, count) in self.counts.iter().zip(e.peripheral_counts()) {
+            label.set_label(&count);
+        }
+        self.detail.set_label(&chosen.name());
+        fill(&self.detail_lines, &e.peripheral_detail(chosen));
+        self.recent.set_label(&e.latest_transfers(chosen));
+    }
 }
 
 /// The MCU Focus page.
@@ -40,62 +112,28 @@ pub(crate) fn focus_page(
     let layout = bx(H, 10);
     let left = bx(V, 9);
     left.set_width_request(275);
-    let registers = bx(V, 5);
-    registers.add_css_class("card");
-    registers.add_css_class("inset");
-    let cpu = label("Cortex-M3", "heading");
-    registers.append(&cpu);
-    registers.append(&gtk::Separator::new(H));
-    let mut registers_rows = vec![];
-    for _ in 0..11 {
-        let row = bx(H, 3);
-        let key = label("", "caption");
-        let val = label("", "caption");
-        val.add_css_class("monospace");
-        row.append(&key);
-        row.append(&flex());
-        row.append(&val);
-        registers.append(&row);
-        registers_rows.push((row, key, val));
-    }
+    let (processor, cpu) = card("");
+    let cpu_lines = data().cpu.iter().map(|_| Line::new(&processor)).collect();
+    processor.append(&label(&s::mcu_registers(), "heading"));
+    let no_registers = label(&s::mcu_no_registers(), "caption");
+    no_registers.set_wrap(true);
+    no_registers.set_max_width_chars(34);
+    processor.append(&no_registers);
+    let registers = data()
+        .registers
+        .iter()
+        .map(|_| Line::new(&processor))
+        .collect();
     let more = inspector_tab(state, win, 4);
     more.set_label(&format!("{}  ›", s::mcu_all_registers()));
     more.add_css_class("accent");
     more.add_css_class("caption-heading");
     more.set_halign(gtk::Align::Start);
-    registers.append(&more);
-    left.append(&registers);
+    processor.append(&more);
+    left.append(&processor);
     let (bench, setpoints) = bench(state, win);
     left.append(&bench);
-    let peripherals = bx(V, 3);
-    peripherals.add_css_class("card");
-    let cap = label(&s::mcu_peripherals(), "heading");
-    pad(&cap, 8);
-    peripherals.append(&cap);
-    let list = gtk::ListBox::new();
-    list.add_css_class("boxed-list");
-    let mut counts = vec![];
-    for channel in 1..CHANNEL_COUNT {
-        let h = bx(H, 5);
-        pad(&h, 7);
-        h.append(&label(&channel_name(channel), "caption"));
-        h.append(&flex());
-        let l = label("", "numeric");
-        l.add_css_class("caption");
-        h.append(&l);
-        list.append(&h);
-        counts.push(l);
-    }
-    list.select_row(list.row_at_index(1).as_ref());
-    let st = state.clone();
-    list.connect_row_selected(move |_, r| {
-        if let Some(r) = r {
-            st.borrow_mut().bus = r.index() as usize + 1
-        }
-    });
-    let listscroll = scroll(&list);
-    listscroll.set_min_content_height(110);
-    peripherals.append(&listscroll);
+    let (peripherals, counts) = peripherals(state);
     left.append(&peripherals);
     let sc = scroll(&left);
     sc.set_min_content_width(289);
@@ -121,18 +159,15 @@ pub(crate) fn focus_page(
     let right = bx(V, 7);
     right.set_width_request(330);
     right.set_hexpand(false);
-    let detail = bx(V, 6);
-    detail.add_css_class("card");
-    detail.add_css_class("inset");
+    let (inspector, detail) = card("");
+    let detail_lines = (0..DETAIL_LINES).map(|_| Line::new(&inspector)).collect();
+    right.append(&inspector);
+    let (latest, _) = card(&s::mcu_latest_title());
     let recent = label("", "monospace");
     recent.add_css_class("caption");
     recent.set_selectable(true);
-    recent.set_lines(8);
-    detail.append(&label(&s::mcu_latest_title(), "heading"));
-    detail.append(&gtk::Separator::new(H));
-    detail.append(&recent);
-    detail.set_height_request(183);
-    right.append(&detail);
+    latest.append(&recent);
+    right.append(&latest);
     let context = bx(V, 0);
     context.add_css_class("card");
     context.set_overflow(gtk::Overflow::Hidden);
@@ -150,26 +185,72 @@ pub(crate) fn focus_page(
     back.add_css_class("caption-heading");
     open.append(&back);
     context.append(&open);
+    // The whole scene, with the trail and the scanner's echoes.
     let mini = area(state, &s::mcu_room_context(), |_, e, c, w, h| {
         draw::scene(c, e, SceneView::default(), w, h, false)
     });
     areas.push(mini.clone());
-    mini.set_content_height(135);
+    mini.set_content_height(200);
     context.append(&mini);
     right.append(&context);
-    layout.append(&right);
+    let column = scroll(&right);
+    column.set_min_content_width(344);
+    column.set_hexpand(false);
+    layout.append(&column);
     focus.append(&layout);
     Focus {
         page: focus,
         cpu,
-        registers_rows,
+        cpu_lines,
+        registers,
+        no_registers,
         bench,
         setpoints,
         counts,
         diagram,
         heading: (title, beside),
+        detail,
+        detail_lines,
         recent,
     }
+}
+
+/// The list of peripherals and their channels, each channel with its count.
+fn peripherals(state: &Shared) -> (gtk::Box, Vec<gtk::Label>) {
+    let peripherals = bx(V, 3);
+    peripherals.add_css_class("card");
+    let cap = label(&s::mcu_peripherals(), "heading");
+    pad(&cap, 8);
+    peripherals.append(&cap);
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    let mut counts = vec![];
+    for row in Row::all() {
+        let h = bx(H, 5);
+        pad(&h, 5);
+        let name = label(&row.name(), "caption");
+        match row {
+            Row::Peripheral(_) => name.add_css_class("heading"),
+            Row::Channel(_) => name.set_margin_start(12),
+        }
+        h.append(&name);
+        h.append(&flex());
+        let l = label("", "numeric");
+        l.add_css_class("caption");
+        h.append(&l);
+        list.append(&h);
+        counts.push(l);
+    }
+    let chosen = state.borrow().bus;
+    list.select_row(list.row_at_index(chosen as i32).as_ref());
+    let st = state.clone();
+    list.connect_row_selected(move |_, r| {
+        if let Some(r) = r {
+            st.borrow_mut().bus = r.index() as usize
+        }
+    });
+    peripherals.append(&list);
+    (peripherals, counts)
 }
 
 fn bench(state: &Shared, win: &adw::ApplicationWindow) -> (gtk::Box, [gtk::Scale; 2]) {

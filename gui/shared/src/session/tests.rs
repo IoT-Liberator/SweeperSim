@@ -1036,3 +1036,99 @@ fn room_names_do_not_cover_each_other() {
         }
     }
 }
+
+/// Put transfers into the session as the run's pin rows would.
+fn feed(s: &mut Session, rows: &[(u64, usize, u64, u64)]) {
+    for &(tick, source, value, reply) in rows {
+        s.transfers.counts[source] += 1;
+        s.transfers
+            .keep(crate::transfers::Event(tick, source, value, reply));
+    }
+}
+
+#[test]
+fn the_analyzer_lists_every_channel_apart_and_reads_mosi_and_miso() {
+    let mut s = bench();
+    feed(
+        &mut s,
+        &[(10, 4, 0x80, 0xD1), (20, 1, 65, 0), (30, 9, 1, 0)],
+    );
+    let lanes = s.lanes(u64::MAX, 0.02, true, true);
+    let names: Vec<_> = lanes.iter().map(|l| l.name.clone()).collect();
+    assert_eq!(
+        names.len(),
+        10,
+        "no Linux runs beside the MCU alone: {names:?}"
+    );
+    assert_eq!(&names[3..5], ["SPI2 MOSI", "SPI2 MISO"]);
+    assert_eq!(lanes[3].value, Some(0x80));
+    assert_eq!(lanes[4].value, Some(0xD1));
+    assert_eq!(lanes[9].value, Some(1));
+
+    let miso = s.bytes(u64::MAX, Some(4), true, true);
+    assert_eq!((miso.shown, miso.total), (1, 1));
+    assert!(miso.rows.contains("80     D1"), "{}", miso.rows);
+    let all = s.bytes(u64::MAX, None, true, true);
+    assert_eq!((all.shown, all.total), (3, 3));
+    let rows: Vec<_> = all.rows.lines().collect();
+    assert!(rows[0].contains("Bumper") && rows[2].contains("SPI2"));
+    end(&mut s);
+}
+
+#[test]
+fn a_lane_holds_no_more_marks_than_a_window_has_pixels() {
+    let mut s = bench();
+    let rows: Vec<_> = (0..100_000)
+        .map(|n| (n * (HZ as u64 / 1000), 2, n & 0xFF, 0))
+        .collect();
+    feed(&mut s, &rows);
+    let lanes = s.lanes(u64::MAX, 100., true, false);
+    let marks = &lanes[1].markers;
+    assert!(marks.len() > 100 && marks.len() <= 2001, "{}", marks.len());
+    assert!(marks[0].0 > marks[1].0, "newest first");
+    let table = s.bytes(u64::MAX, Some(1), true, false);
+    assert_eq!((table.shown, table.total), (100_000, 100_000));
+    assert_eq!(table.rows.lines().count(), 300);
+    end(&mut s);
+}
+
+#[test]
+fn the_cursor_steps_by_windows_and_returns_to_the_newest() {
+    let mut s = bench();
+    let ms = HZ as u64 / 1000;
+    feed(&mut s, &[(ms, 1, 1, 0), (100 * ms, 1, 2, 0)]);
+    let back = s.step_review(u64::MAX, 0.02, false);
+    assert_eq!(back, 80 * ms);
+    assert_eq!(s.step_review(back, 0.02, true), u64::MAX);
+    assert_eq!(s.review_position(u64::MAX), 1.);
+    end(&mut s);
+}
+
+#[test]
+fn every_channel_has_its_count_and_a_peripheral_its_detail() {
+    use crate::channels::Row;
+    let mut s = bench();
+    feed(&mut s, &[(10, 2, 7, 0), (20, 3, 8, 0), (30, 5, 1, 0)]);
+    let rows = Row::all();
+    let counts = s.peripheral_counts();
+    let count = |name: &str| {
+        let at = rows.iter().position(|row| row.name() == name).unwrap();
+        counts[at].clone()
+    };
+    assert_eq!(count("USART2 TX"), "1 B");
+    assert_eq!(count("USART1 TX"), "0 B");
+    assert_eq!(count("UART0 TX"), s::sensor_value_no_signal());
+    let usart2 = Row::Peripheral(1);
+    let detail = s.peripheral_detail(usart2);
+    assert!(
+        detail.contains(&("TX · CH7".into(), "1 B".into())),
+        "{detail:?}"
+    );
+    let latest = s.latest_transfers(usart2);
+    assert!(latest.lines().next().unwrap().contains("USART2 RX"));
+    assert_eq!(s.latest_transfers(Row::Channel(0)), s::mcu_latest_waiting());
+    let card: Vec<_> = s.processor().into_iter().map(|row| row.0).collect();
+    assert_eq!(card[..3], [s::mcu_engine(), s::mcu_clock(), s::mcu_tick()]);
+    assert_eq!(card.len(), crate::channels::data().cpu.len());
+    end(&mut s);
+}

@@ -28,7 +28,7 @@ pub struct Form {
     pub console_input: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Processor {
     pub slot: String,
     /// The description's word: `navigation`, `motion` or `both`.

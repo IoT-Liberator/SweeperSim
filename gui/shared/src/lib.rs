@@ -3,6 +3,7 @@
 pub mod background;
 pub mod brush_floor;
 pub mod catalog;
+pub mod channels;
 pub mod choices;
 pub mod chunks;
 pub mod column;
@@ -51,7 +52,6 @@ pub use session::Session;
 pub use settings::{scenes, Settings};
 pub use sweepersim_engine::host::{leave_if_library_stuck, PhysicsRow};
 pub use sweepersim_engine::VERSION;
-pub use timeline::{channel_name, CHANNEL_COUNT};
 
 /// The MCU's ticks in a second.
 pub const HZ: f64 = 72_000_000.;

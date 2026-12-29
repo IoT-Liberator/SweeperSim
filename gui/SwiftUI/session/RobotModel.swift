@@ -2,19 +2,16 @@
 import Combine
 import SwiftUI
 
-/// The peripherals the MCU Focus list offers.
-enum McuPeripheral: String, CaseIterable, Identifiable {
-  case usart1, usart2, spi2, timers, gpio
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .usart1: "USART1"
-    case .usart2: "USART2 · DMA"
-    case .spi2: "SPI2 · IMU"
-    case .timers: "TIM2 · TIM3"
-    case .gpio: "EXTI · GPIO"
-    }
-  }
+/// The peripherals the MCU Focus list offers, their ids those of
+/// data/channels.json.
+enum McuPeripheral: String, CaseIterable {
+  case usart1, usart2, spi2, timers, gpio, linux
+}
+
+/// The chosen row of that list: a peripheral, or one channel of it.
+struct McuSelection: Equatable {
+  var peripheral: McuPeripheral
+  var channel: String?
 }
 
 enum AnalyzerTab: String, CaseIterable, Identifiable {
@@ -51,7 +48,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var cursor: UInt64?
   @Published var showMCU = true
   @Published var showLinux = true
-  /// The selected channel (its lane's id); the Bytes tab lists it.
+  /// The selected channel; the Bytes tab lists it, or every channel without one.
   @Published var selected: String?
 }
 
@@ -87,7 +84,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// The rooms' names.
   @Published var showZones = true
   @Published var mapMode = MapMode.scene
-  @Published var selectedPeripheral = McuPeripheral.usart2
+  @Published var mcuSelection = McuSelection(peripheral: .usart2)
+  /// The analyzer has a window of its own.
+  @Published var analyzerDetached = false
   @Published var dockHeight: Double {
     didSet { UserDefaults.standard.set(dockHeight, forKey: Self.dockHeightKey) }
   }

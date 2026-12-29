@@ -323,7 +323,8 @@ impl Ui {
         let sidebar = &self.sidebar;
         let widgets = [&self.consoles.lp, &self.consoles.mp, &self.analyzer.logic];
         let small = win.width() < 1090;
-        if compact.replace(Some(small)) != Some(small) {
+        let homeless = self.analyzer.logic.parent().is_none();
+        if compact.replace(Some(small)) != Some(small) || homeless {
             sidebar.set_show_sidebar(!small);
             diagram.set_visible(!small);
             for b in bins.iter().chain(slots) {
@@ -377,7 +378,6 @@ impl Ui {
         let bench = &self.focus.bench;
         let recent = &self.focus.recent;
         let Analyzer { trace, .. } = &self.analyzer;
-        let uart = &self.consoles.uart;
         let Shell { speed, step, .. } = &self.shell;
         let key_buttons = &self.card.key_buttons;
         let board = s.settings.board();
@@ -389,8 +389,10 @@ impl Ui {
         if let Some(e) = &mut s.run {
             e.set_tracing(shown);
         }
-        uart.set_sensitive(board);
         self.show_parts(s.run.as_ref().map(|run| run.parts).unwrap_or_default());
+        // The bench shows the field too, with nothing behind it.
+        let typing = s.run.as_ref().is_none_or(|run| run.shows_input());
+        self.consoles.typing.set_visible(typing);
         let removable = s.run.as_ref().map(|run| run.removable());
         self.parts_menu.show(removable.unwrap_or_default());
         speed.set_sensitive(!board);
@@ -433,7 +435,6 @@ impl Ui {
         for widget in &self.maps {
             widget.set_visible(parts.robot_map);
         }
-        self.consoles.typing.set_visible(parts.console_input);
         for (button, shown) in self.card.key_buttons.iter().zip(parts.keys) {
             button.set_visible(shown);
         }
@@ -467,14 +468,6 @@ impl Ui {
         let ScenePane { percent, .. } = &self.pane;
         let RobotCard { twin, title, .. } = &self.card;
         let values = &self.telemetry.values;
-        let Focus {
-            heading,
-            cpu,
-            registers_rows,
-            counts,
-            recent,
-            ..
-        } = &self.focus;
         let ModelPage {
             rollers,
             plate,
@@ -483,12 +476,18 @@ impl Ui {
         } = &self.model;
         let Consoles {
             linux,
-            linux_lines,
             stm,
-            stm_lines,
+            typing,
+            log_file,
             ..
         } = &self.consoles;
-        let Analyzer { bytes, cursor, .. } = &self.analyzer;
+        let Analyzer {
+            bytes,
+            columns,
+            shown,
+            cursor,
+            ..
+        } = &self.analyzer;
         notice.set_label(&s.warning());
         notice.set_visible(!s.warning().is_empty());
         if let Some(e) = &s.run {
@@ -526,22 +525,7 @@ impl Ui {
                 self.joints.1.set_label(&e.report(0, s.cursor));
             }
             title.set_label(&e.column_title());
-            cpu.set_label(&format!("{}   ·   {}", e.mode_name(), phase));
-            let (title, beside) = e.diagram_heading();
-            heading.0.set_label(&title);
-            heading.1.set_label(&beside);
-            let data = e.processor();
-            for (i, (row, key, val)) in registers_rows.iter().enumerate() {
-                row.set_visible(i < data.len());
-                if let Some((name, v)) = data.get(i) {
-                    key.set_label(name);
-                    val.set_label(v);
-                }
-            }
-            for (i, l) in counts.iter().enumerate() {
-                l.set_label(&e.counts()[i + 1].to_string());
-            }
-            recent.set_label(&e.transfers(s.bus));
+            self.focus.show(e, s.bus);
             let preview = robot_model::Preview::active(s.camera, e);
             rollers.set_visible(preview);
             plate.set_sensitive(s.plate);
@@ -556,18 +540,23 @@ impl Ui {
                 s::view_hint(),
                 s::model_estimated_motion()
             ));
-            linux_lines.set_label(&e.console_count(true));
-            stm_lines.set_label(&e.console_count(false));
+            for (pane, linux) in [(linux, true), (stm, false)] {
+                pane.title.set_label(&e.console_title(linux));
+                pane.lines.set_label(&e.console_count(linux));
+                if pane.log.view.is_mapped() {
+                    pane.log.show(&e.console(linux));
+                }
+                pane.follow.set_visible(!pane.log.follows());
+            }
+            log_file.set_visible(e.log_file().is_some());
+            typing.set_sensitive(e.takes_input());
             cursor.set_label(&e.cursor_time(s.review));
-            if linux.view.is_mapped() {
-                linux.show(&e.console(true));
-            }
-            if stm.view.is_mapped() {
-                stm.show(&e.console(false));
-            }
             if bytes.is_mapped() {
                 // The newest come first.
-                update_text(bytes, &e.byte_rows(s.review, s.mcu, s.linux));
+                let table = e.bytes(s.review, s.lane, s.mcu, s.linux);
+                columns.set_label(&table.header);
+                shown.set_label(&format!("{} / {}", table.shown, table.total));
+                update_text(bytes, &table.rows);
             }
             if let Some((_, sel, l)) = &s.inspector {
                 l.set_label(&e.report(sel.selected(), s.cursor));

@@ -78,18 +78,19 @@ struct SweeperSimApp: App {
       }
       if let ui { RobotCommands(ui: ui) }
     }
-    mapWindow(L.mapWindow, id: MapWindowID.map) { MapWindow(ui: $0) }
-    mapWindow(L.mapScope, id: MapWindowID.scope) { ScopeWindow(ui: $0) }
+    further(L.mapWindow, id: MapWindowID.map, width: 760, height: 610) { MapWindow(ui: $0) }
+    further(L.mapScope, id: MapWindowID.scope, width: 760, height: 610) { ScopeWindow(ui: $0) }
+    further(L.analyzerWindowTitle, id: AnalyzerWindow.id, width: 900, height: 560) { AnalyzerWindow(ui: $0) }
   }
 
   /// A further window, open only when asked for.
-  private func mapWindow<Content: View>(
-    _ title: String, id: String, @ViewBuilder content: @escaping (RobotUI) -> Content
+  private func further<Content: View>(
+    _ title: String, id: String, width: Double, height: Double, @ViewBuilder content: @escaping (RobotUI) -> Content
   ) -> some Scene {
     Window(title, id: id) {
       if let ui { content(ui) }
     }
-    .defaultSize(width: 760, height: 610)
+    .defaultSize(width: width, height: height)
     .defaultLaunchBehavior(.suppressed)
     .restorationBehavior(.disabled)
     .commandsRemoved()

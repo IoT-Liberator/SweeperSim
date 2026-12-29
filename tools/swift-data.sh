@@ -22,5 +22,8 @@ enum SharedData {
   static let physics = #"""
 $(cat "$data/physics.json")
 """#
+  static let channels = #"""
+$(cat "$data/channels.json")
+"""#
 }
 SWIFT

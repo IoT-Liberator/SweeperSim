@@ -31,41 +31,6 @@ private func spanText(_ n: UInt64) -> String {
   n < ticksPerMS ? "\(n / 72) µs" : n < 72_000_000 ? "\(n / ticksPerMS) ms" : "\(n / 72_000_000) s"
 }
 
-/// Where a lane's data comes from in the recording.
-private struct Source {
-  let channel: Channel
-  var miso = false
-  /// Further channels drawn in the same lane (the other direction).
-  var more: [Channel] = []
-  var channels: [Channel] { [channel] + more }
-}
-
-/// One lane of the logic analyzer.
-private struct LaneSpec {
-  let id: String
-  let title: String
-  let source: Source
-}
-
-/// The lanes of the S50, the Linux processor's first.
-@MainActor private let laneSpecs: [(domain: String, lanes: [LaneSpec])] = [
-  ("linux", [
-    LaneSpec(id: "u0", title: "UART0 TX/RX", source: Source(channel: .uart0Tx, more: [.uart0Rx])),
-    LaneSpec(id: "lds", title: L.analyzerChannelLidar, source: Source(channel: .scanner)),
-  ]),
-  ("mcu", [
-    LaneSpec(id: "u1", title: Channel.console.title, source: Source(channel: .console)),
-    LaneSpec(id: "u2r", title: Channel.rx.title, source: Source(channel: .rx)),
-    LaneSpec(id: "u2t", title: Channel.tx.title, source: Source(channel: .tx)),
-    LaneSpec(id: "mosi", title: "SPI2 MOSI", source: Source(channel: .spi)),
-    LaneSpec(id: "miso", title: "SPI2 MISO", source: Source(channel: .spi, miso: true)),
-    LaneSpec(id: "drdy", title: Channel.drdy.title, source: Source(channel: .drdy)),
-    LaneSpec(id: "pe9", title: Channel.left.title, source: Source(channel: .left)),
-    LaneSpec(id: "pe11", title: Channel.right.title, source: Source(channel: .right)),
-    LaneSpec(id: "btn", title: L.analyzerChannelButtons, source: Source(channel: .keys)),
-  ]),
-]
-
 private struct Lane: Identifiable {
   enum Kind { case header, channel }
   let id: String
@@ -73,7 +38,7 @@ private struct Lane: Identifiable {
   let title: String
   let domain: String
   let color: Color
-  let source: Source?
+  var entry: ChannelList.Entry? = nil
 }
 
 private func domainColor(_ id: String) -> Color {
@@ -84,32 +49,32 @@ struct AnalyzerPanel: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
   @ObservedObject var state: AnalyzerState
+  /// In its own window there is no button for one.
+  var detached = false
 
   private var recording: Recording { run.mcuRecording }
 
   // MARK: Model
 
+  /// The Linux processor's lanes first, each group in the order of the list.
   private var lanes: [Lane] {
     var result = [Lane]()
-    for (domain, specs) in laneSpecs {
-      guard (domain == "mcu" && state.showMCU) || (domain == "linux" && state.showLinux)
-      else { continue }
+    for domain in ["linux", "mcu"] {
+      let linux = domain == "linux"
+      guard linux ? state.showLinux : state.showMCU && run.motorController else { continue }
+      let running = !linux || (run.hasBoard && !run.isBench)
       result.append(
         Lane(
           id: "domain-" + domain, kind: .header,
-          title: domain != "linux" ? L.termMcu
-            : !run.isBench ? L.termLinuxCpu : "\(L.termLinuxCpu) · \(L.statusNotSimulated)",
-          domain: domain,
-          color: domainColor(domain), source: nil))
-      if domain == "linux" && run.isBench { continue }
-      for spec in specs {
-        let src = spec.source
-        // The bench records fewer channels; the others would read as silent.
-        if run.isBench && !src.channel.onBench { continue }
+          title: !linux ? L.termMcu
+            : running ? L.termLinuxCpu : "\(L.termLinuxCpu) · \(L.statusNotSimulated)",
+          domain: domain, color: domainColor(domain)))
+      guard running else { continue }
+      for entry in ChannelList.shared.channels where entry.isLinux == linux {
         result.append(
           Lane(
-            id: spec.id, kind: .channel, title: spec.title, domain: domain,
-            color: src.miso ? adaptive(0x087887, 0x55d3e2) : src.channel.tint, source: src))
+            id: entry.id, kind: .channel, title: entry.title, domain: domain,
+            color: entry.isReply ? adaptive(0x087887, 0x55d3e2) : entry.channel.tint, entry: entry))
       }
     }
     return result
@@ -121,10 +86,8 @@ struct AnalyzerPanel: View {
   private let rowHeight = 15.0
   private let nameWidth = 132.0
 
-  /// The selected channel, or the first one that has a source.
   private func selection(_ lanes: [Lane]) -> Lane? {
-    let channels = lanes.filter { $0.kind == .channel }
-    return channels.first { $0.id == state.selected } ?? channels.first { $0.source != nil }
+    lanes.first { $0.kind == .channel && $0.id == state.selected }
   }
 
   // MARK: Body
@@ -132,7 +95,7 @@ struct AnalyzerPanel: View {
   var body: some View {
     let lanes = lanes
     VStack(spacing: 0) {
-      AnalyzerHeader(run: run, state: state)
+      AnalyzerHeader(run: run, state: state, detached: detached)
       Divider()
       if state.tab == .logic { logic(lanes) } else { bytes(lanes) }
       Divider()
@@ -170,18 +133,14 @@ struct AnalyzerPanel: View {
   }
 
   private func value(of lane: Lane) -> String? {
-    guard let src = lane.source else { return nil }
-    // The newest transfer at the cursor, over the lane's channels.
-    var newest: Transfer?
-    for channel in src.channels {
-      let events = recording.channels[channel] ?? []
-      let hi = events.insertionIndex(for: end + 1)
-      if hi > 0, newest.map({ events[hi - 1].tick >= $0.tick }) ?? true { newest = events[hi - 1] }
-    }
+    guard let entry = lane.entry else { return nil }
+    let events = recording.channels[entry.channel] ?? []
+    let hi = events.insertionIndex(for: end + 1)
     // A value from before an unrecorded span says nothing about the cursor.
-    guard let e = newest, !run.traceGaps.interrupts(e.tick, end) else { return "—" }
+    guard hi > 0, !run.traceGaps.interrupts(events[hi - 1].tick, end) else { return "—" }
+    let e = events[hi - 1]
     if e.channel.level { return String(e.a) }
-    return hexByte[Int(src.miso ? e.b : e.a)]
+    return hexByte[Int(entry.isReply ? e.b : e.a)]
   }
 
   @ViewBuilder private func nameRow(_ lane: Lane) -> some View {
@@ -200,7 +159,6 @@ struct AnalyzerPanel: View {
         HStack(spacing: 4) {
           RoundedRectangle(cornerRadius: 1).fill(lane.color).frame(width: 3, height: 10)
           Text(lane.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-            .foregroundStyle(lane.source == nil ? Color.secondary : Color.primary)
           Spacer(minLength: 2)
           if let current {
             Text(current).font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -212,7 +170,7 @@ struct AnalyzerPanel: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .help(lane.title + (lane.source == nil ? " · " + L.sensorValueNoSignal : ""))
+      .help(lane.title)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(
         Text("\(lane.title), \(lane.domain == "linux" ? L.termLinuxCpu : L.termMcu)"))
@@ -229,6 +187,8 @@ struct AnalyzerPanel: View {
 private struct AnalyzerHeader: View {
   let run: RobotRun
   @ObservedObject var state: AnalyzerState
+  var detached: Bool
+  @Environment(\.openWindow) private var openWindow
 
   var body: some View {
     HStack(spacing: 8) {
@@ -255,6 +215,14 @@ private struct AnalyzerHeader: View {
           Label(L.analyzerChannels, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
         }
         .menuStyle(.borderlessButton).fixedSize().help(L.analyzerChannels)
+      }
+      if !detached {
+        Button {
+          openWindow(id: AnalyzerWindow.id)
+        } label: {
+          Image(systemName: "macwindow")
+        }
+        .buttonStyle(.borderless).help(L.analyzerSeparate).accessibilityLabel(Text(L.analyzerSeparate))
       }
     }
     .padding(.horizontal, 10).frame(height: 34)
@@ -352,12 +320,8 @@ extension AnalyzerPanel {
           g.rect(0, y - rowH / 2, w, rowH, lane.color.opacity(0.10))
           continue
         }
-        guard let src = lane.source else {
-          g.label(L.sensorValueNoSignal, 6, y, 10, .secondary, .regular, .leading)
-          continue
-        }
-        for c in src.channels {
-        let col = src.more.isEmpty ? lane.color : c.tint
+        guard let entry = lane.entry else { continue }
+        let c = entry.channel, col = lane.color
         let events = rec.channels[c] ?? []
         let lo = events.insertionIndex(for: start)
         let hi = events.insertionIndex(for: end + 1)
@@ -382,7 +346,7 @@ extension AnalyzerPanel {
             let width = (next < hi ? x(events[next].tick) : w) - xx
             // A burst stands for its bytes; the others for one each.
             let count = c.burst ? events[j..<next].reduce(0) { $0 + Int($1.b) } : next - j
-            let text = count > 1 ? "\(count) B" : hexByte[Int(src.miso ? event.b : event.a)]
+            let text = count > 1 ? "\(count) B" : hexByte[Int(entry.isReply ? event.b : event.a)]
             let labelWidth = Double(8 + 6 * text.count)
             g.seg([p(xx, y - half), p(xx, y + half)], col, count > 1 ? 2.2 : 1.3)
             if width > labelWidth + 3 {
@@ -391,7 +355,6 @@ extension AnalyzerPanel {
             }
             j = next
           }
-        }
         }
       }
       // Spans that were not recorded cover whatever was carried across them.
@@ -417,13 +380,13 @@ extension AnalyzerPanel {
 
   // MARK: Bytes
 
-  /// The newest 300 transfers at the cursor over a lane's channels, newest
-  /// first, with how many there are up to the cursor and in all.
-  private func newest(_ src: Source) -> (page: [Transfer], shown: Int, total: Int) {
+  /// The newest 300 transfers at the cursor over `channels`, newest first,
+  /// with how many there are up to the cursor and in all.
+  private func newest(_ channels: [Channel]) -> (page: [Transfer], shown: Int, total: Int) {
     var shown = 0
     var total = 0
     var page = [Transfer]()
-    for channel in src.channels {
+    for channel in channels {
       let events = recording.channels[channel] ?? []
       let hi = events.insertionIndex(for: end + 1)
       shown += hi
@@ -435,20 +398,32 @@ extension AnalyzerPanel {
   }
 
   private func bytes(_ lanes: [Lane]) -> some View {
-    Group {
-      if let lane = selection(lanes), let src = lane.source {
-        let (page, shown, total) = newest(src)
+    let listed = lanes.compactMap(\.entry)
+    let one = selection(lanes)?.entry
+    var channels = [Channel]()
+    for entry in one.map({ [$0] }) ?? listed where !channels.contains(entry.channel) {
+      channels.append(entry.channel)
+    }
+    let (page, shown, total) = newest(channels)
+    let all = one == nil
+    return Group {
+      if lanes.isEmpty {
+        Text(L.analyzerTurnOn).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
         VStack(spacing: 0) {
           HStack(spacing: 6) {
-            Text(lane.title).font(.callout.weight(.semibold)).foregroundStyle(lane.color)
+            Picker(L.analyzerOneChannel, selection: $state.selected) {
+              Text(L.analyzerAllChannels).tag(String?.none)
+              ForEach(listed) { Text($0.title).tag(String?.some($0.id)) }
+            }
+            .labelsHidden().fixedSize().controlSize(.small)
             Spacer()
             Text("\(shown) / \(total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           }
-          .padding(.horizontal, 10).frame(height: 24)
+          .padding(.horizontal, 10).frame(height: 26)
           byteRow(
-            L.analyzerTimeColumn, "\(L.analyzerData) / MOSI",
-            src.channel == .spi ? "MISO" : src.channel.burst ? L.analyzerBytes : src.more.isEmpty ? "" : L.analyzerDirection,
-            "ASCII", header: true)
+            L.analyzerTimeColumn, all ? L.analyzerChannelColumn : nil, L.analyzerData, "MISO", "ASCII",
+            header: true)
           Divider()
           if let gap = run.traceGaps.gaps.last(where: { $0.from <= end }), page.first.map({ gap.from >= $0.tick }) ?? true {
             gapRow(gap)
@@ -464,12 +439,13 @@ extension AnalyzerPanel {
                   if i > 0 {
                     ForEach(run.traceGaps.begun(from: t.tick, before: page[i - 1].tick), id: \.from) { gapRow($0) }
                   }
-                  let printable = t.a >= 32 && t.a <= 126 && src.channel != .spi && !t.channel.level
+                  let printable = t.a >= 32 && t.a <= 126 && t.channel != .spi && !t.channel.level
                   byteRow(
                     Units.analyzerMilliseconds(t.tick),
+                    all ? t.channel.title : nil,
                     hexByte[Int(t.a)],
-                    src.channel == .spi ? hexByte[Int(t.b)] : t.channel.burst ? String(t.b)
-                      : src.more.isEmpty ? "" : (t.channel == .uart0Tx ? "TX" : "RX"),
+                    // The other byte of an exchange; the bytes a burst stands for.
+                    t.channel == .spi ? hexByte[Int(t.b)] : t.channel.burst ? "\(t.b) B" : "",
                     printable ? String(UnicodeScalar(t.a)) : "·", header: false)
                 }
               }
@@ -477,15 +453,6 @@ extension AnalyzerPanel {
           }
         }
         .background(Theme.wellBackground)
-      } else if let lane = selection(lanes) {
-        VStack(spacing: 4) {
-          Text(lane.title).font(.callout.weight(.semibold))
-          Text(L.sensorValueNoSignal).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.wellBackground)
-      } else {
-        Text(lanes.isEmpty ? L.analyzerTurnOn : L.analyzerChoose).foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.wellBackground)
       }
     }
   }
@@ -495,18 +462,33 @@ extension AnalyzerPanel {
       .frame(maxWidth: .infinity).frame(height: 18).background(Color.secondary.opacity(0.16))
   }
 
-  private func byteRow(_ a: String, _ b: String, _ c: String, _ d: String, header: Bool)
+  private func byteRow(_ time: String, _ channel: String?, _ data: String, _ miso: String, _ ascii: String, header: Bool)
     -> some View
   {
     HStack(spacing: 8) {
-      Text(a).frame(width: 90, alignment: .trailing)
-      Text(b).frame(width: 90, alignment: .leading)
-      Text(c).frame(width: 60, alignment: .leading)
-      Text(d).frame(maxWidth: .infinity, alignment: .leading)
+      Text(time).frame(width: 90, alignment: .trailing)
+      if let channel { Text(channel).lineLimit(1).frame(width: 110, alignment: .leading) }
+      Text(data).frame(width: 50, alignment: .leading)
+      Text(miso).frame(width: 50, alignment: .leading)
+      Text(ascii).frame(maxWidth: .infinity, alignment: .leading)
     }
     .font(.system(size: 11, weight: header ? .semibold : .regular, design: .monospaced))
     .foregroundStyle(header ? Color.secondary : Color.primary)
     .padding(.horizontal, 10).frame(height: 18)
+  }
+}
+
+/// The analyzer in a window of its own.
+struct AnalyzerWindow: View {
+  static let id = "analyzer"
+  @ObservedObject var ui: RobotUI
+
+  var body: some View {
+    AnalyzerPanel(ui: ui, run: ui.run, state: ui.analyzer, detached: true)
+      .frame(minWidth: 640, minHeight: 360)
+      .background(Theme.panel)
+      .onAppear { ui.analyzerDetached = true }
+      .onDisappear { ui.analyzerDetached = false }
   }
 }
 

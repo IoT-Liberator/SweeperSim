@@ -23,6 +23,7 @@ use gtk::{gio, glib};
 use renderer::Camera;
 use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use sweepersim_gui_shared::channels::Row;
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{physics, play, robot_model, Opened, Opening, Play, Session, Settings};
@@ -49,6 +50,8 @@ pub(crate) struct State {
     pub(crate) mcu: bool,
     pub(crate) linux: bool,
     pub(crate) bus: usize,
+    /// The analyzer's chosen channel; all of them without one.
+    pub(crate) lane: Option<usize>,
     pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Label)>,
     pub(crate) drawn: u32,
     /// The robot shown on the 3D Model page has a rating plate.
@@ -80,7 +83,12 @@ impl State {
             span: 0.02,
             mcu: true,
             linux: true,
-            bus: 2,
+            // USART2, the line to Linux.
+            bus: Row::all()
+                .iter()
+                .position(|row| *row == Row::Peripheral(1))
+                .unwrap_or_default(),
+            lane: None,
             inspector: None,
             drawn: 0,
             plate: false,

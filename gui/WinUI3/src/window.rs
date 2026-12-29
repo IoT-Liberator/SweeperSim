@@ -16,6 +16,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::background::Pending;
+use sweepersim_gui_shared::channels::{data, Row};
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, Settings};
@@ -56,7 +57,25 @@ pub(crate) fn filled(markup: String) -> String {
         let item = |label| format!("<ComboBoxItem Content=\"{label}\"/>");
         labels.iter().map(item).collect()
     };
+    let rows = Row::all();
+    let peripherals: String = rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let (weight, indent) = match row {
+                Row::Peripheral(_) => ("SemiBold", 0),
+                Row::Channel(_) => ("Normal", 12),
+            };
+            format!(
+                "<ListViewItem MinHeight=\"28\"><Grid Width=\"226\"><TextBlock Text=\"{}\" Margin=\"{indent},0,0,0\" FontWeight=\"{weight}\" FontSize=\"12\"/><TextBlock x:Name=\"Count{i}\" FontFamily=\"Cascadia Mono, Consolas\" FontSize=\"12\" HorizontalAlignment=\"Right\"/></Grid></ListViewItem>",
+                row.name()
+            )
+        })
+        .collect();
+    let channels = data().channels.iter().map(|c| c.name()).collect();
     let mut markup = markup
+        .replace("<!-- PERIPHERALS -->", &peripherals)
+        .replace("<!-- CHANNELS -->", &items(channels))
         .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
         .replace("<!-- MAPS -->", &items(choices::map_mode_labels()))
         .replace("<!-- SPANS -->", &items(choices::span_labels()))
@@ -405,7 +424,12 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         detail,
         told: Default::default(),
         scale: (0., 0.02),
-        bus: 2,
+        // USART2, the line to Linux.
+        bus: Row::all()
+            .iter()
+            .position(|row| *row == Row::Peripheral(1))
+            .unwrap_or_default(),
+        cursor: Default::default(),
         lanes: Vec::new(),
         setup: Default::default(),
         setup_options: Default::default(),

@@ -16,10 +16,12 @@ struct RobotWindow: View {
 
   /// The analyzer records the MCU's pins only while something shows them.
   private var wantsTrace: Bool {
-    TraceGaps.wanted(
+    ui.analyzerDetached || TraceGaps.wanted(
       focusScreen: ui.screen == .mcuFocus, simulationScreen: ui.screen == .simulation,
       analyzerShown: ui.analyzerVisible)
   }
+
+  @Environment(\.dismissWindow) private var dismissWindow
 
   var body: some View {
     // Read here, so that the window is told when the run fails.
@@ -42,6 +44,8 @@ struct RobotWindow: View {
       StatusBar(run: run, scene: ui.sceneFile?.name)
     }
     .navigationTitle(run.robot.title)
+    // Closing this window quits.
+    .onDisappear { dismissWindow(id: AnalyzerWindow.id) }
     .navigationSubtitle(sceneStatus(ui.sceneFile?.name, run.phase))
     .toolbar(removing: .title)
     .toolbar { RobotToolbar(ui: ui, run: run) }

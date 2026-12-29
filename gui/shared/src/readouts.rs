@@ -163,47 +163,60 @@ impl Session {
             .collect::<Vec<_>>()
             .join(", ")
     }
+    /// The console's line count, or that no Linux runs.
     pub fn console_count(&self, linux: bool) -> String {
+        if linux && self.config.bench() {
+            return s::status_not_simulated();
+        }
         let console = if linux {
             &self.consoles.linux
         } else {
             &self.consoles.stm
         };
-        s::panel_console_count(console.len() as u64)
+        s::panel_console_count(console.received())
     }
     pub fn cursor_time(&self, review: u64) -> String {
         format!("{:.3} ms", self.timeline_end(review) * 1000.)
     }
     pub fn timeline_end(&self, review: u64) -> f64 {
-        review.min(
-            self.ticks()
-                .max(self.transfers.events.back().map(|e| e.0).unwrap_or(0)),
-        ) as f64
-            / HZ
+        review.min(self.ticks().max(self.transfers.newest())) as f64 / HZ
     }
-    pub fn csv(&self, rays: bool, mcu: bool, linux: bool, tick: u64) -> String {
+    /// The CSV of the scan, or of the transfers up to `tick`, as a job for a
+    /// thread of its own: the window only hands over a copy.
+    pub fn csv(
+        &self,
+        rays: bool,
+        mcu: bool,
+        linux: bool,
+        tick: u64,
+    ) -> Box<dyn FnOnce() -> String + Send> {
         if rays {
-            let mut s = String::from("bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n");
-            for r in &self.rays {
-                let ([a, b, _], [c, d, _]) = (r.from, r.to);
-                s += &format!(
-                    "{},{},{a},{b},{c},{d},{}\n",
-                    r.bin,
-                    crate::ticks(r.ns),
-                    r.metres
-                );
-            }
-            s
-        } else {
+            let rays = self.rays.clone();
+            return Box::new(move || {
+                let mut s = String::from("bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n");
+                for r in &rays {
+                    let ([a, b, _], [c, d, _]) = (r.from, r.to);
+                    s += &format!(
+                        "{},{},{a},{b},{c},{d},{}\n",
+                        r.bin,
+                        crate::ticks(r.ns),
+                        r.metres
+                    );
+                }
+                s
+            });
+        }
+        let events = self.transfers.events.clone();
+        let gaps = self.transfers.gaps.clone();
+        Box::new(move || {
             crate::transfers::csv(
-                self.transfers
-                    .events
+                events
                     .iter()
                     .filter(|e| e.0 <= tick && if e.1 >= 10 { linux } else { mcu }),
-                &self.transfers.gaps,
+                &gaps,
                 tick,
             )
-        }
+        })
     }
     pub fn active_rays(&self) -> impl Iterator<Item = &RayRow> {
         self.rays.iter().filter(move |ray| {

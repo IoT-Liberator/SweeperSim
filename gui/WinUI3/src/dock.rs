@@ -10,12 +10,62 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
-use sweepersim_gui_shared::{consoles, drawing};
+use sweepersim_gui_shared::{consoles, drawing, Session};
 use windows::Foundation::IReference;
 use windows::Foundation::PropertyValue;
 use windows_core::Interface;
 use windows_core::Result;
 use windows_core::HSTRING;
+
+/// The place of an analyzer's cursor. Its slider is coarser than a tick, so
+/// the tick is kept until the reader moves the slider.
+pub(crate) struct Cursor {
+    pub(crate) tick: u64,
+    at: f64,
+}
+
+impl Default for Cursor {
+    fn default() -> Self {
+        Self {
+            tick: u64::MAX,
+            at: 1000.,
+        }
+    }
+}
+
+impl Cursor {
+    /// Take up what the slider `Review` under `root` was moved to.
+    pub(crate) fn follow(&mut self, root: &Grid, sim: &Session) -> Result<u64> {
+        let at = get::<Slider>(root, "Review")?.Value()?;
+        if at != self.at {
+            self.at = at;
+            self.tick = sim.review_tick(at / 1000.);
+        }
+        Ok(self.tick)
+    }
+    /// One window earlier or later.
+    pub(crate) fn step(
+        &mut self,
+        root: &Grid,
+        sim: &Session,
+        span: f64,
+        later: bool,
+    ) -> Result<()> {
+        self.tick = sim.step_review(self.follow(root, sim)?, span, later);
+        let slider = get::<Slider>(root, "Review")?;
+        slider.SetValue2(sim.review_position(self.tick) * 1000.)?;
+        self.at = slider.Value()?;
+        Ok(())
+    }
+    /// The newest again.
+    pub(crate) fn live(&mut self, root: &Grid) -> Result<()> {
+        let slider = get::<Slider>(root, "Review")?;
+        slider.SetValue2(1000.)?;
+        self.tick = u64::MAX;
+        self.at = slider.Value()?;
+        Ok(())
+    }
+}
 
 /// Where a console was when it last followed its newest line, and the end it
 /// was sent to.
@@ -32,6 +82,10 @@ impl Followed {
         to: f64::INFINITY,
     };
     pub(crate) const START: Self = Self { from: 0., to: 0. };
+    /// Whether the reader has scrolled away from the end.
+    pub(crate) fn is_away(self) -> bool {
+        self.from.is_infinite()
+    }
     /// Less than any step of a wheel, and more than what rounding takes.
     const NEAR: f64 = 2.;
 
@@ -152,13 +206,15 @@ impl Screen {
         Ok(())
     }
     pub(crate) fn scope(&self, p: &mut Painter) {
-        self.draw_lanes(p, &self.lanes, self.scale)
+        let chosen = self.pick("Channel").ok().and_then(|i| i.checked_sub(1));
+        self.draw_lanes(p, &self.lanes, self.scale, chosen)
     }
     pub(crate) fn draw_lanes(
         &self,
         p: &mut Painter,
         lanes: &[sweepersim_gui_shared::timeline::Lane],
         (end, span): (f64, f64),
+        chosen: Option<usize>,
     ) {
         let (w, h) = (p.width(), p.height());
         drawing::logic(
@@ -168,31 +224,48 @@ impl Screen {
             h,
             end,
             span,
+            chosen,
         )
     }
 }
 impl Screen {
     /// The consoles and the analyzer.
     pub(crate) fn show_dock(&mut self) -> Result<()> {
-        self.block("LinuxCount", &self.sim.console_count(true))?;
-        self.block("StmCount", &self.sim.console_count(false))?;
-        self.console(0, "Linux", self.sim.console(true))?;
-        self.console(1, "Stm", self.sim.console(false))?;
-        let review = self
-            .sim
-            .review_tick(get::<Slider>(&self.root, "Review")?.Value()? / 1000.);
+        for (index, key, linux) in [(0, "Linux", true), (1, "Stm", false)] {
+            self.block(&format!("{key}Title"), &self.sim.console_title(linux))?;
+            self.block(&format!("{key}Count"), &self.sim.console_count(linux))?;
+            self.console(index, key, self.sim.console(linux))?;
+            self.show(&format!("{key}Follow"), self.followed[index].is_away())?;
+        }
+        self.show("LogFile", self.sim.log_file().is_some())?;
+        let review = self.cursor.follow(&self.root, &self.sim)?;
         self.block("CursorTime", &self.sim.cursor_time(review))?;
         let (mcu, linux) = self.domains()?;
         let bytes = self.checked("BytesTab")?;
-        self.show("Bytes", bytes)?;
+        self.show("Table", bytes)?;
         self.show("Signals", !bytes)?;
         if bytes {
-            self.text("Bytes", self.sim.byte_rows(review, mcu, linux))?;
+            let channel = self.pick("Channel")?.checked_sub(1);
+            let table = self.sim.bytes(review, channel, mcu, linux);
+            self.block("Columns", &table.header)?;
+            self.block("Shown", &format!("{} / {}", table.shown, table.total))?;
+            self.text("Bytes", table.rows)?;
         } else {
             let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
             self.scale = (self.sim.timeline_end(review), span);
             self.lanes = self.sim.lanes(review, span, mcu, linux);
         }
         Ok(())
+    }
+
+    /// Show the run's events file in the file manager.
+    pub(crate) fn show_log_file(&self) {
+        let Some(path) = self.sim.log_file() else {
+            return;
+        };
+        // It is not waited for.
+        let mut select = std::ffi::OsString::from("/select,");
+        select.push(path);
+        let _ = std::process::Command::new("explorer").arg(select).spawn();
     }
 }
