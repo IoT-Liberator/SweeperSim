@@ -566,6 +566,8 @@ final class RobotRun {
     }
     do {
       launch(try request(), library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"))
+      // A recording file is one run's: the next one records where runs do.
+      setup.record = nil
     } catch {
       clear()
       phase = L.phaseError

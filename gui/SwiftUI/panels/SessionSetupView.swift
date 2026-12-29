@@ -16,6 +16,10 @@ struct SessionSetupSheet: View {
   @State private var scene: URL?
   /// "Other scene file" chosen, before a file is picked.
   @State private var choosingOther = false
+  /// Saved board paths exist, and the last word about them.
+  @State private var hasSaved = false
+  @State private var pathsNote = ""
+  @State private var confirmingRemoval = false
   /// From the robots read at the start: the window builds this view anew with
   /// each of its own updates.
   private let robots: [RobotChoice]
@@ -24,7 +28,10 @@ struct SessionSetupSheet: View {
     self.ui = ui
     self.run = run
     self.scenes = scenes
-    _draft = State(initialValue: run.setup)
+    var first = run.setup
+    // A recording is one run's.
+    first.record = nil
+    _draft = State(initialValue: first)
     let list = RobotChoice.all
     // A robot of the command line's own stays offered.
     robots = list.contains(run.robot) ? list : list + [run.robot]
@@ -74,8 +81,17 @@ struct SessionSetupSheet: View {
           }
         }
         Section(L.settingsProcessorsHeading) { processors }
+        if !draft.isBench { recording }
+        savedPaths
       }
       .formStyle(.grouped)
+      .task { hasSaved = await Task.detached { FileManager.default.fileExists(atPath: SavedBoard.file.path) }.value }
+      .confirmationDialog(L.settingsPathsConfirm, isPresented: $confirmingRemoval) {
+        Button(L.settingsPathsRemovePreset, role: .destructive) { removePaths() }
+        Button(L.settingsPathsKeep, role: .cancel) {}
+      } message: {
+        Text(L.settingsPathsKeepsFiles)
+      }
       Divider()
       HStack(spacing: 12) {
         Text(refusal ?? (run.running ? L.settingsGoesOn : ""))
@@ -93,6 +109,84 @@ struct SessionSetupSheet: View {
       .padding(.horizontal, 20).padding(.vertical, 14)
     }
     .frame(width: 700, height: 660)
+  }
+
+  private var recording: some View {
+    Section(L.settingsRecording) {
+      row(L.settingsNewRecording, draft.record?.path ?? L.settingsRecordAutomatic, help: draft.record?.path) {
+        if draft.record != nil {
+          Button(L.btnUseDefault) { draft.record = nil }
+            .accessibilityLabel(Text("\(L.btnUseDefault): \(L.settingsNewRecording)"))
+        }
+        Button(L.btnBrowse) { chooseRecording() }
+          .accessibilityLabel(Text(L.btnBrowseFor(field: L.settingsNewRecording)))
+      }
+      if draft.isBoard {
+        Picker(L.settingsDetail, selection: $draft.recordPower) {
+          Text(L.settingsDetailStandard).tag(false)
+          Text(L.settingsRecordPower).tag(true)
+        }
+      }
+    }
+  }
+
+  private var savedPaths: some View {
+    Section {
+      if draft.isBoard {
+        row(L.settingsPathsRow, L.settingsPathsSaveTip) {
+          Button(L.settingsPathsSave) { savePaths() }.disabled(draft.refusal(run.bundled) != nil)
+        }
+      }
+      if hasSaved {
+        row(L.settingsPathsTitle, L.settingsPathsRemoving) {
+          Button(L.btnLoad) { loadPaths() }
+          Button(L.settingsPathsRemovePresetMenu) { confirmingRemoval = true }
+        }
+      }
+    } footer: {
+      if !pathsNote.isEmpty { Text(pathsNote) }
+    }
+  }
+
+  private func savePaths() {
+    let board = SavedBoard(draft, scene: chosenScene)
+    Task {
+      do {
+        try await Task.detached { try board.save(to: SavedBoard.file) }.value
+        hasSaved = true
+        pathsNote = L.settingsPathsSaved
+      } catch { pathsNote = error.localizedDescription }
+    }
+  }
+
+  private func loadPaths() {
+    Task {
+      do {
+        let board = try await Task.detached { try SavedBoard.load(from: SavedBoard.file) }.value
+        draft = board.setup(bundled: run.bundled)
+        if let saved = board.scene { scene = saved }
+        choosingOther = false
+        pathsNote = L.settingsPathsLoaded
+      } catch { pathsNote = error.localizedDescription }
+    }
+  }
+
+  private func removePaths() {
+    Task {
+      do {
+        try await Task.detached { try FileManager.default.removeItem(at: SavedBoard.file) }.value
+        hasSaved = false
+        pathsNote = L.settingsPathsRemoved
+      } catch { pathsNote = error.localizedDescription }
+    }
+  }
+
+  private func chooseRecording() {
+    let panel = NSSavePanel()
+    panel.title = L.settingsNewRecording
+    panel.message = L.settingsRecordHint
+    panel.nameFieldStringValue = "run.tlm"
+    if panel.runModal() == .OK, let url = panel.url { draft.record = url }
   }
 
   /// The title of a processor's picker, from what the engine tells of it.

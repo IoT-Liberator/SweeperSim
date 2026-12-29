@@ -640,6 +640,7 @@ goes_on = "The current simulation continues until you start a new session."
 new_recording = "New recording (optional)"
 record_hint = "Choose a new file, or leave it empty. A recording is two files: the telemetry and, beside it, the run's events (.jsonl). Neither overwrites a file."
 record_power = "Record electrical channels"
+record_automatic = "Recorded automatically"
 processor = { args = { slot = "str" }, text = "Processor {slot}", comment = "A processor nobody has identified" }
 mcu_flash = "MCU flash image"
 linux_flash = "Linux flash image"

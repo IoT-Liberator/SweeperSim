@@ -22,6 +22,8 @@ struct SweeperSimApp: App {
   /// Why the engine could not read them.
   @State private var failure: String?
 
+  @AppStorage(Appearance.key) private var appearance = Appearance.system
+
   init() {
     signal(SIGPIPE, SIG_IGN)
   }
@@ -62,6 +64,7 @@ struct SweeperSimApp: App {
           ProgressView().frame(minWidth: 1100, minHeight: 700).task { await start() }
         }
       }
+      .onAppear { appearance.apply() }
       // The window may close while another panel keeps the app running.
       .onDisappear { ui?.run.stop() }
     }
@@ -78,6 +81,7 @@ struct SweeperSimApp: App {
       }
       if let ui { RobotCommands(ui: ui) }
     }
+    Settings { AppSettingsView() }
     mapWindow(L.mapWindow, id: MapWindowID.map) { MapWindow(ui: $0) }
     mapWindow(L.mapScope, id: MapWindowID.scope) { ScopeWindow(ui: $0) }
   }

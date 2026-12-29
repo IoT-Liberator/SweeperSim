@@ -104,6 +104,10 @@ for mesh in robots/*/robot robots/*/dock; do
   install -m 644 "$mesh"/* "$app/Contents/Resources/$mesh/"
 done
 source tools/unicorn/version.env
+rm -rf "$app/Contents/Resources/Viewer"
+mkdir -p "$app/Contents/Resources/Viewer"
+install -m 644 tools/telemetry/telemetry-view.{html,js} "$app/Contents/Resources/Viewer/"
+
 rm -rf "$app/Contents/Resources/Licenses"
 cargo run "${cargo_args[@]}" -p sweepersim-licences -- "$app/Contents/Resources/Licenses" \
   --unicorn-archive "${work:-$PWD}/.work/unicorn/unicorn-$UNICORN_VERSION.tar.gz"
