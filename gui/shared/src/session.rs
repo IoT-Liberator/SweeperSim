@@ -760,7 +760,8 @@ impl Session {
         }
         match (linux, self.config.board()) {
             (true, true) => s::console_waiting_linux(),
-            (true, false) => s::console_linux_inactive(),
+            (true, false) if self.config.bench() => s::console_linux_inactive(),
+            (true, false) => s::console_firmware_silent(),
             (false, _) if self.consoles.mcu.is_none() => s::console_no_mcu_console(),
             (false, _) => s::console_waiting(),
         }

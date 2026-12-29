@@ -1306,3 +1306,11 @@ fn speed_and_step_are_what_the_session_can_do() {
     assert_eq!(board.error, "");
     end(&mut libraries);
 }
+
+#[test]
+fn a_silent_firmware_is_said_to_have_printed_nothing() {
+    // Before the first poll, so nothing has been taken.
+    let mut s = Session::start(libraries()).unwrap();
+    assert_eq!(s.console(true), crate::strings::console_firmware_silent());
+    end(&mut s);
+}

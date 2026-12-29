@@ -130,6 +130,7 @@ show_log = "Show the full log in Finder"
 cannot_send = "Commands work while Linux is running."
 waiting_linux = "Waiting for Linux output…"
 linux_inactive = "Linux is not running."
+firmware_silent = "The firmware has printed nothing yet."
 no_mcu_console = "This firmware has no MCU console."
 
 [status]
