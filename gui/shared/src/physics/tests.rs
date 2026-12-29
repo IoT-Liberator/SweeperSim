@@ -36,7 +36,7 @@ fn the_shared_data_is_eleven_lanes_with_both_of_each_pair() {
         &[0.1_f64.to_degrees(), -0.2_f64.to_degrees()][..],
         &[-1.25, 2.],
         &[9.8],
-        &[-1_f64.to_degrees()],
+        &[-1.],
         &[11., 7.],
         &[60., -30.],
         &[0.2, -0.1],
