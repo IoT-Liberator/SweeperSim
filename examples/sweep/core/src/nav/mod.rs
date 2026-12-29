@@ -141,6 +141,12 @@ pub struct Ap {
     pack: Pack,
     /// The robot stands backed onto its station and leaves it forwards.
     pub leaves_forward: bool,
+    /// Docking, it has turned its rear to the station; and coming up to it,
+    /// it has heard the station's inner beams.
+    backing: bool,
+    beamed: bool,
+    /// How often it has come up to the station again to get onto its axis.
+    passes: u8,
     /// Cleaning lanes are this many cells apart.
     lane: usize,
     pub slam: Slam,
@@ -321,6 +327,7 @@ impl Ap {
         self.state_t = self.now;
         self.goal = usize::MAX;
         self.plan.path_len = 0;
+        (self.backing, self.beamed, self.passes) = (false, false, 0);
     }
 
     /// Change state keeping the freshly planned path.

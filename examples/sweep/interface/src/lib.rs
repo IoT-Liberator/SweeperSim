@@ -230,6 +230,12 @@ impl Motor {
         Ok(Self { mcu, wiring: Box::new(wiring(robot)?), step_ns: robot.step_ns() })
     }
 
+    /// For a robot whose station sends other codes than the core's own: inner
+    /// left, inner right, outer left and outer right beam.
+    pub fn station_codes(&mut self, codes: [u8; 4]) {
+        self.mcu.station_codes(codes);
+    }
+
     /// Takes the bytes of the navigating half, steps, and returns those for it.
     pub fn step(&mut self, step: &mut Step, received: &[u8]) -> Option<Frame> {
         self.mcu.receive(step.time_ns() / 1000, received);

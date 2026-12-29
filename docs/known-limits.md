@@ -63,6 +63,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - It takes the direction of a wheel from the motor command.
 - Resuming after a charge is tested on the desk only. The K10+ target has no client of its own.
 - On the K10+ it does not read the battery's voltage: in the default house, then of six rooms, the pack runs empty after about 68 minutes, and it says `motor_fault` where it stands.
+- Backing onto a station it is steered by the two inner beams alone, at distances found for the K10+'s station in the simulator; it needs some 0.8 m of free floor in front of the station. Without the beams it does not look for a station it would have to back onto.
 - On the K10+ a wheel can spin while the robot is caught. The encoders cannot tell, and the place it believes it is in goes wrong until it matches its scanner's picture again.
 
 ## Linux examples
