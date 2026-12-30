@@ -106,10 +106,12 @@ impl State {
             }
         }
     }
-    /// Show the session that was starting, or why there is none.
+    /// Show the session that was starting. Where there is none, the host says
+    /// why and the run before stays in view.
     fn opened(&mut self, opened: Result<Opened, String>) {
-        self.mesh = Display::default();
         self.version += 1;
+        let Ok(opened) = opened else { return };
+        self.mesh = Display::default();
         self.physics_tick = u64::MAX;
         self.analyzer_cursor = u64::MAX;
         self.camera = Camera::default();
@@ -118,18 +120,11 @@ impl State {
         self.view.pan = (0., 0.);
         self.view.zoom = 1.;
         self.view.angle = 0.;
-        match opened {
-            Ok(opened) => {
-                match opened.mesh {
-                    Ok(mesh) => self.mesh = mesh,
-                    Err(why) => {
-                        self.host.problem = format!("{} {why}", s::error_mesh_unavailable())
-                    }
-                }
-                self.run = Some(opened.session);
-            }
-            Err(_) => self.run = None,
+        match opened.mesh {
+            Ok(mesh) => self.mesh = mesh,
+            Err(why) => self.host.problem = format!("{} {why}", s::error_mesh_unavailable()),
         }
+        self.run = Some(opened.session);
     }
     /// What went wrong, if anything did.
     pub(crate) fn warning(&self) -> Cow<'_, str> {

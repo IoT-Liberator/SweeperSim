@@ -266,7 +266,10 @@ impl Ui {
             let now = Instant::now();
             if version != state.borrow().version {
                 version = state.borrow().version;
-                self.new_session(&state);
+                // A start that failed leaves the controls as they are.
+                if state.borrow().host.failure().is_none() {
+                    self.new_session(&state);
+                }
                 self.scenes.opened();
             }
             self.arrange(&win, &compact);
