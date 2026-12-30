@@ -18,7 +18,7 @@ use sweepersim_gui_shared::drawing::{self, Ink};
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::scene_view::SceneView;
-use sweepersim_gui_shared::shortcuts;
+use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Session;
 
@@ -289,12 +289,12 @@ pub(crate) fn scene_view(
     });
     let fit = action(state, &s::view_fit_short(), |s| s.view.reset());
     fit.set_icon_name("zoom-fit-best-symbolic");
-    for (b, t) in [
-        (&minus, &s::view_zoom_out()),
-        (&plus, &s::view_zoom_in()),
-        (&fit, &s::view_fit()),
+    for (b, name, command) in [
+        (&minus, s::view_zoom_out(), Command::ZoomOut),
+        (&plus, s::view_zoom_in(), Command::ZoomIn),
+        (&fit, s::view_fit(), Command::ZoomFit),
     ] {
-        b.set_tooltip_text(Some(t))
+        b.set_tooltip_text(Some(&s::cmd_tip(&name, &command.label())))
     }
     zoom.append(&minus);
     zoom.append(&percent);
@@ -382,10 +382,7 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     for key in PanelKey::ALL {
         let txt = format!("{}   {}", key.letter(), key.label());
         let b = action(state, &txt, move |s| s.key(key));
-        b.set_tooltip_text(Some(&format!(
-            "{txt} · {}",
-            shortcuts::label(key.shortcut())
-        )));
+        b.set_tooltip_text(Some(&format!("{txt} · {}", key.command().label())));
         b.remove_css_class("flat");
         b.add_css_class("caption-heading");
         b.set_hexpand(true);

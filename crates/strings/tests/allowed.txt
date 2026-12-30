@@ -146,3 +146,5 @@ window.rs|Normal
 window.rs|<ListViewItem x:Name="Row " MinHeight="28"><Grid Width="226"><TextBlock x:Name="Name " Margin=" ,0,0,0" FontWeight=" " FontSize="12"/><TextBlock x:Name="Count " FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
 window.rs|<ComboBoxItem x:Name="Lane "/>
 panels.rs|Lane 
+# The name GDK has for the right arrow key.
+shortcuts.rs|Right

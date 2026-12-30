@@ -28,7 +28,7 @@ use sweepersim_gui_shared::fixed_speed;
 use sweepersim_gui_shared::parts::{command_title, Parts};
 use sweepersim_gui_shared::refresh::{Due, Pace, Shown};
 use sweepersim_gui_shared::robot_model;
-use sweepersim_gui_shared::shortcuts;
+use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Settings;
 
@@ -83,7 +83,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
     breakpoint.add_setter(&shell.switcher, "visible", Some(&false.to_value()));
     win.add_breakpoint(breakpoint);
     let scenes = Scenes::new(&win, &state);
-    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar, &scenes);
+    let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar, &scenes, &analyzer);
     shell.header.pack_end(&menu);
     shell.header.pack_end(&shell.sync);
     let st = state.clone();
@@ -423,7 +423,7 @@ impl Ui {
         let why = fixed.filter(|_| run.is_some()).map(|(_, why)| why);
         speed.set_tooltip_text(why.as_deref());
         step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
-        let mut tip = s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP));
+        let mut tip = s::cmd_tip(&s::cmd_step(), &Command::Step.label());
         if run.is_some() && !controls.step {
             tip = format!("{tip}\n{}", s::run_no_step());
         }
@@ -665,22 +665,10 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     step.set_icon_name("media-skip-forward-symbolic");
     reset.set_icon_name("view-refresh-symbolic");
     for (b, title) in [
-        (
-            &play,
-            s::cmd_run_pause_tip(&shortcuts::label(shortcuts::RUN_PAUSE)),
-        ),
-        (
-            &step,
-            s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP)),
-        ),
-        (
-            &stop,
-            s::cmd_tip(&s::cmd_stop(), &shortcuts::label(shortcuts::STOP)),
-        ),
-        (
-            &reset,
-            s::cmd_tip(&s::cmd_reset(), &shortcuts::label(shortcuts::RESTART)),
-        ),
+        (&play, s::cmd_run_pause_tip(&Command::RunPause.label())),
+        (&step, s::cmd_tip(&s::cmd_step(), &Command::Step.label())),
+        (&stop, s::cmd_tip(&s::cmd_stop(), &Command::Stop.label())),
+        (&reset, s::cmd_tip(&s::cmd_reset(), &Command::Reset.label())),
     ] {
         b.set_tooltip_text(Some(&title));
         header.pack_start(b);

@@ -202,14 +202,14 @@ private struct AnalyzerHeader: View {
         HStack(spacing: 8) {
           Toggle(isOn: $state.showMCU) { Text(L.termMcu) }
             .toggleStyle(ChipToggleStyle(tint: Theme.mcuDomain, symbol: "cpu"))
-            .help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
+            .help(L.analyzerToggleMcu)
           Toggle(isOn: $state.showLinux) { Text(L.termLinuxCpu) }
             .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain, symbol: "terminal"))
-            .help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L")).disabled(run.isBench)
+            .help(L.analyzerToggleLinux).disabled(run.isBench)
         }.fixedSize()
         Menu {
-          Toggle(L.termMcu, isOn: $state.showMCU).help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
-          Toggle(L.termLinuxCpu, isOn: $state.showLinux).help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L"))
+          Toggle(L.termMcu, isOn: $state.showMCU).help(L.analyzerToggleMcu)
+          Toggle(L.termLinuxCpu, isOn: $state.showLinux).help(L.analyzerToggleLinux)
         } label: {
           Label(L.analyzerChannels, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
         }
@@ -221,7 +221,9 @@ private struct AnalyzerHeader: View {
         } label: {
           Image(systemName: "macwindow")
         }
-        .buttonStyle(.borderless).help(L.analyzerSeparate).accessibilityLabel(Text(L.analyzerSeparate))
+        .buttonStyle(.borderless)
+        .help(L.cmdTip(action: L.analyzerSeparate, shortcut: AppCommand.analyzerWindow.label))
+        .accessibilityLabel(Text(L.analyzerSeparate))
       }
     }
     .padding(.horizontal, 10).frame(height: 34)

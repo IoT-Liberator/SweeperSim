@@ -13,6 +13,7 @@ use gtk::glib;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use sweepersim_gui_shared::robot_model::{self, ROBOTS};
+use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 
 pub(crate) struct ModelPage {
@@ -111,27 +112,36 @@ pub(crate) fn model_page(
         ("go-down-symbolic", s::view_tilt_down(), |s| {
             s.camera.turn(0, -1)
         }),
-        ("zoom-out-symbolic", s::view_zoom_out(), |s| {
-            s.camera.scale(0.8)
-        }),
     ] {
         camera.append(&icon_action(state, icon, &name, act));
     }
+    // A zoom button's tooltip names its key too.
+    let zoom_button = |icon: &str, name: String, command: Command, act: fn(&mut State)| {
+        let button = icon_action(state, icon, &name, act);
+        button.set_tooltip_text(Some(&s::cmd_tip(&name, &command.label())));
+        button
+    };
+    camera.append(&zoom_button(
+        "zoom-out-symbolic",
+        s::view_zoom_out(),
+        Command::ZoomOut,
+        |s| s.camera.scale(0.8),
+    ));
     let percent = label("", "caption");
     percent.add_css_class("numeric");
     percent.set_width_chars(6);
     percent.set_xalign(0.5);
     camera.append(&percent);
-    camera.append(&icon_action(
-        state,
+    camera.append(&zoom_button(
         "zoom-in-symbolic",
-        &s::view_zoom_in(),
+        s::view_zoom_in(),
+        Command::ZoomIn,
         |s| s.camera.scale(1.25),
     ));
-    camera.append(&icon_action(
-        state,
+    camera.append(&zoom_button(
         "zoom-fit-best-symbolic",
-        &s::view_reset_camera(),
+        s::view_reset_camera(),
+        Command::ZoomFit,
         |s| s.camera.preset(0),
     ));
     tools.append(&flex());

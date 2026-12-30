@@ -157,6 +157,22 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     }
   }
 
+  /// The screen in front has a view that zooms.
+  var zooms: Bool { screen == .simulation || screen == .model }
+
+  /// Zoom the screen in front, by the steps of its buttons.
+  func zoom(_ command: AppCommand) {
+    switch (screen, command) {
+    case (.simulation, .zoomIn): lens.zoom(by: 1.3)
+    case (.simulation, .zoomOut): lens.zoom(by: 1 / 1.3)
+    case (.simulation, .zoomFit): lens.showWholeScene()
+    case (.model, .zoomIn): modelView.camera.scale(1.25)
+    case (.model, .zoomOut): modelView.camera.scale(1 / 1.25)
+    case (.model, .zoomFit): modelView.camera = OrbitCamera()
+    default: break
+    }
+  }
+
   /// A scene can be changed while no robot run uses one.
   var canChangeScene: Bool { !run.running }
 

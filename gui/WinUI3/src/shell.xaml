@@ -22,7 +22,7 @@
    <AppBarButton x:Name="Play" Label="$(cmd.pause)" AccessKey="P" ToolTipService.ToolTip="$(cmd.run_or_pause) (Space)"><AppBarButton.Icon><FontIcon x:Name="PlayIcon" Glyph="&#xE769;"/></AppBarButton.Icon></AppBarButton>
 <AppBarButton x:Name="Stop" Icon="Stop" Label="$(cmd.stop)" AccessKey="X" ToolTipService.ToolTip="$(cmd.stop) (%STOP%)"></AppBarButton>
 <AppBarButton x:Name="Restart" Icon="Refresh" Label="$(cmd.reset)" AccessKey="R" ToolTipService.ToolTip="$(cmd.reset) (%RESTART%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%RESTART.key%" Modifiers="%RESTART.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
-<AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (%STEP%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%STEP.key%" Modifiers="%STEP.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
+<AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (%STEP%)"></AppBarButton>
 <AppBarToggleButton x:Name="SidebarToggle" Icon="DockRight" Label="$(shortcut.robot_sidebar)" IsChecked="True" AccessKey="B" ToolTipService.ToolTip="$(shortcut.robot_sidebar) (%SIDEBAR%)"><AppBarToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="%SIDEBAR.key%" Modifiers="%SIDEBAR.modifiers%"/></AppBarToggleButton.KeyboardAccelerators></AppBarToggleButton>
    <CommandBar.SecondaryCommands>
     <AppBarButton x:Name="Viewer" Label="$(menu.viewer)"/>
@@ -81,10 +81,10 @@
         <Button x:Name="RotateRight" Content="↻" AutomationProperties.Name="$(view.rotate_right)" ToolTipService.ToolTip="$(view.rotate_right)"/>
         <Button x:Name="TiltUp" Content="▲" AutomationProperties.Name="$(view.tilt_up)" ToolTipService.ToolTip="$(view.tilt_up)"/>
         <Button x:Name="TiltDown" Content="▼" AutomationProperties.Name="$(view.tilt_down)" ToolTipService.ToolTip="$(view.tilt_down)"/>
-        <Button x:Name="ModelMinus" Content="−" AutomationProperties.Name="$(view.zoom_out)" ToolTipService.ToolTip="$(view.zoom_out)"/>
+        <Button x:Name="ModelMinus" Content="−" AutomationProperties.Name="$(view.zoom_out)" ToolTipService.ToolTip="$(view.zoom_out) (%ZOOM_OUT%)"/>
         <TextBlock x:Name="ModelPercent" Width="48" TextAlignment="Center" VerticalAlignment="Center"/>
-        <Button x:Name="ModelPlus" Content="+" AutomationProperties.Name="$(view.zoom_in)" ToolTipService.ToolTip="$(view.zoom_in)"/>
-        <Button x:Name="Fit" Content="$(view.fit_short)"/>
+        <Button x:Name="ModelPlus" Content="+" AutomationProperties.Name="$(view.zoom_in)" ToolTipService.ToolTip="$(view.zoom_in) (%ZOOM_IN%)"/>
+        <Button x:Name="Fit" Content="$(view.fit_short)" ToolTipService.ToolTip="$(view.reset_camera) (%ZOOM_FIT%)"/>
         <StackPanel x:Name="BrushPreview" Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(model.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
       </StackPanel>
    </ScrollViewer>
@@ -124,9 +124,9 @@
        <Button x:Name="TurnRight" Content="↷" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.rotate_right)" AutomationProperties.Name="$(view.rotate_right)"/>
        <Border Width="1" Height="16" Background="{ThemeResource OverlayEdge}" Margin="2,0"/>
       </StackPanel>
-      <Button x:Name="Minus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_out)" AutomationProperties.Name="$(view.zoom_out)"><FontIcon Glyph="&#xE738;" FontSize="12"/></Button>
-      <Button x:Name="FitScene" Height="28" Width="52" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.fit)" AutomationProperties.Name="$(view.fit)"><TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Text="100%"/></Button>
-      <Button x:Name="Plus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_in)" AutomationProperties.Name="$(view.zoom_in)"><FontIcon Glyph="&#xE710;" FontSize="12"/></Button>
+      <Button x:Name="Minus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_out) (%ZOOM_OUT%)" AutomationProperties.Name="$(view.zoom_out)"><FontIcon Glyph="&#xE738;" FontSize="12"/></Button>
+      <Button x:Name="FitScene" Height="28" Width="52" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.fit) (%ZOOM_FIT%)" AutomationProperties.Name="$(view.fit)"><TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Text="100%"/></Button>
+      <Button x:Name="Plus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.zoom_in) (%ZOOM_IN%)" AutomationProperties.Name="$(view.zoom_in)"><FontIcon Glyph="&#xE710;" FontSize="12"/></Button>
       <Border Width="1" Height="16" Background="{ThemeResource OverlayEdge}" Margin="2,0"/>
       <ToggleButton x:Name="Follow" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.follow)" AutomationProperties.Name="$(view.follow)"><FontIcon Glyph="&#xE81D;" FontSize="14"/></ToggleButton>
      </StackPanel>

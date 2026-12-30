@@ -38,6 +38,7 @@ struct AppSettingsView: View {
     .formStyle(.grouped)
     .frame(width: 360)
     .fixedSize()
+    .focusedSceneValue(\.appSettingsFront, true)
     .onChange(of: appearance) { appearance.apply() }
   }
 }
