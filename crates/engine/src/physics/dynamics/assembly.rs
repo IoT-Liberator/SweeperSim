@@ -47,7 +47,7 @@ impl Dynamics {
             .find(|j| j.name == "front_bumper_slide")
             .map(|j| j.child)
             .expect("checked by Model::parse");
-        let mut built = add_links(model, bumper_link, &mut bodies, &mut colliders);
+        let mut built = add_links(model, &mut bodies, &mut colliders);
         let coverage = copy_shell(model, bumper_link, &mut built, &mut bodies, &mut colliders);
         let Built { links, parts, part_frames, origin, treads, shoulders: all_shoulders } = built;
         let (mut multibody_joints, handles, stops) = add_joints(model, &links, &bodies);
@@ -182,12 +182,7 @@ struct Built {
 }
 
 /// One body per link, with its colliders.
-fn add_links(
-    model: &Model,
-    bumper_link: usize,
-    bodies: &mut RigidBodySet,
-    colliders: &mut ColliderSet,
-) -> Built {
+fn add_links(model: &Model, bodies: &mut RigidBodySet, colliders: &mut ColliderSet) -> Built {
     let mut links = Vec::new();
     let mut parts = Vec::new();
     let mut part_frames = Vec::new();
@@ -262,13 +257,8 @@ fn add_links(
                 }
             };
             frames.push(com * shape.position);
-            let hooks = if (index == bumper_link && collision.name == "shell") || rolls {
-                ActiveHooks::MODIFY_SOLVER_CONTACTS
-            } else {
-                ActiveHooks::empty()
-            };
             let collider = shape
-                .active_hooks(hooks)
+                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
                 .density(0.0)
                 .friction(collision.mu)
                 .friction_combine_rule(CoefficientCombineRule::Min)

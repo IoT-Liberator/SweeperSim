@@ -53,6 +53,10 @@ impl Coverage {
     }
 }
 
+/// A contact of the chassis or shell farther off than this cannot close
+/// within a step, which would take 2 m/s, m.
+const OUT_OF_REACH: f64 = 0.005;
+
 /// The solver's view of the robot's contacts: the shell's two arcs (see
 /// [`Coverage`]), and the rolling parts' treads and shoulders (see
 /// `Dynamics::new`). A floor box whose top reaches past a shoulder on every
@@ -202,6 +206,9 @@ impl PhysicsHooks for Hooks {
         } else {
             context.collider2
         };
+        let mesh = [context.collider1, context.collider2]
+            .iter()
+            .any(|&c| context.colliders[c].shape().as_trimesh().is_some());
         let Some(rigid) = context.rigid_mut() else {
             return;
         };
@@ -211,6 +218,20 @@ impl PhysicsHooks for Hooks {
             let point = &manifold.points[(contact.contact_id[0] & 0x7fff_ffff) as usize];
             coverage.keeps(collider, if first { point.local_p1 } else { point.local_p2 })
         });
+        // The chassis and shell ride some 10 mm over the floor, inside the
+        // contact prediction distance, so every triangle of a mesh floor
+        // under them becomes a constraint that never pushes. On a finely cut
+        // floor they were most of the solver's work. A mesh manifold that is
+        // all far off and carries no impulse is left out. Boxes are few and
+        // keep theirs: leaving any out reorders the solver's passes.
+        let idle = mesh
+            && rigid.solver_contacts.iter().all(|contact| {
+                let point = &manifold.points[(contact.contact_id[0] & 0x7fff_ffff) as usize];
+                contact.dist > OUT_OF_REACH && point.data.impulse == 0.0
+            });
+        if idle {
+            rigid.solver_contacts.clear();
+        }
     }
 }
 
