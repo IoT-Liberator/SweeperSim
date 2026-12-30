@@ -102,7 +102,7 @@ impl Screen {
                 self.contrast(),
             ),
             seen: self.seen(),
-            consoles: [scrolled("LinuxScroll")?, scrolled("StmScroll")?],
+            consoles: [scrolled("LinuxScroll")?, scrolled("McuScroll")?],
         })
     }
 
