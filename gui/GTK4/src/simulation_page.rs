@@ -14,6 +14,7 @@ use adw::prelude::*;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use gtk::{gio, glib};
+use std::cell::RefCell;
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::drawing::{self, Ink};
 use sweepersim_gui_shared::layers::Layer;
@@ -428,13 +429,19 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
 /// The long form of the label under the pointer.
 fn hover(state: &Shared, twin: &gtk::DrawingArea) {
     let state = state.clone();
+    let latest = RefCell::new(None);
     twin.set_has_tooltip(true);
     twin.connect_query_tooltip(move |area, x, y, keyboard, tooltip| {
-        let ui = state.borrow();
-        let (w, h) = (area.width().into(), area.height().into());
-        let told = ui.run.as_ref().filter(|_| !keyboard).and_then(|run| {
-            sweepersim_gui_shared::drawing::twin_hover(run, w, h, x.into(), y.into())
-        });
+        // GTK also asks from within a change to another widget's tooltip, while
+        // the window holds the state; the latest answer stands until it asks again.
+        if let Ok(ui) = state.try_borrow() {
+            let (w, h) = (area.width().into(), area.height().into());
+            let told = ui.run.as_ref().filter(|_| !keyboard).and_then(|run| {
+                sweepersim_gui_shared::drawing::twin_hover(run, w, h, x.into(), y.into())
+            });
+            latest.replace(told);
+        }
+        let told = latest.borrow();
         tooltip.set_text(told.as_deref());
         told.is_some()
     });
