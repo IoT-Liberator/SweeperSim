@@ -21,7 +21,7 @@ pub use ap_speed::ApSpeed;
 #[cfg(test)]
 pub(crate) use library::{Port, Program};
 
-use super::worker_client::{Client, IpcStats, Start};
+use super::worker_client::{Client, Start};
 use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
@@ -122,7 +122,7 @@ trait Core {
     fn decision(&mut self) -> Result<Option<u32>, Error>;
     fn finish(&mut self) -> Result<QuantumReply, Error>;
     fn restart(&mut self) -> Result<(), Error>;
-    fn cost(&self) -> IpcStats;
+    fn cost(&self) -> HostCost;
     fn describe(&self) -> String;
 }
 
@@ -167,8 +167,8 @@ impl Core for Client {
         Client::restart(self)
     }
 
-    fn cost(&self) -> IpcStats {
-        self.stats
+    fn cost(&self) -> HostCost {
+        self.stats.clone()
     }
 
     fn describe(&self) -> String {
@@ -525,8 +525,7 @@ impl Processor for R16 {
     }
 
     fn report(&self) -> HostCost {
-        let IpcStats { quanta, wait, worker, saturated } = self.core.cost();
-        HostCost { describe: self.core.describe(), quanta, wait, worker, saturated }
+        HostCost { describe: self.core.describe(), ..self.core.cost() }
     }
 }
 

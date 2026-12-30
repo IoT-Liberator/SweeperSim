@@ -82,13 +82,6 @@ pub struct Geometry {
     /// Travel per count, left then right. Signs are calibrated for forward.
     pub metres_per_count: [f64; 2],
     pub max_wheel_m_s: [f64; 2],
-    pub timing: Timing,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Timing {
-    Table,
-    Nominal,
 }
 
 /// Resolve a built-in model and validate the recorded public calibration.
@@ -147,7 +140,6 @@ pub fn recorded_geometry(
         track: get("wheel_track_m")?,
         metres_per_count,
         max_wheel_m_s,
-        timing: Timing::Table,
     })
 }
 

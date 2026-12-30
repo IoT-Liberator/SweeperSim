@@ -322,19 +322,14 @@ impl Matcher {
             self.dropped.fields += 1;
             return;
         }
-        let table = self.geometry.timing == Timing::Table;
-        // A table packet's oldest bin must fit inside the maximum turn
+        // A packet's oldest bin must fit inside the maximum turn
         // duration. Slower but usable packets can arrive during spin-up.
-        let min_speed = if table { 2 * 3 * 3840 / 360 } else { 1 };
+        let min_speed = 2 * 3 * 3840 / 360;
         if packet.speed_q6 < min_speed {
             self.dropped.speed += 1;
             return;
         }
-        let period = if table {
-            (AP_HZ as f64 * 3840.0 / f64::from(packet.speed_q6)).round_ties_even() as u64
-        } else {
-            self.nominal_revolution
-        };
+        let period = (AP_HZ as f64 * 3840.0 / f64::from(packet.speed_q6)).round_ties_even() as u64;
         // One speed word cannot push the silence and gap deadlines far
         // from the board's nominal period. Keep measured intra-packet timing.
         let nominal = self.nominal_revolution;
@@ -661,14 +656,7 @@ impl Matcher {
             packet,
         } in packets
         {
-            let measured_hz = f64::from(packet.speed_q6) / 3840.0;
-            let hz = if self.geometry.timing == Timing::Table {
-                measured_hz
-            } else {
-                sensor.hz
-            };
-            // The nominal ray source turns at its model rate even when
-            // the reported spindle speed thins the packet delivery.
+            let hz = f64::from(packet.speed_q6) / 3840.0;
             let spin = hz * TAU;
             let last = delivery
                 .checked_sub(self.config.latency_ticks)

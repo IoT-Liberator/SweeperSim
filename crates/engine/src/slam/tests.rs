@@ -20,7 +20,6 @@ fn geometry() -> Geometry {
         track: 0.24,
         metres_per_count: [0.00084; 2],
         max_wheel_m_s: [0.55; 2],
-        timing: Timing::Table,
     }
 }
 
@@ -756,11 +755,8 @@ fn wheel_spin_flags_a_gyro_only_interval_without_bumper() {
 }
 
 #[test]
-fn nominal_timing_uses_nominal_optics_and_filters_flagged_returns() {
-    let g = Geometry {
-        timing: Timing::Nominal,
-        ..geometry()
-    };
+fn flagged_returns_are_filtered() {
+    let g = geometry();
     let pose = reference_pose();
     let (end, mut events) = packet_events(
         &Floor::rectangle(),
@@ -768,7 +764,6 @@ fn nominal_timing_uses_nominal_optics_and_filters_flagged_returns() {
         &[300; 2],
         |_| pose,
         |_, packet| {
-            packet.speed_q6 = 205 * 64;
             if packet.slot % 11 == 0 {
                 packet.samples[0].flags = 1;
             }

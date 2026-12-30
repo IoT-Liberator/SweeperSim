@@ -3,7 +3,7 @@
 //! peripherals and nothing else, no guest memory, operating system or emulator.
 
 use sweepersim_error::Error;
-use super::{Core, IpcStats, HZ};
+use super::{Core, HostCost, HZ};
 use crate::library_runner::register_library::{RegisterLibrary, PeripheralBus, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
@@ -188,8 +188,8 @@ impl Core for Library {
         self.program.reset()
     }
 
-    fn cost(&self) -> IpcStats {
-        IpcStats::default()
+    fn cost(&self) -> HostCost {
+        HostCost::default()
     }
 
     fn describe(&self) -> String {
