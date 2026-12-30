@@ -12,7 +12,7 @@ use crate::{
 /// What a session of `config` for `robot` takes: firmware libraries alike on
 /// every robot, the robot's own chips as its class says.
 fn taken(robot: &Robot, config: &SessionConfig) -> &'static [SessionOption] {
-    if config.mode() == Some(RunMode::Native) {
+    if config.mode() == Some(RunMode::FirmwareLibraries) {
         library::TAKES
     } else {
         (class_of(robot.board.as_deref()).takes)(robot, &config.slots)
@@ -40,7 +40,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
     let Some((unused, _)) = asked.into_iter().find(|(option, set)| *set && !takes.contains(option)) else {
         return Ok(());
     };
-    let native = config.mode() == Some(RunMode::Native);
+    let native = config.mode() == Some(RunMode::FirmwareLibraries);
     // Why an option of the Linux processor has nothing to act on.
     let no_linux = match robot.topology() {
         Topology::Direct => Some("this robot takes no option of the S50's board"),

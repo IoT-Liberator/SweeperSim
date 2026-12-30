@@ -2,7 +2,7 @@
 //! The robots: one class for each model. A class puts the model's body in a
 //! room, starts the engines that run its firmware and carries values between
 //! the two. [`class_of`] chooses the class by the board a description names; a
-//! session drives the robot it opens through [`Robot`].
+//! session drives the robot it opens through [`RunningRobot`].
 
 mod custom;
 mod image_lock;
@@ -22,10 +22,10 @@ pub(crate) use library::clock as library_clock;
 pub(crate) const IMAGE_BUTTONS: [&str; 2] = ["start", "dock"];
 
 use crate::{
-    library_runner::engine::{Graph, SceneSpec},
+    library_runner::engine::{LibrarySet, SceneSpec},
     observe::{readouts::Readouts, telemetry::Recorder},
     processor::{Inspect, Inspected},
-    description::Robot as Description,
+    description::Robot,
     session::{
         Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, RobotCommand, SceneState, SessionError, SlotId, SlotImage,
         StampTiming, VirtualTime,
@@ -43,10 +43,10 @@ pub(crate) const RAW_MCU_IMAGE_ONLY: &str = "the emulated MCU loads a raw flash 
 #[derive(Clone)]
 pub(crate) enum Processors {
     /// Firmware libraries in their places.
-    Libraries(Graph),
+    Libraries(LibrarySet),
     /// The chips themselves, emulated or virtualised, each running its image.
     Images {
-        robot: Arc<Description>,
+        robot: Arc<Robot>,
         images: BTreeMap<String, SlotImage>,
         /// The seed of the body's noise.
         seed: u64,
@@ -104,9 +104,9 @@ pub(crate) enum ClassOptions {
 
 impl Setup {
     /// The description of the robot that runs.
-    pub(crate) fn robot(&self) -> &Arc<Description> {
+    pub(crate) fn robot(&self) -> &Arc<Robot> {
         match &self.processors {
-            Processors::Libraries(graph) => &graph.robot,
+            Processors::Libraries(library_set) => &library_set.robot,
             Processors::Images { robot, .. } => robot,
         }
     }
@@ -164,7 +164,7 @@ pub(crate) struct Observed {
 }
 
 /// A robot that runs. It is made on the thread that drives it and stays there.
-pub(crate) trait Robot {
+pub(crate) trait RunningRobot {
     /// The grid on which inputs land and runs end, in ticks. It never changes.
     fn step(&self) -> u64;
     /// How many of `milestone` there have been.
@@ -239,7 +239,7 @@ pub(crate) struct CommandLink {
 }
 
 /// The [`Class::link`] of a robot that takes no commands.
-pub(crate) fn no_link(_: &Description) -> Option<CommandLink> {
+pub(crate) fn no_link(_: &Robot) -> Option<CommandLink> {
     None
 }
 
@@ -254,10 +254,10 @@ pub(crate) struct Class {
     /// What a session of the board's own processors takes, given the robot
     /// and what fills its slots. Sessions of firmware libraries are alike
     /// on every board ([`library::TAKES`]).
-    pub takes: fn(&Description, &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption],
-    pub open: fn(Setup) -> Result<Box<dyn Robot>, String>,
+    pub takes: fn(&Robot, &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption],
+    pub open: fn(Setup) -> Result<Box<dyn RunningRobot>, String>,
     /// The command link of a robot of this description, if it has one.
-    pub link: fn(&Description) -> Option<CommandLink>,
+    pub link: fn(&Robot) -> Option<CommandLink>,
 }
 
 const CLASSES: [&Class; 4] =

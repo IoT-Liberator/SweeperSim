@@ -4,7 +4,7 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{library_map::ToldMap, no_link, Advanced, Class, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
+use super::{library_map::ToldMap, no_link, Advanced, Class, Happening, InputError, Observed, Processors, RunningRobot, SessionOption, Setup};
 use crate::{
     library_runner::engine::{Drawing, Engine, TickReport, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
@@ -27,7 +27,7 @@ pub(super) const fn class(board: &'static str) -> Class {
     Class { board, emulated: false, register_libraries: false, takes: |_, _| &[], open, link: no_link }
 }
 
-fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
+fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
     Ok(Box::new(LibraryRobot::open(setup)?))
 }
 
@@ -94,14 +94,14 @@ pub(super) struct LibraryRobot {
 
 impl LibraryRobot {
     pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
-        let Processors::Libraries(graph) = &setup.processors else {
+        let Processors::Libraries(set) = &setup.processors else {
             return Err("this board's chips run no firmware libraries here".into());
         };
-        let engine = Engine::open(graph, &setup.scene, setup.telemetry.take(), setup.battery_soc, setup.readouts.clone())?;
+        let engine = Engine::open(set, &setup.scene, setup.telemetry.take(), setup.battery_soc, setup.readouts.clone())?;
         Ok(Self {
             engine,
-            processors: graph.robot.processors.clone(),
-            floors: graph.robot.floor_names(),
+            processors: set.robot.processors.clone(),
+            floors: set.robot.floor_names(),
             scene: setup.scene_state,
             sample_ms: setup.sample_ms,
             trace: setup.trace,
@@ -228,7 +228,7 @@ impl Told {
     }
 }
 
-impl Robot for LibraryRobot {
+impl RunningRobot for LibraryRobot {
     fn step(&self) -> u64 {
         tick::PER_MS
     }

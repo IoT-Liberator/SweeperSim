@@ -144,10 +144,10 @@ pub fn state(state: SessionState) -> &'static str {
 
 pub fn mode(mode: RunMode) -> &'static str {
     match mode {
-        RunMode::VendorEmulated => "vendor-emulated",
-        RunMode::CustomEmulated => "custom-emulated",
-        RunMode::Native => "native",
-        RunMode::ProcessorGraph => "processor-graph",
+        RunMode::VendorImages => "vendor-emulated",
+        RunMode::OwnImages => "custom-emulated",
+        RunMode::FirmwareLibraries => "native",
+        RunMode::RegisterLibraries => "processor-set",
     }
 }
 

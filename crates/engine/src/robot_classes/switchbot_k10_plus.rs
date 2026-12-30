@@ -16,7 +16,7 @@ mod session;
 mod tests;
 mod wiring;
 
-use super::{library::LibraryRobot, Class, ClassOptions, CommandLink, Processors, Robot as Session, SessionOption, Setup};
+use super::{library::LibraryRobot, Class, ClassOptions, CommandLink, Processors, RunningRobot, SessionOption, Setup};
 use crate::{
     session::{SlotId, SlotImage},
     observe::{latest_io, readouts::Readouts},
@@ -50,7 +50,7 @@ fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption]
     &[SessionOption::Seed, SessionOption::SampleInterval]
 }
 
-fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
+fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
     if !matches!(setup.options, ClassOptions::None) {
         return Err("this robot takes no option of the S50's board".into());
     }

@@ -336,10 +336,14 @@ pub struct SessionConfig {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RunMode {
-    VendorEmulated,
-    CustomEmulated,
-    Native,
-    ProcessorGraph,
+    /// The robot's own images on emulated processors.
+    VendorImages,
+    /// Images of the caller's own on emulated processors.
+    OwnImages,
+    /// Firmware libraries for every processor.
+    FirmwareLibraries,
+    /// Register libraries for some or all of an emulated board's processors.
+    RegisterLibraries,
 }
 
 impl SessionConfig {
@@ -363,11 +367,11 @@ fn classify_images<'a>(images: impl IntoIterator<Item = &'a SlotImage>) -> Optio
             SlotImage::Custom { .. } => custom = true,
         }
     }
-    if processor { return (!native).then_some(RunMode::ProcessorGraph); }
+    if processor { return (!native).then_some(RunMode::RegisterLibraries); }
     match (native, vendor, custom) {
-        (true, false, false) => Some(RunMode::Native),
-        (false, _, true) => Some(RunMode::CustomEmulated),
-        (false, true, false) => Some(RunMode::VendorEmulated),
+        (true, false, false) => Some(RunMode::FirmwareLibraries),
+        (false, _, true) => Some(RunMode::OwnImages),
+        (false, true, false) => Some(RunMode::VendorImages),
         _ => None,
     }
 }
@@ -387,12 +391,12 @@ mod tests {
         let native = SlotImage::FirmwareLibrary {
             path: "control.dylib".into(),
         };
-        assert_eq!(classify_images([&vendor]), Some(RunMode::VendorEmulated));
+        assert_eq!(classify_images([&vendor]), Some(RunMode::VendorImages));
         assert_eq!(
             classify_images([&vendor, &custom]),
-            Some(RunMode::CustomEmulated)
+            Some(RunMode::OwnImages)
         );
-        assert_eq!(classify_images([&native]), Some(RunMode::Native));
+        assert_eq!(classify_images([&native]), Some(RunMode::FirmwareLibraries));
         assert_eq!(classify_images([&custom, &native]), None);
         assert_eq!(classify_images([]), None);
     }

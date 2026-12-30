@@ -4,7 +4,7 @@ use super::*;
 use crate::library_runner::firmware::test_library;
 use crate::{
     host::{AppSession, HostSettings, RecordInputs},
-    library_runner::engine::{Engine, Graph, SceneSpec},
+    library_runner::engine::{Engine, LibrarySet, SceneSpec},
     session::{SlotId, SlotImage, VirtualDuration},
 };
 
@@ -167,10 +167,10 @@ fn recorded(library: &Path, name: &str) -> Vec<u8> {
 fn started_without_an_app(library: &Path) {
     let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
     let libraries = [("all".to_string(), library.to_path_buf())];
-    let graph = Graph::of(std::sync::Arc::new(robot), &libraries).unwrap();
+    let library_set = LibrarySet::of(std::sync::Arc::new(robot), &libraries).unwrap();
     let scene = format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600));
     let scene = SceneSpec::parse(&scene).unwrap();
-    drop(Engine::open(&graph, &scene, None, None, Default::default()).unwrap());
+    drop(Engine::open(&library_set, &scene, None, None, Default::default()).unwrap());
 }
 
 fn in_a_process_of_its_own() {

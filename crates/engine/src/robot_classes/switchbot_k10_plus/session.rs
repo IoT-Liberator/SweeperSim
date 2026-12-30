@@ -8,8 +8,8 @@ use crate::{
     physics::{disturbances::Disturbance, SPAN},
     processor::{rk3308, Inspect, Inspected},
     description::Role,
-    description::Robot as Description,
-    robot_classes::{image_lock::ImageLock, Advanced, Happening, InputError, Observed, Processors, Robot, Setup, IMAGE_BUTTONS},
+    description::Robot,
+    robot_classes::{image_lock::ImageLock, Advanced, Happening, InputError, Observed, Processors, RunningRobot, Setup, IMAGE_BUTTONS},
     session::*,
     tick,
 };
@@ -31,7 +31,7 @@ const CONSOLE: &str = "console";
 
 /// Added to the kernel's command line: its messages from the start on the port
 /// wired as the service console, which is the console the session shows.
-pub(super) fn bootargs(robot: &Description, slot: &str) -> Result<String, String> {
+pub(super) fn bootargs(robot: &Robot, slot: &str) -> Result<String, String> {
     let port = robot
         .wires
         .get("service_console")
@@ -187,7 +187,7 @@ impl Running {
     }
 }
 
-impl Robot for Running {
+impl RunningRobot for Running {
     fn step(&self) -> u64 {
         tick::PER_MS
     }

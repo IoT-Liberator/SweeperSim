@@ -10,7 +10,7 @@ use crate::{
     robot_classes::{
         image_lock::ImageLock,
         roborock_s50::Options,
-        Advanced, ClassOptions, Happening, InputError, MapRequest, Observed, Processors, Robot, Setup,
+        Advanced, ClassOptions, Happening, InputError, MapRequest, Observed, Processors, RunningRobot, Setup,
     },
     robot_classes::roborock_s50::linux::{self, BootSource, Config, Listener, Publish, Report},
     session::*,
@@ -322,7 +322,7 @@ impl Running {
     }
 }
 
-impl Robot for Running {
+impl RunningRobot for Running {
     /// Inputs land at the first slice at or after their time.
     fn step(&self) -> u64 {
         1

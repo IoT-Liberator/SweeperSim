@@ -2,7 +2,7 @@
 use super::*;
 use super::roborock_s50::Options;
 use crate::{
-    library_runner::engine::{Graph, SceneSpec},
+    library_runner::engine::{LibrarySet, SceneSpec},
     description::ImageKind,
     session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotId, SlotImage, StartPose},
 };
@@ -56,11 +56,11 @@ fn options() -> Options {
 }
 
 /// `model` with one test library as the whole robot.
-fn library_robot(model: &str) -> Box<dyn Robot> {
+fn library_robot(model: &str) -> Box<dyn RunningRobot> {
     let robot = std::sync::Arc::new(crate::description::resolve_value(model).unwrap().robot);
     let library = crate::library_runner::firmware::test_library("set_once");
-    let graph = Graph::of(robot, &[("all".to_string(), library.clone())]).unwrap();
-    let setup = setup(Processors::Libraries(graph));
+    let library_set = LibrarySet::of(robot, &[("all".to_string(), library.clone())]).unwrap();
+    let setup = setup(Processors::Libraries(library_set));
     let class = class_of(setup.robot().board.as_deref());
     let opened = (class.open)(setup).unwrap();
     std::fs::remove_file(library).unwrap();
@@ -128,7 +128,7 @@ fn every_model_has_its_class() {
             let processors = match images.values().next() {
                 // One test library serves as the whole robot.
                 Some(SlotImage::FirmwareLibrary { path }) => {
-                    Processors::Libraries(Graph::of(robot.clone(), &[("all".to_string(), path.clone())]).unwrap())
+                    Processors::Libraries(LibrarySet::of(robot.clone(), &[("all".to_string(), path.clone())]).unwrap())
                 }
                 _ => Processors::Images { robot: robot.clone(), images, seed: 0 },
             };

@@ -7,7 +7,7 @@ use crate::observe::readouts::Readouts;
 use crate::library_runner::stuck_library;
 use crate::{
     physics::disturbances::Disturbance,
-    robot_classes::{Class, Happening, InputError, Robot, Setup},
+    robot_classes::{Class, Happening, InputError, RunningRobot, Setup},
     session::*,
     tick,
 };
@@ -175,7 +175,7 @@ struct Owner<'a> {
     shared: &'a Shared,
     commands: &'a mut dyn Commands,
     manner: Manner,
-    robot: Box<dyn Robot>,
+    robot: Box<dyn RunningRobot>,
     /// Where an app's sums of the true poses are kept.
     readouts: Arc<Readouts>,
     /// Where the robot stands.
@@ -197,7 +197,7 @@ impl<'a> Owner<'a> {
     fn new(
         shared: &'a Shared,
         commands: &'a mut dyn Commands,
-        robot: Box<dyn Robot>,
+        robot: Box<dyn RunningRobot>,
         readouts: Arc<Readouts>,
         manner: Manner,
         pace: Pace,

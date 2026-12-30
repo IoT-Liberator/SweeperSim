@@ -7,7 +7,7 @@ use super::session_loop::{RobotPlan, Scheduled};
 use super::*;
 use crate::{
     processor::{Inspect, Inspected},
-    robot_classes::{Advanced, Class, Happening, InputError, Observed, Processors, Robot, Setup},
+    robot_classes::{Advanced, Class, Happening, InputError, Observed, Processors, RunningRobot, Setup},
 };
 use std::{
     num::{NonZeroU32, NonZeroU64},
@@ -22,7 +22,7 @@ struct FakeRobot {
     scene: Arc<SceneState>,
 }
 
-impl Robot for FakeRobot {
+impl RunningRobot for FakeRobot {
     fn step(&self) -> u64 {
         crate::tick::PER_MS
     }
@@ -70,11 +70,11 @@ enum FakeFault {
     Closing,
 }
 
-fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn Robot>, String> {
+fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn RunningRobot>, String> {
     Ok(Box::new(FakeRobot { ms: 0, fault, scene: setup.scene_state }))
 }
 
-const fn class(open: fn(Setup) -> Result<Box<dyn Robot>, String>) -> Class {
+const fn class(open: fn(Setup) -> Result<Box<dyn RunningRobot>, String>) -> Class {
     Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open, link: |_| None }
 }
 const RUNS: Class = class(|setup| fake(setup, FakeFault::Nothing));
@@ -141,7 +141,7 @@ fn handle_planned(capabilities: Capabilities, end: Option<u64>, plan: RobotPlan)
     Handle::new(HandleParts {
         id: SessionId::from_serial(7).unwrap(),
         role: SessionRole::Independent,
-        mode: RunMode::Native,
+        mode: RunMode::FirmwareLibraries,
         config: config(end),
         capabilities,
         plan,
@@ -364,7 +364,7 @@ fn configuration_is_validated_before_anything_loads() {
     let host = EngineHost::new(HostSettings::default());
     let session = host.create(SessionRole::Independent, native_config(&scene, &library)).unwrap();
     let info = session.info().unwrap();
-    assert_eq!((info.mode, info.state), (RunMode::Native, SessionState::Created));
+    assert_eq!((info.mode, info.state), (RunMode::FirmwareLibraries, SessionState::Created));
     assert_eq!(info.capabilities.deadlines, DeadlineSupport::Any { resolution: VirtualDuration(MS) });
 
     let mut wrong_robot = native_config(&scene, &library);
@@ -411,7 +411,7 @@ fn configuration_is_validated_before_anything_loads() {
         unicorn_worker: Some(library.clone()),
     });
     let session = equipped.create(SessionRole::Independent, emulated.clone()).unwrap();
-    assert_eq!(session.info().unwrap().mode, RunMode::VendorEmulated);
+    assert_eq!(session.info().unwrap().mode, RunMode::VendorImages);
     // The AP speed is for an emulated AP; a native session refuses it.
     assert!(ApSpeed::parse("4").unwrap().is_default() && ApSpeed::default().to_string() == "4");
     let slower = |mut config: SessionConfig| {
@@ -433,7 +433,7 @@ fn configuration_is_validated_before_anything_loads() {
         let provider = if local_ap { &host } else { &equipped };
         let created = provider.create(SessionRole::Independent, graph).unwrap();
         let info = created.info().unwrap();
-        assert_eq!(info.mode, RunMode::ProcessorGraph);
+        assert_eq!(info.mode, RunMode::RegisterLibraries);
         assert_eq!(info.state, SessionState::Created);
         for (name, local) in [("ap", local_ap), ("mcu", local_mcu)] {
             let slot = &info.capabilities.slots[&SlotId(name.into())];

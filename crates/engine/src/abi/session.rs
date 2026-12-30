@@ -142,7 +142,7 @@ fn open(config: &Value) -> Result<AppSession, String> {
         shim_dir: optional("shim_dir"),
         unicorn_worker: optional("unicorn_worker"),
     };
-    let record = recording(config, session.mode() != Some(RunMode::Native))?;
+    let record = recording(config, session.mode() != Some(RunMode::FirmwareLibraries))?;
     let events = descriptor(config, "events_descriptor")?;
     let session = AppSession::open(session, host, record)?;
     if let Some(file) = events {

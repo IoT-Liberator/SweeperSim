@@ -17,16 +17,16 @@ mod peripheral_words;
 
 pub(crate) use options::Options;
 
-use super::{library::LibraryRobot, no_link, Class, Processors, Robot, SessionOption, Setup};
+use super::{library::LibraryRobot, no_link, Class, Processors, RunningRobot, SessionOption, Setup};
 use crate::{
-    description::Robot as Description,
+    description::Robot,
     session::{SlotId, SlotImage},
 };
 use std::collections::BTreeMap;
 
 /// The Linux processor brings its options with it; the MCU alone publishes
 /// samples at an interval a session may choose.
-fn takes(robot: &Description, images: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption] {
+fn takes(robot: &Robot, images: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption] {
     use SessionOption::*;
     let [linux, _] = crate::host::board_slots(robot);
     match images.get(&SlotId(linux)) {
@@ -49,7 +49,7 @@ pub(crate) const PIN_CHANNELS: [&str; 14] = [
 
 pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, takes, open, link: no_link };
 
-fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
+fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
         Processors::Images { robot, images, .. } if !images.contains_key(&crate::host::board_slots(robot)[0]) => {

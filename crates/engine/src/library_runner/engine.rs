@@ -32,7 +32,7 @@ use crate::observe::readouts::Readouts;
 /// Immutable wiring for one robot in one world. Each launch or reset
 /// loads every library afresh.
 #[derive(Clone)]
-pub(crate) struct Graph {
+pub(crate) struct LibrarySet {
     pub robot: Arc<crate::description::Robot>,
     /// Each processor that runs a library, the navigating one first: its
     /// name (or `all`), its role and the file.
@@ -49,7 +49,7 @@ pub(crate) struct Graph {
     pub seed: u64,
 }
 
-impl Graph {
+impl LibrarySet {
     /// A library in each processor's slot, or one in the slot `all`, as
     /// the engine's rules take them.
     pub(crate) fn of(robot: Arc<crate::description::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, String> {
@@ -251,30 +251,30 @@ impl SceneSpec {
 
 /// The header of a recording: what a replay must know and what identifies
 /// the run.
-fn header(graph: &Graph, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, String> {
+fn header(library_set: &LibrarySet, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, String> {
     let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
-    let link = graph.link.as_ref().map_or_else(|| "off".into(), |l| {
+    let link = library_set.link.as_ref().map_or_else(|| "off".into(), |l| {
         format!("baud={},latency_us={},jitter_us={},seed={}", l.baud, l.latency_us, l.jitter_us, l.seed)
     });
-    let slots: Vec<&str> = graph.libraries.iter().map(|l| l.0.as_str()).collect();
+    let slots: Vec<&str> = library_set.libraries.iter().map(|l| l.0.as_str()).collect();
     let fixed = [
         ("engine", crate::VERSION.to_string()),
         ("step_ns", "1000000".into()),
-        ("robot", graph.robot.name.clone()),
-        ("robot_id", graph.robot.model.profile.to_string()),
+        ("robot", library_set.robot.name.clone()),
+        ("robot_id", library_set.robot.model.profile.to_string()),
         ("slots", slots.join(",")),
         ("link", link),
         ("from_step", spec.from_ms.to_string()),
     ];
     let mut header: Vec<(String, String)> = fixed.into_iter().map(|(key, value)| (key.into(), value)).collect();
-    for (name, _, path) in &graph.libraries {
+    for (name, _, path) in &library_set.libraries {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         header.push((format!("library.{name}"), hash(&bytes)));
     }
     if let Some(soc) = soc {
         header.push(("battery_soc".into(), soc.to_string()));
     }
-    header.extend(graph.identity.iter().map(|(key, value)| (key.to_string(), value.clone())));
+    header.extend(library_set.identity.iter().map(|(key, value)| (key.to_string(), value.clone())));
     Ok(header)
 }
 
@@ -384,7 +384,7 @@ struct Wires<'a> {
 
 pub(crate) mod replay;
 
-/// The native robot: its controller graph and the shared physics, advanced one
+/// The native robot: its controller set and the shared physics, advanced one
 /// 1 ms control tick at a time by its owning thread. Virtual time is the
 /// tick count; nothing here reads the wall clock except the profile.
 pub(crate) struct Engine {
@@ -414,53 +414,53 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    /// Load the graph's libraries into a world, which records telemetry into
+    /// Load the set's libraries into a world, which records telemetry into
     /// `recorder`. `soc` is the pack's charge at time zero for the board model;
     /// `readouts` is where its physics publishes.
     pub(crate) fn open(
-        graph: &Graph,
+        library_set: &LibrarySet,
         scene: &SceneSpec,
         recorder: Option<crate::observe::telemetry::Recorder>,
         soc: Option<f64>,
         readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         // Two processors are wired to each other; one has nobody to talk to.
-        let link = match graph.libraries.len() {
-            2 => Some(graph.link.clone().unwrap_or_default()),
-            _ if graph.link.is_some() => return Err("one processor has no processor link".into()),
+        let link = match library_set.libraries.len() {
+            2 => Some(library_set.link.clone().unwrap_or_default()),
+            _ if library_set.link.is_some() => return Err("one processor has no processor link".into()),
             _ => None,
         };
         let mut processors = Vec::new();
-        for (slot, (processor, role, file)) in graph.libraries.iter().enumerate() {
-            let kept = graph.storage.as_ref().map(|dir| dir.join(format!("{processor}.bin")));
+        for (slot, (processor, role, file)) in library_set.libraries.iter().enumerate() {
+            let kept = library_set.storage.as_ref().map(|dir| dir.join(format!("{processor}.bin")));
             let initial = match &kept {
                 Some(kept) if kept.is_file() => std::fs::read(kept).map_err(|e| format!("persistent storage: {e}"))?,
                 _ => Vec::new(),
             };
             let seat = firmware::Seat {
-                robot: &graph.robot,
+                robot: &library_set.robot,
                 processor,
                 role: *role,
-                seed: graph.seed,
+                seed: library_set.seed,
                 step_ns: 1_000_000,
                 storage: &initial,
-                peer: link.as_ref().map(|link| (graph.libraries[1 - slot].0.as_str(), link.baud)),
+                peer: link.as_ref().map(|link| (library_set.libraries[1 - slot].0.as_str(), link.baud)),
             };
             processors.push(Firmware::start(file, &seat, kept)?);
         }
         let mut tape = None;
-        if let Some(spec) = &graph.record {
+        if let Some(spec) = &library_set.record {
             let robots: Vec<_> = processors.iter().map(Firmware::told).collect();
-            let written = tape.insert(Tape::open(spec, &header(graph, spec, soc)?, &robots)?);
+            let written = tape.insert(Tape::open(spec, &header(library_set, spec, soc)?, &robots)?);
             for (slot, firmware) in processors.iter().enumerate() {
                 written.storage(slot as u8, firmware.storage())?;
             }
         }
-        let mut engine = Self::world(&graph.robot, scene, recorder, processors, soc, readouts)?;
+        let mut engine = Self::world(&library_set.robot, scene, recorder, processors, soc, readouts)?;
         engine.tape = tape;
         engine.link = link.map(Link::new);
-        if graph.seed != 0 {
-            engine.world.reseed(graph.seed);
+        if library_set.seed != 0 {
+            engine.world.reseed(library_set.seed);
         }
         Ok(engine)
     }
