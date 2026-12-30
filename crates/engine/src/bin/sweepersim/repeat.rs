@@ -6,7 +6,7 @@
 use sweepersim_error::{Context, Error};
 use super::scene::Scene;
 use super::record::Record;
-use super::{exit, Exit};
+use super::{exit, options::RunSpec, Exit};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -154,9 +154,8 @@ fn options(args: &[String]) -> Result<Options, Error> {
             "--beside" => o.beside.push(value()?.into()),
             // Each run has its own seed and recording, and none may hand
             // anything on to the next.
-            "--seed" | "--output" | "--storage" | "--record-inputs" | "--record-slam" => {
-                return Err(Error::refused(format!("{arg} is not for repeated runs")))
-            }
+            "--seed" | "--output" | "--storage" | "--record-inputs" | "--record-slam" => return Err(not_repeated(arg)),
+            _ if arg.starts_with("--seed=") || arg.starts_with("--output=") => return Err(not_repeated(arg)),
             _ => o.run.push(arg.clone()),
         }
     }
@@ -164,6 +163,22 @@ fn options(args: &[String]) -> Result<Options, Error> {
         return Err(Error::refused("--runs N is required"));
     }
     Ok(o)
+}
+
+fn not_repeated(option: &str) -> Error {
+    Error::refused(format!("{option} is not for repeated runs"))
+}
+
+/// Where the runs share a file or a directory, however it was named: as a flag
+/// of either spelling, or in the run file.
+fn shared(spec: &RunSpec) -> Result<(), Error> {
+    let written = [("--storage", &spec.storage), ("--record-inputs", &spec.record_inputs), ("--record-slam", &spec.record_slam)];
+    written.iter().find(|(_, path)| path.is_some()).map_or(Ok(()), |(option, _)| Err(not_repeated(option)))
+}
+
+/// Where the runs start: a robot that begins on its station is seated there.
+fn start_of(spec: &RunSpec, scene: &Scene, robot: &RobotFacts) -> Result<[f64; 3], Error> {
+    Ok(spec.start.or(robot.seated_start(scene.station_at())?).unwrap_or(scene.start))
 }
 
 /// One run in a process of its own, as `sweepersim run` does it.
@@ -192,17 +207,18 @@ pub fn run(args: &[String]) -> Exit {
 fn repeat(args: &[String]) -> Result<Exit, Error> {
     let o = options(args)?;
     let spec = super::options::parse(&o.run)?;
+    shared(&spec)?;
     if spec.duration.is_none() {
         return Err(Error::refused("--for is required: the runs are compared over the same time"));
     }
-    let path = spec.scene.ok_or_else(|| Error::refused("--scene FILE is required"))?;
+    let path = spec.scene.clone().ok_or_else(|| Error::refused("--scene FILE is required"))?;
     let scene = Arc::new(Scene::from_file(&path).context(path.display())?);
-    let value = match spec.robot.or_else(super::environment_robot) {
+    let value = match spec.robot.clone().or_else(super::environment_robot) {
         Some(value) => value,
         None => robot_model(None)?.id,
     };
     let robot = robot_facts(&value)?;
-    let start = spec.start.unwrap_or(scene.start);
+    let start = start_of(&spec, &scene, &robot)?;
     let read = |name: String, file: &Path| -> Result<(String, Figures), Error> {
         let text = std::fs::read_to_string(file).context(file.display())?;
         let figures = figures(&text, scene.clone(), &robot, start).context(file.display())?;
@@ -322,6 +338,25 @@ mod tests {
         assert!((got.distance_m - 0.5).abs() < 1e-9 && got.covered_m2 > 0.0);
         // Believed 0.8 m ahead of the start, truly 0.5 m.
         assert!((got.pose_error_m.unwrap() - 0.3).abs() < 1e-3);
+    }
+
+    #[test]
+    fn what_the_runs_would_share_is_refused_in_every_spelling() {
+        let spec = |text: &str| super::super::options::parse(&text.split(' ').map(String::from).collect::<Vec<_>>()).unwrap();
+        for given in ["--storage=d", "--record-inputs=f", "--record-slam f"] {
+            assert!(shared(&spec(given)).is_err(), "{given}");
+        }
+        assert!(shared(&spec("--for 9s")).is_ok());
+        assert!(options(&["--runs".into(), "2".into(), "--seed=1".into()]).is_err());
+    }
+
+    #[test]
+    fn runs_of_a_robot_that_starts_docked_are_measured_from_its_seat() {
+        let scene = Scene::from_file(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes/bathroom/bathroom.json"))).unwrap();
+        let robot = robot_facts("switchbot_k10_plus").unwrap();
+        let seat = robot.seated_start(scene.station_at()).unwrap().unwrap();
+        assert_eq!(start_of(&RunSpec::default(), &scene, &robot).unwrap(), seat);
+        assert_ne!(seat, scene.start);
     }
 
     #[test]
