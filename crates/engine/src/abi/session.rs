@@ -118,7 +118,9 @@ fn descriptor(config: &Value, key: &str) -> Result<Option<File>, String> {
 
 /// The telemetry file, where one is given.
 fn recording(config: &Value, board: bool) -> Result<Option<Recording>, String> {
-    // Power is recorded from an emulated board, where the launch or the settings ask.
+    // Power is recorded from an emulated board when asked for: by `record_power`,
+    // the way in for a program that writes the configuration, or by the variable,
+    // for whoever starts the macOS app from a shell (docs/telemetry.md).
     let asked = config["record_power"] == true || std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
     let power = board && asked;
     Ok(descriptor(config, "record_descriptor")?.map(|file| Recording { file, power }))

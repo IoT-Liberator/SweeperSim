@@ -173,7 +173,7 @@ fn main() {
             let mut config = config("roborock_s50", scene, json!({"ap": {"register_library": ap}, "mcu": {kind: mcu}}));
             config["end_ns"] = json!(nanoseconds(seconds));
             // With power, so that more is compared.
-            std::env::set_var("SWEEPERSIM_TELEMETRY_POWER", "1");
+            config["record_power"] = json!(true);
             let files = vec![
                 record(&mut config, "events_descriptor", events),
                 record(&mut config, "record_descriptor", telemetry),
