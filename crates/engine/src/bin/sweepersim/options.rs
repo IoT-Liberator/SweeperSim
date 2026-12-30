@@ -34,7 +34,7 @@
 //!
 //! Relative paths in a file are relative to the file. Flags override it.
 
-use sweepersim_error::{Context, Error, Kind};
+use sweepersim_error::{Context, Error};
 use sweepersim_engine::host::{LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs};
 use sweepersim_engine::session::*;
 use std::{
@@ -293,8 +293,9 @@ fn triple(text: &str) -> Result<[f64; 3], Error> {
     }
 }
 
-/// Apply one setting by its flag name (without dashes, `-` or `_`).
-fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), Error> {
+/// Apply one setting by its flag name (without dashes, `-` or `_`). `false`:
+/// no setting has the name.
+fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool, Error> {
     let text = |value: &Value| match value {
         Value::Text(text) => Ok(text.clone()),
         Value::Number(n) => Ok(n.to_string()),
@@ -406,12 +407,12 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
             // [processors.SLOT] library = FILE, or registers = FILE
             let table = name.strip_prefix("processors.").and_then(|rest| rest.rsplit_once('.'));
             let Some((slot, kind @ ("library" | "registers"))) = table else {
-                return Err(Error::unsupported(format!("unknown setting {name}")));
+                return Ok(false);
             };
             fill(spec, slot, Filled { registers: kind == "registers", file: path(&value)? })?;
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 const SWITCHES: [&str; 4] = ["trace", "map-saving", "registers", "no-stand-in"];
@@ -464,7 +465,10 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
             }
             for (key, value) in read_file(Path::new(&file))? {
                 let base = Path::new(&file).parent().map(Path::to_path_buf).unwrap_or_default();
-                set(&mut spec, &key, value, &base).context(&file)?;
+                if !set(&mut spec, &key, value, &base).context(&file)? {
+                    let key = key.replace('-', "_");
+                    return Err(Error::refused(format!("{file}: unknown setting {key}")));
+                }
             }
         } else if name == "command-at" && inline.is_none() {
             // The one option of two words.
@@ -493,9 +497,9 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
     }
     // Flags win over the file wherever they appear.
     for (name, value) in flags {
-        set(&mut spec, &name, value, Path::new("")).map_err(|e| {
-            if e.kind() == Kind::Unsupported { Error::refused(unknown(&name)) } else { Error::refused(format!("--{e}")) }
-        })?;
+        if !set(&mut spec, &name, value, Path::new("")).map_err(|e| Error::refused(format!("--{e}")))? {
+            return Err(Error::refused(unknown(&name)));
+        }
     }
     Ok(spec)
 }
