@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! ARM physical timer instruction hooks for the single-core R16 runner.
-//! Python and Unicorn access the shared state on the same emulation thread.
+//! The worker and Unicorn access the shared state on the same emulation thread.
 
 use std::ffi::{c_int, c_void};
 use std::slice;
@@ -70,6 +70,9 @@ unsafe extern "C" fn access(uc: *mut c_void, pc: u64, _size: u32, data: *mut c_v
             state.deadline = state.value.wrapping_add(u64::from(value));
         }
         ok
+    } else if op == 0xEE1E0F12 {
+        // CNTP_TVAL: what is left to the deadline, negative once it has passed.
+        uc_reg_write(uc, hook.r0, &(state.deadline.wrapping_sub(state.value) as u32)) == 0
     } else if op == 0xEE1E3F32 {
         value = state.control | if state.value >= state.deadline { 4 } else { 0 };
         uc_reg_write(uc, hook.r0 + 3, &value) == 0
