@@ -2,6 +2,7 @@
 //! The robot's own map, read from guest memory and worded for the apps.
 
 use super::*;
+use crate::encoding::base64;
 use crate::host::{MAP_EMPTY, MAP_NONE, MAP_OK, MAP_UNREADABLE};
 
 pub(super) struct MapDump {
@@ -372,18 +373,4 @@ pub(super) fn encode_rooms(grid: &[u8], plane: &[u8]) -> Option<String> {
         seen.count_ones(),
         base64(&runs)
     ))
-}
-
-/// Standard base64 with padding.
-pub(super) fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let byte = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
-        let n = byte(0) << 16 | byte(1) << 8 | byte(2);
-        for i in 0..4 {
-            text.push(if i <= chunk.len() { DIGITS[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' });
-        }
-    }
-    text
 }

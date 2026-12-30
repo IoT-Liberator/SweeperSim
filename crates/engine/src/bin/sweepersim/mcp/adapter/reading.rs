@@ -270,7 +270,7 @@ impl Adapter {
             reply["svg"] = json!(String::from_utf8_lossy(&bytes));
         } else {
             // Picked up by the wire layer as an image content block.
-            reply["_image"] = json!(render::base64(&bytes));
+            reply["_image"] = json!(sweepersim_engine::encoding::base64(&bytes));
         }
         Ok(reply)
     }

@@ -14,20 +14,13 @@ pub use grid::{GridView, CELL, SIZE};
 pub use search::Quality;
 use search::Window;
 
-use crate::sensors::lidar::Sensor;
+use crate::{derived::wrap, sensors::lidar::Sensor};
 use motion::{MotionExtent, Odometry};
-use std::{
-    collections::VecDeque,
-    f64::consts::{PI, TAU},
-};
+use std::{collections::VecDeque, f64::consts::TAU};
 
 pub const AP_HZ: u64 = crate::processor::allwinner_r16::HZ;
 pub const MS: u64 = AP_HZ / 1000;
 pub const LDS_SLOTS: u8 = 90;
-
-pub fn wrap(yaw: f64) -> f64 {
-    (yaw + PI).rem_euclid(TAU) - PI
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {

@@ -10,6 +10,7 @@ mod abi;
 pub mod derived;
 mod description;
 mod dock;
+pub mod encoding;
 /// The engine's sentences, generated from `gui/strings`.
 #[allow(dead_code)]
 mod messages {
@@ -61,8 +62,3 @@ pub use physics::duty_replay::replay_s50 as replay_duty;
 /// The version of this SweeperSim, as the file `VERSION` says: what every
 /// program and package shows.
 pub const VERSION: &str = include_str!("../../../VERSION").trim_ascii();
-
-/// FNV-1a 64, the identity of files named in a recording. Not a security hash.
-pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3))
-}

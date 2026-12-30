@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Replay a recorded sensor stream through the simulator's SLAM algorithm.
 use sweepersim_engine::{
+    encoding::base64,
     slam::{self, Config, Estimate, GridView, Input, Matcher, Motion, AP_HZ, SIZE},
     slam_record::{self, Record},
 };
@@ -576,21 +577,4 @@ fn encode_grid(grid: GridView<'_>) -> Option<String> {
         y1 - y0 + 1,
         base64(&runs)
     ))
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let byte = |i| u32::from(chunk.get(i).copied().unwrap_or(0));
-        let n = byte(0) << 16 | byte(1) << 8 | byte(2);
-        for i in 0..4 {
-            text.push(if i <= chunk.len() {
-                DIGITS[(n >> (18 - 6 * i)) as usize & 63] as char
-            } else {
-                '='
-            });
-        }
-    }
-    text
 }

@@ -199,7 +199,7 @@ impl EngineHost {
                     Some(_) => return invalid("native samples are whole milliseconds"),
                 };
                 options::check(&choice.robot, config)?;
-                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::fnv1a64(bytes));
+                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
                     .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
                 let identity = vec![

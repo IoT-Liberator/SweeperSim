@@ -342,7 +342,7 @@ impl<W: Write> Recorder<W> {
         let (ta, pa) = self.poses[at - 1];
         let (tb, pb) = self.poses[at];
         let f = (mcu_tick - i128::from(ta)) as f64 / (i128::from(tb) - i128::from(ta)) as f64;
-        let turn = (pb[2] - pa[2] + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        let turn = crate::derived::wrap(pb[2] - pa[2]);
         Some(([pa[0] + f * (pb[0] - pa[0]), pa[1] + f * (pb[1] - pa[1]), pa[2] + f * turn], false))
     }
 

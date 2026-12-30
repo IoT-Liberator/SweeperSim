@@ -252,7 +252,7 @@ impl SceneSpec {
 /// The header of a recording: what a replay must know and what identifies
 /// the run.
 fn header(graph: &Graph, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, String> {
-    let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::fnv1a64(bytes));
+    let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
     let link = graph.link.as_ref().map_or_else(|| "off".into(), |l| {
         format!("baud={},latency_us={},jitter_us={},seed={}", l.baud, l.latency_us, l.jitter_us, l.seed)
     });

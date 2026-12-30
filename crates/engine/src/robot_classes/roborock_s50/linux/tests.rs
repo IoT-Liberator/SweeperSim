@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use crate::encoding::base64;
 use crate::sensors::lidar::{LDS_DATA_RPM, LDS_NOMINAL_RPM};
 
 #[test]
@@ -530,15 +531,6 @@ fn link_clock_and_control_bytes() {
     assert_eq!(link.sample_sync(48_000), 0.0);
     assert_eq!(link.sample_sync(72_000), 1_000.0);
     assert_eq!(link.sync_peak_us, 1_000.0);
-}
-
-#[test]
-fn base64_is_the_standard_alphabet_with_padding() {
-    let cases = [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy")];
-    for (plain, coded) in cases {
-        assert_eq!(base64(plain.as_bytes()), coded);
-    }
-    assert_eq!(base64(&[0xfb, 0xff, 0xbf]), "+/+/");
 }
 
 /// A grid with 70 free cells on row 600 from column 500, a wall at (510,

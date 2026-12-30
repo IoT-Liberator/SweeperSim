@@ -6,6 +6,7 @@
 use super::world::{self, Chassis, Packaged, Plan};
 use crate::scene::{pose, Scene, DOCK};
 use serde_json::{json, Value};
+use sweepersim_engine::encoding::{fnv1a64, fnv1a64_continued, FNV1A64_EMPTY};
 use sweepersim_engine::PACKAGED_SCENES;
 use std::{
     path::{Component, Path, PathBuf},
@@ -495,8 +496,7 @@ fn outside() -> Fail {
 }
 
 pub fn digest(bytes: &[u8]) -> String {
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
-    format!("fnv1a64:{hash:016x}")
+    format!("fnv1a64:{:016x}", fnv1a64(bytes))
 }
 
 /// [`digest`] of a file too large to hold in memory.
@@ -504,13 +504,13 @@ fn file_digest(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
     let mut file = std::fs::File::open(path)?;
     let mut block = vec![0u8; 1 << 20];
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    let mut hash = FNV1A64_EMPTY;
     loop {
         let n = file.read(&mut block)?;
         if n == 0 {
             return Ok(format!("fnv1a64:{hash:016x}"));
         }
-        hash = block[..n].iter().fold(hash, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
+        hash = fnv1a64_continued(hash, &block[..n]);
     }
 }
 
