@@ -238,7 +238,7 @@ pub struct ProgressRow {
     pub ns: u64,
     /// Seconds the run has been running.
     pub wall_s: f64,
-    /// Virtual seconds for each of the last second.
+    /// Virtual seconds run in each second of wall time, over the last one.
     pub speed: f64,
     /// How far the two processors' clocks are apart.
     pub gap_ms: f64,

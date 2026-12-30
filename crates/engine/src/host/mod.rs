@@ -6,7 +6,7 @@
 //! Each session owns its robot on one thread (`sweepersim-robot`) behind a
 //! mailbox; client calls are validated against the published state and
 //! capabilities. Several sessions can exist in one process, each with its own
-//! robot, with a process-wide limit on the map dump directory.
+//! robot.
 
 mod app_session;
 mod capabilities;

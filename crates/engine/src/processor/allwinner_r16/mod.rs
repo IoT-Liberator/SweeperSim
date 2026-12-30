@@ -68,11 +68,11 @@ const SLEPT: Point = Point(u32::MAX - 12);
 const TRACE: Point = Point(u32::MAX - 11);
 /// Bytes a port has sent: this and the port's number.
 const SENT: u32 = u32::MAX - 8;
-const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
+const WORKER_PROGRAM: &str = "sweepersim-unicorn-worker";
 
 /// Where the worker that emulates the chip is.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, Error> {
-    super::worker_client::locate(DIRECTORY_PROGRAM, explicit, "SWEEPERSIM_UNICORN_WORKER")
+    super::worker_client::locate(WORKER_PROGRAM, explicit, "SWEEPERSIM_UNICORN_WORKER")
 }
 
 /// The points every slice reads: what [`Processor::get`] and

@@ -369,8 +369,8 @@ pub(crate) fn code(share: f64) -> u16 {
 /// on APB1.
 fn clocked(mcu: &Mcu, number: u8) -> bool {
     let (register, bit) = match number {
-        1 => (0x4002_1018, 14),
-        n => (0x4002_101c, 15 + n),
+        1 => (outputs::APB2, 14),
+        n => (outputs::APB1, 15 + n),
     };
     peek(mcu, register) & (1 << bit) != 0
 }

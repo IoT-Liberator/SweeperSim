@@ -279,8 +279,6 @@ fn rotate(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 }
 
 // ── Full model ──────────────────────────────────────────────────────
-// Some values are read only by tests until the engine models what they
-// describe (switch ranges, proximity cones, sensor noise).
 
 /// The mechanical description of a robot as its SDF file gives it. Poses
 /// are `[x, y, z, roll, pitch, yaw]`.

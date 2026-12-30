@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! How much guest code the emulated R16 runs per slice.
 
+use sweepersim_error::Error;
+
 /// Code a slice of 0.5 ms of AP time buys at `--ap-speed 1`: the scale of
 /// [`ApSpeed`], not its default.
-use sweepersim_error::Error;
 const SLICE_BYTES: i64 = 400_000;
 
 /// The default AP speed, in thousandths: N = 4. The vendor's SLAM really runs
