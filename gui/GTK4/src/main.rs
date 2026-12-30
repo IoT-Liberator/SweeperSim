@@ -3,7 +3,6 @@
 mod appended;
 mod awake;
 mod compare_window;
-mod controls;
 mod dock;
 mod dots;
 mod draw;
@@ -19,6 +18,7 @@ mod refresh;
 mod renderer;
 mod scenes;
 mod self_test;
+mod setup;
 mod simulation_page;
 mod standing;
 mod widgets;

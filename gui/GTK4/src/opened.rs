@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A file dropped on the window or named on the command line: a scene opens, a
 //! robot's description is offered in the session settings.
-use crate::controls::settings;
+use crate::setup::settings;
 use crate::widgets::off_thread;
 use crate::Shared;
 use adw::prelude::*;

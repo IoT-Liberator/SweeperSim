@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main menu, the window's actions and their shortcuts.
 
-use crate::controls::{choose, settings};
+use crate::setup::{choose, settings};
 use crate::dock::Analyzer;
 use crate::inspector::show_inspector;
 use crate::scenes::Scenes;

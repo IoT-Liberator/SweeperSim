@@ -21,6 +21,7 @@ mod self_test;
 mod setup;
 mod simulation_page;
 mod stage;
+mod standing;
 mod tool_windows;
 mod window;
 use crate::panels::{FOCUS, MODEL, PHYSICS};

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//! The session settings form and the file dialog.
 use crate::widgets::{button, bx, label, off_thread, pad, scroll};
 use crate::{board_file, Shared};
 use adw::prelude::*;

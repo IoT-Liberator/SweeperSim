@@ -556,10 +556,7 @@ fn show_screen(
         refreshed: Instant::now(),
         drawing: Default::default(),
         frames: 0,
-        stage: crate::stage::Stage {
-            counting: test.is_some(),
-            ..Default::default()
-        },
+        stage: Default::default(),
         drag: None,
         frames_at_last_step: 0,
         script: match test {
@@ -578,6 +575,7 @@ fn show_screen(
         followed: [crate::dock::Followed::START; 2],
         compare,
     };
+    screen.stage.counting = test.is_some();
     screen.scene_canvas.load(opened.mesh);
     screen.show_preferences()?;
     screen.drive_sliders()?;

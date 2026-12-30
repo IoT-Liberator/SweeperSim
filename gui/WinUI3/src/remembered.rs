@@ -9,7 +9,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, RoutedEventHandler};
 use std::path::PathBuf;
 use sweepersim_gui_shared::preferences::{Appearance, Frame};
-use sweepersim_gui_shared::{standing, strings as s};
+use sweepersim_gui_shared::strings as s;
 use windows_core::{Interface, Result, HSTRING};
 
 /// The app's own folder for what it keeps.
@@ -178,22 +178,5 @@ impl Screen {
             menu.Append(&forget)?;
         }
         Ok(())
-    }
-
-    /// The overlay over the scene while a session starts or one failed to.
-    pub(crate) fn show_standing(&self) -> Result<()> {
-        let failure = self.host.failure();
-        let failure = failure.map(|why| (self.host.lacks_scene(), why));
-        let words = standing(self.host.starting(), failure);
-        self.show(
-            "Standing",
-            self.view == crate::panels::SIM && words.is_some(),
-        )?;
-        let Some(words) = words else { return Ok(()) };
-        self.show("Spinner", words.loading)?;
-        self.show("StandingWays", !words.loading)?;
-        self.block("StandingTitle", &words.title)?;
-        self.block("StandingWhy", &words.why)?;
-        self.show("StandingWhy", !words.loading)
     }
 }
