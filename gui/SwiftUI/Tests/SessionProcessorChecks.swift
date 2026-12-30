@@ -179,15 +179,12 @@ extension SessionChecks {
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
     // Exercise both public S50 execution modes in independent sessions.
-    guard let dir = ProcessInfo.processInfo.environment["SWEEPERSIM_NODE_EXAMPLE_DIR"] else { return }
-    let libraries = URL(fileURLWithPath: dir)
+    // The example libraries lie beside the runtime library, as in the bundle.
+    let libraries = runtime.deletingLastPathComponent()
     let edge = String(repeating: "#", count: 40)
     let inside = "#" + String(repeating: ".", count: 38) + "#"
     let scene = scratch.appendingPathComponent("room")
     try Data(("lidar 40 40 0.1 2 2 0 " + edge + String(repeating: inside, count: 38) + edge).utf8).write(to: scene)
-    let desktop = scratch.appendingPathComponent("gui/SwiftUI")
-    try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
-    try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
     let bundled = BundledImages(firmware: nil, linuxRoot: nil)
     try await checkCloudInPause(bundled: bundled, scene: scene)
     for board in [false, true] {
