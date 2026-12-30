@@ -73,3 +73,5 @@ The board probe needs your own images and a saved preset. It presses Start at 12
 ```sh
 target/release/sweepersim-gtk --last-board --record NEW_FILE.tlm --power --self-test board
 ```
+
+`tools/package/linux/ui-check.py APP` uses the built app or a package as a person does: keys, menus and dialogs on a virtual display while the pointer moves, checked through the accessibility tree. On a computer with podman, `tools/package/linux/ui-check-podman.sh SweeperSim-X.Y.Z-linux-x86_64.AppImage` runs it in a Fedora container; the packages it needs are listed there.

@@ -35,6 +35,13 @@ jobs:
             cargo test --release --locked -p sweepersim-unicorn-worker -- --ignored --test-threads=1
           SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/macos" \
             cargo test --release --locked -p sweepersim-engine --lib the_r16_ -- --ignored --test-threads=1
+      - name: Run the bundle's command line
+        run: |
+          app="$PWD/dist/SweeperSim.app/Contents"
+          cd "$RUNNER_TEMP"
+          HOME="$(mktemp -d)" bash "$GITHUB_WORKSPACE/tools/package/cli-check.sh" \
+            "$app/Frameworks/libminimal_universal.dylib" "$app/Resources/scenes/default/house.json" \
+            "$app/Resources/bin/sweepersim"
       - name: Verify the bundle and make the disk image
         id: dmg
         run: |
@@ -112,7 +119,8 @@ jobs:
             mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts adwaita-mono-fonts rust cargo gcc gcc-c++ \
             make patch ninja-build cmake tar gzip curl flatpak binutils file glib2-devel gdk-pixbuf2 \
             gettext glibc-langpack-en appstream appstream-compose desktop-file-utils \
-            xorg-x11-server-Xvfb xdotool dbus-daemon
+            xorg-x11-server-Xvfb xdotool dbus-daemon \
+            at-spi2-core python3-gobject
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -166,6 +174,21 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' bash tools/package/linux/start-check.sh \
             "target/dist/SweeperSim-$(cat VERSION)-linux-x86_64.AppImage" --appimage-extract-and-run
+          # By a link named sweepersim the image is the command line. The run
+          # names a library and a scene, taken out of the image for it.
+          image="$PWD/target/dist/SweeperSim-$(cat VERSION)-linux-x86_64.AppImage"
+          dir=$(mktemp -d)
+          ln -s "$image" "$dir/sweepersim"
+          (cd "$dir" && "$image" --appimage-extract 'usr/lib/sweepersim/*' >/dev/null)
+          inside="$dir/squashfs-root/usr/lib/sweepersim"
+          APPIMAGE_EXTRACT_AND_RUN=1 bash tools/package/cli-check.sh \
+            "$inside/libminimal_universal.so" "$inside/scenes/default/house.json" "$dir/sweepersim"
+      # Menus, shortcuts and dialogs of the real app, with the pointer moving.
+      - name: Use the app
+        timeout-minutes: 5
+        run: |
+          python3 -B tools/package/linux/ui-check.py \
+            "target/dist/SweeperSim-$(cat VERSION)-linux-x86_64.AppImage" --appimage-extract-and-run
       - name: Start the Flatpak
         run: |
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/runtime"
@@ -174,6 +197,10 @@ jobs:
           flatpak install --user -y "target/dist/SweeperSim-$(cat VERSION)-linux-x86_64.flatpak"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash tools/package/linux/start-check.sh \
             flatpak run org.iot_liberator.SweeperSim
+          inside=/app/lib/sweepersim
+          dbus-run-session -- bash tools/package/cli-check.sh "$inside/libminimal_universal.so" \
+            "$inside/scenes/default/house.json" \
+            flatpak run --command=sweepersim org.iot_liberator.SweeperSim
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux
