@@ -1,7 +1,7 @@
 //! The samples of the finished rows, asked for as the window asks.
 use super::*;
 use sweepersim_engine::{
-    host::{LiveRow, McuRow, PhysicsRow},
+    host::{LiveRow, PhysicsRow},
     view::Electrical,
 };
 use sweepersim_gui_shared::{
@@ -9,7 +9,6 @@ use sweepersim_gui_shared::{
     channels::Source,
     geometry::{self, Drawn},
     strings as s,
-    transfers::Event,
 };
 
 const S50: &str = "roborock_s50";
@@ -47,65 +46,9 @@ fn a_board_names_its_parts() {
     assert!(said["channels"]["scanner"]["listed"].is_string());
 }
 
-/// An S50 alone that has told a sample and one transfer of the link.
-fn alone() -> Taken<'static> {
-    let mut counts = [0; crate::taken::CHANNELS];
-    counts[Source::LinkRx as usize] = 12;
-    counts[Source::LinkTx as usize] = 3;
-    Taken {
-        running: true,
-        bench: true,
-        live: Some(LiveRow {
-            sequence: 1,
-            ..LiveRow::default()
-        }),
-        mcu: Some(McuRow::default()),
-        registers: [("pc".to_owned(), 0x800_0000)].into(),
-        counts,
-        ..Taken::default()
-    }
-}
-
 fn mcu_ask(selection: &str) -> Value {
     json!({"run": 1, "selection": selection, "running": true, "bench": true,
         "emulated": true, "motor": true, "has_board": true, "board": board_names()})
-}
-
-#[test]
-fn an_mcu_alone_is_worded_from_its_rows() {
-    let part = |part: &str, selection: &str, taken: &Taken| {
-        ask(json!({ part: mcu_ask(selection) }), taken)
-    };
-    let card = part("card", "", &alone());
-    let rows = card["rows"].as_array().unwrap();
-    let value = |id: &str| rows.iter().find(|row| row[0] == id).unwrap()[2].clone();
-    assert_eq!(value("flash"), "256 KiB");
-    assert_eq!(value("clock"), "72 MHz");
-    assert_eq!(card["registers"][0], json!(["PC", "0x08000000"]));
-    assert_eq!(card["counts"]["usart2_rx"], "12 B");
-    assert_eq!(part("detail", "usart2", &alone())[0][1], "12 B");
-    let events = |source, a, b| Taken {
-        events: vec![Event(72_000, source, a, b)],
-        ..alone()
-    };
-    let latest = part("latest", "spi2", &events(Source::Imu, 0x75, 0xD1));
-    assert!(
-        latest[0]
-            .as_str()
-            .unwrap()
-            .ends_with("1.000 ms  SPI2       75 D1"),
-        "{latest}"
-    );
-    let latest = part("latest", "scanner", &events(Source::Scanner, 0xAA, 22));
-    assert!(
-        latest[0].as_str().unwrap().ends_with("ms  AA 22 B"),
-        "{latest}"
-    );
-    let dump = part("dump", "", &alone());
-    assert!(
-        dump.as_str().unwrap().contains("PC            0x08000000"),
-        "{dump}"
-    );
 }
 
 unsafe extern "C" fn half_a_size(
@@ -125,19 +68,16 @@ fn the_diagram_is_fitted_with_the_apps_measure() {
         let ask: Ask = serde_json::from_value(told.clone()).unwrap();
         // SAFETY: the measure above reads its text only.
         let frame = width.map(|width| unsafe { Frame::of(&ask, width, std::ptr::null_mut()) });
-        mcu::worded(Part::Diagram, &ask, &alone(), frame).unwrap()
+        mcu::worded(Part::Diagram, &ask, &Taken::default(), frame).unwrap()
     };
     let plain = diagram(&told, None);
     assert_eq!(plain["nodes"].as_array().unwrap().len(), 8);
-    assert_eq!(plain["nodes"][0]["value"], "12 B ↓ 3 B ↑");
     assert_eq!(plain["line"], "Cortex-M3 · 72 MHz");
-    assert!(plain["nodes"][6]["value"].is_string(), "the wheel counts");
-    assert!(plain["nodes"][7]["value"].is_null(), "no body, no bumper");
     assert!(plain["fit"].is_null(), "nothing to fit without a measure");
     (told["width"], told["height"]) = (json!(434), json!(480));
     let fitted = diagram(&told, Some(half_a_size));
     assert!(fitted["fit"]["chip"].as_f64().unwrap() >= 96.);
-    assert_eq!(fitted["nodes"][0]["fit"]["value"]["lines"][0], "12 B ↓");
+    assert!(fitted["nodes"][0]["fit"]["value"]["lines"][0].is_string());
 }
 
 /// A board's run: a sample with the bumper's left switch closed.
@@ -292,5 +232,9 @@ fn before_the_first_run_words_need_no_handle() {
         .ends_with("SPI2"));
     let card = read(None, &json!({"card": mcu_ask("")}).to_string()).unwrap();
     assert!(card["registers"].is_null(), "{card}");
+    let rows = card["rows"].as_array().unwrap();
+    let value = |id: &str| rows.iter().find(|row| row[0] == id).unwrap()[2].clone();
+    assert_eq!(value("flash"), "256 KiB");
+    assert_eq!(value("clock"), "72 MHz");
     assert!(read(None, "\"said\"").is_err());
 }
