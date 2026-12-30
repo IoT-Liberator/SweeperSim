@@ -34,6 +34,8 @@ pub(crate) struct Wiring {
     /// station for each volt there.
     pub dock_voltage: Point,
     pub dock_divider: f64,
+    /// Volts at the converter's input away from a station.
+    pub dock_idle: f64,
     /// Asserted while the charger sees a station.
     pub dock_supply: Level,
     /// Asserted while the software lets the charger charge.
@@ -110,6 +112,7 @@ impl Wiring {
             pack_divider: number("switch", "pack_divider")?,
             dock_voltage: circuit(&mut wires, "dock_voltage")?,
             dock_divider: number("switch", "dock_divider")?,
+            dock_idle: number("switch", "dock_idle")?,
             dock_supply: level(&mut wires, "dock_supply")?,
             charge_enable: level(&mut wires, "charge_enable")?,
             charge,

@@ -84,8 +84,11 @@
     <!-- Parts beside the processor: name, part, the chip's places, options.
          Unconfirmed: the voltages of the floor sensors (`dark`, `floor`), the
          dividers in front of the pack's and the station's voltage (the latter
-         chosen so that 24 V reads what the software takes for a station) and
-         the scanner module. Measured on
+         chosen so that 24 V reads inside the range the software accepts) and
+         the scanner module. `dock_idle`, the volts on that converter input away
+         from a station, is derived: a K10+ cleaning a room reports no fault of
+         it, which its software does outside 430 to 550 of 1023 at 1.8 V; 0.86 V
+         is 489. Measured on
          a K10+: where the scanner's angles start (`zero`, degrees clockwise from
          forward).
          Floor sensors: the device tree names four converter inputs, the running
@@ -99,7 +102,7 @@
     <sim:circuits>
       <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>
       <sim:circuit processor="linux">clock hym8563 I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00</sim:circuit>
-      <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11 dock_divider=28</sim:circuit>
+      <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11 dock_divider=28 dock_idle=0.86</sim:circuit>
       <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 active=low dark=0.2 floor=1.4</sim:circuit>

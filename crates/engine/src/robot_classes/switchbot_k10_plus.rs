@@ -523,7 +523,8 @@ impl SwitchbotK10Plus {
                     self.contact = contact;
                     level(chip, w.dock_supply, contact);
                     let station_v = self.world.charging.as_ref().map_or(0.0, |c| c.battery.input_v);
-                    chip.set(w.dock_voltage, Value::Numbers(vec![station_v / w.dock_divider]));
+                    let line_v = if contact { station_v / w.dock_divider } else { w.dock_idle };
+                    chip.set(w.dock_voltage, Value::Numbers(vec![line_v]));
                     self.show_pack_voltage();
                 }
                 Change::Span => {
