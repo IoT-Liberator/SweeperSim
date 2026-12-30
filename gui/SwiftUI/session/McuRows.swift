@@ -120,7 +120,7 @@ extension RobotRun {
     input.facts.registers = input.bench?.registers ?? [:]
     input.facts.core = robot.motion?.core
     input.facts.chip = robot.motion?.chip
-    if part == .card || part == .detail || part == .diagram, let key = mcuRecording.channels[.keys]?.last {
+    if part == .card || part == .detail || part == .diagram, let key = transfers(.keys, upTo: .max, limit: 1).rows.last {
       input.facts.key_event = [UInt64(key.tick), UInt64(key.a)]
     }
     input.facts.linux_chip = robot.linux?.chip
