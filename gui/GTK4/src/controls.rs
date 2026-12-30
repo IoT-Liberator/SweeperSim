@@ -9,6 +9,7 @@ use gtk::Orientation::Vertical as V;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::settings::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Setup};
 use sweepersim_gui_shared::strings as s;
@@ -19,19 +20,27 @@ use sweepersim_gui_shared::{catalog, Settings};
 pub(crate) fn choose(
     win: &adw::ApplicationWindow,
     title: &str,
-    folder: bool,
-    save: bool,
+    kind: FileDialog,
     f: impl Fn(PathBuf) + 'static,
 ) {
     let dlg = gtk::FileDialog::builder().title(title).build();
+    if let Some((name, pattern)) = kind.filter() {
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(&name));
+        filter.add_pattern(&pattern);
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        dlg.set_filters(Some(&filters));
+    }
+    dlg.set_initial_name(kind.proposed_name().as_deref());
     let done = move |result: Result<gio::File, glib::Error>| {
         if let Some(path) = result.ok().and_then(|v| v.path()) {
             f(path)
         }
     };
-    if folder {
+    if kind == FileDialog::BootFolder {
         dlg.select_folder(Some(win), gio::Cancellable::NONE, done)
-    } else if save {
+    } else if kind.saves() {
         dlg.save(Some(win), gio::Cancellable::NONE, done)
     } else {
         dlg.open(Some(win), gio::Cancellable::NONE, done)
@@ -42,17 +51,32 @@ fn path_row(
     win: &adw::ApplicationWindow,
     form: &gtk::Box,
     title: &str,
-    folder: bool,
-    save: bool,
+    kind: FileDialog,
+    error: &gtk::Label,
 ) -> (gtk::ListBox, adw::EntryRow) {
     let entry = adw::EntryRow::builder().title(title).build();
     let title = title.to_owned();
     let w = win.downgrade();
     let dst = entry.downgrade();
+    let error = error.clone();
     let browse = button(&s::btn_browse(), move || {
         if let (Some(win), Some(e)) = (w.upgrade(), dst.upgrade()) {
-            choose(&win, &title, folder, save, move |path| {
-                e.set_text(&path.to_string_lossy())
+            let error = error.clone();
+            choose(&win, &title, kind, move |path| {
+                if kind != FileDialog::Recording {
+                    return e.set_text(&path.to_string_lossy());
+                }
+                let (e, error) = (e.clone(), error.clone());
+                off_thread(
+                    move || FileDialog::chosen_recording(path),
+                    move |chosen| match chosen {
+                        Ok(path) => {
+                            error.set_label("");
+                            e.set_text(&path.to_string_lossy());
+                        }
+                        Err(why) => error.set_label(&why),
+                    },
+                );
             })
         }
     });
@@ -144,8 +168,8 @@ impl Processors {
                 ]
             };
             for &file in slot {
-                let folder = file == File::BootDirectory;
-                let (list, entry) = path_row(win, form, &file.title(), folder, false);
+                let (list, entry) =
+                    path_row(win, form, &file.title(), FileDialog::of(file), &error);
                 let note = label("", "caption");
                 note.set_wrap(true);
                 form.append(&note);
@@ -200,8 +224,7 @@ impl Processors {
             choose(
                 &win,
                 &s::settings_robot_model(),
-                false,
-                false,
+                FileDialog::Robot,
                 move |path| {
                     let value = path.to_string_lossy().into_owned();
                     let (p, read) = (p.clone(), value.clone());
@@ -490,8 +513,6 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     let form = bx(V, 10);
     pad(&form, 18);
     let house = house_picker(&form);
-    let (_, scene) = path_row(win, &form, &s::settings_scene_path(), false, false);
-    link_house(&house, &scene);
     let save_row = adw::ActionRow::builder()
         .title(&s::settings_paths_row())
         .subtitle(&s::settings_paths_save_tip())
@@ -510,13 +531,27 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     pad(&error, 12);
     error.connect_label_notify(|error| error.set_visible(!error.label().is_empty()));
     toolbar.add_top_bar(&error);
+    let (_, scene) = path_row(
+        win,
+        &form,
+        &s::settings_scene_path(),
+        FileDialog::Scene,
+        &error,
+    );
+    link_house(&house, &scene);
     let processors = Processors::new(
         win,
         &form,
         error.clone(),
         vec![power.clone().upcast(), save_group.clone().upcast()],
     );
-    let (_, record) = path_row(win, &form, &s::settings_new_recording(), false, true);
+    let (_, record) = path_row(
+        win,
+        &form,
+        &s::settings_new_recording(),
+        FileDialog::Recording,
+        &error,
+    );
     form.append(&power);
     form.append(&save_group);
     form.append(&hint);

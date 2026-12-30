@@ -12,6 +12,7 @@ pub mod consoles;
 pub mod drawing;
 mod electrical;
 mod engine_run;
+pub mod file_dialog;
 pub mod geometry;
 pub mod inspector;
 mod joined_meshes;

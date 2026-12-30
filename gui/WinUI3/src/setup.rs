@@ -6,6 +6,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
 use std::path::PathBuf;
 use sweepersim_gui_shared::catalog;
+use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::settings::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Row as ProcessorRow, Setup};
 use windows::Foundation::{IReference, PropertyValue};
@@ -17,7 +18,8 @@ use windows::Win32::{
     },
     UI::Shell::{
         Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, IFileDialog,
-        FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+        FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+        SIGDN_FILESYSPATH,
     },
 };
 
@@ -44,33 +46,38 @@ fn combo(row: &ProcessorRow) -> &'static str {
 fn board_file() -> PathBuf {
     Settings::board_file(&config_folder())
 }
-/// The files a field's dialog shows.
-fn file_types(field: &str) -> Option<&'static str> {
+/// The dialog of a field, or of an export button.
+fn dialog_of(field: &str) -> FileDialog {
     match field {
-        "Scene" => Some("*.json"),
-        "Robot" => Some("*.sdf"),
-        "Whole" | "Mcu" | "Nav" => Some("*.dll"),
-        "ExportScan" | "ExportEvents" => Some("*.csv"),
-        _ => None,
+        "Scene" => FileDialog::Scene,
+        "Robot" => FileDialog::Robot,
+        "Record" => FileDialog::Recording,
+        "ExportScan" => FileDialog::ScanCsv,
+        "ExportEvents" => FileDialog::TransfersCsv,
+        _ => File::ALL
+            .into_iter()
+            .find(|&file| element(file) == field)
+            .map_or(FileDialog::Image, FileDialog::of),
     }
 }
-/// Ask for `field`'s path, on the calling thread; `owner` is the window the
-/// dialog belongs to. Keep it off the thread that draws, which must go on.
-fn choose(owner: isize, field: &str) -> std::result::Result<Option<String>, String> {
+/// Ask for the path of a file of `kind`, on the calling thread; `owner` is the
+/// window the dialog belongs to. Keep it off the thread that draws, which must
+/// go on.
+fn choose(owner: isize, kind: FileDialog) -> std::result::Result<Option<PathBuf>, String> {
     let said = |e: windows_core::Error| e.message().to_string();
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
             .ok()
             .map_err(said)?;
-        let chosen = dialog(HWND(owner as *mut _), field).map_err(said);
+        let chosen = dialog(HWND(owner as *mut _), kind).map_err(said);
         CoUninitialize();
         chosen
     }
 }
-fn dialog(owner: HWND, field: &str) -> Result<Option<String>> {
+fn dialog(owner: HWND, kind: FileDialog) -> Result<Option<PathBuf>> {
     unsafe {
         let dlg: IFileDialog = CoCreateInstance(
-            if matches!(field, "Record" | "ExportScan" | "ExportEvents") {
+            if kind.saves() {
                 &FileSaveDialog
             } else {
                 &FileOpenDialog
@@ -79,25 +86,28 @@ fn dialog(owner: HWND, field: &str) -> Result<Option<String>> {
             CLSCTX_INPROC_SERVER,
         )?;
         let mut flags = dlg.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
-        if field == "Boot" {
+        if kind == FileDialog::BootFolder {
             flags |= FOS_PICKFOLDERS;
         }
-        if field.starts_with("Export") {
-            dlg.SetDefaultExtension(windows_core::w!("csv"))?;
-            dlg.SetFileName(if field == "ExportScan" {
-                windows_core::w!("lidar.csv")
-            } else {
-                windows_core::w!("events.csv")
-            })?;
+        // A run takes no recording that is there: replacing one is not offered.
+        if kind == FileDialog::Recording {
+            flags &= !FOS_OVERWRITEPROMPT;
         }
         dlg.SetOptions(flags)?;
-        if let Some(types) = file_types(field) {
-            let types = HSTRING::from(types);
-            let shown = windows_core::PCWSTR(types.as_ptr());
+        if let Some(name) = kind.proposed_name() {
+            dlg.SetFileName(&HSTRING::from(name))?;
+        }
+        if let Some((name, pattern)) = kind.filter() {
+            let (name, pattern) = (HSTRING::from(name), HSTRING::from(pattern));
             dlg.SetFileTypes(&[COMDLG_FILTERSPEC {
-                pszName: shown,
-                pszSpec: shown,
+                pszName: windows_core::PCWSTR(name.as_ptr()),
+                pszSpec: windows_core::PCWSTR(pattern.as_ptr()),
             }])?;
+            if kind.saves() {
+                // Added to a name typed without one.
+                let extension = HSTRING::from(pattern.to_string().trim_start_matches("*."));
+                dlg.SetDefaultExtension(&extension)?;
+            }
         }
         if let Err(e) = dlg.Show(Some(owner)) {
             if e.code().0 as u32 == 0x800704c7 {
@@ -109,7 +119,7 @@ fn dialog(owner: HWND, field: &str) -> Result<Option<String>> {
         let ptr = item.GetDisplayName(SIGDN_FILESYSPATH)?;
         let value = ptr.to_string();
         CoTaskMemFree(Some(ptr.0.cast()));
-        value.map(Some).map_err(fail)
+        value.map(|path| Some(path.into())).map_err(fail)
     }
 }
 impl Screen {
@@ -348,12 +358,10 @@ impl Screen {
     }
     /// Ask where, then write the scans or the events there.
     fn export(&mut self, scans: bool) -> Result<()> {
-        let (owner, field) = (
-            self.owner()?,
-            if scans { "ExportScan" } else { "ExportEvents" },
-        );
+        let owner = self.owner()?;
+        let kind = dialog_of(if scans { "ExportScan" } else { "ExportEvents" });
         self.off_thread(
-            move || choose(owner, field),
+            move || choose(owner, kind),
             move |screen, chosen| {
                 let path = match chosen {
                     Ok(Some(path)) => path,
@@ -367,12 +375,9 @@ impl Screen {
                 let end = screen.analyzer_cursor.follow(&screen.root, &screen.sim)?;
                 let csv = screen.sim.csv(scans, mcu, linux, end);
                 screen.off_thread(
-                    move || std::fs::write(path, csv()),
+                    move || kind.export(path, &csv()),
                     |screen, written| {
-                        screen.host.problem = written
-                            .err()
-                            .map(|e| s::error_csv(&e.to_string()))
-                            .unwrap_or_default();
+                        screen.host.problem = written.err().unwrap_or_default();
                         Ok(())
                     },
                 );
@@ -384,10 +389,19 @@ impl Screen {
     /// Ask for the path of the field `name`.
     fn pick_path(&mut self, name: &'static str) -> Result<()> {
         let owner = self.owner()?;
+        let kind = dialog_of(name);
         self.off_thread(
-            move || choose(owner, name),
+            move || {
+                let chosen = choose(owner, kind)?;
+                match chosen {
+                    Some(path) if kind == FileDialog::Recording => {
+                        FileDialog::chosen_recording(path).map(Some)
+                    }
+                    chosen => Ok(chosen),
+                }
+            },
             move |screen, chosen| match chosen {
-                Ok(Some(path)) => screen.path(name)?.SetText(&HSTRING::from(path)),
+                Ok(Some(path)) => screen.path(name)?.SetText(&HSTRING::from(path.as_os_str())),
                 Ok(None) => Ok(()),
                 Err(e) => screen.hint(&e),
             },
@@ -399,7 +413,8 @@ impl Screen {
         let owner = self.owner()?;
         self.off_thread(
             move || {
-                let chosen = choose(owner, "Robot")?;
+                let chosen = choose(owner, FileDialog::Robot)?
+                    .map(|file| file.to_string_lossy().into_owned());
                 if let Some(file) = &chosen {
                     catalog::read(file)?;
                 }
@@ -420,10 +435,10 @@ impl Screen {
     pub(crate) fn open_chooser(&mut self) -> Result<()> {
         let owner = self.owner()?;
         self.off_thread(
-            move || choose(owner, "Scene"),
+            move || choose(owner, FileDialog::Scene),
             |screen, chosen| {
                 match chosen {
-                    Ok(Some(file)) => screen.open_scene_file(file.into()),
+                    Ok(Some(file)) => screen.open_scene_file(file),
                     Ok(None) => {}
                     Err(e) => screen.host.problem = e,
                 }
