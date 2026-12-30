@@ -26,16 +26,27 @@ struct RobotRecord {
   /// What a caller that names no robot gets.
   static var first: RobotRecord { all[0] }
 
-  static let all: [RobotRecord] = {
+  /// The list, read once; why it cannot be, for the window to say.
+  static let read: Result<[RobotRecord], Error> = Result {
+    try load(folder: folder, robots: RobotCatalog.builtIn.get().map(\.name))
+  }
+  /// Empty only where `read` failed, which the app's start shows instead of
+  /// going on.
+  static var all: [RobotRecord] { (try? read.get()) ?? [] }
+
+  /// The list in `folder`, its lines named by `robots`, which the engine lists
+  /// in the registry's order. A package without it, or with one that does not
+  /// match, is incomplete.
+  static func load(folder: URL, robots: [String]) throws -> [RobotRecord] {
+    let broken = RobotCatalog.Failure(errorDescription: L.errorIncompleteApp)
     guard let list = try? String(contentsOf: folder.appendingPathComponent("registry.tsv"), encoding: .utf8)
-    else { fatalError("Missing robots/registry.tsv") }
-    guard let robots = try? RobotCatalog.builtIn.get() else { fatalError("The engine lists no robots") }
+    else { throw broken }
     let lines = list.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
-    // The catalog lists the robots in the order of the registry.
-    return zip(lines, robots).map { line, robot in
+    guard !lines.isEmpty, lines.count == robots.count else { throw broken }
+    return try zip(lines, robots).map { line, name in
       let fields = line.split(separator: "\t").map(String.init)
-      guard fields.count == 5, let id = UInt32(fields[0]) else { fatalError("Bad robot list entry: \(line)") }
-      return RobotRecord(id: id, directory: fields[1], title: fields[4], name: robot.name)
+      guard fields.count == 5, let id = UInt32(fields[0]) else { throw broken }
+      return RobotRecord(id: id, directory: fields[1], title: fields[4], name: name)
     }
-  }()
+  }
 }

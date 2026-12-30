@@ -272,6 +272,14 @@ private struct SceneOverlays: View {
         }
       }
       Spacer(minLength: 0)
+      if let hint = ui.firstRunHint, mode != .alone {
+        Label(hint, systemImage: "play.fill")
+          .font(.title3)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, 14).padding(.vertical, 8)
+          .glassEffect(.regular, in: Capsule())
+          .padding(.bottom, 8)
+      }
       HStack(alignment: .bottom) {
         if run.tellsMap && mode == .scene { RobotMapInset(ui: ui, run: run) }
         Spacer(minLength: 0)

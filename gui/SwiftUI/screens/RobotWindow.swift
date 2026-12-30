@@ -93,6 +93,10 @@ struct RobotWindow: View {
         }
       }
     }
+    .dropDestination(for: URL.self) { urls, _ in
+      // The first that the window can take.
+      _ = urls.contains { ui.open($0) }
+    }
     .onAppear { ui.loadScene() }
     .onChange(of: run.running) { _, started in
       guard started else { return }
@@ -174,7 +178,7 @@ struct RobotToolbar: ToolbarContent {
       Menu {
         SpeedMenuItems(run: run)
       } label: {
-        Text(speedTitle(run.askedSpeed))
+        Text(Units.speed(run.askedSpeed))
       }
       .menuIndicator(.visible)
       .help(run.controls?.pace == false ? "\(L.cmdSpeed)\n\(L.runFixedSpeed)" : L.cmdSpeed)
@@ -209,8 +213,6 @@ struct RobotToolbar: ToolbarContent {
   }
 }
 
-private func speedTitle(_ speed: Double) -> String { String(format: "%g×", speed) }
-
 private func screenTip(_ screens: [RobotScreen]) -> String {
   screens.map { L.cmdTip(action: $0.title, shortcut: $0.command.label) }.joined(separator: ", ")
 }
@@ -229,7 +231,7 @@ struct SpeedMenuItems: View {
   var body: some View {
     let fixed = run.controls?.pace == false
     Picker(L.cmdSpeed, selection: fixed ? .constant(1.0) : $run.speed) {
-      ForEach(RobotUI.speeds, id: \.self) { Text(speedTitle($0)).tag($0) }
+      ForEach(RobotUI.speeds, id: \.self) { Text(Units.speed($0)).tag($0) }
     }
     .pickerStyle(.inline).labelsHidden()
     .disabled(fixed)

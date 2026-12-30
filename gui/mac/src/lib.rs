@@ -10,5 +10,6 @@ mod mcu;
 mod names;
 mod pages;
 mod run;
+mod shell;
 
 use sweepersim_engine as _;

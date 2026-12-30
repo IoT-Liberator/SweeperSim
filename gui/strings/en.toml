@@ -22,6 +22,7 @@ license = "Licensed under the Apache License 2.0. The separate sweepersim-unicor
 family_short = "Part of the IoT-Liberator family"
 robots = "Robots"
 repository = "SweeperSim on GitHub"
+notices = { text = "Third-party notices", title = "Third-Party Notices", comment = "Opens the file of the licences of what the program is built from" }
 
 [screen]
 simulation = "Simulation"
@@ -52,6 +53,7 @@ open_scene = { text = "Open scene…", title = "Open Scene…" }
 scene = "Scene"
 remove_from_list = { text = "Remove from list", title = "Remove from List" }
 viewer = { text = "Recording viewer…", title = "Recording Viewer…" }
+guide = { text = "Getting started", title = "Getting Started", comment = "The Help entry that opens the guide in a browser" }
 export_lidar = { text = "Export LiDAR CSV…", title = "Export LiDAR CSV…" }
 export_transfers = { text = "Export transfers CSV…", title = "Export Transfers CSV…" }
 inspector_window = { text = "Robot inspector…", title = "Robot Inspector…" }
@@ -72,6 +74,8 @@ zoom_out = { text = "Zoom out", title = "Zoom Out" }
 zoom_fit = { text = "Zoom to fit", title = "Zoom to Fit" }
 inspect = "Inspect"
 scan_csv = "Scan CSV"
+open_recent = { text = "Open recent", title = "Open Recent", comment = "A submenu of the scenes opened lately" }
+clear_recent = { text = "Clear menu", title = "Clear Menu", comment = "Empties the list of recent scenes" }
 
 [shortcut]
 switch_view = { text = "Switch view", title = "Switch View" }
@@ -208,6 +212,7 @@ options = "Scene options and scopes"
 more = "More scene controls"
 
 [scene]
+first_run = { args = { key = "str" }, text = "Press Run, then {key}", comment = "In the scene before the first run; {key} is the letter of the panel key that starts cleaning" }
 dock = "Dock"
 name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
 loading = "Loading the scene…"

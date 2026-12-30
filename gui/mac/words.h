@@ -13,6 +13,12 @@
 #define SWEEPERSIM_WORDS_DATA_READY 2u   /* its board names the IMU's data-ready pin */
 #define SWEEPERSIM_WORDS_RECORD_WHOLE 4u /* no transfer of the run was lost */
 
+/* What the app's menus and file panels share with the other apps: {"guide":
+   the getting-started guide's address, "recording", "scan", "transfers":
+   {"extension", "name": what a new file is offered under}}. A recording's name
+   holds the time of the call. */
+int32_t sweepersim_words_shell_v1(sweepersim_write out, void *user);
+
 /* The labels of each robot's sensor drawing, left column then right, each from
    the front to the back: {robot: [{"name", "part", "left", "at": [x, y],
    "detail"}]}. extra_json as for sweepersim_catalog_v1;

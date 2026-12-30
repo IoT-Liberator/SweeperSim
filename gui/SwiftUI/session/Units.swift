@@ -15,6 +15,10 @@ enum Units {
   static func radiansPerSecond(_ rate: Double) -> String { fixed(rate, 2) }
   /// A PWM duty from 0 to 1.
   static func percent(_ duty: Double) -> String { fixed(duty * 100, 1) }
+  /// A speed of the list, as every app writes it (data/controls.json).
+  static func speed(_ speed: Double) -> String {
+    SharedData.speeds.firstIndex(of: speed).map { SharedData.speedLabels[$0] } ?? String(format: "%g×", speed)
+  }
   static func rpm(_ turns: Double) -> String { fixed(turns, 0) }
   /// The time of the run's 72 MHz `tick`.
   static func analyzerMilliseconds(_ tick: UInt64) -> String { fixed(Double(tick) / 72_000, 3) }

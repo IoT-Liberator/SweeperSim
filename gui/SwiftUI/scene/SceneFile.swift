@@ -88,7 +88,8 @@ struct SceneFile: Sendable {
     from url: URL, runtime: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks/libsweepersim_mac.dylib")
   ) throws -> Self {
     let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
-    guard file.width > 0, file.height > 0, file.width * file.height == file.grid.utf8.count, file.cell > 0
+    let (cells, overflowed) = file.width.multipliedReportingOverflow(by: file.height)
+    guard file.width > 0, file.height > 0, !overflowed, cells == file.grid.utf8.count, file.cell > 0
     else { throw Invalid(errorDescription: L.errorGridSize(file: url.lastPathComponent)) }
     let pose = { (p: [Double]?) in p.flatMap { $0.count == 3 && $0.allSatisfy(\.isFinite) ? $0 : nil } }
     let middle = [Double(file.width) * file.cell / 2, Double(file.height) * file.cell / 2, 0]

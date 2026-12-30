@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import AppKit
 import Combine
 import SwiftUI
 
@@ -34,7 +35,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var preview: RobotChoice?
   @Published var camera = OrbitCamera()
   /// The brushes the preview turns, and whether slowly.
-  @Published var spinning = BrushDrive(main: true, side: true)
+  /// They turn by themselves unless motion is to be reduced.
+  @Published var spinning = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ? BrushDrive.off : BrushDrive(main: true, side: true)
   @Published var slow = false
 }
 
@@ -63,6 +66,15 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// The page of the details window.
   @Published var detailsPage = "motors"
   @Published var showSettings = false
+  /// A robot's description dropped on the window, which the session screen
+  /// then offers.
+  @Published var pickedRobot: RobotChoice?
+  /// The remembered description that is gone, for the session screen to say.
+  @Published private(set) var goneRobot: String?
+  /// The app has run a simulation, ever.
+  @Published private(set) var used = UserDefaults.standard.bool(forKey: FirstRun.key)
+  /// Where the last session is kept; nil keeps none.
+  private var lastSessionFile: URL?
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
   @Published var benchStepTicks: UInt64 = 1
   private var starting: Task<Void, Never>?
@@ -151,6 +163,8 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
         run.brushes.fit(loaded)
         sceneFile = loaded
       } catch {
+        // A file that is gone gives way to the default: no error for that.
+        await scenes.refresh?.value
         guard scenes.current == url else { return }
         planProblem = error.localizedDescription
       }
@@ -200,8 +214,47 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
 
   private func launchRun() {
     run.start()
+    if run.running {
+      used = true
+      UserDefaults.standard.set(true, forKey: FirstRun.key)
+      goneRobot = nil
+      if let lastSessionFile { LastSession.keep(run.setup, in: lastSessionFile) }
+    }
     // The bench has nothing else to show than the MCU.
     if run.isBench && run.running { screen = .mcuFocus }
+  }
+
+  /// Offer the last session's robot and files again; nothing starts.
+  func restore(_ last: LastSession?, from file: URL) {
+    lastSessionFile = file
+    goneRobot = last?.goneRobot
+    if let setup = last?.setup(bundled: run.bundled) { run.apply(setup) }
+  }
+
+  /// A file dropped on the window or handed to the app: a scene is opened as
+  /// from the menu, a robot's description is offered on the session screen.
+  @discardableResult func open(_ url: URL) -> Bool {
+    switch OpenedFile(url) {
+    case .scene(let url):
+      guard canChangeScene else { return false }
+      scenes.open(url)
+      screen = .simulation
+    case .robot(let url):
+      guard !showSettings else { return false }
+      Task {
+        let path = url.path
+        await Task.detached { _ = try? RobotCatalog.reread(path) }.value
+        pickedRobot = RobotChoice.resolve(path)
+        showSettings = true
+      }
+    case nil: return false
+    }
+    return true
+  }
+
+  /// What the scene says before the app's first run.
+  var firstRunHint: String? {
+    FirstRun.hint(used: used, running: run.running, keys: run.isBench ? [] : run.panelKeys)
   }
 
   /// A step of the MCU alone by the chosen size, of a whole robot by one tick
