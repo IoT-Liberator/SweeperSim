@@ -369,6 +369,25 @@ fn a_stalled_worker_is_reported_once_and_not_killed() {
 }
 
 #[test]
+fn a_hung_worker_is_ended_when_the_host_is_told_to_give_it_up() {
+    let mut opts = options(WakeKind::Pipe);
+    let give_up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    opts.give_up = give_up.clone();
+    let mut host = Host::spawn(&opts).unwrap();
+    host.set_generation(1);
+    let pid = host.worker_pid();
+    host.send_empty(HANG).unwrap();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        give_up.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    let begun = std::time::Instant::now();
+    assert!(matches!(host.wait_reply(), Err(IpcError::WorkerExited(_))));
+    assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
+    assert!(!alive(pid));
+}
+
+#[test]
 fn a_long_spin_does_not_hide_the_start_up_deadline() {
     let mut opts = options(WakeKind::Pipe);
     opts.args.push("--stall".into());

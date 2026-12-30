@@ -12,7 +12,9 @@ use sweepersim_worker_link::proto::{
     WATCHED_POINTS,
 };
 use sweepersim_worker_link::{Event, Host, Profile, PushError, RamWords};
+use crate::{messages::Message, waits};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Where a worker's program `name` is: `explicit` (given by `option`), then the
@@ -63,6 +65,8 @@ pub(crate) struct Start {
 pub(crate) struct Client {
     host: Host,
     program: String,
+    /// The worker as the run waits for it.
+    call: Arc<waits::Call>,
     /// What the guest starts from, kept for its reset: `(RAM offset, bytes)`
     /// and the board's text.
     loads: Vec<(usize, Vec<u8>)>,
@@ -115,8 +119,14 @@ impl Client {
         if let Some(spin) = knob("SWEEPERSIM_HOST_SPIN_US") {
             opts.spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_HOST_SPIN_US must be a number")?);
         }
+        let file = opts.program.file_name().unwrap_or(opts.program.as_os_str()).to_string_lossy().into_owned();
+        let call = waits::call(Message::WaitWorker { file: &file }.text());
+        opts.give_up = call.give_up();
+        let waiting = call.enter();
         let host = Host::spawn(&opts).map_err(|e| format!("{program}: {e}"))?;
+        drop(waiting);
         let mut client = Self {
+            call,
             host,
             program,
             loads,
@@ -148,8 +158,10 @@ impl Client {
             ram[*offset..end].copy_from_slice(bytes);
         }
         self.host.set_generation(self.host.generation() + 1);
+        let waiting = self.call.enter();
         let reply = self.host.call(op::INIT, &self.board).map_err(|e| e.to_string())?;
         self.status = Self::check(reply, "INIT")?.get();
+        drop(waiting);
         // What stands on the watched points before the first quantum.
         self.values.clear();
         for at in 0..self.watch.len() {
@@ -169,12 +181,14 @@ impl Client {
 
     /// Put on a point what a quantum cannot carry, such as a whole scan.
     pub fn set_point(&mut self, point: u32, value: &Value) -> Result<(), String> {
+        let _waiting = self.call.enter();
         let reply = self.host.call(op::SET_POINT, &PointValue::new(point, value)).map_err(|e| e.to_string())?;
         Self::check(reply, "SET_POINT").map(|_| ())
     }
 
     fn get_point(&mut self, point: u32) -> Result<Value, String> {
         let request = PointValue::new(point, &Value::Open);
+        let _waiting = self.call.enter();
         let reply = self.host.call(op::GET_POINT, &request).map_err(|e| e.to_string())?;
         let value = Self::check(reply, "GET_POINT")?.get::<PointValue>().value();
         value.ok_or_else(|| "GET_POINT: a value of an unknown kind".into())
@@ -253,6 +267,7 @@ impl Client {
                 // No guest time passes, and the lines are raised by the
                 // quantum exactly as if every byte had come at once.
                 self.stats.saturated += 1;
+                let _waiting = self.call.enter();
                 let reply = self.host.call_empty(op::DELIVER).map_err(|e| e.to_string())?;
                 Self::check(reply, "DELIVER")?;
             }
@@ -269,6 +284,7 @@ impl Client {
     /// The worker's decision (slice or sleep) for a quantum begun with
     /// `NOTIFY_DECISION`; `None` if it replied without one.
     pub fn decision(&mut self) -> Result<Option<u32>, String> {
+        let _waiting = self.call.enter();
         self.host.wait_decision().map_err(|e| e.to_string())
     }
 
@@ -277,6 +293,7 @@ impl Client {
         if let Some(why) = self.failed.take() {
             return Err(why);
         }
+        let _waiting = self.call.enter();
         let reply = self.host.wait_reply().map_err(|e| e.to_string())?;
         let reply: QuantumReply = Self::check(reply, "RUN_QUANTUM")?.get();
         if let Some(began) = self.posted.take() {

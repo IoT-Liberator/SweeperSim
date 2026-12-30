@@ -790,6 +790,13 @@ is_registers = { args = { file = "str" }, text = "{file} is a register library, 
 registers_other = { args = { file = "str", processor = "str" }, text = "{file} is not a register library for the {processor} of this robot.", comment = "processor is term.linux_cpu or term.mcu" }
 not_registers = { args = { file = "str" }, text = "{file} does not export sweepersim_register_library_v1_supports, so it is not a register library." }
 
+[engine.wait]
+worker = { args = { file = "str" }, text = "The emulator ({file})", comment = "What a run waits for; {what} below" }
+library = { args = { file = "str" }, text = "The library {file}", comment = "What a run waits for; {what} below" }
+overdue = { args = { what = "str", seconds = "int" }, text = "{what} has not answered for {seconds} seconds. SweeperSim keeps waiting; Stop ends the run." }
+back = { args = { what = "str", seconds = "int" }, text = "{what} has answered again, after {seconds} seconds." }
+given_up = { args = { what = "str" }, text = "{what} did not answer, so Stop ended the run without it. The run's recording is not complete." }
+
 [engine.mesh]
 unreadable = { args = { file = "str", why = "str" }, text = "{file} cannot be read: {why}." }
 too_large = { args = { file = "str", limit = "int" }, text = "{file} is not a file of at most {limit} bytes." }

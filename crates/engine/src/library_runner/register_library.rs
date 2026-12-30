@@ -6,6 +6,8 @@ use crate::messages::{Message, Term};
 use crate::library_runner::dynamic_library::Library;
 pub use sweepersim_firmware::registers::{PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION};
 use sweepersim_firmware::registers::{RegisterBus, READY};
+use crate::waits;
+use std::sync::Arc;
 use std::{
     ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -78,6 +80,8 @@ fn other_kind(library: &Library, path: &Path) -> String {
 /// owner thread, including for two slots using the very same library.
 pub struct RegisterLibrary {
     _library: Library,
+    /// The library as the run waits for it.
+    call: Arc<waits::Call>,
     profile: u32,
     role: u32,
     ctx: *mut c_void,
@@ -108,12 +112,17 @@ impl RegisterLibrary {
             let step: Step = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_step\0")?);
             let destroy: Destroy =
                 std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_destroy\0")?);
+            let shown = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+            let call = waits::call(Message::WaitLibrary { file: &shown }.text());
+            let waiting = call.enter();
             let ctx = create(profile, role);
+            drop(waiting);
             if ctx.is_null() {
                 return Err(format!("processor {role} creation failed"));
             }
             Ok(Self {
                 _library: library,
+                call,
                 profile,
                 role,
                 ctx,
@@ -156,7 +165,9 @@ impl RegisterLibrary {
             read: Access::<B>::read,
             write: Access::<B>::write,
         };
+        let waiting = self.call.enter();
         let result = unsafe { (self.step)(self.ctx, &local) };
+        drop(waiting);
         if let Some((addr, e)) = access.error {
             return Err(format!(
                 "processor {} peripheral {addr:#010x} failed ({e})",
@@ -172,6 +183,7 @@ impl RegisterLibrary {
 }
 impl Drop for RegisterLibrary {
     fn drop(&mut self) {
+        let _waiting = self.call.enter();
         unsafe { (self.destroy)(self.ctx) }
     }
 }
