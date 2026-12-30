@@ -95,10 +95,7 @@ impl Screen {
         for (i, tile) in tiles.iter().enumerate() {
             self.block(&format!("Value{i}"), tile.shown())?;
             self.block(&format!("Detail{i}"), &tile.note)?;
-            let help = tile
-                .help
-                .clone()
-                .unwrap_or_else(|| format!("{}, {}", tile.shown(), tile.note));
+            let help = tile.hover_text();
             let grid = get::<Grid>(&self.root, &format!("Tile{i}"))?;
             // Set anew, a tooltip closes: only when it says something else.
             if self.told.borrow()[i] != help {

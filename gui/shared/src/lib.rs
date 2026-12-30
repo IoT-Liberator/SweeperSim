@@ -54,6 +54,7 @@ use paths::{beside, examples};
 pub use paths::{check_output, example, library, output, root, viewer};
 pub use session::Session;
 pub use settings::{scenes, Settings};
+pub use speed::fixed_speed;
 pub use sweepersim_engine::host::{leave_if_library_stuck, PhysicsRow};
 pub use sweepersim_engine::VERSION;
 /// Where the program's source and issues are, as the About boxes link it.

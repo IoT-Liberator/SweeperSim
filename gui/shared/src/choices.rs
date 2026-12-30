@@ -98,6 +98,12 @@ pub fn inspector_page(id: &str) -> u32 {
     at.expect("a page of data/controls.json") as u32
 }
 
+/// The id of the page at `place`; none beyond the last.
+pub(crate) fn inspector_page_id(place: u32) -> &'static str {
+    let page = controls().inspector_pages.get(place as usize);
+    page.map_or("", String::as_str)
+}
+
 /// The 3D Model's zoom, within its limits.
 pub fn model_zoom(zoom: f64) -> f64 {
     zoom.clamp(controls().model_zoom_min, controls().model_zoom_max)

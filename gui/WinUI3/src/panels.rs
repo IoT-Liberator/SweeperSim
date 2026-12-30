@@ -246,19 +246,15 @@ impl Screen {
         self.show_layers()?;
         self.sim.refresh_view(self.scene_view, u64::MAX);
         let controls = self.sim.controls;
-        if !controls.pace {
-            let real_time = choices::real_time() as i32;
-            if self.pick("Speed")? != real_time as usize {
-                get::<ComboBox>(&self.root, "Speed")?.SetSelectedIndex(real_time)?;
+        let fixed = sweepersim_gui_shared::fixed_speed(controls);
+        if let Some((real_time, _)) = &fixed {
+            if self.pick("Speed")? != *real_time {
+                get::<ComboBox>(&self.root, "Speed")?.SetSelectedIndex(*real_time as i32)?;
             }
         }
         self.sim.set_speed(self.pick("Speed")?);
-        let fixed = if controls.pace {
-            String::new()
-        } else {
-            s::run_fixed_speed()
-        };
-        self.tooltip("SpeedBox", &fixed)?;
+        let why = fixed.map_or_else(String::new, |(_, why)| why);
+        self.tooltip("SpeedBox", &why)?;
         let running = self.sim.running();
         let bench = self.sim.config.bench();
         self.show("Bench", bench && running)?;

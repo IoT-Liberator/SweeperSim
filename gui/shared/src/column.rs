@@ -242,6 +242,11 @@ impl Tile {
         }
     }
     /// What the tile shows where a value goes.
+    /// What the tooltip says: its own help, else the two lines of the tile.
+    pub fn hover_text(&self) -> String {
+        let spelled = || format!("{}, {}", self.shown(), self.note);
+        self.help.clone().unwrap_or_else(spelled)
+    }
     pub fn shown(&self) -> &str {
         self.value.as_deref().unwrap_or(&self.unavailable)
     }

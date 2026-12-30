@@ -16,7 +16,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::background::Pending;
-use sweepersim_gui_shared::channels::{data, Row};
+use sweepersim_gui_shared::channels::{data, default_row, Row};
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
@@ -464,11 +464,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         told: Default::default(),
         layer_help: Default::default(),
         scale: (0., 0.02),
-        // USART2, the line to Linux.
-        bus: Row::all()
-            .iter()
-            .position(|row| *row == Row::Peripheral(1))
-            .unwrap_or_default(),
+        bus: default_row(),
         cursor: Default::default(),
         lanes: Vec::new(),
         setup: Default::default(),

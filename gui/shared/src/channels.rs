@@ -165,6 +165,13 @@ impl Row {
     }
 }
 
+/// Where the row of the peripheral stands that an app opens with: USART2, the
+/// line between the MCU and Linux.
+pub fn default_row() -> usize {
+    let of_link = |row: &Row| matches!(row, Row::Peripheral(_)) && row.peripheral() == "usart2";
+    Row::all().iter().position(of_link).unwrap_or_default()
+}
+
 /// The name of each row of [`Row::all`]; none where the robot has no such
 /// thing to list.
 pub fn row_names(board: &Board, lidar: bool) -> Vec<Option<String>> {
@@ -200,6 +207,11 @@ mod tests {
             let got = row_names(&robot.board, robot.geometry.lidar.is_some());
             assert_eq!(got, rows, "{}", robot.name);
         }
+    }
+
+    #[test]
+    fn the_apps_open_with_the_line_to_linux() {
+        assert_eq!(Row::at(default_row()), Row::Peripheral(1));
     }
 
     #[test]

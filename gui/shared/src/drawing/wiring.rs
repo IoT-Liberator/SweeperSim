@@ -15,9 +15,14 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
     mcu(p, s, x, y, h, chip);
     let all = nodes(s, chosen);
     let lefts = all.iter().filter(|node| node.side == Side::Left).count();
+    let rights = all.len() - lefts;
     for (i, node) in all.into_iter().enumerate() {
         let left = node.side == Side::Left;
-        let (row, rows) = if left { (i, lefts) } else { (i - lefts, 5) };
+        let (row, rows) = if left {
+            (i, lefts)
+        } else {
+            (i - lefts, rights)
+        };
         let dy = (h - 24.) / rows as f64;
         let yy = 12. + row as f64 * dy + dy * 0.5;
         let hh = (dy * 0.77).min(76.);

@@ -70,15 +70,15 @@ impl File {
     }
     /// Where the settings keep it.
     pub fn of_settings(self, cfg: &Settings) -> &PathBuf {
-        let all = [
-            &cfg.whole,
-            &cfg.mcu,
-            &cfg.nav,
-            &cfg.flash,
-            &cfg.boot,
-            &cfg.kernel,
-        ];
-        all.get(self as usize).copied().unwrap_or(&cfg.linux_image)
+        match self {
+            File::RobotLibrary => &cfg.whole,
+            File::McuLibrary => &cfg.mcu,
+            File::NavigationLibrary => &cfg.nav,
+            File::McuImage => &cfg.flash,
+            File::BootDirectory => &cfg.boot,
+            File::Kernel => &cfg.kernel,
+            File::LinuxImage => &cfg.linux_image,
+        }
     }
 }
 

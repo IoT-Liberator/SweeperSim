@@ -12,7 +12,7 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
-use sweepersim_gui_shared::robot_model::ROBOTS;
+use sweepersim_gui_shared::robot_model::{self, ROBOTS};
 use sweepersim_gui_shared::strings as s;
 
 pub(crate) struct ModelPage {
@@ -51,10 +51,7 @@ pub(crate) fn model_page(
         0,
         state,
         |s, i| {
-            s.camera.model = std::iter::once(0)
-                .chain(ROBOTS.iter().map(|r| r.id))
-                .nth(i)
-                .unwrap_or(0);
+            s.camera.model = robot_model::picked(i);
             s.camera.plate = false;
             s.preview.reset();
             s.camera.zoom = 1.;

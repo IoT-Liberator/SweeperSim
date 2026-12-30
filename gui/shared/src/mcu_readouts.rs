@@ -122,10 +122,7 @@ impl Session {
                 .registers
                 .iter()
                 .map(|name| {
-                    let shown = match name.as_str() {
-                        "xpsr" => "xPSR".to_owned(),
-                        other => other.to_uppercase(),
-                    };
+                    let shown = register_label(name);
                     let value = match self.value(name) {
                         Some(x) => format!("0x{x:08X}"),
                         None => s::sensor_value_no_signal(),
@@ -140,23 +137,16 @@ impl Session {
         !self.registers.is_empty()
     }
     pub fn register_dump(&self) -> String {
-        const NAMES: [&str; 23] = [
+        // Every register of the core, for the inspector; the CPU card's few are
+        // the "registers" of data/channels.json.
+        const ALL: [&str; 23] = [
             "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp",
             "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri",
         ];
-        let mut rows = NAMES
-            .iter()
-            .map(|&name| {
-                let shown = if name == "xpsr" {
-                    "xPSR".to_owned()
-                } else {
-                    name.to_uppercase()
-                };
-                format!("{shown:12}  {}", self.register(name))
-            })
-            .collect::<Vec<_>>();
+        let line = |name| format!("{:12}  {}", register_label(name), self.register(name));
+        let mut rows = ALL.iter().map(|&name| line(name)).collect::<Vec<_>>();
         if self.value("vtor").is_some() {
-            rows.push(format!("{:12}  {}", "VTOR", self.register("vtor")));
+            rows.push(line("vtor"));
         }
         for (value, label) in [
             (self.bench_figure(self.mcu.replies), s::mcu_report_replies()),
@@ -367,6 +357,14 @@ impl Session {
             )
         };
         events.iter().map(line).collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// A register's name as the screens write it.
+fn register_label(name: &str) -> String {
+    match name {
+        "xpsr" => "xPSR".to_owned(),
+        other => other.to_uppercase(),
     }
 }
 

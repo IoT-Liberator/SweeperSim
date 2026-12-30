@@ -3,6 +3,7 @@
 //! Mac app has the same rules in Swift (`session/InspectorPages.swift`), and
 //! `data/inspector-sample.json` holds both to the same pages.
 use crate::{
+    choices,
     column::{self, reading, Joint},
     geometry::Drawn,
     strings as s, units, Session, HZ,
@@ -270,22 +271,22 @@ impl Session {
     /// stands, which the joints follow.
     pub fn report(&self, page: u32, tick: u64) -> String {
         let lidar = self.geometry.lidar.is_some();
-        match page {
-            0 => chassis_page(
+        match choices::inspector_page_id(page) {
+            "chassis" => chassis_page(
                 self.motion.stats().count.into(),
                 self.samples_lost,
                 self.events_lost,
                 &self.motion.cursor(tick),
                 lidar,
             ),
-            1 => motion_page(self.live, lidar),
-            2 => {
+            "motors" => motion_page(self.live, lidar),
+            "imu" => {
                 let held = self.motion.stats().count > 0;
                 let p = held.then(|| self.motion.cursor(u64::MAX));
                 imu_page(self.live, p.as_ref(), &self.truth, lidar)
             }
-            3 => self.reading_report(),
-            4 => self.counter_report(),
+            "sensors" => self.reading_report(),
+            "processors" => self.counter_report(),
             _ if !self.capture.power => s::inspector_new_recording(),
             _ => power_page(&self.power.latest),
         }

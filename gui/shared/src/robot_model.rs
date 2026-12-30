@@ -119,6 +119,13 @@ pub fn fault(value: &str) -> Option<String> {
     models.find_map(|(_, slot)| slot.held()?.ok()?.fault.clone())
 }
 
+/// The model id that the line `line` of a 3D Model picker stands for, where the
+/// first line follows the run and the robots come after it; 0 is that first one.
+pub fn picked(line: usize) -> u32 {
+    let ids = std::iter::once(0).chain(ROBOTS.iter().map(|r| r.id));
+    { ids }.nth(line).unwrap_or(0)
+}
+
 /// Whether the model of the station stands in the view of `s` in place of its
 /// marker: in the isometric view, once it is read.
 pub fn station_drawn(s: &crate::Session, iso: bool) -> bool {

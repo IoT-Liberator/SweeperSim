@@ -26,7 +26,7 @@ use gtk::{gio, glib};
 use renderer::Camera;
 use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
-use sweepersim_gui_shared::channels::Row;
+use sweepersim_gui_shared::channels;
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
@@ -88,11 +88,7 @@ impl State {
             span: 0.02,
             mcu: true,
             linux: true,
-            // USART2, the line to Linux.
-            bus: Row::all()
-                .iter()
-                .position(|row| *row == Row::Peripheral(1))
-                .unwrap_or_default(),
+            bus: channels::default_row(),
             lane: None,
             inspector: None,
             drawn: 0,

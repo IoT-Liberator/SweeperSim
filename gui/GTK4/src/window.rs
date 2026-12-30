@@ -23,6 +23,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use sweepersim_gui_shared::choices;
+use sweepersim_gui_shared::fixed_speed;
 use sweepersim_gui_shared::parts::{command_title, Parts};
 use sweepersim_gui_shared::refresh::{Due, Pace, Shown};
 use sweepersim_gui_shared::robot_model;
@@ -414,11 +415,13 @@ impl Ui {
         let run = s.run.as_ref();
         let controls = run.map(|r| r.controls).unwrap_or_default();
         speed.set_sensitive(controls.pace);
-        if !controls.pace {
-            speed.set_selected(choices::real_time() as u32);
+        let fixed = fixed_speed(controls);
+        if let Some((real_time, _)) = &fixed {
+            speed.set_selected(*real_time as u32);
         }
-        let fixed = (run.is_some() && !controls.pace).then(s::run_fixed_speed);
-        speed.set_tooltip_text(fixed.as_deref());
+        // Before the first run there is nothing to explain.
+        let why = fixed.filter(|_| run.is_some()).map(|(_, why)| why);
+        speed.set_tooltip_text(why.as_deref());
         step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
         let mut tip = s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP));
         if run.is_some() && !controls.step {
@@ -564,9 +567,7 @@ impl Ui {
                     value.add_css_class("secondary");
                 }
                 detail.set_label(&tile.note);
-                let help = tile
-                    .help
-                    .unwrap_or_else(|| format!("{}, {}", value.label(), tile.note));
+                let help = tile.hover_text();
                 value.set_tooltip_text(Some(&help));
                 detail.set_tooltip_text(Some(&help));
             }
