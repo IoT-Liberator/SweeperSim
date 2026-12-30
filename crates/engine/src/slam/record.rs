@@ -287,13 +287,13 @@ pub struct Recorder<W: Write> {
     /// MCU tick and axle pose `[x, y, yaw]` as the engine observed them.
     poses: VecDeque<(u64, [f64; 3])>,
     sample_ticks: VecDeque<[u64; 4]>,
-    error: Option<String>,
+    error: Option<std::io::Error>,
     pub counts: Counts,
 }
 
 impl<W: Write> Recorder<W> {
     pub fn new(mut out: W, header: &[Vec<(String, String)>]) -> Result<Self, Error> {
-        out.write_all(format_header(header).as_bytes()).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
+        out.write_all(format_header(header).as_bytes()).context("slam record")?;
         Ok(Self {
             out,
             packet: Vec::with_capacity(PACKET),
@@ -308,7 +308,7 @@ impl<W: Write> Recorder<W> {
     fn line(&mut self, text: &str) {
         if self.error.is_none() {
             if let Err(e) = writeln!(self.out, "{text}") {
-                self.error = Some(e.to_string());
+                self.error = Some(e);
             }
         }
     }
@@ -411,7 +411,7 @@ impl<W: Write> Recorder<W> {
         );
         self.line(&footer);
         if let Some(e) = self.error.take() {
-            return Err(Error::damaged(format!("slam record: {e}")));
+            return Err(e).context("slam record");
         }
         self.out.flush().context("slam record")
     }
@@ -537,7 +537,8 @@ fn parse_lds(f: &mut Fields) -> Result<LdsPacket, Error> {
     f.end()?;
     let raw: [u8; PACKET] = raw.try_into().map_err(|_| Error::damaged(format!("raw is not {PACKET} bytes")))?;
     let packet = LdsPacket { tick, slot, speed_q6, samples: samples.try_into().unwrap(), checksum, sim_sample_ticks, raw };
-    if encode_packet(&packet) != raw || slot >= LDS_SLOTS {
+    // The slot first: a packet cannot hold one past the last.
+    if slot >= LDS_SLOTS || encode_packet(&packet) != raw {
         return Err(Error::damaged("fields disagree with the raw bytes"));
     }
     Ok(packet)
