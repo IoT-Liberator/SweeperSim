@@ -102,7 +102,7 @@ fn a_recording_survives_a_new_input_and_finds_the_first_difference() {
     let mut ended_early = file[..header].to_vec();
     ended_early.extend([0, 20, 0]);
     let error = replayed(&ended_early).unwrap_err().to_string();
-    assert!(error.contains("20 steps"), "{error}");
+    assert!(error.to_string().contains("20 steps"), "{error}");
 }
 
 /// The header says what its columns are and where the format is written down,
@@ -176,7 +176,11 @@ impl Firmware for Idle {
 fn refusal(file: &[u8]) -> String {
     let replayed = Recording::read(file)
         .map_err(|e| e.to_string())
-        .and_then(|recording| recording.replay_into::<Idle>("mcu"));
+        .and_then(|recording| {
+            recording
+                .replay_into::<Idle>("mcu")
+                .map_err(|e| e.to_string())
+        });
     replayed.unwrap_err()
 }
 

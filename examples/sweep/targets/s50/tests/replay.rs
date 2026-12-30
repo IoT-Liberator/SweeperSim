@@ -15,7 +15,8 @@ fn the_recording_replays_bit_for_bit() {
     // SAFETY: the table is a static of this program.
     let table = unsafe { &*sweep_s50::sweepersim_firmware() };
     let libraries = vec![Some(table); recording.processors().len()];
-    let replay = recording.replay(&libraries).unwrap();
+    // SAFETY: as above.
+    let replay = unsafe { recording.replay(&libraries) }.unwrap();
     println!("{} outputs compared", replay.compared);
     assert_eq!(replay.difference, None);
 }
