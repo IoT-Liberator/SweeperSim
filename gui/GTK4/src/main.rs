@@ -31,23 +31,15 @@ use sweepersim_gui_shared::channels;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{
-    lacks_scene, physics, play, robot_model, Opened, Opening, Play, Session, Settings,
-};
+use sweepersim_gui_shared::{physics, robot_model, Opened, Session, SessionHost, Settings};
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct State {
     pub(crate) run: Option<Session>,
-    pub(crate) settings: Settings,
+    /// The settings, the session that is starting and what went wrong.
+    pub(crate) host: SessionHost,
     pub(crate) view: SceneView,
     pub(crate) camera: Camera,
-    pub(crate) pending: Option<Settings>,
-    /// The session that is starting.
-    pub(crate) opening: Option<Opening>,
-    pub(crate) closing: bool,
-    pub(crate) problem: String,
-    /// The last start failed for want of a scene.
-    pub(crate) lacks_scene: bool,
     pub(crate) version: u64,
     pub(crate) mesh: Display,
     pub(crate) preview: robot_model::Preview,
@@ -76,14 +68,9 @@ impl State {
     pub(crate) fn new(opts: Settings) -> Self {
         let mut s = State {
             run: None,
-            settings: opts.clone(),
+            host: SessionHost::new(opts.clone()),
             view: SceneView::opening(),
             camera: Default::default(),
-            pending: None,
-            opening: None,
-            closing: false,
-            problem: String::new(),
-            lacks_scene: false,
             version: 0,
             mesh: Display::default(),
             preview: Default::default(),
@@ -102,23 +89,21 @@ impl State {
             frames: 0,
             mesh_frames: 0,
         };
-        s.start(opts);
+        s.restart(opts);
         s
     }
-    pub(crate) fn start(&mut self, opts: Settings) {
-        self.settings = opts.repeat();
-        self.problem.clear();
-        self.lacks_scene = false;
-        if let Some(e) = &mut self.run {
+    /// Start the session that waits, if nothing goes on any more.
+    fn start_pending(&mut self) {
+        if let Some(begun) = self.host.start_pending(self.run.as_ref()) {
+            self.host.settings = begun;
             // Also an ended run's fault goes with it.
-            e.stop();
+            if let Some(e) = &mut self.run {
+                e.stop();
+            }
         }
-        self.opening = Some(Opening::new(opts));
     }
     /// Show the session that was starting, or why there is none.
-    fn opened(&mut self, cfg: Settings, opened: Result<Opened, String>) {
-        self.opening = None;
-        self.settings = cfg.repeat();
+    fn opened(&mut self, opened: Result<Opened, String>) {
         self.mesh = Display::default();
         self.version += 1;
         self.physics_tick = u64::MAX;
@@ -133,70 +118,40 @@ impl State {
             Ok(opened) => {
                 match opened.mesh {
                     Ok(mesh) => self.mesh = mesh,
-                    Err(why) => self.problem = format!("{} {why}", s::error_mesh_unavailable()),
+                    Err(why) => {
+                        self.host.problem = format!("{} {why}", s::error_mesh_unavailable())
+                    }
                 }
                 self.run = Some(opened.session);
             }
-            Err(message) => {
-                self.lacks_scene = lacks_scene(&message, &cfg);
-                self.problem = message;
-                self.run = None;
-            }
+            Err(_) => self.run = None,
         }
     }
     /// What went wrong, if anything did.
     pub(crate) fn warning(&self) -> Cow<'_, str> {
-        let said = match &self.run {
-            Some(run) if self.problem.is_empty() => &run.error,
-            _ => &self.problem,
-        };
-        if !said.is_empty() {
-            return said.into();
-        }
-        // A robot drawn without its mesh files.
-        let run = self.run.as_ref();
-        run.and_then(|run| robot_model::fault(run.config.robot_value()))
-            .or_else(|| robot_model::fault(robot_model::drawn(self.camera, run)))
-            .unwrap_or_default()
-            .into()
+        self.host.warning(self.run.as_ref(), self.camera)
     }
     /// A run goes on or a session is starting.
     pub(crate) fn busy(&self) -> bool {
-        self.opening.is_some() || self.run.as_ref().is_some_and(|e| e.running())
+        self.host.busy(self.run.as_ref())
     }
     pub(crate) fn restart(&mut self, opts: Settings) {
-        if self.busy() {
-            self.stop();
-            self.pending = Some(opts);
-        } else {
-            self.start(opts)
-        }
+        self.host.restart(opts, self.run.as_mut());
+        self.start_pending();
     }
-    /// Start over, with the settings that wait for the run to end if any do.
     pub(crate) fn again(&mut self) {
-        let next = self.pending.take();
-        self.restart(next.unwrap_or_else(|| self.settings.clone()));
+        self.host.again(self.run.as_mut());
+        self.start_pending();
     }
     pub(crate) fn play(&mut self) {
-        let next = self.pending.is_some() || self.closing;
-        match play(self.opening.as_ref(), self.run.as_ref(), next) {
-            Play::Toggle => {
-                if let Some(e) = &mut self.run {
-                    e.toggle()
-                }
-            }
-            Play::Next => self.again(),
-            Play::Nothing => {}
-        }
+        self.host.play(self.run.as_mut());
+        self.start_pending();
     }
     pub(crate) fn stop(&mut self) {
-        self.pending = None;
-        if let Some(opening) = &mut self.opening {
-            opening.stop();
-        }
-        if let Some(e) = &mut self.run {
-            e.stop();
-        }
+        self.host.stop(self.run.as_mut());
+    }
+    pub(crate) fn close(&mut self) {
+        self.host.close(self.run.as_mut());
     }
     pub(crate) fn advance(&mut self) {
         if let Some(e) = &mut self.run {
@@ -217,14 +172,10 @@ impl State {
             }
             self.preview.advance(self.camera, e, dt);
         }
-        if let Some((cfg, opened)) = self.opening.as_ref().and_then(Opening::take) {
-            self.opened(cfg, opened);
+        if let Some(opened) = self.host.take_opened() {
+            self.opened(opened);
         }
-        if !self.busy() {
-            if let Some(opts) = self.pending.take() {
-                self.start(opts);
-            }
-        }
+        self.start_pending();
     }
 }
 /// The app's own folder for what it keeps.

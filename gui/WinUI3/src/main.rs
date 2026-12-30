@@ -34,8 +34,8 @@ use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    background::Pending, choices, lacks_scene, parts::Removable, play, refresh::Stands, Opened,
-    Opening, Play, Session, Settings,
+    background::Pending, choices, parts::Removable, refresh::Stands, Opened, Session, SessionHost,
+    Settings,
 };
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
@@ -75,16 +75,12 @@ pub(crate) struct Screen {
     pub(crate) root: Grid,
     pub(crate) canvas: Canvas,
     pub(crate) sim: Session,
-    /// The settings last started with, also when they were refused.
-    pub(crate) settings: Settings,
+    /// The settings, the session that is starting and what went wrong.
+    pub(crate) host: SessionHost,
     pub(crate) view: usize,
     pub(crate) timer: DispatcherQueueTimer,
     pub(crate) test: Option<u32>,
     pub(crate) begin: Instant,
-    pub(crate) closing: bool,
-    pub(crate) pending: Option<Settings>,
-    /// The session that is starting.
-    pub(crate) opening: Option<Opening>,
     pub(crate) jobs: Vec<Job>,
     pub(crate) signals: Canvas,
     pub(crate) detail: Canvas,
@@ -118,9 +114,6 @@ pub(crate) struct Screen {
     pub(crate) script: Option<sweepersim_gui_shared::self_test::Script>,
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
     pub(crate) last: Instant,
-    pub(crate) problem: String,
-    /// Why the last start failed, and whether for want of a scene.
-    pub(crate) failed: Option<(bool, String)>,
     /// The appearance and the scenes opened, and whether they have been read.
     pub(crate) kept: sweepersim_gui_shared::preferences::Preferences,
     pub(crate) loaded_preferences: bool,
@@ -145,25 +138,12 @@ pub(crate) fn fail(e: impl std::fmt::Display) -> windows_core::Error {
     windows_core::Error::new(windows_core::HRESULT(0x80004005u32 as i32), e.to_string())
 }
 impl Screen {
+    /// End what goes on and start with `cfg` once it has ended.
     pub(crate) fn replace(&mut self, cfg: Settings) {
-        self.stop();
-        self.pending = Some(cfg);
-    }
-    /// Start over, with the settings that wait for the run to end if any do.
-    fn again(&mut self) {
-        let next = self.pending.take();
-        self.replace(next.unwrap_or_else(|| self.settings.repeat()));
+        self.host.restart(cfg, Some(&mut self.sim));
     }
     pub(crate) fn stop(&mut self) {
-        self.pending = None;
-        if let Some(opening) = &mut self.opening {
-            opening.stop();
-        }
-        self.sim.stop();
-    }
-    /// A run goes on or a session is starting.
-    pub(crate) fn busy(&self) -> bool {
-        self.opening.is_some() || self.sim.running()
+        self.host.stop(Some(&mut self.sim));
     }
     /// Do `work` off the window's thread, then `then` with its value on it.
     pub(crate) fn off_thread<T: Send + 'static>(
@@ -195,14 +175,7 @@ impl Screen {
     }
     pub(crate) fn click(&mut self, cmd: &str) -> Result<()> {
         match cmd {
-            "Play" => {
-                let next = self.pending.is_some() || self.closing;
-                match play(self.opening.as_ref(), Some(&self.sim), next) {
-                    Play::Toggle => self.sim.toggle(),
-                    Play::Next => self.again(),
-                    Play::Nothing => {}
-                }
-            }
+            "Play" => self.host.play(Some(&mut self.sim)),
             "Stop" => self.stop(),
             "Step" => self
                 .sim
@@ -225,7 +198,7 @@ impl Screen {
             "KeyStart" => self.sim.key(PanelKey::Start),
             "KeyDock" => self.sim.key(PanelKey::Dock),
             "KeySpot" => self.sim.key(PanelKey::Spot),
-            "Restart" => self.again(),
+            "Restart" => self.host.again(Some(&mut self.sim)),
             "PartBin" | "PartCloth" | "PartTank" => {
                 let at = panels::PARTS.iter().position(|&item| item == cmd);
                 let part = Removable::ALL[at.expect("an item of a part")];
@@ -269,7 +242,7 @@ impl Screen {
                 .is_ok_and(|t| t == naui_winui3::Microsoft::UI::Xaml::ElementTheme::Dark);
             let density = density(&self.root);
             if let Err(e) = self.stage.render(p, s, self.preview, dark, density) {
-                self.problem = e;
+                self.host.problem = e;
             }
             return;
         }
@@ -285,7 +258,7 @@ impl Screen {
         if self.view == MODEL {
             self.update_preview(delta)?;
         }
-        if self.closing && !self.busy() {
+        if self.host.closed(Some(&self.sim)) {
             return Ok(true);
         }
         self.finish_jobs()?;
@@ -317,43 +290,17 @@ impl Screen {
     }
     /// What went wrong, if anything did.
     fn warning(&self) -> std::borrow::Cow<'_, str> {
-        use sweepersim_gui_shared::robot_model;
-        let said = if self.problem.is_empty() {
-            &self.sim.error
-        } else {
-            &self.problem
-        };
-        if !said.is_empty() {
-            return said.into();
-        }
-        // A robot drawn without its mesh files.
-        robot_model::fault(self.sim.config.robot_value())
-            .or_else(|| robot_model::fault(robot_model::drawn(self.stage.camera, Some(&self.sim))))
-            .unwrap_or_default()
-            .into()
+        self.host.warning(Some(&self.sim), self.stage.camera)
     }
     /// Starts the session that waits for the stopped one and shows the one
     /// that has started.
     pub(crate) fn start_pending(&mut self) -> Result<()> {
-        if !self.busy() {
-            if let Some(cfg) = self.pending.take() {
-                self.problem.clear();
-                self.failed = None;
-                self.opening = Some(Opening::new(cfg));
-            }
-        }
-        if let Some((cfg, opened)) = self.opening.as_ref().and_then(Opening::take) {
-            self.opening = None;
-            self.settings = cfg;
-            match opened {
-                Ok(opened) => self.show_session(opened)?,
-                Err(e) => {
-                    self.failed = Some((lacks_scene(&e, &self.settings), e.clone()));
-                    self.problem = e;
-                    // Check the scene that was asked for; it can be taken off.
-                    self.list_scenes()?;
-                }
-            }
+        self.host.start_pending(Some(&self.sim));
+        match self.host.take_opened() {
+            Some(Ok(opened)) => self.show_session(opened)?,
+            // Check the scene that was asked for; it can be taken off.
+            Some(Err(_)) => self.list_scenes()?,
+            None => {}
         }
         Ok(())
     }

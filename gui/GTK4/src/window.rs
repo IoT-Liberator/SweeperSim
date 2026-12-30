@@ -90,14 +90,13 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
     win.connect_close_request(move |_| {
         let mut s = st.borrow_mut();
         if s.busy() {
-            s.closing = true;
-            s.stop();
+            s.close();
             glib::Propagation::Stop
         } else {
             glib::Propagation::Proceed
         }
     });
-    if state.borrow().settings.bench() {
+    if state.borrow().host.settings.bench() {
         pages.set_visible_child_name("focus");
     }
     let ui = Ui {
@@ -224,7 +223,7 @@ impl Ui {
                 let mut s = state.borrow_mut();
                 s.poll((now - last).as_secs_f64().min(0.1));
                 last = now;
-                if s.closing && !s.busy() {
+                if s.host.closed(s.run.as_ref()) {
                     drop(s);
                     win.close();
                     return None;
@@ -308,7 +307,7 @@ impl Ui {
         if let Some(run) = &mut state.borrow_mut().run {
             run.set_speed(speed);
         }
-        if state.borrow().settings.bench() {
+        if state.borrow().host.settings.bench() {
             pages.set_visible_child_name("focus");
         }
         if let Some(run) = &state.borrow().run {
@@ -398,7 +397,7 @@ impl Ui {
         let Analyzer { trace, .. } = &self.analyzer;
         let Shell { speed, step, .. } = &self.shell;
         let key_buttons = &self.card.key_buttons;
-        let is_bench = s.settings.bench();
+        let is_bench = s.host.settings.bench();
         bench.set_visible(is_bench);
         // Record the MCU's transfers only while something shows them: the
         // dock's analyzer and bytes pages, or the MCU Focus counts.

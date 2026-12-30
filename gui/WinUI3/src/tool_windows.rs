@@ -140,7 +140,7 @@ impl Screen {
             let mode = panel.selected("Inspector")? as u32;
             if mode == sweepersim_gui_shared::choices::inspector_page("power") {
                 if let Err(e) = self.sim.electrical() {
-                    self.problem = e;
+                    self.host.problem = e;
                 }
             }
             let slider = get::<Slider>(&panel.root, "Seek")?;

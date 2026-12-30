@@ -21,9 +21,9 @@ impl Screen {
         let step = self.script.as_ref().map_or(step, |x| x.step);
         if self.begin.elapsed().as_secs() > (if long { 3600 } else { 55 })
             || !self.sim.error.is_empty()
-            || !self.problem.is_empty()
+            || !self.host.problem.is_empty()
         {
-            let (problem, error) = (&self.problem, &self.sim.error);
+            let (problem, error) = (&self.host.problem, &self.sim.error);
             eprintln!("WinUI test failed at {step} {problem} {error}");
             crate::window::exit(2);
         }

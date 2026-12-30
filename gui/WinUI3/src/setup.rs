@@ -359,7 +359,7 @@ impl Screen {
                     Ok(Some(path)) => path,
                     Ok(None) => return Ok(()),
                     Err(e) => {
-                        screen.problem = e;
+                        screen.host.problem = e;
                         return Ok(());
                     }
                 };
@@ -369,7 +369,7 @@ impl Screen {
                 screen.off_thread(
                     move || std::fs::write(path, csv()),
                     |screen, written| {
-                        screen.problem = written
+                        screen.host.problem = written
                             .err()
                             .map(|e| s::error_csv(&e.to_string()))
                             .unwrap_or_default();
@@ -425,7 +425,7 @@ impl Screen {
                 match chosen {
                     Ok(Some(file)) => screen.open_scene_file(file.into()),
                     Ok(None) => {}
-                    Err(e) => screen.problem = e,
+                    Err(e) => screen.host.problem = e,
                 }
                 Ok(())
             },
@@ -459,7 +459,7 @@ impl Screen {
         let result = (|| -> Result<String> {
             match cmd {
                 "Settings" => {
-                    self.populate(&self.settings.repeat())?;
+                    self.populate(&self.host.settings.repeat())?;
                     self.settings_page(true)?;
                     return Ok(s::settings_goes_on());
                 }

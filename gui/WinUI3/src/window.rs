@@ -22,7 +22,7 @@ use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, Settings};
+use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, SessionHost, Settings};
 use windows::Foundation::TimeSpan;
 use windows::Foundation::TypedEventHandler;
 use windows::Win32::Foundation::HWND;
@@ -228,8 +228,7 @@ fn start() -> Result<()> {
             screen(opened)?;
             if closing {
                 access(|s| {
-                    s.closing = true;
-                    s.stop();
+                    s.host.close(Some(&mut s.sim));
                     Ok(())
                 })?;
             }
@@ -328,8 +327,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         let mut held = false;
         let _ = access(|s| {
             held = true;
-            s.closing = true;
-            s.stop();
+            s.host.close(Some(&mut s.sim));
             Ok(())
         });
         // Nor does it go while its first session starts.
@@ -450,15 +448,12 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         win,
         root,
         canvas,
-        settings: opened.session.config.repeat(),
+        host: SessionHost::new(opened.session.config.repeat()),
         sim: opened.session,
         view: 0,
         timer,
         test: test.map(|_| 0),
         begin: Instant::now(),
-        closing: false,
-        pending: None,
-        opening: None,
         jobs: Vec::new(),
         signals,
         detail,
@@ -490,8 +485,6 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         },
         preview: Default::default(),
         last: Instant::now(),
-        problem: String::new(),
-        failed: None,
         kept: Default::default(),
         loaded_preferences: false,
         followed: [crate::dock::Followed::START; 2],

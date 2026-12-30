@@ -13,7 +13,7 @@ pub struct Opened {
 
 /// What a click on Run and Pause does.
 #[derive(PartialEq, Debug)]
-pub enum Play {
+pub(crate) enum Play {
     /// Pause the run or let it go on.
     Toggle,
     /// Start a run, once the one that is ending has ended.
@@ -25,7 +25,7 @@ pub enum Play {
 /// The click of an app with the session that is starting, if any, and the one
 /// it has, if any. `next` says that the app has what follows this run already:
 /// other settings, or its own end.
-pub fn play(opening: Option<&Opening>, run: Option<&Session>, next: bool) -> Play {
+pub(crate) fn play(opening: Option<&Opening>, run: Option<&Session>, next: bool) -> Play {
     match (opening, run) {
         _ if next => Play::Nothing,
         (Some(opening), _) if !opening.stop => Play::Nothing,
@@ -35,7 +35,7 @@ pub fn play(opening: Option<&Opening>, run: Option<&Session>, next: bool) -> Pla
 }
 
 /// The start failed for want of a scene, which is a state of its own.
-pub fn lacks_scene(why: &str, settings: &Settings) -> bool {
+pub(crate) fn lacks_scene(why: &str, settings: &Settings) -> bool {
     why == s::error_no_scene()
         || why == s::error_missing_file(&settings.scene.display().to_string())
 }

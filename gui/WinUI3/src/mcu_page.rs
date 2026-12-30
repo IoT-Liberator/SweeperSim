@@ -108,14 +108,14 @@ impl Screen {
                     self.sim.pause_for_pose();
                     self.sim.place(x, y, angle.to_radians());
                     self.show("Placement", false)?;
-                    self.problem.clear();
+                    self.host.problem.clear();
                 } else {
-                    self.problem = s::error_place_missing();
+                    self.host.problem = s::error_place_missing();
                 }
             }
             "DismissPose" => {
                 self.show("Placement", false)?;
-                self.problem.clear();
+                self.host.problem.clear();
             }
             "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
             _ => return Ok(false),

@@ -261,7 +261,7 @@ impl SelfTest {
 fn capture(st: &Shared, win: &adw::ApplicationWindow, name: &str) {
     // Screenshots are strictly limited to the built-in public example.
     let s = st.borrow();
-    let cfg = &s.settings;
+    let cfg = &s.host.settings;
     if cfg.scene != sweepersim_gui_shared::example()
         || cfg.board()
         || cfg.bench()

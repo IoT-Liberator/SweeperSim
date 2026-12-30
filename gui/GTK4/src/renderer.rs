@@ -506,7 +506,7 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
             match Renderer::new(a, scene).and_then(|view| Ok((view, standing?))) {
                 Ok(r) => *storage = Some(r),
                 Err(e) => {
-                    st.problem = e;
+                    st.host.problem = e;
                     return glib::Propagation::Stop;
                 }
             }
@@ -526,7 +526,7 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                         read = robot_read;
                         st.mesh_frames += 1;
                     }
-                    Err(msg) => st.problem = msg,
+                    Err(msg) => st.host.problem = msg,
                 }
             }
         } else {
@@ -546,7 +546,7 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                     (st.drawn, st.plate) = (model.id, model.plate.is_some());
                 }
                 Ok(false) => read = false,
-                Err(msg) => st.problem = msg,
+                Err(msg) => st.host.problem = msg,
             }
         }
         // Again when the model that is being read may be there.

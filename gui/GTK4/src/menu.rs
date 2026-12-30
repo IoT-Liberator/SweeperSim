@@ -202,7 +202,7 @@ fn session_actions(
                 let state = s.clone();
                 choose(&w, &s::open_panel_title(), false, false, move |path| {
                     let mut s = state.borrow_mut();
-                    let mut cfg = s.settings.clone();
+                    let mut cfg = s.host.settings.clone();
                     cfg.scene = path;
                     s.restart(cfg);
                 });
@@ -260,7 +260,7 @@ fn session_actions(
         shortcuts::RESTART,
         Box::new(move || {
             let mut s = s.borrow_mut();
-            let opt = s.settings.clone();
+            let opt = s.host.settings.clone();
             s.restart(opt)
         }),
     );
@@ -313,7 +313,8 @@ fn export_actions(actions: &Actions, st: &Shared) {
                             move || std::fs::write(path, csv()),
                             move |written| {
                                 if let Err(error) = written {
-                                    state.borrow_mut().problem = s::error_csv(&error.to_string());
+                                    state.borrow_mut().host.problem =
+                                        s::error_csv(&error.to_string());
                                 }
                             },
                         );

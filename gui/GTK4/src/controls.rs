@@ -537,7 +537,7 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
             }
         })
     };
-    fill(&st.borrow().settings);
+    fill(&st.borrow().host.settings);
     let get = Rc::new(move || {
         let mut cfg = Settings {
             scene: PathBuf::from(scene.text().trim()),
