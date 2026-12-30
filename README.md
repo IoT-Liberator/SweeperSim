@@ -61,7 +61,7 @@ Packages of each [release](https://github.com/IoT-Liberator/SweeperSim/releases)
 | Linux x86_64 with GNOME Platform 51 | `.flatpak` |
 | Linux x86_64 with a glibc as new as Fedora 45's | `.AppImage` |
 
-The packages are not signed with a developer certificate; the release notes say how to check and open them. They hold the desktop app. The command line and the MCP server are built from source.
+The packages are not signed with a developer certificate; the release notes say how to check and open them. They hold the desktop app. The command line and the MCP server are built from source. Then: [getting started](docs/getting-started.md).
 
 ## Quick start
 
@@ -127,7 +127,7 @@ Install the packages listed in [Build on Fedora](docs/build-fedora.md), then run
 
 On Windows and Fedora a session is running when the app opens: press **A · Start / Clean**.
 
-The [user guide](docs/user-guide.md) describes all three apps.
+[Getting started](docs/getting-started.md) leads through a first cleaning, with pictures. The [user guide](docs/user-guide.md) describes all three apps in full.
 
 ## Use your own firmware
 
@@ -164,6 +164,7 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 
 | To | Read |
 | --- | --- |
+| Take the first steps, with pictures | [Getting started](docs/getting-started.md) |
 | Use the apps | [User guide](docs/user-guide.md) |
 | Write firmware | [Firmware interface](docs/firmware-interface.md), [examples](examples/README.md) |
 | Test with an MCP client | [MCP server](docs/mcp.md) |

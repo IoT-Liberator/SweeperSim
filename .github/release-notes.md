@@ -4,6 +4,8 @@
 - **Calmer plots.** Physics overlays left and right in one lane, roll with pitch, and forward with sideways acceleration. Scales keep still while the plots move, and a span can be up to 120 s.
 - **The station in 3D.** The isometric view draws the robot's station where the scene puts it, hidden by furniture and walls like everything else.
 - **Sensors that are not perfect.** Lidar ranges vary from ray to ray and from turn to turn, more so farther away. Inertial sensors have noise at rest, a drifting bias, and vibration while motors run. The figures and what they rest on are in each robot's description.
+- **One set of shortcuts.** The same keys in all three apps, with ⌘ on macOS and Ctrl elsewhere. New: zoom, the analyzer window on macOS and Linux, and on macOS the session settings and the robot's keys. Step is now → with ⌘ or Ctrl (it was F8 on Windows and Linux), and the robot column on macOS is ⌥⌘I.
+- **Getting started.** A [short guide with pictures](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/getting-started.md) from the download to a robot that cleans and goes home.
 - **Repeated cleanings.** `sweepersim repeat` runs the same cleaning with several noise seeds and shows the median and range of time, distance, area, position error and bumps. Runs of firmware libraries and of the K10+'s programs take a seed; runs of the S50's images do not.
 - **Robot map beside the house.** Linux and Windows compare the robot's map with the scene in three panes and have the map window and the LiDAR scope.
 - **What a robot has, and no more.** A part that a robot does not have is not listed. Wall sensor, floor sensors and station receivers of the S50 show their readings in runs of firmware libraries too.
@@ -12,6 +14,7 @@
 
 ### Fixed
 
+- Linux: the app could close by itself while the pointer rested on the robot's drawing.
 - Linux: the 3D view was torn on NVIDIA cards with the nouveau driver.
 - Linux: the last line of a console could be cut in half, and changed numbers left marks behind.
 - `sweepersim run --output` no longer keeps up to 256 MB of events it has already written.
