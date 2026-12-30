@@ -718,6 +718,13 @@ scanner = "LiDAR UART"
 drdy = "IMU · DRDY"
 buttons = "Buttons A·B·C"
 
+[dialog]
+scenes = { text = "Scenes", comment = "The kind of file a file dialog shows" }
+robots = { text = "Robot descriptions", comment = "The kind of file a file dialog shows" }
+libraries = { text = "Libraries", comment = "The kind of file a file dialog shows" }
+recordings = { text = "Recordings", comment = "The kind of file a file dialog shows" }
+csv = { text = "CSV files", comment = "The kind of file a file dialog shows" }
+
 [latest]
 export = "Export CSV"
 export_transfers = "Transfers…"
