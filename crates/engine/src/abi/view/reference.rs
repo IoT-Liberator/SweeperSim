@@ -9,6 +9,9 @@ use std::{
 };
 const STEP: f64 = 0.05;
 const BAND: f64 = 0.03;
+/// The most cells a slice has: as many as the grid of a scene file can, some
+/// 200 m square. More asks for gigabytes.
+const MAX_CELLS: u64 = 1 << 24;
 type Point = [f64; 3];
 type Face = [Point; 3];
 
@@ -168,7 +171,7 @@ fn dimensions(width: u32, height: u32, cell: f64) -> Option<(u32, u32)> {
     let dimension = |n: u32| (n as f64 * (cell / STEP)).next_down().ceil() as u32;
     let (w, h) = (dimension(width), dimension(height));
     let n = w as u64 * h as u64;
-    (n != 0 && n <= i32::MAX as u64).then_some((w, h))
+    (n != 0 && n <= MAX_CELLS).then_some((w, h))
 }
 
 /// The static LiDAR reference of the mesh in `file` at the scanner's height
@@ -207,6 +210,7 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
 ) -> i32 {
     std::panic::catch_unwind(|| {
         if info.is_null()
+            // SAFETY: `info` is not null, and the caller set its size.
             || unsafe { (*info).size } != size_of::<Reference>() as u32
             || !scanner.is_finite()
             || !cell.is_finite()
@@ -225,21 +229,26 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
             scanner,
         };
         if out.is_null() && cap == 0 {
+            // SAFETY: `info` is not null and writable for one `Reference`.
             unsafe { info.write(spec) }
             return n as i32;
         }
         if path.is_null() || grid.is_null() || out.is_null() || (cap as u64) < n {
             return -1;
         }
+        // SAFETY: not null, and NUL-terminated by the caller's promise.
         let Ok(path) = unsafe { CStr::from_ptr(path) }.to_str() else {
             return -1;
         };
+        // SAFETY: not null, and NUL-terminated by the caller's promise.
         let Ok(grid) = unsafe { CStr::from_ptr(grid) }.to_str() else {
             return -1;
         };
         let Some((.., cells)) = reference_slice(Path::new(path), width, height, cell, grid, scanner) else {
             return -1;
         };
+        // SAFETY: `cells` is one byte for each of the `n` cells of `dimensions`, `out`
+        // holds `cap >= n` and is another buffer; `info` was checked above.
         unsafe {
             std::ptr::copy_nonoverlapping(cells.as_ptr(), out, cells.len());
             info.write(spec)
@@ -247,4 +256,26 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
         n as i32
     })
     .unwrap_or(-2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reference_of_more_cells_than_a_scene_can_hold_is_refused() {
+        // 4096 x 4096 map cells of the slice's own size are the most.
+        assert_eq!(dimensions(4096, 4096, STEP), Some((4096, 4096)));
+        for (width, height, cell) in [(4097, 4096, STEP), (80, 60, 1e3), (1, 1, 1e300), (u32::MAX, u32::MAX, 0.05)] {
+            assert_eq!(dimensions(width, height, cell), None, "{width} {height} {cell}");
+        }
+        let mut info = Reference { abi: 0, size: size_of::<Reference>() as u32, width: 0, height: 0, cell: 0., scanner: 0. };
+        // SAFETY: a size query takes no strings and no cell buffer.
+        let asked = unsafe {
+            sweepersim_native_view_scan_v1(
+                std::ptr::null(), 80, 60, 1e3, std::ptr::null(), 0.1, &mut info, std::ptr::null_mut(), 0,
+            )
+        };
+        assert_eq!(asked, -1);
+    }
 }

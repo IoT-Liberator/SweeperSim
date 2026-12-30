@@ -4,6 +4,8 @@
 
 pub(crate) mod command;
 pub(crate) mod floor_relief;
+// The version of the scene format and its members.
+pub(crate) mod format;
 pub(crate) mod geometry_files;
 pub(crate) mod grid_boxes;
 // The scene file the desktop apps and the tests load.

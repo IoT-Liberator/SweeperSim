@@ -160,6 +160,16 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_disk_is_refused_or_read() {
+        sweepersim_mutated_input::Fuzz::new("partitions of the logical disk").run(
+            &[&disk()],
+            |input| {
+                let _ = read(input, 1 << 20);
+            },
+        );
+    }
+
+    #[test]
     fn a_disk_without_them_says_what_is_missing() {
         assert_eq!(
             read(&[0; 4096], 1 << 20),

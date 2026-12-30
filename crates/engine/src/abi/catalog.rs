@@ -55,6 +55,8 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
             }
             Err(message) => (FAILED, message),
         };
+        // SAFETY: `out` is callable with `user`, by the caller's promise; `text` lives
+        // through the call.
         unsafe { out(user, text.as_ptr(), text.len()) };
         status
     }))

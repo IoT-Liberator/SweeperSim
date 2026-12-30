@@ -42,6 +42,7 @@ Put it into `room.json`:
 
 ```json
 {
+  "version": 1,
   "name": "My room",
   "width": 16,
   "height": 12,

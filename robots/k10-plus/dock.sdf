@@ -12,6 +12,7 @@
        onto the plate and stands with its rear in the bay, its two bars
        against the two springs. -->
   <model name="switchbot_k10_plus_dock">
+    <sim:version>1</sim:version>
     <static>true</static>
     <link name="base">
       <collision name="upright">

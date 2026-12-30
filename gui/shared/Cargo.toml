@@ -29,3 +29,6 @@ sweepersim-strings = { path = "../../crates/strings" }
 [[bin]]
 name = "scene-check"
 path = "src/scene_check.rs"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

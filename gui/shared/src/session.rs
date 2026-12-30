@@ -17,6 +17,7 @@ use crate::{
     mcu_live,
     mcu_readouts::KEY_HOLD,
     motion::Motion,
+    opening::Starting,
     parts::{Item, PanelKey, Parts, Removable},
     reading::{self, Inbox, News, Watch},
     recording::Capture,
@@ -151,12 +152,16 @@ impl Session {
     /// Open the run `config` asks for and start it at 1×. It may wait for the
     /// engine, the files and the robot's libraries.
     pub fn start(config: Settings) -> Result<Self> {
-        Self::start_at_speed(config, choices::real_time())
+        Self::start_beside(config, choices::real_time(), &Starting::default())
     }
 
     /// As [`start`](Self::start), at the speed at `speed` in the speed list
-    /// where the run takes one.
-    pub fn start_at_speed(config: Settings, speed: usize) -> Result<Self> {
+    /// where the run takes one; `starting` can stop it while it waits.
+    pub(crate) fn start_beside(
+        config: Settings,
+        speed: usize,
+        starting: &Starting,
+    ) -> Result<Self> {
         let board = config.board();
         let bench = config.bench();
         config.check()?;
@@ -188,23 +193,26 @@ impl Session {
         };
         let chosen = choices::speeds().get(speed).copied();
         let speed = chosen.filter(|_| controls.pace).unwrap_or(1.);
-        let engine = EngineRun::start(run, |run| {
-            if speed != 1. {
-                run.set_pace(pace(speed))?;
-            }
-            if !bench {
-                run.set_trace(true)?;
-                if board {
-                    run.tell_robot_map(Some(2.));
+        let beside = run.clone();
+        let engine = starting.during(beside, || {
+            EngineRun::start(run, |run| {
+                if speed != 1. {
+                    run.set_pace(pace(speed))?;
                 }
-            }
-            capture.record_events(run)?;
-            run.start()?;
-            // The bench waits at reset.
-            if !bench {
-                run.resume()?;
-            }
-            Ok(())
+                if !bench {
+                    run.set_trace(true)?;
+                    if board {
+                        run.tell_robot_map(Some(2.));
+                    }
+                }
+                capture.record_events(run)?;
+                run.start()?;
+                // The bench waits at reset.
+                if !bench {
+                    run.resume()?;
+                }
+                Ok(())
+            })
         })?;
         capture.run_started();
         let of_the_robot = Parts::of(&robot, &config);

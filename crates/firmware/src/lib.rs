@@ -104,18 +104,21 @@ pub struct Robot(c::Robot);
 impl Robot {
     /// The robot's name, to show, not to decide by.
     pub fn name(&self) -> &str {
-        // SAFETY (here and below): the simulator keeps what the robot points to
+        // SAFETY: the simulator keeps what the robot points to
         // valid and unchanged from start to stop.
+        // SAFETY: as in `name`.
         unsafe { text(self.0.name) }
     }
 
     /// The board's name; empty if the robot's description has none.
     pub fn board(&self) -> &str {
+        // SAFETY: as in `name`.
         unsafe { text(self.0.board) }
     }
 
     /// Which processor this is, or `all`.
     pub fn processor(&self) -> &str {
+        // SAFETY: as in `name`.
         unsafe { text(self.0.processor) }
     }
 
@@ -132,6 +135,7 @@ impl Robot {
     /// The processor's flash: zero in a new session, kept when the robot
     /// restarts. Write it in a step, with [`Step::storage`].
     pub fn storage(&self) -> &[u8] {
+        // SAFETY: as in `name`; `storage` has `storage_bytes` bytes.
         unsafe { list(self.0.storage, self.0.storage_bytes) }
     }
 
@@ -144,15 +148,18 @@ impl Robot {
     /// Every figure with its name, for those that the robot's description
     /// names, such as the places of the floor sensors.
     pub fn figures(&self) -> impl Iterator<Item = (&str, f64)> {
+        // SAFETY: as in `name`, for the list and its count.
         let figures = unsafe { list(self.0.figures, self.0.figure_count) };
         figures
             .iter()
+            // SAFETY: as in `name`.
             .map(|figure| (unsafe { text(figure.name) }, figure.value))
     }
 
     /// Every input with its name, for those that the robot's description names,
     /// such as the cliff sensors.
     pub fn inputs(&self) -> impl Iterator<Item = (&str, Input)> {
+        // SAFETY: as in `name`, for the list and its count.
         let names = unsafe { signal_names(self.0.inputs, self.0.input_count) };
         names.enumerate().map(|(index, name)| (name, Input(index)))
     }
@@ -176,9 +183,11 @@ impl Robot {
 
     /// Like [`figure`](Self::figure), for one the firmware can do without.
     pub fn find_figure(&self, name: &str) -> Option<f64> {
+        // SAFETY: as in `name`, for the list and its count.
         let figures = unsafe { list(self.0.figures, self.0.figure_count) };
         figures
             .iter()
+            // SAFETY: as in `name`.
             .find(|figure| unsafe { text(figure.name) } == name)
             .map(|figure| figure.value)
     }
@@ -190,14 +199,17 @@ impl Robot {
     }
 
     pub fn find_output(&self, name: &str) -> Option<Output> {
+        // SAFETY: as in `name`, for the list and its count.
         let mut names = unsafe { signal_names(self.0.outputs, self.0.output_count) };
         names.position(|output| output == name).map(Output)
     }
 
     pub fn find_port(&self, name: &str) -> Option<Port> {
+        // SAFETY: as in `name`, for the list and its count.
         let ports = unsafe { list(self.0.ports, self.0.port_count) };
         ports
             .iter()
+            // SAFETY: as in `name`.
             .position(|port| unsafe { text(*port) } == name)
             .map(Port)
     }
@@ -212,11 +224,14 @@ impl Robot {
 
     /// The values an output takes; one outside them ends the run.
     pub fn limits(&self, output: Output) -> RangeInclusive<f64> {
+        // SAFETY: as in `name`; a signal begins with its size, and zero is a value
+        // of each of its fields.
         let signal = unsafe { copy_of(list(self.0.outputs, self.0.output_count)[output.0]) };
         signal.min..=signal.max
     }
 
     fn input_signal(&self, input: Input) -> c::Signal {
+        // SAFETY: as in `limits`.
         unsafe { copy_of(list(self.0.inputs, self.0.input_count)[input.0]) }
     }
 
@@ -243,7 +258,7 @@ impl<'a> Step<'a> {
 
     /// What stands at the pin or in the register, such as a converter code.
     pub fn raw(&self, input: Input) -> f64 {
-        // SAFETY (here and below): during the step the arrays have the lengths
+        // SAFETY: during the step the arrays have the lengths
         // that the robot and the input give.
         unsafe { list(self.input.values, self.robot.0.input_count)[input.0] }
     }
@@ -263,6 +278,8 @@ impl<'a> Step<'a> {
     /// like a register. A value outside the output's range ends the run.
     pub fn set(&mut self, output: Output, value: f64) {
         let count = self.robot.0.output_count;
+        // SAFETY: as above; the firmware has the step alone, so nothing else uses the
+        // outputs.
         unsafe { list_mut(self.output.values, count)[output.0] = value }
     }
 
@@ -270,6 +287,7 @@ impl<'a> Step<'a> {
     /// processor without the lidar. `include/sweepersim_firmware.h` has the
     /// formula from a ray to the point it hit, at `SweeperSimRay`.
     pub fn rays(&self) -> &'a [Ray] {
+        // SAFETY: as in `raw`.
         unsafe { list(self.input.rays, self.input.ray_count) }
     }
 
@@ -277,6 +295,7 @@ impl<'a> Step<'a> {
     /// step, in order; for pulses shorter than a step. Nothing for an input
     /// that is not timed; `docs/firmware-names.md` says which are.
     pub fn changes(&self, input: Input) -> impl Iterator<Item = &'a Change> {
+        // SAFETY: as in `raw`.
         let changes = unsafe { list(self.input.changes, self.input.change_count) };
         changes
             .iter()
@@ -286,12 +305,15 @@ impl<'a> Step<'a> {
     /// The bytes that arrived on a port since the last step. Those not taken
     /// now are lost.
     pub fn received(&self, port: Port) -> &'a [u8] {
+        // SAFETY: as in `raw`.
         let received = unsafe { list(self.input.received, self.robot.0.port_count) }[port.0];
+        // SAFETY: `bytes` has `count` bytes during the step.
         unsafe { list(received.bytes, received.count) }
     }
 
     /// How many more bytes a port takes in this step.
     pub fn room(&self, port: Port) -> usize {
+        // SAFETY: as in `raw`.
         let send = unsafe { list(self.output.send, self.robot.0.port_count) }[port.0];
         (send.capacity - send.count) as usize
     }
@@ -301,7 +323,10 @@ impl<'a> Step<'a> {
     /// speed.
     pub fn send(&mut self, port: Port, bytes: &[u8]) -> usize {
         let count = bytes.len().min(self.room(port));
+        // SAFETY: as in `set`.
         let send = &mut unsafe { list_mut(self.output.send, self.robot.0.port_count) }[port.0];
+        // SAFETY: the port's buffer has `capacity` bytes, the firmware's to write
+        // during the step.
         let buffer = unsafe { list_mut(send.bytes, send.capacity) };
         buffer[send.count as usize..][..count].copy_from_slice(&bytes[..count]);
         send.count += count as u32;
@@ -310,6 +335,8 @@ impl<'a> Step<'a> {
 
     /// The processor's flash, see [`Robot::storage`].
     pub fn storage(&mut self) -> &mut [u8] {
+        // SAFETY: the flash is writable from start to stop, and `&mut self` keeps
+        // any other slice of it through this step away.
         unsafe { list_mut(self.robot.0.storage, self.robot.0.storage_bytes) }
     }
 }
@@ -381,6 +408,9 @@ struct State<F> {
     firmware: F,
 }
 
+/// # Safety
+/// `robot` and `error` are what the interface gives `start`; what the robot
+/// points to stays valid until `stop` returns.
 unsafe extern "C" fn start<F: Firmware>(
     robot: *const c::Robot,
     error: *mut [u8; c::ERROR_BYTES],
@@ -391,12 +421,16 @@ unsafe extern "C" fn start<F: Firmware>(
     match firmware {
         Ok(firmware) => Box::into_raw(Box::new(State { robot, firmware })).cast(),
         Err(refusal) => {
+            // SAFETY: `error` is the simulator's buffer.
             unsafe { write_sentence(error, &refusal.0) };
             std::ptr::null_mut()
         }
     }
 }
 
+/// # Safety
+/// `state` is from `start` of the same `F` and not stopped, and the other
+/// pointers are what the interface gives `step`; no calls overlap.
 unsafe extern "C" fn step<F: Firmware>(
     state: *mut c_void,
     input: *const c::StepInput,
@@ -408,18 +442,23 @@ unsafe extern "C" fn step<F: Firmware>(
     let state = unsafe { &mut *state.cast::<State<F>>() };
     let mut step = Step {
         robot: &state.robot,
+        // SAFETY: `input` begins with its size; zero is a value of every field.
         input: unsafe { copy_of(input) },
+        // SAFETY: the same for `output`.
         output: unsafe { copy_of(output) },
     };
     match caught(|| state.firmware.step(&mut step)) {
         Ok(()) => 0,
         Err(refusal) => {
+            // SAFETY: `error` is the simulator's buffer.
             unsafe { write_sentence(error, &refusal.0) };
             1
         }
     }
 }
 
+/// # Safety
+/// `state` is from `start` of the same `F`, and this is its last use.
 unsafe extern "C" fn stop<F: Firmware>(state: *mut c_void) {
     // SAFETY: the state is from `start`, and stop is its last use.
     let state = unsafe { Box::from_raw(state.cast::<State<F>>()) };
@@ -452,6 +491,7 @@ unsafe fn write_sentence(error: *mut [u8; c::ERROR_BYTES], sentence: &str) {
     while !sentence.is_char_boundary(end) {
         end -= 1;
     }
+    // SAFETY: `error` is the simulator's buffer, lent for this call.
     let error = unsafe { &mut *error };
     error[..end].copy_from_slice(&sentence.as_bytes()[..end]);
     error[end] = 0;
@@ -464,8 +504,11 @@ unsafe fn write_sentence(error: *mut [u8; c::ERROR_BYTES], sentence: &str) {
 /// `given` has as many bytes as it says, and zero is a value of every field of
 /// `T`.
 unsafe fn copy_of<T>(given: *const T) -> T {
+    // SAFETY: every such structure begins with its size, a `u32`.
     let size = unsafe { given.cast::<u32>().read() } as usize;
     let mut copy = MaybeUninit::<T>::zeroed();
+    // SAFETY: `bytes` is within both structures, and by the caller's promise the
+    // zeros left over make a `T`.
     unsafe {
         let bytes = size.min(size_of::<T>());
         given
@@ -481,9 +524,12 @@ unsafe fn signal_names<'a>(
     signals: *const *const c::Signal,
     count: u32,
 ) -> impl Iterator<Item = &'a str> {
+    // SAFETY: the caller's promise for the list.
     let signals = unsafe { list(signals, count) };
     signals
         .iter()
+        // SAFETY: each item is a signal of the simulator's, which begins with its size
+        // and whose name outlives 'a.
         .map(|signal| unsafe { text(copy_of(*signal).name) })
 }
 
@@ -492,6 +538,7 @@ unsafe fn signal_names<'a>(
 /// # Safety
 /// `text` ends in a zero byte and outlives `'a`.
 unsafe fn text<'a>(text: *const c_char) -> &'a str {
+    // SAFETY: the caller's promise.
     unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("")
 }
 
@@ -503,6 +550,7 @@ unsafe fn list<'a, T>(items: *const T, count: u32) -> &'a [T] {
     if count == 0 {
         &[]
     } else {
+        // SAFETY: not empty, so `count` items by the caller's promise.
         unsafe { slice::from_raw_parts(items, count as usize) }
     }
 }
@@ -513,6 +561,7 @@ unsafe fn list_mut<'a, T>(items: *mut T, count: u32) -> &'a mut [T] {
     if count == 0 {
         &mut []
     } else {
+        // SAFETY: not empty, so `count` items used by nothing else, as promised.
         unsafe { slice::from_raw_parts_mut(items, count as usize) }
     }
 }

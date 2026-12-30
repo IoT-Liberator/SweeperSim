@@ -67,6 +67,8 @@ fn telemetry_fed_in_pieces_gives_the_electrical_channels() {
     out.size = std::mem::size_of::<super::Electrical>() as u32;
     assert_eq!(out.size, 168);
     let (first, rest) = bytes.split_at(30);
+    // SAFETY: `view` is from create and freed last; each piece and `out` live
+    // through their calls, and `out.size` is set.
     unsafe {
         for piece in [first, rest] {
             let len = piece.len() as u32;

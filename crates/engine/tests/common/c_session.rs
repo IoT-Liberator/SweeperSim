@@ -17,6 +17,8 @@ extern "C" {
     fn sweepersim_close_v1(session: *mut c_void);
 }
 
+/// # Safety
+/// `user` is a `Vec<u8>` used by no one else, `bytes` holds `len` bytes.
 unsafe extern "C" fn collect(user: *mut c_void, bytes: *const u8, len: usize) {
     (*user.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(bytes, len));
 }
@@ -24,6 +26,7 @@ unsafe extern "C" fn collect(user: *mut c_void, bytes: *const u8, len: usize) {
 pub fn catalog() -> Vec<Value> {
     let mut reply = Vec::<u8>::new();
     let user = ptr::addr_of_mut!(reply).cast();
+    // SAFETY: `collect` gets the vector it expects, which lives through the call.
     let status = unsafe { sweepersim_catalog_v1(ptr::null(), ptr::null(), Some(collect), user) };
     assert_eq!(status, 0, "{}", String::from_utf8_lossy(&reply));
     let catalog: Value = serde_json::from_slice(&reply).unwrap();
@@ -40,6 +43,7 @@ impl Session {
         let mut raw = ptr::null_mut();
         let mut reply = Vec::<u8>::new();
         let user = ptr::addr_of_mut!(reply).cast();
+        // SAFETY: `config` is a CString, `raw` is writable, `collect` gets its vector.
         match unsafe { sweepersim_open_v1(config.as_ptr(), &mut raw, Some(collect), user) } {
             0 => Ok(Self { raw }),
             _ => Err(String::from_utf8_lossy(&reply).into_owned()),
@@ -51,6 +55,8 @@ impl Session {
         let command = CString::new(command.to_string()).unwrap();
         let mut reply = Vec::<u8>::new();
         let user = ptr::addr_of_mut!(reply).cast();
+        // SAFETY: `raw` is the open session, `command` a CString, `collect` gets its
+        // vector.
         match unsafe { sweepersim_command_v1(self.raw, command.as_ptr(), Some(collect), user) } {
             0 => Ok(serde_json::from_slice(&reply).unwrap()),
             _ => Err(String::from_utf8_lossy(&reply).into_owned()),
@@ -61,6 +67,7 @@ impl Session {
     #[allow(dead_code)]
     pub fn wait(&self, after: u64) -> Option<u64> {
         let mut now = after;
+        // SAFETY: `raw` is the open session and `now` is writable.
         match unsafe { sweepersim_wait_v1(self.raw, after, &mut now) } {
             1 => Some(now),
             0 => None,
@@ -94,6 +101,8 @@ impl Session {
     #[allow(dead_code)]
     pub fn take<T>(&self, kind: u32, after: u64, rows: &mut [T]) -> Option<(usize, u64)> {
         let mut next = after;
+        // SAFETY: `raw` is the open session, `next` is writable, and every caller
+        // passes as `T` the row of `kind`, `rows.len()` of them.
         let count = unsafe {
             sweepersim_read_v1(self.raw, kind, after, rows.as_mut_ptr().cast(), rows.len() as u32, &mut next)
         };
@@ -103,6 +112,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        // SAFETY: `raw` is from open and closed only here.
         unsafe { sweepersim_close_v1(self.raw) };
     }
 }

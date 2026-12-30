@@ -25,6 +25,7 @@ struct Words {
     b: u64,
 }
 
+// SAFETY: `repr(C)`, two `u64`: no padding, any bits are valid.
 unsafe impl Payload for Words {
     const VERSION: u16 = 1;
 }
@@ -51,6 +52,7 @@ fn spawn(wake: WakeKind) -> Host {
 #[cfg(windows)]
 fn alive(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::*, System::Threading::*};
+    // SAFETY: the handle is checked for null, used and closed here.
     unsafe {
         let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         if handle.is_null() { return false; }
@@ -64,6 +66,7 @@ fn alive(pid: u32) -> bool {
 fn signal(pid: u32, sig: i32) {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
     assert_eq!(sig, 9);
+    // SAFETY: the handle is asserted non-null, used and closed here.
     unsafe {
         let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
         assert!(!handle.is_null());
@@ -78,6 +81,7 @@ fn alive(pid: u32) -> bool {
     unsafe extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
     }
+    // SAFETY: signal 0 only asks whether the process exists.
     unsafe { kill(pid as i32, 0) == 0 }
 }
 
@@ -86,6 +90,7 @@ fn signal(pid: u32, sig: i32) {
     unsafe extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
     }
+    // SAFETY: `kill` touches no memory of ours; the test names its own worker.
     assert_eq!(unsafe { kill(pid as i32, sig) }, 0);
 }
 
@@ -521,4 +526,20 @@ fn a_killed_host_leaves_no_worker_behind() {
     }
     eprintln!("HOST_KILLED worker_gone_after={:?}", began.elapsed());
     assert!(!alive(worker), "worker {worker} outlived its host");
+}
+
+#[test]
+fn ram_is_not_lent_for_writing_while_its_words_are_held() {
+    let mut host = spawn(WakeKind::Pipe);
+    let words = host.ram_words();
+    let lent = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.ram_mut()[0] = 1));
+    assert!(lent.is_err(), "a writer and a reader on another thread");
+    // A reset loads the guest anew while its words are read.
+    assert!(host.load(3, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+    let first: Vec<u8> = words[..2].iter().flat_map(|w| w.load(std::sync::atomic::Ordering::Relaxed).to_ne_bytes()).collect();
+    assert_eq!(first[3..13], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!((first[2], first[13]), (0, 0));
+    assert!(!host.load(words.len() * 8 - 1, &[0, 0]));
+    drop(words);
+    host.ram_mut()[0] = 1;
 }

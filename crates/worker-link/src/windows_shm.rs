@@ -14,8 +14,10 @@ pub struct Mapping {
     _section: OwnedHandle,
 }
 
-// As with POSIX shm, callers synchronize access through the mailbox and rings.
+// SAFETY: the value owns its view; bytes are reached only through raw pointers, so each user
+// synchronises its own reads and writes.
 unsafe impl Send for Mapping {}
+// SAFETY: as for `Send`: `&Mapping` gives only the pointer and the length.
 unsafe impl Sync for Mapping {}
 
 fn local(name: &CStr) -> io::Result<Vec<u16>> {
@@ -39,6 +41,8 @@ impl Mapping {
         if len == 0 || len > isize::MAX as usize {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid mapping size"));
         }
+        // SAFETY: `name` is null or NUL-terminated; the returned handle is checked, then owned
+        // once.
         unsafe {
             let raw = CreateFileMappingW(INVALID_HANDLE_VALUE, ptr::null(), PAGE_READWRITE,
                 ((len as u64) >> 32) as u32, len as u32, name);
@@ -53,6 +57,8 @@ impl Mapping {
     }
 
     pub fn open(name: &CStr) -> io::Result<Self> {
+        // SAFETY: the name is NUL-terminated and lives through the call; the handle is checked,
+        // then owned once.
         unsafe {
             let raw = OpenFileMappingW(FILE_MAP_WRITE | FILE_MAP_READ, 0, local(name)?.as_ptr());
             if raw.is_null() { return Err(io::Error::last_os_error()); }
@@ -61,6 +67,8 @@ impl Mapping {
     }
 
     fn map(section: OwnedHandle, len: usize) -> io::Result<Self> {
+        // SAFETY: `section` is a live mapping object; the view is checked, and `info` is writable
+        // for its size.
         unsafe {
             let view = MapViewOfFile(section.as_raw_handle(), FILE_MAP_WRITE | FILE_MAP_READ, 0, 0, len);
             if view.Value.is_null() { return Err(io::Error::last_os_error()); }
@@ -84,6 +92,7 @@ impl Mapping {
 
 impl Drop for Mapping {
     fn drop(&mut self) {
+        // SAFETY: `ptr` is the view `map` made, unmapped only here.
         unsafe { UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.ptr.cast() }); }
     }
 }
@@ -98,8 +107,10 @@ fn section_lives_until_last_view_closes() {
     assert!(Mapping::create(&name, 4096).is_err());
     let b = Mapping::open(&name).unwrap();
     assert_eq!(b.len(), 8192);
+    // SAFETY: byte 5000 is inside the 8192-byte view `a`.
     unsafe { a.as_ptr().add(5000).write(42); }
     drop(a);
+    // SAFETY: byte 5000 is inside the view `b`, which keeps the section.
     assert_eq!(unsafe { b.as_ptr().add(5000).read() }, 42);
     drop(b);
     assert!(Mapping::open(&name).is_err());

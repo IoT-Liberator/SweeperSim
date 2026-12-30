@@ -250,6 +250,8 @@ impl Host {
             let _ = shm::unlink(&cname);
         };
         let init = HeaderInit { session_id, host_pid: pid, host_caps: opts.host_caps, profile: opts.profile, layout };
+        // SAFETY: a new, zeroed, page-aligned mapping of `len` bytes, whose name no other process
+        // has been given yet.
         let region = match unsafe { Region::initialize(map.as_ptr(), map.len(), &init) } {
             Ok(region) => region,
             Err(e) => {
@@ -302,6 +304,7 @@ impl Host {
                     Channel::Pipe(pipe)
                 }
             };
+            // SAFETY: `map`, moved into the `Host` below, outlives both ends: it is its last field.
             match unsafe { (region.tx_ring().consumer(), region.rx_ring().producer()) } {
                 (Ok(tx), Ok(rx)) => Ok((channel, tx, rx)),
                 _ => Err(IpcError::Protocol("ring ends already claimed".into())),
@@ -473,6 +476,7 @@ impl Host {
     /// is held, so the worker never writes it meanwhile.
     pub fn ram(&self) -> &[u8] {
         assert!(self.open.is_none(), "guest RAM read while a command runs");
+        // SAFETY: the RAM lies in `map`, and no command is open, so the worker does not write it.
         unsafe { std::slice::from_raw_parts(self.region.ram(), self.region.ram_len()) }
     }
 
@@ -485,8 +489,36 @@ impl Host {
         RamWords { _map: self.map.clone(), first: self.region.ram().cast(), words: self.region.ram_len() / 8 }
     }
 
+    /// Copy `bytes` into guest RAM at `offset`, as after a reset, when
+    /// [`RamWords`] may be reading it; false if they do not fit.
+    #[must_use]
+    pub fn load(&mut self, offset: usize, bytes: &[u8]) -> bool {
+        assert!(self.open.is_none(), "guest RAM written while a command runs");
+        let len = self.region.ram_len();
+        if offset.checked_add(bytes.len()).is_none_or(|end| end > len) {
+            return false;
+        }
+        // SAFETY: the RAM is page-aligned, mapped and `len / 8` words long, and
+        // whoever else reads it meanwhile does so atomically, as words.
+        let words = unsafe { std::slice::from_raw_parts(self.region.ram().cast::<AtomicU64>(), len / 8) };
+        let (mut at, mut rest) = (offset, bytes);
+        while !rest.is_empty() {
+            let (word, skip) = (&words[at / 8], at % 8);
+            let take = rest.len().min(8 - skip);
+            let mut new = word.load(Relaxed).to_ne_bytes();
+            new[skip..skip + take].copy_from_slice(&rest[..take]);
+            word.store(u64::from_ne_bytes(new), Relaxed);
+            (at, rest) = (at + take, &rest[take..]);
+        }
+        true
+    }
+
     pub fn ram_mut(&mut self) -> &mut [u8] {
         assert!(self.open.is_none(), "guest RAM written while a command runs");
+        // A `RamWords` reads this memory from another thread.
+        assert!(Arc::get_mut(&mut self.map).is_some(), "guest RAM written while its words are held");
+        // SAFETY: as in `ram`; `&mut self` and the check above leave no other reference or
+        // `RamWords`.
         unsafe { std::slice::from_raw_parts_mut(self.region.ram(), self.region.ram_len()) }
     }
 
@@ -771,6 +803,7 @@ impl Worker {
     ) -> Result<Self, IpcError> {
         let name = CString::new(args.shm.clone()).map_err(|e| IpcError::Io(e.to_string()))?;
         let map = Mapping::open(&name).map_err(|e| IpcError::Io(format!("shm_open {}: {e}", args.shm)))?;
+        // SAFETY: `map` is moved into the `Worker` and outlives the region and its ends.
         let region = unsafe { Region::open(map.as_ptr(), map.len()) }?;
         #[cfg(windows)]
         let channel = windows_channel(region.header().session_id, false)?;
@@ -802,6 +835,7 @@ impl Worker {
         if mailbox.worker_bell.value() != 0 || mailbox.reply_seq.load(Acquire) != 0 {
             return Err(refuse("the mailbox is not fresh: commands were posted before this worker attached".into()));
         }
+        // SAFETY: `_map`, the `Worker`'s last field, outlives both ring ends.
         let (tx, rx) = match unsafe { (region.tx_ring().producer(), region.rx_ring().consumer()) } {
             (Ok(tx), Ok(rx)) => (tx, rx),
             _ => return Err(refuse("ring ends already claimed".into())),
@@ -962,6 +996,8 @@ mod tests {
         let layout = Layout::plan(profile.ram_size, 64, 64).unwrap();
         let map = Mapping::create(&cname, layout.total_size as usize).unwrap();
         let init = HeaderInit { session_id: 0x5e55, host_pid: std::process::id(), host_caps: 0, profile, layout };
+        // SAFETY: a new, zeroed, page-aligned mapping; only the caller of this helper learns its
+        // name.
         let region = unsafe { Region::initialize(map.as_ptr(), map.len(), &init) }.unwrap();
         let args = WorkerArgs { shm: name, session: 0x5e55, wake: WakeKind::Address, spin: Duration::ZERO, rest: Vec::new() };
         (map, region, args)
@@ -971,6 +1007,7 @@ mod tests {
     pub(super) fn post(region: &Region, seq: u32, opcode: u32) {
         let mut env = Envelope::new(opcode);
         env.seq = seq;
+        // SAFETY: the region is mapped, and no worker is inside a command that reads the slot.
         unsafe { env.write_shared(region.command()) };
         region.mailbox().worker_bell.publish(seq, &Channel::Address);
     }
@@ -995,8 +1032,10 @@ mod tests {
         worker.next().unwrap();
         worker.reply_empty(status::OK).unwrap();
         assert_eq!(region.mailbox().reply_seq.load(Acquire), 1);
+        // SAFETY: the slot is in the mapping, and this thread alone writes it.
         let published = unsafe { std::ptr::read_volatile(region.reply()) };
         assert!(matches!(worker.reply_empty(status::BAD_REQUEST), Err(IpcError::Protocol(_))));
+        // SAFETY: the slot is in the mapping, and this thread alone writes it.
         let after = unsafe { std::ptr::read_volatile(region.reply()) };
         assert_eq!((after.status, after.seq), (published.status, published.seq), "the second answer wrote nothing");
         post(&region, 2, op::READ_REGS);

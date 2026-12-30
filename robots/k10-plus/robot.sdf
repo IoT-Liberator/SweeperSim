@@ -11,6 +11,7 @@
      middle of the wheels' axle, on which the shell is taken to be centred. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="switchbot_k10_plus">
+    <sim:version>1</sim:version>
     <sim:profile>5</sim:profile>
     <sim:board>k10_plus_mainboard</sim:board>
     <sim:station>switchbot_k10_plus_dock</sim:station>

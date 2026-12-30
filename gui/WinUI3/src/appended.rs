@@ -43,6 +43,8 @@ impl Appended {
                     ..Default::default()
                 };
                 let new = chunk[*held..].as_ptr().cast();
+                // SAFETY: the box lies in the buffer of `N` items, and `new` holds the bytes it
+                // names.
                 unsafe { context.UpdateSubresource(&*buffer, 0, Some(&part), new, 0, 0) };
                 *held = chunk.len();
             }

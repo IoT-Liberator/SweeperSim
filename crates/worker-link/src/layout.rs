@@ -293,6 +293,8 @@ impl Region {
         if init.profile.ram_size != init.layout.ram.size {
             return Err(LayoutError::Profile("RAM size differs from the layout".into()));
         }
+        // SAFETY: `check` put every region inside `total_size`, which is at most `len`; the caller
+        // vouches for `base`.
         unsafe {
             base.cast::<Header>().write(Header {
                 magic: SHM_MAGIC,
@@ -330,6 +332,8 @@ impl Region {
         if (len as u64) < HEADER_BYTES || base as usize % 4096 != 0 {
             return Err(LayoutError::Size { declared: HEADER_BYTES, mapped: len as u64 });
         }
+        // SAFETY: `base` is page aligned and at least a header long (checked); any bytes are a
+        // valid `Header`.
         let header = unsafe { &*base.cast::<Header>() };
         if header.magic != SHM_MAGIC {
             return Err(LayoutError::Magic(header.magic));
@@ -360,14 +364,18 @@ impl Region {
 
     fn at<T>(&self, span: Span) -> *mut T {
         debug_assert!(span.offset + size_of::<T>() as u64 <= self.len);
+        // SAFETY: `span` comes from the checked layout, so it starts inside the mapping.
         unsafe { self.base.add(span.offset as usize).cast() }
     }
 
     fn ring_at(&self, span: Span, capacity: u32) -> Result<RingPtr, LayoutError> {
+        // SAFETY: a checked, 64-byte aligned span of `span.size` bytes, mapped as `open`'s caller
+        // promised.
         unsafe { RingPtr::attach(self.at(span), span.size as usize, capacity) }.map_err(|e| LayoutError::Ring(e.to_string()))
     }
 
     pub fn header(&self) -> &Header {
+        // SAFETY: `open` checked this header, and its caller keeps it mapped.
         unsafe { &*self.base.cast::<Header>() }
     }
 
@@ -376,6 +384,8 @@ impl Region {
     }
 
     pub fn mailbox(&self) -> &Mailbox {
+        // SAFETY: the mailbox span is aligned and large enough, and all its fields are atomics or
+        // padding.
         unsafe { &*self.at::<Mailbox>(self.layout.mailbox) }
     }
 
@@ -414,6 +424,7 @@ impl Region {
         if header.worker_state.load(Acquire) != state::FAILED {
             return String::new();
         }
+        // SAFETY: the worker writes these bytes before its Release store of FAILED, which we saw.
         let bytes = unsafe { std::ptr::read_volatile(header.startup_error.get()) };
         let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
         String::from_utf8_lossy(&bytes[..end]).into_owned()
@@ -426,6 +437,8 @@ impl Region {
         let text = why.as_bytes();
         let n = text.len().min(255);
         bytes[..n].copy_from_slice(&text[..n]);
+        // SAFETY: the host reads these bytes only after the store of FAILED below; `attach` refuses
+        // once.
         unsafe { std::ptr::write_volatile(header.startup_error.get(), bytes) };
         header.worker_state.store(state::FAILED, Release);
         self.mailbox().host_bell.bump(channel);
@@ -447,6 +460,7 @@ mod tests {
             profile: Profile { ram_size: ram, ..Profile::allwinner_r16() },
             layout,
         };
+        // SAFETY: a fresh anonymous mapping of `len` bytes, page aligned and zeroed.
         let region = unsafe { Region::initialize(map.as_ptr(), map.len(), &init) }.unwrap();
         (map, region)
     }
@@ -469,9 +483,12 @@ mod tests {
         let (map, region) = segment(1 << 20, 64, 64);
         assert_eq!(region.header().profile.name(), "allwinner-r16");
         assert_eq!(region.ram_len(), 1 << 20);
+        // SAFETY: `map` is mapped for the whole test.
         let reopened = unsafe { Region::open(map.as_ptr(), map.len()) }.unwrap();
         assert_eq!(reopened.layout(), region.layout());
+        // SAFETY: `map` is mapped for the whole test.
         assert!(matches!(unsafe { Region::open(map.as_ptr(), map.len() - 4096) }, Err(LayoutError::Size { .. })));
+        // SAFETY: `map` starts with the header just written, and no reference to it is live.
         unsafe {
             let header = map.as_ptr().cast::<Header>();
             (*header).abi_major = ABI_MAJOR + 1;
@@ -492,10 +509,12 @@ mod tests {
     #[test]
     fn rings_must_declare_the_layout_capacity() {
         let (map, region) = segment(1 << 20, 64, 64);
+        // SAFETY: `map` is mapped for the whole test, and nobody else uses it.
         unsafe {
             let header = map.as_ptr().cast::<Header>();
             (*header).layout.tx_capacity = 32;
         }
+        // SAFETY: `map` is mapped for the whole test, and nobody else uses it.
         assert!(unsafe { Region::open(map.as_ptr(), map.len()) }.is_err());
         let _ = region;
     }

@@ -8,3 +8,6 @@ description = "Robot parts that answer in physical values and know no chip; no d
 
 # The engine and the worker processes that emulate a chip both use them.
 [dependencies]
+
+[lints]
+workspace = true

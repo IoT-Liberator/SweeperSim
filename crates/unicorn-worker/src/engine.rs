@@ -90,6 +90,7 @@ unsafe extern "C" {
 
 #[cfg(unix)]
 fn loader_error() -> String {
+    // SAFETY: `dlerror` returns null or a NUL-terminated string, copied before another loader call.
     unsafe {
         let error = dlerror();
         if error.is_null() {
@@ -119,6 +120,8 @@ impl Library {
         };
         #[cfg(not(target_os = "linux"))]
         let flags = 2 | if global { 8 } else { 4 };
+        // SAFETY: `name` is NUL-terminated; the library's initialisers are trusted: it is one of
+        // ours.
         let handle = unsafe { dlopen(name.as_ptr(), flags) };
         if handle.is_null() {
             Err(format!("{}: {}", path.display(), loader_error()))
@@ -127,13 +130,18 @@ impl Library {
         }
     }
 
+    /// # Safety
+    /// `T` is the function pointer type of the symbol's C signature, and is not called after `self`
+    /// drops.
     unsafe fn symbol<T: Copy>(&self, name: &str) -> Result<T, String> {
         let key = CString::new(name).map_err(|e| e.to_string())?;
+        // SAFETY: the handle is open while `self` lives, and `key` is NUL-terminated.
         let address = unsafe { dlsym(self.0, key.as_ptr()) };
         if address.is_null() {
             return Err(format!("{name}: {}", loader_error()));
         }
         assert_eq!(mem::size_of::<T>(), mem::size_of_val(&address));
+        // SAFETY: `T` has the address's size (asserted), and the caller vouches for the signature.
         Ok(unsafe { mem::transmute_copy(&address) })
     }
 }
@@ -145,11 +153,16 @@ struct Library(libloading::Library);
 impl Library {
     fn open(path: &Path, _: bool) -> Result<Self, String> {
         let path = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
+        // SAFETY: the libraries are Unicorn and our shims; their initialisers are trusted.
         unsafe { libloading::Library::new(&path) }.map(Self)
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// # Safety
+    /// `T` is the function pointer type of the symbol's C signature, and is not called after `self`
+    /// drops.
     unsafe fn symbol<T: Copy>(&self, name: &str) -> Result<T, String> {
+        // SAFETY: the caller vouches for the signature `T`.
         unsafe { self.0.get::<T>(name.as_bytes()) }.map(|s| *s)
             .map_err(|e| format!("{name}: {e}"))
     }
@@ -158,6 +171,8 @@ impl Library {
 #[cfg(unix)]
 impl Drop for Library {
     fn drop(&mut self) {
+        // SAFETY: the handle is open, and `Engine` drops its libraries after its last call into
+        // them.
         unsafe { dlclose(self.0) };
     }
 }
@@ -200,11 +215,13 @@ pub struct Ram {
 // Report an engine error to the host if the shared layout ever regresses.
 fn assert_page_aligned(name: &str, host: *mut u8, guest: u64, size: usize) -> Result<(), String> {
     #[cfg(unix)]
+    // SAFETY: no arguments.
     let page = unsafe { getpagesize() } as usize;
     #[cfg(windows)]
     let page = {
         use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
         let mut info = SYSTEM_INFO::default();
+        // SAFETY: `info` is a writable `SYSTEM_INFO`.
         unsafe { GetSystemInfo(&mut info) };
         info.dwPageSize as usize
     };
@@ -265,6 +282,8 @@ impl Engine {
             return Err(format!("kernel image out of RAM at {image_offset:#x}"));
         }
         let lib = Library::open(unicorn_lib, true)?;
+        // SAFETY: the symbol types are those of the pinned Unicorn (version checked first) and our
+        // shims; pointers are live.
         unsafe {
             let version: unsafe extern "C" fn(*mut u32, *mut u32) -> u32 = lib.symbol("uc_version")?;
             let mut major = 0;
@@ -368,6 +387,7 @@ impl Engine {
         if err == 0 {
             return Ok(());
         }
+        // SAFETY: `uc_strerror` returns a static NUL-terminated string.
         let message = unsafe { CStr::from_ptr((self.strerror)(err)) }.to_string_lossy();
         Err(format!("{operation}: {message} ({err})"))
     }
@@ -385,6 +405,7 @@ impl Engine {
         unmapped: Unmapped,
         invalid: Invalid,
     ) -> Result<(), String> {
+        // SAFETY: `uc` is open; the caller keeps `context` valid and the callbacks from unwinding.
         unsafe {
             self.check("uc_mmio_map", (self.mmio_map)(
                 self.uc, mmio.0, mmio.1 as usize, read, context, write, context,
@@ -421,13 +442,19 @@ impl Engine {
             return Err(format!("unsupported ARM register {reg}"));
         }
         let mut value = 0;
+        // SAFETY: `uc` is open, and every register admitted above is 32 bits.
         self.check("uc_reg_read", unsafe { (self.reg_read)(self.uc, reg, &mut value) })?;
         Ok(value)
     }
 
     /// Observe one guest instruction while the engine owns its RAM.
+    ///
+    /// # Safety
+    /// `context` is what `callback` takes, stays valid until the engine closes, and `callback` does
+    /// not unwind.
     pub unsafe fn trace_pc(&mut self, pc: u64, callback: Code, context: *mut c_void) -> Result<(), String> {
         let mut handle = 0;
+        // SAFETY: `uc` is open; the caller vouches for `callback` and `context`.
         self.check("code hook", unsafe {
             (self.hook_add)(self.uc, &mut handle, HOOK_CODE, callback as *mut c_void, context, pc, pc)
         })
@@ -437,6 +464,7 @@ impl Engine {
         if !matches!(reg, R0..=R2 | CPSR | LR | PC | SPSR) {
             return Err(format!("unsupported ARM register {reg}"));
         }
+        // SAFETY: `uc` is open, and every register admitted above is 32 bits.
         self.check("uc_reg_write", unsafe { (self.reg_write)(self.uc, reg, &value) })
     }
 
@@ -461,6 +489,8 @@ impl Engine {
         // SAFETY: as for `timer`; Unicorn writes the budget only inside
         // uc_emu_start below, through the pointer registered at open.
         unsafe { (*self.budget.ptr()).left = budget };
+        // SAFETY: `uc` is open; `open`'s caller keeps RAM valid, and `self` owns what the hooks
+        // write.
         self.check("uc_emu_start", unsafe {
             (self.start)(self.uc, u64::from(pc), 0xffff_ffff, 0, 0)
         })
@@ -475,6 +505,7 @@ impl Engine {
 
     pub fn ram_at(&self, offset: usize, len: usize) -> &[u8] {
         assert!(offset <= self.ram.size && len <= self.ram.size - offset);
+        // SAFETY: inside RAM (asserted); the guest does not run while `&self` is borrowed.
         unsafe { slice::from_raw_parts(self.ram.host.add(offset), len) }
     }
 }
@@ -531,6 +562,8 @@ impl CpuBackend for Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        // SAFETY: `uc` is closed first, then the timer contexts its hooks used are freed, each
+        // once.
         unsafe {
             if !self.uc.is_null() {
                 (self.close)(self.uc);

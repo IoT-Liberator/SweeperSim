@@ -129,11 +129,15 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
     user: *mut c_void,
 ) -> i32 {
     let Some(output) = output else { return 1 };
+    // SAFETY: the caller's `output` accepts `user`; the bytes live through the
+    // call.
     let give = |bytes: &[u8]| unsafe { output(user, bytes.as_ptr(), bytes.len()) };
     let read = catch_unwind(AssertUnwindSafe(|| {
         if description.is_null() {
             return Err("no description is named".to_string());
         }
+        // SAFETY: both paths given to `text` are not null, and the caller passes C
+        // strings.
         let text = |path| unsafe { CStr::from_ptr(path) }.to_str().map_err(|e| e.to_string());
         let station = (!station.is_null()).then(|| text(station)).transpose()?;
         robot_model(Path::new(text(description)?), station.map(Path::new))
@@ -193,11 +197,14 @@ pub unsafe extern "C" fn sweepersim_native_view_drawing_v1(
     user: *mut c_void,
 ) -> i32 {
     let Some(output) = output else { return 1 };
+    // SAFETY: the caller's `output` accepts `user`; the bytes live through the
+    // call.
     let give = |bytes: &[u8]| unsafe { output(user, bytes.as_ptr(), bytes.len()) };
     let read = catch_unwind(AssertUnwindSafe(|| {
         if path.is_null() {
             return Err("no drawing is named".to_string());
         }
+        // SAFETY: not null, and the caller passes a C string.
         let path = unsafe { CStr::from_ptr(path) }.to_str().map_err(|e| e.to_string())?;
         scene_drawing(Path::new(path))
     }));

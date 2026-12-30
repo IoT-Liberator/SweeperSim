@@ -110,6 +110,7 @@ impl Library {
     /// # Safety
     /// As [`RegisterLibrary::load`]: the library at `path` is trusted native code.
     pub(super) unsafe fn load(path: &Path, circuits: &[Circuit]) -> Result<Self, String> {
+        // SAFETY: the trust in `path` is this function's caller's.
         let library = unsafe { RegisterLibrary::load(path, S50, AP)? };
         Self::running(Box::new(library), circuits)
     }

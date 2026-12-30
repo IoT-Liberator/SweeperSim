@@ -21,6 +21,7 @@ use std::sync::OnceLock;
 
 mod board_names;
 mod choices;
+pub(crate) mod format;
 mod geometry;
 pub(crate) mod mesh_file;
 pub(crate) mod mesh_from_shapes;

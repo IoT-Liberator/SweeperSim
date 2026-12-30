@@ -23,6 +23,8 @@ extern "C" {
 
 #[cfg(unix)]
 fn loader_error() -> String {
+    // SAFETY: dlerror gives null or a string that stays until this thread's next
+    // call of the loader; it is copied here.
     unsafe {
         let p = dlerror();
         if p.is_null() {
@@ -72,6 +74,8 @@ impl Library {
     fn load(path: &Path) -> Result<Self, String> {
         let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let name = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        // SAFETY: `name` is a CString. The file's own start-up code runs: it is a
+        // library the user chose to run.
         let handle = unsafe { dlopen(name.as_ptr(), 2) }; // RTLD_NOW | RTLD_LOCAL
         if handle.is_null() {
             Err(format!("{}: {}", path.display(), loader_error()))
@@ -80,10 +84,14 @@ impl Library {
         }
     }
 
+    /// `name` ends in its only zero byte.
     pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, String> {
+        let name = CStr::from_bytes_with_nul(name).map_err(|e| e.to_string())?;
+        // SAFETY: a handle that is open while `self` is, and a NUL-terminated
+        // name; dlerror only clears this thread's last failure.
         unsafe {
             dlerror();
-            let symbol = dlsym(self.0, name.as_ptr().cast());
+            let symbol = dlsym(self.0, name.as_ptr());
             if symbol.is_null() { Err(loader_error()) } else { Ok(symbol) }
         }
     }
@@ -93,12 +101,14 @@ impl Library {
 impl Library {
     fn load(path: &Path) -> Result<Self, String> {
         let path = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
-        // Only the libraries the user chose are loaded here.
+        // SAFETY: only the libraries the user chose are loaded here; their
+        // start-up code runs with the user's trust.
         unsafe { libloading::Library::new(&path) }.map(|library| Self(std::mem::ManuallyDrop::new(library)))
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, String> {
+        // SAFETY: the symbol is taken as a plain address and not used here.
         unsafe { self.0.get::<*mut c_void>(name) }.map(|s| *s)
             .map_err(|e| format!("{}: {e}", String::from_utf8_lossy(name)))
     }
@@ -119,5 +129,20 @@ impl Drop for Library {
         unsafe {
             std::mem::ManuallyDrop::drop(&mut self.0);
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_without_its_zero_byte_is_refused() {
+        let path = crate::library_runner::firmware::test_library("counter");
+        let library = Library::open(&path, &path, |why| why).unwrap();
+        let name = crate::library_runner::loaded::EXPORT;
+        assert!(library.symbol(name).is_ok());
+        // The zero byte lies just past the slice: only the slice may be read.
+        assert!(library.symbol(&name[..name.len() - 1]).is_err());
     }
 }

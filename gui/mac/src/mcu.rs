@@ -250,6 +250,7 @@ pub unsafe extern "C" fn sweepersim_words_mcu_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: NULL or as words.h says: `counts` holds 13 numbers, `events` `events_len` rows.
     unsafe {
         answer(out, user, || {
             let input = input.as_ref().ok_or("no input")?;

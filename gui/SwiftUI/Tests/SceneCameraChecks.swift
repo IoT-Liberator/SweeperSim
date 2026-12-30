@@ -7,7 +7,7 @@ extension SessionChecks {
     let sceneFile = SceneFile(
       source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 315, height: 227, cell: 0.05,
       grid: String(repeating: ".", count: 315 * 227), start: [2.5, 7.4, 0],
-      drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
+      drop: nil, segments: [], dock: nil, dockApproach: nil,
       mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
     let sample = SIMD2(sceneFile.start[0], sceneFile.start[1])
     let shown = PoseSource.Shown(

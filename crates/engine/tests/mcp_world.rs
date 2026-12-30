@@ -107,6 +107,7 @@ fn authored_features_act_on_the_robot() {
     // What cannot be done is an error that says so.
     for (scene, word) in [
         (corridor(json!({"stairs":[]})), "no use for"),
+        (corridor(json!({"version":2})), "reads version 1"),
         (corridor(json!({"legs":[{"at":[1.5,0.5],"radius_m":0.02,"colour":"red"}]})), "no use for"),
         (corridor(json!({"surfaces":[{"rect":[1,0.1,1.5,0.9],"material":"shag"}]})), "material"),
         (corridor(json!({"soft":[{"kind":"curtain","at":[1.5,0.5]}]})), "sofa or beanbag"),

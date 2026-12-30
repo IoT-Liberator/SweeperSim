@@ -12,3 +12,6 @@ test = false
 
 [dependencies]
 sweepersim-firmware = { path = "../../firmware" }
+
+[lints]
+workspace = true

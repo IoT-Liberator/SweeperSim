@@ -27,6 +27,7 @@ extern "C" {
 
 fn apply(model: u32, f: &PhysicsV1, p: &Pivots, live: bool) -> (i32, Rig) {
     let mut out = [[-3.; 16]; 18];
+    // SAFETY: `p` holds 54 floats and `out` the 18 matrices of `capacity`.
     let rc = unsafe {
         sweepersim_native_view_rig_v1(
             model,
@@ -69,6 +70,8 @@ fn invalid_arguments_preserve_entire_output() {
     let mut dst = [[-12f32; 16]; 19];
     let out = dst.as_mut_ptr().cast();
     let mut f = row(1);
+    // SAFETY: `pivots` and `output` are null or the locals `p` and `dst`, large
+    // enough, and `frame` is a live row.
     let bad = |model, frame, live, pivots, a, b, t, u, output, n| unsafe {
         assert_eq!(
             sweepersim_native_view_rig_v1(model, frame, live, pivots, a, b, t, u, output, n),
@@ -126,6 +129,7 @@ fn missing_or_foreign_sample_resets_every_bone_even_if_brush_time_is_nonzero() {
     let p = [[0f32; 3]; 18];
     assert_eq!(apply(1, &f, &p, true), (0, [ID; 18]));
     let mut dst = [[-3f32; 16]; 19];
+    // SAFETY: null frame is allowed; `p` holds 54 floats, `dst` 19 matrices.
     let rc = unsafe {
         sweepersim_native_view_rig_v1(
             2,

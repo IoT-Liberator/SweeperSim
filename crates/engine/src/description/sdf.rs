@@ -19,6 +19,8 @@ impl Robot {
     pub fn parse(text: &str) -> Result<Self, String> {
         let document = Document::parse(text).map_err(|e| e.to_string())?;
         let model = Element::root(Element::root(document.root_element()).child("model")?.node);
+        // A newer description is refused before any of it is judged.
+        crate::description::format::check_version(model.node, crate::description::format::Described::Robot)?;
         let name = model.name().to_string();
 
         let left = model.named("link", "wheel_left")?;

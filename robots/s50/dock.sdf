@@ -7,6 +7,7 @@
        Origin on floor at centre of rear edge. +X into room. All subdivision,
        contact centres, dimensions and vertical compliance are unmeasured. -->
   <model name="roborock_s50_dock">
+    <sim:version>1</sim:version>
     <static>true</static>
     <link name="base">
       <collision name="upright">

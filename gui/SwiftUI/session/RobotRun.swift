@@ -14,6 +14,22 @@ enum ScannerState: Equatable {
 final class SessionLink: @unchecked Sendable {
   /// Set and dropped on the control queue only.
   var session: EngineSession?
+
+  private let lock = NSLock()
+  private var loading: EngineSession?
+
+  /// The session whose start the control queue is in, for a Stop to reach
+  /// beside it: a library or a worker may never answer the start.
+  var starting: EngineSession? {
+    get { lock.withLock { loading } }
+    set { lock.withLock { loading = newValue } }
+  }
+
+  /// Stop a start that is under way, without waiting for it.
+  func stopBeside() {
+    guard let session = starting else { return }
+    DispatchQueue.global(qos: .userInitiated).async { _ = try? session.command(.stop) }
+  }
 }
 
 /// Which of speed and Step a run takes, as the engine says.

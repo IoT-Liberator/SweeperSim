@@ -94,7 +94,9 @@ fn licences(root: &Path, out: &Path) -> Result<()> {
 /// A workspace in `tree` that builds the worker: its crates, the Unicorn build
 /// and the crates.io archives it needs on this platform.
 fn worker_sources(root: &Path, tree: &Path) -> Result<()> {
-    let found = dependencies(root, WORKER)?;
+    let mut found = dependencies(root, WORKER)?;
+    // What a bundled crate's tests use: cargo reads their manifests too.
+    found.local.push(root.join("crates/mutated-input"));
     let mut members = Vec::new();
     for folder in &found.local {
         let relative = folder.strip_prefix(root)?;
@@ -109,7 +111,8 @@ fn worker_sources(root: &Path, tree: &Path) -> Result<()> {
     fs::write(
         tree.join("Cargo.toml"),
         format!(
-            "[workspace]\nmembers = [{}]\nresolver = \"2\"\n[profile.release]\ndebug = 1\n",
+            "[workspace]\nmembers = [{}]\nresolver = \"2\"\n[profile.release]\ndebug = 1\n\
+             [workspace.lints.clippy]\nundocumented_unsafe_blocks = \"deny\"\n",
             members.join(",")
         ),
     )?;

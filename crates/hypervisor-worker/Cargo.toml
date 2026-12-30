@@ -13,3 +13,6 @@ sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
 sweepersim-worker-link = { path = "../worker-link" }
 sweepersim-parts = { path = "../parts" }
 sweepersim-rockchip-nand = { path = "../rockchip-nand" }
+
+[lints]
+workspace = true

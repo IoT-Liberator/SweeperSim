@@ -11,3 +11,7 @@ description = "Write firmware for a SweeperSim robot: the C headers, their types
 
 [dev-dependencies]
 libloading = "0.8" # to run the C firmware of the tests
+
+# Its own and not the workspace's: a copy of this crate builds by itself.
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

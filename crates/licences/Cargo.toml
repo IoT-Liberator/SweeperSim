@@ -8,3 +8,6 @@ description = "Writes the licence folder of a package, with the sources of the G
 
 # Only the standard library: what goes into a bundle is asked of Cargo.
 [dependencies]
+
+[lints]
+workspace = true

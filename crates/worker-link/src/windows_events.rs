@@ -18,6 +18,8 @@ impl Events {
         fn event(session: u64, side: &str) -> io::Result<OwnedHandle> {
             let name: Vec<_> = format!("Local\\swsw.{session:016x}.{side}\0").encode_utf16().collect();
             // The first endpoint creates the pair. Both endpoints retain it.
+            // SAFETY: `name` is NUL-terminated and lives through the call; a non-null handle is
+            // owned once.
             unsafe {
                 let handle = CreateEventW(std::ptr::null(), 0, 0, name.as_ptr());
                 if handle.is_null() { return Err(io::Error::last_os_error()); }
@@ -33,6 +35,7 @@ impl Events {
     pub fn park(&self, timeout: Option<Duration>) -> Result<(), ()> {
         let ms = timeout.map_or(INFINITE, |t| t.as_nanos().div_ceil(1_000_000)
             .min(u128::from(INFINITE - 1)) as u32);
+        // SAFETY: `incoming` is an event handle that `self` keeps open.
         match unsafe { WaitForSingleObject(self.incoming.as_raw_handle(), ms) } {
             WAIT_OBJECT_0 | WAIT_TIMEOUT => Ok(()),
             _ => Err(()),
@@ -40,6 +43,7 @@ impl Events {
     }
 
     pub fn wake(&self) {
+        // SAFETY: `outgoing` is an event handle that `self` keeps open.
         unsafe { SetEvent(self.outgoing.as_raw_handle()); }
     }
 }

@@ -133,6 +133,9 @@ fn names(args: &[String]) -> Exit {
     match sweepersim_engine::host::firmware_names(robot.as_deref()) {
         Ok(text) => {
             print!("{text}");
+            for sentence in sweepersim_engine::host::unread_members(None, robot.as_deref()) {
+                eprintln!("sweepersim: {sentence}");
+            }
             if let Some(fault) = mesh_fault(robot.as_deref()) {
                 eprintln!("sweepersim: {fault}");
             }

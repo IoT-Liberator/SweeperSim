@@ -58,6 +58,7 @@ extern "C" {
 struct Bench(Handle);
 impl Bench {
     fn new() -> Self {
+        // SAFETY: create takes nothing.
         Self(unsafe { sweepersim_native_view_bench_create_v1() })
     }
     fn update(&self, mode: u32, x: f64, rays: &[Ray]) -> Scan {
@@ -66,6 +67,7 @@ impl Bench {
             ..Scan::default()
         };
         assert_eq!(
+            // SAFETY: a live handle, `count` rays at `rays`, and a `Scan` with its size set.
             unsafe {
                 sweepersim_native_view_bench_scan_v1(
                     self.0,
@@ -83,11 +85,14 @@ impl Bench {
         scan
     }
     fn csv(&self) -> String {
+        /// # Safety
+        /// `ctx` is a `Vec<u8>` used by no one else, `p` holds `n` bytes.
         unsafe extern "C" fn collect(ctx: Handle, p: *const u8, n: u32) {
             (*ctx.cast::<Vec<u8>>()).extend_from_slice(slice::from_raw_parts(p, n as usize))
         }
         let mut text = Vec::<u8>::new();
         assert_eq!(
+            // SAFETY: a live handle, and `collect` gets the vector it expects.
             unsafe {
                 sweepersim_native_view_bench_csv_v1(
                     self.0,
@@ -102,6 +107,7 @@ impl Bench {
 }
 impl Drop for Bench {
     fn drop(&mut self) {
+        // SAFETY: the handle of create, freed once.
         unsafe { sweepersim_native_view_bench_free_v1(self.0) }
     }
 }
@@ -132,6 +138,7 @@ fn preview_live_reset_and_reposition() {
         (wrap.flags, wrap.hits, wrap.last, wrap.min, wrap.max),
         (10, 2, 0, 3., 4.)
     );
+    // SAFETY: `beams` is borrowed until the next scan, and none came since.
     assert_eq!(unsafe { (*wrap.beams).tick }, 500);
     let lines = b.csv();
     let mut rows = lines.lines().skip(1);
@@ -153,6 +160,7 @@ fn rendered_sweep_snapshot_never_mix_or_retain_deleted_bins() {
         size: mem::size_of::<Scan>() as u32,
         ..Scan::default()
     };
+    // SAFETY: a live handle, one ray and a `Scan` with its size set.
     assert!(unsafe { sweepersim_native_view_bench_scan_v1(b.0, 1, 0., 0., &bad, 1, &mut out) } < 0);
     assert_eq!(b.update(0, 0., &[]).count, 1);
     assert_eq!(b.update(2, 0., &[]).flags, 0);
@@ -165,6 +173,7 @@ fn a_mirrored_ray_keeps_its_path() {
     (mirrored.turns, mirrored.path[0], mirrored.path[1]) = (1, [2., 1.], [1.5, 2.]);
     mirrored.z = [0.1, 0.0, 0.08, 0.06, 0.0, 0.0];
     let scan = b.update(2, 0., &[mirrored]);
+    // SAFETY: `beams` holds the one ray, borrowed until the next scan.
     let kept = unsafe { *scan.beams };
     assert_eq!((kept.turns, kept.path, kept.z), (1, mirrored.path, mirrored.z));
 }

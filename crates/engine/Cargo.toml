@@ -42,6 +42,7 @@ libc = "0.2"
 libloading = "0.8"
 
 [dev-dependencies]
+sweepersim-mutated-input = { path = "../mutated-input" }
 sweepersim-hypervisor-worker = { path = "../hypervisor-worker" }
 # Built before the integration tests, which load its dynamic library.
 minimal-universal = { path = "../../examples/minimal-universal" }
@@ -51,3 +52,6 @@ s50-mcu-registers = { path = "tests/registers/mcu" }
 [[bin]]
 name = "sweepersim-slam-replay"
 path = "src/bin/sweepersim-slam-replay.rs"
+
+[lints]
+workspace = true

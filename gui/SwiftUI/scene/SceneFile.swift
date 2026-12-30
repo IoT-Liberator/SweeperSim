@@ -27,7 +27,7 @@ struct SceneFile: Sendable {
     let cell: Double
     let grid: String
     let start: [Double]?
-    let drop, wall, stairs: [Double]?
+    let drop: [Double]?
     let segments: [Room]?
     let dock, dockApproach: [Double]?
     let dockFile: String?
@@ -48,8 +48,8 @@ struct SceneFile: Sendable {
   /// Where the bench places the robot unless told otherwise: the file's
   /// `start`, else its dock approach, else the middle of the grid.
   let start: [Double]
-  /// The grid's step edge from A to B, and the bench's probe poses.
-  let drop, wall, stairs: [Double]?
+  /// The grid's step edge from A to B.
+  let drop: [Double]?
   let segments: [Room]
   /// Dock/charger position [x, y, yaw] in metres/radians; nil where the
   /// scene has no dock.
@@ -127,7 +127,7 @@ struct SceneFile: Sendable {
       source: url, name: file.name ?? url.deletingPathExtension().lastPathComponent,
       width: file.width, height: file.height, cell: file.cell, grid: file.grid,
       start: pose(file.start) ?? pose(file.dockApproach) ?? middle,
-      drop: drop, wall: pose(file.wall), stairs: pose(file.stairs), segments: file.segments ?? [],
+      drop: drop, segments: file.segments ?? [],
       dock: pose(file.dock), dockApproach: pose(file.dockApproach),
       mesh: mesh, viewFile: viewFile, meshView: view, meshViewProblem: problem,
       stationFile: pose(file.dock).flatMap { _ in file.dockFile.map(named) },

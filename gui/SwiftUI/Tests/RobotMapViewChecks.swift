@@ -241,7 +241,7 @@ extension SessionChecks {
     func sceneFile() -> SceneFile {
       SceneFile(
         source: mesh, name: "Synthetic", width: 2, height: 1, cell: 0.05, grid: ".#", start: [0, 0, 0],
-        drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
+        drop: nil, segments: [], dock: nil, dockApproach: nil,
         mesh: mesh, viewFile: nil, meshView: nil, meshViewProblem: nil)
     }
     let house = sceneFile()

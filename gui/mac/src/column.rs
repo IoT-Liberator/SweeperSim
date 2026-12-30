@@ -117,7 +117,9 @@ pub unsafe extern "C" fn sweepersim_words_robots_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: each is NULL or a string that lasts the call (words.h).
     let (extra, language) = unsafe { (text(extra_json), text(language)) };
+    // SAFETY: `out` and `user` are the caller's, as words.h says.
     unsafe {
         answer(out, user, || {
             strings::set_language(language);
@@ -143,8 +145,11 @@ pub unsafe extern "C" fn sweepersim_words_column_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: each is NULL or a row of session.h (words.h).
     let (live, mcu) = unsafe { (live.as_ref(), mcu.as_ref()) };
+    // SAFETY: NULL or a string that lasts the call (words.h).
     let bus = unsafe { text(imu_bus) };
+    // SAFETY: `out` and `user` are the caller's, as words.h says.
     unsafe {
         answer(out, user, || {
             let row = live_row(live, mcu);
@@ -164,7 +169,9 @@ pub unsafe extern "C" fn sweepersim_words_joints_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: NULL or one physics sample (words.h).
     let physics = unsafe { physics.as_ref() };
+    // SAFETY: `out` and `user` are the caller's, as words.h says.
     unsafe {
         answer(out, user, || {
             let row = physics_row(physics.ok_or("no sample")?);

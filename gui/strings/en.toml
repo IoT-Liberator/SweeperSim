@@ -769,6 +769,12 @@ power = "Power and compasses"
 
 # The engine's sentences. crates/engine generates them at build, so the English
 # is written only here.
+[engine.format]
+scene_newer = { args = { version = "int" }, text = "This scene is version {version} of the scene format; this program reads version 1." }
+robot_newer = { args = { version = "int" }, text = "This robot description is version {version} of the format; this program reads version 1." }
+station_newer = { args = { version = "int" }, text = "This station description is version {version} of the format; this program reads version 1." }
+unread = { args = { file = "str", names = "str" }, text = "{file}: nothing reads {names}. Check the spelling." }
+
 [engine.processor]
 named = { args = { processor = "str" }, text = "the {processor}", comment = "processor is term.linux_cpu or term.mcu" }
 named_slot = { args = { processor = "str", slot = "str" }, text = "the {processor} (slot {slot})" }

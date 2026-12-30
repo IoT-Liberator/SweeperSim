@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec, START_PRESS_AT};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, verdict, Closing, EventFile, offered_firmware, read_firmware, robot_facts, scene_berth, request_board_features, robot_model, EngineHost, HostSettings, WRITTEN_EVENT_BYTES};
+use sweepersim_engine::host::{json, verdict, Closing, EventFile, offered_firmware, read_firmware, robot_facts, scene_berth, request_board_features, robot_model, unread_members, EngineHost, HostSettings, WRITTEN_EVENT_BYTES};
 use sweepersim_engine::session::*;
 use sweepersim_engine::derived::{Berth, Travel};
 use std::{
@@ -230,6 +230,9 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         None => Box::new(BufWriter::new(io::stdout())),
     };
     let (host, session) = open_session(&spec, &config)?;
+    for sentence in unread_members(Some(&config.scene.asset), Some(&config.robot.sdf.to_string_lossy())) {
+        eprintln!("sweepersim: {sentence}");
+    }
     let mut info = session.info().map_err(admission)?;
     let key = info.key;
     if spec.registers && readable(&info).next().is_none() {

@@ -17,6 +17,7 @@
 <!-- Frame: REP-103, +X forward, +Y left, +Z up. The model origin is the geometric centre of the shell, at floor level. SI units. The sim: elements hold data that SDF has no place for. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="roborock_s6_pure">
+    <sim:version>1</sim:version>
     <sim:profile>2</sim:profile> <!-- the number recordings and firmware libraries carry -->
     <sim:board>s6_pure_mainboard</sim:board>
     <!-- [draft], unverified on the S6 Pure; S5 family: STM32F103 + Allwinner R16. 256 MB RAM and 512 MB NAND [draft], size not confirmed (Valetudo/dustbuilder: the S6 Pure is NAND). Whether the two are tightly coupled is not known. -->

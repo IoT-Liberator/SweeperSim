@@ -68,6 +68,7 @@ fn dialog_of(field: &str) -> FileDialog {
 /// go on.
 fn choose(owner: isize, kind: FileDialog) -> std::result::Result<Option<PathBuf>, String> {
     let said = |e: windows_core::Error| e.message().to_string();
+    // SAFETY: COM is initialised on this thread for the dialog and uninitialised once after it.
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
             .ok()
@@ -78,6 +79,8 @@ fn choose(owner: isize, kind: FileDialog) -> std::result::Result<Option<PathBuf>
     }
 }
 fn dialog(owner: HWND, kind: FileDialog) -> Result<Option<PathBuf>> {
+    // SAFETY: the strings live through each call; the name Windows returns is freed once, after
+    // copying.
     unsafe {
         let dlg: IFileDialog = CoCreateInstance(
             if kind.saves() {
@@ -357,6 +360,7 @@ impl Screen {
     }
     fn owner(&self) -> Result<isize> {
         let window = self.win.native_window().cast::<IWindowNative>()?;
+        // SAFETY: `window` is the live window just cast.
         Ok(unsafe { window.WindowHandle()? }.0 as isize)
     }
     fn hint(&self, text: &str) -> Result<()> {

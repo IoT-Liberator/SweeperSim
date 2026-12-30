@@ -135,3 +135,29 @@ fn commands_come_from_the_flag_or_the_file_in_their_order() {
     let valued = parse(&["--command-at", "1s", "clean:room=2"].map(String::from)).unwrap_err();
     assert!(valued.contains("the command clean takes no values"), "{valued}");
 }
+
+#[test]
+fn a_changed_run_file_is_refused_or_read() {
+    let table = br#"[scene]
+file = "scenes/room.json" # here
+start = [0.8, 1.2, 0.0]
+[processors]
+mcu = "library:mcu.so"
+"#;
+    let object = br#"{"robot":"roborock_s50","scene":{"file":"scenes/room.json","start":[0.8,1.2,0.0]},"seed":3,"trace":true}"#;
+    sweepersim_mutated_input::Fuzz::new("run file").run(&[table, object], |input| {
+        let text = String::from_utf8_lossy(input);
+        let _ = if text.trim_start().starts_with('{') { json(&text) } else { toml(&text) };
+    });
+}
+
+#[test]
+fn a_run_file_that_nests_without_end_is_refused() {
+    let arrays = format!("{{\"a\":{}", "[".repeat(100_000));
+    let objects = "{\"a\":".repeat(100_000);
+    let table = format!("a = {}", "[".repeat(100_000));
+    for text in [arrays, objects] {
+        assert!(json(&text).unwrap_err().contains("too deep"));
+    }
+    assert!(toml(&table).is_err());
+}

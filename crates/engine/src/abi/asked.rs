@@ -273,3 +273,28 @@ fn input(value: &Value) -> Result<Command, String> {
         _ => return Err(format!("{at}: no such input")),
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_requests_are_refused_or_taken() {
+        let asked = br#"{"robot":"roborock_s50","scene":"a.json","slots":{"mcu":{"image":"m.bin","origin":"vendor"},
+            "ap":{"root":"linux"}},"pace":"maximum","map_saving":false,"end_ns":5,"signal_interval_ms":20,
+            "record_power":true,"record_descriptor":3,"events_descriptor":4}"#;
+        let commands: [&[u8]; 4] = [
+            br#"{"input":{"button":{"id":"start","hold_ms":250}}}"#,
+            br#"{"input":{"drive":[0.1,0.2]}}"#,
+            br#"{"input":{"part":{"id":"bin","fitted":true}}}"#,
+            br#"{"step":1000000}"#,
+        ];
+        let value = |input: &[u8]| serde_json::from_slice::<Value>(input).ok();
+        sweepersim_mutated_input::Fuzz::new("session JSON").run(&[asked], |input| {
+            value(input).map(|value| session(&value).map(drop));
+        });
+        sweepersim_mutated_input::Fuzz::new("command JSON").run(&commands, |input| {
+            value(input).map(|value| command(&value).map(drop));
+        });
+    }
+}

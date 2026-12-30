@@ -39,6 +39,8 @@ pub extern "C" fn sweepersim_native_view_trace_create_v1() -> *mut Trace {
     Box::into_raw(Box::new(Trace::default()))
 }
 
+/// # Safety
+/// `trace` is null or a handle of create that is not used again.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_trace_free_v1(trace: *mut Trace) {
     if !trace.is_null() {
@@ -46,6 +48,10 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_free_v1(trace: *mut Trace)
     }
 }
 
+/// # Safety
+/// `trace` is null or a live handle used by no other call; `rows` is null or
+/// `count` aligned, writable events; `span` is null or a writable `Span` with
+/// its size set. None of them overlap.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_trace_push_v1(
     trace: *mut Trace,
@@ -197,6 +203,9 @@ pub fn events_csv(rows: impl Iterator<Item = [u64; 4]>) -> Option<String> {
     Some(text)
 }
 
+/// # Safety
+/// `rows` is null or `count` aligned rows of `format` (events, or motion for
+/// 2), and `write` takes `ctx`.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_trace_csv_v1(
     format: u32,

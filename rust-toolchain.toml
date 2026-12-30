@@ -3,4 +3,4 @@
 # build on every system. The oldest version that builds it is in docs/build-fedora.md.
 [toolchain]
 channel = "1.99.1"
-components = ["rustfmt"]
+components = ["clippy", "rustfmt"]

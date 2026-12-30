@@ -252,11 +252,8 @@ extension SessionChecks {
     print("LIDAR_OK preview then \(history.beams.count) samples, hits=\(history.hits)")
 
     run.speed = 0
-    for (name, probe) in [("wall", sceneFile.wall), ("stairs", sceneFile.stairs)] {
-      guard let at = probe else {
-        print("SENSOR_SKIPPED \(name): the scene has no such pose")
-        continue
-      }
+    // Where the default house has the bench drive into a wall and over a step.
+    for (name, at) in [("wall", [14.09, 4.775, 0]), ("stairs", [2.88, 9.4, Double.pi])] {
       try await start(at: at)
       run.driveBench(0.18, 0)
       try await until { !run.running || (run.bench?.ticks ?? 0) >= 432_000_000 }

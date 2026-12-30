@@ -66,16 +66,19 @@ mod hangup {
     const EINTR: i32 = 4;
 
     pub fn watch() -> io::Result<()> {
+        // SAFETY: no arguments.
         let kq = unsafe { kqueue() };
         if kq < 0 {
             return Err(io::Error::last_os_error());
         }
         let change = KEvent { ident: 0, filter: EVFILT_READ, flags: EV_ADD, fflags: NOTE_LOWAT, data: UNREACHABLE, udata: std::ptr::null_mut() };
+        // SAFETY: one live change record and no output list.
         if unsafe { kevent(kq, &change, 1, std::ptr::null_mut(), 0, std::ptr::null()) } < 0 {
             return Err(io::Error::last_os_error());
         }
         std::thread::Builder::new().name("stdin-hangup".into()).spawn(move || loop {
             let mut event = KEvent { ident: 0, filter: 0, flags: 0, fflags: 0, data: 0, udata: std::ptr::null_mut() };
+            // SAFETY: room for one event, and the count says one.
             let n = unsafe { kevent(kq, std::ptr::null(), 0, &mut event, 1, std::ptr::null()) };
             if n < 0 {
                 if io::Error::last_os_error().raw_os_error() == Some(EINTR) {
@@ -116,6 +119,7 @@ mod hangup {
     pub fn watch() -> io::Result<()> {
         std::thread::Builder::new().name("stdin-hangup".into()).spawn(|| loop {
             let mut fd = PollFd { fd: 0, events: 0, revents: 0 };
+            // SAFETY: one `PollFd`, live for the call, and a count of 1.
             let n = unsafe { poll(&mut fd, 1, -1) };
             if n < 0 && io::Error::last_os_error().raw_os_error() == Some(EINTR) {
                 continue;

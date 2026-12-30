@@ -4,6 +4,7 @@
      invented. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="box_robot">
+    <sim:version>1</sim:version>
     <!-- The number the meshes beside this file carry. -->
     <sim:profile>1</sim:profile>
     <sim:processors tightly_coupled="false">

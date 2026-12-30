@@ -66,6 +66,7 @@ const DOMAIN: &CStr = c"sweepersim";
 
 /// Call once, after the program has set its locale.
 pub fn init(directory: &CStr) {
+    // SAFETY: three NUL-terminated strings, which gettext copies.
     unsafe {
         bindtextdomain(DOMAIN.as_ptr(), directory.as_ptr());
         bind_textdomain_codeset(DOMAIN.as_ptr(), c"UTF-8".as_ptr());
@@ -73,16 +74,19 @@ pub fn init(directory: &CStr) {
 }
 
 fn owned(text: *const c_char) -> String {
+    // SAFETY: only given what gettext returned: a NUL-terminated string, copied at once.
     unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
 }
 
 /// `id` is the key and the English text; without a translation only the latter is shown.
 fn tr(id: &CStr, english: &str) -> String {
+    // SAFETY: both are NUL-terminated; the answer is `id` or a string of the catalog.
     let found = unsafe { dgettext(DOMAIN.as_ptr(), id.as_ptr()) };
     if found == id.as_ptr() { english.into() } else { owned(found) }
 }
 
 fn trn(one: &CStr, other: &CStr, english: [&str; 2], n: u64) -> String {
+    // SAFETY: all are NUL-terminated; the answer is one of them or a string of the catalog.
     let found = unsafe { dngettext(DOMAIN.as_ptr(), one.as_ptr(), other.as_ptr(), n as c_ulong) };
     if found == one.as_ptr() {
         english[0].into()

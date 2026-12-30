@@ -29,6 +29,7 @@ mod posted;
 mod scene_files;
 mod session_loop;
 mod store;
+mod unread;
 
 pub use app_session::{AppSession, Recording, RunState};
 pub use capabilities::{emulated_capabilities, fault_kinds, fault_targets, native_capabilities};
@@ -38,6 +39,7 @@ pub use offers::{offered_firmware, read_firmware, ExampleFirmware};
 pub use scene_files::{check_scene_geometry, scene_berth, scene_station};
 pub use event_file::{verdict, Closing, EventFile, WRITTEN_EVENT_BYTES};
 pub use history::Taken;
+pub use unread::{check_scene_version, unread_members};
 pub use rows::*;
 pub(crate) use rows::processor_number;
 pub(crate) use posted::{MapGrid, MapRead, Posted};
@@ -516,6 +518,8 @@ impl EngineHost {
             RunMode::FirmwareLibraries => crate::robot_classes::library_clock(0, &built.processors),
             _ => at_time_zero(),
         };
+        // Said once, as the session's first engine lines.
+        let unread = unread_members(Some(&config.scene.asset), Some(&config.robot.sdf.to_string_lossy()));
         let handle = Arc::new(Handle::new(HandleParts {
             id,
             role,
@@ -531,6 +535,9 @@ impl EngineHost {
             floors: built.floors,
         }));
         registry.sessions.insert(serial, handle.clone());
+        for sentence in unread {
+            handle.say(sentence);
+        }
         if role == SessionRole::Application {
             registry.application = Some(serial);
         }

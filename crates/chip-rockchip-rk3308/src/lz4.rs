@@ -140,6 +140,15 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_frame_is_refused_or_unpacked_within_the_limit() {
+        sweepersim_mutated_input::Fuzz::new("LZ4")
+            .memory(8 << 20)
+            .run(&[PACKED_1, PACKED_2], |input| {
+                assert!(frame(input, 1 << 20).map_or(0, |out| out.len()) <= 1 << 20);
+            });
+    }
+
+    #[test]
     fn a_cut_frame_is_refused() {
         assert_eq!(frame(&PACKED_1[..40], 1 << 20), Err("cut short"));
     }

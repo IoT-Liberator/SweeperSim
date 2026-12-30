@@ -68,6 +68,7 @@ impl Tape {
     /// As [`recording::Writer::input`].
     pub unsafe fn input(&mut self, slot: u8, input: &c::StepInput, send: *const c::Send) -> Result<(), String> {
         let Some(step) = self.kept(slot) else { return Ok(()) };
+        // SAFETY: what the writer needs is what this function's caller promised.
         unsafe { self.writer.input(step, slot.into(), input, send) }.map_err(|e| format!("recording: {e}"))
     }
 
@@ -85,6 +86,7 @@ impl Tape {
         if self.kept(slot).is_none() {
             return Ok(());
         }
+        // SAFETY: what the writer needs is what this function's caller promised.
         unsafe { self.writer.output(slot.into(), output, code, error) }.map_err(|e| format!("recording: {e}"))
     }
 }

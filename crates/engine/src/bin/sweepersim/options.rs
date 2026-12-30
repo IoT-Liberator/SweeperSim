@@ -533,7 +533,7 @@ pub fn toml(text: &str) -> Result<Vec<(String, Value)>, String> {
             return Err(at(format!("invalid key {key}")));
         }
         let mut chars = value.trim().chars().peekable();
-        let value = toml_value(&mut chars).map_err(at)?;
+        let value = toml_value(&mut chars, 0).map_err(at)?;
         if chars.any(|c| !c.is_whitespace()) {
             return Err(at("trailing text after the value".into()));
         }
@@ -609,7 +609,7 @@ fn scalar(chars: &mut Chars) -> Result<Value, String> {
     }
 }
 
-fn toml_value(chars: &mut Chars) -> Result<Value, String> {
+fn toml_value(chars: &mut Chars, depth: u8) -> Result<Value, String> {
     skip_space(chars);
     match chars.peek() {
         Some('"') => {
@@ -625,7 +625,7 @@ fn toml_value(chars: &mut Chars) -> Result<Value, String> {
                     chars.next();
                     return Ok(Value::List(items));
                 }
-                items.push(toml_value(chars)?);
+                items.push(toml_value(chars, deeper(depth)?)?);
                 skip_space(chars);
                 match chars.next() {
                     Some(',') => {}
@@ -647,7 +647,7 @@ pub fn json(text: &str) -> Result<Vec<(String, Value)>, String> {
     if chars.next() != Some('{') {
         return Err("expected a JSON object".into());
     }
-    json_object(&mut chars, "", &mut out)?;
+    json_object(&mut chars, "", &mut out, 0)?;
     skip_space(&mut chars);
     if chars.next().is_some() {
         return Err("trailing text after the JSON object".into());
@@ -655,7 +655,8 @@ pub fn json(text: &str) -> Result<Vec<(String, Value)>, String> {
     Ok(out)
 }
 
-fn json_object(chars: &mut Chars, prefix: &str, out: &mut Vec<(String, Value)>) -> Result<(), String> {
+fn json_object(chars: &mut Chars, prefix: &str, out: &mut Vec<(String, Value)>, depth: u8) -> Result<(), String> {
+    let depth = deeper(depth)?;
     let mut seen = BTreeMap::new();
     loop {
         skip_space(chars);
@@ -676,9 +677,9 @@ fn json_object(chars: &mut Chars, prefix: &str, out: &mut Vec<(String, Value)>) 
         skip_space(chars);
         if chars.peek() == Some(&'{') {
             chars.next();
-            json_object(chars, &key, out)?;
+            json_object(chars, &key, out, depth)?;
         } else {
-            out.push((key, json_value(chars)?));
+            out.push((key, json_value(chars, depth)?));
         }
         skip_space(chars);
         match chars.next() {
@@ -689,7 +690,16 @@ fn json_object(chars: &mut Chars, prefix: &str, out: &mut Vec<(String, Value)>) 
     }
 }
 
-fn json_value(chars: &mut Chars) -> Result<Value, String> {
+/// One level further into a run file, which nests only a few.
+fn deeper(depth: u8) -> Result<u8, String> {
+    if depth < 16 {
+        Ok(depth + 1)
+    } else {
+        Err("the run file nests too deep".into())
+    }
+}
+
+fn json_value(chars: &mut Chars, depth: u8) -> Result<Value, String> {
     skip_space(chars);
     match chars.peek() {
         Some('"') => {
@@ -705,7 +715,7 @@ fn json_value(chars: &mut Chars) -> Result<Value, String> {
                     chars.next();
                     return Ok(Value::List(items));
                 }
-                items.push(json_value(chars)?);
+                items.push(json_value(chars, deeper(depth)?)?);
                 skip_space(chars);
                 match chars.next() {
                     Some(',') => {}

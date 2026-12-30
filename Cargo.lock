@@ -741,6 +741,7 @@ name = "sweepersim-chip-allwinner-r16"
 version = "0.1.0"
 dependencies = [
  "sweepersim-gic",
+ "sweepersim-mutated-input",
  "sweepersim-parts",
  "sweepersim-worker-link",
 ]
@@ -748,6 +749,9 @@ dependencies = [
 [[package]]
 name = "sweepersim-chip-rockchip-rk3308"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-mutated-input",
+]
 
 [[package]]
 name = "sweepersim-compare-runs"
@@ -777,6 +781,7 @@ dependencies = [
  "sweepersim-cpu",
  "sweepersim-firmware",
  "sweepersim-hypervisor-worker",
+ "sweepersim-mutated-input",
  "sweepersim-parts",
  "sweepersim-robot-catalog",
  "sweepersim-s50-serial-link",
@@ -837,6 +842,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweepersim-mutated-input"
+version = "0.1.0"
+
+[[package]]
 name = "sweepersim-parts"
 version = "0.1.0"
 
@@ -857,6 +866,9 @@ dependencies = [
 [[package]]
 name = "sweepersim-rockchip-nand"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-mutated-input",
+]
 
 [[package]]
 name = "sweepersim-s50-serial-link"

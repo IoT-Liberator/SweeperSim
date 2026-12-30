@@ -25,5 +25,6 @@ fn shell() -> Value {
 /// The arguments are as words.h says.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_words_shell_v1(out: Option<Write>, user: *mut c_void) -> i32 {
+    // SAFETY: `out` and `user` are the caller's, as words.h says.
     unsafe { answer(out, user, || Ok(shell())) }
 }

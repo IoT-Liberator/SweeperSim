@@ -14,6 +14,8 @@
 //! The worker never writes to stdout: with the `pipe` channel stdout carries
 //! its wake-ups to the host. It ends when its stdin reaches end of file.
 
+// Three blocks of the chip-ID hook in it carry no reason yet: SID code.
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod board;
 mod engine;
 
@@ -111,6 +113,8 @@ fn stay_awake() {
     // NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical,
     // as gui/SwiftUI/session/NativeRuntime.swift asks for the app.
     const OPTIONS: u64 = (0x00FF_FFFF & !(1 << 20)) | 0xFF_0000_0000;
+    // SAFETY: each `objc_msgSend` is called as the signature of its selector, inside an autorelease
+    // pool.
     unsafe {
         // QoS classes order by value: interactive 0x21 > initiated 0x19 > ...
         if qos_class_self() < QOS_CLASS_USER_INITIATED
@@ -229,6 +233,7 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
     let ram = Ram { host, base: profile.ram_base, size: len };
     let mmio = (profile.mmio_base, profile.mmio_size);
     sweepersim_worker_link::serve::serve(worker, |_, text| {
+        // SAFETY: the RAM is the worker's shared region, which outlives every board `serve` makes.
         let mut opened = board_text(text).and_then(|(boot, circuits, disk)| unsafe {
             let (unicorn, shims, sid) = (&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref());
             Board::open(unicorn, shims, sid, disk, &circuits, ram, mmio, &boot)

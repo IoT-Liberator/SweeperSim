@@ -256,6 +256,8 @@ fn initialize(
         use crate::library_runner::register_library::{RegisterLibrary, MCU, S50};
         let mut b = McuHalf::for_robot(robot)?;
         // Trusted native code selected by this slot, no image or CPU.
+        // SAFETY: the path is the library the user chose for this slot, native code
+        // that runs with the user's trust.
         b.chip.library = Some(unsafe { RegisterLibrary::load(path, S50, MCU)? });
         b.start_mcu(opts, &[])?;
         b

@@ -11,11 +11,13 @@ use std::{
 const MAX_PATH: usize = 4096;
 
 /// # Safety
-/// `p` is null or a NUL-terminated string.
+/// `p` is null or a NUL-terminated string that stays unchanged for `'a`.
 unsafe fn file<'a>(p: *const c_char) -> Result<&'a str, String> {
     if p.is_null() {
         return Err("missing soft".into());
     }
+    // SAFETY: not null, and NUL-terminated and unchanged for 'a by the caller's
+    // promise.
     let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
     if bytes.is_empty() || bytes.len() > MAX_PATH {
         return Err(format!("invalid soft length (expected 1..={MAX_PATH} bytes)"));
@@ -53,7 +55,10 @@ pub unsafe extern "C" fn sweepersim_native_soft_preview_v1(
     }
     catch_unwind(AssertUnwindSafe(|| {
         let len = capacity as usize * crate::observe::soft_skin::STRIDE;
+        // SAFETY: `out` is not null and aligned, `len` cannot overflow below the
+        // triangle limit, and the caller lends that many floats, only written.
         let dst = unsafe { std::slice::from_raw_parts_mut(out, len) };
+        // SAFETY: `path` is what this function's caller promised for it.
         match unsafe { file(path) }.and_then(|p| crate::physics::soft::load(Path::new(p))) {
             Ok(specs) => {
                 let skins: Vec<_> = specs.iter().map(crate::physics::soft::Skin::rest).collect();
@@ -61,6 +66,7 @@ pub unsafe extern "C" fn sweepersim_native_soft_preview_v1(
             }
             Err(reason) => {
                 if let Some(callback) = error {
+                    // SAFETY: the caller's callback takes `user`; `reason` lives through the call.
                     unsafe { callback(user, reason.as_ptr(), reason.len()) };
                 }
                 -1

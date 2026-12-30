@@ -289,6 +289,7 @@ fn report(owner: HWND, why: &str) {
         return;
     }
     let (why, title) = (HSTRING::from(why), HSTRING::from("SweeperSim"));
+    // SAFETY: `why` and `title` are NUL-terminated and live through the call.
     unsafe {
         MessageBoxW(
             Some(owner),
@@ -757,6 +758,8 @@ fn about(root: &Grid) -> Result<()> {
     // SAFETY: the PNG bytes are static and the stream lives through decoding.
     if let Some(bytes) = unsafe { SHCreateMemStream(Some(icon)) } {
         let stream: IRandomAccessStream =
+            // SAFETY: `bytes` is a live stream, and the interface asked for is the one it is given
+            // as.
             unsafe { CreateRandomAccessStreamOverStream(&bytes, BSOS_DEFAULT)? };
         let image = BitmapImage::new()?;
         image.SetSource(&stream)?;
@@ -777,6 +780,7 @@ pub(crate) fn set_icon(win: &Window) -> Result<()> {
             SM_CXSMICON, WM_SETICON,
         },
     };
+    // SAFETY: the window is `win`'s and live; resource 1 is named as `MAKEINTRESOURCE` does.
     unsafe {
         let window = win
             .native_window()

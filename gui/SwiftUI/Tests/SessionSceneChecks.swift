@@ -30,12 +30,12 @@ extension SessionChecks {
       "grid.json",
       #"{"#
         + members
-        + #","start":[1.25,0.75,0],"dockApproach":[1.75,0.75,1.5],"drop":[1.05,0.5,1.05,1.25],"wall":[1.5,0.75,0],"stairs":[1.5,0.75,3.141592653589793]}"#)
+        + #","start":[1.25,0.75,0],"dockApproach":[1.75,0.75,1.5],"drop":[1.05,0.5,1.05,1.25]}"#)
     let bare = try SceneFile.read(from: try write("bare.json", "{" + members + "}"))
     precondition(bare.name == "bare" && bare.start == [1.5, 0.75, 0] && bare.drop == nil)
-    precondition(bare.wall == nil && bare.stairs == nil && bare.segments.isEmpty && bare.mesh == nil)
+    precondition(bare.segments.isEmpty && bare.mesh == nil)
     let sceneFile = try SceneFile.read(from: gridScene)
-    precondition(sceneFile.start == [1.25, 0.75, 0] && sceneFile.edge == [1.05, 0.5, 1.05, 1.25] && sceneFile.stairs?.count == 3)
+    precondition(sceneFile.start == [1.25, 0.75, 0] && sceneFile.edge == [1.05, 0.5, 1.05, 1.25])
     // A mesh named relative to the scene, its display file made for this
     // grid; the step edge is the mesh's business then.
     let triangle: [Float] = [0, 0, 0, 3, 0, 0, 3, 1.5, 0]

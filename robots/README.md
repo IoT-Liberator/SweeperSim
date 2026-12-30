@@ -31,6 +31,12 @@ A scene's station is drawn from the robot's `dock/`. A robot without that gets a
 
 A station's `sim:beacon` has `sim:timing_us` (cell, zero pulse, one pulse, and from one frame's start to the next), the four emitters `sim:inner_left`, `sim:inner_right`, `sim:outer_left` and `sim:outer_right`, each with `sim:code`, `sim:position`, `sim:yaw_rad`, `sim:fov_rad`, `sim:vertical_fov_rad` and `sim:range`, and optionally `sim:centre_overlap`, how far a shield lets the inner beams reach past the centre line, twice over. Its attribute `sends` is `in_turn` (the default) or `together`. A robot's receivers are the three children of `sim:docking_ir_system/sim:electrical_channels`, in the order of its board's receiver inputs, each with the same figures but no code.
 
+## Versions
+
+`<sim:version>1</sim:version>` inside `<model>`, of a robot's and of a station's description, is the version of the `sim:` elements. A description without it is version 1. This program reads version 1 and refuses a newer one, saying which it reads. The number goes up only when a file could be read wrongly by an older program: an element that changes its meaning, unit or default, or a new one that the simulation is wrong without. A new element that may be left unread does not make a new version.
+
+A `sim:` element that the format does not have is not an error, since a file of yours may carry its own. It is said once, with its path: by `sweepersim names --robot FILE`, on the standard error of a headless run and in the app's engine lines. The same holds for a [scene file](../docs/scene-format.md#versions). Elements of SDF itself that are not read are not named.
+
 ## What a description must have
 
 [`examples/box-robot`](../examples/box-robot) is a robot of your own with nothing but this list, and its meshes: a box on two wheels, a skid and a bumper. It is read and checked as a whole, and an error names the element by its path, one at a time. The engine asks for:

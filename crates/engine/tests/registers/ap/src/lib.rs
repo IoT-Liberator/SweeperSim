@@ -108,6 +108,7 @@ pub unsafe extern "C" fn sweepersim_register_library_v1_step(
     if sweepersim_register_library_v1_supports(bus.profile, bus.role) == 0 {
         return -1;
     }
+    // SAFETY: `ctx` is not null, so what create returned, lent to this step.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         (&mut *ctx.cast::<Demo>()).step(&bus)
     })) {
@@ -121,6 +122,7 @@ pub unsafe extern "C" fn sweepersim_register_library_v1_step(
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_register_library_v1_destroy(ctx: *mut c_void) {
     if !ctx.is_null() {
+        // SAFETY: not null, so from create's Box, destroyed once.
         unsafe { drop(Box::from_raw(ctx.cast::<Demo>())) }
     }
 }

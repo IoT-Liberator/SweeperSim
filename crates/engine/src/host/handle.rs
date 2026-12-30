@@ -127,6 +127,8 @@ pub(crate) struct Status {
     pub trace: bool,
     /// The owner has finished; nothing more will be published.
     pub finished: bool,
+    /// A Stop waits for the session.
+    pub stop_asked: bool,
     /// Destroyed by its host: every handle is invalid.
     pub destroyed: bool,
 }
@@ -186,6 +188,7 @@ impl Shared {
                 pace,
                 trace: false,
                 finished: false,
+                stop_asked: false,
                 destroyed: false,
             }),
             changed: Condvar::new(),
@@ -224,6 +227,10 @@ impl Shared {
     /// The backend loaded and holds at time zero.
     pub(crate) fn loaded(&self, clock: Clock) {
         let mut status = self.status();
+        // The load was given up and has ended after all.
+        if status.finished {
+            return;
+        }
         status.state = SessionState::Paused;
         status.clock = clock.clone();
         status.metrics.sample(clock.committed.0);
@@ -441,6 +448,15 @@ impl Handle {
         }
     }
 
+    pub(crate) fn say(&self, sentence: String) {
+        self.shared.say(sentence);
+    }
+
+    /// A Stop ended the run without what did not answer.
+    pub(crate) fn gave_up(&self) -> bool {
+        self.shared.watch.given_up().is_some()
+    }
+
     pub(crate) fn id(&self) -> SessionId {
         self.id
     }
@@ -634,7 +650,34 @@ impl Handle {
         false
     }
 
+    /// Wait until the load has ended, well or not. A Stop from another thread
+    /// cannot be taken while this holds the session, so it is heeded here: it
+    /// gives up what does not answer.
+    fn wait_for_the_load(&self, control: &mut Control) -> MutexGuard<'_, Status> {
+        loop {
+            let watch = &self.shared.watch;
+            let status = self.wait(self.shared.status(), |s| {
+                s.state != SessionState::Created || s.stop_asked && watch.overdue().is_some()
+            });
+            if status.state != SessionState::Created || status.finished {
+                return status;
+            }
+            drop(status);
+            if !self.give_up(control) {
+                control.owner = None;
+                return self.shared.status();
+            }
+        }
+    }
+
+    /// Note that the session is to end, for a start that is under way.
+    fn ask_to_stop(&self) {
+        self.shared.status().stop_asked = true;
+        self.shared.changed.notify_all();
+    }
+
     pub(crate) fn destroy(&self) {
+        self.ask_to_stop();
         let mut control = lock(&self.control);
         self.shut_down(&mut control);
         // A run that never began holds its recording still: it ends here.
@@ -691,7 +734,7 @@ impl Session for Handle {
         };
         control.mailbox = Some(mailbox);
         control.owner = Some(owner);
-        let status = self.wait(self.shared.status(), |s| s.state != SessionState::Created);
+        let status = self.wait_for_the_load(&mut control);
         if let Some(StopReport { reason: StopReason::Failed(error), .. }) = &status.last_stop {
             if status.state == SessionState::Failed {
                 return Err(error.clone());
@@ -762,8 +805,10 @@ impl Session for Handle {
 
     fn stop(&self, key: SessionKey) -> SessionResult<StopReport> {
         self.supports(SessionOperation::Stop, "stop")?;
+        self.ask_to_stop();
         let mut control = lock(&self.control);
         let mut status = self.check(key)?;
+        status.stop_asked = false;
         match status.state {
             SessionState::Created => {
                 let report = stop_report(StopReason::Stopped, status.clock.clone());

@@ -116,13 +116,17 @@ impl GuestMemory for Dma {
     }
 }
 
+/// # Safety
+/// Called only by Unicorn, with the `context` that `Board::open` registered: its `Hooks`.
 unsafe extern "C" fn kernel_entry(uc: Uc, _pc: u64, _size: u32, context: *mut c_void) {
+    // SAFETY: `context` is the board's `Hooks`; no other reference to it is live in this callback.
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
     hooks.entries += 1;
     if hooks.entries == 2 {
         // Hooks are added between executions.
         hooks.unpacked = true;
         let stop = hooks.stop;
+        // SAFETY: `uc` is the running engine, whose hook this is.
         unsafe { stop(uc) };
     }
 }
@@ -142,12 +146,17 @@ unsafe extern "C" fn seed_chipid(_uc: Uc, _pc: u64, _size: u32, context: *mut c_
     }
 }
 
+/// # Safety
+/// Called only by Unicorn, with the `context` that `Board::open` registered: its `Hooks`.
 unsafe extern "C" fn read_io(_uc: Uc, offset: u64, _size: u32, context: *mut c_void) -> u64 {
+    // SAFETY: `context` is the board's `Hooks`; no other reference to it is live in this callback.
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
     let address = (hooks.mmio_base + offset) as u32;
     let result = hooks.io.read(address);
     if hooks.trace_reads {
         if let Some((point, meta, xyz)) = hooks.io.completed_read(address, result) {
+            // SAFETY: `timer` is the engine's `TimerState`, alive with it; read without making a
+            // reference.
             let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
             let mut bytes = [meta; 7];
             bytes[1..].copy_from_slice(&xyz);
@@ -156,6 +165,8 @@ unsafe extern "C" fn read_io(_uc: Uc, offset: u64, _size: u32, context: *mut c_v
     }
     if hooks.trace_bus {
         if let Some((bus, status, byte)) = hooks.io.twi_ack(address, result) {
+            // SAFETY: `timer` is the engine's `TimerState`, alive with it; read without making a
+            // reference.
             let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
             let mut event = Event::new(tick, TWI_ACK, status, byte.into());
             event.data[0] = bus;
@@ -165,9 +176,13 @@ unsafe extern "C" fn read_io(_uc: Uc, offset: u64, _size: u32, context: *mut c_v
     result.into()
 }
 
+/// # Safety
+/// Called only by Unicorn, with the `context` that `Board::open` registered: its `Hooks`.
 unsafe extern "C" fn write_io(uc: Uc, offset: u64, size: u32, value: u64, context: *mut c_void) {
+    // SAFETY: `context` is the board's `Hooks`; no other reference to it is live in this callback.
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
     let address = (hooks.mmio_base + offset) as u32;
+    // SAFETY: `timer` is the engine's `TimerState`, alive with it; read without making a reference.
     let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
     if hooks.io.emmc_handles(address) {
         let invalidate = hooks.invalidate.expect("checked when the card was attached");
@@ -177,6 +192,7 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, size: u32, value: u64, contex
         let old = hooks.io.dldo_outputs_mv();
         // The worker is single-threaded. Unicorn is inside this callback
         // and cannot access SRAM while the message is being processed.
+        // SAFETY: the engine's low memory; the CPU that shares it is stopped in this store.
         let effects = hooks.io.write_arisc(address, value as u32, unsafe { &mut *hooks.low });
         for (index, value) in hooks.io.dldo_outputs_mv().into_iter().enumerate() {
             if value != old[index] {
@@ -198,6 +214,7 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, size: u32, value: u64, contex
             // Return from this execution so the normal flush/DRAIN path
             // delivers the reason. The host ends the run at this reply.
             let stop = hooks.stop;
+            // SAFETY: `uc` is the running engine, whose hook this is.
             unsafe { stop(uc) };
         }
     } else {
@@ -213,9 +230,12 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, size: u32, value: u64, contex
     }
 }
 
+/// # Safety
+/// Called only by Unicorn, with the `context` that `Board::open` registered: its `Hooks`.
 unsafe extern "C" fn on_interrupt(uc: Uc, number: u32, context: *mut c_void) {
     let context = context.cast::<Hooks>();
     let dispatch = {
+        // SAFETY: `context` is the board's `Hooks`; this borrow ends before `dispatch` runs.
         let hooks = unsafe { &mut *context };
         if let Some(count) = hooks.exceptions.get_mut(number as usize) {
             *count += 1;
@@ -224,15 +244,20 @@ unsafe extern "C" fn on_interrupt(uc: Uc, number: u32, context: *mut c_void) {
     };
     // SVC and both aborts go through the ARM backend's own exception entry,
     // which owns FSR/FAR and the banked registers.
+    // SAFETY: `uc` is the running engine, in its interrupt hook, and no borrow of `Hooks` is live.
     if matches!(number, 2..=4) && unsafe { dispatch(uc, number as c_int) } != 0 {
         return;
     }
+    // SAFETY: `context` is the board's `Hooks`; `dispatch` has returned.
     let hooks = unsafe { &mut *context };
     hooks.fault = Some(format!("trap {number}"));
     let stop = hooks.stop;
+    // SAFETY: `uc` is the running engine, whose hook this is.
     unsafe { stop(uc) };
 }
 
+/// # Safety
+/// Called only by Unicorn, with the `context` that `Board::open` registered: its `Hooks`.
 unsafe extern "C" fn on_unmapped(
     uc: Uc,
     access: c_int,
@@ -241,19 +266,27 @@ unsafe extern "C" fn on_unmapped(
     _value: i64,
     context: *mut c_void,
 ) -> bool {
+    // SAFETY: `context` is the board's `Hooks`; no other reference to it is live in this callback.
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
     let mut pc = 0u32;
+    // SAFETY: `uc` is the running engine, and `pc` holds the 32 bits of PC.
     unsafe { (hooks.reg_read)(uc, PC, &mut pc) };
     hooks.fault = Some(format!("UNMAPPED {access} {address:#x} {size} {pc:#x}"));
     false
 }
 
+/// # Safety
+/// Called only by Unicorn, with the `context` that `Board::open` registered: its `Hooks`.
 unsafe extern "C" fn on_undefined(uc: Uc, context: *mut c_void) -> bool {
     let dispatch = {
+        // SAFETY: `context` is the board's `Hooks`; no other reference to it is live in this
+        // callback.
         let hooks = unsafe { &mut *context.cast::<Hooks>() };
         hooks.exceptions[1] += 1;
         hooks.dispatch
     };
+    // SAFETY: `uc` is the running engine, in its invalid-instruction hook, and the borrow has
+    // ended.
     unsafe { dispatch(uc, 1) != 0 }
 }
 
@@ -333,13 +366,17 @@ impl Board {
         let len = usize::try_from(boot.kernel_len).map_err(|_| "kernel length")?;
         let generic = usize::try_from(u64::from(boot.r2).wrapping_sub(ram.base)).is_ok_and(|at| {
             at <= ram.size.saturating_sub(4)
+                // SAFETY: `at + 4` is inside RAM, which is far larger than four bytes and valid as
+                // the caller promised.
                 && unsafe { std::slice::from_raw_parts(ram.host.add(at), 4) } == DTB_MAGIC
         });
         // A compressed kernel shows nothing to scan until it has unpacked.
         let packed = !generic
             && offset.checked_add(0x28).is_some_and(|end| end <= ram.size)
+            // SAFETY: `offset + 0x28` is inside RAM (checked), which the caller keeps valid.
             && unsafe { std::slice::from_raw_parts(ram.host.add(offset + 0x24), 4) } == ZIMAGE_MAGIC;
         let scan = if packed { 0 } else { len };
+        // SAFETY: the caller keeps RAM valid until the board, and with it the engine, is dropped.
         let mut engine = unsafe { Engine::open(unicorn_lib, shim_dir, ram, offset, scan, generic)? };
         engine.set_reg(CPSR, boot.cpsr)?;
         engine.set_reg(R1, boot.r1)?;
@@ -381,7 +418,11 @@ impl Board {
             entries: 0,
             unpacked: false,
         }));
+        // Bound again after `hooks`, so that an early return closes the engine first.
+        let mut engine = engine;
         // The box keeps its address when the board moves.
+        // SAFETY: `hooks` is on the heap and outlives the engine, on errors too; and the callbacks
+        // match the hook types.
         unsafe {
             engine.install_io(
                 mmio,

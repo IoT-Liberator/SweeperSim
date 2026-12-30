@@ -4,6 +4,7 @@
      it describes no real product. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="synthetic_direct_ap">
+    <sim:version>1</sim:version>
     <sim:processors tightly_coupled="unknown">
       <sim:processor name="ap" chip="unknown" role="both"/>
     </sim:processors>

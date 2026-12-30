@@ -89,10 +89,13 @@ impl Envelope {
         let words = src.cast::<u64>();
         let head = dst as *mut Envelope as *mut u64;
         for i in 0..4 {
+            // SAFETY: both are envelopes (the caller's promise for `src`) and begin with 32 bytes
+            // of integers.
             unsafe { head.add(i).write(words.add(i).read_volatile()) };
         }
         let used = (dst.length as usize).min(PAYLOAD_BYTES).div_ceil(8);
         for i in 0..used {
+            // SAFETY: `used` is at most the payload's length, so the word is inside the envelope.
             dst.payload[i] = unsafe { words.add(4 + i).read_volatile() };
         }
         dst.payload[used..].fill(0);
@@ -108,9 +111,12 @@ impl Envelope {
         let head = self as *const Envelope as *const u64;
         let used = (self.length as usize).min(PAYLOAD_BYTES).div_ceil(8);
         for i in 0..4 {
+            // SAFETY: `dst` is writable (the caller's promise); the header is 32 initialised bytes
+            // of `self`.
             unsafe { words.add(i).write_volatile(head.add(i).read()) };
         }
         for i in 0..used {
+            // SAFETY: `used` is at most the payload's length, so the word is inside `dst`.
             unsafe { words.add(4 + i).write_volatile(self.payload[i]) };
         }
     }
@@ -275,6 +281,7 @@ pub struct Text {
     pub bytes: [u8; 1024],
 }
 
+// SAFETY: `repr(C)`, two `u32` and 1024 bytes: no padding, within the payload limit.
 unsafe impl Payload for Text {
     const VERSION: u16 = 1;
 }
@@ -301,6 +308,7 @@ pub struct BoardText {
     pub bytes: [u8; 4000],
 }
 
+// SAFETY: `repr(C)`, two `u32` and 4000 bytes: no padding, within the payload limit.
 unsafe impl Payload for BoardText {
     const VERSION: u16 = 1;
 }
@@ -353,6 +361,7 @@ pub struct PointValue {
     numbers: [u64; POINT_NUMBERS],
 }
 
+// SAFETY: `repr(C)`, four `u32` and a `u64` array: no padding, within the payload limit.
 unsafe impl Payload for PointValue {
     const VERSION: u16 = 1;
 }
@@ -482,6 +491,7 @@ impl QuantumRequest {
     }
 }
 
+// SAFETY: `repr(C)`, integers with no padding (see the size test), within the payload limit.
 unsafe impl Payload for QuantumRequest {
     const VERSION: u16 = 3;
     fn used(&self) -> usize {
@@ -523,6 +533,7 @@ pub struct Counters {
     pub uart_tx: [u64; 8],
 }
 
+// SAFETY: `repr(C)`, integers with no padding (see the size test), within the payload limit.
 unsafe impl Payload for BoardStatus {
     const VERSION: u16 = 2;
 }
@@ -555,6 +566,7 @@ pub struct QuantumReply {
     pub readings: [ShortValue; WATCHED_POINTS],
 }
 
+// SAFETY: `repr(C)`, integers with no padding (see the size test), within the payload limit.
 unsafe impl Payload for QuantumReply {
     const VERSION: u16 = 2;
     fn used(&self) -> usize {
@@ -616,6 +628,7 @@ pub struct DrainReply {
     pub waiting: u64,
 }
 
+// SAFETY: `repr(C)`, one `u64`.
 unsafe impl Payload for DrainReply {
     const VERSION: u16 = 1;
 }
@@ -636,6 +649,7 @@ pub struct Regs {
     pub _pad: u32,
 }
 
+// SAFETY: `repr(C)`, integers with its padding spelled out, within the payload limit.
 unsafe impl Payload for Regs {
     const VERSION: u16 = 1;
 }
@@ -688,9 +702,11 @@ mod tests {
         let mut board = BoardText::zeroed();
         assert!(board.set("compass qmc TWI1 0x2c"));
         out.put(&board);
+        // SAFETY: `shared` is a live envelope that nobody else uses.
         unsafe { out.write_shared(&mut *shared) };
         let mut back = Envelope::new(0);
         back.payload[505] = 0xdead;
+        // SAFETY: `shared` is a live envelope.
         unsafe { Envelope::read_shared(&*shared, &mut back) };
         assert_eq!((back.opcode, back.seq, back.generation), (op::INIT, 9, 2));
         assert_eq!(back.get::<BoardText>().as_string(), "compass qmc TWI1 0x2c");

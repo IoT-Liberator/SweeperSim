@@ -39,11 +39,15 @@ fn list<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, String> {
 /// # Safety
 /// Every pointer of `input` is NULL or as words.h says.
 unsafe fn page_of(input: &Page) -> Result<String, String> {
+    // SAFETY: NULL or rows of session.h, as this function's caller promised.
     let (live, mcu) = unsafe { (input.live.as_ref(), input.mcu.as_ref()) };
     let row = live_row(live, mcu);
+    // SAFETY: NULL or a physics sample, as this function's caller promised.
     let physics = unsafe { input.physics.as_ref() }.map(physics_row);
     let lidar = input.flags & LIDAR != 0;
+    // SAFETY: NULL or a string, as this function's caller promised.
     let json = unsafe { text(input.list_json) };
+    // SAFETY: NULL or a string, as this function's caller promised.
     Ok(match unsafe { text(input.page) } {
         "chassis" => inspector::chassis_page(
             input.count,
@@ -54,6 +58,7 @@ unsafe fn page_of(input: &Page) -> Result<String, String> {
         ),
         "motors" => inspector::motion_page(row, lidar),
         "imu" => {
+            // SAFETY: NULL or a truth row, as this function's caller promised.
             let truth = unsafe { input.truth.as_ref() }.ok_or("no truth row")?;
             inspector::imu_page(row, physics.as_ref(), truth, lidar)
         }
@@ -67,6 +72,7 @@ unsafe fn page_of(input: &Page) -> Result<String, String> {
         }
         "processors" => inspector::counters_page(&list::<BTreeMap<String, String>>(json)?),
         "power" => {
+            // SAFETY: NULL or an electrical record, as this function's caller promised.
             let record = unsafe { input.electrical.as_ref() }.ok_or("no electrical record")?;
             inspector::power_page(record)
         }
@@ -82,7 +88,9 @@ pub unsafe extern "C" fn sweepersim_words_page_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: NULL or a `sweepersim_words_page` (words.h).
     let page = unsafe { page.as_ref() };
+    // SAFETY: `out` and `user` are the caller's, and the page's pointers are as words.h says.
     unsafe {
         answer(out, user, || {
             let value: Value = json!(page_of(page.ok_or("no page")?)?);

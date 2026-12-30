@@ -36,6 +36,7 @@ fn signals(row: &RobotLiveV1) -> Signals {
         size: size_of::<Signals>() as u32,
         ..Default::default()
     };
+    // SAFETY: a whole row and a whole `Signals` with its size set.
     assert_eq!(unsafe { sweepersim_native_view_signals_v1(row, &mut out) }, 0);
     assert_eq!(out.abi, 1);
     out
@@ -101,15 +102,18 @@ fn signals_require_complete_structures_and_support_negative_axes() {
     assert_eq!(signals(&row).cliff, [2, 0, 0, 0]);
     let saved = out;
     row.abi = 2;
+    // SAFETY: both structures are whole; the wrong values are refused.
     assert_eq!(unsafe { sweepersim_native_view_signals_v1(&row, &mut out) }, -1);
     assert_eq!(out, saved);
     row.abi = 1;
     row.size -= 1;
+    // SAFETY: both structures are whole; the wrong values are refused.
     assert_eq!(unsafe { sweepersim_native_view_signals_v1(&row, &mut out) }, -1);
     assert_eq!(out, saved);
     row.size = SIZE;
     out.size -= 1;
     let short = out;
+    // SAFETY: both structures are whole; the wrong values are refused.
     assert_eq!(unsafe { sweepersim_native_view_signals_v1(&row, &mut out) }, -1);
     assert_eq!(out, short);
 }

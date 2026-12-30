@@ -18,3 +18,6 @@ sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
 libloading = "0.8"
+
+[lints]
+workspace = true

@@ -42,6 +42,25 @@ fn header() -> Vec<Vec<(String, String)>> {
     vec![vec![("model".into(), "toy_bot".into()), ("scene".into(), "my house.json".into())]]
 }
 
+/// A record with every type of line, as the recorder writes it.
+pub(crate) fn written() -> String {
+    let clock = Epochs { ap: 100, mcu: 600 };
+    let mut rec = Recorder::new(Vec::new(), &header()).unwrap();
+    rec.pose(600, [1.0, 2.0, 0.1]);
+    rec.pose(900, [2.0, 3.0, 0.3]);
+    rec.sample_ticks([630, 640, 650, 660]);
+    for b in packet(7).raw {
+        rec.lds_byte(150, b, clock);
+    }
+    let mut wire = tlv_frame(7, &tlv7(0.1, [10, -20], 40));
+    wire.extend(tlv_frame(3, &[1, 0xaa, 0xa9]));
+    for b in wire {
+        rec.mcu_byte(160, b);
+    }
+    rec.finish().unwrap();
+    String::from_utf8(rec.out).unwrap()
+}
+
 #[test]
 fn every_record_type_round_trips() {
     let clock = Epochs { ap: 100, mcu: 600 };

@@ -60,7 +60,9 @@ pub unsafe extern "C" fn sweepersim_words_names_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: NULL or a string that lasts the call (words.h).
     let names = unsafe { text(board_json) };
+    // SAFETY: `out` and `user` are the caller's, as words.h says.
     unsafe { answer(out, user, || Ok(names_of(&board(names)?, lidar != 0))) }
 }
 

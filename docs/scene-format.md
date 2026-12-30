@@ -9,11 +9,11 @@ right, +Y up, +Z up. Angles are in radians, counter-clockwise about +Z.
 
 ## Scene JSON
 
-Only the grid (`width`, `height`, `cell`, `grid`) is required. The engine
-ignores members it does not know.
+Only the grid (`width`, `height`, `cell`, `grid`) is required.
 
 | Member | Meaning | Read by |
 |---|---|---|
+| `version` | the [version](#versions) of this format, a whole number: 1. 1 if absent | engine |
 | `width`, `height` | cells across and up | engine, apps |
 | `cell` | cell size, m | engine, apps |
 | `grid` | one character per cell, rows bottom-up: `#` wall, `?` unknown, `.` floor, `A`–`J` floor of a segment | engine, apps |
@@ -30,7 +30,24 @@ ignores members it does not know.
 | `description` | one sentence on a [packaged scene](#packaged-scenes), for the MCP server; else its name | MCP server |
 | `segments` | rooms: `id`, `name`, `x`, `y` | apps |
 | `start` | `[x, y, yaw]`, where the [MCU bench](user-guide.md#mcu-bench) of the Mac app places the robot; else `dockApproach`, else the middle of the grid | Mac app |
-| `wall`, `stairs` | poses `[x, y, yaw]` from which the checks of the Mac app drive the MCU bench into a wall and over a step | Mac app |
+| `comment` | a note for whoever reads the file | nobody |
+
+`start` and `dockApproach` are not two names for one thing. `dockApproach` is
+where a run starts, in the engine and in every app. `start` moves only the
+Mac app's MCU bench, for a scene that wants the bench elsewhere.
+
+### Versions
+
+A scene without `version` is version 1. This program reads version 1 and
+refuses a newer one, saying which it reads. The number goes up only when a file
+could be read wrongly by an older program: a member that changes its meaning,
+unit or default, or a new one that the run is wrong without. A new member that
+may be left unread does not make a new version.
+
+A member that the table does not list is not an error, since the files of
+others may carry their own. A run says once which members nothing reads, so
+that a misspelt name does not pass in silence: in the app's engine lines and
+on the standard error of a headless run.
 
 Paths are absolute or relative to the scene file's directory.
 [scenes/dock-room.json](../scenes/dock-room.json) is a small grid scene with a

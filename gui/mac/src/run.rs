@@ -132,7 +132,9 @@ pub unsafe extern "C" fn sweepersim_words_run_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: NULL or a string that lasts the call (words.h).
     let run = unsafe { text(run_json) };
+    // SAFETY: `out` and `user` are the caller's, as words.h says.
     unsafe {
         answer(out, user, || {
             Ok(run_of(
@@ -150,7 +152,9 @@ pub unsafe extern "C" fn sweepersim_words_map_v1(
     out: Option<Write>,
     user: *mut c_void,
 ) -> i32 {
+    // SAFETY: NULL or a string that lasts the call (words.h).
     let map = unsafe { text(map_json) };
+    // SAFETY: `out` and `user` are the caller's, as words.h says.
     unsafe {
         answer(out, user, || {
             Ok(map_of(

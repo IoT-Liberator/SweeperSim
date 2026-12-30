@@ -33,6 +33,8 @@ struct Scripted {
 }
 
 impl Vcpu for Scripted {
+    /// # Safety
+    /// Nothing is required: this scripted CPU never touches the memory.
     unsafe fn map(&mut self, _: u64, _: *mut u8, _: usize) -> Result<(), String> {
         Ok(())
     }
