@@ -13,37 +13,7 @@
 //! further `Kind` variants without touching the cover or the stair cut.
 
 use sweepersim_error::Error;
-use std::f64::consts::TAU;
-
-/// Uniform field in scene axes (+Z up), in microtesla. Keep full precision
-/// through the scene command, the run banner and the recording header.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MagneticField(pub(crate) [f64; 3]);
-
-impl std::str::FromStr for MagneticField {
-    type Err = Error;
-
-    fn from_str(text: &str) -> Result<Self, Error> {
-        let bad = "magneticFieldUt expects three finite components X,Y,Z in microtesla";
-        let mut parts = text.split(',');
-        let mut xyz = [0.0; 3];
-        for component in &mut xyz {
-            *component = parts.next().and_then(|v| v.trim().parse::<f64>().ok())
-                .filter(|v| v.is_finite()).ok_or_else(|| Error::damaged(bad))?;
-        }
-        if parts.next().is_some() {
-            return Err(Error::damaged(bad));
-        }
-        Ok(Self(xyz))
-    }
-}
-
-impl std::fmt::Display for MagneticField {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let [x, y, z] = self.0;
-        write!(f, "{x},{y},{z}")
-    }
-}
+use crate::derived::wrap;
 
 /// What a box is, mechanically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -506,16 +476,6 @@ impl Scene {
         self.slabs
             .iter()
             .any(|b| matches!(b.kind, Kind::Wall | Kind::Unknown) && b.covers(x, y))
-    }
-}
-
-/// Wrap an angle into (-pi, pi].
-fn wrap(a: f64) -> f64 {
-    let r = a.rem_euclid(TAU);
-    if r > TAU / 2.0 {
-        r - TAU
-    } else {
-        r
     }
 }
 

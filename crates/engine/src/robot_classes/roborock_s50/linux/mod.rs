@@ -93,7 +93,7 @@ pub(crate) struct Config {
     /// The complete lidar command, including optional scene members.
     pub scene: String,
     /// Headless override. The app supplies the field in the command.
-    pub magnetic_field_ut: Option<crate::scene::grid_boxes::MagneticField>,
+    pub magnetic_field_ut: Option<crate::scene::geometry_files::MagneticField>,
     pub unicorn_lib: PathBuf,
     pub shim_dir: PathBuf,
     /// The `sweepersim-unicorn-worker` executable; found next to this one when `None`.

@@ -30,7 +30,6 @@
 
 use sweepersim_error::{Context, Error};
 use crate::scene::mesh::{Layer, MeshScene};
-use crate::scene::grid_boxes::MagneticField;
 use crate::scene::floor_relief::{Region, Surface, LEVEL, REGION_TOLERANCE};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -375,6 +374,36 @@ impl Ground {
             }
         }
         Ok(())
+    }
+}
+
+/// Uniform field in scene axes (+Z up), in microtesla. Keep full precision
+/// through the scene command, the run banner and the recording header.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MagneticField(pub(crate) [f64; 3]);
+
+impl std::str::FromStr for MagneticField {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let bad = "magneticFieldUt expects three finite components X,Y,Z in microtesla";
+        let mut parts = text.split(',');
+        let mut xyz = [0.0; 3];
+        for component in &mut xyz {
+            *component = parts.next().and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite()).ok_or_else(|| Error::damaged(bad))?;
+        }
+        if parts.next().is_some() {
+            return Err(Error::damaged(bad));
+        }
+        Ok(Self(xyz))
+    }
+}
+
+impl std::fmt::Display for MagneticField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [x, y, z] = self.0;
+        write!(f, "{x},{y},{z}")
     }
 }
 

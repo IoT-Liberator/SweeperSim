@@ -47,7 +47,7 @@ pub(crate) use crate::robot_classes::MapRequest;
 pub(crate) use session_loop::Manner;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
-pub use crate::scene::grid_boxes::MagneticField;
+pub use crate::scene::geometry_files::MagneticField;
 pub use crate::description::ImageKind;
 
 use crate::derived::Berth;

@@ -5,7 +5,7 @@
 
 use sweepersim_error::Error;
 use crate::description::{rotation, Qmc, Robot, Role};
-use crate::scene::grid_boxes::MagneticField;
+use crate::scene::geometry_files::MagneticField;
 use sweepersim_worker_link::circuit::Circuit;
 
 type Matrix = [[f64; 3]; 3];
