@@ -26,17 +26,16 @@ unsafe extern "C" {
 }
 
 pub use sweepersim_gui_shared::robot_model::Camera;
+/// A scene's flat triangles and what lies over a mesh: in their own colours,
+/// unlit, as the other apps draw them.
 const SCENE_V: &str = r#"layout(location=0) in vec3 point;
-layout(location=1) in vec3 normal;
 // Opaque where a buffer gives three numbers.
 layout(location=2) in vec4 color;
 uniform mat4 vp;
 out vec4 tint;
 void main(){
  gl_Position=vp*vec4(point,1.);
- float light=.70+.32*abs(dot(normal,normalize(vec3(.33,-.53,.81))));
- // A zero normal marks what is drawn unlit.
- tint=vec4(color.rgb*(normal==vec3(0.)?1.:light),color.a);
+ tint=color;
 }"#;
 const SCENE_F: &str = "in vec4 tint;out vec4 outColor;void main(){outColor=tint;}";
 pub struct Renderer {
@@ -292,7 +291,7 @@ impl Renderer {
             drawn
         }
     }
-    /// Uploads what lies over the mesh and draws it, unlit: its normal is zero.
+    /// Uploads what lies over the mesh and draws it.
     unsafe fn draw_loose(&self) {
         gl::BindVertexArray(self.loose_vao);
         gl::BindBuffer(gl::ARRAY_BUFFER, self.loose_vbo);
