@@ -7,8 +7,8 @@
   <glass x="2.117" y="2.072" x2="2.764" y2="2.072" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
   <glass x="2.130" y="2.057" x2="2.762" y2="2.057" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
   <!-- The black things, for the scanner: each box holds its thing with some room to spare. -->
-  <!-- The pedal bin. -->
-  <finish name="black_gloss" x="0.205" y="1.910" x2="0.425" y2="1.910" width="0.220" bottom="0" height="0.3"/>
+  <!-- The pedal bin, its box begun clear of the wall behind it. -->
+  <finish name="black_gloss" x="0.230" y="1.910" x2="0.425" y2="1.910" width="0.220" bottom="0" height="0.3"/>
   <!-- The cabinet's eight legs. -->
   <finish name="black_matt" x="1.571" y="0.277" x2="1.661" y2="0.277" width="0.090" bottom="0" height="0.2"/>
   <finish name="black_matt" x="1.571" y="0.559" x2="1.661" y2="0.559" width="0.090" bottom="0" height="0.2"/>
