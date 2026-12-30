@@ -450,6 +450,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         inspector: None,
         analyzer: None,
         win,
+        awake: Default::default(),
         root,
         canvas,
         host: SessionHost::new(opened.session.config.repeat()),

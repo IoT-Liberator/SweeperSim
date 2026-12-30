@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Native WinUI 3 host. All session and device state belongs to sweepersim-gui-shared.
+mod awake;
 mod dock;
 mod gpu;
 mod input;
@@ -45,11 +46,12 @@ pub(crate) type Job = Box<dyn FnMut(&mut Screen) -> Result<bool>>;
 /// The toolbar's elements that the panels set. The bar takes its commands out
 /// of the tree while it moves them to its "…" menu or back, and only what is
 /// in the tree is found by its name: these are kept from the start.
-const TOOLBAR: [&str; 8] = [
+const TOOLBAR: [&str; 9] = [
     "Scenes",
     "Viewer",
     "Play",
     "PlayIcon",
+    "Stop",
     "Step",
     "PartBin",
     "PartCloth",
@@ -72,6 +74,7 @@ pub(crate) struct Screen {
     pub(crate) inspector: Option<tool_windows::ToolWindow>,
     pub(crate) analyzer: Option<tool_windows::ToolWindow>,
     pub(crate) win: Window,
+    pub(crate) awake: awake::Awake,
     pub(crate) root: Grid,
     pub(crate) canvas: Canvas,
     pub(crate) sim: Session,
@@ -259,10 +262,12 @@ impl Screen {
             self.update_preview(delta)?;
         }
         if self.host.closed(Some(&self.sim)) {
+            self.awake.hold(false);
             return Ok(true);
         }
         self.finish_jobs()?;
         self.start_pending()?;
+        self.awake.hold(self.host.keeps_awake(Some(&self.sim)));
         if Stands::of(&self.sim) != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
             self.show_changes()?;
         }

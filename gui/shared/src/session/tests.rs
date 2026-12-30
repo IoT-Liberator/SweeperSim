@@ -162,13 +162,19 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
     })
     .unwrap();
     wait(&mut s, |s| s.live.sequence > 0);
+    // The computer stays awake for a run that moves, not for a paused one.
+    let host = crate::SessionHost::new(libraries());
+    assert!(host.keeps_awake(Some(&s)) && host.can_stop(Some(&s)));
     s.toggle();
     wait(&mut s, |s| s.paused);
+    assert!(!host.keeps_awake(Some(&s)) && host.can_stop(Some(&s)));
     s.advance(1);
     s.toggle();
     wait(&mut s, |s| !s.paused);
     s.key(PanelKey::Start);
     s.set_speed(4);
+    s.stop();
+    assert!(!host.keeps_awake(Some(&s)) && !host.can_stop(Some(&s)));
     end(&mut s);
     assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
     s.verify_recording(false).unwrap();

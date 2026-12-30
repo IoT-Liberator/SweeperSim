@@ -43,6 +43,21 @@ impl SessionHost {
         self.opening.is_some()
     }
 
+    /// There is something Stop would end: a run that has not been asked to, a
+    /// session that is starting, or one that waits for the run before it.
+    pub fn can_stop(&self, run: Option<&Session>) -> bool {
+        self.pending.is_some()
+            || self.opening.as_ref().is_some_and(|o| !o.stopping())
+            || run.is_some_and(Session::takes_commands)
+    }
+
+    /// The computer is to stay awake: a session is starting, or a run goes on
+    /// and is not paused. The display may sleep.
+    pub fn keeps_awake(&self, run: Option<&Session>) -> bool {
+        self.opening.as_ref().is_some_and(|o| !o.stopping())
+            || run.is_some_and(|run| run.takes_commands() && !run.paused)
+    }
+
     /// End the run and the session that is starting; nothing waits any more.
     pub fn stop(&mut self, run: Option<&mut Session>) {
         self.pending = None;
@@ -187,6 +202,22 @@ mod tests {
         let next = host.start_pending(None).expect("nothing goes on");
         assert_eq!(next.scene, PathBuf::from("second.json"));
         assert!(host.failure().is_none() && host.problem.is_empty());
+    }
+
+    #[test]
+    fn stop_and_waking_follow_what_goes_on() {
+        let mut host = SessionHost::new(Settings::default());
+        assert!(!host.can_stop(None) && !host.keeps_awake(None));
+        // Settings that wait can be dropped, but nothing runs yet.
+        host.restart(without_a_scene("first.json"), None);
+        assert!(host.can_stop(None) && !host.keeps_awake(None));
+        assert!(host.start_pending(None).is_some());
+        assert!(host.can_stop(None) && host.keeps_awake(None));
+        // Asked to end, a starting session has nothing left to stop.
+        host.stop(None);
+        assert!(!host.can_stop(None) && !host.keeps_awake(None));
+        assert!(opened(&mut host).is_err());
+        assert!(!host.can_stop(None) && !host.keeps_awake(None));
     }
 
     #[test]

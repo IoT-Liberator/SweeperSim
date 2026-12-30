@@ -91,6 +91,10 @@ impl Opening {
         });
         Self { work, stop: false }
     }
+    /// It has been asked to end.
+    pub(crate) fn stopping(&self) -> bool {
+        self.stop
+    }
     /// The session is to end as soon as it has started.
     pub fn stop(&mut self) {
         self.stop = true;

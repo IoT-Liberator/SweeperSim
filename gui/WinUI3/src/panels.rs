@@ -379,6 +379,8 @@ impl Screen {
             get::<naui_winui3::Microsoft::UI::Xaml::Controls::Control>(&self.root, name)?
                 .SetIsEnabled(enabled)?;
         }
+        get::<AppBarButton>(&self.root, "Stop")?
+            .SetIsEnabled(self.host.can_stop(Some(&self.sim)))?;
         self.show_play_button()
     }
 

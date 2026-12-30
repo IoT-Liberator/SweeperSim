@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main window: its pages and what the timer refreshes in them.
+use crate::awake::Awake;
 use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
 use crate::map_windows::map_window_controls;
 use crate::mcu_page::{focus_page, Focus};
@@ -16,9 +17,9 @@ use crate::simulation_page::{
 use crate::widgets::{action, bx, combo, label, pad, scroll, strs, update_text};
 use crate::{Shared, State};
 use adw::prelude::*;
-use gtk::glib;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
+use gtk::{gio, glib};
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -84,6 +85,10 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
     win.add_breakpoint(breakpoint);
     let scenes = Scenes::new(&win, &state);
     let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar, &scenes, &analyzer);
+    let stop_action = win
+        .lookup_action("stop")
+        .and_downcast::<gio::SimpleAction>()
+        .expect("the menu's Stop");
     shell.header.pack_end(&menu);
     shell.header.pack_end(&shell.sync);
     let st = state.clone();
@@ -117,6 +122,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
         areas,
         parts_menu,
         scenes,
+        stop_action,
     };
     ui.run(state, win, check);
 }
@@ -182,6 +188,8 @@ pub(crate) struct Ui {
     areas: Vec<gtk::DrawingArea>,
     parts_menu: PartsMenu,
     scenes: Scenes,
+    /// The menu's Stop, enabled while there is something to stop.
+    stop_action: gio::SimpleAction,
 }
 
 impl Ui {
@@ -207,6 +215,11 @@ impl Ui {
             )
         });
         let rest = Rest::default();
+        let app = win
+            .application()
+            .and_downcast::<adw::Application>()
+            .expect("the window's application");
+        let mut awake = Awake::default();
         // True while the run moves.
         let turn = Rc::new(RefCell::new(move || {
             let Some(win) = weak.upgrade() else {
@@ -225,9 +238,11 @@ impl Ui {
                 last = now;
                 if s.host.closed(s.run.as_ref()) {
                     drop(s);
+                    awake.hold(&app, &win, false);
                     win.close();
                     return None;
                 }
+                awake.hold(&app, &win, s.host.keeps_awake(s.run.as_ref()));
                 self.enable(&mut s);
                 self.pane.standing.show(&s);
                 let moving = s.run.as_ref().is_some_and(|e| e.running() && !e.paused);
@@ -310,8 +325,9 @@ impl Ui {
         if state.borrow().host.settings.bench() {
             pages.set_visible_child_name("focus");
         }
-        if let Some(run) = &state.borrow().run {
-            let (forward, turn) = run.drive_range();
+        // The sliders tell their handlers: the state is not borrowed then.
+        let range = state.borrow().run.as_ref().map(|run| run.drive_range());
+        if let Some((forward, turn)) = range {
             for (scale, most) in self.focus.setpoints.iter().zip([forward, turn]) {
                 scale.set_value(0.);
                 scale.set_range(-most, most);
@@ -423,6 +439,9 @@ impl Ui {
         let why = fixed.filter(|_| run.is_some()).map(|(_, why)| why);
         speed.set_tooltip_text(why.as_deref());
         step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
+        let can_stop = s.host.can_stop(run);
+        self.shell.stop.set_sensitive(can_stop);
+        self.stop_action.set_enabled(can_stop);
         let mut tip = s::cmd_tip(&s::cmd_step(), &Command::Step.label());
         if run.is_some() && !controls.step {
             tip = format!("{tip}\n{}", s::run_no_step());

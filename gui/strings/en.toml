@@ -697,7 +697,7 @@ place_missing = "Set X, Y and heading before placing the robot."
 choose_preset = "Choose a local board preset."
 
 [speed]
-awake_reason = { text = "A simulation is running", comment = "Why macOS is kept awake" }
+awake_reason = { text = "A simulation is running", comment = "Why the computer is kept awake: macOS and GNOME show it" }
 
 [run]
 no_step = "This run cannot be stepped."
