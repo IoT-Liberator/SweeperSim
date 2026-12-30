@@ -275,11 +275,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
   var pauseSymbol: String { run.running && !run.paused ? "pause.fill" : "play.fill" }
 
-  /// The step sizes of the MCU bench, in 72 MHz ticks.
-  static let benchSteps: [(ticks: UInt64, title: String)] = [
-    (1, L.benchOneInstruction), (72, "1 µs"), (7_200, "100 µs"),
-    (72_000, "1 ms"), (720_000, "10 ms"), (14_400_000, "200 ms"),
-  ]
+  static let benchSteps = FinishedRows.bundled?.shell()?.bench_steps ?? []
   static let speeds = SharedData.speeds
 }
 
