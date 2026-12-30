@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The IMU of every robot, in the body frame: +X forward, +Y left, +Z up. How
-//! the chip sits on a board's PCB is an assumption. On the S50, independent
+//! The IMU of every robot. The body frame is +X forward, +Y left, +Z up; the
+//! chip reads it in its own axes, as the description's `imu` pose turns it
+//! ([`Mounting`]). On the S50, whose pose does not turn it, independent
 //! axis sweeps through the OEM image preserve XYZ order and signs from the
 //! Bosch registers to the decoded UART2 type-7 accelerometer and gyro fields.
 
@@ -34,6 +35,23 @@ impl Activity {
 
     pub fn any(self) -> bool {
         self.drive || self.brush || self.fan
+    }
+}
+
+/// How the chip is turned in the body.
+#[derive(Clone, Copy)]
+pub(crate) struct Mounting([[f64; 3]; 3]);
+
+impl Mounting {
+    pub(crate) fn of(robot: &crate::description::Robot) -> Self {
+        let pose = robot.model.sensors.iter().find_map(|s| s.imu.is_some().then_some(s.pose)).unwrap_or_default();
+        Self(crate::description::rotation(pose))
+    }
+
+    /// A vector of the body in the chip's axes.
+    pub(crate) fn measures(&self, v: [f64; 3]) -> [f64; 3] {
+        let m = self.0;
+        std::array::from_fn(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2])
     }
 }
 

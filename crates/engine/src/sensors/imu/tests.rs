@@ -31,6 +31,20 @@ fn tick(n: u64) -> u64 {
     n * 720_000
 }
 
+/// The chip reads the body as its pose in the description turns it. The S50's
+/// is not turned and reads the very same numbers.
+#[test]
+fn the_chip_reads_the_body_as_it_is_turned() {
+    let read = |text: &str| {
+        Mounting::of(&crate::description::Robot::parse(text).unwrap()).measures([1.0, 0.25, GRAVITY])
+    };
+    assert_eq!(read(MODELS[0]), [1.0, 0.25, GRAVITY]);
+    // A quarter turn to the left: what is ahead of the body is on the chip's -y.
+    let turned = MODELS[0].replace("<pose>0.11 0 0.077 0 0 0</pose>", "<pose>0.11 0 0.077 0 0 1.5707963267948966</pose>");
+    let [x, y, z] = read(&turned);
+    assert!((x - 0.25).abs() < 1e-12 && (y + 1.0).abs() < 1e-12 && z == GRAVITY, "{x} {y} {z}");
+}
+
 #[test]
 fn every_model_ships_with_noise_bias_drift_and_vibration() {
     for text in MODELS {
