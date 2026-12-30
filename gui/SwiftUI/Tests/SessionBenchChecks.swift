@@ -121,7 +121,7 @@ extension SessionChecks {
     try await benchIdle(run)
     precondition(run.benchUntil == nil && run.paused)
 
-    let events = run.mcuRecording.all
+    let events = held(run.mcuRecording)
     let transfers = try run.mcuRecording.api!.transfersCSV(events)
     precondition(transfers.split(separator: "\n").count == events.count + 1)
     let scanRows = try run.mcuRecording.scan.csv().split(separator: "\n").count
@@ -201,7 +201,7 @@ extension SessionChecks {
     let request: [UInt8] = [0xaa, 0x02, 0x01, 0x80, 0x00, 0x2f]
     // The stand-in repeats its four requests until the firmware listens.
     let burst = Array(repeating: request, count: 4).flatMap { $0 }
-    let asked = run.mcuRecording.channels[.rx]?.map(\.a) ?? []
+    let asked = held(run.mcuRecording, .rx).map(\.a)
     precondition(!asked.isEmpty && asked == Array(repeating: burst, count: asked.count / burst.count).flatMap { $0 })
     precondition(run.mcuRecording.count(.tx) > 0 && state.replies > 0)
     let before = state.replies
@@ -211,10 +211,10 @@ extension SessionChecks {
     let previousData = state.dataBytes
     try await goal(.imu)
     precondition(state.dataBytes > previousData)
-    precondition(run.mcuRecording.channels[.spi]!.contains { $0.b == 0xd1 })
+    precondition(held(run.mcuRecording, .spi).contains { $0.b == 0xd1 })
     precondition(run.mcuRecording.count(.drdy) > 0)
     print("OEM_SPI_OK \(run.mcuRecording.count(.spi)) MOSI/MISO pairs, \(state.dataBytes) B IMU")
-    let events = run.mcuRecording.all
+    let events = held(run.mcuRecording)
     precondition(zip(events, events.dropFirst()).allSatisfy { $0.tick <= $1.tick })
     let transferCSV = try run.mcuRecording.api!.transfersCSV(events)
     precondition(transferCSV.split(separator: "\n").count == events.count + 1)
@@ -264,7 +264,7 @@ extension SessionChecks {
       try await benchIdle(run)
       precondition(commanded(run.bench, 0.18, 0) && run.paused)
       // What the firmware told Linux, its log included.
-      let linked = String(decoding: (run.mcuRecording.channels[.tx] ?? []).map(\.a), as: UTF8.self)
+      let linked = String(decoding: held(run.mcuRecording, .tx).map(\.a), as: UTF8.self)
       if name == "wall" {
         precondition(state.bumper == 3 && state.cliff == 0 && state.reportedBumper == [1, 1])
         precondition(linked.contains("Bumper On"))

@@ -160,29 +160,29 @@ extension SessionChecks {
     let asked = [#""type":"tracing""#, #""type":"channel""#, "MCU_EVENTS", "LINUX_EVENTS", "PANEL_HIGH_PCT"]
     precondition(asked.filter(text.contains).isEmpty && run.mcuTransfers == traced.total)
     for channel in [Channel.console, .tx, .rx, .spi, .drdy] {
-      let list = traced.channels[channel] ?? []
+      let list = held(traced, channel)
       precondition(!list.isEmpty, run.names.of(channel))
       precondition(zip(list, list.dropFirst()).allSatisfy { $0.tick <= $1.tick }, run.names.of(channel))
     }
-    try checkTelemetry(telemetry, drdy: traced.channels[.drdy]!, keys: traced.channels[.keys] ?? [])
+    try checkTelemetry(telemetry, drdy: held(traced, .drdy), keys: held(traced, .keys))
     // The console channel carries the text of the MCU log lines.
     let spoken = Set(run.mcuLog.map { $0.trimmingCharacters(in: .whitespaces) })
-    let wire = String(decoding: traced.channels[.console]!.map(\.a), as: UTF8.self)
+    let wire = String(decoding: held(traced, .console).map(\.a), as: UTF8.self)
     let first = wire.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) ?? ""
     precondition(spoken.contains(first), first + " / " + (run.mcuLog.first ?? ""))
-    precondition(traced.all.first!.tick < 72_000 && traced.all.last!.tick > 5 * 72_000_000)
+    precondition(held(traced).first!.tick < 72_000 && held(traced).last!.tick > 5 * 72_000_000)
     let bounded = Recording(api: traced.api)
     bounded.limit = 1000
     bounded.append(rows: rows((0..<2500).map { [UInt64($0), UInt64($0 % 2 == 0 ? 2 : 4), 1, 2] }))
-    precondition(bounded.total == 2500 && bounded.all.count <= 1000 && bounded.all.last?.tick == 2499)
-    precondition(bounded.count(.tx) + bounded.count(.spi) == bounded.all.count)
-    precondition(bounded.all.first?.id == 2500 - bounded.all.count)
+    precondition(bounded.total == 2500 && held(bounded).count <= 1000 && held(bounded).last?.tick == 2499)
+    precondition(bounded.count(.tx) + bounded.count(.spi) == held(bounded).count)
+    precondition(held(bounded).first?.id == 2500 - held(bounded).count)
     // The app asks for the robot's map before the first tick; six seconds
     // is before the robot's application has mapped anything.
         precondition(run.robotMap.status != nil && run.robotMap.grid == nil, "\(String(describing: run.robotMap.status))")
     print("ROBOT_MAP_BOARD_OK status \(run.robotMap.status!) at \(run.robotMap.time ?? 0) s")
     print(
-      "MCU_TRACE_OK \(traced.total) transfers from tick \(traced.all.first!.tick): "
+      "MCU_TRACE_OK \(traced.total) transfers from tick \(held(traced).first!.tick): "
         + [Channel.console, .tx, .rx, .spi, .drdy].map { "\(run.names.of($0)) \(traced.count($0))" }
         .joined(separator: ", "))
     print(

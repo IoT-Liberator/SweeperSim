@@ -18,6 +18,7 @@ struct SessionChecks {
       checkConsolesAndScanner(api: trace)
       checkQuietRun(api: trace)
       try checkRobotsReadOnce()
+      checkTransferDoor(api: trace)
       try checkPinChannels(api: trace)
       try checkTraceRetention(api: trace)
       try checkBrushes(api: trace, runtime: viewLibrary)

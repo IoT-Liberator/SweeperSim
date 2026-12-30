@@ -166,7 +166,7 @@ final class RobotRun {
   }
   /// The spans of this run that were not recorded.
   var traceGaps = TraceGaps()
-  var mcuNow: UInt64 { max(physics.latest?.ticks ?? 0, recording.all.last?.tick ?? 0) }
+  var mcuNow: UInt64 { max(physics.latest?.ticks ?? 0, recording.newestTick) }
   /// The traced transfers of this run, newest two million at most. Reading them
   /// makes the reader follow the recording as it grows.
   var mcuRecording: Recording {
@@ -174,6 +174,19 @@ final class RobotRun {
     return recording
   }
   @ObservationIgnored var recording: Recording
+  /// The newest `limit` transfers of a channel up to a tick, and how many
+  /// there are up to it.
+  func transfers(_ channel: Channel, upTo tick: UInt64, limit: Int) -> (rows: ArraySlice<Transfer>, upto: Int) {
+    mcuRecording.transfers(channel, upTo: tick, limit: limit)
+  }
+  /// The transfers of a channel from one tick through another, and the one
+  /// before them.
+  func transfers(_ channel: Channel, from: UInt64, through: UInt64) -> (before: Transfer?, rows: ArraySlice<Transfer>) {
+    let earlier = from == 0 ? 0 : transfers(channel, upTo: from - 1, limit: 0).upto
+    let count = transfers(channel, upTo: through, limit: 0).upto - earlier
+    let rows = transfers(channel, upTo: through, limit: count + min(earlier, 1)).rows
+    return earlier == 0 ? (nil, rows) : (rows.first, rows.dropFirst())
+  }
   /// The IMU reads so far, zero unless the run was recorded throughout. Reading
   /// it follows nothing: it is for a view that the live sample rebuilds.
   var imuReads: Int { traceGaps.isEmpty ? recording.count(.drdy) : 0 }
