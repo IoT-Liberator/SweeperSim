@@ -193,7 +193,7 @@ struct HelpCommands: Commands {
   var body: some Commands {
     CommandGroup(replacing: .help) {
       Button(L.menuGuide) {
-        guard let guide = FinishedRows.bundled?.shell()?.guide, let url = URL(string: guide) else { return }
+        guard let guide = LibraryWords.bundled?.shell()?.guide, let url = URL(string: guide) else { return }
         NSWorkspace.shared.open(url)
       }
     }

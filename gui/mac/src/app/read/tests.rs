@@ -1,4 +1,4 @@
-//! The samples of the finished rows, asked for as the window asks.
+//! Samples of a run, worded as the window asks.
 use super::*;
 use sweepersim_engine::{
     host::{LiveRow, PhysicsRow},

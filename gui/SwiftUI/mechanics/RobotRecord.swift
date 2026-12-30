@@ -42,7 +42,7 @@ struct RobotRecord {
   /// in the registry's order. A package without it, or with one that does not
   /// match, is incomplete.
   static func load(folder: URL, robots: [String]) throws -> [RobotRecord] {
-    let broken = RobotCatalog.Failure(errorDescription: L.errorIncompleteApp)
+    let broken = AppRefusal(L.errorIncompleteApp)
     guard let list = try? String(contentsOf: folder.appendingPathComponent("registry.tsv"), encoding: .utf8)
     else { throw broken }
     let lines = list.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }

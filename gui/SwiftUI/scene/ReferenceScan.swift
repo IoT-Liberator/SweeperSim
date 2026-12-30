@@ -11,13 +11,8 @@ struct ReferenceScan: Sendable {
   let cell, scannerHeight: Double
   let cells: [UInt8]
 
-  private struct Info {
-    var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
-    var width: UInt32 = 0, height: UInt32 = 0
-    var cell = 0.0, scanner = 0.0
-  }
   private typealias Scan = @convention(c) (UnsafePointer<CChar>, UInt32, UInt32, Double,
-    UnsafePointer<CChar>, Double, UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>?, UInt32) -> Int32
+    UnsafePointer<CChar>, Double, UnsafeMutablePointer<SweeperSimViewScanV1>, UnsafeMutablePointer<UInt8>?, UInt32) -> Int32
 
   /// Called from the per-scene background task. This entry point needs no
   /// session or view handle and has no access to the live simulation.
@@ -27,20 +22,20 @@ struct ReferenceScan: Sendable {
     guard mesh.isFileURL, let w = UInt32(exactly: width), let h = UInt32(exactly: height),
           !grid.utf8.contains(0), !mesh.path.utf8.contains(0)
     else { throw CocoaError(.fileReadCorruptFile) }
-    guard let lib = AppLibrary.handle(library) else { throw CocoaError(.executableLoad) }
-    guard let address = dlsym(lib, "sweepersim_native_view_scan_v1") else { throw CocoaError(.executableLoad) }
-    let scan = unsafeBitCast(address, to: Scan.self)
+    guard let scan = EngineLibrary.symbol("sweepersim_native_view_scan_v1", in: library, as: Scan.self)
+    else { throw CocoaError(.executableLoad) }
     return try mesh.path.withCString { path in
       try grid.withCString { text in
-        var info = Info()
+        var info = SweeperSimViewScanV1()
+        (info.abi, info.size) = (1, UInt32(MemoryLayout<SweeperSimViewScanV1>.stride))
         let count = scan(path, w, h, cell, text, scannerHeight, &info, nil, 0)
-        guard count > 0, info.abi == 1, info.size == MemoryLayout<Info>.stride,
+        guard count > 0, info.abi == 1, info.size == MemoryLayout<SweeperSimViewScanV1>.stride,
               UInt64(info.width) * UInt64(info.height) == UInt64(count)
         else { throw CocoaError(.fileReadCorruptFile) }
         try Task.checkCancellation()
         var cells = [UInt8](repeating: 0, count: Int(count))
         let filled = scan(path, w, h, cell, text, scannerHeight, &info, &cells, UInt32(count))
-        guard filled == count, info.abi == 1, info.size == MemoryLayout<Info>.stride,
+        guard filled == count, info.abi == 1, info.size == MemoryLayout<SweeperSimViewScanV1>.stride,
               UInt64(info.width) * UInt64(info.height) == UInt64(count),
               info.cell.isFinite, info.cell > 0, info.scanner.isFinite
         else { throw CocoaError(.fileReadCorruptFile) }

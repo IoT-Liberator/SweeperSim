@@ -275,7 +275,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
   var pauseSymbol: String { run.running && !run.paused ? "pause.fill" : "play.fill" }
 
-  static let benchSteps = FinishedRows.bundled?.shell()?.bench_steps ?? []
+  static let benchSteps = LibraryWords.bundled?.shell()?.bench_steps ?? []
   static let speeds = SharedData.speeds
 }
 

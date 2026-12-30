@@ -66,9 +66,6 @@ struct RobotMesh: Sendable {
   /// Why a mesh file is not drawn.
   let fault: String?
 
-  struct Failure: LocalizedError {
-    let errorDescription: String?
-  }
 
   private typealias Output = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
   private typealias Call = @convention(c) (
@@ -100,7 +97,7 @@ struct RobotMesh: Sendable {
     }
     let head = try JSONDecoder().decode(Head.self, from: try next(&replies))
     let halves = try head.meshes.map { try half($0, from: &replies) }
-    guard let robot = halves.first, head.rpm.count == 2 else { throw Failure(errorDescription: L.errorModel) }
+    guard let robot = halves.first, head.rpm.count == 2 else { throw AppRefusal(L.errorModel) }
     return RobotMesh(profile: head.profile, radius: head.radius, height: head.height, rpm: head.rpm,
       fittedAtStart: head.fitted, robot: robot, station: halves.dropFirst().first, fault: head.fault)
   }
@@ -120,8 +117,8 @@ struct RobotMesh: Sendable {
     _ symbol: String, library: URL,
     call: (UnsafeMutableRawPointer, Output, UnsafeMutableRawPointer?) -> Int32
   ) throws -> ArraySlice<Data> {
-    guard let handle = AppLibrary.handle(library), let address = dlsym(handle, symbol) else {
-      throw Failure(errorDescription: dlerror().map { String(cString: $0) })
+    guard let address = EngineLibrary.address(symbol, in: library) else {
+      throw AppRefusal(dlerror().map { String(cString: $0) } ?? L.errorModel)
     }
     var replies = [Data]()
     let status = withUnsafeMutablePointer(to: &replies) { replies in
@@ -131,13 +128,13 @@ struct RobotMesh: Sendable {
       }, replies)
     }
     guard status == 0 else {
-      throw Failure(errorDescription: replies.first.map { String(decoding: $0, as: UTF8.self) })
+      throw AppRefusal(replies.first.map { String(decoding: $0, as: UTF8.self) } ?? L.errorModel)
     }
     return replies[...]
   }
 
   private static func next(_ replies: inout ArraySlice<Data>) throws -> Data {
-    guard let data = replies.popFirst() else { throw Failure(errorDescription: L.errorModel) }
+    guard let data = replies.popFirst() else { throw AppRefusal(L.errorModel) }
     return data
   }
 

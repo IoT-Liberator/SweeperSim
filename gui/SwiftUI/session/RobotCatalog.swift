@@ -93,10 +93,6 @@ enum RobotCatalog {
     let removable: [RemovablePart]
   }
 
-  struct Failure: LocalizedError {
-    let errorDescription: String?
-  }
-
   private typealias Output = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
   private typealias Call = @convention(c) (
     UnsafePointer<CChar>?, UnsafePointer<CChar>?, Output, UnsafeMutableRawPointer?
@@ -104,9 +100,8 @@ enum RobotCatalog {
 
   /// Every built-in robot, then those `extra` names.
   static func read(library: URL, extra: [String] = []) throws -> [Robot] {
-    guard let handle = AppLibrary.handle(library),
-      let address = dlsym(handle, "sweepersim_catalog_v1")
-    else { throw Failure(errorDescription: dlerror().map { String(cString: $0) } ?? library.path) }
+    guard let address = EngineLibrary.address("sweepersim_catalog_v1", in: library)
+    else { throw AppRefusal(dlerror().map { String(cString: $0) } ?? library.path) }
     let call = unsafeBitCast(address, to: Call.self)
     var reply = Data()
     let json = String(decoding: try JSONEncoder().encode(extra), as: UTF8.self)
@@ -121,7 +116,7 @@ enum RobotCatalog {
         }
       }
     }
-    guard status == 0 else { throw Failure(errorDescription: String(decoding: reply, as: UTF8.self)) }
+    guard status == 0 else { throw AppRefusal(String(decoding: reply, as: UTF8.self)) }
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     struct Catalog: Decodable {
@@ -130,10 +125,10 @@ enum RobotCatalog {
     }
     let catalog = try decoder.decode(Catalog.self, from: reply)
     guard catalog.version == 1 else {
-      throw Failure(errorDescription: L.errorCatalogFormat)
+      throw AppRefusal(L.errorCatalogFormat)
     }
-    guard let labels = FinishedRows(library)?.callouts(extra: extra) else {
-      throw Failure(errorDescription: L.errorRobotDescription)
+    guard let labels = LibraryWords(library)?.callouts(extra: extra) else {
+      throw AppRefusal(L.errorRobotDescription)
     }
     return catalog.robots.map { robot in
       var robot = robot
@@ -148,7 +143,7 @@ enum RobotCatalog {
   /// The built-in robots, read once: a read parses every description and loads
   /// the example libraries, too long for a thread that answers clicks.
   static let builtIn: Result<[Robot], Error> = Result {
-    guard let library else { throw Failure(errorDescription: L.errorRobotDescription) }
+    guard let library else { throw AppRefusal(L.errorRobotDescription) }
     return try read(library: library)
   }
 
@@ -174,7 +169,7 @@ enum RobotCatalog {
   @discardableResult static func reread(_ value: String) throws -> Robot {
     let result = Result {
       guard let library, let robot = try read(library: library, extra: [value]).last
-      else { throw Failure(errorDescription: L.errorRobotDescription) }
+      else { throw AppRefusal(L.errorRobotDescription) }
       return robot
     }
     ownLock.withLock { own[value] = result }

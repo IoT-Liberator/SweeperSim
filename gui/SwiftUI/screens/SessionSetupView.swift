@@ -233,7 +233,7 @@ struct SessionSetupSheet: View {
     let panel = NSSavePanel()
     panel.title = L.settingsNewRecording
     panel.message = L.settingsRecordHint
-    FinishedRows.bundled?.shell()?.recording.offer(in: panel)
+    LibraryWords.bundled?.shell()?.recording.offer(in: panel)
     // The panel holds its delegate weakly.
     let newOnly = NewRecordingOnly()
     panel.delegate = newOnly

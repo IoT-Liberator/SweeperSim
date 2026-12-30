@@ -26,12 +26,12 @@ import simd
   private let node = SCNNode()
   private var revision = 0
   private var displayed = [Float]()
-  private var preview: NativeRuntime.SoftPreview?
+  private var preview: SoftPreview?
   weak var reader: SoftSkinFeed? {
     didSet { if reader !== oldValue { revision = 0 } }
   }
 
-  func show(_ preview: NativeRuntime.SoftPreview?, in root: SCNNode) {
+  func show(_ preview: SoftPreview?, in root: SCNNode) {
     reader = nil
     self.preview = preview
     node.removeFromParentNode()

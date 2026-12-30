@@ -69,7 +69,7 @@ struct SceneFile: Sendable {
   /// marker.
   var stationFile: URL? = nil
   /// Rest geometry for the scene view, read by the engine from this file.
-  var softPreview: NativeRuntime.SoftPreview? = nil
+  var softPreview: SoftPreview? = nil
   /// The mesh's drawing, where `viewFile` names one instead of a display file.
   var drawing: RobotMesh.Half? = nil
   let comparison = ReferenceScanCache()
@@ -131,7 +131,7 @@ struct SceneFile: Sendable {
       dock: pose(file.dock), dockApproach: pose(file.dockApproach),
       mesh: mesh, viewFile: viewFile, meshView: view, meshViewProblem: problem,
       stationFile: pose(file.dock).flatMap { _ in file.dockFile.map(named) },
-      softPreview: try file.soft.map { try NativeRuntime.SoftPreview(library: runtime, file: named($0)) },
+      softPreview: try file.soft.map { try SoftPreview(library: runtime, file: named($0)) },
       drawing: drawing)
   }
 }

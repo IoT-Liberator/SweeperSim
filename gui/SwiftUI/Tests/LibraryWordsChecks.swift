@@ -3,7 +3,7 @@ import Foundation
 
 /// The library's words as the window asks for them, before the first run. What
 /// they say of a run is held by the tests of gui/mac and gui/shared.
-@MainActor func checkFinishedRows(runtime: URL) async throws {
+@MainActor func checkLibraryWords(runtime: URL) async throws {
   let robot = try RobotCatalog.read(library: runtime)[0]
   let callouts = robot.geometry.callouts ?? []
   precondition(callouts.count == 11 && callouts.filter(\.left).count > 4, "\(callouts.map(\.name))")
@@ -56,5 +56,5 @@ import Foundation
   precondition(AppWords.read(MapRows.self, "map", map)!.alignment == L.mapPosesWanted(n: 2, m: 5))
   let angles = [Units.degrees(-348 * .pi / 180), Units.degrees(-.pi), Units.metres(-0.001), Units.analyzerMilliseconds(72_000)]
   precondition(angles == ["12.0", "180.0", "0.00", "1.000"], "\(angles)")
-  print("FINISHED_ROWS_OK names, column, MCU screens and status of the library")
+  print("LIBRARY_WORDS_OK names, column, MCU screens and status of the library")
 }

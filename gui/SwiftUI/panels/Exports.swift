@@ -18,7 +18,7 @@ import SwiftUI
 
   private func save(_ file: KeyPath<ShellWords, ShellWords.NewFile>, _ what: Any) {
     let panel = NSSavePanel()
-    FinishedRows.bundled?.shell()?[keyPath: file].offer(in: panel)
+    LibraryWords.bundled?.shell()?[keyPath: file].offer(in: panel)
     guard panel.runModal() == .OK, let url = panel.url else { return }
     let run = run
     guard let job = run.handle.job(what) else { return }

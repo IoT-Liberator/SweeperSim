@@ -315,7 +315,7 @@ extension SessionChecks {
     print("HUNG_LIBRARY_OK named, and no run starts after it")
     fflush(stdout)
     try FileManager.default.removeItem(at: temp)
-    NativeRuntime.leaveIfLibraryStuck(library: runtime)
+    EngineLibrary.leaveIfStuck(runtime)
     preconditionFailure("The checks did not leave")
   }
 }

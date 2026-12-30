@@ -40,6 +40,6 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 
   private static func leaveIfLibraryStuck() {
     guard let library = RobotCatalog.library else { return }
-    NativeRuntime.leaveIfLibraryStuck(library: library)
+    EngineLibrary.leaveIfStuck(library)
   }
 }

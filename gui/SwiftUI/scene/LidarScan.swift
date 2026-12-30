@@ -62,9 +62,8 @@ final class ScanProjection: @unchecked Sendable {
   static let bundled = ViewRuntime.bundled.flatMap(ScanProjection.init)
 
   init?(_ url: URL) {
-    guard let handle = AppLibrary.handle(url) else { return nil }
     func symbol<T>(_ name: String, _: T.Type) -> T? {
-      dlsym(handle, "sweepersim_native_view_\(name)_v1").map { unsafeBitCast($0, to: T.self) }
+      EngineLibrary.symbol("sweepersim_native_view_\(name)_v1", in: url)
     }
     guard let create = symbol("bench_create", (@convention(c) () -> OpaquePointer).self),
       let free = symbol("bench_free", (@convention(c) (OpaquePointer) -> Void).self),

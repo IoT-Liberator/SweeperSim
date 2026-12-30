@@ -224,7 +224,7 @@ extension SessionChecks {
 
   /// The engine's marks reach the floor as one trace for every blade.
   @MainActor private static func checkBladeTraces(runtime: URL, model: UInt32, controls: BrushControls) throws {
-    precondition(MemoryLayout<NativeView.Sweep>.stride == 120, "not the engine's mark")
+    precondition(MemoryLayout<PhysicsView.Sweep>.stride == 120, "not the engine's mark")
     let own = OwnView(runtime), history = PhysicsHistory()
     history.show(own.borrowed)
     var step = PhysicsV1(abi: 1, run: 1, sequence: 1, ticks: PhysicsV1.stepTicks, flags: 1 << 8, model: model)
@@ -240,7 +240,7 @@ extension SessionChecks {
       own.observe(BrushTruth(run: 1, sequence: UInt64(n + 1), ticks: step.ticks, x: 1 + Double(n) * 0.013, y: 1))
       brushes.collect(history)
     }
-    var marks = [NativeView.Sweep](repeating: .init(), count: 256), range = NativeView.SweepRange()
+    var marks = [PhysicsView.Sweep](repeating: .empty, count: 256), range = PhysicsView.SweepRange.empty
     let count = history.shared!.readSweeps(through: step.ticks, side: 0, after: 0, into: &marks, range: &range)
     precondition(count > 2)
     let blades = Int(marks[0].blades)
@@ -275,7 +275,7 @@ private final class ToldPlace: TruePlace, @unchecked Sendable {
   private let free: Free, pushCall: Push, observeCall: Observe
 
   init(_ library: URL) {
-    let handle = AppLibrary.handle(library)!
+    let handle = EngineLibrary.handle(library)!
     func symbol<T>(_ name: String, _: T.Type) -> T {
       unsafeBitCast(dlsym(handle, "sweepersim_native_view_\(name)_v1")!, to: T.self)
     }
@@ -288,7 +288,7 @@ private final class ToldPlace: TruePlace, @unchecked Sendable {
 
   deinit { free(view) }
 
-  var borrowed: NativeView { NativeView(library: library) { [self] in view }! }
+  var borrowed: PhysicsView { PhysicsView(library: library) { [self] in view }! }
 
   func push(_ step: PhysicsV1, into history: PhysicsHistory) {
     var step = step
