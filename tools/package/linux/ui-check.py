@@ -8,10 +8,16 @@ APP is the built program, the AppImage (with --appimage-extract-and-run) or
 `flatpak run ID`. The script starts its own D-Bus session and virtual display,
 presses keys, menus and dialogs while the pointer moves, and reads what the app
 says about itself through AT-SPI. It fails at the first effect that does not
-come, when the app ends, or when it prints a panic.
+come, when the app ends, or when it prints a panic. It prints its steps; a
+failure adds what the app printed and saves a picture of the display in
+$UI_CHECK_OUT (else the temporary folder).
+
+The run is in the small room of scenes/dock-room.json, unless APP is a Flatpak
+or has a --scene of its own: without a graphics processor the house takes so
+long to draw that each question about the window waits for a frame.
 
 Needs: xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon at-spi2-core
-python3-gobject (ui-check-podman.sh installs them in a container).
+python3-gobject ImageMagick (ui-check-podman.sh installs them in a container).
 The keys are those of gui/shared/data/shortcuts.json and the words those of
 gui/strings/en.toml, so neither is written here.
 """
@@ -19,6 +25,7 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,20 +35,38 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+# In the run inside the session: the caller's stdout and stderr, and the file
+# that has what the session prints.
 INSIDE = "UI_CHECK_INSIDE"
 
 if len(sys.argv) < 2:
     sys.exit(f"usage: {sys.argv[0]} APP [ARGUMENTS]")
 if INSIDE not in os.environ:
-    os.environ[INSIDE] = "1"
     # A Wayland session of the caller would hide the window from xdotool.
     os.environ.pop("WAYLAND_DISPLAY", None)
     if "XDG_RUNTIME_DIR" not in os.environ:
         os.environ["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(prefix="ui-check-runtime-")
     os.environ.update(GTK_A11Y="atspi", LANGUAGE="en", LANG="C.UTF-8", LC_ALL="C.UTF-8")
-    os.execvp("dbus-run-session", [
-        "dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24",
-        sys.executable, os.path.abspath(__file__), *sys.argv[1:]])
+    # Without a graphics processor GTK draws its widgets several times faster
+    # this way than through OpenGL; the 3D views are OpenGL either way.
+    os.environ.setdefault("GSK_RENDERER", "cairo")
+    # What the session's services print, portals above all, says nothing about
+    # the app: it is shown only if the run inside never starts.
+    out, errors = os.dup(1), os.dup(2)
+    with tempfile.NamedTemporaryFile("w", prefix="ui-check-session-", delete=False) as session:
+        os.environ[INSIDE] = f"{out} {errors} {session.name}"
+        ended = subprocess.run([
+            "dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24",
+            sys.executable, os.path.abspath(__file__), *sys.argv[1:]],
+            stdout=session, stderr=session, pass_fds=(out, errors)).returncode
+    if os.path.exists(session.name):
+        sys.stderr.write(Path(session.name).read_text(errors="replace")[-4000:])
+        os.unlink(session.name)
+    sys.exit(ended)
+out, errors, session_log = os.environ[INSIDE].split(" ", 2)
+os.dup2(int(out), 1)
+os.dup2(int(errors), 2)
+os.unlink(session_log)
 
 import gi  # noqa: E402
 
@@ -80,7 +105,10 @@ home = tempfile.TemporaryDirectory(prefix="ui-check-home-")
 environment = dict(os.environ)
 if sys.argv[1] != "flatpak":
     environment.update(HOME=home.name, XDG_CONFIG_HOME=f"{home.name}/.config")
-app = subprocess.Popen(sys.argv[1:], stdout=log, stderr=subprocess.STDOUT, env=environment)
+command = sys.argv[1:]
+if command[0] != "flatpak" and "--scene" not in command:
+    command += ["--scene", str(ROOT / "scenes/dock-room.json")]
+app = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
 
 
 def printed():
@@ -90,6 +118,9 @@ def printed():
 def fail(why):
     print(f"FAIL ({time.monotonic() - STARTED:.0f} s): {why}", file=sys.stderr)
     print("--- the app's output ---\n" + printed()[-4000:], file=sys.stderr)
+    picture = Path(os.environ.get("UI_CHECK_OUT") or tempfile.gettempdir()) / "ui-check-failure.png"
+    if shutil.which("import") and subprocess.run(["import", "-window", "root", picture], timeout=30).returncode == 0:
+        print(f"--- picture of the display: {picture}", file=sys.stderr)
     app.kill()
     sys.exit(1)
 
@@ -170,13 +201,22 @@ def find(name=None, role=None, matching=None):
     return None
 
 
+# A walk through the whole tree takes seconds where each answer waits for a
+# frame: nodes that are asked over and over are looked for once.
+STATUS = re.compile(r"(.+?)\s+·\s+T\+\s*(\d+):(\d\d)\.(\d{3})")
+status_bar = None
+
+
 def status():
     """The phase and the virtual milliseconds of the status bar."""
-    for node in shown():
-        found = re.match(r"(.+?)\s+·\s+T\+(\d+):(\d\d)\.(\d{3})", text(node))
-        if found:
-            return found[1], (int(found[2]) * 60 + int(found[3])) * 1000 + int(found[4])
-    return None
+    global status_bar
+    found = status_bar and STATUS.match(text(status_bar))
+    if not found:
+        status_bar = next((n for n in shown() if STATUS.match(text(n))), None)
+        found = status_bar and STATUS.match(text(status_bar))
+    if not found:
+        return None
+    return found[1], (int(found[2]) * 60 + int(found[3])) * 1000 + int(found[4])
 
 
 def clock():
@@ -273,20 +313,10 @@ def key(name):
     xdotool("key", name)
 
 
-def extents(node):
-    return Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
-
-
-def origin(window):
-    geometry = dict(line.split("=") for line in xdotool("getwindowgeometry", "--shell", window).split())
-    return int(geometry["X"]), int(geometry["Y"])
-
-
-def click(node, window):
-    box, (left, top) = extents(node), origin(window)
-    with pointer.still:
-        xdotool("mousemove", left + box.x + box.width // 2, top + box.y + box.height // 2)
-        xdotool("click", 1)
+def geometry(window):
+    """Where a window lies on the display, and how wide it is."""
+    said = dict(line.split("=") for line in xdotool("getwindowgeometry", "--shell", window).split())
+    return int(said["X"]), int(said["Y"]), int(said["WIDTH"])
 
 
 def done(what):
@@ -295,7 +325,7 @@ def done(what):
 
 
 # The run.
-until("window", lambda: find(matching=r"·\s+T\+\d"), 60)
+until("window", status, 60)
 MAIN = until("window of the app", lambda: xdotool("search", "--onlyvisible", "--name", "^SweeperSim$")).split()[0]
 xdotool("windowmove", "--sync", MAIN, 0, 0)
 phase("running", 60)
@@ -329,13 +359,17 @@ phase("running", 60)
 done("Reset starts over")
 
 
+tabs = {}
+
+
 def selected(screen):
     """Whether the tab of a screen is the selected one; the panels below have tabs of their own."""
-    return any(
-        # A tab is named by itself or by the label in it.
-        node.get_role_name() == "page tab" and node.get_state_set().contains(Atspi.StateType.SELECTED)
-        and any(text(n) == screen for n in walk(node))
-        for node in shown())
+    if screen not in tabs:
+        for node in shown():
+            if node.get_role_name() == "page tab":
+                # A tab is named by itself or by the label in it.
+                tabs.update((text(n), node) for n in walk(node))
+    return screen in tabs and tabs[screen].get_state_set().contains(Atspi.StateType.SELECTED)
 
 
 for command, table_key in (("mcu_focus", "mcu_focus"), ("model", "model_3d"),
@@ -346,13 +380,17 @@ done("the four screens")
 
 
 def percent():
-    found = find(matching=r"^\d+%$")
-    return int(text(found)[:-1]) if found else 0
+    """The zoom figure of the screen in front."""
+    global figure
+    if figure is None:
+        figure = find(matching=r"^\d+%$")
+    return int(text(figure)[:-1]) if figure else 0
 
 
 for screen, table_key in (("simulation", "simulation"), ("model", "model_3d")):
     press(screen)
     until(f"screen {screen}", lambda: selected(word("screen", table_key)))
+    figure = None
     press("zoom_fit")
     fitted = until("zoom figure", percent)
     press("zoom_in")
@@ -377,15 +415,15 @@ done("session settings open and close")
 item = word("menu", "shortcuts")
 
 
-def focused():
-    for node in shown():
-        if node.get_state_set().contains(Atspi.StateType.FOCUSED) and node.get_role_name() == "menu item":
-            return text(node)
-    return None
-
-
 press("main_menu")
 until("main menu", lambda: find(item))
+entries = [node for node in shown() if node.get_role_name() == "menu item"]
+
+
+def focused():
+    return next((text(n) for n in entries if n.get_state_set().contains(Atspi.StateType.FOCUSED)), None)
+
+
 for _ in range(30):
     if focused() == item:
         break
@@ -427,9 +465,14 @@ ids = until("inspector window on the display",
 # Without a window manager both windows lie at the corner: move it aside.
 xdotool("windowmove", "--sync", ids[0], 700, 100)
 xdotool("windowraise", ids[0])
-close = until("close button", lambda: next(
+until("close button", lambda: next(
     (n for n in walk(opened) if n.get_role_name() in ("button", "push button") and text(n) == "Close"), None))
-click(close, ids[0])
+# The places GTK tells leave out the paddings around a widget, enough to miss a
+# round button: click where libadwaita draws it, in the header's far corner.
+left, top, width = geometry(ids[0])
+with pointer.still:
+    xdotool("mousemove", left + width - 28, top + 28)
+    xdotool("click", 1)
 until("inspector window closed", lambda: not inspector_window())
 done("inspector window opens and closes")
 
@@ -444,10 +487,11 @@ def drawing():
 
 
 twin = until("the robot's drawing", drawing)
-box, (left, top) = extents(twin), origin(MAIN)
+# Its place, a few pixels off (see above), serves to sweep over it.
+box, (left, top, _) = Atspi.Component.get_extents(twin, Atspi.CoordType.WINDOW), geometry(MAIN)
 # Rows of labels are 42 pixels high and start at the top; the last starts 62
-# above the bottom.
-rows = sorted({*range(8, box.height - 61, 42), box.height - 50})
+# above the bottom. The first and last place lie well inside their rows.
+rows = sorted({*range(24, box.height - 55, 42), box.height - 42})
 told, missed = 0, []
 with pointer.still:
     xdotool("mousemove", left + 5, top + 5)
