@@ -65,7 +65,7 @@ fn lines(trace: &str) -> Result<(u64, Vec<Line>), Error> {
         out.push(Line {
             start: words.first().and_then(|w| w.parse().ok()).ok_or_else(|| Error::fault(format!("bad line {line:?}")))?,
             duty: [num(1)?, num(2)?],
-            // Older traces use the mechanical reference law.
+            // A line without a supply drives the wheels by the duty alone.
             supply_v: if words.len() > 9 { Some(num(9)?) } else { None },
             pose: [num(3)?, num(4)?, num(5)?],
             text: words[3..6].join(" "),

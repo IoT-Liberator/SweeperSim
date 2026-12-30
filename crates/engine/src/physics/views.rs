@@ -133,8 +133,8 @@ impl Worker {
         self.view(true)
     }
 
-    /// The state at the latest instant named; `describe` renders the LiDAR
-    /// JSON, which is most of the cost.
+    /// The state at the latest instant named; `describe` copies the rays too,
+    /// which is most of the cost.
     pub(super) fn view(&self, describe: bool) -> Snapshot {
         let tick = self.clock;
         let body = self.path().at(tick);

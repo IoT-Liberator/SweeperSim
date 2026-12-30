@@ -38,13 +38,13 @@ pub struct Event {
 }
 
 /// What one step produces for the MCU. Only this module's tests read it:
-/// the binary takes the events from `Reply::Step`.
+/// the engine takes the events from `Reply::Step`.
 #[cfg(test)]
 #[derive(Debug, Default)]
 pub struct Stimuli {
     /// Input changes inside the span that the step integrated, ordered by
-    /// tick; changes at the same tick keep the order encoders, bumper,
-    /// floor sensors, wall sensor, dock.
+    /// tick; changes at the same tick keep the order encoders, bumper, wheel
+    /// drop and scanner cap, floor sensors, wall sensor, dock.
     pub events: Vec<Event>,
 }
 
@@ -94,7 +94,7 @@ impl Body {
     }
 }
 
-/// Full snapshot for JSON serialisation on the MCU thread, at the latest
+/// Full snapshot for the MCU thread, rays included, at the latest
 /// instant the worker has been told about.
 #[derive(Debug, Default)]
 pub struct Snapshot {
@@ -175,7 +175,7 @@ pub enum Request {
     /// through `now`; then the reply is built from the state at `now`: the
     /// rays acquired since the last `Tick` or `Observe`, an IMU sample of
     /// the current span when `imu` is set, and the snapshot fields without
-    /// the LiDAR JSON. It leaves the worker exactly where `Step`,
+    /// the copies of the rays. It leaves the worker exactly where `Step`,
     /// `Observe`, `Imu` and `Snapshot` would, in that order. A caller on a
     /// grid that does not hit every boundary (1 ms against 2.5 ms) sends
     /// the `Tick` at the boundary instant itself.
@@ -190,7 +190,7 @@ pub enum Request {
         imu: bool,
     },
     /// Motor supply for the electrical drive model from the next `Tick` on;
-    /// none is the mechanical input of native ABI v1.
+    /// with none the duties alone drive the wheels.
     Supply(Option<f64>),
     /// Take what the steps since the last one hold for the board model.
     TakeBoard,
@@ -224,7 +224,7 @@ pub enum Request {
     /// told, as events at the given tick (after the scene changed, or when
     /// the board restarted).
     ContactUpdate(u64),
-    /// Return a full snapshot for JSON.
+    /// Return a full snapshot.
     // Sent only by this module's tests; the engine takes its snapshots with
     // `LidarFlushSnapshot` and `Tick`.
     #[cfg(test)]

@@ -208,7 +208,7 @@ fn released_in_hard_cases_nothing_drifts_or_gains_energy() {
     // The hanging wheel's soft stop holds it with a small velocity into
     // the stop (see STOP_FREQUENCY), and the robot, resting on its body
     // beside the slot, creeps by about 2 µm/s with its castor turning
-    // at 6 mrad/s (1.6 µm/s before the review's fixes), and rises and
+    // at 6 mrad/s, and rises and
     // tilts as the other wheel's suspension creeps in, by 5 µm/s and
     // 9e-5 rad/s. How fast it rises depends on the order in which the
     // solver meets the contacts: the roller's shoulder collider, even

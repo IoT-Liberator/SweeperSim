@@ -118,7 +118,7 @@ fn real_mcu_drive_off_and_back() {
                     sources.push(value);
                     eprintln!("drive {} ms source={value}", tick / PER_MS);
                     // The isolated bench is the host. Stop on the pilot
-                    // transition as observed during a Linux return.
+                    // transition, as Linux does on its way back to the station.
                     if value == 3 {
                         b.motion.as_mut().unwrap().command = [0.; 2];
                     }

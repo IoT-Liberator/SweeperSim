@@ -53,8 +53,7 @@ pub enum Kind {
     /// Unmapped space (`?`) and the one-cell frame around the grid. Acts as an
     /// invisible wall so the robot cannot leave the known map.
     Unknown,
-    /// Walkable floor; zone 0 is `.`, zones 1..=10 are `A`..`J`. Each zone can
-    /// later get its own friction.
+    /// Walkable floor; zone 0 is `.`, zones 1..=10 are `A`..`J`.
     Floor { zone: u8 },
     /// Lowered surface under the stair edge strip.
     Pit,

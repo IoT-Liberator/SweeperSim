@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Independent planar LDS on a bottom-up occupancy grid. Metres, radians,
+//! A spinning planar scanner in a room given as a bottom-up occupancy grid,
+//! with what the scene adds to it cast in three dimensions. Metres, radians,
 //! +X right, +Y up, positive yaw counterclockwise. The reported pose refers
 //! to the axle; the turntable axis stands wherever the robot's body puts it.
 //! A ray starts at the emitting lens, which sits `Sensor::lens` away from
@@ -77,8 +78,8 @@ pub struct Placement {
     /// heading of the scanner's zero direction.
     pub scanner: [f64; 3],
     /// World height of the turntable axis at the optical plane, m, and the
-    /// body's roll and pitch, rad. Only a mesh, dock or soft scene casts in 3D and
-    /// reads them; the grid's rays stay in the plan.
+    /// body's roll and pitch, rad. They raise and tilt the beam where the scene gives
+    /// heights: a mesh, dock or soft scene, a wide beam or a pane.
     pub scanner_z: f64,
     pub tilt: [f64; 2],
 }
@@ -101,7 +102,7 @@ pub struct Ray {
     pub tick: u64,
     pub bin: u64,
     /// Where the light left the lens and where it ended, in the map: x, y and
-    /// height. A plain grid scene's beam is level.
+    /// height. In a scene that is a grid alone the beam is level.
     pub origin: [f64; 3],
     pub end: [f64; 3],
     pub distance: f64,
