@@ -246,8 +246,7 @@ libraries runs 10000 ms without `for_ms` and checks every 10 ms. A board takes o
 own. `roborock_s6_pure` and `xiaomi_mijia_g1_mjstg1` run your `firmware_library`
 artifacts. A robot with one processor, such as `switchbot_k10_plus`, takes that
 slot only; `sim_catalog` lists what it does not model. A non-zero `seed`
-re-draws the IMU noise (on in `switchbot_k10_plus`, off in the other built-in
-robots) and is told to the libraries.
+re-draws the IMU noise and is told to the libraries.
 
 An option the chosen robot does not use is refused by name: a non-zero `seed` on
 an emulated S50, `sync: "serial"` on a K10+ or on an S50 whose microcontroller

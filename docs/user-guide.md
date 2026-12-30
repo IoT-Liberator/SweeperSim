@@ -114,7 +114,7 @@ A scanner's rays are drawn as they run: from the lens's own height, tilted with 
 
 A scanner's ray that a pane of glass mirrors is drawn as the light goes: to the pane, and from there in another colour (magenta over a light floor, lemon over a dark one) to the surface it really comes from, with its point there. The robot takes that surface to be behind the pane, and so do its map and the lidar scope. A ray that brings nothing back is drawn thinner, without a point, to where something stopped its light.
 
-The robot map is the map the robot's software builds: the S50's own Linux application on the emulated R16, the K10+'s own programs on the emulated RK3308, or, in a run of firmware libraries alone, without an emulated board, libraries that [print their map](firmware-interface.md#console-and-evaluation). All three apps show it over the house, compare the two side by side and have a **Map window** and a **LiDAR scope** window; the K10+'s map has [no place in the house yet](known-limits.md#switchbot-k10).
+The robot map is the map the robot's software builds: the S50's own Linux application on the emulated R16, the K10+'s own programs on the emulated RK3308, or, in a run of firmware libraries alone, without an emulated board, libraries that [print their map](firmware-interface.md#console-and-evaluation). All three apps show it over the house, compare the two side by side and have a **Map window** and a **LiDAR scope** window; the K10+'s map is [laid over the house once the robot has driven](known-limits.md#switchbot-k10).
 
 ### Separate windows and exports
 
@@ -194,9 +194,9 @@ On macOS you can also set these when you build. The paths are written into the l
 | Control | macOS | Windows and Fedora |
 | --- | --- | --- |
 | Run, pause, stop | All sessions | All sessions |
-| Step | MCU bench and firmware libraries | MCU bench and firmware libraries |
+| Step | All but the emulated S50 board | All but the emulated S50 board |
 | Reset or restart | Restarts any session | Restarts any session |
-| Speed ¼× to 4× | MCU bench and firmware libraries | MCU bench and firmware libraries |
+| Speed ¼× to 4× | All but the emulated S50 board | All but the emulated S50 board |
 | UART0 command | Running session on the emulated board | Running session with the emulated R16 |
 
 A value the engine does not report is shown as "no signal", "not modelled" or "—". "Not modelled" means that the robot has the part and the engine does not simulate it; the dock receivers read "no station in the scene" where it is simulated and the scene has no station.
