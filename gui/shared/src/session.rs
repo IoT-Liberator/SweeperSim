@@ -508,6 +508,10 @@ impl Session {
             list[id] = text(&row.name).into_owned();
         }
         let channels = &self.names[CHANNEL_NAMES as usize];
+        // Silence must not stand for loss: the analyzer shows what is missing.
+        for &(from, to) in &news.unrecorded {
+            self.transfers.lost(crate::ticks(from), crate::ticks(to));
+        }
         self.transfers.take(&news.pins, channels);
         // The MCU alone tells its terminal byte by byte, a prompt included;
         // the console rows of the others are its lines.

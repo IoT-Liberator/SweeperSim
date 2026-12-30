@@ -606,6 +606,27 @@ fn lost_events_are_not_told_as_lost_samples() {
 }
 
 #[test]
+fn a_gap_is_drawn_where_pins_were_lost() {
+    let mut s = bench();
+    // More pin rows than can wait: the oldest, a millisecond apart, go.
+    let rows = |from: u64, count: u64| News {
+        pins: (from..from + count)
+            .map(|i| PinRow {
+                ns: i * 1_000_000,
+                channel: u32::MAX,
+                ..PinRow::default()
+            })
+            .collect(),
+        ..News::default()
+    };
+    let mut waiting = rows(0, 1 << 18);
+    waiting.join(rows(1 << 18, 500));
+    s.take(waiting);
+    assert_eq!(s.transfers.gaps, [(0, Some(crate::ticks(500_000_000)))]);
+    end(&mut s);
+}
+
+#[test]
 fn a_bench_shows_its_bumper_and_floor_sensors() {
     let mut s = bench();
     let mut row = McuRow {

@@ -24,7 +24,8 @@ pub(crate) struct Transfers {
     of: [VecDeque<u64>; SOURCES],
     /// Events dropped from the front of `events`.
     dropped: u64,
-    /// The spans (the run's ticks) in which the run was not asked for transfers.
+    /// The spans (the run's ticks) that hold no transfers: the run was not
+    /// asked for them, or they were lost.
     pub gaps: Vec<(u64, Option<u64>)>,
 }
 
@@ -91,6 +92,21 @@ impl Transfers {
             .partition_point(|&at| self.events[(at - self.dropped) as usize].0 <= tick)
     }
 
+    /// Note that the transfers from the tick `from` to `to` are lost.
+    pub(crate) fn lost(&mut self, from: u64, to: u64) {
+        let at = self.gaps.partition_point(|gap| gap.0 <= from);
+        self.gaps.insert(at, (from, Some(to.max(from))));
+        // Spans that meet are one.
+        for gap in std::mem::take(&mut self.gaps) {
+            match self.gaps.last_mut() {
+                Some(last) if last.1.is_none_or(|end| gap.0 <= end) => {
+                    last.1 = last.1.zip(gap.1).map(|(a, b)| a.max(b));
+                }
+                _ => self.gaps.push(gap),
+            }
+        }
+    }
+
     /// Note that transfers are asked for from the tick `now` on, or no more.
     pub(crate) fn mark_tracing(&mut self, on: bool, now: u64) {
         match self.gaps.last_mut() {
@@ -145,6 +161,22 @@ mod tests {
         transfers.mark_tracing(true, 9);
         transfers.mark_tracing(false, 3);
         assert_eq!(transfers.gaps, [(5, Some(9)), (9, None)]);
+    }
+
+    #[test]
+    fn lost_spans_stand_among_the_others_in_order() {
+        let mut transfers = Transfers::default();
+        transfers.mark_tracing(false, 50);
+        transfers.lost(10, 20);
+        transfers.lost(15, 30);
+        transfers.lost(60, 70);
+        assert_eq!(transfers.gaps, [(10, Some(30)), (50, None)]);
+        transfers.mark_tracing(true, 80);
+        transfers.lost(90, 95);
+        assert_eq!(
+            transfers.gaps,
+            [(10, Some(30)), (50, Some(80)), (90, Some(95))]
+        );
     }
 
     #[test]
