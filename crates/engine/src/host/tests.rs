@@ -3,7 +3,8 @@
 //! owner that advances virtual time in 1 ms ticks.
 
 use sweepersim_error::Error;
-use super::handle::{stop_report, Handle, HandleParts};
+use super::handle::{Handle, HandleParts};
+use super::shared::stop_report;
 use super::session_loop::{RobotPlan, Scheduled};
 use super::*;
 use crate::{

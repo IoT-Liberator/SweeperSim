@@ -3,7 +3,8 @@
 //! and what the robot tells published, on the session's own thread.
 
 use sweepersim_error::Error;
-use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
+use super::handle::{Command, Launch};
+use super::shared::{stop_report, OwnerExit, Shared};
 use crate::observe::readouts::Readouts;
 use crate::library_runner::stuck_library;
 use crate::{

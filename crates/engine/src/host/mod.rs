@@ -28,6 +28,7 @@ mod options;
 mod posted;
 mod scene_files;
 mod session_loop;
+mod shared;
 mod store;
 mod unread;
 
