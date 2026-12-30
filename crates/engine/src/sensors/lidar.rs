@@ -17,8 +17,9 @@ pub use glass::Bend;
 use std::{f64::consts::TAU, sync::Arc};
 
 /// The angle, clockwise, from the scanner's zero direction (the robot's
-/// heading) to bin 0: 98.4 degrees, in radians. An assumed value for the
-/// S50's laser convention (interoperability analysis), not measured.
+/// heading) to bin 0: 98.4 degrees, in radians. The default, and for now the
+/// only value: every robot's scanner counts from here. It is the S50's laser
+/// convention as assumed from interoperability analysis, not measured.
 pub const PHASE: f64 = 98.4_f64.to_radians();
 
 /// Geometry and timing of one robot's scanner.
