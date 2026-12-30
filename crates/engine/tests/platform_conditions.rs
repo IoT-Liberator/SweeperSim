@@ -60,6 +60,8 @@ const PERMITTED: &[(&str, &str)] = &[
     ("gui/GTK4/src/main.rs", "UI"),
     ("gui/shared/src/", "UI"),
     ("gui/shared/tests/gettext.rs", "UI"),
+    ("gui/mac/Cargo.toml", "UI"),
+    ("gui/mac/src/lib.rs", "UI"),
     ("gui/WinUI3/src/main.rs", "UI"),
     // Known, not justified by the above: reference numbers recorded per
     // system and one mechanical test recorded on macOS only.
