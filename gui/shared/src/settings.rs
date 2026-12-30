@@ -27,6 +27,9 @@ pub struct Settings {
     /// Remembered files that are not there any more, which the form says.
     #[serde(skip)]
     pub gone: BTreeSet<PathBuf>,
+    /// The remembered robot description that is not there any more.
+    #[serde(skip)]
+    pub gone_robot: Option<String>,
     /// The navigation library takes the Linux processor's place on the
     /// emulated board.
     pub linux_library: bool,

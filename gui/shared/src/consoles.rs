@@ -101,26 +101,23 @@ pub(crate) struct Consoles {
     pub said: Vec<u8>,
     /// The channel that feeds `stm`, as the run names it.
     pub mcu: Option<String>,
+    /// The processors of the run's robot, as the catalog lists them.
+    pub processors: Vec<String>,
     /// Grows whenever a console's text does.
     pub revision: u64,
 }
 
 impl Consoles {
     /// The console fed by the channel `name`: the MCU's by the run's name of
-    /// it, the Linux one by its pin, `slot.pin` or the pin alone.
+    /// it, the Linux one by every other line of a processor of the robot,
+    /// `slot.what`, or of one library that is the whole robot.
     fn of(&mut self, name: &str) -> Option<&mut Console> {
-        let pin = |pin: &str| {
-            name.strip_suffix(pin)
-                .is_some_and(|slot| slot.is_empty() || slot.ends_with('.'))
-        };
         if self.mcu.as_deref() == Some(name) {
-            Some(&mut self.stm)
-        } else if pin("uart0.tx") || pin("console") {
-            // A processor's console by its pin, or by itself.
-            Some(&mut self.linux)
-        } else {
-            None
+            return Some(&mut self.stm);
         }
+        let slot = name.split_once('.')?.0;
+        let ours = slot == "all" || self.processors.iter().any(|p| p == slot);
+        ours.then_some(&mut self.linux)
     }
 
     fn add(&mut self, channel: u32, channels: &[String], what: impl FnOnce(&mut Console)) {
@@ -156,12 +153,15 @@ impl Consoles {
         }
     }
 
-    /// Take the bytes a console's channel sent, from pin rows.
+    /// Take the bytes the MCU's console sent, from the pin rows of an MCU
+    /// that runs alone.
     pub(crate) fn take_bytes(&mut self, rows: &[PinRow], channels: &[String]) {
         for row in rows {
-            self.add(row.channel, channels, |console| {
-                console.type_byte(row.value as u8);
-            });
+            let name = channels.get(row.channel as usize);
+            if name.is_some() && name == self.mcu.as_ref() {
+                self.stm.type_byte(row.value as u8);
+                self.revision += 1;
+            }
         }
     }
 }
@@ -197,10 +197,10 @@ mod tests {
             row.bytes[..text.len()].copy_from_slice(text);
             row
         };
-        let channels =
-            ["engine", "ap.uart0.tx", "mcu.usart1.tx", "linux.console"].map(String::from);
+        let channels = ["engine", "ap.uart0.tx", "mcu.usart1.tx", "ap.console"].map(String::from);
         let mut consoles = Consoles {
             mcu: Some("mcu.usart1.tx".into()),
+            processors: ["ap", "mcu"].map(String::from).to_vec(),
             ..Consoles::default()
         };
         consoles.take(
@@ -226,24 +226,31 @@ mod tests {
     }
 
     #[test]
-    fn the_mcu_console_is_the_channel_the_run_names() {
+    fn the_mcu_console_is_the_channel_the_run_names_and_the_rest_the_processors() {
         let row = |channel| ConsoleRow {
             channel,
             length: 1,
             ends: 1,
             ..ConsoleRow::default()
         };
-        let channels = ["linux.console", "linux.radio_link"].map(String::from);
+        let channels = [
+            "linux.console",
+            "linux.radio_link",
+            "all.console",
+            "other.console",
+        ]
+        .map(String::from);
         let lengths = |mcu: Option<&str>| {
             let mut consoles = Consoles {
                 mcu: mcu.map(String::from),
+                processors: vec!["linux".into()],
                 ..Consoles::default()
             };
-            consoles.take(&[row(0), row(1)], &channels);
+            consoles.take(&[row(0), row(1), row(2), row(3)], &channels);
             (consoles.linux.received(), consoles.stm.received())
         };
-        assert_eq!(lengths(Some("linux.radio_link")), (1, 1));
-        assert_eq!(lengths(None), (1, 0));
+        assert_eq!(lengths(Some("linux.radio_link")), (2, 1));
+        assert_eq!(lengths(None), (3, 0));
     }
 
     #[test]

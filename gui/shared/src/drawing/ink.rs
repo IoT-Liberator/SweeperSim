@@ -50,6 +50,23 @@ impl Ink {
             _ => 1.,
         }
     }
+    /// The colour as the painters show it: `contrast` is what the system asks
+    /// for more of, which takes lines and words further from their window.
+    pub fn shown(self, dark: bool, contrast: bool) -> Rgb {
+        let rgb = self.rgb(dark);
+        if contrast && self.drawn_on_a_ground() {
+            strengthened(rgb, dark)
+        } else {
+            rgb
+        }
+    }
+    /// A line, a mark or words; not what these lie on.
+    fn drawn_on_a_ground(self) -> bool {
+        matches!(
+            self,
+            Text | Muted | Edge | Blue | Green | Gold | Red | Wall | Ray | Mirror | Cloud
+        )
+    }
     pub fn rgb(self, dark: bool) -> Rgb {
         let (l, d) = match self {
             Text => ([28, 33, 40], [244, 246, 250]),
@@ -89,9 +106,32 @@ impl Ink {
     }
 }
 
+/// `rgb` as increased contrast has it, by the rule of the Mac app: further from
+/// the window, towards black on a light one and white on a dark one.
+fn strengthened(rgb: Rgb, dark: bool) -> Rgb {
+    let end = if dark { 255. } else { 0. };
+    rgb.map(|c| (f64::from(c) + (end - f64::from(c)) * 0.35).round() as u8)
+}
+
+/// A window of this background colour is a dark one.
+pub fn dark_window([r, g, b]: Rgb) -> bool {
+    2126 * u32::from(r) + 7152 * u32::from(g) + 722 * u32::from(b) < 128 * 10_000
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn more_contrast_takes_lines_and_words_further_from_their_window() {
+        assert_eq!(Blue.shown(false, true), [0, 61, 101]);
+        assert_eq!(Blue.shown(true, true), [169, 225, 255]);
+        assert_eq!(Blue.shown(false, false), Blue.rgb(false));
+        for ground in [Card, Tile, Body, Ground, Backdrop, Sea, Room(3), Wash] {
+            assert_eq!(ground.shown(true, true), ground.rgb(true), "{ground:?}");
+        }
+        assert!(dark_window([0, 0, 0]) && !dark_window([255, 250, 239]));
+    }
+
     #[test]
     fn data_colors_have_contrast_in_both_themes() {
         fn luminance(c: Rgb) -> f64 {

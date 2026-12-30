@@ -34,6 +34,19 @@ pub(crate) fn layer_groups() -> &'static [Vec<Layer>] {
 pub(crate) struct Palette {
     pub room_tints_light: Vec<Rgb>,
     pub room_tints_dark: Vec<Rgb>,
+    scene_backdrop_light: Rgb,
+    scene_backdrop_dark: Rgb,
+}
+/// What the 3D pictures of the Linux and Windows apps are cleared to.
+pub fn scene_backdrop(dark: bool) -> [f32; 4] {
+    let palette = palette();
+    let rgb = if dark {
+        palette.scene_backdrop_dark
+    } else {
+        palette.scene_backdrop_light
+    };
+    let [r, g, b] = rgb.map(|c| f32::from(c) / 255.);
+    [r, g, b, 1.]
 }
 fn controls() -> &'static Controls {
     static CONTROLS: OnceLock<Controls> = OnceLock::new();
