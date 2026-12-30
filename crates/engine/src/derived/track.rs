@@ -2,13 +2,13 @@
 //! What the true motion adds up to: distance, speed, standing still, and the
 //! seconds in which a drive wheel slipped.
 
-use crate::observe::physics_history::PhysicsV1;
+use crate::observe::physics_history::{PhysicsV1, SLIP_LEFT, SLIP_RIGHT};
+use crate::physics::dynamics::RATE;
 
 /// Motion slower than this is standing still, m/s.
 const STILL_M_S: f64 = 0.005;
-/// Physics rows in a second, and the bits of a row in which a wheel slips.
-const ROWS_PER_SECOND: f64 = 400.0;
-const SLIPPING: u32 = 0b1100;
+/// The bits of a physics row in which a wheel slips.
+const SLIPPING: u32 = SLIP_LEFT | SLIP_RIGHT;
 
 /// The sums over a path, taken sample by sample from its start at time 0.
 #[derive(Clone, Copy, Debug)]
@@ -73,7 +73,7 @@ impl Slip {
     }
 
     pub fn seconds(&self) -> f64 {
-        self.rows as f64 / ROWS_PER_SECOND
+        self.rows as f64 / RATE
     }
 }
 
