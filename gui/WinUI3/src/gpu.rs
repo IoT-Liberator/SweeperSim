@@ -20,7 +20,8 @@ use windows::Win32::{
 use windows_core::{s, Error, Result, PCSTR};
 const COLOR: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 const DEPTH: DXGI_FORMAT = DXGI_FORMAT_D24_UNORM_S8_UINT;
-const STRIDE: u32 = 52;
+/// Bytes of a vertex of a model: position, normal and place in its texture.
+const STRIDE: u32 = 32;
 /// Bytes of a point of the cloud, and of a corner of what is drawn unlit.
 const POINT: u32 = 16;
 const LOOSE: u32 = size_of::<Vertex>() as u32;
@@ -263,9 +264,7 @@ impl Renderer {
         let attributes = [
             (s!("POSITION"), DXGI_FORMAT_R32G32B32_FLOAT, 0),
             (s!("NORMAL"), DXGI_FORMAT_R32G32B32_FLOAT, 12),
-            (s!("COLOR"), DXGI_FORMAT_R32G32B32A32_FLOAT, 24),
-            (s!("BLENDINDICES"), DXGI_FORMAT_R32_UINT, 40),
-            (s!("TEXCOORD"), DXGI_FORMAT_R32G32_FLOAT, 44),
+            (s!("TEXCOORD"), DXGI_FORMAT_R32G32_FLOAT, 24),
         ]
         .map(|(name, format, offset)| D3D11_INPUT_ELEMENT_DESC {
             SemanticName: name,

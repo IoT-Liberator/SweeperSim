@@ -60,15 +60,8 @@ pub struct Stage {
     pub frames: u64,
     pub variation: usize,
 }
-/// The model as the renderer takes it: vertices, draw ranges and images.
-fn prepare(model: &Model, lift: f32) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
-    let n = model.vertices.len() / 32;
-    let mut bytes = Vec::with_capacity(n * 52);
-    for v in model.vertices.chunks_exact(32) {
-        bytes.extend_from_slice(&v[..24]);
-        bytes.extend_from_slice(&[0; 20]);
-        bytes.extend_from_slice(&v[24..]);
-    }
+/// The model's draw ranges and images as the renderer takes them.
+fn prepare(model: &Model, lift: f32) -> (Vec<Group>, Vec<&Image>) {
     let mut images = Vec::new();
     let mut textures = vec![-1; model.materials.len()];
     for (i, (&key, image)) in model.images.iter().enumerate() {
@@ -94,7 +87,7 @@ fn prepare(model: &Model, lift: f32) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
             }
         })
         .collect();
-    (bytes, groups, images)
+    (groups, images)
 }
 /// Which of the groups [`prepare`] made are drawn with `fitted` on the robot.
 fn shown(model: &Model, fitted: [bool; 3]) -> Vec<bool> {
@@ -125,11 +118,11 @@ impl Stage {
         if self.gpu.is_none() {
             self.gpu = Some(Renderer::new().map_err(dx)?);
         }
-        let (bytes, groups, images) = prepare(&model, 1.);
+        let (groups, images) = prepare(&model, 1.);
         self.gpu
             .as_mut()
             .unwrap()
-            .upload(&bytes, &model.indices, groups, &images)
+            .upload(&model.vertices, &model.indices, groups, &images)
             .map_err(dx)?;
         self.model = Some(model);
         self.loaded = value.to_string();
@@ -228,9 +221,9 @@ impl Stage {
                 renderer.upload_flat(&vertices).map_err(dx)?;
             }
             Display::Drawing(model) => {
-                let (bytes, groups, images) = prepare(model, 0.);
+                let (groups, images) = prepare(model, 0.);
                 renderer
-                    .upload(&bytes, &model.indices, groups, &images)
+                    .upload(&model.vertices, &model.indices, groups, &images)
                     .map_err(dx)?;
                 self.drawing = Some([false, true].map(|through| {
                     let parts = model.parts.iter();
@@ -251,11 +244,11 @@ impl Stage {
             return Ok(None);
         };
         if lacks {
-            let (bytes, groups, images) = prepare(&model, 1.);
+            let (groups, images) = prepare(&model, 1.);
             self.gpu
                 .as_mut()
                 .unwrap()
-                .upload_robot(&bytes, &model.indices, groups, &images)
+                .upload_robot(&model.vertices, &model.indices, groups, &images)
                 .map_err(dx)?;
             self.model = Some(model);
             self.loaded = value.to_string();
