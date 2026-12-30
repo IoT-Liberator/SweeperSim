@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Direct3D 11 off-screen renderer for the scene and the articulated model.
 //! COM handles retain their resources. Graphics calls stay on the WinUI thread.
-use crate::stage::{Group, Uniforms};
+use crate::constants::{DotConstants, PartConstants, SceneConstants, SweptConstants};
 use sweepersim_gui_shared::{
     brush_floor::{BrushFloor, Corner},
     chunks::Chunks,
@@ -41,8 +41,8 @@ pub struct Renderer {
     depth_kept: ID3D11DepthStencilState,
     /// For what is see-through and painted once: the stencil counts the pixel.
     once: ID3D11DepthStencilState,
-    scene: ID3D11Buffer,
-    group: ID3D11Buffer,
+    scene_constants: ID3D11Buffer,
+    part_constants: ID3D11Buffer,
     mesh: Option<Mesh>,
     robot: Option<Mesh>,
     target: Option<Target>,
@@ -102,6 +102,7 @@ impl Appended {
 }
 /// The floor the brushes have swept: its three layers' corners.
 struct Floor {
+    constants: ID3D11Buffer,
     layout: ID3D11InputLayout,
     vertex: ID3D11VertexShader,
     layers: [Appended; 3],
@@ -110,24 +111,31 @@ struct Floor {
 }
 struct Look {
     shown: usize,
-    group: Group,
+    constants: SweptConstants,
     once: bool,
 }
 /// The point cloud: a buffer for each chunk of points, to which only what is
 /// new is added, and a square on the screen for each point.
 struct Dots {
+    constants: ID3D11Buffer,
     layout: ID3D11InputLayout,
     vertex: ID3D11VertexShader,
     buffers: Appended,
     /// The size of a dot in pixels; none while the cloud is not shown.
     size: Option<f32>,
 }
+/// The indices of a model that are drawn alike.
+pub(crate) struct Part {
+    pub(crate) first_index: u32,
+    pub(crate) index_count: u32,
+    pub(crate) constants: PartConstants,
+}
 struct Mesh {
     vertex: ID3D11Buffer,
     count: u32,
     /// None for flat triangles: their corners are [`Vertex`], drawn unlit.
     index: Option<ID3D11Buffer>,
-    groups: Vec<Group>,
+    parts: Vec<Part>,
     textures: Vec<ID3D11ShaderResourceView>,
 }
 struct Target {
@@ -186,6 +194,10 @@ fn device(driver: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)
         )
     })?;
     Ok((device, context.ok_or_else(|| Error::from_hresult(E_FAIL))?))
+}
+/// A buffer that holds the constants `T`.
+fn constant_buffer<T>(device: &ID3D11Device) -> Result<ID3D11Buffer> {
+    buffer(device, D3D11_BIND_CONSTANT_BUFFER, size_of::<T>(), None)
 }
 fn buffer(
     device: &ID3D11Device,
@@ -343,25 +355,17 @@ impl Renderer {
                 one_sided: output(|p| device.CreateRasterizerState(&one_sided, Some(p)))?,
                 depth_kept: output(|p| device.CreateDepthStencilState(&depth_kept, Some(p)))?,
                 once: output(|p| device.CreateDepthStencilState(&once, Some(p)))?,
-                scene: buffer(
-                    &device,
-                    D3D11_BIND_CONSTANT_BUFFER,
-                    std::mem::size_of::<Uniforms>(),
-                    None,
-                )?,
-                group: buffer(
-                    &device,
-                    D3D11_BIND_CONSTANT_BUFFER,
-                    std::mem::size_of::<Group>(),
-                    None,
-                )?,
+                scene_constants: constant_buffer::<SceneConstants>(&device)?,
+                part_constants: constant_buffer::<PartConstants>(&device)?,
                 dots: Dots {
+                    constants: constant_buffer::<DotConstants>(&device)?,
                     vertex: output(|p| device.CreateVertexShader(&dots, None, Some(p)))?,
                     layout: output(|p| device.CreateInputLayout(&point, &dots, Some(p)))?,
                     buffers: Appended::default(),
                     size: None,
                 },
                 floor: Floor {
+                    constants: constant_buffer::<SweptConstants>(&device)?,
                     vertex: output(|p| device.CreateVertexShader(&swept, None, Some(p)))?,
                     layout: output(|p| device.CreateInputLayout(&corner, &swept, Some(p)))?,
                     layers: Default::default(),
@@ -421,10 +425,10 @@ impl Renderer {
         &mut self,
         data: &[u8],
         indices: &[u8],
-        groups: Vec<Group>,
+        parts: Vec<Part>,
         images: &[&Image],
     ) -> Result<()> {
-        self.mesh = Some(self.build(data, indices, groups, images)?);
+        self.mesh = Some(self.build(data, indices, parts, images)?);
         Ok(())
     }
     /// A mesh of flat triangles in their own colours.
@@ -442,7 +446,7 @@ impl Renderer {
             )?,
             count: vertices.len() as u32,
             index: None,
-            groups: Vec::new(),
+            parts: Vec::new(),
             textures: Vec::new(),
         });
         Ok(())
@@ -452,17 +456,17 @@ impl Renderer {
         &mut self,
         data: &[u8],
         indices: &[u8],
-        groups: Vec<Group>,
+        parts: Vec<Part>,
         images: &[&Image],
     ) -> Result<()> {
-        self.robot = Some(self.build(data, indices, groups, images)?);
+        self.robot = Some(self.build(data, indices, parts, images)?);
         Ok(())
     }
     fn build(
         &self,
         data: &[u8],
         indices: &[u8],
-        groups: Vec<Group>,
+        parts: Vec<Part>,
         images: &[&Image],
     ) -> Result<Mesh> {
         let count = data.len() / STRIDE as usize;
@@ -473,14 +477,15 @@ impl Renderer {
             || data.len() != count * STRIDE as usize
             || n > 16_000_000
             || indices.len() != n * 4
-            || groups.is_empty()
-            || groups.len() > 100_000
-            || groups.iter().any(|g| {
-                g.link >= 32
-                    || (g.start as usize + g.count as usize) > n
-                    || g.count % 3 != 0
-                    || g.texture < -1
-                    || (g.texture >= 0 && g.texture as usize >= images.len())
+            || parts.is_empty()
+            || parts.len() > 100_000
+            || parts.iter().any(|part| {
+                let PartConstants { link, image, .. } = part.constants;
+                link >= 32
+                    || (part.first_index as usize + part.index_count as usize) > n
+                    || part.index_count % 3 != 0
+                    || image < -1
+                    || (image >= 0 && image as usize >= images.len())
             })
             || indices
                 .chunks_exact(4)
@@ -508,7 +513,7 @@ impl Renderer {
             vertex,
             index,
             textures,
-            groups,
+            parts,
             count: count as u32,
         })
     }
@@ -594,12 +599,11 @@ impl Renderer {
         }
         self.floor.looks = Some(layers.map(|layer| Look {
             shown: layer.shown,
-            group: Group {
-                texture: -1,
-                color: layer.colour,
-                metal: layer.grow,
-                rough: layer.fade,
-                ..Default::default()
+            constants: SweptConstants {
+                floor_colour: layer.colour,
+                floor_grow: layer.grow,
+                floor_fade: layer.fade,
+                floor_unused: [0.; 2],
             },
             once: layer.once,
         }));
@@ -611,7 +615,7 @@ impl Renderer {
         &mut self,
         w: u32,
         h: u32,
-        scene: &Uniforms,
+        scene: &SceneConstants,
         shown: &[bool],
         pixels: &mut [u8],
     ) -> Result<()> {
@@ -630,10 +634,10 @@ impl Renderer {
         &mut self,
         w: u32,
         h: u32,
-        scene: &Uniforms,
+        scene: &SceneConstants,
         shown: &[bool],
         glass: Option<&[bool]>,
-        robot: Option<(&Uniforms, &[bool])>,
+        robot: Option<(&SceneConstants, &[bool])>,
         overlay: &[Vertex],
         pixels: &mut [u8],
     ) -> Result<()> {
@@ -649,9 +653,8 @@ impl Renderer {
             .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
         let robot = robot.zip(self.robot.as_ref());
         let c = &self.context;
-        // The sizes of both constant buffers are checked against the shader layout in stage.rs.
         unsafe {
-            c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
+            self.write(&self.scene_constants, scene);
             c.OMSetRenderTargets(Some(&[Some(target.view.clone())]), &target.depth);
             c.ClearRenderTargetView(&target.view, &scene.background);
             c.ClearDepthStencilView(
@@ -671,7 +674,14 @@ impl Renderer {
             c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             c.VSSetShader(&self.vertex, None);
             c.PSSetShader(&self.pixel, None);
-            let buffers = [Some(self.scene.clone()), Some(self.group.clone())];
+            // In the order of the shader's registers.
+            let buffers = [
+                &self.scene_constants,
+                &self.part_constants,
+                &self.dots.constants,
+                &self.floor.constants,
+            ]
+            .map(|buffer| Some(buffer.clone()));
             c.VSSetConstantBuffers(0, Some(&buffers));
             c.PSSetConstantBuffers(0, Some(&buffers));
             c.PSSetSamplers(0, Some(&[Some(self.filter.clone())]));
@@ -682,17 +692,10 @@ impl Renderer {
             self.pass(mesh, shown);
             c.RSSetState(&self.raster);
             if let Some(((joints, shown), mesh)) = robot {
-                c.UpdateSubresource(
-                    &self.scene,
-                    0,
-                    None,
-                    std::ptr::from_ref(joints).cast(),
-                    0,
-                    0,
-                );
+                self.write(&self.scene_constants, joints);
                 self.pass(mesh, shown);
             }
-            c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
+            self.write(&self.scene_constants, scene);
             self.sweeps();
             if let Some((buffer, _)) = self.loose.as_ref().filter(|_| !overlay.is_empty()) {
                 self.plain(buffer, overlay.len() as u32);
@@ -701,7 +704,6 @@ impl Renderer {
                 self.points(size * 2. / w as f32, size * 2. / h as f32);
             }
             if let Some(glass) = glass {
-                c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
                 c.RSSetState(&self.one_sided);
                 c.OMSetDepthStencilState(&self.depth_kept, 0);
                 self.pass(mesh, glass);
@@ -769,14 +771,14 @@ impl Renderer {
     unsafe fn points(&self, across: f32, down: f32) {
         let c = &self.context;
         let [echo, mirrored] = point_cloud::colours();
-        self.set_group(&Group {
-            texture: -1,
-            color: [echo[0], echo[1], echo[2], 1.],
-            emission: mirrored,
-            metal: point_cloud::NEARER,
-            pad: [across, down],
-            ..Default::default()
-        });
+        let constants = DotConstants {
+            echo_colour: [echo[0], echo[1], echo[2], 1.],
+            mirrored_colour: mirrored,
+            dot_nearer: point_cloud::NEARER,
+            dot_size: [across, down],
+            dot_unused: [0.; 2],
+        };
+        self.write(&self.dots.constants, &constants);
         c.IASetInputLayout(&self.dots.layout);
         c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         c.VSSetShader(&self.dots.vertex, None);
@@ -808,7 +810,7 @@ impl Renderer {
         let stride = size_of::<Corner>() as u32;
         for (look, layer) in looks.iter().zip(&self.floor.layers) {
             c.OMSetDepthStencilState(look.once.then_some(&self.once), 0);
-            self.set_group(&look.group);
+            self.write(&self.floor.constants, &look.constants);
             let mut left = look.shown;
             for (buffer, held) in &layer.buffers {
                 let count = left.min(*held);
@@ -846,10 +848,12 @@ impl Renderer {
         c.PSSetShader(&self.pixel, None);
     }
 
-    unsafe fn set_group(&self, group: &Group) {
-        let group = std::ptr::from_ref(group).cast();
+    /// # Safety
+    /// `buffer` was made for a `T`.
+    unsafe fn write<T>(&self, buffer: &ID3D11Buffer, constants: &T) {
+        let constants = std::ptr::from_ref(constants).cast();
         self.context
-            .UpdateSubresource(&self.group, 0, None, group, 0, 0);
+            .UpdateSubresource(buffer, 0, None, constants, 0, 0);
     }
 
     /// # Safety
@@ -867,11 +871,11 @@ impl Renderer {
             Some(&0),
         );
         c.IASetIndexBuffer(index, DXGI_FORMAT_R32_UINT, 0);
-        for (part, _) in mesh.groups.iter().zip(shown).filter(|(_, &shown)| shown) {
-            self.set_group(part);
-            let image = mesh.textures.get(part.texture as usize).cloned();
+        for (part, _) in mesh.parts.iter().zip(shown).filter(|(_, &shown)| shown) {
+            self.write(&self.part_constants, &part.constants);
+            let image = mesh.textures.get(part.constants.image as usize).cloned();
             c.PSSetShaderResources(0, Some(&[image]));
-            c.DrawIndexed(part.count, part.start, 0);
+            c.DrawIndexed(part.index_count, part.first_index, 0);
         }
     }
 }

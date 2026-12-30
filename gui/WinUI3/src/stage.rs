@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! WinUI rendering adapter. Geometry, camera framing and joint poses come from gui/shared.
-use super::gpu::Renderer;
+use super::constants::{PartConstants, SceneConstants};
+use super::gpu::{Part, Renderer};
 use naui_core::{Bitmap, Painter, Rect};
 use std::path::Path;
 use std::sync::Arc;
@@ -13,31 +14,6 @@ use sweepersim_gui_shared::{
     Result, Session,
 };
 
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct Group {
-    pub(crate) start: u32,
-    pub(crate) count: u32,
-    pub(crate) link: u32,
-    pub(crate) texture: i32,
-    pub(crate) color: [f32; 4],
-    pub(crate) emission: [f32; 3],
-    pub(crate) metal: f32,
-    pub(crate) rough: f32,
-    /// 1 for a robot, whose dark parts a dark window lifts; 0 for a house,
-    /// whose colours come out as they are.
-    pub(crate) lift: f32,
-    pub(crate) pad: [f32; 2],
-}
-#[repr(C)]
-pub(crate) struct Uniforms {
-    pub(crate) projection: [f32; 16],
-    pub(crate) joints: [[f32; 16]; 32],
-    pub(crate) eye: [f32; 4],
-    pub(crate) background: [f32; 4],
-}
-const _: () =
-    assert!(std::mem::size_of::<Group>() == 64 && std::mem::size_of::<Uniforms>() == 2144);
 fn dx(e: windows_core::Error) -> String {
     s::error_graphics(&e.to_string())
 }
@@ -61,33 +37,34 @@ pub struct Stage {
     pub variation: usize,
 }
 /// The model's draw ranges and images as the renderer takes them.
-fn prepare(model: &Model, lift: f32) -> (Vec<Group>, Vec<&Image>) {
+fn prepare(model: &Model, lift: f32) -> (Vec<Part>, Vec<&Image>) {
     let mut images = Vec::new();
     let mut textures = vec![-1; model.materials.len()];
     for (i, (&key, image)) in model.images.iter().enumerate() {
         images.push(image.as_ref());
         textures[key] = i as i32;
     }
-    let groups: Vec<_> = model
+    let parts: Vec<_> = model
         .parts
         .iter()
         .map(|p| {
             let mat = &model.materials[p.material];
-            Group {
-                start: p.first_index as u32,
-                count: p.index_count as u32,
-                link: p.joint as u32,
-                texture: textures[p.material],
-                color: mat.color,
-                emission: mat.emission,
-                metal: mat.metalness,
-                rough: mat.roughness,
-                lift,
-                pad: [0.; 2],
+            Part {
+                first_index: p.first_index as u32,
+                index_count: p.index_count as u32,
+                constants: PartConstants {
+                    paint: mat.color,
+                    glow: mat.emission,
+                    metalness: mat.metalness,
+                    roughness: mat.roughness,
+                    lift,
+                    link: p.joint as u32,
+                    image: textures[p.material],
+                },
             }
         })
         .collect();
-    (groups, images)
+    (parts, images)
 }
 /// Which of the groups [`prepare`] made are drawn with `fitted` on the robot.
 fn shown(model: &Model, fitted: [bool; 3]) -> Vec<bool> {
@@ -118,11 +95,11 @@ impl Stage {
         if self.gpu.is_none() {
             self.gpu = Some(Renderer::new().map_err(dx)?);
         }
-        let (groups, images) = prepare(&model, 1.);
+        let (parts, images) = prepare(&model, 1.);
         self.gpu
             .as_mut()
             .unwrap()
-            .upload(&model.vertices, &model.indices, groups, &images)
+            .upload(&model.vertices, &model.indices, parts, &images)
             .map_err(dx)?;
         self.model = Some(model);
         self.loaded = value.to_string();
@@ -159,7 +136,7 @@ impl Stage {
         let model = self.model.as_ref().unwrap();
         let seconds = preview.seconds(c, s);
         let frame = c.frame(model, w as f32 / h as f32, &m, s.running(), seconds, false)?;
-        let mut world = Uniforms {
+        let mut world = SceneConstants {
             projection: frame.camera.to_cols_array(),
             joints: [[0.; 16]; 32],
             eye: frame.eye.extend(0.).to_array(),
@@ -221,9 +198,9 @@ impl Stage {
                 renderer.upload_flat(&vertices).map_err(dx)?;
             }
             Display::Drawing(model) => {
-                let (groups, images) = prepare(model, 0.);
+                let (parts, images) = prepare(model, 0.);
                 renderer
-                    .upload(&model.vertices, &model.indices, groups, &images)
+                    .upload(&model.vertices, &model.indices, parts, &images)
                     .map_err(dx)?;
                 self.drawing = Some([false, true].map(|through| {
                     let parts = model.parts.iter();
@@ -244,11 +221,11 @@ impl Stage {
             return Ok(None);
         };
         if lacks {
-            let (groups, images) = prepare(&model, 1.);
+            let (parts, images) = prepare(&model, 1.);
             self.gpu
                 .as_mut()
                 .unwrap()
-                .upload_robot(&model.vertices, &model.indices, groups, &images)
+                .upload_robot(&model.vertices, &model.indices, parts, &images)
                 .map_err(dx)?;
             self.model = Some(model);
             self.loaded = value.to_string();
@@ -282,7 +259,7 @@ impl Stage {
         if self.gpu.is_none() {
             self.gpu = Some(self.house(geometry)?);
         }
-        let mut world = Uniforms {
+        let mut world = SceneConstants {
             projection: camera.to_cols_array(),
             joints: [Mat4::IDENTITY.to_cols_array(); 32],
             eye,
@@ -303,13 +280,13 @@ impl Stage {
         };
         self.waiting = run.is_some() && joints.is_none() && self.problem.is_none();
         let robot = joints.map(|(joints, shown)| {
-            let uniforms = Uniforms {
+            let constants = SceneConstants {
                 joints,
                 projection: world.projection,
                 eye: world.eye,
                 background: world.background,
             };
-            (uniforms, shown)
+            (constants, shown)
         });
         world.joints = [Mat4::IDENTITY.to_cols_array(); 32];
         self.pixels.resize((w * h * 4) as usize, 0);
@@ -333,7 +310,7 @@ impl Stage {
                 glass,
                 robot
                     .as_ref()
-                    .map(|(uniforms, shown)| (uniforms, shown.as_slice())),
+                    .map(|(constants, shown)| (constants, shown.as_slice())),
                 overlay,
                 &mut self.pixels,
             )

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Native WinUI 3 host. All session and device state belongs to sweepersim-gui-shared.
+mod constants;
 mod dock;
 mod gpu;
 mod input;
