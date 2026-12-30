@@ -27,10 +27,15 @@ impl Screen {
             eprintln!("WinUI test failed at {step} {problem} {error}");
             crate::window::exit(2);
         }
-        match self.script {
+        let done = match self.script {
             Some(_) => self.script_step(),
             None => self.native_step(step),
-        }
+        };
+        // An error that a timer returns ends the program without a word.
+        done.or_else(|error| {
+            eprintln!("WinUI test failed at {step}: {error}");
+            crate::window::exit(2)
+        })
     }
     /// One tick of a shared script, done through the window's controls.
     pub(crate) fn script_step(&mut self) -> Result<bool> {
@@ -90,6 +95,8 @@ impl Screen {
             Act::ShowModel => self.click("Model")?,
             Act::Stop => self.click("Stop")?,
             Act::Pass(what) => {
+                self.click("AnalyzerWindow")?;
+                self.check_analyzer_window()?;
                 println!("PASS Rust WinUI 3 {what}");
                 return Ok(true);
             }
@@ -146,9 +153,10 @@ impl Screen {
             15 if self.stage.frames > self.frames_at_last_step + 1
                 && self.stage.variation > 500 =>
             {
-                if self.analyzer_window_plot().is_none() || self.inspector.is_none() {
-                    return Err(fail("Detached windows did not open"));
+                if self.inspector.is_none() {
+                    return Err(fail("The inspector's window did not open"));
                 }
+                self.check_analyzer_window()?;
                 self.close_tool_windows();
                 self.click("Focus")?;
             }
@@ -174,13 +182,23 @@ impl Screen {
                     return Err(fail("Missing settings"));
                 }
                 self.click("Cancel")?;
-                println!("PASS Rust WinUI 3, TLM1, settings, detached inspector and analyzer, 10 selections, D3D11 room resize and three models, label, native session, scans, motion, pause, resume, stop, {} 3D frames",self.stage.frames);
+                println!("PASS Rust WinUI 3, TLM1, settings, detached inspector, 10 selections, D3D11 room resize and three models, label, native session, scans, motion, pause, resume, stop, {} 3D frames",self.stage.frames);
                 return Ok(true);
             }
             _ => return Ok(false),
         }
         self.test = Some(step + 1);
         Ok(false)
+    }
+    /// Its window opens for a run with an analyzer, and for no other.
+    fn check_analyzer_window(&self) -> Result<()> {
+        let (open, has) = (self.analyzer.is_some(), self.sim.parts.logic_analyzer);
+        if open != has {
+            return Err(fail(format!(
+                "Analyzer window open: {open}, in this run: {has}"
+            )));
+        }
+        Ok(())
     }
     fn check_column(&self) -> Result<()> {
         for name in ["RobotPanel", "Telemetry", "JointsPanel"] {
