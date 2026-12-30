@@ -919,3 +919,12 @@ fn a_library_run_offers_the_robot_s_own_buttons() {
     }
     assert!(of("roborock_s50").buttons.contains("cap"));
 }
+
+#[test]
+fn a_fraction_of_a_millisecond_is_refused_not_rounded() {
+    let mut asked = config(None);
+    for (ns, taken) in [(MS, Some(1)), (MS + MS / 2, None), (MS / 2, None)] {
+        asked.recording.signal_interval = Some(VirtualDuration(ns));
+        assert_eq!(super::sample_ms(&asked).ok(), taken, "{ns} ns");
+    }
+}

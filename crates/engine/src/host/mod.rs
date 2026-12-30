@@ -146,6 +146,15 @@ struct Built {
     start: Pose,
 }
 
+/// How often a run is sampled, ms: every 200 unless the session asks otherwise.
+fn sample_ms(config: &SessionConfig) -> SessionResult<u64> {
+    match config.recording.signal_interval {
+        None => Ok(200),
+        Some(interval) if interval.0 >= MS && interval.0 % MS == 0 => Ok(interval.0 / MS),
+        Some(_) => invalid("samples are whole milliseconds"),
+    }
+}
+
 impl EngineHost {
     pub fn new(settings: HostSettings) -> Self {
         Self { settings, registry: Mutex::new(Registry { next: 1, ..Registry::default() }) }
@@ -197,11 +206,7 @@ impl EngineHost {
                     existing(path, &format!("{name} library"))?;
                     Ok(path.clone())
                 };
-                let sample_ms = match config.recording.signal_interval {
-                    None => 200,
-                    Some(interval) if interval.0 >= MS && interval.0 % MS == 0 => interval.0 / MS,
-                    Some(_) => return invalid("native samples are whole milliseconds"),
-                };
+                let sample_ms = sample_ms(config)?;
                 options::check(&choice.robot, config)?;
                 let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
@@ -307,7 +312,7 @@ impl EngineHost {
         }
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
-        let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
+        let sample_ms = sample_ms(config)?;
         let (board_view, without_stand_in) = (config.board.board_access, config.board.without_stand_in);
         let (capabilities, backend) = if alone {
             let image = &config.slots[&SlotId(names[1].clone())];
