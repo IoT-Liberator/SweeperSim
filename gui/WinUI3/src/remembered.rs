@@ -34,7 +34,7 @@ impl Screen {
             |screen, kept| {
                 // Nothing chosen leaves what the command line asked for.
                 if kept.appearance != Appearance::System {
-                    screen.root.SetRequestedTheme(theme(kept.appearance))?;
+                    screen.theme_windows(kept.appearance)?;
                 }
                 let at = Appearance::ALL.iter().position(|&a| a == kept.appearance);
                 get::<ComboBox>(&screen.root, "Appearance")?
@@ -64,8 +64,21 @@ impl Screen {
         let chosen = Appearance::ALL[self.pick("Appearance")?.min(Appearance::ALL.len() - 1)];
         if self.loaded_preferences && chosen != self.kept.appearance {
             self.kept.appearance = chosen;
-            self.root.SetRequestedTheme(theme(chosen))?;
+            self.theme_windows(chosen)?;
             self.save_preferences();
+        }
+        Ok(())
+    }
+
+    /// Give the main window and those beside it the appearance.
+    fn theme_windows(&self, appearance: Appearance) -> Result<()> {
+        let theme = theme(appearance);
+        self.root.SetRequestedTheme(theme)?;
+        for window in self.map_windows.iter().flatten() {
+            window.set_theme(theme)?;
+        }
+        for window in self.analyzer.iter().chain(&self.inspector) {
+            window.set_theme(theme)?;
         }
         Ok(())
     }

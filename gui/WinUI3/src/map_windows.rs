@@ -3,6 +3,7 @@
 use super::*;
 use crate::input::connect_picker;
 use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
+use naui_winui3::Microsoft::UI::Xaml::ElementTheme;
 use naui_winui3::Microsoft::UI::Xaml::UIElement;
 use sweepersim_gui_shared::scene_view::SceneView;
 
@@ -58,6 +59,10 @@ impl MapWindow {
         })
     }
 
+    pub(crate) fn set_theme(&self, theme: ElementTheme) -> Result<()> {
+        self.root.SetRequestedTheme(theme)
+    }
+
     fn selected(&self) -> Result<usize> {
         Ok(get::<ComboBox>(&self.root, "Choice")?
             .SelectedIndex()?
@@ -72,7 +77,9 @@ impl Screen {
             window.win.show();
             return Ok(());
         }
-        self.map_windows[usize::from(laser)] = Some(MapWindow::open(&self.ui, laser)?);
+        let opened = MapWindow::open(&self.ui, laser)?;
+        opened.set_theme(crate::remembered::theme(self.kept.appearance))?;
+        self.map_windows[usize::from(laser)] = Some(opened);
         self.refresh_map_windows()
     }
 

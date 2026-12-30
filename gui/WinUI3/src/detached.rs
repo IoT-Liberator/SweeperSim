@@ -4,6 +4,7 @@ use super::*;
 use crate::input::{connect_picker, connect_slider};
 use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
+use naui_winui3::Microsoft::UI::Xaml::ElementTheme;
 pub struct Detached {
     win: Window,
     root: Grid,
@@ -76,6 +77,9 @@ impl Detached {
             cursor: Default::default(),
         })
     }
+    pub(crate) fn set_theme(&self, theme: ElementTheme) -> Result<()> {
+        self.root.SetRequestedTheme(theme)
+    }
     fn selected(&self, id: &str) -> Result<usize> {
         Ok(get::<ComboBox>(&self.root, id)?.SelectedIndex()?.max(0) as usize)
     }
@@ -113,9 +117,7 @@ impl Screen {
             return Ok(());
         }
         let opened = Detached::open(&self.ui, scope)?;
-        opened
-            .root
-            .SetRequestedTheme(crate::remembered::theme(self.kept.appearance))?;
+        opened.set_theme(crate::remembered::theme(self.kept.appearance))?;
         *slot = Some(opened);
         self.refresh_panels()
     }
