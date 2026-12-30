@@ -132,9 +132,15 @@ impl Session {
     pub fn station(&self) -> Option<(std::path::PathBuf, [f64; 3])> {
         self.scene.station(&self.config.scene)
     }
-    /// Open the run `config` asks for and start it. It may wait for the
+    /// Open the run `config` asks for and start it at 1×. It may wait for the
     /// engine, the files and the robot's libraries.
     pub fn start(config: Settings) -> Result<Self> {
+        Self::start_at_speed(config, choices::real_time())
+    }
+
+    /// As [`start`](Self::start), at the speed at `speed` in the speed list
+    /// where the run takes one.
+    pub fn start_at_speed(config: Settings, speed: usize) -> Result<Self> {
         let board = config.board();
         let bench = config.bench();
         config.check()?;
@@ -163,7 +169,12 @@ impl Session {
             mcu: run.mcu_console().map(String::from),
             ..Consoles::default()
         };
+        let chosen = choices::speeds().get(speed).copied();
+        let speed = chosen.filter(|_| controls.pace).unwrap_or(1.);
         let engine = EngineRun::start(run, |run| {
+            if speed != 1. {
+                run.set_pace(pace(speed))?;
+            }
             if !bench {
                 run.set_trace(true)?;
                 if board {
@@ -244,7 +255,7 @@ impl Session {
             stepped_to: 0,
             awaiting: false,
             drove: None,
-            speed: 1.,
+            speed,
             controls,
         })
     }
@@ -657,12 +668,7 @@ impl Session {
             if self.controls.pace && self.speed != v {
                 self.speed = v;
                 self.progress.flags &= !PROGRESS_SPEED;
-                let thousandths = std::num::NonZeroU64::new((v * 1000.).round() as u64);
-                let pace = match thousandths {
-                    Some(n) if v != 1. => Pace::Factor(n),
-                    _ => Pace::RealTime,
-                };
-                self.send(Command::Pace(pace));
+                self.send(Command::Pace(pace(v)));
             }
         }
     }
@@ -794,6 +800,14 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.send(Command::Stop);
+    }
+}
+
+/// The engine's pace for the speed `v` of the speed list.
+fn pace(v: f64) -> Pace {
+    match std::num::NonZeroU64::new((v * 1000.).round() as u64) {
+        Some(thousandths) if v != 1. => Pace::Factor(thousandths),
+        _ => Pace::RealTime,
     }
 }
 

@@ -364,6 +364,39 @@ fn a_second_click_before_the_mark_resumes() {
     end(&mut s);
 }
 
+/// The session `host` was asked for, once it has started.
+fn started(host: &mut crate::SessionHost) -> Session {
+    let begun = Instant::now();
+    host.start_pending(None).expect("nothing goes on");
+    loop {
+        if let Some(opened) = host.take_opened() {
+            return opened.unwrap().session;
+        }
+        assert!(begun.elapsed() < Duration::from_secs(60), "no session");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_speed_chosen_holds_for_the_next_run() {
+    let fast = choices::speeds().len() - 1;
+    let mut host = crate::SessionHost::new(libraries());
+    host.set_speed(fast, None);
+    host.restart(libraries(), None);
+    let mut s = started(&mut host);
+    assert_eq!(s.speed, choices::speeds()[fast]);
+    end(&mut s);
+    // Also for an MCU alone, and chosen while the session starts.
+    host.restart(
+        crate::settings::fixture("bench").map(in_room).unwrap(),
+        None,
+    );
+    host.set_speed(0, None);
+    let mut s = started(&mut host);
+    assert_eq!((s.speed, host.speed()), (choices::speeds()[0], 0));
+    end(&mut s);
+}
+
 #[test]
 fn the_time_follows_every_step() {
     let mut s = Session::start(libraries()).unwrap();

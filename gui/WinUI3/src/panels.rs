@@ -315,12 +315,12 @@ impl Screen {
     fn show_speed(&mut self) -> Result<()> {
         let controls = self.sim.controls;
         let fixed = sweepersim_gui_shared::fixed_speed(controls);
-        if let Some((real_time, _)) = &fixed {
-            if self.pick("Speed")? != *real_time {
-                get::<ComboBox>(&self.root, "Speed")?.SetSelectedIndex(*real_time as i32)?;
-            }
+        let chosen = fixed
+            .as_ref()
+            .map_or_else(|| self.host.speed(), |fixed| fixed.0);
+        if self.pick("Speed")? != chosen {
+            get::<ComboBox>(&self.root, "Speed")?.SetSelectedIndex(chosen as i32)?;
         }
-        self.sim.set_speed(self.pick("Speed")?);
         let why = fixed.map_or_else(String::new, |(_, why)| why);
         self.tooltip("SpeedBox", &why)?;
         Ok(())

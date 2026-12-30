@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A session starting off the thread that draws.
 use crate::{
-    background::Pending, catalog, scene, session::Session, settings::Settings, strings as s, Result,
+    background::Pending, catalog, choices, scene, session::Session, settings::Settings,
+    strings as s, Result,
 };
 use sweepersim_engine::host::stuck_library;
 
@@ -73,7 +74,11 @@ pub struct Opening {
 
 impl Opening {
     /// Read the robots again, fill in the offered libraries and start.
-    pub fn new(mut cfg: Settings) -> Self {
+    pub fn new(cfg: Settings) -> Self {
+        Self::at_speed(cfg, choices::real_time())
+    }
+    /// As [`new`](Self::new), for a run at the speed at `speed` in the list.
+    pub(crate) fn at_speed(mut cfg: Settings, speed: usize) -> Self {
         crate::robot_model::read_again();
         // No thread may start where a stuck library holds the loader.
         if let Some(why) = stuck_library() {
@@ -83,7 +88,7 @@ impl Opening {
         let work = Pending::run(move || {
             let opened = catalog::read(cfg.robot_value()).and_then(|()| {
                 cfg.fill_offered();
-                let session = Session::start(cfg.clone())?;
+                let session = Session::start_at_speed(cfg.clone(), speed)?;
                 let mesh = scene::mesh(&session.config.scene, &session.scene);
                 Ok(Opened { session, mesh })
             });

@@ -4,7 +4,7 @@
 //! keeps the run and hands it in. Nothing here waits.
 use crate::opening::{lacks_scene, play, Opened, Opening, Play};
 use crate::robot_model::{self, Camera};
-use crate::{Result, Session, Settings};
+use crate::{choices, Result, Session, Settings};
 use std::borrow::Cow;
 
 pub struct SessionHost {
@@ -15,6 +15,8 @@ pub struct SessionHost {
     pending: Option<Settings>,
     opening: Option<Opening>,
     closing: bool,
+    /// The place in the speed list of the speed chosen, for every run.
+    speed: usize,
     /// The last start failed for want of a scene.
     lacks_scene: bool,
     /// Why the last start failed.
@@ -29,9 +31,26 @@ impl SessionHost {
             pending: None,
             opening: None,
             closing: false,
+            speed: choices::real_time(),
             lacks_scene: false,
             failure: None,
         }
+    }
+
+    /// Choose the speed at `index` in the speed list: for the run in front and
+    /// those that follow.
+    pub fn set_speed(&mut self, index: usize, run: Option<&mut Session>) {
+        if index < choices::speeds().len() {
+            self.speed = index;
+        }
+        if let Some(run) = run {
+            run.set_speed(index);
+        }
+    }
+
+    /// The place in the speed list of the speed chosen.
+    pub fn speed(&self) -> usize {
+        self.speed
     }
 
     /// A run goes on or a session is starting.
@@ -102,13 +121,17 @@ impl SessionHost {
         self.lacks_scene = false;
         self.failure = None;
         let begun = settings.repeat();
-        self.opening = Some(Opening::new(settings));
+        self.opening = Some(Opening::at_speed(settings, self.speed));
         Some(begun)
     }
 
     /// The session that was starting, or why there is none; once.
     pub fn take_opened(&mut self) -> Option<Result<Opened>> {
-        let (settings, opened) = self.opening.as_ref()?.take()?;
+        let (settings, mut opened) = self.opening.as_ref()?.take()?;
+        // Chosen anew while the session started.
+        if let Ok(opened) = &mut opened {
+            opened.session.set_speed(self.speed);
+        }
         self.opening = None;
         self.settings = settings.repeat();
         if let Err(why) = &opened {

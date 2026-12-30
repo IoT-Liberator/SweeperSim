@@ -302,11 +302,6 @@ impl Ui {
         models.set_label(&format!("{}  ▾", s::model_follow()));
         seek.set_value(1.);
         review.set_value(1.);
-        // A new run starts at 1×: tell it the speed the list shows.
-        let speed = self.shell.speed.selected() as usize;
-        if let Some(run) = &mut state.borrow_mut().run {
-            run.set_speed(speed);
-        }
         if state.borrow().host.settings.bench() {
             pages.set_visible_child_name("focus");
         }
@@ -416,9 +411,10 @@ impl Ui {
         let controls = run.map(|r| r.controls).unwrap_or_default();
         speed.set_sensitive(controls.pace);
         let fixed = fixed_speed(controls);
-        if let Some((real_time, _)) = &fixed {
-            speed.set_selected(*real_time as u32);
-        }
+        let chosen = fixed
+            .as_ref()
+            .map_or_else(|| s.host.speed(), |fixed| fixed.0);
+        speed.set_selected(chosen as u32);
         // Before the first run there is nothing to explain.
         let why = fixed.filter(|_| run.is_some()).map(|(_, why)| why);
         speed.set_tooltip_text(why.as_deref());
@@ -674,9 +670,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
         header.pack_start(b);
     }
     let speed = combo(state, &strs(&choices::speed_labels()), 2, |s, i| {
-        if let Some(e) = &mut s.run {
-            e.set_speed(i as usize);
-        }
+        s.host.set_speed(i as usize, s.run.as_mut());
     });
     header.pack_start(&speed);
     let root = adw::ToolbarView::new();
