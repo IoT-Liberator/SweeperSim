@@ -122,6 +122,7 @@ impl Running {
     fn tell(&mut self, out: &mut Vec<Happening>) -> Option<String> {
         let now = self.machine.now();
         let channel = self.console();
+        let slot = SlotId(self.slot.clone());
         let mut ends = None;
         for told in self.told.drain(..) {
             let (at, event) = match told {
@@ -135,7 +136,7 @@ impl Running {
                     None => continue,
                 },
             };
-            out.push(Happening::at(VirtualTime(tick::ns(at)), event));
+            out.push(Happening::at(VirtualTime(tick::ns(at)), event).of(&slot));
         }
         ends
     }
@@ -241,7 +242,8 @@ impl RunningRobot for Running {
                     let channel = self.radio_console.clone().ok_or("this run takes no commands")?;
                     let line = self.machine.command(id)?;
                     let at = VirtualTime(tick::ns(self.machine.now()));
-                    out.push(Happening::at(at, Event::ConsoleLine { channel: ChannelId(channel), bytes: line.into_bytes() }));
+                    let sent = Event::ConsoleLine { channel: ChannelId(channel), bytes: line.into_bytes() };
+                    out.push(Happening::at(at, sent).of(&SlotId(self.slot.clone())));
                     Ok(None)
                 }
                 Input::Fault(spec) => {
@@ -295,7 +297,8 @@ impl RunningRobot for Running {
     fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
         if let Some(line) = self.machine.unfinished_line() {
             let at = VirtualTime(tick::ns(self.machine.now()));
-            out.push(Happening::at(at, Event::ConsoleLine { channel: self.console(), bytes: line }));
+            let line = Event::ConsoleLine { channel: self.console(), bytes: line };
+            out.push(Happening::at(at, line).of(&SlotId(self.slot.clone())));
         }
         Ok(())
     }

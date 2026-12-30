@@ -228,17 +228,18 @@ impl<'a> Owner<'a> {
     }
 
     fn emit(&self, happened: Vec<Happening>) {
-        for Happening { time, timing, local, event } in happened {
+        for happening in happened {
+            let Happening { time, event, .. } = &happening;
             // An input the robot applied by itself answers as one the loop did.
-            if let Event::InjectionApplied(InjectionId(id)) = event {
-                let at = Stamp { time, order: 0 };
+            if let &Event::InjectionApplied(InjectionId(id)) = event {
+                let at = Stamp { time: *time, order: 0 };
                 self.shared.injection(id.get(), InjectionStatus::Applied { at, effects: Vec::new() });
             }
-            if let Event::Truth(truth) = &event {
+            if let Event::Truth(truth) = event {
                 let [x, y, _] = truth.pose.position_m;
                 self.readouts.posted.drove(truth.at.0, [x, y, truth.pose.rpy_rad[2]]);
             }
-            self.shared.emit(time, timing, local, event);
+            self.shared.emit_told(happening);
         }
     }
 

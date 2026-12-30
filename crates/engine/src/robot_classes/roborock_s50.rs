@@ -5,7 +5,7 @@
 
 mod alone;
 pub(crate) mod capabilities;
-mod events;
+pub(crate) mod events;
 mod halves;
 pub(crate) mod linux;
 pub(crate) mod link;

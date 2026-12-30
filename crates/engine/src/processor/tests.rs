@@ -4,7 +4,7 @@ use crate::{processor::stm32f103::VDDA, tick::PER_MS};
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
 /// echo it and toggle PB0.
-fn guest() -> Vec<u8> {
+pub(crate) fn guest() -> Vec<u8> {
     let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
     image.extend(0x0800_0009u32.to_le_bytes());
     for op in [

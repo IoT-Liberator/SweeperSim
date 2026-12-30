@@ -121,13 +121,22 @@ pub(crate) struct Happening {
     pub time: VirtualTime,
     pub timing: StampTiming,
     pub local: Option<LocalTicks>,
+    /// The slot of the processor it came out of, as the robot's description
+    /// calls it; none for what no processor did. Whoever owns the processor
+    /// says it: a processor does not know its own name.
+    pub slot: Option<SlotId>,
     pub event: Event,
 }
 
 impl Happening {
     /// At a moment known exactly, with no processor's clock beside it.
     pub(crate) fn at(time: VirtualTime, event: Event) -> Self {
-        Self { time, timing: StampTiming::Exact, local: None, event }
+        Self { time, timing: StampTiming::Exact, local: None, slot: None, event }
+    }
+
+    /// The same, as what came out of the processor in `slot`.
+    pub(crate) fn of(self, slot: &SlotId) -> Self {
+        Self { slot: Some(slot.clone()), ..self }
     }
 }
 
@@ -282,8 +291,7 @@ pub(crate) fn class_of(board: Option<&str>) -> &'static Class {
     CLASSES.into_iter().find(|class| Some(class.board) == board).unwrap_or(&custom::CLASS)
 }
 
-/// The emulated pair of `robot`'s board. Only one board has one; a robot of
-/// another, whose sessions of it are refused, is described with that one.
-pub(crate) fn emulated_pair(robot: &Robot) -> &'static EmulatedPair {
-    class_of(robot.board.as_deref()).pair.unwrap_or(&roborock_s50::PAIR)
+/// The emulated pair of `robot`'s board, where it has one.
+pub(crate) fn emulated_pair(robot: &Robot) -> Option<&'static EmulatedPair> {
+    class_of(robot.board.as_deref()).pair
 }

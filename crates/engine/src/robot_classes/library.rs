@@ -162,7 +162,9 @@ impl LibraryRobot {
                 self.map.line(at.0, [x, y], &line, &self.readouts.posted);
             }
             let channel = ChannelId(format!("{processor}.console"));
-            out.push(Happening::at(at, Event::ConsoleLine { channel, bytes: line }));
+            // What the whole robot's library prints is no one processor's.
+            let slot = self.processors.iter().find(|p| p.name == processor).map(|p| SlotId(p.name.clone()));
+            out.push(Happening { slot, ..Happening::at(at, Event::ConsoleLine { channel, bytes: line }) });
         }
     }
 

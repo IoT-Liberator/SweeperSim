@@ -2,7 +2,7 @@
 //! What each kind of session of a robot implements: its operations, channels,
 //! signals and buttons, and the faults its parts can have.
 use super::*;
-use crate::robot_classes::emulated_pair;
+use crate::robot_classes::{emulated_pair, CommandLink};
 
 /// The fault and disturbance kinds, each with its targets and numeric
 /// parameters, for `Input::Fault` with a `FaultTarget::ModelPart`.
@@ -112,16 +112,31 @@ pub(super) fn native_for(robot: &Robot) -> Capabilities {
 }
 
 /// What the emulated adapter implements for the robot `value` names, when its
-/// Start/Clean press may be asked for at `start_press_at`.
-pub fn emulated_capabilities(value: Option<&str>, start_press_at: Option<VirtualTime>) -> Result<Capabilities, String> {
+/// Start/Clean press may be asked for at `start_press_at`; or why it has no
+/// emulated processor.
+pub fn emulated_capabilities(
+    value: Option<&str>, start_press_at: Option<VirtualTime>,
+) -> Result<Result<Capabilities, String>, String> {
     let robot = chosen(value)?.robot;
-    Ok((emulated_pair(&robot).capabilities)(&robot, start_press_at))
+    if let Some(why) = crate::description::libraries_only(&robot) {
+        return Ok(Err(why));
+    }
+    Ok(match robot.topology() {
+        Topology::Distributed => emulated_pair(&robot)
+            .map(|pair| (pair.capabilities)(&robot, start_press_at))
+            .ok_or_else(crate::description::board_refusal),
+        // Its one processor boots its flash image.
+        Topology::Direct => {
+            let slot = SlotCapabilities { execution: Execution::Emulated, operations: BTreeSet::new() };
+            let slots = crate::description::lanes(&robot.processors).into_iter().map(|id| (SlotId(id), slot.clone()));
+            Ok(of_images(&robot, slots.collect(), (class_of(robot.board.as_deref()).link)(&robot)))
+        }
+    })
 }
 
 /// What a session of one virtualised processor implements. Its own image's
 /// registers and memory can be read.
 pub(super) fn images_for(config: &SessionConfig, robot: &Robot) -> Capabilities {
-    use SessionOperation::*;
     let flash = |image: &SlotImage| matches!(image.artifacts(), Some(ImageArtifacts::FlashImage(_)));
     // The programs of the flash image are what talks over the command link.
     let link = config.slots.values().any(flash).then(|| (class_of(robot.board.as_deref()).link)(robot)).flatten();
@@ -132,6 +147,13 @@ pub(super) fn images_for(config: &SessionConfig, robot: &Robot) -> Capabilities 
             _ => BTreeSet::new(),
         },
     };
+    of_images(robot, config.slots.iter().map(|(id, image)| (id.clone(), slot(image))).collect(), link)
+}
+
+fn of_images(
+    robot: &Robot, slots: BTreeMap<SlotId, SlotCapabilities>, link: Option<CommandLink>,
+) -> Capabilities {
+    use SessionOperation::*;
     let tx = ChannelKind::ByteStream(Direction::Tx);
     Capabilities {
         operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
@@ -142,13 +164,12 @@ pub(super) fn images_for(config: &SessionConfig, robot: &Robot) -> Capabilities 
         pace_while_running: true,
         pace_factors: true,
         event_timing: StampTiming::Exact,
-        slots: config.slots.iter().map(|(id, image)| (id.clone(), slot(image))).collect(),
-        channels: config
-            .slots
+        channels: slots
             .keys()
             .map(|id| channel(&format!("{}.console", id.0), Some(&id.0), tx, false))
             .chain(link.iter().map(|link| channel(&link.console, Some(&link.slot), tx, false)))
             .collect(),
+        slots,
         signals: vec![
             signal("wheel.left.duty", SignalLayer::Actuator, "1"),
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),

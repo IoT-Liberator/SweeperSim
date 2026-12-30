@@ -21,6 +21,12 @@ pub(crate) fn on_slots(id: &str, slots: &[String; 2]) -> String {
         .unwrap_or_else(|| id.into())
 }
 
+/// The processor an `ap.` or `mcu.` id is on.
+pub(crate) fn slot_of(id: &str, slots: &[String; 2]) -> Option<SlotId> {
+    let wire = id.split_once('.')?.0;
+    ["ap", "mcu"].iter().position(|&of| of == wire).map(|at| SlotId(slots[at].clone()))
+}
+
 /// The emulated board's two slots; its own names for a robot without them.
 pub(crate) fn board_slots(robot: &Robot) -> [String; 2] {
     <[String; 2]>::try_from(crate::description::lanes(&robot.processors)).unwrap_or_else(|_| ["ap".into(), "mcu".into()])

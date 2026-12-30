@@ -288,12 +288,12 @@ fn a_panicking_backend_fails_the_session_instead_of_hanging_it() {
 
 #[test]
 fn emulated_admission_matches_what_the_board_can_do() {
-    let session = handle(emulated_capabilities(None, Some(VirtualTime(120_000 * MS))).unwrap(), Some(60_000), false);
+    let session = handle(emulated_capabilities(None, Some(VirtualTime(120_000 * MS))).unwrap().unwrap(), Some(60_000), false);
     let k = key(0);
     let press = |when| Injection { when, input: Input::Button { id: "start".into(), hold: VirtualDuration(250 * MS) } };
     // Before load: only the board's own scheduled press.
     assert!(session.inject(k, press(Landing::At(VirtualTime(120_000 * MS)))).is_err(), "past the end");
-    let session = handle(emulated_capabilities(None, Some(VirtualTime(120_000 * MS))).unwrap(), Some(300_000), false);
+    let session = handle(emulated_capabilities(None, Some(VirtualTime(120_000 * MS))).unwrap().unwrap(), Some(300_000), false);
     assert!(session.inject(k, press(Landing::At(VirtualTime(120_000 * MS)))).is_ok());
     assert!(matches!(session.inject(k, press(Landing::At(VirtualTime(30_000 * MS)))), Err(SessionError::Unsupported { .. })));
     assert!(matches!(session.inject(k, press(Landing::NextBoundary)), Err(SessionError::Unsupported { .. })));
@@ -638,7 +638,7 @@ fn a_run_that_cannot_be_closed_fails() {
 #[test]
 fn only_the_scheduled_press_is_left_to_the_robot() {
     let scheduled = Scheduled { at: VirtualTime(20 * MS), button: "start", refusal: "one press only".into() };
-    let mut capabilities = emulated_capabilities(None, Some(VirtualTime(120_000 * MS))).unwrap();
+    let mut capabilities = emulated_capabilities(None, Some(VirtualTime(120_000 * MS))).unwrap().unwrap();
     capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![scheduled.at] };
     let mut plan = plan(&RUNS, Some(1000));
     plan.scheduled = Some(scheduled.clone());

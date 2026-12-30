@@ -4,7 +4,7 @@
 //! happened: what the MCU did, with the moment of its own tick, which can lie
 //! before events already published.
 
-use super::capabilities::on_slots;
+use super::capabilities::{on_slots, slot_of};
 use crate::{
     robot_classes::roborock_s50::linux::{report_line, moment, Maps, Report, Scanner},
     processor::allwinner_r16::AP_CLOCK,
@@ -21,7 +21,7 @@ use crate::{
 use std::{num::NonZeroU64, path::PathBuf};
 
 #[derive(Debug, Default, PartialEq)]
-pub(super) struct Outcome {
+pub(crate) struct Outcome {
     pub events: Vec<Happening>,
     /// Counters that change while the run goes on, paced by the wall clock.
     pub progress: Option<Vec<(String, u64)>>,
@@ -31,7 +31,7 @@ pub(super) struct Outcome {
     pub refused: Option<(u64, String)>,
 }
 
-pub(super) struct Reader {
+pub(crate) struct Reader {
     now: u64,
     mcu_ticks: u64,
     committed_mcu: Option<u64>,
@@ -53,7 +53,7 @@ fn rounded(value: f64, decimals: usize) -> f64 {
 }
 
 impl Reader {
-    pub(super) fn new(map_dir: Option<PathBuf>, slots: [String; 2], scheduled: Option<u64>) -> Self {
+    pub(crate) fn new(map_dir: Option<PathBuf>, slots: [String; 2], scheduled: Option<u64>) -> Self {
         Self { now: 0, mcu_ticks: 0, committed_mcu: None, map_dir, slots, scheduled }
     }
 
@@ -81,7 +81,13 @@ impl Reader {
     }
 
     fn event(&self, event: Event) -> Happening {
-        Happening { time: self.now(), timing: StampTiming::Exact, local: None, event }
+        Happening::at(self.now(), event)
+    }
+
+    /// `event`, as what the processor that `id` is on did; none for an id of
+    /// the body.
+    fn on(&self, id: &str, event: Event) -> Happening {
+        Happening { slot: slot_of(id, &self.slots), ..self.event(event) }
     }
 
     fn log(&self, report: &Report) -> Happening {
@@ -98,7 +104,7 @@ impl Reader {
     }
 
     fn signal(&self, id: &str, value: f64) -> Happening {
-        self.event(Event::Signal { id: SignalId(on_slots(id, &self.slots)), value })
+        self.on(id, Event::Signal { id: SignalId(on_slots(id, &self.slots)), value })
     }
 
     fn counter(&self, name: &str, value: u64) -> (String, u64) {
@@ -106,7 +112,7 @@ impl Reader {
     }
 
     /// Take in a report that the half made at AP tick `ap_ticks`.
-    pub(super) fn read(&mut self, ap_ticks: u64, report: &Report) -> Outcome {
+    pub(crate) fn read(&mut self, ap_ticks: u64, report: &Report) -> Outcome {
         self.now = self.now.max(ns_of_ap(ap_ticks));
         let mut out = Outcome::default();
         match report {
@@ -125,23 +131,26 @@ impl Reader {
                 .into_iter()
                 .map(|(name, value)| self.counter(name, value))
                 .collect();
-                for (name, seconds) in [("host_ns.ap.worker_wait", p.wait_s), ("host_ns.ap.worker_busy", p.worker_s)] {
-                    counters.push((name.into(), (seconds * 1e9).round() as u64));
+                for (what, seconds) in [("worker_wait", p.wait_s), ("worker_busy", p.worker_s)] {
+                    let name = format!("host_ns.{}.{what}", self.slots[0]);
+                    counters.push((name, (seconds * 1e9).round() as u64));
                 }
                 out.progress = Some(counters);
             }
             Report::Console(text) => {
                 if text.contains("Kernel panic") || text.contains("Oops:") {
-                    out.events.push(self.event(Event::Fault {
-                        slot: Some(SlotId(self.slots[0].clone())),
+                    out.events.push(self.on("ap.", Event::Fault {
+                        slot: slot_of("ap.", &self.slots),
                         kind: FaultKind::KernelPanic,
                         detail: text.clone(),
                     }));
                 }
-                out.events.push(self.event(Event::ConsoleLine { channel: self.channel("ap.uart0.tx"), bytes: text.as_bytes().to_vec() }));
+                let line = Event::ConsoleLine { channel: self.channel("ap.uart0.tx"), bytes: text.as_bytes().to_vec() };
+                out.events.push(self.on("ap.uart0.tx", line));
             }
             Report::McuConsole { text, at } => {
-                let line = self.event(Event::ConsoleLine { channel: self.channel("mcu.usart1.tx"), bytes: text.as_bytes().to_vec() });
+                let line = Event::ConsoleLine { channel: self.channel("mcu.usart1.tx"), bytes: text.as_bytes().to_vec() };
+                let line = self.on("mcu.usart1.tx", line);
                 out.events.push(Self::dated(line, *at));
             }
             Report::Pose { pose: [x, y, yaw], rays } => {
@@ -176,7 +185,8 @@ impl Reader {
             Report::McuEvents { rows, epochs } => out.events = self.mcu_events(rows, *epochs),
             Report::McuReset { source, ticks, at, .. } => {
                 let kind = if matches!(*source, "IWDG" | "WWDG") { FaultKind::WatchdogReset } else { FaultKind::ProcessorReset };
-                let mut typed = self.event(Event::Fault { slot: Some(SlotId(self.slots[1].clone())), kind, detail: report_line(report) });
+                let fault = Event::Fault { slot: slot_of("mcu.", &self.slots), kind, detail: report_line(report) };
+                let mut typed = self.on("mcu.", fault);
                 typed.local = self.mcu_local(*ticks);
                 out.events.push(Self::dated(typed, *at));
             }
@@ -219,6 +229,11 @@ impl Reader {
                     .map(|(name, &value)| (name.to_string(), value))
                     .to_vec();
             }
+            // The processor's own word about itself.
+            Report::Notice(_) => {
+                let log = self.log(report);
+                out.events.push(Happening { slot: slot_of("ap.", &self.slots), ..log });
+            }
             Report::Setup(_)
             | Report::Milestone(_)
             | Report::McuReadyAfterReset { .. }
@@ -229,7 +244,6 @@ impl Reader {
             | Report::ServicesUp { .. }
             | Report::RobotMap(_)
             | Report::KernelMessage(_)
-            | Report::Notice(_)
             | Report::ScannerTotals { .. }
             | Report::ExploreOk
             | Report::ExploreUnresolved(_)
@@ -257,7 +271,7 @@ impl Reader {
             };
             let id = PIN_CHANNELS[number as usize - 1];
             self.mcu_ticks = self.mcu_ticks.max(at);
-            let mut event = self.event(Event::Channel { id: self.channel(id), value });
+            let mut event = self.on(id, Event::Channel { id: self.channel(id), value });
             event.local = self.mcu_local(at);
             typed.push(Self::dated(event, moment(epochs, at)));
         }

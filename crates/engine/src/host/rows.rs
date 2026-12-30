@@ -74,6 +74,12 @@ pub const MARK_FAULT: u32 = 7;
 pub const MARK_INPUT: u32 = 8;
 pub const MARK_LOSS: u32 = 9;
 
+/// The number rows give a processor: 1 + its place among `slots`, the robot's
+/// processors as the catalog lists them; 0 for none of them.
+pub(crate) fn processor_number(slots: &[String], name: &str) -> u32 {
+    slots.iter().position(|slot| slot == name).map_or(0, |at| at as u32 + 1)
+}
+
 /// Something that happened to the run or to the robot.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -299,7 +305,8 @@ pub struct McuRow {
     pub flags: u32,
     pub hclk_hz: u32,
     pub tick_hz: u32,
-    pub reserved: u32,
+    /// [`processor_number`] of the chip.
+    pub processor: u32,
     /// The first lamp's brightness and the share of time each lamp's pin is
     /// high, percent; -1 where nothing drives it.
     pub lamp_pct: f64,
@@ -333,7 +340,7 @@ impl Default for McuRow {
     fn default() -> Self {
         Self {
             ns: 0, tick: 0, replies: 0, imu_bytes: 0, imu_edges: 0, link_missed: 0, console_missed: 0, resets: 0,
-            flags: 0, hclk_hz: 0, tick_hz: 0, reserved: 0, lamp_pct: -1.0, lamps_pct: [-1.0; 4], pose: [0.0; 3],
+            flags: 0, hclk_hz: 0, tick_hz: 0, processor: 0, lamp_pct: -1.0, lamps_pct: [-1.0; 4], pose: [0.0; 3],
             command: [0.0; 2], duty: [0.0; 2], rim: [0.0; 2], accel: [0.0; 3], gyro: [0.0; 3], scanner_rpm: -1.0,
             pulses: [0; 2], reports: 0, bumper: 0, cliff: 0, reported: [-1; 4], why: [0; 160],
         }
@@ -347,7 +354,8 @@ pub struct ReportRow {
     pub ns: u64,
     /// The processor's own millisecond.
     pub ms: u32,
-    pub reserved: u32,
+    /// The number of the chip that made it.
+    pub processor: u32,
     pub wheels: [i32; 2],
     /// m/s² and rad/s, and the attitude as x, y, z, w.
     pub accel: [f64; 3],

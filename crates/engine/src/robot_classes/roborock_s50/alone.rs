@@ -10,7 +10,7 @@ use super::{
     BUTTONS,
 };
 use crate::{
-    host::{McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_MOVES, MCU_READY, MCU_VERSION},
+    host::{processor_number, McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_MOVES, MCU_READY, MCU_VERSION},
     observe::readouts::Readouts,
     processor::{Inspect, Inspected, Processor},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, RunningRobot, Setup},
@@ -31,8 +31,10 @@ pub(super) struct Alone {
     /// The fault the chip of an app's bench stopped on. The bench stays, with
     /// the chip to be read, and does not run on.
     halted: Option<String>,
-    /// The session's name of the slot the chip fills.
+    /// The session's name of the slot the chip fills, and the number the rows
+    /// give it.
     slot: String,
+    processor: u32,
     scene: Arc<SceneState>,
     /// The room a placed robot is put in.
     room: SceneSpec,
@@ -68,14 +70,14 @@ struct Bench {
 }
 
 /// Post the motion reports the chip has sent since they were last cleared.
-fn post_reports(posted: &crate::host::Posted, half: &McuHalf) {
+fn post_reports(posted: &crate::host::Posted, half: &McuHalf, processor: u32) {
     let Some(motion) = &half.motion else { return };
     for (tick, report) in &motion.reports {
         let wide = |values: [f32; 3]| values.map(f64::from);
         posted.report(ReportRow {
             ns: tick::ns(*tick),
             ms: report.mcu_ms as u32,
-            reserved: 0,
+            processor,
             wheels: report.wheels,
             accel: wide(report.accel_xyz),
             gyro: wide(report.gyro_xyz),
@@ -92,6 +94,7 @@ impl Alone {
         };
         let robot = robot.clone();
         let [_, slot] = board_slots(&robot);
+        let processor = processor_number(&crate::description::lanes(&robot.processors), &slot);
         let image = match images.get(&slot).and_then(SlotImage::artifacts) {
             Some(ImageArtifacts::Raw(path)) => path.clone(),
             _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
@@ -144,6 +147,7 @@ impl Alone {
             halted: None,
             reader: Reader::new(None, board_slots(setup.robot()), None),
             slot,
+            processor,
             scene: setup.scene_state.clone(),
             room: scene.clone(),
             truth,
@@ -179,7 +183,7 @@ impl Alone {
         }
         // What no report has told yet: the rows take it now.
         self.readouts.posted.pins(&half.events[bench.told..]);
-        post_reports(&self.readouts.posted, half);
+        post_reports(&self.readouts.posted, half, self.processor);
         bench.looked = Some(half.ticks);
         bench.told = 0;
         half.events.clear();
@@ -265,7 +269,7 @@ impl Alone {
             flags,
             hclk_hz: half.chip.mcu.rcc_clocks_hz()[1],
             tick_hz: tick::PER_SECOND as u32,
-            reserved: 0,
+            processor: self.processor,
             lamp_pct: lamp.unwrap_or(-1.0),
             lamps_pct: lamps.map(|pct| pct.unwrap_or(-1.0)),
             pose: [x, y, self.truth.pose.rpy_rad[2]],
@@ -314,7 +318,7 @@ impl Alone {
                 rows
             }
             None => {
-                post_reports(&self.readouts.posted, half);
+                post_reports(&self.readouts.posted, half, self.processor);
                 if let Some(m) = &mut half.motion {
                     m.reports.clear();
                 }

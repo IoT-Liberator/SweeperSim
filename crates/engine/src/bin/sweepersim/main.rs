@@ -177,16 +177,18 @@ fn capabilities(args: &[String]) -> Exit {
         Ok(model) => model.id,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
-    let backends: [(&str, Capabilities); 2] = [("native", native), ("emulated", emulated)];
+    let backends: [(&str, Result<Capabilities, String>); 2] = [("native", Ok(native)), ("emulated", emulated)];
     if json_output {
         for (name, caps) in &backends {
             let record = json::Object::new()
                 .str("record", "capabilities")
                 .str("backend", name)
-                .str("robot", &robot)
-                .raw("capabilities", &json::capabilities(caps))
-                .finish();
-            println!("{record}");
+                .str("robot", &robot);
+            let record = match caps {
+                Ok(caps) => record.raw("capabilities", &json::capabilities(caps)),
+                Err(why) => record.raw("capabilities", "null").str("why", why),
+            };
+            println!("{}", record.finish());
         }
         return exit(0, "success");
     }
@@ -201,6 +203,13 @@ fn capabilities(args: &[String]) -> Exit {
             ops.map(|op| format!("{op:?}")).collect::<Vec<_>>().join(", ")
         };
         println!("{name}:");
+        let caps = match caps {
+            Ok(caps) => caps,
+            Err(why) => {
+                println!("  none: {why}");
+                continue;
+            }
+        };
         println!("  supported:   {}", names(&mut caps.operations.iter()));
         println!("  unsupported: {}", names(&mut all.iter().filter(|op| !caps.operations.contains(op))));
         println!("  deadlines:   {:?}", caps.deadlines);
