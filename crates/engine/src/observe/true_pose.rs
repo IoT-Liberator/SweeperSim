@@ -184,7 +184,9 @@ impl Slot {
             fence(Ordering::Acquire);
             if self.seq.load(Ordering::Relaxed) == before {
                 let t = unpack(&copy);
-                return (t.sequence > 0).then_some(t);
+                // A new run hides an older one's row, also where its empty
+                // snapshot found the slot busy.
+                return (t.sequence > 0 && t.run >= self.owner.load(Ordering::Acquire)).then_some(t);
             }
         }
         None
