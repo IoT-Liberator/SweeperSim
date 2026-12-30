@@ -687,7 +687,6 @@ view_triangle = { args = { file = "str" }, text = "{file} has an incomplete tria
 view_unreadable = { args = { file = "str", detail = "str" }, text = "{file} cannot be read ({detail}); the grid is drawn instead." }
 catalog_format = "The engine lists its robots in another format."
 no_linux_image = "Choose a Linux flash image."
-library_path = "The library path is invalid."
 model = "The robot model cannot be read."
 no_libraries = "Choose the firmware libraries."
 missing_file = { args = { file = "str" }, text = "{file} does not exist." }
