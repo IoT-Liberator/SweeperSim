@@ -88,6 +88,27 @@ extension SessionChecks {
     print("MAP_LAYER_OK registered walls, other, path, pose, four views, depth, flat top, geometry reuse")
   }
 
+  /// The model filled from made-up rows, as the block's reader and the shared
+  /// session hand them.
+  static func checkMapRows() {
+    var head = sweepersim_map_v1()
+    head.status = SWEEPERSIM_MAP_OK
+    (head.width, head.height, head.cell, head.rooms) = (2, 1, 0.05, 1)
+    var label = sweepersim_room_v1()
+    (label.id, label.column, label.cells) = (3, 1, 1)
+    var map = RobotMapModel()
+    map.take(head: head, classes: [RobotMapGrid.wall, RobotMapGrid.free], rooms: [0, 3], labels: [label])
+    precondition(map.status == .ok && map.grid?.walls == 1 && map.grid?.free == 1 && map.grid?.cellMM == 50)
+    precondition(map.rooms?.cells == [0, 3] && map.rooms?.labels == [.init(id: 3, column: 1, row: 0, cells: 1)])
+    let drawn = (map.gridRevision, map.roomsRevision)
+    map.take(head: head, classes: [RobotMapGrid.wall, RobotMapGrid.free], rooms: [0, 3], labels: [label])
+    precondition((map.gridRevision, map.roomsRevision) == drawn, "the same rows drew the map anew")
+    head.status = SWEEPERSIM_MAP_UNREADABLE
+    map.take(head: head, classes: [], rooms: [], labels: [])
+    precondition(map.status == .unreadable(reason: "unknown") && map.grid?.walls == 1 && map.rooms != nil)
+    print("MAP_ROWS_OK head, classes, rooms and labels, kept where the cells are missing")
+  }
+
   /// A map that says it comes without a pose is not waited for.
   static func checkUnplacedMap() {
     var head = sweepersim_map_v1()

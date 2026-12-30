@@ -42,6 +42,30 @@ struct RunUpdate: Sendable {
   var failure: String?
 }
 
+extension RobotMapModel {
+  /// Take the map as `SWEEPERSIM_READ_ROBOT_MAP` gives it, in one block: the
+  /// head, a pair of bytes for each cell and the room labels.
+  mutating func take(block: [UInt8]) {
+    var head = sweepersim_map_v1()
+    let headSize = MemoryLayout<sweepersim_map_v1>.size
+    guard block.count >= headSize else { return }
+    withUnsafeMutableBytes(of: &head) { $0.copyBytes(from: block[..<headSize]) }
+    let count = Int(head.width) * Int(head.height), rooms = Int(head.rooms)
+    let labelSize = MemoryLayout<sweepersim_room_v1>.stride
+    guard block.count >= headSize + 2 * count + rooms * labelSize else {
+      return take(head: head, classes: [], rooms: [], labels: [])
+    }
+    take(
+      head: head, classes: (0..<count).map { block[headSize + 2 * $0] },
+      rooms: (0..<count).map { block[headSize + 2 * $0 + 1] },
+      labels: block.withUnsafeBytes { bytes in
+        (0..<rooms).map {
+          bytes.loadUnaligned(fromByteOffset: headSize + 2 * count + $0 * labelSize, as: sweepersim_room_v1.self)
+        }
+      })
+  }
+}
+
 /// Makes a run's rows into what the window draws. It belongs to the run's
 /// reading thread.
 struct RunTranslation {

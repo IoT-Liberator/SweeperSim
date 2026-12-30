@@ -116,13 +116,10 @@ struct RobotMapModel: Equatable, Sendable {
   /// Virtual seconds of the newest change.
   var time: Double?
 
-  /// Take the map as `SWEEPERSIM_READ_ROBOT_MAP` gives it: the head, the
-  /// cells and the room labels.
-  mutating func take(block: [UInt8]) {
-    var head = sweepersim_map_v1()
-    let headSize = MemoryLayout<sweepersim_map_v1>.size
-    guard block.count >= headSize else { return }
-    withUnsafeMutableBytes(of: &head) { $0.copyBytes(from: block[..<headSize]) }
+  /// Take the map's rows: the head, the class and the room of each of its
+  /// cells and the room labels. Where the cells are not all there, only the
+  /// head's status is taken.
+  mutating func take(head: sweepersim_map_v1, classes: [UInt8], rooms ids: [UInt8], labels: [sweepersim_room_v1]) {
     let t = Double(head.ns) / 1e9
     time = t
     unplaced = rowText(head.why) == "unplaced"
@@ -135,31 +132,24 @@ struct RobotMapModel: Equatable, Sendable {
       status = .unreadable(reason: why.isEmpty ? "unknown" : why)
     }
     let width = Int(head.width), height = Int(head.height), count = width * height
-    let labelSize = MemoryLayout<sweepersim_room_v1>.stride
-    guard block.count >= headSize + 2 * count + Int(head.rooms) * labelSize else { return }
+    guard classes.count == count, ids.count == count, labels.count == Int(head.rooms) else { return }
     if count == 0 {
       grid = nil
     } else {
       let corner = SIMD2(head.left, head.bottom) * 1000, cell = head.cell * 1000
-      let cells = (0..<count).map { block[headSize + 2 * $0] }
-      if grid.map({ $0.cells != cells || $0.cornerMM != corner || $0.cellMM != cell || $0.width != width }) ?? true {
+      if grid.map({ $0.cells != classes || $0.cornerMM != corner || $0.cellMM != cell || $0.width != width }) ?? true {
         grid = RobotMapGrid(
-          t: t, cornerMM: corner, cellMM: cell, width: width, height: height, cells: cells,
-          walls: cells.count { $0 == RobotMapGrid.wall }, free: cells.count { $0 == RobotMapGrid.free })
+          t: t, cornerMM: corner, cellMM: cell, width: width, height: height, cells: classes,
+          walls: classes.count { $0 == RobotMapGrid.wall }, free: classes.count { $0 == RobotMapGrid.free })
         gridRevision += 1
       }
     }
     var divided: RobotMapRooms?
     if let grid, head.rooms > 0 {
-      let labels = (0..<Int(head.rooms)).map { i -> RobotMapRooms.Label in
-        var label = sweepersim_room_v1()
-        let start = headSize + 2 * count + i * labelSize
-        withUnsafeMutableBytes(of: &label) { $0.copyBytes(from: block[start..<start + labelSize]) }
-        return .init(id: Int(label.id), column: Int(label.column), row: Int(label.row), cells: Int(label.cells))
-      }
       divided = RobotMapRooms(
         cornerMM: grid.cornerMM, cellMM: grid.cellMM, width: width, height: height,
-        cells: (0..<count).map { block[headSize + 2 * $0 + 1] }, labels: labels)
+        cells: ids,
+        labels: labels.map { .init(id: Int($0.id), column: Int($0.column), row: Int($0.row), cells: Int($0.cells)) })
     }
     if divided != rooms {
       rooms = divided

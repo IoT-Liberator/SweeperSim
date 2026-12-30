@@ -36,6 +36,7 @@ struct SessionChecks {
     checkRaysOnPaleFloor()
     checkMapLayer()
     checkRooms()
+    checkMapRows()
     checkUnplacedMap()
     checkTraceDemand()
     checkMiddleMap()

@@ -44,7 +44,7 @@ extension SessionChecks {
     let backdrop = SceneBackdrop(theme: .day, mesh: false)
     var held = PointCloud()
     held.append(many)
-    layer.update(held, depth: top, backdrop: backdrop)
+    layer.update(held.drawn, depth: top, backdrop: backdrop)
     let nodes = layer.root.childNodes
     precondition(nodes.count == 2 && !layer.root.isHidden)
     let full = nodes[0].geometry!, last = nodes[1].geometry!
@@ -56,21 +56,42 @@ extension SessionChecks {
     // From above over everything, as the echo points; obliquely hidden behind.
     precondition(!full.materials[0].readsFromDepthBuffer)
     held.append([point(1, 1, 0)])
-    layer.update(held, depth: LidarDepth(height: 0.09, toCamera: SIMD3(0, -0.8, 0.6), overhead: false), backdrop: backdrop)
+    layer.update(held.drawn, depth: LidarDepth(height: 0.09, toCamera: SIMD3(0, -0.8, 0.6), overhead: false), backdrop: backdrop)
     precondition(layer.root.childNodes[0].geometry === full && full.materials[0].readsFromDepthBuffer)
     precondition(layer.root.childNodes[1].geometry !== last)
     let grown = layer.root.childNodes[1].geometry!
     // Hidden, it keeps what it built.
     layer.update(nil, depth: top, backdrop: backdrop)
-    layer.update(held, depth: top, backdrop: backdrop)
+    layer.update(held.drawn, depth: top, backdrop: backdrop)
     precondition(layer.root.childNodes[1].geometry === grown && layer.root.childNodes[0].geometry === full)
     held.clear()
     held.append(Array(many[..<3]))
-    layer.update(held, depth: top, backdrop: backdrop)
+    layer.update(held.drawn, depth: top, backdrop: backdrop)
     precondition(layer.root.childNodes.count == 1 && layer.root.childNodes[0].geometry!.elements[0].primitiveCount == 3)
 
+    checkCloudRows(many)
     try checkCloudFrames()
     print("POINT_CLOUD_OK chunks of \(size), kept and cleared as told, seen on the floor, hidden by a wall")
+  }
+
+  /// The layer asks for the rows of a chunk that changed, and of no other.
+  @MainActor private static func checkCloudRows(_ made: [sweepersim_cloud_point_v1]) {
+    let size = PointCloud.chunkSize
+    var asked = [Int]()
+    let layer = CloudLayer(), backdrop = SceneBackdrop(theme: .day, mesh: false)
+    let top = LidarDepth(height: 0.09, toCamera: SIMD3(0, 0, 1), overhead: true)
+    func show(_ count: Int, generation: Int = 0) -> [Int] {
+      asked = []
+      let rows = CloudRows(generation: generation, count: count) { from in
+        asked.append(from)
+        return made[from..<min(count, from + size)]
+      }
+      layer.update(rows, depth: top, backdrop: backdrop)
+      return asked
+    }
+    precondition(show(size + 3) == [0, size] && show(size + 3) == [])
+    precondition(show(size + 10) == [size] && layer.root.childNodes[1].geometry!.elements.count == 2)
+    precondition(show(3, generation: 1) == [0] && layer.root.childNodes.count == 1)
   }
 
   /// Whole frames: a patch of points shows in its colour from above and
@@ -109,7 +130,7 @@ extension SessionChecks {
         }
       }
       precondition(!seen(backdrop.cloud, 0.6, 0.9), "a cloud is drawn while it is not shown")
-      view.cloud = cloud
+      view.cloud = cloud.drawn
       precondition(seen(backdrop.cloud, 0.6, 0.9), "no point on the floor, overhead \(overhead)")
       precondition(seen(backdrop.mirrored, 0.8, 1.2), "no mirrored point, overhead \(overhead)")
       precondition(seen(backdrop.cloud, 1.09, 0.5) == overhead, "the wall, overhead \(overhead)")
