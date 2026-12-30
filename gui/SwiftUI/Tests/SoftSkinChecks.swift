@@ -29,14 +29,6 @@ extension SessionChecks {
     let bounds = mesh.boundingBox
     precondition(bounds.min.x < 0.85 && bounds.max.x > 3.75 && bounds.max.z > 0.55)
 
-    // On attachment the actual session's loader must replace the old
-    // preview, even if it is still waiting for its first live sample.
-    let live = Snapshots(runtime: try NativeRuntime.open(library: url))
-    try Data(xml.replacingOccurrences(of: "1.3 2", with: "1.4 2").utf8).write(to: file)
-    layer.reader = live
-    precondition(live.wantsSkin)
-    let newMin = root.childNodes[0].boundingBox.min.x
-    precondition(abs(newMin - bounds.min.x - 0.1) < 1e-5, "Stale pre-run preview")
     let oversized = xml + String(repeating: " ", count: 1 << 20)
     for (contents, element) in [(oversized, "<soft>"), (xml.replacingOccurrences(of: "0.022", with: "0"), "upholstery")] {
       try Data(contents.utf8).write(to: file)
@@ -48,17 +40,22 @@ extension SessionChecks {
         precondition(reason.contains(file.lastPathComponent) && reason.contains(element), reason)
       }
     }
-    print("SOFT_PREVIEW_OK attached runtime, updated scene, oversized XML, file and element diagnostics")
+    print("SOFT_PREVIEW_OK oversized XML, file and element diagnostics")
 
-    let told = Snapshots()
+    let told = SoftSkinFeed()
     layer.reader = told
     precondition(!layer.refresh(), "A run that told nothing replaced the preview")
-    func triangle(_ x: Float) -> [Float] { [1, x, 2, 0.15, 1, 2, 0.1, 1, 2.1, 0.1] }
-    told.tell(skin: triangle(0.9))
+    func triangle(_ x: Float) -> [sweepersim_triangle_v1] {
+      var row = sweepersim_triangle_v1()
+      let floats: [Float] = [1, x, 2, 0.15, 1, 2, 0.1, 1, 2.1, 0.1]
+      withUnsafeMutableBytes(of: &row) { out in floats.withUnsafeBytes { out.copyMemory(from: $0) } }
+      return [row]
+    }
+    told.tell(triangle(0.9))
     precondition(layer.refresh() && !layer.refresh())
     let node = root.childNodes[0]
     precondition(abs(node.boundingBox.min.x - 0.9) < 1e-6)
-    told.tell(skin: triangle(0.84))
+    told.tell(triangle(0.84))
     precondition(layer.refresh() && abs(node.boundingBox.min.x - 0.84) < 1e-6)
     layer.reader = nil
     precondition(!layer.refresh() && node.geometry != nil)

@@ -8,11 +8,11 @@ extension SessionChecks {
   /// and obliquely, over a grid and over a meshed scene, with every kind of
   /// ray, one of them mirrored by glass.
   @MainActor static func checkSceneFrames(runtime: URL) throws {
-    let trace = TraceLibrary.load(runtime)
+    let projection = ScanProjection(runtime)
     let packaged = try SceneFile.read(from: URL(fileURLWithPath: "scenes/bathroom/bathroom.json"), runtime: runtime)
     precondition(packaged.hasDisplay)
     let grid = madeUpScene()
-    let history = ScanHistory(api: trace)
+    let history = ScanHistory(api: projection)
     history.setBeams((0..<360).map { bin in
       let angle = Double(bin) * .pi / 180
       let x = 1 + 0.8 * cos(angle), y = 1 + 0.8 * sin(angle)
@@ -55,7 +55,7 @@ extension SessionChecks {
   /// A tilted robot's rays, the fan, the echoes, the mirrored path and the
   /// live beam go where the light went, not level at the lens's height.
   @MainActor static func checkTiltedRays(runtime: URL) throws {
-    let history = ScanHistory(api: TraceLibrary.load(runtime))
+    let history = ScanHistory(api: ScanProjection(runtime))
     // Ahead the lens looks down and the rays end on the floor.
     history.setBeams((0..<9).map { bin in
       Beam(tick: UInt64(bin + 1), bin: bin, ox: 1, oy: 1, oz: 0.1, x: 1.8, y: 1 + Double(bin) * 0.02, z: 0,
@@ -65,10 +65,10 @@ extension SessionChecks {
     let renderer = SceneRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: nil)
     renderer.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     defer { renderer.show(onScreen: false) }
-    let snapshots = Snapshots(), source = PoseSource()
+    let snapshots = ToldPlace(), source = PoseSource()
     source.attach(snapshots)
     // Nose down by 0.07 rad, the head ahead.
-    snapshots.tell(truth: BrushTruth(run: 1, sequence: 1, ticks: 1, x: 1, y: 1, pitch: 0.07, scannerX: 1, scannerY: 1,
+    snapshots.truth = (BrushTruth(run: 1, sequence: 1, ticks: 1, x: 1, y: 1, pitch: 0.07, scannerX: 1, scannerY: 1,
                                      scannerZ: 0.1, flags: 1, bins: 9))
     let camera = SceneProjection(
       sceneFile: scene, size: CGSize(width: 800, height: 600), pose: [1, 1, 0], quarter: 0, overhead: false,
@@ -133,14 +133,14 @@ extension SessionChecks {
     defer { renderer.show(onScreen: false) }
 
     // The brush flags of the physics steps reach the feed with their time.
-    let history = PhysicsHistory()
-    history.attach(library: runtime, packaged: runtime)
+    let own = OwnView(runtime), history = PhysicsHistory()
+    history.show(own.borrowed)
     var step = PhysicsV1(abi: 1, run: 1, sequence: 1, ticks: PhysicsV1.stepTicks, flags: 1 << 7 | 1 << 8,
                          model: mesh.profile)
-    history.append([step], lost: 0)
+    own.push(step, into: history)
     step.sequence = 2
     step.ticks += 72_000_000
-    history.append([step], lost: 0)
+    own.push(step, into: history)
     let brushes = BrushLayer()
     brushes.controls = BrushControls(try RobotCatalog.robot(record.name).geometry)
     brushes.attach(history.shared)
@@ -148,14 +148,14 @@ extension SessionChecks {
     let fed = brushes.feed.sample!
     precondition(fed.on == SIMD2(1, 1) && abs(fed.seconds.y - 1) < 1e-9, "\(fed)")
 
-    let snapshots = Snapshots()
+    let snapshots = ToldPlace()
     let source = PoseSource()
     source.attach(snapshots)
     let camera = SceneProjection(
       sceneFile: grid, size: CGSize(width: 800, height: 600), pose: [1, 1, 0], quarter: 0, overhead: false,
       zoom: 1, pan: .zero, follow: false)
     let view = SceneViewport(
-      sceneFile: grid, camera: camera, pose: [1, 1, 0], history: ScanHistory(api: TraceLibrary.load(runtime)!),
+      sceneFile: grid, camera: camera, pose: [1, 1, 0], history: ScanHistory(api: ScanProjection(runtime)!),
       emitted: 0, showRays: false, showHits: false, showTrail: false, source: source, changedParts: [:],
       brushes: brushes)
     renderer.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
@@ -165,7 +165,7 @@ extension SessionChecks {
     let brush = renderer.scene!.rootNode.childNode(withName: "SideA", recursively: true)!
     func angle() -> Float { atan2(brush.simdTransform.columns.0.y, brush.simdTransform.columns.0.x) }
     func frame(_ sequence: UInt64, ticks: UInt64) -> Float {
-      snapshots.tell(truth: BrushTruth(run: 1, sequence: sequence, ticks: ticks, x: 1, y: 1))
+      snapshots.truth = (BrushTruth(run: 1, sequence: sequence, ticks: ticks, x: 1, y: 1))
       renderer.drawFrame(view)
       _ = renderer.snapshot()
       return angle()
@@ -206,7 +206,7 @@ extension SessionChecks {
         sceneFile: scene, size: CGSize(width: 800, height: 600), pose: [1, 1, 0], quarter: 0, overhead: overhead,
         zoom: 1, pan: .zero, follow: false)
       renderer.drawFrame(SceneViewport(
-        sceneFile: scene, camera: camera, pose: [1, 1, 0], history: ScanHistory(api: TraceLibrary.load(runtime)!),
+        sceneFile: scene, camera: camera, pose: [1, 1, 0], history: ScanHistory(api: ScanProjection(runtime)!),
         emitted: 0, showRays: false, showHits: false, showTrail: false, changedParts: [:]))
     }
     draw(overhead: false)
@@ -225,10 +225,10 @@ extension SessionChecks {
   /// The engine's marks reach the floor as one trace for every blade.
   @MainActor private static func checkBladeTraces(runtime: URL, model: UInt32, controls: BrushControls) throws {
     precondition(MemoryLayout<NativeView.Sweep>.stride == 120, "not the engine's mark")
-    let history = PhysicsHistory()
-    history.attach(library: runtime, packaged: runtime)
+    let own = OwnView(runtime), history = PhysicsHistory()
+    history.show(own.borrowed)
     var step = PhysicsV1(abi: 1, run: 1, sequence: 1, ticks: PhysicsV1.stepTicks, flags: 1 << 8, model: model)
-    history.append([step], lost: 0)
+    own.push(step, into: history)
     let brushes = BrushLayer()
     brushes.controls = controls
     brushes.attach(history.shared)
@@ -236,9 +236,8 @@ extension SessionChecks {
     for n in 0...3 {
       step.sequence += 1
       step.ticks += 1_200_000
-      history.append([step], lost: 0)
-      history.observe([BrushTruth(run: 1, sequence: UInt64(n + 1), ticks: step.ticks,
-                                  x: 1 + Double(n) * 0.013, y: 1)])
+      own.push(step, into: history)
+      own.observe(BrushTruth(run: 1, sequence: UInt64(n + 1), ticks: step.ticks, x: 1 + Double(n) * 0.013, y: 1))
       brushes.collect(history)
     }
     var marks = [NativeView.Sweep](repeating: .init(), count: 256), range = NativeView.SweepRange()
@@ -255,5 +254,51 @@ extension SessionChecks {
     let drawn = brushes.tips.root.childNodes.reduce(0) { $0 + ($1.geometry?.elements[0].primitiveCount ?? 0) }
     let joined = marks[1..<count].filter { $0.join & 2 != 0 }.count
     precondition(drawn == 2 * blades * joined, "\(drawn) triangles for \(blades) blades, \(joined) marks")
+  }
+}
+
+/// The true place as a check tells it.
+private final class ToldPlace: TruePlace, @unchecked Sendable {
+  var truth: BrushTruth?
+}
+
+/// A physics view of the check's own, in place of the one a run keeps.
+@MainActor private final class OwnView {
+  private typealias Create = @convention(c) () -> OpaquePointer
+  private typealias Free = @convention(c) (OpaquePointer) -> Void
+  private typealias Push = @convention(c) (OpaquePointer, UnsafeRawPointer, UInt32, UInt64) -> Int32
+  private typealias Observe = @convention(c) (
+    OpaquePointer, Double, Double, Double, Double, Double, Double, Double) -> Int32
+
+  private let library: URL
+  private let view: OpaquePointer
+  private let free: Free, pushCall: Push, observeCall: Observe
+
+  init(_ library: URL) {
+    let handle = AppLibrary.handle(library)!
+    func symbol<T>(_ name: String, _: T.Type) -> T {
+      unsafeBitCast(dlsym(handle, "sweepersim_native_view_\(name)_v1")!, to: T.self)
+    }
+    self.library = library
+    view = symbol("create", Create.self)()
+    free = symbol("free", Free.self)
+    pushCall = symbol("push", Push.self)
+    observeCall = symbol("observe_3d", Observe.self)
+  }
+
+  deinit { free(view) }
+
+  var borrowed: NativeView { NativeView(library: library) { [self] in view }! }
+
+  func push(_ step: PhysicsV1, into history: PhysicsHistory) {
+    var step = step
+    precondition(withUnsafePointer(to: &step) { pushCall(view, $0, 1, 0) } >= 0)
+    history.update(lost: 0, eventsLost: 0)
+  }
+
+  func observe(_ place: BrushTruth) {
+    _ = observeCall(
+      view, Double(place.ticks) / 72_000_000, place.x, place.y, place.yaw, place.floorZ + place.z, place.roll,
+      place.pitch)
   }
 }

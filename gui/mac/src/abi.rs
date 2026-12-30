@@ -41,3 +41,44 @@ pub unsafe fn answer(
     }
     status
 }
+
+/// Does `act`; `out` hears only why it was not done.
+///
+/// # Safety
+/// As [`answer`].
+pub unsafe fn status(
+    out: Option<Write>,
+    user: *mut c_void,
+    act: impl FnOnce() -> Result<(), String>,
+) -> i32 {
+    let (status, said) = match catch_unwind(AssertUnwindSafe(act)) {
+        Ok(Ok(())) => return 0,
+        Ok(Err(refused)) => (1, refused),
+        Err(_) => (-1, "the app panicked".into()),
+    };
+    if let Some(out) = out {
+        // SAFETY: the caller's `out` takes `user` and the bytes for the call.
+        unsafe { out(user, said.as_ptr(), said.len()) };
+    }
+    status
+}
+
+/// Hands the text `make` gives to `out`.
+///
+/// # Safety
+/// As [`answer`].
+pub unsafe fn answer_text(
+    out: Option<Write>,
+    user: *mut c_void,
+    make: impl FnOnce() -> String,
+) -> i32 {
+    let (status, said) = match catch_unwind(AssertUnwindSafe(make)) {
+        Ok(text) => (0, text),
+        Err(_) => (-1, "the app panicked".into()),
+    };
+    if let Some(out) = out {
+        // SAFETY: the caller's `out` takes `user` and the bytes for the call.
+        unsafe { out(user, said.as_ptr(), said.len()) };
+    }
+    status
+}

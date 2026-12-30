@@ -44,6 +44,8 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 ### Changes to know before you upgrade
 
 - Recordings differ from 0.2.0 because of the sensors' noise. Runs are still repeatable: the same seed gives the same run.
+- The macOS app now keeps only the newest ten recordings it made by itself, those of 0.2.0 included; older ones are deleted when a run starts. Before upgrading, copy elsewhere or rename what you want to keep.
+- On macOS, a chip that halts on the MCU bench leaves the run open and paused, with its registers; Reset starts it again.
 - The scan's CSV has the same columns on every system, those of the Mac app.
 - The Linux and Windows apps keep a [log of each run](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/telemetry.md#what-the-apps-write), the newest ten.
 - The Linux app no longer has `--isometric`: the isometric view is the first one shown.

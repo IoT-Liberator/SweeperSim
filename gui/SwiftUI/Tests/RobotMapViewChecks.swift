@@ -178,7 +178,7 @@ extension SessionChecks {
   }
 
   /// Which views make the MCU's transfers be recorded, and how the spans
-  /// without are kept.
+  /// without are read.
   static func checkTraceDemand() {
     func wanted(_ focus: Bool, _ simulation: Bool, _ shown: Bool) -> Bool {
       TraceGaps.wanted(focusScreen: focus, simulationScreen: simulation, analyzerShown: shown)
@@ -187,16 +187,9 @@ extension SessionChecks {
     precondition(wanted(false, true, true), "the analyzer or bytes tab on screen")
     precondition(!wanted(false, true, false), "a console tab of the narrow dock, or no analyzer")
     precondition(!wanted(false, false, true), "3D Model covers the dock")
-    var spans = TraceGaps()
-    spans.start(at: 5)
-    precondition(spans.isEmpty)
-    spans.stop(at: 0)
-    spans.stop(at: 3)
-    precondition(spans.gaps == [.init(from: 0, to: nil)] && spans.interrupts(1, 2))
-    spans.start(at: 10)
-    spans.stop(at: 20)
-    spans.start(at: 30)
-    precondition(spans.gaps == [.init(from: 0, to: 10), .init(from: 20, to: 30)])
+    let open = TraceGaps(gaps: [.init(from: 0, to: nil)])
+    precondition(open.interrupts(1, 2) && TraceGaps().isEmpty)
+    let spans = TraceGaps(gaps: [.init(from: 0, to: 10), .init(from: 20, to: 30)])
     precondition(spans.interrupts(15, 25) && !spans.interrupts(11, 19) && !spans.interrupts(31, 40))
     precondition(spans.begun(from: 0, before: 25).map(\.from) == [20, 0])
     print("TRACE_DEMAND_OK views, gaps")

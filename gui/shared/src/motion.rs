@@ -42,6 +42,11 @@ impl Motion {
         self.floor.take(&self.view);
     }
 
+    /// The view itself, for the reading functions of view.h.
+    pub fn view(&mut self) -> &mut View {
+        &mut self.view
+    }
+
     pub fn stats(&self) -> Stats {
         self.view.stats()
     }

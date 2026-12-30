@@ -56,3 +56,8 @@ struct TwinCallout: Decodable, Identifiable {
   var id: String { name }
   var target: CGPoint { CGPoint(x: at[0], y: at[1]) }
 }
+
+/// A command of the robot's phone app that a run takes.
+struct PhoneCommand: Decodable, Sendable, Identifiable {
+  let id, title: String
+}

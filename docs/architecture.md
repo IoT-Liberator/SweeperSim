@@ -23,7 +23,7 @@ The session picks the class by the board that the description names (`sim:board`
 
 Time inside the engine counts 1/72,000,000 s, the clock of the S50's microcontroller. Other chips convert at their own border; everything outside sees nanoseconds.
 
-The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h). The Mac app loads one library, `gui/mac`, which exports them and, in [`words.h`](../gui/mac/words.h), the values `gui/shared` words for the window. The GTK and WinUI apps use the same session from Rust. The MCP server keeps one process for each session, to contain a crash. What is derived from a run is worked out once, in `derived/`.
+The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h). The Mac app loads one library, `gui/mac`, which exports them; in [`words.h`](../gui/mac/words.h), the values `gui/shared` words for the window; and in [`app.h`](../gui/mac/app.h), the session of `gui/shared` behind one handle. The GTK and WinUI apps use the same session from Rust. The MCP server keeps one process for each session, to contain a crash. What is derived from a run is worked out once, in `derived/`.
 
 ## Threads
 

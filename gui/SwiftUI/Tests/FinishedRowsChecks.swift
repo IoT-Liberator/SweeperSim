@@ -27,7 +27,7 @@ func checkFinishedRows(runtime: URL) throws {
   (told.part, told.selection) = (.detail, "usart2")
   precondition(words.mcu([McuLine].self, told)!.contains { $0.name == "SR" })
   (told.part, told.selection) = (.latest, "spi2")
-  told.events = [TraceLibrary.Row(tick: 72_000, channel: 4, a: 0x75, b: 0xD1)]
+  told.events = [McuEvent(tick: 72_000, channel: 4, a: 0x75, b: 0xD1)]
   let latest = words.mcu([String].self, told)!
   precondition(latest.count == 1 && latest[0].hasSuffix("75 D1"), "\(latest)")
   told.part = .diagram
@@ -73,7 +73,7 @@ func checkFinishedRows(runtime: URL) throws {
   precondition(imu.hasPrefix("IMU 100 Hz") && imu.contains("7.0 / 360"), imu)
   precondition(page(.sensors(row, bench: nil, callouts: callouts)).contains(bumper.name))
   precondition(page(.counters(["b": "2", "a": "1"])).hasPrefix("a"))
-  precondition(page(.power(Electrical())).hasPrefix(L.inspectorPowerEpoch))
+  precondition(page(.power(SweeperSimViewElectricalV1())).hasPrefix(L.inspectorPowerEpoch))
 
   var run = RunInput()
   (run.board, run.motor, run.running, run.asked, run.reached) = (true, true, true, 0, 7.5)
@@ -88,7 +88,7 @@ func checkFinishedRows(runtime: URL) throws {
   var mcu = McuInput(part: .card)
   mcu.facts.board = robot.boardNames
   mcu.bench = BenchState(row: sweepersim_mcu_v1())
-  mcu.events = (0..<104).map { TraceLibrary.Row(tick: UInt64($0), channel: UInt64($0 % 12 + 1), a: 1, b: 2) }
+  mcu.events = (0..<104).map { McuEvent(tick: UInt64($0), channel: UInt64($0 % 12 + 1), a: 1, b: 2) }
   func time(_ name: String, _ call: () -> Void) {
     let start = ContinuousClock.now
     for _ in 0..<200 { call() }

@@ -2,8 +2,50 @@
 import Foundation
 
 // What the three-step session screen chooses (the scene is `SceneLibrary`'s
-// choice; the robot and the two processors are here), and what the engine is
+// choice; the robot and the two processors are here), and what the session is
 // asked to run for it.
+
+/// What a session is asked to run: the settings of `sweepersim_app_do_v1`'s
+/// "start".
+struct SessionRequest: Equatable, Sendable {
+  enum Kind: Sendable {
+    /// The emulated board.
+    case board
+    /// Firmware libraries on this computer.
+    case firmware
+    /// The MCU alone, driven by hand.
+    case bench
+  }
+  var kind: Kind
+  var robot: String
+  var scene: URL
+  /// The maker's or the user's own MCU image.
+  var flash: URL?
+  /// The emulated Linux: its boot directory and kernel, or its flash image.
+  var boot, kernel, linuxImage: URL?
+  /// Libraries: one for the whole robot, or each in its processor's place.
+  var whole, mcu, nav: URL?
+  /// The navigation library takes the Linux processor's place on the board.
+  var linuxLibrary = false
+  var mapSaving = false
+  /// A new telemetry file of the user's own; nil records where runs are recorded.
+  var record: URL?
+  /// The electrical channels of an emulated board too.
+  var recordPower = false
+
+  var json: [String: Any] {
+    var json: [String: Any] = [
+      "robot": robot, "scene": scene.path, "linux_library": linuxLibrary, "map_saving": mapSaving,
+      "power": recordPower,
+    ]
+    let files = [
+      ("flash", flash), ("boot", boot), ("kernel", kernel), ("linux_image", linuxImage), ("whole", whole),
+      ("mcu", mcu), ("nav", nav), ("record", record),
+    ]
+    for (key, file) in files { json[key] = file?.path }
+    return json
+  }
+}
 
 /// A robot of `robots/registry.tsv`, or the one the command line names.
 struct RobotChoice: Hashable {
@@ -346,7 +388,7 @@ struct SessionSetup: Equatable {
     init(_ text: String) { errorDescription = text }
   }
 
-  /// What the engine is asked to run in `scene`.
+  /// What the session is asked to run in `scene`.
   func request(scene: URL, bundled: BundledImages) throws -> SessionRequest {
     func need(_ slot: SetupFile, _ reason: String) throws -> URL {
       guard let url = file(slot, bundled), url.isFileURL else { throw Refusal(reason) }
@@ -359,53 +401,44 @@ struct SessionSetup: Equatable {
     guard robot.engine != nil else {
       throw Refusal(robot.problem ?? L.errorRobotDescription)
     }
-    var request = SessionRequest(kind: .board, robot: robot.value, scene: scene, slots: [:])
+    var request = SessionRequest(kind: .board, robot: robot.value, scene: scene)
     if isBench && record != nil { throw Refusal(L.errorBenchNoRecord) }
     request.record = record
     request.recordPower = recordPower && isBoard
     if usesFirmware {
       request.kind = .firmware
       if usesWholeRobot {
-        request.slots["all"] = .firmwareLibrary(try need(.robotLibrary, L.errorNoRobotLibrary))
+        request.whole = try need(.robotLibrary, L.errorNoRobotLibrary)
       } else {
-        if let motion = robot.motion {
-          request.slots[motion.slot] = .firmwareLibrary(try need(.mcuLibrary, noMCU))
-        }
-        if let linux = robot.linux {
-          request.slots[linux.slot] = .firmwareLibrary(try need(.navigationLibrary, noNavigation))
-        }
+        if robot.motion != nil { request.mcu = try need(.mcuLibrary, noMCU) }
+        if robot.linux != nil { request.nav = try need(.navigationLibrary, noNavigation) }
       }
       return request
-    }
-    // The maker's image of the bundle, or the user's own.
-    func mcuFlash() throws -> SlotFile {
-      if let mcuImage { return .image(mcuImage) }
-      return .vendorImage(try need(.mcuImage, noFlash))
     }
     if isBench {
       request.kind = .bench
-      if let motion = robot.motion { request.slots[motion.slot] = try mcuFlash() }
+      if robot.motion != nil { request.flash = try need(.mcuImage, noFlash) }
       return request
     }
 
-    let frameworks = bundled.frameworks ?? URL(fileURLWithPath: "/")
-    request.unicornLibrary = frameworks.appendingPathComponent("libunicorn.2.dylib")
-    request.shimDirectory = frameworks
     request.mapSaving = mapSaving && offersMapSaving
-    if let linux = robot.linux {
+    if robot.linux != nil {
       if effectiveAP == .library {
-        request.slots[linux.slot] = .registerLibrary(try need(.navigationLibrary, noNavigation))
+        request.nav = try need(.navigationLibrary, noNavigation)
+        request.linuxLibrary = true
       } else if linuxFiles.contains(.linuxImage) {
-        request.slots[linux.slot] = .flashImage(try need(.linuxImage, L.errorNoLinuxImage))
+        request.linuxImage = try need(.linuxImage, L.errorNoLinuxImage)
       } else {
-        request.slots[linux.slot] = .bootDirectory(
-          try need(.bootDirectory, L.errorNoBoot),
-          kernel: linuxFiles.contains(.kernel) ? self[chosen: .kernel] : nil)
+        request.boot = try need(.bootDirectory, L.errorNoBoot)
+        request.kernel = linuxFiles.contains(.kernel) ? self[chosen: .kernel] : nil
       }
     }
-    if let motion = robot.motion {
-      request.slots[motion.slot] = effectiveMCU == .library
-        ? .registerLibrary(try need(.mcuLibrary, noMCU)) : try mcuFlash()
+    if robot.motion != nil {
+      if effectiveMCU == .library {
+        request.mcu = try need(.mcuLibrary, noMCU)
+      } else {
+        request.flash = try need(.mcuImage, noFlash)
+      }
     }
     return request
   }

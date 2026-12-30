@@ -43,18 +43,22 @@ extension SessionChecks {
     func board(_ setup: SessionSetup, _ bundled: BundledImages) throws -> SessionRequest {
       let request = try setup.request(scene: scene, bundled: bundled)
       precondition(request.kind == .board && request.scene == scene && request.robot == "roborock_s50")
-      precondition(request.shimDirectory == scratch && request.unicornLibrary?.lastPathComponent == "libunicorn.2.dylib")
       return request
     }
-    /// The library of each slot, and the robot.
+    /// The files a request gives, by their names in it.
+    func files(_ request: SessionRequest) -> [String: String] {
+      var given = request.json.compactMapValues { $0 as? String }
+      given["robot"] = nil
+      given["scene"] = nil
+      return given
+    }
+    /// The libraries, and the robot.
     func firmware(_ setup: SessionSetup, _ bundled: BundledImages) throws -> ([String: String], String) {
       let request = try setup.request(scene: scene, bundled: bundled)
-      precondition(request.kind == .firmware && request.scene == scene && request.seconds == 0)
-      return (request.slots.mapValues(\.file.path), request.robot)
+      precondition(request.kind == .firmware && request.scene == scene)
+      return (files(request), request.robot)
     }
-    let vendor = SlotFile.vendorImage(URL(fileURLWithPath: "/images/flash"))
-    let bundledLinux = SlotFile.bootDirectory(
-      URL(fileURLWithPath: "/images/linux", isDirectory: true), kernel: nil)
+    let vendor = "/images/flash", bundledLinux = "/images/linux"
     let flash = scratch.appendingPathComponent("my flash.bin")
     let kernel = scratch.appendingPathComponent("my kernel")
     let linux = scratch.appendingPathComponent("my linux", isDirectory: true)
@@ -63,17 +67,17 @@ extension SessionChecks {
 
     // Emulated + emulated: bundled, then chosen files.
     var b = try board(oem, full)
-    precondition(b.slots == ["ap": bundledLinux, "mcu": vendor] && !b.mapSaving)
+    precondition(files(b) == ["boot": bundledLinux, "flash": vendor] && !b.mapSaving)
     oem[chosen: .kernel] = kernel
     oem[chosen: .mcuImage] = flash
     oem[chosen: .bootDirectory] = linux
     oem.mapSaving = true
     b = try board(oem, full)
-    let mine = SlotFile.bootDirectory(linux, kernel: kernel)
-    precondition(b.slots == ["ap": mine, "mcu": .image(flash)] && b.mapSaving)
+    let mine = ["boot": linux.path, "kernel": kernel.path, "flash": flash.path]
+    precondition(files(b) == mine && b.mapSaving)
     // Without bundled images everything is chosen.
     b = try board(oem, bare)
-    precondition(b.slots == ["ap": mine, "mcu": .image(flash)])
+    precondition(files(b) == mine)
 
     // Emulated STM32 with a navigation library on the board.
     var mixed = SessionSetup(robot: s50, bundled: full)
@@ -83,7 +87,7 @@ extension SessionChecks {
     mixed[chosen: .navigationLibrary] = ap
     mixed.mapSaving = true
     b = try board(mixed, full)
-    precondition(b.slots == ["ap": .registerLibrary(ap), "mcu": vendor] && !b.mapSaving)
+    precondition(files(b) == ["nav": ap.path, "flash": vendor] && b.linuxLibrary && !b.mapSaving)
 
     // MCU library with the emulated R16.
     var library = SessionSetup(robot: s50, bundled: full)
@@ -91,32 +95,30 @@ extension SessionChecks {
     precondition(library.refusal(full) == L.errorNoMcuLibrary)
     library[chosen: .mcuLibrary] = stm
     b = try board(library, full)
-    precondition(b.slots == ["ap": bundledLinux, "mcu": .registerLibrary(stm)])
+    precondition(files(b) == ["boot": bundledLinux, "mcu": stm.path] && !b.linuxLibrary)
     library[chosen: .kernel] = kernel
     b = try board(library, full)
-    precondition(
-      b.slots["ap"] == .bootDirectory(URL(fileURLWithPath: "/images/linux", isDirectory: true), kernel: kernel)
-        && b.slots["mcu"] == .registerLibrary(stm))
+    precondition(files(b) == ["boot": bundledLinux, "kernel": kernel.path, "mcu": stm.path])
 
     // Libraries: the whole robot's, one for each processor, or on the board.
     var two = SessionSetup(robot: s50, bundled: bare)
     var job = try firmware(two, bare)
-    precondition(job.0 == ["ap": sweep, "mcu": sweep] && job.1 == "roborock_s50")
+    precondition(job.0 == ["nav": sweep, "mcu": sweep] && job.1 == "roborock_s50")
     two.wholeRobot = true
     two[chosen: .robotLibrary] = stm
     job = try firmware(two, bare)
-    precondition(job.0 == ["all": stm.path])
+    precondition(job.0 == ["whole": stm.path])
     two.wholeRobot = false
     two[chosen: .navigationLibrary] = ap
     two[chosen: .mcuLibrary] = stm
     job = try firmware(two, bare)
-    precondition(job.0 == ["ap": ap.path, "mcu": stm.path])
+    precondition(job.0 == ["nav": ap.path, "mcu": stm.path])
     two.libraryBoard = true
     precondition(two.refusal(bare) != nil)
     two[chosen: .navigationLibrary] = ap
     two[chosen: .mcuLibrary] = stm
     b = try board(two, bare)
-    precondition(b.slots == ["ap": .registerLibrary(ap), "mcu": .registerLibrary(stm)])
+    precondition(files(b) == ["nav": ap.path, "mcu": stm.path] && b.linuxLibrary)
 
     // The bench: the STM32 image alone.
     var bench = SessionSetup(robot: s50, bundled: full)
@@ -124,7 +126,7 @@ extension SessionChecks {
     bench.choose(ap: .none)
     precondition(bench.mcu == .emulated && bench.isBench)
     let request = try bench.request(scene: scene, bundled: full)
-    precondition(request.kind == .bench && request.slots == ["mcu": vendor])
+    precondition(request.kind == .bench && files(request) == ["flash": vendor])
 
     // The bench is the emulated MCU alone; choosing a library leaves it.
     bench.choose(mcu: .library)
@@ -224,11 +226,10 @@ extension SessionChecks {
       flashed.flashWarning
         == "The robot probably changes this file. Keep a backup of the original image.")
     b = try board(flashed, full)
-    precondition(b.slots["ap"] == .flashImage(disk) && !b.mapSaving)
+    precondition(files(b) == ["linux_image": disk.path, "flash": vendor] && !b.mapSaving)
     flashed.choose(flashed.apOptions.first { $0.files.contains(.bootDirectory) }!)
     b = try board(flashed, full)
-    precondition(b.slots["ap"] == .bootDirectory(
-      URL(fileURLWithPath: "/images/linux", isDirectory: true), kernel: kernel) && b.mapSaving)
+    precondition(files(b)["boot"] == bundledLinux && files(b)["kernel"] == kernel.path && b.mapSaving)
     precondition(RobotChoice.all[1].linux?.images.isEmpty == true)
 
     // One processor that navigates and drives: no MCU to fill, nor its circuits.
@@ -246,11 +247,11 @@ extension SessionChecks {
     var one = SessionSetup(robot: .resolve(single.path), bundled: full)
     // With one processor the example is that one.
     let example = try firmware(one, full)
-    precondition(example.0 == ["linux": generic.path], "\(example.0)")
+    precondition(example.0 == ["nav": generic.path], "\(example.0)")
     one[chosen: .navigationLibrary] = ap
     precondition(!one.offersWholeRobot)
     let singleJob = try firmware(one, full)
-    precondition(singleJob.0 == ["linux": ap.path])
+    precondition(singleJob.0 == ["nav": ap.path])
 
     // The run takes the choices between runs and shows them.
     let run = RobotRun(bundled: full)
@@ -306,21 +307,22 @@ extension SessionChecks {
     print("SESSION_SETUP_OK preselection, every combination's job, refusals, robot change, houses, persistence")
   }
 
-  /// Every set the screen offers, written as a run writes it, is one the
-  /// engine opens. The files are stand-ins: opening reads none.
-  @MainActor static func checkEveryChoiceOpens(runtime: URL) throws {
+  /// Every set the screen offers is one the session takes: it runs, or it says
+  /// that a stand-in file is not what it should be.
+  @MainActor static func checkEveryChoiceOpens(runtime: URL) async throws {
     let fm = FileManager.default
     let scratch = fm.temporaryDirectory.appendingPathComponent("opens \(UUID().uuidString)")
     try fm.createDirectory(at: scratch.appendingPathComponent("linux"), withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: scratch) }
     let file = scratch.appendingPathComponent("file")
     try Data("x".utf8).write(to: file)
-    let library = try NativeRuntime.open(library: runtime)
     let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
     let bundled = BundledImages(
       firmware: file.path, linuxRoot: scratch.appendingPathComponent("linux").path,
       frameworks: runtime.deletingLastPathComponent())
-    var opened = 0
+    var asked = 0
+    var refused = Set<String>()
+    let run = RobotRun(bundled: bundled)
     for robot in RobotChoice.all {
       var setups = [SessionSetup]()
       for processors in robot.offered {
@@ -352,23 +354,23 @@ extension SessionChecks {
               setup[chosen: slot] = file
             }
           }
-          let request = try setup.request(scene: scene, bundled: bundled)
-          var files = try RunRecording(in: scratch.appendingPathComponent("recordings"))
-          defer { files.discard() }
-          let configuration = try request.configuration(pace: 1, record: request.kind == .bench ? nil : files)
-          do {
-            let session = try EngineSession(library, configuration: configuration)
-            try session.command(.pace(1))
-          } catch {
-            preconditionFailure(
-              "\(String(decoding: configuration, as: UTF8.self)): \(error.localizedDescription)")
-          }
-          opened += 1
+          run.apply(setup)
+          run.launch(try setup.request(scene: scene, bundled: bundled))
+          try await until(within: 60) { !run.launching }
+          if let why = run.failure { refused.insert("\(robot.value): \(why)") }
+          run.stop()
+          try await until(within: 60) { !run.running }
+          asked += 1
         }
       }
     }
-    precondition(opened > RobotChoice.all.count)
-    print("CHOICES_OPEN_OK \(opened) configurations")
+    precondition(asked > RobotChoice.all.count)
+    // What the files are not, never that the session lacks something for the
+    // choice, or no reason at all.
+    let lacking = [L.errorNoFiles, L.errorNoLibraries, L.errorNoFlash, L.errorNoScene, "unknown field"]
+    let foreign = refused.filter { why in why.hasSuffix(": ") || lacking.contains { why.contains($0) } }
+    precondition(foreign.isEmpty, "\(foreign.sorted())")
+    print("CHOICES_OPEN_OK \(asked) choices, \(refused.count) stopped at a stand-in file")
   }
 
   /// A robot with a motor controller has its views whatever runs it; the pins
@@ -403,7 +405,7 @@ extension SessionChecks {
       one[chosen: .linuxImage] = image
       precondition(one.flashWarning == form.warning && form.warning != nil)
       let request = try one.request(scene: image, bundled: full)
-      precondition(request.kind == .board && request.slots == [k10.linux!.slot: .flashImage(image)])
+      precondition(request.kind == .board && request.linuxImage == image && request.flash == nil && request.mcu == nil)
       run.apply(one)
       precondition(run.hasBoard && !run.motorController && run.tellsMap && !run.consoleTakesInput)
     } else {
@@ -456,8 +458,6 @@ extension SessionChecks {
     bench.choose(ap: .none)
     precondition(bench.refusal(full) == L.errorBenchNoRecord)
 
-    let files = try RunRecording(at: record)
-    precondition(files.events == scratch.appendingPathComponent("mine.jsonl"))
-    precondition((try? RunRecording(at: record)) == nil, "a recording was written over")
+    precondition(NewRecordingOnly.events(beside: record) == scratch.appendingPathComponent("mine.jsonl"))
   }
 }

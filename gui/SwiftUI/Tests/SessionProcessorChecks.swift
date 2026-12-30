@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
-import Synchronization
 
 extension SessionChecks {
   /// This short OEM capture has no reset. Its independent pin trace gives
@@ -89,25 +88,16 @@ extension SessionChecks {
   }
 
   /// Boot the OEM image inside this process, through the path the app uses.
-  @MainActor static func checkBoard(
-    frameworks: URL, root: String, firmware: String, scene: URL, recordings: URL
-  ) async throws {
+  @MainActor static func checkBoard(frameworks: URL, root: String, firmware: String, scene: URL) async throws {
     let board = SessionRequest(
-      kind: .board, robot: "roborock_s50", scene: scene,
-      slots: [
-        "ap": .bootDirectory(URL(fileURLWithPath: root, isDirectory: true), kernel: nil),
-        "mcu": .vendorImage(URL(fileURLWithPath: firmware)),
-      ],
-      unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib"),
-      shimDirectory: frameworks, seconds: 6)
+      kind: .board, robot: "roborock_s50", scene: scene, flash: URL(fileURLWithPath: firmware),
+      boot: URL(fileURLWithPath: root, isDirectory: true))
     // The window of an app built with these images: it asks for the robot's map.
     let run = RobotRun(bundled: BundledImages(firmware: firmware, linuxRoot: root, frameworks: frameworks))
     precondition(run.hasLinux)
     // The robot's own MCU reports its pins from the reset on.
-    run.traceMCU = true
-    run.launch(
-      board, library: frameworks.appendingPathComponent("libsweepersim_mac.dylib"),
-      recordings: recordings)
+    run.viewNeedsTrace = true
+    run.launch(board)
     precondition(run.running, run.log.joined(separator: "\n"))
     func virtual() -> Double { run.virtualSeconds ?? 0 }
     try await until(within: 600) { !run.running || virtual() >= 1 }
@@ -124,10 +114,12 @@ extension SessionChecks {
       return virtual() == frozen
     }
     precondition(run.running)
+    run.togglePause()
+    // A paused run takes no key and nothing typed, as the window offers none.
     run.sendRobotKey("A")
     run.sendUART0("echo native")
-    run.togglePause()
-    try await until(within: 600) { !run.running }
+    try await until(within: 600) { !run.running || virtual() >= 6 }
+    await finish(run)
     let recorded = run.rawOutputURL!
     let telemetry = recorded.deletingPathExtension().appendingPathExtension("tlm")
     defer {
@@ -135,7 +127,7 @@ extension SessionChecks {
       try? FileManager.default.removeItem(at: telemetry)
     }
     let text = String(decoding: try Data(contentsOf: recorded), as: UTF8.self)
-    precondition(run.phase == L.phaseFinished, run.phase + "\n" + String(text.suffix(600)))
+    precondition(run.phase == L.phaseStopped, run.phase + "\n" + String(text.suffix(600)))
     let expected = [
       "Linux version 3.4.39", #""type":"state","state":"paused""#, "CONTROL_KEY key=A ack=true",
       "CONTROL_UART0 queued=12", "UART2 AP_TX=", "CLOCK {",
@@ -155,35 +147,28 @@ extension SessionChecks {
     precondition(virtual() >= 6 && run.livePose != nil)
     precondition(run.scanner == .stopped && run.scanBeams.isEmpty)
     precondition(!run.mcuLog.isEmpty && run.liveLedPwmPct != nil)
-    let traced = run.mcuRecording
     // Traced for the analyzer, recorded as a run that is not.
     let asked = [#""type":"tracing""#, #""type":"channel""#, "MCU_EVENTS", "LINUX_EVENTS", "PANEL_HIGH_PCT"]
-    precondition(asked.filter(text.contains).isEmpty && run.mcuTransfers == traced.total)
+    precondition(asked.filter(text.contains).isEmpty)
     for channel in [Channel.console, .tx, .rx, .spi, .drdy] {
-      let list = held(traced, channel)
+      let list = held(run, channel)
       precondition(!list.isEmpty, run.names.of(channel))
       precondition(zip(list, list.dropFirst()).allSatisfy { $0.tick <= $1.tick }, run.names.of(channel))
     }
-    try checkTelemetry(telemetry, drdy: held(traced, .drdy), keys: held(traced, .keys))
+    try checkTelemetry(telemetry, drdy: held(run, .drdy), keys: held(run, .keys))
     // The console channel carries the text of the MCU log lines.
     let spoken = Set(run.mcuLog.map { $0.trimmingCharacters(in: .whitespaces) })
-    let wire = String(decoding: held(traced, .console).map(\.a), as: UTF8.self)
+    let wire = String(decoding: held(run, .console).map(\.a), as: UTF8.self)
     let first = wire.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) ?? ""
     precondition(spoken.contains(first), first + " / " + (run.mcuLog.first ?? ""))
-    precondition(held(traced).first!.tick < 72_000 && held(traced).last!.tick > 5 * 72_000_000)
-    let bounded = Recording(api: traced.api)
-    bounded.limit = 1000
-    bounded.append(rows: rows((0..<2500).map { [UInt64($0), UInt64($0 % 2 == 0 ? 2 : 4), 1, 2] }))
-    precondition(bounded.total == 2500 && held(bounded).count <= 1000 && held(bounded).last?.tick == 2499)
-    precondition(bounded.count(.tx) + bounded.count(.spi) == held(bounded).count)
-    precondition(held(bounded).first?.id == 2500 - held(bounded).count)
+    precondition(held(run).first!.tick < 72_000 && held(run).last!.tick > 5 * 72_000_000)
     // The app asks for the robot's map before the first tick; six seconds
     // is before the robot's application has mapped anything.
         precondition(run.robotMap.status != nil && run.robotMap.grid == nil, "\(String(describing: run.robotMap.status))")
     print("ROBOT_MAP_BOARD_OK status \(run.robotMap.status!) at \(run.robotMap.time ?? 0) s")
     print(
-      "MCU_TRACE_OK \(traced.total) transfers from tick \(held(traced).first!.tick): "
-        + [Channel.console, .tx, .rx, .spi, .drdy].map { "\(run.names.of($0)) \(traced.count($0))" }
+      "MCU_TRACE_OK \(run.mcuTransfers) transfers from tick \(held(run).first!.tick): "
+        + [Channel.console, .tx, .rx, .spi, .drdy].map { "\(run.names.of($0)) \(held(run, $0).count)" }
         .joined(separator: ", "))
     print(
       "NATIVE_BOARD_OK \(virtual()) s in process, pause held at \(frozen) s, "
@@ -206,8 +191,7 @@ extension SessionChecks {
     try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
     let bundled = BundledImages(firmware: nil, linuxRoot: nil, frameworks: libraries)
-    try await checkCloudInPause(
-      bundled: bundled, scene: scene, runtime: runtime, into: scratch.appendingPathComponent("recordings"))
+    try await checkCloudInPause(bundled: bundled, scene: scene)
     for board in [false, true] {
       let run = RobotRun(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
@@ -216,10 +200,9 @@ extension SessionChecks {
       setup.libraryBoard = board
       run.apply(setup)
       let profile = run.robot
-      var job = try run.setup.request(scene: scene, bundled: bundled)
-      precondition(job.kind == (board ? .board : .firmware) && job.slots.keys.sorted() == ["ap", "mcu"])
-      job.seconds = board ? 0.7 : 0.6
-      run.launch(job, library: runtime, recordings: scratch.appendingPathComponent("recordings"))
+      let job = try run.setup.request(scene: scene, bundled: bundled)
+      precondition(job.kind == (board ? .board : .firmware) && job.nav != nil && job.mcu != nil)
+      run.launch(job)
       precondition(run.running, run.failure ?? run.phase)
       precondition(run.robot == profile)
       // A running session keeps its own choices.
@@ -227,9 +210,11 @@ extension SessionChecks {
       other.libraryBoard.toggle()
       run.apply(other)
       precondition(run.setup == setup)
+      try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) > 0 }
       if !board { run.sendRobotKey("A") }
-      try await until(within: 120) { !run.running }
-      precondition(run.failure == nil && run.phase == L.phaseFinished, run.failure ?? run.phase)
+      try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) >= (board ? 0.7 : 0.6) }
+      await finish(run)
+      precondition(run.failure == nil && run.phase == L.phaseStopped, run.failure ?? run.phase)
       if !board {
         let upper = 359
         precondition(run.scanBeams.count == upper + 1 && run.scanBeams.last?.bin == upper)
@@ -247,34 +232,35 @@ extension SessionChecks {
     for robot in RobotChoice.all {
       let run = RobotRun(bundled: bundled)
       run.apply(SessionSetup(robot: robot, bundled: bundled))
-      var job = try run.setup.request(scene: scene, bundled: bundled)
+      let job = try run.setup.request(scene: scene, bundled: bundled)
       precondition(job.kind == .firmware)
-      job.seconds = 3
-      run.launch(job, library: runtime, recordings: scratch.appendingPathComponent("recordings"))
+      run.speed = 4
+      run.launch(job)
+      try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) > 0 }
       run.sendRobotKey("A")
-      try await until(within: 120) { !run.running }
-      precondition(run.failure == nil && run.phase == L.phaseFinished, run.failure ?? run.phase)
+      try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) >= 3 }
+      await finish(run)
+      precondition(run.failure == nil && run.phase == L.phaseStopped, run.failure ?? run.phase)
       let moved = run.livePose.map { hypot($0.x - 2, $0.y - 2) } ?? 0
       let hits = run.scanBeams.filter { $0.distance > 0 }.count
       print(String(
         format: "ROBOT_DEMO %@ moved %.3f m, rays %d, beams %d, hits %d, scanner %@", robot.value, moved,
         run.scanBeams.count, hits, String(describing: run.scanner)))
       precondition(moved > 0.05, "\(robot.value) does not drive")
-      // The cloud was not shown: it is taken as the run ends.
-      precondition(hits == 0 || run.cloud.count > 0, "\(robot.value): echoes and no cloud")
+      // The cloud was not shown: an ended run still gives it.
+      precondition(run.cloud.count == 0)
+      run.wantsCloud = true
+      if hits > 0 { try await until(within: 20) { run.cloud.count > 0 } }
     }
   }
 
   /// Nothing of the cloud is read while it is not shown; switched on, also in a
   /// pause, it brings all since the start.
-  @MainActor private static func checkCloudInPause(bundled: BundledImages, scene: URL, runtime: URL, into: URL)
-    async throws
-  {
+  @MainActor private static func checkCloudInPause(bundled: BundledImages, scene: URL) async throws {
     let run = RobotRun(bundled: bundled)
     run.apply(SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled))
-    var job = try run.setup.request(scene: scene, bundled: bundled)
-    job.seconds = 60
-    run.launch(job, library: runtime, recordings: into)
+    run.launch(try run.setup.request(scene: scene, bundled: bundled))
+    try await until(within: 120) { (run.virtualSeconds ?? 0) > 0 }
     run.sendRobotKey("A")
     try await until(within: 120) { (run.virtualSeconds ?? 0) > 3 && run.scanBeams.contains { $0.distance > 0 } }
     run.togglePause()
@@ -311,31 +297,17 @@ extension SessionChecks {
     let image = temp.appendingPathComponent("mcu.bin")
     try Data([0, 0, 1, 0x20, 9, 0, 0, 8, 0, 0x20, 0, 0x47]).write(to: image)
 
-    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
-    let hung = SessionRequest(
-      kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 1)
-    let next = SessionRequest(
-      kind: .bench, robot: "roborock_s50", scene: scene, slots: ["mcu": .image(image)], seconds: 0)
-    let done = Mutex<String?>(nil)
-    Thread.detachNewThread {
-      do {
-        let first = try EngineSession(NativeRuntime.open(library: runtime), configuration: hung.configuration(pace: 0, record: nil))
-        var why = "started"
-        do { try first.command(.start) } catch { why = error.localizedDescription }
-        try first.command(.stop)
-        do {
-          _ = try EngineSession(
-            NativeRuntime.open(library: runtime), configuration: next.configuration(pace: 0, record: nil))
-          why = "the next run was made"
-        } catch {
-          if error.localizedDescription != why { why = "the next run: \(error.localizedDescription)" }
-        }
-        done.withLock { $0 = why }
-      } catch { done.withLock { $0 = "failed: \(error)" } }
+    let run = RobotRun()
+    func refused(_ request: SessionRequest) async throws -> String {
+      run.launch(request)
+      try await until(within: 90) { !run.running }
+      precondition(run.phase == L.phaseError, run.phase)
+      return run.failure ?? ""
     }
-    try await until(within: 90) { done.withLock { $0 } != nil }
-    let why = done.withLock { $0 }!
+    let why = try await refused(SessionRequest(kind: .firmware, robot: "roborock_s50", scene: room, whole: library))
     precondition(why.contains(library.path) && why.contains("still loading"), why)
+    let next = try await refused(SessionRequest(kind: .bench, robot: "roborock_s50", scene: room, flash: image))
+    precondition(next == why, "the next run: \(next)")
     print("HUNG_LIBRARY_OK named, and no run starts after it")
     fflush(stdout)
     try FileManager.default.removeItem(at: temp)

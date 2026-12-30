@@ -51,7 +51,7 @@ struct ModelScreen: View {
           changedParts: shown == run.robot ? run.changedParts : [:],
           sample: sample, brushes: run.brushes,
           previewDrive: brushPreview && !state.camera.label ? state.spinning : .off, slow: state.slow,
-          reader: run.running && !run.paused && sample != nil ? run.snapshots : nil,
+          reader: run.running && !run.paused && sample != nil ? run.physics : nil,
           running: run.running && !run.paused)
           .id(ObjectIdentifier(rig))
           .accessibilityElement(children: .ignore)
@@ -216,7 +216,7 @@ private struct ModelScene: NSViewRepresentable {
   let brushes: BrushLayer
   let previewDrive: BrushDrive
   let slow: Bool
-  let reader: Snapshots?
+  let reader: PhysicsHistory?
   let running: Bool
 
   func makeNSView(context: Context) -> ModelRenderer {
@@ -244,7 +244,7 @@ private struct ModelScene: NSViewRepresentable {
   private var previewTime: CFTimeInterval?
   private var camera: Binding<OrbitCamera>
   private var lastCamera: OrbitCamera?
-  private var reader: Snapshots?
+  private var reader: PhysicsHistory?
   private var link: CADisplayLink?
   private var lastMotion = 0.0
 
@@ -325,7 +325,7 @@ private struct ModelScene: NSViewRepresentable {
   }
 
   func update(camera: OrbitCamera, changedParts: [String: Bool], sample: PhysicsV1?,
-    reader: Snapshots?, running: Bool, previewDrive: BrushDrive, slow: Bool) {
+    reader: PhysicsHistory?, running: Bool, previewDrive: BrushDrive, slow: Bool) {
     self.reader = reader
     self.previewDrive = previewDrive
     previewRate = slow ? 0.1 : 1
@@ -359,7 +359,7 @@ private struct ModelScene: NSViewRepresentable {
       }
       previewTime = now
       moved = rig.display(nil, running: false, time: previewSeconds)
-    } else if let frame = reader?.physics, frame.model == rig.profile {
+    } else if let frame = reader?.newest(), frame.model == rig.profile {
       moved = rig.display(frame, running: true, time: brushes.brushTimes(at: frame))
     }
     if previewDrive.needsFrames(changed: moved) {

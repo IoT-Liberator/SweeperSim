@@ -619,7 +619,7 @@ impl Session {
         said(self.mcu_view().peripheral_detail(row))
     }
     /// The first lamp's brightness, percent, where something drives it.
-    pub(crate) fn lamp(&self) -> Option<f64> {
+    pub fn lamp(&self) -> Option<f64> {
         (self.has_registers() && self.mcu.lamp_pct >= 0.)
             .then_some(self.mcu.lamp_pct)
             .or(self.led)

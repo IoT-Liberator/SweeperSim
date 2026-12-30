@@ -8,7 +8,6 @@ struct DetailsWindow: View {
   @ObservedObject var ui: RobotUI
   /// Where the joints' history stands; the end follows the run.
   @State private var position = 1.0
-  @State private var power = PowerFollower()
   @State private var text = ""
 
   static func title(_ page: String) -> String {
@@ -46,6 +45,8 @@ struct DetailsWindow: View {
         try? await Task.sleep(for: .milliseconds(250))
       }
     }
+    .onChange(of: ui.detailsPage, initial: true) { ui.run.wantsPower = ui.detailsPage == "power" }
+    .onDisappear { ui.run.wantsPower = false }
   }
 
   private func report() -> String {
@@ -75,10 +76,8 @@ struct DetailsWindow: View {
       if run.isBench { return run.mcuRegisterText(.dump) }
       page = .counters(run.counted)
     default:
-      guard run.recordsPower, let recording = run.telemetryURL else { return L.inspectorNewRecording }
-      power.follow(recording)
-      if power.broken { return L.errorOutput(detail: recording.path) }
-      page = .power(power.latest)
+      guard run.recordsPower, let record = run.electrical else { return L.inspectorNewRecording }
+      page = .power(record)
     }
     return FinishedRows.bundled?.page(page, lidar: run.hasLidar) ?? ""
   }

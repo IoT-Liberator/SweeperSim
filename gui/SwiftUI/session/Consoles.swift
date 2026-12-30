@@ -1,86 +1,57 @@
 // SPDX-License-Identifier: Apache-2.0
-// The lines of the two consoles: the Linux console and the MCU's service
-// terminal.
-import Foundation
 
-/// The newest lines of one console, at most as many as the window keeps.
-struct ConsoleWindow: Sendable {
-  static let limit = 512
-  private var storage = [String]()
-  private(set) var total = 0
-
-  mutating func append(_ line: String) {
-    if storage.count < Self.limit {
-      storage.append(line)
-    } else {
-      storage[total % Self.limit] = line
-    }
-    total += 1
-  }
-
-  /// In order of time.
-  var lines: [String] {
-    guard total > Self.limit else { return storage }
-    let start = total % Self.limit
-    return Array(storage[start...]) + storage[..<start]
-  }
+/// What a console has beyond the lines already had, as `sweepersim_app_read_v1`
+/// gives it.
+struct ConsoleNews: Decodable {
+  /// Lines that have ended since the start of the run.
+  let total: Int
+  /// Those after the lines had that are still kept.
+  let lines: [String]
+  /// The line that has not ended, a prompt for one.
+  let waiting: String?
 }
 
 /// What a console panel shows: the newest lines, the one that waits for its
 /// end last.
 struct ShownConsole {
+  private static let limit = 512
   private(set) var lines = [String]()
   /// How many lines there have been, the waiting one included.
   private(set) var total = 0
+  /// How many of the run's lines have been taken.
+  private(set) var ended = 0
   private var waits = false
 
-  /// Add `ended` lines, the newest of `count`; `waiting` is the unfinished
-  /// line after them, empty for none and nil for the one there was.
-  mutating func append(_ ended: [String], of count: Int? = nil, waiting: String? = nil) {
-    guard !ended.isEmpty || waiting != nil else { return }
-    var kept: String?
+  /// Whether `news` changes what is shown.
+  func differs(from news: ConsoleNews) -> Bool {
+    let waiting = news.waiting.flatMap { $0.isEmpty ? nil : $0 }
+    return news.total != ended || waiting != (waits ? lines.last : nil)
+  }
+
+  mutating func take(_ news: ConsoleNews) {
     if waits {
-      kept = lines.removeLast()
+      lines.removeLast()
       total -= 1
     }
-    // Lines that ended took the waiting one with them.
-    let last = waiting ?? (ended.isEmpty ? kept : nil)
-    waits = last?.isEmpty == false
-    lines += ended
-    total += count ?? ended.count
-    if waits, let last {
-      lines.append(last)
+    lines += news.lines
+    total += news.total - ended
+    ended = news.total
+    waits = news.waiting?.isEmpty == false
+    if waits, let waiting = news.waiting {
+      lines.append(waiting)
       total += 1
     }
-    if lines.count > ConsoleWindow.limit { lines.removeFirst(lines.count - ConsoleWindow.limit) }
-  }
-}
-
-/// The MCU's service terminal as an MCU alone sends it, byte by byte.
-struct ByteTerminal {
-  /// The characters after which the line goes on in the next one, as in
-  /// `gui/shared/src/consoles.rs`.
-  private static let longest = 200
-  private var bytes = [UInt8]()
-
-  /// The line that has not ended.
-  var waiting: String {
-    var line = bytes[...]
-    while line.last == 13 || line.last == 10 { line = line.dropLast() }
-    return String(decoding: line, as: UTF8.self)
+    trim()
   }
 
-  mutating func take(_ byte: UInt8, into ended: inout ConsoleWindow) {
-    // Neither a line's end nor the rest of a character starts a line.
-    let starts = byte != 10 && byte != 13 && byte & 0xC0 != 0x80
-    if starts && bytes.count >= Self.longest {
-      ended.append(waiting)
-      bytes = []
-    }
-    bytes.append(byte)
-    if byte == 10 {
-      ended.append(waiting)
-      bytes = []
-    }
+  /// A line of the app's own, such as why a run did not start.
+  mutating func note(_ line: String) {
+    lines.insert(line, at: lines.count - (waits ? 1 : 0))
+    total += 1
+    trim()
+  }
+
+  private mutating func trim() {
+    if lines.count > Self.limit { lines.removeFirst(lines.count - Self.limit) }
   }
 }

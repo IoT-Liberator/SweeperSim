@@ -5,7 +5,7 @@ import simd
 extension SessionChecks {
   /// The live view's swept sections, coverage masks and materials, without
   /// a graphics device, renderer or reference image.
-  @MainActor static func checkBrushes(api: TraceLibrary, runtime: URL) throws {
+  @MainActor static func checkBrushes(runtime: URL) throws {
     typealias P = SIMD3<Double>
     func near(_ a: P, _ b: P) { precondition(simd_distance(a, b) < 1e-8, "\(a) vs \(b)") }
     func pose(_ t: Double, _ x: Double, yaw: Double = 0) -> BrushTruth {
@@ -107,18 +107,6 @@ extension SessionChecks {
     }
     let hubs = models.reduce(0) { $0 + $1.sides.count }
     print("BRUSH_GEOMETRY_OK \(models.count) models, \(hubs) hubs, widths and offsets, pivot, independent drives")
-
-    var held = HeldPlaces()
-    let places = [pose(0.1, 0.1), pose(0.2, 0.2)]
-    precondition(places[0].ticks < places[1].ticks && places[0].run == 1)
-    var reached = PhysicsV1(run: 1, ticks: places[0].ticks)
-    precondition(held.take(places, through: reached).map(\.x) == [0.1])
-    reached.ticks = places[1].ticks
-    precondition(held.take([], through: reached).map(\.x) == [0.2] && held.take([], through: reached).isEmpty)
-    precondition(held.take(places, through: PhysicsV1(run: 2, ticks: 0)).isEmpty, "another run's places")
-    for i in 0...256 { precondition(held.take([pose(Double(i) / 100, 0)], through: nil).isEmpty) }
-    precondition(held.take([], through: PhysicsV1(run: 1, ticks: .max)).count == 256)
-    print("HELD_PLACES_OK held until the physics reaches them, the run's own, the newest without any")
 
     let run = RobotRun()
     let layer = run.brushes, floor = layer.roller

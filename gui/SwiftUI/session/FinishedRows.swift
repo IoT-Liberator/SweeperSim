@@ -110,7 +110,7 @@ struct FinishedRows: @unchecked Sendable {
     input.flags = lidar ? SWEEPERSIM_WORDS_LIDAR : 0
     var (name, list) = ("", "")
     var live: sweepersim_live_v1?, bench: BenchState?, truth: sweepersim_truth_v1?
-    var physics: PhysicsV1?, electrical: Electrical?
+    var physics: PhysicsV1?, electrical: SweeperSimViewElectricalV1?
     switch page {
     case .chassis(let count, let lost, let events, let sample):
       (name, physics) = ("chassis", sample)
@@ -138,7 +138,7 @@ struct FinishedRows: @unchecked Sendable {
             withOptionalPointer(bench?.row) { mcu in
               withOptionalPointer(truth) { truth in
                 withOptionalPointer(physics) { physics in
-                  withOptionalPointer(electrical?.bytes) { electrical in
+                  withOptionalPointer(electrical) { electrical in
                     (input.page, input.list_json, input.live, input.mcu) =
                       (name, list, live?.assumingMemoryBound(to: sweepersim_live_v1.self),
                        mcu?.assumingMemoryBound(to: sweepersim_mcu_v1.self))
@@ -209,13 +209,12 @@ enum DetailsPage {
   case imu(sweepersim_live_v1?, bench: BenchState?, sample: PhysicsV1?, truth: BrushTruth)
   case sensors(sweepersim_live_v1?, bench: BenchState?, callouts: [TwinCallout])
   case counters([String: String])
-  case power(Electrical)
+  case power(SweeperSimViewElectricalV1)
 }
 
 /// `body` with where `value` lies, or nil without one. An array lends its
 /// elements.
 private func withOptionalPointer<T, R>(_ value: T?, _ body: (UnsafeRawPointer?) -> R) -> R {
   guard let value else { return body(nil) }
-  if let list = value as? [UInt64] { return list.withUnsafeBytes { body($0.baseAddress) } }
   return withUnsafeBytes(of: value) { body($0.baseAddress) }
 }

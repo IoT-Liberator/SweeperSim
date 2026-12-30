@@ -697,7 +697,7 @@ impl Session {
     }
 
     /// The speed the run reaches, once the engine knows it.
-    pub(crate) fn reached(&self) -> Option<f64> {
+    pub fn reached(&self) -> Option<f64> {
         (self.progress.flags & PROGRESS_SPEED != 0).then_some(self.progress.speed)
     }
 
@@ -861,5 +861,6 @@ fn seconds(ns: u64) -> f64 {
     ns as f64 / 1e9
 }
 
+mod held;
 #[cfg(test)]
 mod tests;

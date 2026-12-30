@@ -31,21 +31,22 @@ extension sweepersim_live_v1: Equatable {
 @MainActor final class RobotLive: ObservableObject {
   @Published private(set) var latest: sweepersim_live_v1?
   private var timer: AnyCancellable?
-  private var snapshots: Snapshots?
+  private var newest: (() -> sweepersim_live_v1?)?
   let bump = BumpMark()
 
-  func attach(_ snapshots: Snapshots?) {
+  /// `newest` reads the run's newest row; nil while there is no run to follow.
+  func attach(_ newest: (() -> sweepersim_live_v1?)?) {
     timer = nil
-    self.snapshots = snapshots
+    self.newest = newest
     latest = nil
     bump.take(nil)
-    guard snapshots != nil else { return }
+    guard newest != nil else { return }
     timer = Timer.publish(every: 1.0 / 10, on: .main, in: .common)
       .autoconnect().sink { [weak self] _ in self?.sample() }
   }
 
   func sample() {
-    let next = snapshots?.live
+    let next = newest?()
     if next != latest { latest = next }
     bump.take(next)
   }

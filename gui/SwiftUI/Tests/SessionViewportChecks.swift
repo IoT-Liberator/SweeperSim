@@ -279,12 +279,34 @@ extension SessionChecks {
     map.take(block: mapBlock(none))
     precondition(map.status == RobotMapStatus.none && map.pose?.valid == true && map.pose?.x == 1000)
     let run = RobotRun()
-    var told = RunUpdate()
-    told.map = map
-    run.apply(told)
+    run.robotMap = map
     precondition(run.robotMap == map)
     run.clear()
     precondition(run.robotMap == RobotMapModel())
     print("ROBOT_MAP_OK grid 3x2 of 50 and 20 mm cells, pose, path, fit, unreadable and none")
+  }
+}
+
+extension RobotMapModel {
+  /// Take a map made up as one block: the head, a pair of bytes for each cell
+  /// and the room labels.
+  mutating func take(block: [UInt8]) {
+    var head = sweepersim_map_v1()
+    let headSize = MemoryLayout<sweepersim_map_v1>.size
+    guard block.count >= headSize else { return }
+    withUnsafeMutableBytes(of: &head) { $0.copyBytes(from: block[..<headSize]) }
+    let count = Int(head.width) * Int(head.height), rooms = Int(head.rooms)
+    let labelSize = MemoryLayout<sweepersim_room_v1>.stride
+    guard block.count >= headSize + 2 * count + rooms * labelSize else {
+      return take(head: head, classes: [], rooms: [], labels: [])
+    }
+    take(
+      head: head, classes: (0..<count).map { block[headSize + 2 * $0] },
+      rooms: (0..<count).map { block[headSize + 2 * $0 + 1] },
+      labels: block.withUnsafeBytes { bytes in
+        (0..<rooms).map {
+          bytes.loadUnaligned(fromByteOffset: headSize + 2 * count + $0 * labelSize, as: sweepersim_room_v1.self)
+        }
+      })
   }
 }

@@ -176,7 +176,7 @@ impl PanelKey {
     }
 
     /// The id of its button in the description.
-    pub(crate) fn button(self) -> &'static str {
+    pub fn button(self) -> &'static str {
         ["start", "dock", "spot"][self as usize]
     }
 }

@@ -11,7 +11,7 @@ The apps write a log of a run without being asked. The MCU bench writes none.
 
 | App | For each run | Where | How long it stays |
 | --- | --- | --- | --- |
-| macOS | A recording, `linux-UUID.tlm` and `linux-UUID.jsonl`, unless you name one | `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/` | Until you delete it |
+| macOS | A recording, `linux-UUID.tlm` and `linux-UUID.jsonl`, unless you name one | `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/` | The newest ten that the app named itself; older ones are deleted when a run starts |
 | Linux | A log of events, `run-….jsonl`, unless you name a recording | `~/.local/share/sweepersim/recordings/` (under `$XDG_DATA_HOME` if that is set); the Flatpak: `~/.var/app/org.iot_liberator.SweeperSim/data/sweepersim/recordings/` | The newest ten; older ones are deleted when a run starts |
 | Windows | The same as Linux | `%LOCALAPPDATA%\sweepersim\recordings\` | The newest ten, as on Linux |
 
@@ -20,9 +20,11 @@ consoles and where the robot was. Treat logs and recordings as private: they can
 hold data from your firmware and your home. To delete them, delete the files in
 that folder.
 
-A recording into a file that you name is never deleted by an app. On Linux and
-Windows the deleting takes only files named `run-*.jsonl` in the folder above, so
-do not give a recording of your own such a name there.
+A recording into a file that you name is never deleted by an app. To keep one
+that an app named, copy it elsewhere or rename it. The deleting takes only files
+with the names the app gives, in the folder above: on macOS `linux-UUID`, on
+Linux and Windows `run-*.jsonl`. Do not give a recording of your own such a name
+there.
 
 Another folder: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch, on every
 system. On macOS also, after the variable and in this order,
