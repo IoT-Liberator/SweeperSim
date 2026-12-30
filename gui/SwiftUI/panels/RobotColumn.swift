@@ -15,10 +15,7 @@ struct RobotColumn: View {
   }
 
   var body: some View {
-    let readings = RobotReadings(
-      running: run.running, sample: live.latest, bench: run.isBench ? run.bench : nil, drdy: run.imuReads,
-      recordWhole: run.traceGaps.isEmpty, imuBus: run.board["imu"], dataReady: run.dataReadyNamed,
-      lidar: run.hasLidar)
+    let readings = run.readings(sample: live.latest)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
         RobotTwinSection(title: "\(run.robot.title)  ·  \(run.phase)", robot: ui.geometry, readings: readings)
@@ -31,7 +28,7 @@ struct RobotColumn: View {
         if !run.commands.isEmpty { PhoneCommandMenu(run: run) }
         Telemetry(tiles: readings.tiles)
         OpenDetails(ui: ui, page: "motors", title: "\(L.inspectorFull)  ›")
-        if ui.screen.showsJoints { JointPositions(history: run.physics, view: ui.physics, lidar: run.hasLidar) }
+        if ui.screen.showsJoints { JointPositions(run: run, history: run.physics, view: ui.physics, lidar: run.hasLidar) }
       }
       .padding(16)
     }

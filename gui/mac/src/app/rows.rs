@@ -24,7 +24,6 @@ pub const ROOMS: u32 = 12;
 pub const PATH: u32 = 13;
 pub const CLOUD: u32 = 14;
 pub const GAPS: u32 = 15;
-pub const ELECTRICAL: u32 = 16;
 
 /// `sweepersim_app_gap`.
 #[repr(C)]
@@ -94,9 +93,6 @@ fn rows(app: &App, run: &Session, kind: u32, from: u64) -> Lent {
             chunk.map_or(NONE, |chunk| lend(chunk, (from % CHUNK) as u64))
         }
         GAPS => lend(&app.gaps, from),
-        ELECTRICAL => run
-            .electrical_record()
-            .map_or(NONE, |record| one(record, true, from)),
         _ => NONE,
     }
 }

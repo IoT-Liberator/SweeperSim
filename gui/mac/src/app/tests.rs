@@ -1,6 +1,6 @@
 //! Runs driven through the functions of `app.h` themselves.
 use super::{
-    actions::sweepersim_app_do_v1, exports::*, rows::*, said::sweepersim_app_read_v1, state::*,
+    actions::sweepersim_app_do_v1, exports::*, read::sweepersim_app_read_v1, rows::*, state::*,
     watch::*, *,
 };
 use crate::abi::Write;
@@ -338,6 +338,18 @@ fn the_mcu_alone_tells_its_console_transfers_and_registers() {
 
     let sent = state.transfers[1];
     assert_eq!(sent, line.len() as u64 + 1);
+
+    // The words of the run are taken from the session by its number.
+    let asked = |run| {
+        json!({"run": run, "selection": "usart1", "running": true, "bench": true,
+        "emulated": true, "motor": true, "has_board": true})
+    };
+    let card = app.read(json!({"card": asked(state.run)}));
+    assert!(card["registers"][0][1].is_string(), "{card}");
+    assert_eq!(card["counts"]["usart1_tx"], format!("{sent} B"));
+    let latest = app.read(json!({"latest": asked(state.run)}));
+    assert_eq!(latest.as_array().unwrap().len(), 8);
+    assert!(app.read(json!({"card": asked(0)}))["registers"].is_null());
     let mut out = [Transfer::default(); 4];
     let mut upto = 0;
     let count =
@@ -458,7 +470,6 @@ fn the_header_declares_the_layouts_of_the_app() {
         ("PATH", PATH),
         ("CLOUD", CLOUD),
         ("GAPS", GAPS),
-        ("ELECTRICAL", ELECTRICAL),
     ] {
         source += &format!("_Static_assert(SWEEPERSIM_APP_{name} == {value}u, \"{name}\");\n");
     }
@@ -481,10 +492,6 @@ fn the_header_declares_the_layouts_of_the_app() {
         source +=
             &format!("_Static_assert(sizeof(sweepersim_{name}_v1) == {size}u, \"{name}\");\n");
     }
-    source += &format!(
-        "_Static_assert(sizeof(SweeperSimViewElectricalV1) == {}u, \"electrical\");\n",
-        size_of::<sweepersim_engine::view::Electrical>()
-    );
     let folder = files::Scratch::new();
     let file = folder.0.join("layouts.c");
     std::fs::write(&file, source).unwrap();

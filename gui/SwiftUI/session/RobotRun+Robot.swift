@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+private struct NamesAsk: Encodable {
+  let board: [String: String]
+  let lidar: Bool
+}
+
 /// What the chosen robot and processors have, for the views to offer.
 extension RobotRun {
   var hasBoard: Bool { !setup.usesFirmware }
@@ -20,7 +25,7 @@ extension RobotRun {
   var names: ChannelNames {
     let (board, lidar) = (board, hasLidar)
     if let named = namedChannels, named.board == board, named.lidar == lidar { return named.names }
-    let names = FinishedRows.bundled?.names(board, lidar: lidar) ?? ChannelNames()
+    let names = AppWords.read(ChannelNames.self, "names", NamesAsk(board: board, lidar: lidar)) ?? ChannelNames()
     namedChannels = (board, lidar, names)
     return names
   }

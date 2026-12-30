@@ -52,33 +52,33 @@ struct DetailsWindow: View {
   private func report() -> String {
     let run = ui.run
     let history = run.physics
-    let bench = run.isBench ? run.bench : nil
-    let page: DetailsPage
+    var ask = PageAsk(name: ui.detailsPage, run: run.shownRun, lidar: run.hasLidar)
     switch ui.detailsPage {
     case "chassis":
       var tick = UInt64.max
       if position < 1, let first = history.oldest?.ticks, let last = history.latest?.ticks {
         tick = first + UInt64(Double(last - min(first, last)) * position)
       }
-      page = .chassis(
-        count: history.count, lost: history.dropped, events: history.eventsLost,
-        sample: history.sample(at: tick) ?? PhysicsV1())
-    case "motors":
-      page = .motors(run.newestRow, bench: bench)
-    case "imu":
-      page = .imu(run.newestRow, bench: bench, sample: history.latest, truth: run.newestTruth)
+      ask.tick = tick
+    case "motors", "imu": break
     case "sensors":
-      let running = run.running || run.newestRow != nil || bench != nil
-      page = .sensors(
-        running ? run.newestRow : nil, bench: running ? bench : nil,
-        callouts: (try? run.geometry.get())?.callouts ?? [])
+      ask.sensors = ((try? run.geometry.get())?.callouts ?? []).map { [$0.name, $0.part] }
     case "processors":
       if run.isBench { return run.mcuRegisterText(.dump) }
-      page = .counters(run.counted)
+      ask.counters = run.counted
     default:
-      guard run.recordsPower, let record = run.electrical else { return L.inspectorNewRecording }
-      page = .power(record)
+      guard run.recordsPower else { return L.inspectorNewRecording }
     }
-    return FinishedRows.bundled?.page(page, lidar: run.hasLidar) ?? ""
+    return AppWords.read(String.self, "page", ask, of: run.handle) ?? L.sensorValueNoSignal
   }
+}
+
+/// The page the window shows, with what the window alone knows for it.
+private struct PageAsk: Encodable {
+  let name: String
+  let run: UInt64
+  let lidar: Bool
+  var tick: UInt64?
+  var sensors = [[String]]()
+  var counters = [String: String]()
 }

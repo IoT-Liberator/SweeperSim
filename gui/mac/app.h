@@ -140,9 +140,6 @@ int32_t sweepersim_app_do_v1(sweepersim_app *, const char *action_json,
    while cloud_list stays. */
 #define SWEEPERSIM_APP_CLOUD 14u
 #define SWEEPERSIM_APP_GAPS 15u     /* sweepersim_app_gap */
-/* One SweeperSimViewElectricalV1, where the run records the electrical
-   channels and "power" is wanted. */
-#define SWEEPERSIM_APP_ELECTRICAL 16u
 
 /* A span of the run's ticks that holds no transfers. */
 typedef struct {
@@ -175,6 +172,66 @@ uint32_t sweepersim_app_transfers_v1(sweepersim_app *, uint32_t channel,
    yet ended, or null}; after 0 for a run not read yet. */
 int32_t sweepersim_app_read_v1(sweepersim_app *, const char *what_json,
     sweepersim_write out, void *user);
+
+/* THE WORDS OF A RUN, also read by sweepersim_app_read_v1, as gui/shared
+   words them for the Linux and Windows apps: {name: {what the window knows}}.
+   "run" is the run the window shows, as sweepersim_app_state numbers it; its
+   values are taken from the session, and any other number has none, as before
+   the first run. A NULL app has no run either. A value not told is null.
+
+   {"names": {"board": the catalog's board_names, "lidar": bool}}:
+     {"channels": {id: {"title", "listed"}}, "peripherals": {id: name},
+     "sources": {number: name}}, each name null where the robot has no such
+     thing; "listed" is the name in the list of peripherals.
+   {"column": {"run", "lidar", "data_ready": the board names the IMU's
+     data-ready pin, "imu_bus"}}: {"parts": {part: {"state": "normal"|"alert"|
+     "no_signal"|"not_modelled", "text", "detail", "rate"}}, "tiles":
+     [{"title", "value", "note", "help", "unavailable"}]}.
+   {"joints": {"run", "lidar", "tick": of the physics step}}:
+     {"single": [{"label", "value", "right"}], "paired": [...]}.
+   {"page": {"name": "chassis"|"motors"|"imu"|"sensors"|"processors"|"power",
+     "run", "lidar", "tick": chassis, where the history stands, "sensors":
+     [[label, part]], "counters": {name: text}}}: the page's text, a string.
+   {"sync": {"bench", "board", "motor", "running", "lagging": bool, "asked",
+     "reached", "gap_ms", "seconds", "tick", "led": number, "clock": text,
+     "counters": {name: count}}}: the sync chip, the status bar and the
+     counters: {"chip": {"marks": [{"name", "mark": "ok", "lagging", "idle" or
+     null}], "note", "speed", "offset", "spoken"}, "time", "tick", "mode",
+     "modelled", "counted": {name: text}}.
+   {"map": {"bench", "told", "running": bool, "status": the engine's, left out
+     before it was read, "why", "width", "height", "cell" (m), "walls",
+     "rooms", "path", "time" (s), "pairs", "fit": [rms m, peak m, turn rad],
+     "pose": [x m, y m]}}: {"state", "line", "summary", "alignment",
+     "orientation", "description"}; state is null where there is a map to show,
+     orientation where it cannot lie in the scene.
+
+   The MCU's screens, {"card"|"detail"|"latest"|"dump"|"registers": {"run",
+   "selection": detail and latest, a channel's or peripheral's id, "running":
+   as the window has it, "lidar", "bench", "emulated": from a flash image,
+   "motor", "has_board": bool, "board": board_names, "core", "chip",
+   "linux_chip", "file", "line": the console's last, "ticks_per_turn",
+   "sample_hz", "bumper_trigger"}}:
+   "card": {"title", "rows": [[id, name, value]], "registers": [[name, value]]
+   or null, "counts": {channel: text}}; "detail": [[name, value]]; "latest":
+   [line], newest first; "dump" (the details window's registers) and
+   "registers" (all of them): a string. */
+
+/* The advance width of `text` in the font the app writes it in. role: 0 a
+   box's title, 1 its second text, 2 a wire's kind, 3 its value, 4 the chip's
+   name, 5 what runs on it, 6 a value on it, 7 its last line. */
+typedef double (*sweepersim_app_measure)(void *user, const char *text,
+    double size, uint32_t role);
+
+/* The MCU's diagram. ask_json: what "card" takes, and "width", "height", its
+   size. {"line", "values": [[name, value]], "nodes": [{"id", "left",
+   "peripheral", "title", "subtitle", "link", "value", "spoken"}]}; with
+   `measure` also "fit": {"side", "chip", "name", "line", "values": [text],
+   "phase"} and in each node "fit": {"height", "title", "subtitle", "link",
+   "value"}, each text {"lines", "size"} or null. NULL measure: nothing is
+   fitted. */
+int32_t sweepersim_app_diagram_v1(sweepersim_app *, const char *ask_json,
+    sweepersim_app_measure measure, void *measure_user, sweepersim_write out,
+    void *user);
 
 /* The run's physics view for the reading functions of view.h (stats, history,
    cursor, brush_time, sweeps); never push, observe, reset, feed or free it.
