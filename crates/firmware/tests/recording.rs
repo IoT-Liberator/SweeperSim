@@ -145,7 +145,14 @@ fn by_hand(header: &str, records: &[u8]) -> Vec<u8> {
 
 fn processor(number: usize, ports: usize) -> String {
     let mut lines = String::new();
-    for line in ["processor=mcu", "robot=r", "board=b", "step_ns=1", "seed=0", "storage_bytes=0"] {
+    for line in [
+        "processor=mcu",
+        "robot=r",
+        "board=b",
+        "step_ns=1",
+        "seed=0",
+        "storage_bytes=0",
+    ] {
         lines += &format!("{number}.{line}\n");
     }
     for port in 0..ports {
@@ -194,5 +201,8 @@ fn sizes_that_the_file_does_not_bear_out_are_refused() {
     }
     let mut records = vec![1, 0, 2, 0, 2, 32, 34, 0, 32];
     records.extend(&input);
-    assert_eq!(refusal(&by_hand(&processor(0, 2), &records)), "the recording: a damaged step 0");
+    assert_eq!(
+        refusal(&by_hand(&processor(0, 2), &records)),
+        "the recording: a damaged step 0"
+    );
 }

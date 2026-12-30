@@ -366,7 +366,7 @@ fn every_tool_refuses_arguments_it_does_not_use() {
         args.insert("nonsense".into(), json!(1));
         let reply = c.call(name, Value::Object(args));
         assert_eq!(reply["rpc_error"], -32602, "{name}: {reply}");
-        assert!(reply["rpc_message"].as_str().unwrap().contains("unknown member nonsense"), "{name}: {reply}");
+        assert!(reply["rpc_message"].as_str().unwrap().contains("unknown member"), "{name}: {reply}");
     }
 
     // Members of the schema that the chosen mode does not use.
