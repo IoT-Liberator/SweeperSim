@@ -14,7 +14,7 @@ Roborock S50 and S6 Pure, Xiaomi Mijia G1 and SwitchBot K10+. They differ in wha
 
 ## Which computers does it run on?
 
-Macs with Apple silicon, x64 Windows and x86_64 Linux. The exact versions and packages are under [download](../README.md#download). The command line and the MCP server are [built from source](../README.md#quick-start).
+Macs with Apple silicon, x64 Windows and x86_64 Linux. The exact versions and packages are under [install](user-guide.md#install). The packages hold the desktop app, the [command line](user-guide.md#the-command-line-in-the-packages) and the [MCP server](mcp.md).
 
 ## Why do the K10+'s original programs need a Mac?
 
@@ -26,7 +26,7 @@ The S50's Linux processor is emulated: its instructions are translated for your 
 
 ## Why does my computer warn me when I install it?
 
-The packages are not signed with a developer certificate. The notes of each [release](https://github.com/IoT-Liberator/SweeperSim/releases) say how to check a download against its checksum and how to open it.
+The packages are not signed with a developer certificate. The user guide says how to [check a download](user-guide.md#check-the-download) and how to [open it](user-guide.md#open-an-unsigned-package).
 
 ## Can it flash or control my real robot?
 
