@@ -24,17 +24,12 @@ out="$PWD/target/checks"
 mkdir -p .work/swift "$out"
 cargo run --release --locked -p sweepersim-strings -- gui/strings "$PWD/.work/strings"
 bash tools/swift-data.sh .work/strings/SharedData.swift
-# Every drawing: all of mechanics/ but the screen.
-drawings=()
-for file in gui/SwiftUI/mechanics/*.swift; do
-  case $file in */ModelScreen.swift) ;; *) drawings+=("$file") ;; esac
-done
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-header crates/engine/src/abi/session.h \
-  gui/SwiftUI/session/{BenchState,BoardNames,EngineSession,Recording,ChannelList,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,RobotRun,Consoles,TraceGaps,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,InspectorPages,PhysicsHistory,RobotScreen,Units}.swift \
-  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,PointCloud,CloudLayer,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,SceneRobot,ReferenceScan,SceneCamera,SceneMarks,BrushControls,SceneLayers,BrushSamples,BrushFloor,BrushLayer,ScenePose}.swift \
-  gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin,TileGrid}.swift \
-  "${drawings[@]}" \
-  gui/SwiftUI/map/{RobotMapModel,RobotMapLayer,RobotMapView,RobotMapComparison,MapModes,LidarScope}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
+  gui/SwiftUI/session/{BenchState,BoardNames,EngineSession,Recording,ChannelList,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,RobotRun,Consoles,TraceGaps,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,DetailsPages,PhysicsHistory,RobotScreen,Units}.swift \
+  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,PointCloud,CloudLayer,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,SceneRobot,ReferenceScan,SceneCamera,SceneMarks,BrushControls,SceneLayers,BrushSamples,BrushFloor,BrushLayer,ScenePose,FrameLayout}.swift \
+  gui/SwiftUI/panels/{PhysicsPanelData,Chrome,RobotTwin,TileGrid}.swift \
+  gui/SwiftUI/mechanics/*.swift \
+  gui/SwiftUI/map/{RobotMapModel,RobotMapLayer,RobotMapView,RobotMapComparison,MapModes,LidarScope}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/CanvasDrawing.swift \
   gui/SwiftUI/Tests/*.swift -o .work/session-checks
 if [ "$compile_only" = 1 ]; then exit 0; fi
 # The command line, whose recording of a run the app's must equal.
