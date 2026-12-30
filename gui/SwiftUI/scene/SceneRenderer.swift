@@ -104,7 +104,6 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   struct Config {
     /// The camera as the view computed it, for the pose it was sampled at.
     var camera = matrix_identity_float4x4
-    var brushSamples: BrushSamples?
     /// What the robot's joints are posed from.
     var feed: RigFeed?
     var follows = false
@@ -191,7 +190,6 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     // SwiftUI draws over it (see FrameLayout).
     let shown = source?.shown(at: now, beam: c.showBeam)
     source?.record(shown)
-    if let t = shown?.truth { c.brushSamples?.record(t) }
     let layout = FrameLayout(shown: shown, sample: c.sample, follows: c.follows)
     let x = layout.ring.x
     let y = layout.ring.y
@@ -559,7 +557,6 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     materials[.mirroredEcho]!.readsFromDepthBuffer = depth.testsPoints
     var frame = FrameDriver.Config()
     frame.configured = true
-    frame.brushSamples = view.brushes?.samples
     frame.feed = view.brushes?.feed
     frame.lensHeight = depth.height
     frame.lift = lift

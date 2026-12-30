@@ -19,6 +19,8 @@ struct RunUpdate: Sendable {
   /// The run was paused.
   var paused = false
   var map: RobotMapModel?
+  /// Where the robot truly was, every place read.
+  var places = [BrushTruth]()
   /// MCU transfers, while the run is traced and on an MCU alone.
   var transfers = [TraceLibrary.Row]()
   /// The span of ticks in which transfers were lost.
@@ -122,7 +124,9 @@ struct RunTranslation {
   /// The states that change faster than the window is told, into `snapshots`.
   mutating func refresh(_ session: EngineSession, into snapshots: Snapshots, _ update: inout RunUpdate) throws {
     if let row = try session.latest(SWEEPERSIM_READ_TRUTH, &truthRevision, &truthRows)?.first {
-      snapshots.tell(truth: BrushTruth(row, run: run))
+      let place = BrushTruth(row, run: run)
+      snapshots.tell(truth: place)
+      update.places.append(place)
     }
     if let row = try session.latest(SWEEPERSIM_READ_LIVE, &liveRevision, &liveRows)?.first {
       snapshots.tell(live: row)

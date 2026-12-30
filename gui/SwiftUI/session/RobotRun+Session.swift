@@ -116,7 +116,6 @@ extension RobotRun {
     // The bench waits at reset.
     if !isBenchRun { first.append(.resume) }
     let bench = isBenchRun
-    let samples = brushes.samples
     control.async { [weak self, first] in
       var files: RunRecording?
       do {
@@ -126,7 +125,7 @@ extension RobotRun {
           files = try request.record.map { try RunRecording(at: $0) }
             ?? RunRecording(in: try recordings ?? Recordings.directory())
         }
-        let snapshots = Snapshots(runtime: runtime, brushes: samples)
+        let snapshots = Snapshots(runtime: runtime)
         // The bench takes its speed with its configuration; a run of a whole
         // robot says first whether it takes one.
         let session = try EngineSession(runtime, configuration: request.configuration(pace: bench ? asked : 1, record: files))

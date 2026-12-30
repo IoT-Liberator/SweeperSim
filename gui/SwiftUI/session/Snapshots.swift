@@ -31,7 +31,7 @@ struct BrushTruth: Equatable, Sendable {
 /// What a run's reading thread last read of the states that change faster than
 /// the window is told: any thread takes them, without waiting for the engine.
 /// It also holds what the window wants read.
-final class Snapshots: @unchecked Sendable {
+final class Snapshots: TruePlace, @unchecked Sendable {
   private let lock = NSLock()
   private var heldTruth: BrushTruth?
   private var heldLive: sweepersim_live_v1?
@@ -41,14 +41,11 @@ final class Snapshots: @unchecked Sendable {
   private var hurried = false
   private var skinWanted = false
   private var cloudWanted = false
-  /// Where the floor's brushes collect the true poses.
-  private var brushes: BrushSamples?
   /// The runtime the run loaded, for the preview of its scene.
   private let runtime: NativeRuntime?
 
-  init(runtime: NativeRuntime? = nil, brushes: BrushSamples? = nil) {
+  init(runtime: NativeRuntime? = nil) {
     self.runtime = runtime
-    self.brushes = brushes
   }
 
   private func locked<T>(_ body: () -> T) -> T {
@@ -61,13 +58,7 @@ final class Snapshots: @unchecked Sendable {
   var live: sweepersim_live_v1? { locked { heldLive } }
   var physics: PhysicsV1? { locked { heldPhysics } }
 
-  func tell(truth: BrushTruth) {
-    let brushes = locked {
-      heldTruth = truth
-      return self.brushes
-    }
-    brushes?.record(truth)
-  }
+  func tell(truth: BrushTruth) { locked { heldTruth = truth } }
   func tell(live: sweepersim_live_v1) { locked { heldLive = live } }
   func tell(physics: PhysicsV1) { locked { heldPhysics = physics } }
   func tell(skin triangles: [Float]) {

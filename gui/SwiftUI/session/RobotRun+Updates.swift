@@ -16,6 +16,7 @@ extension RobotRun {
       mcuConsole.append(update.mcu.lines, of: update.mcu.total, waiting: update.mcuWaiting)
     }
     physics.append(update.physics, lost: update.samplesLost, eventsLost: update.eventsLost)
+    physics.observe(update.places)
     brushes.collect(physics)
     if let span = update.transfersLost {
       traceGaps.stop(at: span.from)

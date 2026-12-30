@@ -33,6 +33,26 @@ struct PhysicsV1: Sendable, Equatable {
   var sideBrush: Bool { flags & 256 != 0 }
 }
 
+/// The true places told and not yet observed: each waits until the physics
+/// has reached its tick.
+struct HeldPlaces {
+  private var places = [BrushTruth]()
+
+  /// Those of the run of `last` up to it, of what was held and is now `told`.
+  mutating func take(_ told: [BrushTruth], through last: PhysicsV1?) -> [BrushTruth] {
+    places += told
+    // With no physics to reach them only the newest are kept.
+    guard let last else {
+      places = Array(places.suffix(256))
+      return []
+    }
+    let end = places.firstIndex { $0.run == last.run && $0.ticks > last.ticks } ?? places.endIndex
+    let ready = places[..<end].filter { $0.run == last.run }
+    places.removeFirst(end)
+    return ready
+  }
+}
+
 /// Observable display cursor into the Rust view, which owns retention, reset,
 /// range and drop rules.
 @MainActor final class PhysicsHistory: ObservableObject {
@@ -43,6 +63,7 @@ struct PhysicsV1: Sendable, Equatable {
   /// Rows of the run other than samples that were lost, told beside them.
   private(set) var eventsLost: UInt64 = 0
   private(set) var shared: NativeView?
+  private var places = HeldPlaces()
   var count: Int { Int(shared?.summary.count ?? 0) }
   var dropped: UInt64 { (shared?.summary.dropped ?? 0) + missed }
   var oldest: PhysicsV1? { shared?.oldest }
@@ -54,6 +75,7 @@ struct PhysicsV1: Sendable, Equatable {
 
   func clear() {
     shared?.clear()
+    places = HeldPlaces()
     missed = 0
     eventsLost = 0
     revision += 1
@@ -72,6 +94,12 @@ struct PhysicsV1: Sendable, Equatable {
     }
     missed += UInt64(lost)
     revision += 1
+  }
+
+  /// Show the view where the robot truly was, for the floor its brushes
+  /// swept: after the samples, up to the newest of them.
+  func observe(_ told: [BrushTruth]) {
+    for place in places.take(told, through: latest) { shared?.observe(place) }
   }
 
   /// The newest sample at or before the MCU tick.

@@ -10,3 +10,14 @@ struct BrushControls {
     side = !geometry.sideBrushes.isEmpty
   }
 }
+
+/// Which brushes turn. A stopped motor never joins two active spans.
+struct BrushDrive: Equatable {
+  var main: Bool
+  var side: Bool
+  static let off = BrushDrive(main: false, side: false)
+
+  /// A preview has no elapsed time on its first frame or immediately on
+  /// resuming. Keep the display link alive until the next simulated turn.
+  func needsFrames(changed: Bool) -> Bool { changed || self != .off }
+}
