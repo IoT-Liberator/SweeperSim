@@ -2,7 +2,7 @@
 //! Pictures of a run without a GUI: a small raster with a PNG encoder, and
 //! the same views as SVG.
 
-use super::record::Record;
+use crate::record::Record;
 use sweepersim_engine::derived::to_scene;
 use std::fmt::Write as _;
 

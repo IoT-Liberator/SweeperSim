@@ -3,7 +3,7 @@
 //! each result says what was seen.
 
 use super::library::{invalid, Answer};
-use super::record::{round, Record};
+use crate::record::{round, Record};
 use serde_json::{json, Map, Value};
 use sweepersim_engine::derived::wrap;
 

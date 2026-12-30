@@ -3,7 +3,7 @@
 //! and the evaluation computed from it. Everything here is a function of
 //! virtual-time data, so equal runs give equal numbers.
 
-use super::library::Scene;
+use super::mcp::library::Scene;
 use serde_json::{json, Value};
 use sweepersim_engine::derived::{firmware_line, map_error, pose_error, Berth, FirmwareLine, FirmwareMap, Travel};
 use sweepersim_engine::host::RobotFacts;

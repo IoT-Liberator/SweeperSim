@@ -11,7 +11,7 @@ use super::library::{
 };
 use super::process::{path_text, Process, Scrub};
 use super::assert;
-use super::record::{self, Record, COLUMNS};
+use crate::record::{self, Record, COLUMNS};
 use super::render;
 use super::worker::CHUNK_MS;
 use serde_json::{json, Map, Value};

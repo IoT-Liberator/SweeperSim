@@ -3,7 +3,7 @@
 //! its own, several at a time if asked. The table is in the order of the
 //! scenarios and, but for host times, the same at any parallelism.
 
-use super::super::record::Record;
+use crate::record::Record;
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;

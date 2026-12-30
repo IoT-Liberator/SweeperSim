@@ -3,7 +3,8 @@
 //! are compared by their spread. Every figure comes from a run's recording,
 //! so a recording from elsewhere in the same format stands beside them.
 
-use super::mcp::{library::Scene, record::Record};
+use super::mcp::library::Scene;
+use super::record::Record;
 use super::{exit, Exit};
 use serde_json::{json, Value};
 use std::{

@@ -9,6 +9,7 @@
 //! output).
 
 mod options;
+mod record;
 mod run;
 mod repeat;
 mod replay;
