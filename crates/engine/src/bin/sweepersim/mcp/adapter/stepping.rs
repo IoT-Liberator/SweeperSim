@@ -202,14 +202,12 @@ impl Adapter {
             live.last_stop = Value::Null;
             return Ok(envelope(live));
         }
-        let before = (live.record.events.len(), live.record.lines.len() + live.record.lines_dropped as usize);
+        let before = (live.record.tally, live.record.lines.len() + live.record.lines_dropped as usize);
         let began = std::time::Instant::now();
         self.advance(ms, until, tick)?;
         let spent = wall_ms(began);
         let live = self.current.as_ref().expect("open");
         let record = &live.record;
-        let new = &record.events[before.0.min(record.events.len())..];
-        let count = |kind: &str| new.iter().filter(|e| e["kind"] == kind && e["active"] == true).count();
         let mut reply = envelope(live);
         reply["stop"] = live.last_stop.clone();
         reply["advanced_ms"] = json!((record.t_ns - from) / 1_000_000);
@@ -219,7 +217,8 @@ impl Adapter {
         let printed = (record.lines.len() + record.lines_dropped as usize).saturating_sub(before.1);
         let tail: Vec<String> = record.lines.iter().rev().take(printed.min(5)).rev().map(|(_, l)| l.chars().take(200).collect()).collect();
         reply["summary"] = json!({"position_m":pose,"yaw_rad":record.observation["truth"]["rpy_rad"][2],
-            "bumps":count("bumper"),"cliffs":count("cliff"),"console_lines":printed,"console_tail":tail});
+            "bumps":record.tally.bumps - before.0.bumps,"cliffs":record.tally.cliffs - before.0.cliffs,
+            "console_lines":printed,"console_tail":tail});
         Ok(reply)
     }
 }
