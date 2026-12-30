@@ -107,7 +107,7 @@ extension SessionChecks {
       let kind = scheme == .dark ? "dark" : "light"
       require("panes \(kind) map", palette.believed, panes)
       if scheme == .light { require("panes light trail", t.trail, panes) }
-      else { report.append(String(format: "panes dark trail (as it was) %.2f", lowest(t.trail, over: panes))) }
+      else { report.append(String(format: "panes dark trail (not required) %.2f", lowest(t.trail, over: panes))) }
     }
     // The robot's rooms: the walls, the path and the trail on every tint, the
     // numbers on their plates, and the tints over a house and in the scene.

@@ -24,7 +24,7 @@ extension SessionChecks {
     var report = [String]()
     for (name, turning, pace) in [("straight 0.3 m/s", false, 1.0), ("turn", true, 1.0), ("straight at pace 0.3", false, 0.3)] {
       var rng = Lcg(state: 11)
-      var sampleT = 0.0  // virtual time of the POSE sample SwiftUI holds
+      var sampleT = 0.0  // virtual time of the polled pose SwiftUI holds
       var presented: PoseSource.Shown?
       var worstPresented = 0.0, worstSampleDrift = 0.0, sumSampleDrift = 0.0, updates = 0.0, worstOverlay = 0.0
       var sampleDrifts = [Double]()
@@ -37,7 +37,7 @@ extension SessionChecks {
         // jittered, bursty amounts, never ahead of the pace.
         virtual = min(virtual + dt * pace * (0.4 + 1.2 * rng.next()), wall * pace)
         let truth = pose(turning, virtual)
-        // POSE samples: one per 0.2 s of virtual time, held until the next.
+        // Polled poses: one per 0.2 s of virtual time, held until the next.
         if virtual - sampleT >= 0.2 { sampleT = (virtual / 0.2).rounded(.down) * 0.2 }
         let sample = pose(turning, sampleT)
         let sampleXY = SIMD2(sample.x, sample.y)
@@ -217,17 +217,6 @@ extension SessionChecks {
     init(_ place: BrushTruth) { truth = place }
   }
 
-  /// A map as the engine hands it over: the head, the cells and the room
-  /// labels.
-  static func mapBlock(_ head: sweepersim_map_v1, cells: [[UInt8]] = [], rooms: [sweepersim_room_v1] = []) -> [UInt8] {
-    var head = head
-    head.rooms = UInt32(rooms.count)
-    var block = withUnsafeBytes(of: head) { Array($0) }
-    block += cells.flatMap { $0 }
-    for room in rooms { withUnsafeBytes(of: room) { block += $0 } }
-    return block
-  }
-
   /// The robot's map and path become the model the inset and the overlay draw.
   @MainActor static func checkRobotMap() async throws {
     func near(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool { abs(a - b) <= tolerance }
@@ -238,7 +227,7 @@ extension SessionChecks {
     // A 3 x 2 box at column 510, row 600: free, wall, free; free, unknown, other.
     (head.left, head.bottom, head.cell, head.width, head.height) = (-0.1, 4.4, 0.05, 3, 2)
     let cells: [[UInt8]] = [[2, 0], [1, 0], [2, 0], [2, 0], [0, 0], [3, 0]]
-    map.take(block: mapBlock(head, cells: cells))
+    map.take(head, cells: cells)
     let grid = map.grid!
     precondition((grid.cellMM, grid.width, grid.height, grid.walls, grid.free) == (50, 3, 2, 1, 3))
     precondition(grid.cells == [2, 1, 2, 2, 0, 3] && grid.t == 10 && map.gridRevision == 1 && map.fit == nil)
@@ -248,14 +237,14 @@ extension SessionChecks {
     var fine = RobotMapModel()
     var other = head
     (other.left, other.bottom, other.cell) = (-0.013, 0.004, 0.02)
-    fine.take(block: mapBlock(other, cells: cells))
+    fine.take(other, cells: cells)
     let kept = fine.grid!.centreMM(1, 0)
     precondition(near(kept.x, 17) && near(kept.y, 14), "\(kept)")
     // The same cells again are no new grid; a pose and a fit arrive.
     (head.pose_valid, head.x, head.y, head.yaw) = (1, 1, -1.85, -1.5708)
     (head.pairs, head.fitted, head.angle, head.tx, head.ty) = (7, 1, .pi / 2, 3, 1)
     head.ns = 22_000_000_000
-    map.take(block: mapBlock(head, cells: cells))
+    map.take(head, cells: cells)
     map.take(path: [sweepersim_point_v1(x: 0, y: 0), sweepersim_point_v1(x: 1, y: -1.85)])
     precondition(map.gridRevision == 1 && map.time == 22 && map.pairCount == 7)
     precondition(map.path == [SIMD2(0, 0), SIMD2(1000, -1850)] && map.pose?.pathCount == 2)
@@ -268,15 +257,15 @@ extension SessionChecks {
     var unread = head
     unread.status = SWEEPERSIM_MAP_UNREADABLE
     withUnsafeMutableBytes(of: &unread.why) { $0.copyBytes(from: Array("busy".utf8)) }
-    map.take(block: mapBlock(unread, cells: cells))
+    map.take(unread, cells: cells)
     precondition(map.status == .unreadable(reason: "busy") && map.grid == grid)
     var none = sweepersim_map_v1()
     none.status = SWEEPERSIM_MAP_NONE
-    map.take(block: mapBlock(none))
+    map.take(none)
     precondition(map.status == RobotMapStatus.none && map.grid == nil && map.pose?.valid == false && map.fit == nil)
     // A pose told before any map is the robot's.
     (none.pose_valid, none.x, none.y) = (1, 1, 2)
-    map.take(block: mapBlock(none))
+    map.take(none)
     precondition(map.status == RobotMapStatus.none && map.pose?.valid == true && map.pose?.x == 1000)
     let run = try await RobotRun.open()
     run.robotMap = map
@@ -288,25 +277,11 @@ extension SessionChecks {
 }
 
 extension RobotMapModel {
-  /// Take a map made up as one block: the head, a pair of bytes for each cell
-  /// and the room labels.
-  mutating func take(block: [UInt8]) {
-    var head = sweepersim_map_v1()
-    let headSize = MemoryLayout<sweepersim_map_v1>.size
-    guard block.count >= headSize else { return }
-    withUnsafeMutableBytes(of: &head) { $0.copyBytes(from: block[..<headSize]) }
-    let count = Int(head.width) * Int(head.height), rooms = Int(head.rooms)
-    let labelSize = MemoryLayout<sweepersim_room_v1>.stride
-    guard block.count >= headSize + 2 * count + rooms * labelSize else {
-      return take(head: head, classes: [], rooms: [], labels: [])
-    }
-    take(
-      head: head, classes: (0..<count).map { block[headSize + 2 * $0] },
-      rooms: (0..<count).map { block[headSize + 2 * $0 + 1] },
-      labels: block.withUnsafeBytes { bytes in
-        (0..<rooms).map {
-          bytes.loadUnaligned(fromByteOffset: headSize + 2 * count + $0 * labelSize, as: sweepersim_room_v1.self)
-        }
-      })
+  /// Take a made-up map: its head, a class and a room for each cell, and the
+  /// room labels.
+  mutating func take(_ head: sweepersim_map_v1, cells: [[UInt8]] = [], rooms: [sweepersim_room_v1] = []) {
+    var head = head
+    head.rooms = UInt32(rooms.count)
+    take(head: head, classes: cells.map { $0[0] }, rooms: cells.map { $0[1] }, labels: rooms)
   }
 }

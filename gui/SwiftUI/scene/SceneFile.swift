@@ -10,10 +10,9 @@ struct MeshView: Decodable, Sendable {
   let groups: [String: [Float]]
 }
 
-/// A scene file on the data volume, outside the application bundle: the
-/// occupancy grid, its poses, and the mesh it may name (docs/scene-format.md).
-/// The grid defines the scene frame. A mesh supplies the simulated surfaces,
-/// the display geometry and the comparison's ideal scan.
+/// A scene file: the occupancy grid, its poses, and the mesh it may name
+/// (docs/scene-format.md). The grid defines the scene frame. A mesh supplies
+/// the simulated surfaces, the display geometry and the comparison's ideal scan.
 struct SceneFile: Sendable {
   struct Room: Decodable, Identifiable, Sendable {
     let id: Int

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// Runs the production Swift session against the worker packaged for the GUI.
+/// The Mac app's checks: its Swift code against the library of a built bundle.
 @main
 struct SessionChecks {
   @MainActor static func main() async throws {

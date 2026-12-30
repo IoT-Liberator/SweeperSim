@@ -9,12 +9,12 @@ import simd
 /// `FrameLayout`, so that no layer is placed from another instant than the
 /// camera.
 ///
-/// One writer places the camera. SwiftUI redraws (`updateNSView`, fifteen or
-/// more a second while a run reports) only record the camera they made for
-/// the POSE sample they hold, which is up to 0.2 s old; `FrameDriver.apply`,
-/// the render loop, writes the lens each frame as that camera plus
-/// `cameraShift`. A SwiftUI redraw that wrote the lens itself would show the
-/// sample's stale centre for one frame, displaced by speed times the age.
+/// One writer places the camera. SwiftUI redraws (`updateNSView`) only record
+/// the camera they made for the last pose polled, which is older than the
+/// frame; `FrameDriver.apply`, the render loop, writes the lens each frame as
+/// that camera plus `cameraShift`. A SwiftUI redraw that wrote the lens itself
+/// would show that pose's stale centre for one frame, displaced by speed times
+/// the age.
 struct FrameLayout {
   let chassis: SIMD3<Double>
   let ring: SIMD2<Double>
