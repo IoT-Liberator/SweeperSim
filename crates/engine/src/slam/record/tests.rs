@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
+use super::{*, text::encode_packet};
+use std::fmt::Write as _;
 
 fn packet(slot: u8) -> LdsPacket {
     let samples = [(1234, 120, 0), (0, 0, 2), (16383, 7, 1), (500, 120, 0)]
