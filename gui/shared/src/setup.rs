@@ -2,6 +2,7 @@
 //! The robot and processors of the session screen: the robot list, one row for
 //! each slot as the engine's catalog lists them, and what follows from the
 //! choices. It holds no rule of its own about any robot.
+use crate::chosen::Files;
 use crate::strings as s;
 use crate::{
     catalog::{Form, Processor, Robot},
@@ -9,7 +10,7 @@ use crate::{
     Result, Settings,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 use sweepersim_engine::host::ImageKind;
@@ -137,8 +138,10 @@ pub struct Setup {
     value: String,
     /// The user's description file, listed after the built-in robots.
     own: Option<String>,
-    /// The Linux image of each robot that was left, by its `--robot` value.
-    images: BTreeMap<String, PathBuf>,
+    /// The files of each robot that was left, by its `--robot` value.
+    others: BTreeMap<String, Files>,
+    /// Remembered files that are not there any more.
+    gone: BTreeSet<PathBuf>,
     /// The choices, also while the robot does not offer them.
     fills: [Fill; 2],
     /// One library for the whole robot, where the robot offers it; `None` as
@@ -170,7 +173,8 @@ impl Setup {
             },
             library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
             map_saving: cfg.map_saving,
-            images: cfg.other_images.clone(),
+            others: cfg.others.clone(),
+            gone: cfg.gone.clone(),
             examples: crate::libraries(),
         };
         if !cfg.flash.as_os_str().is_empty() {
@@ -230,7 +234,7 @@ impl Setup {
             Change::RobotFile(file) => Some(file.to_owned()),
         };
         // A refused robot changes nothing; another one keeps the choices.
-        let mut image = None;
+        let mut restored = Vec::new();
         if let Some(value) = robot {
             self.robot = crate::catalog::robot(&value)?;
             // With no library of the reader's, one for the whole robot or two
@@ -250,13 +254,8 @@ impl Setup {
                 self.own = Some(value.clone());
             }
             if value != self.value {
-                let left = path(File::LinuxImage);
-                let chosen = self.images.remove(&value).unwrap_or_default();
-                if chosen != left {
-                    image = Some((File::LinuxImage, chosen));
-                }
-                self.images
-                    .insert(std::mem::replace(&mut self.value, value), left);
+                restored = self.change_files(&value, &path);
+                self.value = value;
             }
         }
         if before
@@ -269,7 +268,48 @@ impl Setup {
         {
             return Ok(Vec::new());
         }
-        Ok(image.into_iter().chain(self.suggestions(path)).collect())
+        // What the fields hold once the robot's own files are back in them.
+        let held = |file: File| {
+            let back = restored.iter().find(|field| field.0 == file);
+            back.map_or_else(|| path(file), |field| field.1.clone())
+        };
+        let suggested = self.suggestions(held);
+        let kept = restored
+            .iter()
+            .filter(|field| suggested.iter().all(|other| other.0 != field.0))
+            .cloned();
+        Ok(kept.chain(suggested.iter().cloned()).collect())
+    }
+
+    /// Put away the files of the robot that is left and say which fields to
+    /// change for those of `next`: its own, else none.
+    fn change_files(&mut self, next: &str, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
+        let mine = |file| {
+            let library = path(file);
+            if library.parent() == Some(&self.examples) {
+                PathBuf::new()
+            } else {
+                library
+            }
+        };
+        let left = Files {
+            linux_image: path(File::LinuxImage),
+            whole: mine(File::RobotLibrary),
+            mcu: mine(File::McuLibrary),
+            nav: mine(File::NavigationLibrary),
+            ..Files::default()
+        };
+        let chosen = self.others.remove(next).unwrap_or_default();
+        self.others.insert(self.value.clone(), left);
+        [
+            (File::LinuxImage, chosen.linux_image),
+            (File::RobotLibrary, chosen.whole),
+            (File::McuLibrary, chosen.mcu),
+            (File::NavigationLibrary, chosen.nav),
+        ]
+        .into_iter()
+        .filter(|(file, new)| *new != path(*file))
+        .collect()
     }
 
     fn processor(&self, slot: usize) -> Option<&Processor> {
@@ -483,6 +523,15 @@ impl Setup {
 
     /// The note and the way back of the field of `file`, which holds `current`.
     pub fn field(&self, file: File, current: &Path) -> Field {
+        let mut field = self.way_back(file, current);
+        if self.gone.contains(current) {
+            field.note = Some(s::error_missing_file(&current.display().to_string()));
+        }
+        field
+    }
+
+    /// What a field says of what stands in it, and the way back from it.
+    fn way_back(&self, file: File, current: &Path) -> Field {
         let bundled = self.bundled(file);
         let empty = current.as_os_str().is_empty();
         if let Some(bundled) = bundled {
@@ -560,7 +609,7 @@ impl Setup {
             let shown = self.shows(file);
             shown.then(|| path(file)).unwrap_or_default()
         });
-        cfg.other_images = self.images.clone();
+        cfg.others = self.others.clone();
         cfg.robot = self.value.clone();
         cfg.linux_library = self.effective()[LINUX] == Fill::Library && self.is_board();
         cfg.map_saving = self.map_saving && self.offers_map_saving();

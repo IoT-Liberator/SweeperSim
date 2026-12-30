@@ -2,7 +2,7 @@
 //! What the Linux and Windows apps remember for the person: the appearance and
 //! the scenes opened from files. Reading and writing the file is not for the
 //! window's thread.
-use crate::{err, settings::scenes, Result};
+use crate::{chosen::Chosen, err, settings::scenes, Result};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -46,6 +46,8 @@ pub struct Listed {
 pub struct Preferences {
     pub appearance: Appearance,
     opened: Vec<Opened>,
+    /// The robot last chosen and the files of each robot's processors.
+    pub chosen: Chosen,
 }
 
 impl Preferences {
@@ -53,12 +55,15 @@ impl Preferences {
     pub fn file_in(folder: &Path) -> PathBuf {
         folder.join("preferences.json")
     }
-    /// A file that is absent or unreadable is nothing remembered.
+    /// A file that is absent or unreadable is nothing remembered. Looks for
+    /// the remembered files: not for the window's thread.
     pub fn load(file: &Path) -> Self {
-        fs::read(file)
+        let mut kept: Self = fs::read(file)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        kept.chosen.look();
+        kept
     }
     pub fn save(&self, file: &Path) -> Result<()> {
         if let Some(folder) = file.parent() {

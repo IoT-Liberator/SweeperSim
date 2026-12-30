@@ -6,6 +6,7 @@ pub mod brush_floor;
 pub mod catalog;
 pub mod channels;
 pub mod choices;
+pub mod chosen;
 pub mod chunks;
 pub mod column;
 pub mod consoles;

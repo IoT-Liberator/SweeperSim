@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The robot last chosen in the settings and the files given to each robot's
+//! processors. The settings form starts from them; no run does.
+use crate::settings::Settings;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+
+/// The files of a robot's processors, as the settings last gave them.
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    pub(crate) flash: PathBuf,
+    pub(crate) boot: PathBuf,
+    pub(crate) kernel: PathBuf,
+    pub(crate) linux_library: bool,
+    /// Those that stay with their robot when the form changes to another.
+    pub(crate) linux_image: PathBuf,
+    pub(crate) whole: PathBuf,
+    pub(crate) mcu: PathBuf,
+    pub(crate) nav: PathBuf,
+}
+
+/// An example that came with the app: the next version may keep it elsewhere,
+/// and the form fills it in by itself.
+fn example(library: &Path) -> bool {
+    library.parent() == Some(&crate::libraries())
+}
+
+/// `library`, unless it is an example.
+fn own(library: &Path) -> PathBuf {
+    if example(library) {
+        PathBuf::new()
+    } else {
+        library.to_owned()
+    }
+}
+
+impl Files {
+    fn of(cfg: &Settings) -> Self {
+        Self {
+            flash: cfg.flash.clone(),
+            boot: cfg.boot.clone(),
+            kernel: cfg.kernel.clone(),
+            linux_library: cfg.linux_library,
+            linux_image: cfg.linux_image.clone(),
+            whole: own(&cfg.whole),
+            mcu: own(&cfg.mcu),
+            nav: own(&cfg.nav),
+        }
+    }
+
+    fn into_settings(self, cfg: &mut Settings) {
+        (cfg.flash, cfg.boot, cfg.kernel) = (self.flash, self.boot, self.kernel);
+        (cfg.linux_library, cfg.linux_image) = (self.linux_library, self.linux_image);
+        (cfg.whole, cfg.mcu, cfg.nav) = (self.whole, self.mcu, self.nav);
+    }
+
+    fn paths(&self) -> [&PathBuf; 7] {
+        [
+            &self.flash,
+            &self.boot,
+            &self.kernel,
+            &self.linux_image,
+            &self.whole,
+            &self.mcu,
+            &self.nav,
+        ]
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Chosen {
+    /// What `--robot` takes for the one last chosen; none until one was.
+    robot: Option<String>,
+    files: BTreeMap<String, Files>,
+    /// Remembered files that were not there when this was read.
+    #[serde(skip)]
+    gone: BTreeSet<PathBuf>,
+}
+
+/// The settings name no robot and no file of the person's: they are the ones
+/// an app starts with by itself.
+fn untouched(cfg: &Settings) -> bool {
+    let files = [&cfg.flash, &cfg.boot, &cfg.kernel, &cfg.linux_image];
+    cfg.robot.is_empty()
+        && !cfg.linux_library
+        && files.iter().all(|file| file.as_os_str().is_empty())
+        && [&cfg.whole, &cfg.mcu, &cfg.nav]
+            .iter()
+            .all(|library| library.as_os_str().is_empty() || example(library))
+}
+
+impl Chosen {
+    /// Keep what the person has applied in the settings.
+    pub fn remember(&mut self, applied: &Settings) {
+        let robot = applied.robot_value().to_owned();
+        // What the form holds for the robots it has left.
+        for (other, files) in &applied.others {
+            let kept = self.files.entry(other.clone()).or_default();
+            kept.linux_image.clone_from(&files.linux_image);
+            kept.whole.clone_from(&files.whole);
+            kept.mcu.clone_from(&files.mcu);
+            kept.nav.clone_from(&files.nav);
+        }
+        let files = Files::of(applied);
+        for path in files.paths() {
+            self.gone.remove(path);
+        }
+        self.files.insert(robot.clone(), files);
+        self.robot = Some(robot);
+    }
+
+    /// What the settings form shows: the run's settings `running`, and where
+    /// those are the ones the app started with by itself, the robot and files
+    /// last chosen. It reads nothing that was not read with the robots.
+    pub fn form(&self, running: &Settings) -> Settings {
+        let mut cfg = running.clone();
+        for (robot, files) in &self.files {
+            let others = cfg.others.entry(robot.clone());
+            others.or_insert_with(|| files.clone());
+        }
+        cfg.gone.clone_from(&self.gone);
+        // A description of the person's own that is gone cannot be shown.
+        let robot = self
+            .robot
+            .as_ref()
+            .filter(|robot| untouched(running) && !self.gone.contains(Path::new(robot.as_str())));
+        if let Some(robot) = robot {
+            cfg.robot.clone_from(robot);
+            let files = self.files.get(robot).cloned().unwrap_or_default();
+            files.into_settings(&mut cfg);
+            if [&cfg.whole, &cfg.mcu, &cfg.nav]
+                .iter()
+                .all(|library| library.as_os_str().is_empty())
+            {
+                cfg.offer = true;
+                cfg.fill_offered();
+            }
+        }
+        let shown = cfg.robot_value().to_owned();
+        cfg.others.remove(&shown);
+        cfg
+    }
+
+    /// Note which remembered files are gone, and read a remembered description
+    /// of the person's own. It reads the disk: not for the window's thread.
+    pub(crate) fn look(&mut self) {
+        let remembered = self.files.values().flat_map(Files::paths);
+        let described = self
+            .robot
+            .as_ref()
+            .filter(|robot| sweepersim_robot_catalog::by_name(robot).is_none());
+        self.gone = remembered
+            .cloned()
+            .chain(described.map(PathBuf::from))
+            .filter(|path| !path.as_os_str().is_empty() && !path.exists())
+            .collect();
+        if let Some(robot) = described {
+            // What cannot be read now is said when it is chosen.
+            let _ = crate::catalog::read(robot);
+        }
+    }
+}

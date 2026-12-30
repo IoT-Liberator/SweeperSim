@@ -460,7 +460,7 @@ impl Screen {
         let result = (|| -> Result<String> {
             match cmd {
                 "Settings" => {
-                    self.populate(&self.host.settings.repeat())?;
+                    self.populate(&self.host.form().repeat())?;
                     self.settings_page(true)?;
                     return Ok(s::settings_goes_on());
                 }
@@ -519,6 +519,7 @@ impl Screen {
                         |screen, checked| match checked {
                             Ok(cfg) => {
                                 screen.settings_page(false)?;
+                                screen.host.chosen.remember(&cfg);
                                 screen.replace(cfg);
                                 Ok(())
                             }

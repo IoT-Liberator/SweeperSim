@@ -42,6 +42,7 @@ impl Screen {
                 let at = Appearance::ALL.iter().position(|&a| a == kept.appearance);
                 get::<ComboBox>(&screen.root, "Appearance")?
                     .SetSelectedIndex(at.unwrap_or(0) as i32)?;
+                screen.host.chosen = kept.chosen.clone();
                 screen.kept = kept;
                 screen.loaded_preferences = true;
                 screen.scene_opened()
@@ -90,6 +91,8 @@ impl Screen {
     pub(crate) fn scene_opened(&mut self) -> Result<()> {
         if self.loaded_preferences {
             let before = self.kept.clone();
+            // What the settings applied for this session.
+            self.kept.chosen.clone_from(&self.host.chosen);
             let (path, name) = (&self.sim.config.scene, self.sim.scene.name.as_deref());
             self.kept.remember(path, name);
             if self.kept != before {

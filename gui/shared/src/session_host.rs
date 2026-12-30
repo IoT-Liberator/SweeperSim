@@ -4,7 +4,7 @@
 //! keeps the run and hands it in. Nothing here waits.
 use crate::opening::{lacks_scene, play, Opened, Opening, Play};
 use crate::robot_model::{self, Camera};
-use crate::{choices, Result, Session, Settings};
+use crate::{choices, chosen::Chosen, Result, Session, Settings};
 use std::borrow::Cow;
 
 pub struct SessionHost {
@@ -12,6 +12,9 @@ pub struct SessionHost {
     pub settings: Settings,
     /// What the app itself has to say, ahead of the run's fault.
     pub problem: String,
+    /// What the settings form starts from; the app keeps it with its
+    /// preferences.
+    pub chosen: Chosen,
     pending: Option<Settings>,
     opening: Option<Opening>,
     closing: bool,
@@ -28,6 +31,7 @@ impl SessionHost {
         Self {
             settings,
             problem: String::new(),
+            chosen: Chosen::default(),
             pending: None,
             opening: None,
             closing: false,
@@ -51,6 +55,11 @@ impl SessionHost {
     /// The place in the speed list of the speed chosen.
     pub fn speed(&self) -> usize {
         self.speed
+    }
+
+    /// The settings the form shows.
+    pub fn form(&self) -> Settings {
+        self.chosen.form(&self.settings)
     }
 
     /// A run goes on or a session is starting.

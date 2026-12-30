@@ -92,6 +92,7 @@ impl Scenes {
             || Preferences::load(&file()),
             move |kept| {
                 apply(kept.appearance);
+                scenes.state.borrow_mut().host.chosen = kept.chosen.clone();
                 scenes
                     .appearance
                     .set_state(&id(kept.appearance).to_variant());
@@ -104,6 +105,12 @@ impl Scenes {
 
     /// A session has started: remember its scene if it came from a file.
     pub(crate) fn opened(&self) {
+        // What the settings applied for this session.
+        let chosen = self.state.borrow().host.chosen.clone();
+        if self.kept.borrow().chosen != chosen {
+            self.kept.borrow_mut().chosen = chosen;
+            self.save();
+        }
         let found = {
             let state = self.state.borrow();
             let run = state.run.as_ref();

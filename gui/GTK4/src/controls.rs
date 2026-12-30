@@ -537,7 +537,7 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
             }
         })
     };
-    fill(&st.borrow().host.settings);
+    fill(&st.borrow().host.form());
     let get = Rc::new(move || {
         let mut cfg = Settings {
             scene: PathBuf::from(scene.text().trim()),
@@ -617,7 +617,9 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
                     if let Some(d) = d.upgrade() {
                         d.close();
                     }
-                    s.borrow_mut().restart(opts)
+                    let mut state = s.borrow_mut();
+                    state.host.chosen.remember(&opts);
+                    state.restart(opts)
                 }
                 Err(e) => error.set_label(&e),
             },

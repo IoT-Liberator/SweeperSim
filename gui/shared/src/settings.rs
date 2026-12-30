@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the next session takes, and the saved paths of an emulated board.
+use crate::chosen::Files;
 use crate::setup::File;
 use crate::strings as s;
 use crate::{err, example, library, recording, root, Keep, Result};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -19,10 +20,13 @@ pub struct Settings {
     pub kernel: PathBuf,
     /// A flash image the emulated Linux boots in place of its boot directory.
     pub linux_image: PathBuf,
-    /// The `linux_image` last chosen for each other robot, by its `--robot`
-    /// value: an image is a robot's own.
+    /// The files last chosen for each other robot, by its `--robot` value: a
+    /// Linux image and libraries are a robot's own.
     #[serde(skip)]
-    pub other_images: BTreeMap<String, PathBuf>,
+    pub others: BTreeMap<String, Files>,
+    /// Remembered files that are not there any more, which the form says.
+    #[serde(skip)]
+    pub gone: BTreeSet<PathBuf>,
     /// The navigation library takes the Linux processor's place on the
     /// emulated board.
     pub linux_library: bool,

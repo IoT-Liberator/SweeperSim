@@ -398,6 +398,84 @@ fn the_speed_chosen_holds_for_the_next_run() {
 }
 
 #[test]
+fn what_was_chosen_for_a_robot_stands_in_the_form_and_starts_nothing() {
+    use crate::{
+        preferences::Preferences,
+        setup::{Change, File, Setup},
+    };
+    let dir = Scratch::new();
+    let image = dir.file("linux.img");
+    let library = dir.file("own.so");
+    for file in [&image, &library] {
+        fs::write(file, "").unwrap();
+    }
+    // As the settings of a K10+ are applied, with a library of the person's own
+    // left on the S50.
+    let mut applied = Settings {
+        robot: "switchbot_k10_plus".into(),
+        linux_image: image.clone(),
+        ..Settings::default()
+    };
+    applied.others.insert(
+        "roborock_s50".into(),
+        crate::chosen::Files {
+            nav: library.clone(),
+            ..Default::default()
+        },
+    );
+    let started_by_itself = Settings::default_scene();
+    let mut host = crate::SessionHost::new(started_by_itself.clone());
+    host.chosen.remember(&applied);
+
+    // In the next launch.
+    let file = Preferences::file_in(&dir.file("kept"));
+    let mut kept = Preferences::default();
+    kept.chosen.clone_from(&host.chosen);
+    kept.save(&file).unwrap();
+    let mut host = crate::SessionHost::new(started_by_itself.clone());
+    host.chosen = Preferences::load(&file).chosen;
+    assert!(host.start_pending(None).is_none(), "nothing starts");
+    let form = host.form();
+    assert_eq!(form.robot, "switchbot_k10_plus");
+    assert_eq!(form.linux_image, image);
+    assert_eq!(form.scene, started_by_itself.scene);
+    assert_eq!(host.settings.robot, "");
+    // The other robot's library comes back with it.
+    let mut setup = Setup::new(&form).unwrap();
+    let held = |file: File| file.of_settings(&form).clone();
+    let s50 = sweepersim_robot_catalog::ROBOTS
+        .iter()
+        .position(|robot| robot.name == "roborock_s50")
+        .unwrap();
+    let fields = setup.change(Change::Robot(s50), held).unwrap();
+    assert!(
+        fields.contains(&(File::NavigationLibrary, library)),
+        "{fields:?}"
+    );
+
+    // A run of the person's own is shown as it is.
+    host.settings = Settings {
+        robot: "roborock_s50".into(),
+        ..started_by_itself
+    };
+    assert_eq!(host.form().robot, "roborock_s50");
+
+    // A file that is gone is said where it stands.
+    fs::remove_file(&image).unwrap();
+    host.settings = Settings::default_scene();
+    host.chosen = Preferences::load(&file).chosen;
+    let form = host.form();
+    let setup = Setup::new(&form).unwrap();
+    let note = setup.field(File::LinuxImage, &image).note;
+    assert_eq!(
+        note,
+        Some(crate::strings::error_missing_file(
+            &image.display().to_string()
+        ))
+    );
+}
+
+#[test]
 fn the_time_follows_every_step() {
     let mut s = Session::start(libraries()).unwrap();
     wait(&mut s, |s| s.live.sequence > 0);
