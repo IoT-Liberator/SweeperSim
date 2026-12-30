@@ -157,22 +157,6 @@ pub mod op {
     /// What stands on the point of a [`super::PointValue`].
     pub const GET_POINT: u32 = 0x0042;
 
-    // Reserved: no worker implements them.
-    pub const DEBUG_READ_REGS_ALL: u32 = 0x0100;
-    pub const DEBUG_WRITE_REGS: u32 = 0x0101;
-    pub const DEBUG_CP15: u32 = 0x0102;
-    pub const DEBUG_STEP: u32 = 0x0103;
-    pub const DEBUG_CODE_HOOK_ADD: u32 = 0x0104;
-    pub const DEBUG_CODE_HOOK_DEL: u32 = 0x0105;
-    pub const DEBUG_MEM_HOOK_ADD: u32 = 0x0106;
-    pub const DEBUG_MEM_HOOK_DEL: u32 = 0x0107;
-    pub const DEBUG_TRANSLATE: u32 = 0x0108;
-    pub const DEBUG_CONTEXT_SAVE: u32 = 0x0109;
-    pub const DEBUG_CONTEXT_RESTORE: u32 = 0x010A;
-    pub const DEBUG_INSN_COUNT: u32 = 0x010B;
-    pub const DEBUG_FIRST: u32 = 0x0100;
-    pub const DEBUG_LAST: u32 = 0x01FF;
-
     /// A name for logs.
     pub fn name(code: u32) -> String {
         match code {
@@ -227,16 +211,6 @@ pub mod caps {
     pub const POINTS: u64 = 1 << 11;
     /// What every worker that runs a board answers.
     pub const BOARD: u64 = QUANTUM | DECISION_NOTIFY | REGS_READ | REINIT | RX_DELIVER_TX_DRAIN | POWER_EVENTS | POINTS;
-    // Reserved for debug operations; no worker sets them yet.
-    pub const DEBUG_REGS_ALL: u64 = 1 << 16;
-    pub const DEBUG_REGS_WRITE: u64 = 1 << 17;
-    pub const DEBUG_CP15: u64 = 1 << 18;
-    pub const DEBUG_STEP: u64 = 1 << 19;
-    pub const DEBUG_CODE_HOOKS: u64 = 1 << 20;
-    pub const DEBUG_MEM_HOOKS: u64 = 1 << 21;
-    pub const DEBUG_TRANSLATE: u64 = 1 << 22;
-    pub const DEBUG_CONTEXT: u64 = 1 << 23;
-    pub const DEBUG_INSN_COUNT: u64 = 1 << 24;
 }
 
 /// The `port` of a `GUEST_POWER` event: what the guest asked for. Its `value`
@@ -366,44 +340,57 @@ unsafe impl Payload for PointValue {
     const VERSION: u16 = 1;
 }
 
-impl PointValue {
-    /// Numbers past [`POINT_NUMBERS`] are left out.
-    pub fn new(point: u32, value: &Value) -> Self {
-        let mut all = Self::zeroed();
-        all.point = point;
-        let numbers: &[f64] = match value {
-            Value::Open => &[],
-            Value::Level(level) => {
-                all.kind = 1;
-                &[f64::from(u8::from(*level))]
-            }
-            Value::Share(share) => {
-                all.kind = 2;
-                &[*share]
-            }
-            Value::Numbers(numbers) => {
-                all.kind = 3;
-                numbers
-            }
-        };
-        for (to, from) in all.numbers.iter_mut().zip(numbers) {
-            *to = from.to_bits();
+impl Value {
+    /// Call `take` with the form the wire has: a kind and its numbers.
+    pub(crate) fn encode<R>(&self, take: impl FnOnce(u32, &[f64]) -> R) -> R {
+        match self {
+            Value::Open => take(0, &[]),
+            Value::Level(level) => take(1, &[f64::from(u8::from(*level))]),
+            Value::Share(share) => take(2, &[*share]),
+            Value::Numbers(numbers) => take(3, numbers),
         }
-        all.count = numbers.len().min(POINT_NUMBERS) as u32;
-        all
     }
 
-    /// `None`: a kind this side does not know.
-    pub fn value(&self) -> Option<Value> {
-        let count = (self.count as usize).min(POINT_NUMBERS);
-        let mut numbers = self.numbers[..count].iter().map(|&n| f64::from_bits(n));
-        match self.kind {
+    /// `None`: a kind this side does not know, or a number that is missing.
+    pub(crate) fn decode(kind: u32, mut numbers: impl Iterator<Item = f64>) -> Option<Value> {
+        match kind {
             0 => Some(Value::Open),
             1 => Some(Value::Level(numbers.next()? != 0.0)),
             2 => Some(Value::Share(numbers.next()?)),
             3 => Some(Value::Numbers(numbers.collect())),
             _ => None,
         }
+    }
+}
+
+/// Put `value` into a payload's fields; the numbers that do not fit are left
+/// out.
+fn put(value: &Value, kind: &mut u32, count: &mut u32, into: &mut [u64]) {
+    value.encode(|given, numbers| {
+        *kind = given;
+        *count = numbers.len().min(into.len()) as u32;
+        for (to, from) in into.iter_mut().zip(numbers) {
+            *to = from.to_bits();
+        }
+    });
+}
+
+fn taken(kind: u32, count: u32, numbers: &[u64]) -> Option<Value> {
+    Value::decode(kind, numbers.iter().take(count as usize).map(|&n| f64::from_bits(n)))
+}
+
+impl PointValue {
+    /// Numbers past [`POINT_NUMBERS`] are left out.
+    pub fn new(point: u32, value: &Value) -> Self {
+        let mut all = Self::zeroed();
+        all.point = point;
+        put(value, &mut all.kind, &mut all.count, &mut all.numbers);
+        all
+    }
+
+    /// `None`: a kind this side does not know.
+    pub fn value(&self) -> Option<Value> {
+        taken(self.kind, self.count, &self.numbers)
     }
 }
 
@@ -428,30 +415,13 @@ impl ShortValue {
     /// Numbers past the third are left out.
     pub fn new(point: u32, value: &Value) -> Self {
         let mut all = Self { point, ..Self::default() };
-        let (kind, numbers): (u32, &[f64]) = match value {
-            Value::Open => (0, &[]),
-            Value::Level(level) => (1, &[f64::from(u8::from(*level))]),
-            Value::Share(share) => (2, &[*share]),
-            Value::Numbers(numbers) => (3, numbers),
-        };
-        all.kind = kind;
-        all.count = numbers.len().min(3) as u32;
-        for (to, from) in all.numbers.iter_mut().zip(numbers) {
-            *to = from.to_bits();
-        }
+        put(value, &mut all.kind, &mut all.count, &mut all.numbers);
         all
     }
 
     /// `None`: a kind this side does not know.
     pub fn value(&self) -> Option<Value> {
-        let mut numbers = self.numbers.iter().take(self.count as usize).map(|&n| f64::from_bits(n));
-        match self.kind {
-            0 => Some(Value::Open),
-            1 => Some(Value::Level(numbers.next()? != 0.0)),
-            2 => Some(Value::Share(numbers.next()?)),
-            3 => Some(Value::Numbers(numbers.collect())),
-            _ => None,
-        }
+        taken(self.kind, self.count, &self.numbers)
     }
 }
 

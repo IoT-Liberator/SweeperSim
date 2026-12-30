@@ -132,7 +132,7 @@ fn a_slice_transmits_in_order_through_a_full_ring() {
     assert_eq!(regs.timer_value, 12_000);
 
     // Reserved and unknown opcodes are answered, never fatal.
-    assert_eq!(host.call_empty(op::DEBUG_STEP).unwrap().status, status::UNSUPPORTED);
+    assert_eq!(host.call_empty(0x0103).unwrap().status, status::UNSUPPORTED); // reserved for debugging
     assert_eq!(host.call_empty(0x0dead).unwrap().status, status::UNSUPPORTED);
     assert_eq!(host.shutdown().unwrap(), std::process::ExitStatus::default().to_string());
 }
