@@ -5,6 +5,7 @@
 
 use super::{ProcessorSpec, Robot, Role};
 use crate::messages::{Message, Term};
+use crate::processor::stm32f103;
 use crate::session::ImageForm;
 use std::collections::BTreeMap;
 
@@ -85,7 +86,7 @@ pub(crate) fn virtualises_arm64() -> bool {
 
 fn known(chip: &str) -> Option<Chip> {
     let (core, linux, images, virtualised): (_, _, &[ImageForm], _) = match chip {
-        "STM32F103" => (Some("Cortex-M3"), false, MCU_IMAGES, false),
+        "STM32F103" => (Some(stm32f103::CORE), false, MCU_IMAGES, false),
         "Allwinner R16" => (Some("Cortex-A7"), true, R16_IMAGES, false),
         "RK3308" => (Some("Cortex-A35"), true, if virtualises_arm64() { RK3308_IMAGES } else { &[] }, true),
         other if other.starts_with("STM32") => (None, false, &[], false),
