@@ -119,6 +119,14 @@ pub fn map_mode_labels() -> Vec<String> {
     };
     controls().map_modes.iter().map(label).collect()
 }
+/// What the map window lists: the modes that draw the map by itself.
+pub fn map_window_labels() -> Vec<String> {
+    map_mode_labels().split_off(1)
+}
+/// What the LiDAR scope lists for its ranges.
+pub fn scope_range_labels() -> Vec<String> {
+    scope_ranges().iter().map(|m| format!("{m} m")).collect()
+}
 /// The LiDAR scope's ranges in metres.
 pub fn scope_ranges() -> &'static [f64] {
     &controls().scope_ranges_m

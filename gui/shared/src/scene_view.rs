@@ -3,6 +3,10 @@
 use crate::Session;
 use glam::{Mat4, Vec3};
 
+/// The map mode that lies over the ideal scan of the scene, which has to be
+/// asked for.
+pub const MAP_OVER_REFERENCE: u32 = 3;
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct SceneView {
     pub angle: f64,
@@ -131,6 +135,17 @@ impl SceneView {
     pub fn opening() -> Self {
         Self {
             iso: true,
+            ..Self::default()
+        }
+    }
+
+    /// As the window of the robot's map draws it: the choice `choice` of its
+    /// list, which is the map modes without the first, the main window's.
+    pub fn of_map_window(choice: usize) -> Self {
+        Self {
+            map: choice as u32 + 1,
+            rays: false,
+            map_summary: false,
             ..Self::default()
         }
     }

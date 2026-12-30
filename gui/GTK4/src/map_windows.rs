@@ -10,7 +10,7 @@ use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
-use sweepersim_gui_shared::scene_view::SceneView;
+use sweepersim_gui_shared::scene_view::{SceneView, MAP_OVER_REFERENCE};
 use sweepersim_gui_shared::strings as s;
 
 /// The map choice and the scope windows, in the scene's options; returns what
@@ -61,11 +61,10 @@ pub fn scope_button(
         window.set(Some(&w));
         let content = bx(V, 3);
         let bar = adw::HeaderBar::new();
-        let labels: Vec<String> = if laser {
-            let ranges = choices::scope_ranges().iter();
-            ranges.map(|m| format!("{m} m")).collect()
+        let labels = if laser {
+            choices::scope_range_labels()
         } else {
-            choices::map_mode_labels().split_off(1)
+            choices::map_window_labels()
         };
         let modes: Vec<&str> = labels.iter().map(String::as_str).collect();
         let mode = gtk::DropDown::from_strings(&modes);
@@ -88,19 +87,8 @@ pub fn scope_button(
                 let range = choices::scope_ranges()[view.selected() as usize];
                 draw::laser(c, e, w, h, range);
             } else {
-                draw::scene(
-                    c,
-                    e,
-                    SceneView {
-                        map: view.selected() + 1,
-                        rays: false,
-                        map_summary: false,
-                        ..SceneView::default()
-                    },
-                    w,
-                    h,
-                    false,
-                );
+                let shown = SceneView::of_map_window(view.selected() as usize);
+                draw::scene(c, e, shown, w, h, false);
             }
         });
         content.append(&area);
@@ -119,7 +107,8 @@ pub fn scope_button(
                 let mut ui = st.borrow_mut();
                 let version = ui.version;
                 if let Some(e) = &mut ui.run {
-                    if !laser && mode.selected() == 2 {
+                    let chosen = SceneView::of_map_window(mode.selected() as usize);
+                    if !laser && chosen.map == MAP_OVER_REFERENCE {
                         e.request_reference();
                     }
                     let shown = Some((version, mode.selected(), Shown::of(e)));

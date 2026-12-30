@@ -19,7 +19,7 @@ use crate::{
     recording::Capture,
     reference::Reference,
     scene::Scene,
-    scene_view::SceneView,
+    scene_view::{SceneView, MAP_OVER_REFERENCE},
     settings::Settings,
     strings as s, text,
     transfers::Transfers,
@@ -648,7 +648,7 @@ impl Session {
     }
 
     pub fn refresh_view(&mut self, f: SceneView, tick: u64) {
-        if self.parts.map_mode(f.map) == 3 {
+        if self.parts.map_mode(f.map) == MAP_OVER_REFERENCE {
             self.request_reference()
         }
         if f.main_brush || f.side_brush {

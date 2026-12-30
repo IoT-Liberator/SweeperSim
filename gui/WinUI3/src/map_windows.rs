@@ -5,7 +5,7 @@ use crate::input::connect_picker;
 use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::ElementTheme;
 use naui_winui3::Microsoft::UI::Xaml::UIElement;
-use sweepersim_gui_shared::scene_view::SceneView;
+use sweepersim_gui_shared::scene_view::{SceneView, MAP_OVER_REFERENCE};
 
 pub struct MapWindow {
     win: Window,
@@ -18,12 +18,13 @@ pub struct MapWindow {
 impl MapWindow {
     fn open(ui: &Ui, laser: bool) -> Result<Self> {
         let (name, items, selected): (_, Vec<String>, _) = if laser {
-            let ranges = choices::scope_ranges().iter();
-            let items = ranges.map(|m| format!("{m} m")).collect();
-            (s::map_scope(), items, choices::scope_range_index())
+            (
+                s::map_scope(),
+                choices::scope_range_labels(),
+                choices::scope_range_index(),
+            )
         } else {
-            // The scene with the map is the main window's.
-            (s::map_window(), choices::map_mode_labels().split_off(1), 0)
+            (s::map_window(), choices::map_window_labels(), 0)
         };
         let items: String = items
             .iter()
@@ -95,12 +96,7 @@ impl Screen {
             let range = choices::scope_ranges()[chosen];
             sweepersim_gui_shared::drawing::laser(canvas, &self.sim, w, h, range);
         } else {
-            let view = SceneView {
-                map: chosen as u32 + 1,
-                rays: false,
-                map_summary: false,
-                ..SceneView::default()
-            };
+            let view = SceneView::of_map_window(chosen);
             sweepersim_gui_shared::drawing::scene(canvas, &self.sim, view, w, h, false);
         }
         Ok(())
@@ -114,8 +110,8 @@ impl Screen {
             }
         }
         for window in self.map_windows.iter().flatten() {
-            // The third of the map window's modes is over the ideal scan.
-            if !window.laser && window.selected()? == 2 {
+            let chosen = SceneView::of_map_window(window.selected()?);
+            if !window.laser && chosen.map == MAP_OVER_REFERENCE {
                 self.sim.request_reference();
             }
             let text = HSTRING::from(self.sim.scope_summary(window.laser));
