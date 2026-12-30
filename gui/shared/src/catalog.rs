@@ -109,11 +109,22 @@ impl Robot {
 
 /// The robot that `--robot value` selects: the one kept, else read now.
 pub fn robot(value: &str) -> Result<Robot> {
+    let value = canonical(value);
     if let Some(robot) = kept(value) {
         return Ok(robot);
     }
     read(value)?;
     kept(value).ok_or_else(|| s::error_no_robot())
+}
+
+/// `value`, or the name of the built-in robot it spells another way, as the
+/// engine reads `--robot`: in either case, `_` as `-`.
+pub(crate) fn canonical(value: &str) -> &str {
+    let key = |name: &str| name.to_lowercase().replace('_', "-");
+    let built_in = sweepersim_robot_catalog::ROBOTS
+        .iter()
+        .find(|robot| key(robot.name) == key(value));
+    built_in.map_or(value, |robot| robot.name)
 }
 
 /// The robots can be asked for without reading anything.
@@ -134,6 +145,7 @@ fn kept(value: &str) -> Option<Robot> {
 pub fn read(value: &str) -> Result<()> {
     #[cfg(test)]
     READS.with(|n| n.set(n.get() + 1));
+    let value = canonical(value);
     let own = sweepersim_robot_catalog::by_name(value).is_none();
     let extra: Vec<PathBuf> = if own { vec![value.into()] } else { Vec::new() };
     let folder = crate::libraries();
@@ -169,6 +181,8 @@ mod tests {
             self::robot(robot.name).unwrap();
         }
         self::robot(value).unwrap();
+        // As `--robot` may spell it.
+        self::robot("roborock-s6-pure").unwrap();
         assert!(ready());
         assert!(READS.with(std::cell::Cell::get) <= 1);
     }

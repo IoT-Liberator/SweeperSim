@@ -426,3 +426,24 @@ fn a_file_field_says_what_stands_in_it_and_how_to_go_back() {
         (Some(s::settings_none_selected()), None)
     );
 }
+
+#[test]
+fn the_choices_say_what_a_run_has_before_any_file_is_chosen() {
+    let mut setup = built_in();
+    assert!(setup.motion_is_library() && !setup.emulates_linux() && !setup.is_bench());
+    // Two libraries: a whole-robot run, without the motor controller's pins.
+    assert!(!setup.parts().logic_analyzer && setup.parts().motor_controller);
+    assert_eq!(setup.row_files().len(), setup.rows().len());
+
+    // The last line of the second picker is the bench.
+    let bench = setup.rows()[1].options.len() - 1;
+    choose(&mut setup, 1, bench);
+    assert!(setup.is_bench() && !setup.motion_is_library());
+    assert!(setup.parts().logic_analyzer && !setup.parts().robot_map);
+    assert_eq!(setup.row_files(), [vec![File::McuImage], vec![]]);
+
+    // Its own Linux, from the first form of its image.
+    choose(&mut setup, 1, 1);
+    assert!(setup.emulates_linux() && setup.parts().console_input);
+    assert_eq!(setup.row_files()[1], [File::BootDirectory, File::Kernel]);
+}

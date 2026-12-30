@@ -95,6 +95,11 @@ fn untouched(cfg: &Settings) -> bool {
 }
 
 impl Chosen {
+    /// A robot has been chosen before.
+    pub fn remembers(&self) -> bool {
+        self.robot.is_some()
+    }
+
     /// Keep what the person has applied in the settings.
     pub fn remember(&mut self, applied: &Settings) {
         let robot = applied.robot_value().to_owned();

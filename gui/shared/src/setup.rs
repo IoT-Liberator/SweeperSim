@@ -3,6 +3,7 @@
 //! each slot as the engine's catalog lists them, and what follows from the
 //! choices. It holds no rule of its own about any robot.
 use crate::chosen::Files;
+use crate::parts::Parts;
 use crate::strings as s;
 use crate::{
     catalog::{Form, Processor, Robot},
@@ -132,6 +133,7 @@ pub enum Change<'a> {
     RobotFile(&'a str),
 }
 
+#[derive(Clone)]
 pub struct Setup {
     robot: Robot,
     /// What `--robot` takes for it.
@@ -158,7 +160,7 @@ pub struct Setup {
 impl Setup {
     /// The screen as `cfg` asks for it.
     pub fn new(cfg: &Settings) -> Result<Self> {
-        let value = cfg.robot_value().to_owned();
+        let value = crate::catalog::canonical(cfg.robot_value()).to_owned();
         let mut setup = Self {
             robot: crate::catalog::robot(&value)?,
             own: sweepersim_robot_catalog::by_name(&value)
@@ -600,6 +602,35 @@ impl Setup {
             (replace && new != current).then_some((file, new))
         })
         .collect()
+    }
+
+    /// What the choices give a run, whatever files are chosen for them.
+    pub fn parts(&self) -> Parts {
+        let mut cfg = Settings::default();
+        // Which file is missing is not asked here: the parts follow from which
+        // fields are filled.
+        let _ = self.apply(&mut cfg, |_| PathBuf::from("chosen"));
+        Parts::of(&self.robot, &cfg)
+    }
+
+    /// The motor controller runs alone, on the bench.
+    pub fn is_bench(&self) -> bool {
+        self.effective()[LINUX] == Fill::Bench
+    }
+
+    /// The Linux processor runs its own image.
+    pub fn emulates_linux(&self) -> bool {
+        matches!(self.effective()[LINUX], Fill::Image(_))
+    }
+
+    /// The motor controller, or what stands in its place, is a library.
+    pub fn motion_is_library(&self) -> bool {
+        self.effective()[MOTION] == Fill::Library
+    }
+
+    /// The files each row of [`rows`](Self::rows) takes, the needed one first.
+    pub fn row_files(&self) -> Vec<Vec<File>> {
+        self.slots().map(|slot| self.files(slot)).collect()
     }
 
     /// Put the robot, the choices and their files into `cfg`; the sentence for
