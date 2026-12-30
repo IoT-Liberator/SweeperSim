@@ -5,7 +5,7 @@ use crate::{
     catalog::Robot,
     paths::{output, root},
     settings::Settings,
-    Result,
+    Places, Result,
 };
 use std::{collections::BTreeMap, path::PathBuf};
 use sweepersim_engine::{
@@ -77,6 +77,9 @@ pub(crate) fn slots(config: &Settings, robot: &Robot) -> Result<BTreeMap<SlotId,
 
 /// Where the emulated Linux finds its ARM emulator and worker.
 pub(crate) fn host() -> HostSettings {
+    if cfg!(target_os = "macos") {
+        return mac_host(crate::places());
+    }
     let dir = if cfg!(windows) || output().join("worker").is_dir() {
         output().join("worker")
     } else {
@@ -91,5 +94,42 @@ pub(crate) fn host() -> HostSettings {
         unicorn_library: Some(dir.join(unicorn)),
         shim_dir: Some(dir),
         unicorn_worker: Some(output().join(worker)),
+    }
+}
+
+/// A bundle keeps the emulator and its shims with its libraries. The engine
+/// finds the worker itself: by `SWEEPERSIM_UNICORN_WORKER`, else beside the
+/// program.
+fn mac_host(places: Option<&Places>) -> HostSettings {
+    let dir = places.map_or_else(
+        || root().join(".work/unicorn/macos"),
+        |places| places.libraries.clone(),
+    );
+    HostSettings {
+        unicorn_library: Some(dir.join("libunicorn.2.dylib")),
+        shim_dir: Some(dir),
+        unicorn_worker: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bundle_keeps_the_emulator_with_its_libraries() {
+        let bundle = PathBuf::from("App.app/Contents");
+        let host = mac_host(Some(&Places {
+            resources: bundle.join("Resources"),
+            libraries: bundle.join("Frameworks"),
+            recordings: "recordings".into(),
+        }));
+        let libraries = bundle.join("Frameworks");
+        assert_eq!(
+            host.unicorn_library,
+            Some(libraries.join("libunicorn.2.dylib"))
+        );
+        assert_eq!(host.shim_dir, Some(libraries));
+        assert_eq!(host.unicorn_worker, None);
     }
 }

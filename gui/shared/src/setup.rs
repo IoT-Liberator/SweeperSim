@@ -171,7 +171,7 @@ impl Setup {
             library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
             map_saving: cfg.map_saving,
             images: cfg.other_images.clone(),
-            examples: crate::output(),
+            examples: crate::libraries(),
         };
         if !cfg.flash.as_os_str().is_empty() {
             setup.fills[MOTION] = Fill::Image(0);

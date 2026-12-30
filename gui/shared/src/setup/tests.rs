@@ -320,7 +320,7 @@ fn libraries_are_suggested_for_a_change_that_wants_others() {
 #[test]
 fn another_robot_starts_with_the_library_made_for_it() {
     // As the screen of a session that had the two example libraries.
-    let example = |file: File| crate::output().join(file.title());
+    let example = |file: File| crate::libraries().join(file.title());
     let mut setup = built_in();
     setup.whole = Some(false);
     setup.change(Change::Robot(1), example).unwrap();

@@ -5,8 +5,39 @@ use std::{
     sync::OnceLock,
 };
 
+/// Where an app whose files do not lie beside its program has them.
+#[derive(Clone, Debug)]
+pub struct Places {
+    /// The folder with `scenes`, `robots` and `Viewer`.
+    pub resources: PathBuf,
+    /// The example libraries, and the ARM emulator with its shims.
+    pub libraries: PathBuf,
+    /// Where the events of a run go that no recording was chosen for.
+    pub recordings: PathBuf,
+}
+
+static PLACES: OnceLock<Places> = OnceLock::new();
+
+/// Say where the files are, before anything else of this crate is asked for.
+/// Without a call they are looked for around the program; the first call holds.
+pub fn set_places(places: Places) {
+    let _ = PLACES.set(places);
+}
+
+pub(crate) fn places() -> Option<&'static Places> {
+    PLACES.get()
+}
+
+/// The folder of the example libraries.
+pub(crate) fn libraries() -> PathBuf {
+    places().map_or_else(output, |places| places.libraries.clone())
+}
+
 /// The folder of the files that come with the program, looked for once.
 pub fn root() -> PathBuf {
+    if let Some(places) = places() {
+        return places.resources.clone();
+    }
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let program = std::env::current_exe().unwrap();
@@ -60,6 +91,9 @@ pub(crate) fn recordings() -> PathBuf {
     if cfg!(test) {
         return std::env::temp_dir().join("sweepersim-test-recordings");
     }
+    if let Some(places) = places() {
+        return places.recordings.clone();
+    }
     set("SWEEPERSIM_RECORDINGS_DIR").unwrap_or_else(|| {
         let data = if cfg!(windows) {
             set("LOCALAPPDATA")
@@ -83,7 +117,7 @@ pub(crate) fn examples() -> impl Iterator<Item = &'static str> {
 /// The smallest example: one library that is the whole robot, for any robot.
 #[cfg(not(test))]
 pub fn library() -> PathBuf {
-    beside(&output(), "minimal_universal")
+    beside(&libraries(), "minimal_universal")
 }
 #[cfg(test)]
 pub fn library() -> PathBuf {
