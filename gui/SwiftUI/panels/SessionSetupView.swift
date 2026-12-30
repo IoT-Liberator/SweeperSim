@@ -81,7 +81,8 @@ struct SessionSetupSheet: View {
           }
         }
         Section(L.settingsProcessorsHeading) { processors }
-        if !draft.isBench { recording }
+        // A file chosen before the bench was picked must stay removable.
+        if !draft.isBench || draft.record != nil { recording }
         savedPaths
       }
       .formStyle(.grouped)
