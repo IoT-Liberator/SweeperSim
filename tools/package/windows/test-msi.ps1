@@ -35,7 +35,7 @@ function Test-CommandLine {
         $said = & $command --version
         if ($LASTEXITCODE -or $said -ne "sweepersim $version") { throw "sweepersim --version said $said" }
         & $command run --scene "$appDir\scenes\default\house.json" --processor "all=library:$appDir\minimal_universal.dll" `
-            --for 20s --press-start-at 200ms --pace max --output "$logs\run.ndjson"
+            --for '20s' --press-start-at '200ms' --pace max --output "$logs\run.ndjson"
         $summary = Get-Content "$logs\run.ndjson" -Tail 1 | ConvertFrom-Json
         if ($LASTEXITCODE -or $summary.record -ne 'summary' -or $summary.virtual_s -ne 20 -or $summary.exit_code -ne 0) {
             throw 'Incomplete run of the installed command line'
