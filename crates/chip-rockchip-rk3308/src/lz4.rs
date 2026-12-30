@@ -4,8 +4,11 @@
 
 pub const MAGIC: [u8; 4] = [0x04, 0x22, 0x4d, 0x18];
 
-/// The content of the frame at the start of `data`.
-pub fn frame(data: &[u8]) -> Result<Vec<u8>, &'static str> {
+/// Why a frame that would not fit is refused.
+pub const TOO_LARGE: &str = "it unpacks to more than the board's memory holds";
+
+/// The content of the frame at the start of `data`, of at most `limit` bytes.
+pub fn frame(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     let mut data = data.strip_prefix(&MAGIC).ok_or("not an LZ4 frame")?;
     let [flags, _block_size, ..] = *data else {
         return Err("cut short");
@@ -26,14 +29,22 @@ pub fn frame(data: &[u8]) -> Result<Vec<u8>, &'static str> {
         }
         let block = skip(&mut data, (size & 0x7fff_ffff) as usize)?;
         if size >> 31 != 0 {
-            out.extend_from_slice(block);
+            append(&mut out, block, limit)?;
         } else {
-            unpack(block, &mut out)?;
+            unpack(block, &mut out, limit)?;
         }
         if flags & 0x10 != 0 {
             skip(&mut data, 4)?;
         }
     }
+}
+
+fn append(out: &mut Vec<u8>, bytes: &[u8], limit: usize) -> Result<(), &'static str> {
+    if bytes.len() > limit - out.len() {
+        return Err(TOO_LARGE);
+    }
+    out.extend_from_slice(bytes);
+    Ok(())
 }
 
 fn skip<'a>(data: &mut &'a [u8], length: usize) -> Result<&'a [u8], &'static str> {
@@ -59,11 +70,11 @@ fn length(nibble: u8, data: &mut &[u8]) -> Result<usize, &'static str> {
 
 /// One block: literals and copies of what `out` already holds, which may
 /// reach into earlier blocks.
-fn unpack(mut block: &[u8], out: &mut Vec<u8>) -> Result<(), &'static str> {
+fn unpack(mut block: &[u8], out: &mut Vec<u8>, limit: usize) -> Result<(), &'static str> {
     while !block.is_empty() {
         let token = skip(&mut block, 1)?[0];
         let literals = length(token >> 4, &mut block)?;
-        out.extend_from_slice(skip(&mut block, literals)?);
+        append(out, skip(&mut block, literals)?, limit)?;
         if block.is_empty() {
             break;
         }
@@ -75,7 +86,11 @@ fn unpack(mut block: &[u8], out: &mut Vec<u8>) -> Result<(), &'static str> {
             .filter(|_| back != 0)
             .ok_or("a copy from before the start")?;
         // Four bytes at least; a copy may repeat what it is writing.
-        for at in from..from + length(token & 15, &mut block)? + 4 {
+        let copied = length(token & 15, &mut block)? + 4;
+        if copied > limit - out.len() {
+            return Err(TOO_LARGE);
+        }
+        for at in from..from + copied {
             out.push(out[at]);
         }
     }
@@ -120,12 +135,33 @@ mod tests {
 
     #[test]
     fn frames_of_the_lz4_tool_are_unpacked() {
-        assert_eq!(frame(PACKED_1).unwrap(), plain());
-        assert_eq!(frame(PACKED_2).unwrap(), plain());
+        assert_eq!(frame(PACKED_1, 1 << 20).unwrap(), plain());
+        assert_eq!(frame(PACKED_2, 1 << 20).unwrap(), plain());
     }
 
     #[test]
     fn a_cut_frame_is_refused() {
-        assert_eq!(frame(&PACKED_1[..40]), Err("cut short"));
+        assert_eq!(frame(&PACKED_1[..40], 1 << 20), Err("cut short"));
+    }
+
+    /// One block of a literal and a copy of it that goes on and on: 1 + 4 +
+    /// 15 + 255 * 100 bytes from 107.
+    #[test]
+    fn a_frame_that_unpacks_to_more_than_fits_is_refused() {
+        let mut block = vec![0x1f, b'a', 1, 0];
+        block.extend([255; 100]);
+        block.push(0);
+        let mut frame_ = [&MAGIC[..], &[0x60, 0x40, 0x00]].concat();
+        frame_.extend((block.len() as u32).to_le_bytes());
+        frame_.extend(&block);
+        frame_.extend([0; 4]);
+        let whole = 1 + 4 + 15 + 255 * 100;
+        assert_eq!(frame(&frame_, whole).map(|out| out.len()), Ok(whole));
+        assert_eq!(frame(&frame_, whole - 1), Err(TOO_LARGE));
+        // A stored block counts too.
+        let mut stored = [&MAGIC[..], &[0x60, 0x40, 0x00]].concat();
+        stored.extend((0x8000_0004u32).to_le_bytes());
+        stored.extend([b'a', b'b', b'c', b'd', 0, 0, 0, 0]);
+        assert_eq!(frame(&stored, 3), Err(TOO_LARGE));
     }
 }
