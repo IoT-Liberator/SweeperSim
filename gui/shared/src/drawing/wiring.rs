@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The microcontroller and what hangs on it, with the values on each line.
-use super::{Ink::*, Surface};
+use super::{Ink, Ink::*, Surface};
 use crate::{
     channels::{Row, Source},
-    mcu_diagram::{nodes, Node, Part},
+    mcu_diagram::{nodes, Part},
+    mcu_fit::{self, Fitted, Role, DRAWN},
     strings as s, Session,
 };
 
@@ -12,9 +13,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
         return;
     }
     let (x, y) = (w * 0.5, h * 0.5);
-    let chip = (w * 0.29).clamp(106., 204.);
-    let side = (w * 0.22).clamp(86., 155.);
-    let gap = (w - chip) * 0.5 - side - 10.;
+    let mcu_fit::Columns { side, chip, gap } = mcu_fit::columns(w, 10.);
     let outer = x - chip / 2.;
     mcu(p, s, x, y, h, chip);
     let sources = chosen.sources();
@@ -32,21 +31,13 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
         };
         let dy = (h - 24.) / rows as f64;
         let yy = 12. + row as f64 * dy + dy * 0.5;
-        let hh = (dy * 0.77).min(76.);
+        let hh = mcu_fit::box_height(h, rows);
         let (a, b, z) = if left {
             (10., 10. + side, outer)
         } else {
             (w - side - 10., w - side - 10., w - outer)
         };
-        let Node {
-            part,
-            title: name,
-            subtitle: desc,
-            link: kind,
-            value,
-            ..
-        } = node;
-        let value = value.unwrap_or_else(s::sensor_value_no_signal);
+        let part = node.part;
         // Whether the part hangs on the chosen row.
         let active = match part {
             Part::Linux => bus(&[
@@ -79,11 +70,16 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
         } else {
             p.line((b, yy), (z, yy), color, if active { 3.8 } else { 1.6 });
         }
-        if gap >= 62. {
-            p.center((b + z) * 0.5, yy - 32., &kind, color);
-            if value.chars().count() as f64 * 7. < gap {
-                p.center((b + z) * 0.5, yy - 17., &value, color)
-            }
+        let measure = &mut |text: &str, size: f64, _: Role| p.width(text, size);
+        let (link, value) =
+            mcu_fit::wire(&node, &s::sensor_value_no_signal(), gap, &DRAWN, measure);
+        let (title, subtitle) = mcu_fit::card(&node, side, hh, &DRAWN, measure);
+        // The value stands on the wire and the line's kind above it.
+        let mid = (b + z) * 0.5;
+        let top = yy - 2. - value.height();
+        written(p, (mid, top), &value, color, 0.5);
+        if let Some(link) = link {
+            written(p, (mid, top - link.height()), &link, color, 0.5);
         }
         p.card(
             a,
@@ -93,22 +89,21 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
             if active { color } else { Edge },
             if active { Body } else { Card },
         );
-        let room = side - 16.;
-        p.fitted(
-            a + 9.,
-            yy - 15.,
-            &name,
-            room,
-            if active { color } else { Text },
-        );
-        if hh >= 32. {
-            // A shorter description where the box is narrow.
-            let short = match part {
-                Part::Buttons if side < 119. => "A · B · C".to_owned(),
-                _ => desc,
-            };
-            p.fitted(a + 9., yy + 2., &short, room, Muted)
+        let below = subtitle.as_ref().map_or(0., Fitted::height);
+        let top = yy - (title.height() + below) * 0.5;
+        let ink = if active { color } else { Text };
+        written(p, (a + 8., top), &title, ink, 0.);
+        if let Some(subtitle) = subtitle {
+            written(p, (a + 8., top + title.height()), &subtitle, Muted, 0.);
         }
+    }
+}
+
+/// The lines of a fitted text, downwards from `at`.
+fn written(p: &mut impl Surface, at: (f64, f64), text: &Fitted, ink: Ink, align: f64) {
+    for (i, line) in text.lines.iter().enumerate() {
+        let y = at.1 + text.line_height() * i as f64;
+        p.text((at.0, y), line, text.size, ink, align);
     }
 }
 
@@ -117,19 +112,23 @@ fn mcu(p: &mut impl Surface, s: &Session, x: f64, y: f64, h: f64, chip: f64) {
     let outer = x - chip / 2.;
     p.card(outer, 10., chip, h - 20., Edge, Tile);
     let view = s.mcu_view();
-    p.text(
-        (x, y - 65.),
-        &s.chip_names().0,
-        if chip > 130. { 16. } else { 14. },
-        Text,
-        0.5,
-    );
-    p.center(x, y - 38., &view.chip_line(), Muted);
-    for (i, (name, value)) in view.chip_values().into_iter().enumerate() {
-        if let Some(value) = value {
-            let line = format!("{name} {value}");
-            p.center(x, y - 12. + 18. * i as f64, &line, Text)
-        }
+    let values = view.chip_values().into_iter();
+    let values = values.filter_map(|(name, value)| Some(format!("{name} {}", value?)));
+    let mut texts = vec![
+        (s.chip_names().0, Role::Chip, y - 65., Text),
+        (view.chip_line(), Role::ChipLine, y - 38., Muted),
+    ];
+    for (i, line) in values.enumerate() {
+        texts.push((line, Role::ChipValue, y - 12. + 18. * i as f64, Text));
     }
-    p.center(x, y + 65., &s.phase(), Green);
+    texts.push((s.phase(), Role::Phase, y + 65., Green));
+    // A text of two lines moves those below it down.
+    let mut free = 0.;
+    for (text, role, at, ink) in texts {
+        let measure = &mut |text: &str, size: f64, _: Role| p.width(text, size);
+        let fitted = mcu_fit::on_chip(&text, chip, role, &DRAWN, measure);
+        let at = f64::max(at, free);
+        written(p, (x, at), &fitted, ink, 0.5);
+        free = at + fitted.height() + 3.;
+    }
 }

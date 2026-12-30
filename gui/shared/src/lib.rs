@@ -22,6 +22,7 @@ mod launch;
 pub mod layers;
 pub mod map;
 pub mod mcu_diagram;
+pub mod mcu_fit;
 pub mod mcu_live;
 pub mod mcu_readouts;
 pub mod motion;

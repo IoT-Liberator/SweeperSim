@@ -47,7 +47,6 @@ int32_t sweepersim_words_names_v1(const char *board_json, uint32_t lidar,
 #define SWEEPERSIM_WORDS_MOTOR 32u     /* a motor controller of its own */
 #define SWEEPERSIM_WORDS_MCU_RUN 64u   /* a board or the MCU alone */
 #define SWEEPERSIM_WORDS_LINUX_RUN 128u /* a board with its Linux side */
-#define SWEEPERSIM_WORDS_LINUX 256u    /* Linux is emulated on that board */
 #define SWEEPERSIM_WORDS_TRACED 512u   /* transfers are counted */
 #define SWEEPERSIM_WORDS_GAPS 1024u    /* some were not recorded */
 
@@ -68,13 +67,22 @@ typedef struct {
     uint64_t events_len;
     double lamp_pct;              /* below 0: no lamp is driven */
     uint32_t flags, reserved;
+    /* diagram: its size, and the advance width of `text` in the font the app
+       writes it in. role: 0 a box's title, 1 its second text, 2 a wire's kind,
+       3 its value, 4 the chip's name, 5 what runs on it, 6 a value on it, 7 its
+       last line. None: nothing is fitted. */
+    double width, height;
+    double (*measure)(void *user, const char *text, double size, uint32_t role);
+    void *measure_user;
 } sweepersim_words_mcu;
 
 /* "card": {"title", "rows": [[id, name, value]], "registers": [[name, value]]
    or null, "counts": {channel: text}}; "detail": [[name, value]]; "latest":
    [line], newest first; "diagram": {"line", "values": [[name, value]],
    "nodes": [{"id", "left", "peripheral", "title", "subtitle", "link", "value",
-   "spoken"}]}; "dump", "registers": a string. A value not told is null. */
+   "spoken"}]}; with "measure" also "fit": {"side", "chip", "name", "line",
+   "values": [text], "phase"} and in each node "fit": {"height", "title",
+   "subtitle", "link", "value"}, each text {"lines", "size"} or null; "dump", "registers": a string. A value not told is null. */
 int32_t sweepersim_words_mcu_v1(const sweepersim_words_mcu *input,
     sweepersim_write out, void *user);
 

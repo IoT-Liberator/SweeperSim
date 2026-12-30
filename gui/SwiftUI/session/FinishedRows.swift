@@ -175,6 +175,9 @@ struct FinishedRows: @unchecked Sendable {
                     said.events = events.baseAddress?.assumingMemoryBound(to: (UInt64, UInt64, UInt64, UInt64).self)
                     said.events_len = UInt64(input.events.count)
                     (said.lamp_pct, said.flags) = (input.lamp ?? -1, input.flags)
+                    if input.size != .zero {
+                      (said.width, said.height, said.measure) = (input.size.width, input.size.height, mcuMeasure)
+                    }
                     return withUnsafeBytes(of: said) { mcuCall($0.baseAddress!, out, user) }
                   }
                 }

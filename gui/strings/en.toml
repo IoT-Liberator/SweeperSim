@@ -336,6 +336,8 @@ rim = { args = { speed = "str", motion = "str", count = "str", duty = "str" }, t
 trigger = { args = { id = "str", distance = "str" }, text = "{id} · trigger {distance} mm" }
 receivers = { args = { n = "int" }, plural = "n", one = "{n} dock IR receiver", other = "{n} dock IR receivers" }
 pulses_per_turn = { args = { n = "int" }, plural = "n", one = "{n} pulse per turn", other = "{n} pulses per turn" }
+pulses_per_turn_short = { args = { n = "int" }, plural = "n", one = "{n} pulse/turn", other = "{n} pulses/turn" }
+per_turn = { args = { n = "int" }, text = "{n}/turn", comment = "Pulses in one turn of a wheel, for a narrow box" }
 bumper = { args = { deg = "str", distance = "str" }, text = "bumper · {deg}° · trigger {distance} mm" }
 
 [removable]
@@ -402,6 +404,7 @@ runs_alone = "The MCU runs alone."
 not_simulated_cpu = "No Linux CPU in the MCU bench."
 standing_still = "MCU bench: no Linux CPU is simulated. The robot stands still until you drive it from the inspector."
 unconfirmed = "not physically confirmed"
+unconfirmed_short = "unconfirmed"
 peripheral_inspector = "Peripheral inspector"
 bench_stands_in = "Not simulated · bench stands in"
 last_line = "Last line"
@@ -431,6 +434,8 @@ right_closed = "right closed"
 both_closed = "both closed"
 spoken = { args = { node = "str", detail = "str" }, text = "{node}, {detail}" }
 released = "released"
+pressed = { args = { key = "str" }, text = "{key} pressed" }
+threshold_short = { args = { distance = "str" }, text = "{distance} mm" }
 edges = { args = { n = "int" }, plural = "n", one = "{n} edge", other = "{n} edges" }
 signal_paths = "MCU signal paths"
 
