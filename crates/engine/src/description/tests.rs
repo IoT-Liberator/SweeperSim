@@ -771,3 +771,21 @@ fn side_brushes_say_their_blades() {
         assert!(Robot::parse(&text).unwrap_err().to_string().contains("1 to 6 blades"), "{wrong}");
     }
 }
+
+/// A brush block that lacks a figure or whose place cannot be read is an
+/// error, not a robot without that brush.
+#[test]
+fn an_incomplete_brush_is_refused() {
+    let text = include_str!("../../../../robots/s50/robot.sdf");
+    for (block, tag) in [("main_brush", "rpm"), ("side_brush", "sweep_radius"), ("side_brush", "position")] {
+        let start = text.find(&format!("<sim:{block}>")).unwrap();
+        let (open, close) = (format!("<sim:{tag}>"), format!("</sim:{tag}>"));
+        let from = start + text[start..].find(&open).unwrap();
+        let to = from + text[from..].find(&close).unwrap() + close.len();
+        for broken in ["", &format!("{open}x{close}")] {
+            let sdf = format!("{}{broken}{}", &text[..from], &text[to..]);
+            let said = Robot::parse(&sdf).err().unwrap_or_else(|| panic!("{block}/{tag} {broken:?} was taken"));
+            assert!(said.to_string().contains(block), "{said}");
+        }
+    }
+}
