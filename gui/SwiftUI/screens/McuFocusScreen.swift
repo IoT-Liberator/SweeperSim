@@ -8,36 +8,6 @@ import SwiftUI
 /// signal". The MCU bench (the STM32 alone) delivers the registers as well;
 /// there, what belongs to Linux is "Not simulated". The USART1 log itself
 /// stays in the Simulation screen's dock.
-private func bumperText(_ mask: UInt32?) -> String? {
-  guard let mask else { return nil }
-  switch mask & 3 {
-  case 1: return L.mcuNodeLeftClosed
-  case 2: return L.mcuNodeRightClosed
-  case 3: return L.mcuNodeBothClosed
-  default: return L.sensorValueOpen
-  }
-}
-
-/// Counts per channel, from the traced transfers; nil without a source.
-@MainActor private struct Volumes {
-  let run: RobotRun
-  private var traced: Bool { run.running || run.mcuTransfers > 0 }
-
-  func count(_ c: Channel) -> Int? {
-    let carried = ChannelList.carries(
-      c, linux: run.hasBoard && !run.isBench, mcu: run.hasBoard, motor: run.motorController)
-    return traced && carried ? run.mcuRecording.counted[c, default: 0] : nil
-  }
-
-  /// Bytes, or the edges of a line. With unrecorded spans in the run, a total
-  /// is only a lower bound.
-  func text(_ c: Channel) -> String? {
-    guard let n = count(c) else { return nil }
-    let text = c.level ? L.mcuNodeEdges(n: n) : "\(n) B"
-    return run.traceGaps.isEmpty ? text : "≥ " + text
-  }
-}
-
 struct McuFocusScreen: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
@@ -63,39 +33,6 @@ private struct CpuColumn: View {
 
   @State private var allRegisters = false
 
-  /// Whether the MCU is emulated from its flash image, with a chip to read.
-  private var emulated: Bool { run.hasBoard && !run.localMCU }
-
-  private var registers: [(String, String?)]? {
-    guard run.isBench, let state = run.bench else { return nil }
-    return ChannelList.shared.registers.map { (registerTitle($0), state.register($0).map(hex32)) }
-  }
-
-  /// A row of the CPU card, named in data/channels.json.
-  private func row(_ id: String) -> (String, String?) {
-    let sample = live.latest
-    switch id {
-    case "engine": return (L.mcuEngine, emulated ? "Rust · Thumb-2" : L.settingsNativeLibrary)
-    case "clock":
-      return (L.mcuClock, emulated ? "\((run.bench?.hclk ?? 72_000_000) / 1_000_000) MHz" : nil)
-    case "tick": return (L.mcuTick, run.mcuOutputs(live.latest).ticks.map { String($0) })
-    case "flash": return (L.mcuFlash, emulated ? "256 KiB" : nil)
-    case "ram": return (L.mcuRam, emulated ? "64 KiB" : nil)
-    case "firmware": return (L.mcuFirmware, run.mcuFile)
-    case "imu_rate": return (L.mcuReportImuRate, sample.flatMap { $0.imu_hz > 0 ? "\($0.imu_hz) Hz" : nil })
-    case "rays": return (L.sensorLidar, sample.map { L.telemetryRays(n: Int($0.rays)) })
-    case "encoder_left": return (run.board.encoder(left: true), sample.map { String($0.pulses.0) })
-    case "encoder_right": return (run.board.encoder(left: false), sample.map { String($0.pulses.1) })
-    default: preconditionFailure("data/channels.json names no CPU row: \(id)")
-    }
-  }
-
-  /// A firmware library runs on this computer; no core is emulated.
-  private var title: String {
-    let core = run.robot.motion?.core ?? L.termMcu
-    return emulated ? L.mcuEmulatedCore(core: core) : core
-  }
-
   private var waiting: String? {
     switch run.benchUntil {
     case .reply: L.benchWaitingReply
@@ -105,33 +42,29 @@ private struct CpuColumn: View {
   }
 
   var body: some View {
-    ScrollView {
+    let card = run.mcuCard(sample: live.latest)
+    return ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         VStack(alignment: .leading, spacing: 6) {
-          PanelHeader(title: title) { Text(run.running ? waiting ?? run.phase : "") }
-          ForEach(ChannelList.shared.cpu.filter { $0 != "rays" || run.hasLidar }, id: \.self) { id in
-            let (name, value) = row(id)
-            KeyValueRow(key: name, value: value)
-          }
+          PanelHeader(title: card.title) { Text(run.running ? waiting ?? run.phase : "") }
+          ForEach(card.rows) { KeyValueRow(key: $0.name, value: $0.value) }
         }
         if run.isBench { benchCommands }
         VStack(alignment: .leading, spacing: 6) {
           Text(L.mcuRegisters).font(.headline)
-          if let registers {
-            ForEach(registers, id: \.0) { name, value in
-              KeyValueRow(key: name, value: value)
-            }
+          if let registers = card.registers {
+            ForEach(registers, id: \.name) { KeyValueRow(key: $0.name, value: $0.value) }
             Button("\(L.mcuAllRegisters) ›") { allRegisters = true }
               .buttonStyle(.link).help(L.mcuCoreRegisters)
               .popover(isPresented: $allRegisters, arrowEdge: .trailing) {
-                if let state = run.bench { AllRegisters(state: state) }
+                AllRegisters(text: run.mcuRegisterText(.registers))
               }
           } else {
             Text(L.mcuNoRegisters).font(.callout).foregroundStyle(.secondary)
           }
         }
         OpenDetails(ui: ui, page: "processors", title: "\(L.inspectorFull)  ›")
-        peripherals
+        peripherals(card.counts)
         Menu(L.latestExport) { ExportButtons(run: run) }.fixedSize()
       }
       .padding(16)
@@ -140,21 +73,20 @@ private struct CpuColumn: View {
   }
 
   /// Every peripheral with its channels, each channel with its count.
-  private var peripherals: some View {
-    let volumes = Volumes(run: run)
-    return VStack(alignment: .leading, spacing: 6) {
+  private func peripherals(_ counts: [String: String?]) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
       Text(L.mcuPeripherals).font(.headline)
       VStack(spacing: 1) {
         ForEach(ChannelList.shared.peripherals) { group in
           let peripheral = McuPeripheral(rawValue: group.id)!
-          if let title = ChannelList.shared.title(of: group, run.board, lidar: run.hasLidar) {
+          if let title = run.names.peripheral(group.id) {
             entry(McuSelection(peripheral: peripheral), title, nil)
           }
           ForEach(ChannelList.shared.channels(of: group.id)) { channel in
-            if let title = channel.listed(run.board, lidar: run.hasLidar) {
+            if let title = run.names.listed(channel.id) {
               entry(
                 McuSelection(peripheral: peripheral, channel: channel.id), title,
-                .some(volumes.text(channel.channel)))
+                .some(counts[channel.id] ?? nil))
             }
           }
         }
@@ -203,15 +135,11 @@ extension CpuColumn {
 }
 
 private struct AllRegisters: View {
-  let state: BenchState
-
-  private var rows: [(String, String)] {
-    (coreRegisters + portRegisters).map { (registerTitle($0), state.register($0).map(hex32) ?? "—") }
-  }
+  let text: String
 
   var body: some View {
     ScrollView {
-      Text(rows.map { $0.0.padding(toLength: 14, withPad: " ", startingAt: 0) + $0.1 }.joined(separator: "\n"))
+      Text(text)
         .font(.system(size: 12, design: .monospaced))
         .textSelection(.enabled)
         .padding(14)
@@ -223,93 +151,10 @@ private struct AllRegisters: View {
 
 // MARK: - Centre: the bench diagram
 
-private struct BenchNode: Identifiable {
-  enum Side { case left, right }
-  let id: String
-  let side: Side
-  let title: String
-  let subtitle: String
-  /// The label on the connection: protocol and value.
-  let link: String
-  let value: String?
-  let peripheral: McuPeripheral?
-  var dotted = false
-  var note: String? = nil
-  var accessibleName: String
-}
-
 private struct McuBench: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
   @ObservedObject var live: RobotLive
-
-  private var nodes: [BenchNode] {
-    let v = Volumes(run: run)
-    let led = run.liveLedPwmPct.map { String(format: "%.1f %%", $0) }
-    var encoders = L.sensorValueNoSignal, encoderName = L.mcuNodeEncoders, bumper = run.board["gpio"] ?? ""
-    if case .success(let robot) = ui.geometry {
-      let w = robot.wheels[0]
-      let rate = w.sampleHz.map { String(format: "%.0f Hz", $0) }
-      encoders = [L.sensorDetailPulsesPerTurn(n: Int(w.ticksPerRev.rounded())), rate].compactMap { $0 }.joined(separator: " · ")
-      encoderName = [L.mcuNodeEncoders, L.sensorDetailPulsesPerTurn(n: Int(w.ticksPerRev.rounded())), rate].compactMap { $0 }.joined(separator: ", ")
-      let threshold = L.mcuNodeThreshold(distance: String(format: "%g", robot.bumperTrigger * 1000))
-      bumper = [run.board["gpio"], threshold].compactMap { $0 }.joined(separator: " · ")
-    }
-    let uart2 = v.text(.rx).flatMap { rx in v.text(.tx).map { rx + " ↓ " + $0 + " ↑" } }
-    let bench = run.isBench ? run.bench : nil
-    let outputs = run.mcuOutputs(live.latest)
-    let duty = outputs.duty
-    let linuxChip = run.robot.linux?.chip ?? L.termLinuxCpu
-    // Ports, buses and timers are written only where the board names them.
-    let board = run.board
-    let link = board.fill(run.localMCU ? "{link}" : "{link} · {link_dma}") ?? ""
-    let console = board["console"]
-    let consoleTitle = console.map { L.mcuNodeConsole(port: $0) } ?? L.panelMcuConsole
-    var all = [
-      BenchNode(id: "linux", side: .left, title: linuxChip,
-        subtitle: run.isBench ? L.mcuBenchStandsIn
-          : run.hasLinux ? board["linux_port"].map { L.mcuNodeLinuxCpu(port: $0) } ?? L.termLinuxCpu
-          : board.fill("MMIO · {linux_port}") ?? "",
-        link: link, value: uart2, peripheral: .usart2,
-        accessibleName: L.mcuNodeLink(port: [linuxChip, board["link"]].compactMap { $0 }.joined(separator: ", "))),
-      BenchNode(id: "usart1", side: .left, title: consoleTitle,
-        subtitle: L.mcuNodeReadonly, link: console ?? "", value: v.text(.console),
-        peripheral: .usart1, accessibleName: consoleTitle),
-      BenchNode(id: "buttons", side: .left, title: L.mcuNodeButtons,
-        subtitle: "\(L.keysStart) · \(L.keysDock) · \(L.keysSpot)", link: board.fill("{gpio} · A·B·C") ?? "",
-        value: bench.map { _ in L.mcuNodeReleased }, peripheral: .gpio, accessibleName: L.mcuNodeButtons),
-    ]
-    // Only a board that is described says that there is a lamp.
-    if let lamp = board["lamp"] {
-      all.append(
-        BenchNode(id: "led", side: .left, title: "LED · \(lamp)", subtitle: L.mcuUnconfirmed,
-          link: "PWM", value: led, peripheral: .timers, dotted: true, note: L.mcuUnconfirmed,
-          accessibleName: L.mcuNodeSpoken(node: "LED · \(lamp)", detail: L.mcuUnconfirmed)))
-    }
-    func motor(_ id: String, _ title: String, _ key: String, _ side: Int) -> BenchNode {
-      let timer = board[key].map { "\($0) PWM" }
-      return BenchNode(
-        id: id, side: .right, title: title, subtitle: board[key].map { "\($0) · PWM" } ?? "",
-        link: timer == nil ? "" : "PWM", value: duty.map { Units.percent($0[side]) + " %" },
-        peripheral: .timers, accessibleName: timer.map { L.mcuNodeSpoken(node: title, detail: $0) } ?? title)
-    }
-    all += [
-      BenchNode(id: "imu", side: .right, title: board.imuTitle, subtitle: board.fill("{imu} · DRDY") ?? "",
-        link: board.fill("{imu} · DRDY") ?? "",
-        value: v.text(.spi).flatMap { spi in v.text(.drdy).map { spi + " · " + $0 } }, peripheral: .spi2,
-        accessibleName: L.mcuNodeSpoken(
-          node: board.imuTitle, detail: [board["imu"], L.mcuNodeDataReady].compactMap { $0 }.joined(separator: ", "))),
-      motor("left", L.mcuNodeLeftMotor, "left_motor", 0),
-      motor("right", L.mcuNodeRightMotor, "right_motor", 1),
-      BenchNode(id: "enc", side: .right, title: L.mcuNodeEncoders, subtitle: encoders,
-        link: board["exti"] ?? "", value: v.count(.left).flatMap { left in v.count(.right).map { "L \(left) / R \($0)" } },
-        peripheral: .gpio, accessibleName: encoderName),
-      BenchNode(id: "bumper", side: .right, title: L.sensorBumper, subtitle: bumper,
-        link: board["gpio"] ?? "", value: bumperText(outputs.bumper), peripheral: .gpio,
-        accessibleName: L.mcuNodeSpoken(node: L.sensorBumper, detail: bumper)),
-    ]
-    return all
-  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -332,9 +177,9 @@ private struct McuBench: View {
   }
 
   private func diagram(_ size: CGSize) -> some View {
-    let all = nodes
-    let left = all.filter { $0.side == .left }
-    let right = all.filter { $0.side == .right }
+    let drawn = run.mcuDiagram(sample: live.latest)
+    let left = drawn.nodes.filter(\.left)
+    let right = drawn.nodes.filter { !$0.left }
     let nodeW = min(210.0, size.width * 0.27)
     let chipW = min(210.0, size.width * 0.30)
     let chipX = size.width / 2
@@ -360,7 +205,7 @@ private struct McuBench: View {
       ForEach(Array(right.enumerated()), id: \.element.id) { i, node in
         linkLabel(node).position(x: (chipX + chipW / 2 + size.width - nodeW) / 2, y: rowY(i, right.count) - 14)
       }
-      chip.frame(width: chipW, height: size.height - 16).position(x: chipX, y: size.height / 2)
+      chip(drawn).frame(width: chipW, height: size.height - 16).position(x: chipX, y: size.height / 2)
       ForEach(Array(left.enumerated()), id: \.element.id) { i, node in
         card(node).frame(width: nodeW, height: cardH).position(x: nodeW / 2, y: rowY(i, left.count))
       }
@@ -371,17 +216,18 @@ private struct McuBench: View {
     }
   }
 
-  private func line(_ g: inout GraphicsContext, _ node: BenchNode, from: Double, to: Double, y: Double) {
-    let selected = node.peripheral == ui.mcuSelection.peripheral
+  private func line(_ g: inout GraphicsContext, _ node: McuDiagram.Node, from: Double, to: Double, y: Double) {
+    let selected = node.peripheral == ui.mcuSelection.peripheral.rawValue
     var path = Path()
     path.move(to: CGPoint(x: from, y: y))
     path.addLine(to: CGPoint(x: to, y: y))
     g.stroke(
       path, with: .color(selected ? Color.accentColor : Color.secondary),
-      style: StrokeStyle(lineWidth: selected ? 4 : 2, dash: node.dotted ? [3, 4] : []))
+      // The lamp's wiring is not confirmed on the robot.
+      style: StrokeStyle(lineWidth: selected ? 4 : 2, dash: node.id == "led" ? [3, 4] : []))
   }
 
-  private func linkLabel(_ node: BenchNode) -> some View {
+  private func linkLabel(_ node: McuDiagram.Node) -> some View {
     VStack(spacing: 0) {
       if !node.link.isEmpty {
         Text(node.link).font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -396,10 +242,10 @@ private struct McuBench: View {
     .accessibilityHidden(true)
   }
 
-  private func card(_ node: BenchNode) -> some View {
-    let selected = node.peripheral == ui.mcuSelection.peripheral
+  private func card(_ node: McuDiagram.Node) -> some View {
+    let selected = node.peripheral == ui.mcuSelection.peripheral.rawValue
     return Button {
-      if let p = node.peripheral { ui.mcuSelection = McuSelection(peripheral: p) }
+      if let p = McuPeripheral(rawValue: node.peripheral) { ui.mcuSelection = McuSelection(peripheral: p) }
     } label: {
       VStack(alignment: .leading, spacing: 1) {
         Text(node.title).font(.callout.weight(.semibold)).lineLimit(1)
@@ -414,35 +260,21 @@ private struct McuBench: View {
     }
     .buttonStyle(.plain)
     .help([node.title, node.subtitle].filter { !$0.isEmpty }.joined(separator: " · "))
-    .accessibilityLabel(Text(node.accessibleName))
+    .accessibilityLabel(Text(node.spoken))
     .accessibilityValue(Text(node.value ?? L.sensorValueNoSignal))
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
-  /// The values written on the chip.
-  private enum ChipValue: String {
-    case pc = "PC", sp = "SP", tick = "Tick"
-  }
-
-  private func value(of shown: ChipValue) -> String? {
-    switch shown {
-    case .pc: run.bench?.register("pc").map(hex32)
-    case .sp: run.bench?.register("sp").map(hex32)
-    case .tick: run.mcuOutputs(live.latest).ticks.map { String($0) }
-    }
-  }
-
-  private var chip: some View {
+  private func chip(_ drawn: McuDiagram) -> some View {
     VStack(spacing: 6) {
       Text(run.robot.motion?.chip ?? L.termMcu).font(.title3.weight(.bold))
-      Text([run.hasBoard ? run.robot.motion?.core : L.settingsNativeLibrary, run.board["clock"].map { "\($0) MHz" }]
-        .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+      Text(drawn.line).font(.caption).foregroundStyle(.secondary)
       Divider().padding(.vertical, 4)
       VStack(spacing: 3) {
-        ForEach(run.isBench ? [ChipValue.pc, .sp, .tick] : [.tick], id: \.self) { shown in
+        ForEach(drawn.values, id: \.name) { shown in
           HStack(spacing: 4) {
-            Text(shown.rawValue).foregroundStyle(.secondary)
-            if let value = value(of: shown) { Text(value).monospacedDigit() } else { NoSignal() }
+            Text(shown.name).foregroundStyle(.secondary)
+            if let value = shown.value { Text(value).monospacedDigit() } else { NoSignal() }
           }
           .font(.system(size: 11, design: .monospaced))
         }
@@ -488,75 +320,16 @@ private struct PeripheralInspector: View {
   let run: RobotRun
   @ObservedObject var live: RobotLive
 
-  /// The bench's last answer; nil for a robot run, which reports no such state.
-  private var state: BenchState? { run.isBench ? run.bench : nil }
-
-  @ViewBuilder private func status(_ name: String) -> some View {
-    if run.isBench { KeyValueRow(key: "SR", value: state?.register(name).map(hex32)) }
-  }
-
   private var title: String {
-    let list = ChannelList.shared
-    if let id = selection.channel { return list.channels.first { $0.id == id }?.title(run.board) ?? "" }
-    return list.peripherals.first { $0.id == selection.peripheral.rawValue }?.title(run.board) ?? ""
+    if let id = selection.channel { return run.names.title(id) ?? "" }
+    return run.names.peripheral(selection.peripheral.rawValue) ?? ""
   }
 
   var body: some View {
-    let outputs = run.mcuOutputs(live.latest)
-    let volumes = Volumes(run: run)
+    let rows = run.mcuDetail(selection.channel ?? selection.peripheral.rawValue, sample: live.latest)
     VStack(alignment: .leading, spacing: 6) {
       PanelHeader(title: L.mcuPeripheralInspector) { Text(title) }
-      switch selection.peripheral {
-      case .usart2:
-        KeyValueRow(key: ["RX", run.board["link_rx"]].compactMap { $0 }.joined(separator: " · "), value: volumes.text(.rx))
-        KeyValueRow(key: ["TX", run.board["link_tx"]].compactMap { $0 }.joined(separator: " · "), value: volumes.text(.tx))
-        KeyValueRow(
-          key: L.mcuReportVersion,
-          value: state.map { $0.version ? L.mcuReportReceived : L.mcuReportPending })
-        KeyValueRow(key: L.mcuReportReplies, value: state.map { String($0.replies) })
-        if run.board["link"] != nil {
-          KeyValueRow(key: "TLV 7", value: state.map { String($0.row.reports) })
-        }
-        KeyValueRow(
-          key: L.mcuReportRequests,
-          value: state.flatMap { $0.moves ? $0.command : nil }.map {
-            "\(Units.millimetresPerSecond($0[0])) mm/s · \(Units.radiansPerSecond($0[1])) rad/s"
-          })
-        KeyValueRow(key: L.mcuTick, value: outputs.ticks.map { String($0) })
-        status("usart2.sr")
-      case .usart1:
-        KeyValueRow(key: "TX", value: volumes.text(.console))
-        KeyValueRow(key: L.mcuLastLine, value: run.mcuLog.last)
-        status("usart1.sr")
-      case .spi2:
-        KeyValueRow(key: L.mcuReportTransfers, value: volumes.text(.spi))
-        KeyValueRow(key: "DRDY", value: volumes.text(.drdy))
-        KeyValueRow(key: L.mcuReportImuRate, value: live.latest.flatMap { $0.imu_hz > 0 ? "\($0.imu_hz) Hz" : nil })
-        KeyValueRow(key: L.mcuReportImuBytes, value: state.map { "\($0.dataBytes) B" })
-        status("spi2.sr")
-      case .timers:
-        if let lamp = run.board["lamp"] {
-          KeyValueRow(key: "\(lamp) · LED", value: run.liveLedPwmPct.map { String(format: "%.1f %%", $0) })
-        }
-        KeyValueRow(
-          key: run.board["left_motor"].map { "\($0) · " + L.busLeft } ?? L.mcuNodeLeftMotor,
-          value: outputs.duty.map { Units.percent($0[0]) + " %" })
-        KeyValueRow(
-          key: run.board["right_motor"].map { "\($0) · " + L.busRight } ?? L.mcuNodeRightMotor,
-          value: outputs.duty.map { Units.percent($0[1]) + " %" })
-      case .gpio:
-        KeyValueRow(key: run.board.encoder(left: true), value: volumes.text(.left))
-        KeyValueRow(key: run.board.encoder(left: false), value: volumes.text(.right))
-        KeyValueRow(key: [run.board["ready"], "DRDY"].compactMap { $0 }.joined(separator: " · "), value: volumes.text(.drdy))
-        KeyValueRow(key: L.busButtons, value: state.map { _ in L.mcuNodeReleased })
-        KeyValueRow(key: L.sensorBumper, value: bumperText(outputs.bumper))
-      case .linux:
-        ForEach(ChannelList.shared.channels(of: selection.peripheral.rawValue)) { entry in
-          if let title = entry.listed(run.board, lidar: run.hasLidar) {
-            KeyValueRow(key: title, value: volumes.text(entry.channel))
-          }
-        }
-      }
+      ForEach(rows, id: \.name) { KeyValueRow(key: $0.name, value: $0.value) }
     }
   }
 }
@@ -565,29 +338,16 @@ private struct PeripheralInspector: View {
 private struct LatestTransfers: View {
   let selection: McuSelection
   let run: RobotRun
-  private static let lines = 8
 
   var body: some View {
-    let list = ChannelList.shared
-    let entries = selection.channel.map { id in list.channels.filter { $0.id == id } }
-      ?? list.channels(of: selection.peripheral.rawValue)
-    var channels = [Channel]()
-    for entry in entries where !channels.contains(entry.channel) { channels.append(entry.channel) }
-    let recording = run.mcuRecording
-    let newest = channels.flatMap { (recording.channels[$0] ?? []).suffix(Self.lines) }
-      .sorted { ($0.tick, $0.id) > ($1.tick, $1.id) }.prefix(Self.lines)
+    let lines = run.mcuLatest(selection.channel ?? selection.peripheral.rawValue)
     return VStack(alignment: .leading, spacing: 4) {
       PanelHeader(title: L.mcuLatestTitle) { EmptyView() }
-      if newest.isEmpty {
+      if lines.isEmpty {
         Text(L.mcuLatestWaiting).font(.callout).foregroundStyle(.secondary)
       }
-      ForEach(Array(newest)) { t in
-        Text(
-          "\(Units.analyzerMilliseconds(t.tick)) ms  "
-            + (channels.count > 1 ? t.channel.title(run.board) + "  " : "")
-            + "\(hexByte[Int(t.a)]) \(t.channel.burst ? "\(t.b) B" : hexByte[Int(t.b)])"
-        )
-        .font(.system(size: 11, design: .monospaced))
+      ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+        Text(line).font(.system(size: 11, design: .monospaced))
       }
     }
     .textSelection(.enabled)

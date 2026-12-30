@@ -6,6 +6,8 @@
 
 mod abi;
 mod column;
+mod mcu;
+mod names;
 mod pages;
 
 use sweepersim_engine as _;

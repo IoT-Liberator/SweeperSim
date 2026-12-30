@@ -1,45 +1,452 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The MCU's registers and the traffic of its buses, as the apps print them.
+//! The MCU's screens in words: its card, registers, peripherals and the
+//! traffic of its buses, from the plain figures of a run. The macOS app gets
+//! them from [`Mcu`] too.
 use crate::{
-    channels::{self, data, Row, Source},
-    strings as s, text, units, Session, HZ,
+    board::Board,
+    channels::{self, data, Row, Source, SOURCES},
+    mcu_diagram::Hardware,
+    strings as s, text,
+    transfers::Event,
+    units, Session, HZ,
 };
-use sweepersim_engine::host::{MCU_MOVES, MCU_VERSION};
+use sweepersim_engine::host::{LiveRow, McuRow, MCU_MOVES, MCU_VERSION};
+
+/// The registers of the core, in the order the views list them.
+const CORE_REGISTERS: [&str; 23] = [
+    "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp", "lr",
+    "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri",
+];
+/// Those of the serial and SPI ports.
+const PORT_REGISTERS: [&str; 13] = [
+    "usart1.sr",
+    "usart1.brr",
+    "usart1.cr1",
+    "usart1.cr2",
+    "usart1.cr3",
+    "usart2.sr",
+    "usart2.brr",
+    "usart2.cr1",
+    "usart2.cr2",
+    "usart2.cr3",
+    "spi2.sr",
+    "spi2.cr1",
+    "spi2.cr2",
+];
+/// The newest transfers a list shows.
+pub const LATEST: usize = 8;
+
+/// A row of a card: what it is called and its value, none where none is told.
+pub type Line = (String, Option<String>);
+
+/// What the MCU's screens are worded from.
+pub struct Mcu<'a> {
+    pub board: &'a Board,
+    /// The core the description gives the MCU, where the board names none.
+    pub core: Option<&'a str>,
+    /// The robot has a scanner.
+    pub lidar: bool,
+    /// The MCU alone is emulated, without Linux.
+    pub bench: bool,
+    /// The MCU is emulated from a flash image, with a chip to read.
+    pub emulated: bool,
+    /// The robot has a motor controller of its own.
+    pub motor: bool,
+    /// The run has an MCU: a board's or the one alone.
+    pub mcu_run: bool,
+    /// The run has a Linux board.
+    pub linux_run: bool,
+    /// The name of the firmware's file.
+    pub file: Option<String>,
+    /// The live row the views draw; sequence 0 until one is told.
+    pub live: LiveRow,
+    /// The row of the MCU alone, once it has told one.
+    pub row: Option<McuRow>,
+    /// Its registers by the engine's names; none but on an MCU alone.
+    pub registers: Vec<(&'a str, u64)>,
+    /// Transfers of each channel since the start, by channel number.
+    pub counts: [u64; SOURCES],
+    /// Transfers are counted: the run goes on, or has told some.
+    pub traced: bool,
+    /// Some of the run was not recorded.
+    pub gaps: bool,
+    /// The lamp's brightness, percent.
+    pub lamp: Option<f64>,
+    /// The last line of the MCU's console.
+    pub line: Option<String>,
+}
+
+impl Mcu<'_> {
+    fn told(&self) -> bool {
+        self.live.sequence > 0
+    }
+    fn value(&self, name: &str) -> Option<u64> {
+        let found = self.registers.iter().find(|row| row.0 == name);
+        found.map(|row| row.1)
+    }
+    /// The register `name` in hexadecimal.
+    pub fn register(&self, name: &str) -> Option<String> {
+        self.value(name).map(|x| format!("0x{x:08X}"))
+    }
+    /// The row of the MCU alone, once it has told its registers.
+    fn state(&self) -> Option<&McuRow> {
+        self.row.as_ref().filter(|_| !self.registers.is_empty())
+    }
+    /// The MCU's tick the run has reached.
+    pub fn tick(&self) -> Option<String> {
+        self.told().then(|| crate::ticks(self.live.ns).to_string())
+    }
+    /// The core the MCU has.
+    pub fn core_name(&self) -> String {
+        let core = self.board.get("mcu_core").or(self.core);
+        core.map_or_else(s::term_mcu, str::to_owned)
+    }
+    /// The CPU card's title.
+    pub fn processor_title(&self) -> String {
+        // A firmware library runs on this computer; no core is emulated.
+        if self.emulated {
+            s::mcu_emulated_core(&self.core_name())
+        } else {
+            self.core_name()
+        }
+    }
+    /// The MCU's clock: what it runs at, else what the board says.
+    pub fn clock(&self) -> Option<String> {
+        let told = self.row.map_or(0, |row| row.hclk_hz);
+        let mhz = (told > 0).then(|| (told / 1_000_000).to_string());
+        let mhz = mhz.or_else(|| self.board.get("clock").map(str::to_owned));
+        mhz.map(|mhz| format!("{mhz} MHz"))
+    }
+
+    /// The rows of the CPU card, in the order of data/channels.json, each with
+    /// its id there.
+    pub fn processor(&self) -> Vec<(&'static str, Line)> {
+        let if_emulated = |value: Option<String>| value.filter(|_| self.emulated);
+        let size = |key: &str| self.board.get(key).map(|k| format!("{k} KiB"));
+        let pulses = |i: usize| self.told().then(|| self.live.pulses[i].to_string());
+        data()
+            .cpu
+            .iter()
+            .filter(|row| *row != "rays" || self.lidar)
+            .map(|id| {
+                let line = match id.as_str() {
+                    "engine" => (
+                        s::mcu_engine(),
+                        Some(if self.emulated {
+                            "Rust · Thumb-2".into()
+                        } else {
+                            s::settings_native_library()
+                        }),
+                    ),
+                    "clock" => (s::mcu_clock(), if_emulated(self.clock())),
+                    "tick" => (s::mcu_tick(), self.tick()),
+                    "flash" => (s::mcu_flash(), if_emulated(size("mcu_flash_kib"))),
+                    "ram" => (s::mcu_ram(), if_emulated(size("mcu_ram_kib"))),
+                    "firmware" => (s::mcu_firmware(), self.file.clone()),
+                    "imu_rate" => (s::mcu_report_imu_rate(), self.imu_rate()),
+                    "rays" => (
+                        s::sensor_lidar(),
+                        self.told().then(|| s::telemetry_rays(self.live.rays)),
+                    ),
+                    "encoder_left" => (self.board.encoder(true), pulses(0)),
+                    "encoder_right" => (self.board.encoder(false), pulses(1)),
+                    other => panic!("data/channels.json names no CPU row: {other}"),
+                };
+                (id.as_str(), line)
+            })
+            .collect()
+    }
+    fn imu_rate(&self) -> Option<String> {
+        (self.live.imu_hz > 0).then(|| format!("{} Hz", self.live.imu_hz))
+    }
+
+    /// The registers of the CPU card; none where the run tells none.
+    pub fn cpu_registers(&self) -> Option<Vec<Line>> {
+        self.state()?;
+        let rows = data().registers.iter();
+        Some(
+            rows.map(|name| (register_label(name), self.register(name)))
+                .collect(),
+        )
+    }
+
+    fn register_line(&self, name: &str, width: usize) -> String {
+        let value = self.register(name).unwrap_or_else(|| "—".into());
+        format!("{:width$}  {value}", register_label(name))
+    }
+    /// Every register of the core and what the MCU alone has counted, for the
+    /// details window.
+    pub fn register_dump(&self) -> String {
+        let mut rows: Vec<_> = CORE_REGISTERS
+            .iter()
+            .map(|name| self.register_line(name, 12))
+            .collect();
+        if self.value("vtor").is_some() {
+            rows.push(self.register_line("vtor", 12));
+        }
+        if let Some(row) = self.state() {
+            for (label, value) in [
+                (s::mcu_report_replies(), row.replies),
+                (s::mcu_report_imu_bytes(), row.imu_bytes),
+                ("DRDY".to_owned(), row.imu_edges),
+            ] {
+                rows.push(format!("{label:12}  {value}"));
+            }
+        }
+        rows.join("\n")
+    }
+    /// What runs on the MCU and at which clock, for the chip of the diagram.
+    pub fn chip_line(&self) -> String {
+        let runs = if self.mcu_run {
+            self.core_name()
+        } else {
+            s::settings_native_library()
+        };
+        [Some(runs), self.clock()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+    /// The values written on the chip of the diagram.
+    pub fn chip_values(&self) -> Vec<Line> {
+        let named = |name: &str| (name.to_uppercase(), self.register(name));
+        let mut values = Vec::new();
+        if self.bench {
+            values.extend([named("pc"), named("sp")]);
+        }
+        values.push((s::mcu_tick(), self.tick()));
+        values
+    }
+    /// Every register of the core and of the ports.
+    pub fn all_registers(&self) -> String {
+        let names = CORE_REGISTERS.iter().chain(&PORT_REGISTERS);
+        let rows: Vec<_> = names.map(|name| self.register_line(name, 14)).collect();
+        rows.join("\n")
+    }
+
+    /// Whether the pin channel `source` can carry anything in this run.
+    fn carries(&self, source: Source) -> bool {
+        match source {
+            linux if linux.of_linux() => self.linux_run,
+            // Firmware libraries tell of the keys and bumpers too.
+            Source::Keys | Source::Bumper => self.motor,
+            _ => self.mcu_run,
+        }
+    }
+    /// The count of one channel: bytes, or the edges of a line. With
+    /// unrecorded spans in the run it is only a lower bound.
+    pub fn count(&self, source: Source) -> Option<String> {
+        let n = self.counts[source as usize];
+        if !self.traced || !self.carries(source) {
+            return None;
+        }
+        let level = data()
+            .channels
+            .iter()
+            .any(|c| c.source == source && c.level);
+        let text = if level {
+            s::mcu_node_edges(n)
+        } else {
+            format!("{n} B")
+        };
+        Some(if self.gaps {
+            format!("≥ {text}")
+        } else {
+            text
+        })
+    }
+
+    /// What the inspector says of the chosen row's peripheral.
+    pub fn peripheral_detail(&self, row: Row) -> Vec<Line> {
+        let state = self.state();
+        let told = |value: fn(&McuRow) -> u64| state.map(|row| value(row).to_string());
+        // The serial and SPI ports' status, which the bench alone reads.
+        let status = |name: &str| self.bench.then(|| ("SR".to_owned(), self.register(name)));
+        let duty = |i: usize| {
+            self.told()
+                .then(|| format!("{} %", units::percent(self.live.duty[i])))
+        };
+        let bumper = self.told().then(|| switches(self.live.bumper));
+        let mut rows: Vec<Line> = Vec::new();
+        let mut put = |key: String, value: Option<String>| rows.push((key, value));
+        let mut last = None;
+        match row.peripheral() {
+            "usart1" => {
+                put("TX".into(), self.count(Source::ConsoleTx));
+                put(s::mcu_last_line(), self.line.clone());
+                last = status("usart1.sr");
+            }
+            "usart2" => {
+                let on = |way: &str, channel: &str| match self.board.get(channel) {
+                    Some(channel) => format!("{way} · {channel}"),
+                    None => way.to_owned(),
+                };
+                put(on("RX", "link_rx"), self.count(Source::LinkRx));
+                put(on("TX", "link_tx"), self.count(Source::LinkTx));
+                let version = state.map(|row| {
+                    if row.flags & MCU_VERSION != 0 {
+                        s::mcu_report_received()
+                    } else {
+                        s::mcu_report_pending()
+                    }
+                });
+                put(s::mcu_report_version(), version);
+                put(s::mcu_report_replies(), told(|row| row.replies));
+                if self.board.get("link").is_some() {
+                    put("TLV 7".into(), told(|row| row.reports));
+                }
+                let request = state.filter(|row| row.flags & MCU_MOVES != 0).map(|row| {
+                    let [forward, turn] = row.command;
+                    format!(
+                        "{} mm/s · {} rad/s",
+                        units::millimetres_per_second(forward),
+                        units::radians_per_second(turn)
+                    )
+                });
+                put(s::mcu_report_requests(), request);
+                put(s::mcu_tick(), self.tick());
+                last = status("usart2.sr");
+            }
+            "spi2" => {
+                put(s::mcu_report_transfers(), self.count(Source::Imu));
+                put("DRDY".into(), self.count(Source::ImuDataReady));
+                put(s::mcu_report_imu_rate(), self.imu_rate());
+                let bytes = state.map(|row| format!("{} B", row.imu_bytes));
+                put(s::mcu_report_imu_bytes(), bytes);
+                last = status("spi2.sr");
+            }
+            "timers" => {
+                if let Some(lamp) = self.board.get("lamp") {
+                    let value = self.lamp.map(|pct| format!("{pct:.1} %"));
+                    put(format!("{lamp} · LED"), value);
+                }
+                let motor = |key: &str, side: String, part: String| match self.board.get(key) {
+                    Some(timer) => format!("{timer} · {side}"),
+                    None => part,
+                };
+                put(
+                    motor("left_motor", s::bus_left(), s::mcu_node_left_motor()),
+                    duty(0),
+                );
+                put(
+                    motor("right_motor", s::bus_right(), s::mcu_node_right_motor()),
+                    duty(1),
+                );
+            }
+            "gpio" => {
+                put(self.board.encoder(true), self.count(Source::LeftEncoder));
+                put(self.board.encoder(false), self.count(Source::RightEncoder));
+                let ready = self.board.get("ready");
+                let ready = ready.map_or_else(|| "DRDY".into(), |line| format!("{line} · DRDY"));
+                put(ready, self.count(Source::ImuDataReady));
+                put(s::bus_buttons(), state.map(|_| s::mcu_node_released()));
+                put(s::sensor_bumper(), bumper);
+            }
+            _ => {
+                for channel in data().channels.iter().filter(|c| c.linux) {
+                    if let Some(name) = channel.listed(self.board, self.lidar) {
+                        put(name, self.count(channel.source));
+                    }
+                }
+            }
+        }
+        rows.extend(last);
+        rows
+    }
+
+    /// The `events` of the channels `sources`, newest first; each source's
+    /// newest [`LATEST`] are enough.
+    pub fn latest(&self, sources: &[Source], mut events: Vec<Event>) -> Vec<String> {
+        events.sort_by_key(|e| std::cmp::Reverse((e.0, e.1)));
+        events.truncate(LATEST);
+        let line = |e: &Event| {
+            let name = if sources.len() > 1 {
+                format!("{:10} ", channels::source_name(e.1, self.board))
+            } else {
+                String::new()
+            };
+            // The scanner's bytes are told a burst at a time: the first one
+            // and how many.
+            let reply = if e.1 == Source::Scanner {
+                format!("{} B", e.3)
+            } else {
+                format!("{:02X}", e.3)
+            };
+            format!(
+                "{:10.3} ms  {name}{:02X} {reply}",
+                e.0 as f64 / (HZ / 1000.),
+                e.2
+            )
+        };
+        events.iter().map(line).collect()
+    }
+}
 
 impl Session {
     /// A figure of the MCU alone, once it has told any.
     pub(crate) fn bench_figure(&self, value: u64) -> Option<u64> {
         self.has_registers().then_some(value)
     }
-    /// The register named `name`, as the engine names it.
-    fn value(&self, name: &str) -> Option<u64> {
-        self.registers
-            .iter()
-            .find(|row| text(&row.name) == name)
-            .map(|row| row.value)
+    /// What the MCU's screens are worded from.
+    pub(crate) fn mcu_view(&self) -> Mcu<'_> {
+        let file = [&self.config.flash, &self.config.mcu, &self.config.whole]
+            .into_iter()
+            .filter(|path| !path.as_os_str().is_empty())
+            .find_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned());
+        let bench = self.config.bench();
+        let mcu_run = self.config.board() || bench;
+        Mcu {
+            board: &self.board,
+            core: self.mcu_chip.core.as_deref(),
+            lidar: self.geometry.lidar.is_some(),
+            bench,
+            emulated: mcu_run && !self.config.flash.as_os_str().is_empty(),
+            motor: self.parts.motor_controller,
+            mcu_run,
+            linux_run: self.config.board(),
+            file,
+            live: self.live,
+            row: bench.then_some(self.mcu),
+            registers: self
+                .registers
+                .iter()
+                .map(|row| {
+                    (
+                        std::str::from_utf8(field(&row.name)).unwrap_or(""),
+                        row.value,
+                    )
+                })
+                .collect(),
+            counts: self.transfers.counts,
+            traced: self.running() || self.transfers.counts.iter().any(|&n| n > 0),
+            gaps: !self.transfers.gaps.is_empty(),
+            lamp: self.lamp(),
+            line: self.consoles.stm.lines().last().map(|l| l.into_owned()),
+        }
     }
     /// The register `name` in hexadecimal.
     pub fn register(&self, name: &str) -> String {
-        self.value(name)
-            .map(|x| format!("0x{x:08X}"))
-            .unwrap_or_else(|| "—".into())
-    }
-    /// Whether the MCU is emulated from a flash image, with a chip to read.
-    fn emulated_mcu(&self) -> bool {
-        (self.config.board() || self.config.bench()) && !self.config.flash.as_os_str().is_empty()
+        let value = self.registers.iter().find(|row| text(&row.name) == name);
+        value.map_or_else(|| "—".into(), |row| format!("0x{:08X}", row.value))
     }
 
-    /// The CPU card's title: the core the robot's description gives its MCU.
+    /// The CPU card's title: the core the board names.
     pub fn processor_title(&self) -> String {
-        // A firmware library runs on this computer; no core is emulated.
-        if self.emulated_mcu() {
-            s::mcu_emulated_core(&self.core_name())
-        } else {
-            self.core_name()
-        }
+        self.mcu_view().processor_title()
     }
-    pub(crate) fn core_name(&self) -> String {
-        self.mcu_chip.core.clone().unwrap_or_else(s::term_mcu)
+    /// What the diagram says beyond the board.
+    pub(crate) fn hardware(&self) -> Hardware {
+        let wheel = &self.geometry.wheels[0];
+        Hardware {
+            mcu_chip: self.mcu_chip.chip.clone(),
+            linux_chip: self.linux_chip.clone(),
+            linux: self.config.board(),
+            ticks_per_turn: Some(wheel.ticks_per_rev),
+            sample_hz: wheel.sample_hz,
+            bumper_trigger: Some(self.geometry.bumper_trigger),
+        }
     }
     /// The chips as the description names them: the MCU's and the Linux one's.
     pub(crate) fn chip_names(&self) -> (String, String) {
@@ -52,155 +459,28 @@ impl Session {
 
     /// The rows of the CPU card, in the order of data/channels.json.
     pub fn processor(&self) -> Vec<(String, String)> {
-        let none = s::sensor_value_no_signal;
-        let emulated = self.emulated_mcu();
-        let if_emulated = |value: String| if emulated { value } else { none() };
-        let told = self.live.sequence > 0;
-        let pulses = |i: usize| {
-            if told {
-                self.live.pulses[i].to_string()
-            } else {
-                none()
-            }
-        };
-        let file = [&self.config.flash, &self.config.mcu, &self.config.whole]
-            .into_iter()
-            .filter(|path| !path.as_os_str().is_empty())
-            .find_map(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned());
-        data()
-            .cpu
-            .iter()
-            .filter(|row| *row != "rays" || self.geometry.lidar.is_some())
-            .map(|row| match row.as_str() {
-                "engine" => (
-                    s::mcu_engine(),
-                    if emulated {
-                        "Rust · Thumb-2".into()
-                    } else {
-                        s::settings_native_library()
-                    },
-                ),
-                "clock" => {
-                    let told = self.mcu.hclk_hz;
-                    let hz = if told > 0 { told.into() } else { HZ as u64 };
-                    (
-                        s::mcu_clock(),
-                        if_emulated(format!("{} MHz", hz / 1_000_000)),
-                    )
-                }
-                "tick" => (s::mcu_tick(), self.ticks().to_string()),
-                "flash" => (s::mcu_flash(), if_emulated("256 KiB".into())),
-                "ram" => (s::mcu_ram(), if_emulated("64 KiB".into())),
-                "firmware" => (s::mcu_firmware(), file.clone().unwrap_or_else(none)),
-                "imu_rate" => (
-                    s::mcu_report_imu_rate(),
-                    match self.live.imu_hz {
-                        0 => none(),
-                        hz => format!("{hz} Hz"),
-                    },
-                ),
-                "rays" => (
-                    s::sensor_lidar(),
-                    if told {
-                        s::telemetry_rays(self.live.rays)
-                    } else {
-                        none()
-                    },
-                ),
-                "encoder_left" => (self.board.encoder(true), pulses(0)),
-                "encoder_right" => (self.board.encoder(false), pulses(1)),
-                other => panic!("data/channels.json names no CPU row: {other}"),
-            })
-            .collect()
+        said(self.mcu_view().processor().into_iter().map(|row| row.1))
     }
 
     /// The registers of the CPU card; none where the run tells none.
     pub fn cpu_registers(&self) -> Option<Vec<(String, String)>> {
-        self.has_registers().then(|| {
-            data()
-                .registers
-                .iter()
-                .map(|name| {
-                    let shown = register_label(name);
-                    let value = match self.value(name) {
-                        Some(x) => format!("0x{x:08X}"),
-                        None => s::sensor_value_no_signal(),
-                    };
-                    (shown, value)
-                })
-                .collect()
-        })
+        self.mcu_view().cpu_registers().map(said)
     }
 
     pub fn has_registers(&self) -> bool {
         !self.registers.is_empty()
     }
     pub fn register_dump(&self) -> String {
-        // Every register of the core, for the inspector; the CPU card's few are
-        // the "registers" of data/channels.json.
-        const ALL: [&str; 23] = [
-            "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp",
-            "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri",
-        ];
-        let line = |name| format!("{:12}  {}", register_label(name), self.register(name));
-        let mut rows = ALL.iter().map(|&name| line(name)).collect::<Vec<_>>();
-        if self.value("vtor").is_some() {
-            rows.push(line("vtor"));
-        }
-        for (value, label) in [
-            (self.bench_figure(self.mcu.replies), s::mcu_report_replies()),
-            (
-                self.bench_figure(self.mcu.imu_bytes),
-                s::mcu_report_imu_bytes(),
-            ),
-            (self.bench_figure(self.mcu.imu_edges), "DRDY".to_owned()),
-        ] {
-            if let Some(v) = value {
-                rows.push(format!("{label:12}  {v}"));
-            }
-        }
-        rows.join("\n")
-    }
-    /// Whether the pin channel `source` can carry anything in this run.
-    fn carries(&self, source: Source) -> bool {
-        match source {
-            linux if linux.of_linux() => self.config.board(),
-            // Firmware libraries tell of the keys and bumpers too.
-            Source::Keys | Source::Bumper => self.parts.motor_controller,
-            _ => self.config.board() || self.config.bench(),
-        }
-    }
-    /// The count of one channel: bytes, or the edges of a line. With
-    /// unrecorded spans in the run it is only a lower bound.
-    fn count(&self, source: Source) -> Option<String> {
-        let n = self.transferred(source);
-        let traced = self.running() || self.transfers.counts.iter().any(|&n| n > 0);
-        if !traced || !self.carries(source) {
-            return None;
-        }
-        let level = data()
-            .channels
-            .iter()
-            .any(|c| c.source == source && c.level);
-        let text = if level {
-            s::mcu_node_edges(n)
-        } else {
-            format!("{n} B")
-        };
-        Some(if self.transfers.gaps.is_empty() {
-            text
-        } else {
-            format!("≥ {text}")
-        })
+        self.mcu_view().register_dump()
     }
     /// The counts of the rows of [`Row::all`]; a peripheral's row has none.
     pub fn peripheral_counts(&self) -> Vec<String> {
+        let view = self.mcu_view();
         Row::all()
             .into_iter()
             .map(|row| match row {
                 Row::Peripheral(_) => String::new(),
-                Row::Channel(i) => self
+                Row::Channel(i) => view
                     .count(data().channels[i].source)
                     .unwrap_or_else(s::sensor_value_no_signal),
             })
@@ -214,113 +494,7 @@ impl Session {
 
     /// What the inspector says of the chosen row's peripheral.
     pub fn peripheral_detail(&self, row: Row) -> Vec<(String, String)> {
-        let none = s::sensor_value_no_signal;
-        let or_none = |value: Option<String>| value.unwrap_or_else(none);
-        let bench = self.config.bench();
-        let told = |value: u64| self.bench_figure(value).map(|v| v.to_string());
-        // The serial and SPI ports' status, which the bench alone reads.
-        let status = |name: &str| {
-            let value = self.value(name).map(|v| format!("0x{v:08X}"));
-            bench.then(|| ("SR".to_owned(), or_none(value)))
-        };
-        let live = self.live.sequence > 0;
-        let duty = |i: usize| live.then(|| format!("{} %", units::percent(self.live.duty[i])));
-        let left = s::bus_left;
-        let right = s::bus_right;
-        let mut rows: Vec<(String, String)> = Vec::new();
-        let mut put = |key: String, value: Option<String>| rows.push((key, or_none(value)));
-        let mut last = None;
-        match row.peripheral() {
-            "usart1" => {
-                put("TX".into(), self.count(Source::ConsoleTx));
-                let line = self.consoles.stm.lines().last().map(|l| l.into_owned());
-                put(s::mcu_last_line(), line);
-                last = status("usart1.sr");
-            }
-            "usart2" => {
-                let on = |way: &str, channel: &str| match self.board.get(channel) {
-                    Some(channel) => format!("{way} · {channel}"),
-                    None => way.to_owned(),
-                };
-                put(on("RX", "link_rx"), self.count(Source::LinkRx));
-                put(on("TX", "link_tx"), self.count(Source::LinkTx));
-                let version = self.bench_figure(u64::from(self.mcu.flags)).map(|flags| {
-                    if flags & u64::from(MCU_VERSION) != 0 {
-                        s::mcu_report_received()
-                    } else {
-                        s::mcu_report_pending()
-                    }
-                });
-                put(s::mcu_report_version(), version);
-                put(s::mcu_report_replies(), told(self.mcu.replies));
-                if self.board.get("link").is_some() {
-                    put("TLV 7".into(), told(self.mcu.reports));
-                }
-                let request = self
-                    .bench_figure(u64::from(self.mcu.flags))
-                    .filter(|&flags| flags & u64::from(MCU_MOVES) != 0)
-                    .map(|_| {
-                        let [forward, turn] = self.mcu.command;
-                        format!(
-                            "{} mm/s · {} rad/s",
-                            units::millimetres_per_second(forward),
-                            units::radians_per_second(turn)
-                        )
-                    });
-                put(s::mcu_report_requests(), request);
-                put(s::mcu_tick(), Some(self.ticks().to_string()));
-                last = status("usart2.sr");
-            }
-            "spi2" => {
-                put(s::mcu_report_transfers(), self.count(Source::Imu));
-                put("DRDY".into(), self.count(Source::ImuDataReady));
-                let rate = match self.live.imu_hz {
-                    0 => None,
-                    hz => Some(format!("{hz} Hz")),
-                };
-                put(s::mcu_report_imu_rate(), rate);
-                let bytes = self.bench_figure(self.mcu.imu_bytes);
-                put(s::mcu_report_imu_bytes(), bytes.map(|n| format!("{n} B")));
-                last = status("spi2.sr");
-            }
-            "timers" => {
-                if let Some(lamp) = self.board.get("lamp") {
-                    let value = self.lamp().map(|pct| format!("{pct:.1} %"));
-                    put(format!("{lamp} · LED"), value);
-                }
-                let motor = |key: &str, side: String, part: String| match self.board.get(key) {
-                    Some(timer) => format!("{timer} · {side}"),
-                    None => part,
-                };
-                put(
-                    motor("left_motor", left(), s::mcu_node_left_motor()),
-                    duty(0),
-                );
-                put(
-                    motor("right_motor", right(), s::mcu_node_right_motor()),
-                    duty(1),
-                );
-            }
-            "gpio" => {
-                put(self.board.encoder(true), self.count(Source::LeftEncoder));
-                put(self.board.encoder(false), self.count(Source::RightEncoder));
-                let ready = self.board.get("ready");
-                let ready = ready.map_or_else(|| "DRDY".into(), |line| format!("{line} · DRDY"));
-                put(ready, self.count(Source::ImuDataReady));
-                put(s::bus_buttons(), bench.then(s::mcu_node_released));
-                put(s::sensor_bumper(), live.then(|| switches(self.live.bumper)));
-            }
-            _ => {
-                for channel in data().channels.iter().filter(|c| c.linux) {
-                    let fitted = self.geometry.lidar.is_some();
-                    if let Some(name) = channel.listed(&self.board, fitted) {
-                        put(name, self.count(channel.source));
-                    }
-                }
-            }
-        }
-        rows.extend(last);
-        rows
+        said(self.mcu_view().peripheral_detail(row))
     }
     /// The first lamp's brightness, percent, where something drives it.
     pub(crate) fn lamp(&self) -> Option<f64> {
@@ -331,45 +505,45 @@ impl Session {
 
     /// The latest transfers of the chosen row's channels, newest first.
     pub fn latest_transfers(&self, row: Row) -> String {
-        const LINES: usize = 8;
         let sources = row.sources();
         let mut events = Vec::new();
         for &source in &sources {
             let all = self.transfers.retained(source);
-            events.extend((all.saturating_sub(LINES)..all).map(|i| self.transfers.of(source, i)));
+            events.extend((all.saturating_sub(LATEST)..all).map(|i| self.transfers.of(source, i)));
         }
-        events.sort_by_key(|e| std::cmp::Reverse((e.0, e.1)));
-        events.truncate(LINES);
-        if events.is_empty() {
+        let lines = self.mcu_view().latest(&sources, events);
+        if lines.is_empty() {
             return s::mcu_latest_waiting();
         }
-        let line = |e: &crate::transfers::Event| {
-            let name = if sources.len() > 1 {
-                format!("{:10} ", channels::source_name(e.1, &self.board))
-            } else {
-                String::new()
-            };
-            format!(
-                "{:10.3} ms  {name}{:04X} {:04X}",
-                e.0 as f64 / (HZ / 1000.),
-                e.2,
-                e.3
-            )
-        };
-        events.iter().map(line).collect::<Vec<_>>().join("\n")
+        lines.join("\n")
     }
 }
 
-/// A register's name as the screens write it.
-fn register_label(name: &str) -> String {
+/// The bytes of a row's name, which a zero byte ends.
+fn field(name: &[u8]) -> &[u8] {
+    name.split(|&b| b == 0).next().unwrap_or_default()
+}
+
+/// Rows as text, "no signal" where none is told.
+fn said(lines: impl IntoIterator<Item = Line>) -> Vec<(String, String)> {
+    let none = s::sensor_value_no_signal;
+    let lines = lines.into_iter();
+    lines
+        .map(|(key, value)| (key, value.unwrap_or_else(none)))
+        .collect()
+}
+
+/// A register's name as the screens write it: `xpsr` as xPSR, `usart1.sr` as
+/// USART1 · SR.
+pub fn register_label(name: &str) -> String {
     match name {
         "xpsr" => "xPSR".to_owned(),
-        other => other.to_uppercase(),
+        other => other.to_uppercase().replace('.', " · "),
     }
 }
 
 /// The bumper's switches in words, from its bits.
-fn switches(bits: u32) -> String {
+pub fn switches(bits: u32) -> String {
     match bits & 3 {
         1 => s::mcu_node_left_closed(),
         2 => s::mcu_node_right_closed(),

@@ -321,8 +321,6 @@ receivers = { args = { left = "str", top = "str", right = "str" }, text = "L {le
 switches = { args = { left = "str", right = "str" }, text = "L {left} R {right}", comment = "The two bumper switches" }
 shell = { args = { left = "str", right = "str", travel = "str" }, text = "Left {left}, right {right}, shell travel {travel}" }
 rim = { args = { speed = "str", motion = "str", count = "str", duty = "str" }, text = "Rim speed {speed} ({motion}), {count}, commanded duty {duty}" }
-contact = "contact"
-clear = "clear"
 
 [sensor.detail]
 trigger = { args = { id = "str", distance = "str" }, text = "{id} · trigger {distance} mm" }

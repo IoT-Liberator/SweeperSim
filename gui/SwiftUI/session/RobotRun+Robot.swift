@@ -14,8 +14,16 @@ extension RobotRun {
   /// There is an MCU console: that processor's, or what goes over the link to
   /// one that the run stands in for.
   var hasMcuConsole: Bool { motorController || mcuChannel != nil }
-  var board: BoardNames { robot.engine?.boardNames ?? BoardNames() }
+  var board: [String: String] { robot.engine?.boardNames ?? [:] }
   var hasLidar: Bool { (try? geometry.get())?.lidar != nil }
+  /// What its channels and peripherals are called.
+  var names: ChannelNames {
+    let (board, lidar) = (board, hasLidar)
+    if let named = namedChannels, named.board == board, named.lidar == lidar { return named.names }
+    let names = FinishedRows.bundled?.names(board, lidar: lidar) ?? ChannelNames()
+    namedChannels = (board, lidar, names)
+    return names
+  }
   /// Its pins are there to analyze: on an emulated board and on the bench.
   var hasAnalyzer: Bool { hasBoard && motorController }
   private var linuxForm: RobotCatalog.Form? { hasLinux ? setup.linuxOption.form : nil }

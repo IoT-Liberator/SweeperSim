@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The analyzer's channels, the peripherals they belong to and the rows of the
 //! CPU card, in the order every app shows them. They are data/channels.json,
-//! which the macOS app reads too.
+//! whose order the macOS app reads too.
 use crate::{board::Board, strings as s};
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -166,7 +166,7 @@ pub fn data() -> &'static Data {
 
 /// The name of an engine's pin channel, where one row holds what two channels
 /// show: that of the peripheral's bus.
-pub(crate) fn source_name(source: Source, board: &Board) -> String {
+pub fn source_name(source: Source, board: &Board) -> String {
     let mut of = data().channels.iter().filter(|c| c.source == source);
     let name = |c: &Channel| c.name(board).unwrap_or_default();
     match (of.next(), of.next()) {

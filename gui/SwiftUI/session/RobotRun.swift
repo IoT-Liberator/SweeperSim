@@ -40,6 +40,8 @@ final class RobotRun {
   var changedParts: [String: Bool] = [:]
   /// Why a mesh file of a robot that was drawn is not, until it is read.
   var meshFault: String?
+  /// The names of the chosen robot's channels, with what they were made from.
+  @ObservationIgnored var namedChannels: (board: [String: String], lidar: Bool, names: ChannelNames)?
   @ObservationIgnored private var toldFaults = [String: String]()
   /// `robot` was read for drawing: each reason is told once.
   func drew(_ robot: String, meshFault fault: String?) {

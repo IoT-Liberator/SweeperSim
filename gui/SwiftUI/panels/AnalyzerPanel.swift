@@ -72,7 +72,7 @@ struct AnalyzerPanel: View {
       for entry in ChannelList.shared.channels where entry.isLinux == linux {
         result.append(
           Lane(
-            id: entry.id, kind: .channel, title: entry.title(run.board) ?? "", domain: domain,
+            id: entry.id, kind: .channel, title: run.names.title(entry.id) ?? "", domain: domain,
             color: entry.isReply ? adaptive(0x087887, 0x55d3e2) : entry.channel.tint, entry: entry))
       }
     }
@@ -363,7 +363,7 @@ extension AnalyzerPanel {
           HStack(spacing: 6) {
             Picker(L.analyzerOneChannel, selection: $state.selected) {
               Text(L.analyzerAllChannels).tag(String?.none)
-              ForEach(listed) { Text($0.title(run.board) ?? "").tag(String?.some($0.id)) }
+              ForEach(listed) { Text(run.names.title($0.id) ?? "").tag(String?.some($0.id)) }
             }
             .labelsHidden().fixedSize().controlSize(.small)
             Spacer()
@@ -391,7 +391,7 @@ extension AnalyzerPanel {
                   let printable = t.a >= 32 && t.a <= 126 && t.channel != .spi && !t.channel.level
                   byteRow(
                     Units.analyzerMilliseconds(t.tick),
-                    all ? t.channel.title(run.board) : nil,
+                    all ? run.names.of(t.channel) : nil,
                     hexByte[Int(t.a)],
                     // The other byte of an exchange; the bytes a burst stands for.
                     t.channel == .spi ? hexByte[Int(t.b)] : t.channel.burst ? "\(t.b) B" : "",
