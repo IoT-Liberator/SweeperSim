@@ -122,7 +122,7 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "Previous",
         "Next",
         "LinuxFollow",
-        "StmFollow",
+        "McuFollow",
         "LogFile",
         "Minus",
         "Plus",

@@ -177,8 +177,8 @@ impl Screen {
         self.show("MapMode", parts.robot_map)?;
         self.show("McuDomain", parts.motor_controller)?;
         self.show("DockMcu", parts.mcu_console)?;
-        self.show("StmPort", parts.motor_controller)?;
-        self.block("StmPort", &self.sim.console_port())?;
+        self.show("McuPort", parts.motor_controller)?;
+        self.block("McuPort", &self.sim.console_port())?;
         for (i, name) in self.sim.channel_names().iter().enumerate() {
             self.label(&format!("Lane{i}"), name)?;
         }

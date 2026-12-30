@@ -266,13 +266,13 @@
     </Grid>
     <Grid x:Name="McuPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="1" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid><TextBlock x:Name="StmTitle" Text="$(panel.mcu_console)" Margin="4,6" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6"><Button x:Name="StmFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="StmCount" VerticalAlignment="Center" FontSize="12" Margin="4"/></StackPanel></Grid>
+      <Grid><TextBlock x:Name="McuTitle" Text="$(panel.mcu_console)" Margin="4,6" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6"><Button x:Name="McuFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="McuCount" VerticalAlignment="Center" FontSize="12" Margin="4"/></StackPanel></Grid>
       <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
-       <ScrollViewer x:Name="StmScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
-        <TextBlock x:Name="Stm" AutomationProperties.Name="$(panel.mcu_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
+       <ScrollViewer x:Name="McuScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
+        <TextBlock x:Name="Mcu" AutomationProperties.Name="$(panel.mcu_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
        </ScrollViewer>
       </Border>
-<TextBlock x:Name="StmPort" Grid.Row="2" Margin="4,8" FontSize="12"/>
+<TextBlock x:Name="McuPort" Grid.Row="2" Margin="4,8" FontSize="12"/>
     </Grid>
     <Grid x:Name="AnalyzerPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="2" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
