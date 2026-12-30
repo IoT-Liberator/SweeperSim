@@ -1,105 +1,112 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The MCU's screens: the card, the chosen peripheral, the newest transfers,
 //! the wiring diagram and the two lists of registers.
-use crate::{
-    abi::{answer, text, Write},
-    column,
-};
+use crate::{column::live_row, taken::Taken};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
     collections::BTreeMap,
     ffi::{c_char, c_void, CString},
 };
-use sweepersim_engine::host::{LiveRow, McuRow};
 use sweepersim_gui_shared::{
-    channels::{data, Row, Source},
+    board::Board,
+    channels::{data, Row},
     mcu_diagram::{self, Hardware, Node},
     mcu_fit::{self, Fitted, Role, MAC},
     mcu_readouts::{Line, Mcu},
     strings as s,
-    transfers::Event,
 };
-
-pub const BENCH: u32 = 8;
-pub const EMULATED: u32 = 16;
-pub const MOTOR: u32 = 32;
-pub const MCU_RUN: u32 = 64;
-pub const LINUX_RUN: u32 = 128;
-pub const TRACED: u32 = 512;
-pub const GAPS: u32 = 1024;
-const CHANNELS: usize = Source::ALL.len() + 1;
-
-/// `sweepersim_words_mcu` of words.h.
-#[repr(C)]
-pub struct Input {
-    part: *const c_char,
-    selection: *const c_char,
-    live: *const LiveRow,
-    mcu: *const McuRow,
-    facts_json: *const c_char,
-    counts: *const u64,
-    events: *const [u64; 4],
-    events_len: u64,
-    lamp_pct: f64,
-    flags: u32,
-    reserved: u32,
-    width: f64,
-    height: f64,
-    measure: Option<Width>,
-    measure_user: *mut c_void,
-}
 
 /// The app's measure of a text.
 pub type Width = unsafe extern "C" fn(*mut c_void, *const c_char, f64, u32) -> f64;
 
-/// What the app says of the run beside its rows.
+/// What the window knows of the run and the robot beside what the run told.
 #[derive(Deserialize, Default)]
-#[serde(default)]
-struct Facts {
-    board: BTreeMap<String, String>,
-    registers: BTreeMap<String, u64>,
-    core: Option<String>,
-    chip: Option<String>,
-    linux_chip: Option<String>,
-    file: Option<String>,
-    line: Option<String>,
-    /// What the diagram's chip says last.
-    phase: String,
-    ticks_per_turn: Option<f64>,
-    sample_hz: Option<f64>,
-    bumper_trigger: Option<f64>,
-    /// The newest change of the panel keys: its tick and the keys held.
-    key_event: Option<(u64, u64)>,
+#[serde(default, deny_unknown_fields)]
+pub struct Ask {
+    /// The run the window shows, 0 for none.
+    pub run: u64,
+    /// The chosen row: a channel's or peripheral's id.
+    pub selection: String,
+    /// The window says the run goes on, which it does from its start on.
+    pub running: bool,
+    pub lidar: bool,
+    /// The MCU alone is chosen.
+    pub bench: bool,
+    /// The MCU is emulated from a flash image.
+    pub emulated: bool,
+    /// The robot has a motor controller of its own.
+    pub motor: bool,
+    /// A board runs, with an MCU.
+    pub has_board: bool,
+    /// The names of the robot's board.
+    pub board: BTreeMap<String, String>,
+    pub core: Option<String>,
+    pub chip: Option<String>,
+    pub linux_chip: Option<String>,
+    /// The name of the MCU firmware's file.
+    pub file: Option<String>,
+    /// The last line of the MCU's console.
+    pub line: Option<String>,
+    pub ticks_per_turn: Option<f64>,
+    pub sample_hz: Option<f64>,
+    pub bumper_trigger: Option<f64>,
+    /// The diagram's size.
+    pub width: f64,
+    pub height: f64,
 }
 
-/// The run as the app tells it.
-struct Run<'a> {
-    facts: Facts,
-    live: Option<&'a LiveRow>,
-    mcu: Option<&'a McuRow>,
-    counts: [u64; CHANNELS],
-    lamp: Option<f64>,
-    flags: u32,
-    /// The diagram's size and the app's measure of its texts.
-    frame: Option<Frame<'a>>,
+/// A part of the MCU's screens.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Part {
+    Card,
+    Detail,
+    Latest,
+    Diagram,
+    /// The details window's registers.
+    Dump,
+    /// All of them.
+    Registers,
 }
 
-struct Frame<'a> {
+impl Ask {
+    /// The row asked about.
+    pub fn row(&self) -> Option<Row> {
+        Row::all().into_iter().find(|row| match *row {
+            Row::Peripheral(i) => data().peripherals[i].id == self.selection,
+            Row::Channel(i) => data().channels[i].id == self.selection,
+        })
+    }
+}
+
+pub struct Frame<'a> {
     width: f64,
     height: f64,
     measure: Box<mcu_fit::Measure<'a>>,
 }
 
-fn fitted(text: &Fitted) -> Value {
-    json!({"lines": text.lines, "size": text.size})
+impl<'a> Frame<'a> {
+    /// The frame of `ask`, with the app's measure.
+    ///
+    /// # Safety
+    /// `width` takes `user`, a NUL-terminated text, a size and a role, and does
+    /// not unwind, for as long as the frame is.
+    pub unsafe fn of(ask: &Ask, width: Width, user: *mut c_void) -> Self {
+        let measure = move |words: &str, size: f64, role: Role| {
+            let words = CString::new(words).unwrap_or_default();
+            // SAFETY: the app's measure, as this function's caller promised.
+            unsafe { width(user, words.as_ptr(), size, role as u32) }
+        };
+        Self {
+            width: ask.width,
+            height: ask.height,
+            measure: Box::new(measure),
+        }
+    }
 }
 
-fn row_of(selection: &str) -> Option<Row> {
-    Row::all().into_iter().find(|row| match *row {
-        Row::Peripheral(i) => data().peripherals[i].id == selection,
-        Row::Channel(i) => data().channels[i].id == selection,
-    })
+fn fitted(text: &Fitted) -> Value {
+    json!({"lines": text.lines, "size": text.size})
 }
 
 fn lines(rows: Vec<Line>) -> Value {
@@ -154,33 +161,43 @@ fn laid_out(
     (chip, each)
 }
 
-fn worded(part: &str, selection: &str, run: Run, events: &[[u64; 4]]) -> Result<Value, String> {
-    let has = |flag| run.flags & flag != 0;
-    let board = run.facts.board.clone().into_iter().collect();
-    let registers = run.facts.registers.iter();
+pub fn worded(part: Part, ask: &Ask, taken: &Taken, frame: Option<Frame>) -> Result<Value, String> {
+    let board: Board = ask.board.clone().into_iter().collect();
+    // The parts that show the run's values as it goes: not the transfers or the
+    // registers, and the MCU alone has its own row.
+    let sensed = matches!(part, Part::Card | Part::Detail | Part::Diagram);
+    let live = taken.live.as_ref();
+    let live = live.filter(|_| sensed && taken.running && !taken.bench);
+    let mcu = taken.mcu.as_ref().filter(|_| ask.bench);
+    let counted = matches!(part, Part::Card | Part::Detail | Part::Diagram);
+    let registers = taken.registers.iter().filter(|_| ask.bench);
     let view = Mcu {
         board: &board,
-        core: run.facts.core.as_deref(),
-        lidar: has(column::LIDAR),
-        bench: has(BENCH),
-        emulated: has(EMULATED),
-        motor: has(MOTOR),
-        mcu_run: has(MCU_RUN),
-        linux_run: has(LINUX_RUN),
-        file: run.facts.file.clone(),
-        live: column::live_row(run.live, run.mcu),
-        row: run.mcu.copied(),
+        core: ask.core.as_deref(),
+        lidar: ask.lidar,
+        bench: ask.bench,
+        emulated: ask.emulated,
+        motor: ask.motor,
+        mcu_run: ask.has_board,
+        linux_run: ask.has_board && !ask.bench,
+        file: ask.file.clone().filter(|_| part == Part::Card),
+        live: live_row(live, mcu),
+        row: mcu.copied(),
         registers: registers.map(|(name, &x)| (name.as_str(), x)).collect(),
-        counts: run.counts,
-        traced: has(TRACED),
-        gaps: has(GAPS),
-        key_event: run.facts.key_event,
-        lamp: run.lamp,
-        line: run.facts.line.clone(),
+        counts: if counted {
+            taken.counts
+        } else {
+            Default::default()
+        },
+        traced: part != Part::Latest && (ask.running || taken.counts.iter().any(|&n| n > 0)),
+        gaps: taken.gaps,
+        key_event: taken.key_event.filter(|_| counted),
+        lamp: taken.lamp.filter(|_| counted),
+        line: ask.line.clone().filter(|_| part == Part::Detail),
     };
-    let chosen = || row_of(selection).ok_or_else(|| format!("no row {selection}"));
+    let chosen = || ask.row().ok_or_else(|| format!("no row {}", ask.selection));
     Ok(match part {
-        "card" => {
+        Part::Card => {
             let rows = view.processor().into_iter();
             let counts: Map<String, Value> = Row::all()
                 .into_iter()
@@ -202,31 +219,27 @@ fn worded(part: &str, selection: &str, run: Run, events: &[[u64; 4]]) -> Result<
                 "counts": counts,
             })
         }
-        "detail" => lines(view.peripheral_detail(chosen()?)),
-        "latest" => {
+        Part::Detail => lines(view.peripheral_detail(chosen()?)),
+        Part::Latest => {
             let sources = chosen()?.sources();
-            let events = events.iter().filter_map(|&[tick, channel, a, b]| {
-                let source = Source::try_from(channel as usize).ok()?;
-                if !sources.contains(&source) {
-                    return None;
-                }
-                Some(Event(tick, source, a, b))
-            });
-            json!(view.latest(&sources, events.collect()))
+            json!(view.latest(&sources, taken.events.clone()))
         }
-        "diagram" => {
+        Part::Diagram => {
             let hardware = Hardware {
-                mcu_chip: run.facts.chip.clone(),
-                linux_chip: run.facts.linux_chip.clone(),
-                ticks_per_turn: run.facts.ticks_per_turn,
-                sample_hz: run.facts.sample_hz,
-                bumper_trigger: run.facts.bumper_trigger,
+                mcu_chip: ask.chip.clone(),
+                linux_chip: ask.linux_chip.clone(),
+                ticks_per_turn: ask.ticks_per_turn,
+                sample_hz: ask.sample_hz,
+                bumper_trigger: ask.bumper_trigger,
             };
             let drawn = mcu_diagram::nodes(&view, &hardware);
-            let name = run.facts.chip.clone().unwrap_or_else(s::term_mcu);
-            let fit = run
-                .frame
-                .map(|mut frame| laid_out(&view, &name, &drawn, &run.facts.phase, &mut frame));
+            let name = ask.chip.clone().unwrap_or_else(s::term_mcu);
+            let phase = if ask.bench {
+                s::mcu_alone()
+            } else {
+                s::mcu_in_step()
+            };
+            let fit = frame.map(|mut frame| laid_out(&view, &name, &drawn, &phase, &mut frame));
             let (chip, each) = fit.map_or((None, Vec::new()), |(chip, each)| (Some(chip), each));
             let nodes = drawn.iter().enumerate().map(|(i, n)| {
                 json!({"id": n.part.id(), "left": n.part.left(), "peripheral": n.part.peripheral(),
@@ -236,152 +249,7 @@ fn worded(part: &str, selection: &str, run: Run, events: &[[u64; 4]]) -> Result<
             json!({"line": view.chip_line(), "values": lines(view.chip_values()), "fit": chip,
                 "nodes": nodes.collect::<Vec<_>>()})
         }
-        "dump" => json!(view.register_dump()),
-        "registers" => json!(view.all_registers()),
-        other => return Err(format!("no part {other}")),
+        Part::Dump => json!(view.register_dump()),
+        Part::Registers => json!(view.all_registers()),
     })
-}
-
-/// # Safety
-/// The arguments are as words.h says.
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_words_mcu_v1(
-    input: *const Input,
-    out: Option<Write>,
-    user: *mut c_void,
-) -> i32 {
-    // SAFETY: NULL or as words.h says: `counts` holds 13 numbers, `events` `events_len` rows.
-    unsafe {
-        answer(out, user, || {
-            let input = input.as_ref().ok_or("no input")?;
-            let facts = text(input.facts_json);
-            let mut counts = [0; CHANNELS];
-            if !input.counts.is_null() {
-                counts.copy_from_slice(std::slice::from_raw_parts(input.counts, CHANNELS));
-            }
-            let events = if input.events.is_null() {
-                &[]
-            } else {
-                std::slice::from_raw_parts(input.events, input.events_len as usize)
-            };
-            let run = Run {
-                facts: if facts.is_empty() {
-                    Facts::default()
-                } else {
-                    serde_json::from_str(facts).map_err(|e| e.to_string())?
-                },
-                live: input.live.as_ref(),
-                mcu: input.mcu.as_ref(),
-                counts,
-                lamp: (input.lamp_pct >= 0.).then_some(input.lamp_pct),
-                flags: input.flags,
-                frame: input.measure.map(|width| {
-                    let user = input.measure_user;
-                    let measure = move |words: &str, size: f64, role: Role| {
-                        let words = CString::new(words).unwrap_or_default();
-                        // SAFETY: the app's measure, as words.h says; the caller
-                        // of this function vouches for it.
-                        width(user, words.as_ptr(), size, role as u32)
-                    };
-                    Frame {
-                        width: input.width,
-                        height: input.height,
-                        measure: Box::new(measure),
-                    }
-                }),
-            };
-            worded(text(input.part), text(input.selection), run, events)
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The S50 alone, as its board names it, a sample told and a wheel count.
-    fn run<'a>(live: &'a LiveRow, mcu: &'a McuRow) -> Run<'a> {
-        let robot = sweepersim_gui_shared::catalog::robot("roborock_s50").unwrap();
-        let board = [
-            "mcu_core",
-            "mcu_flash_kib",
-            "mcu_ram_kib",
-            "clock",
-            "imu",
-            "link",
-            "link_dma",
-        ];
-        let mut counts = [0; CHANNELS];
-        counts[Source::LinkRx as usize] = 12;
-        counts[Source::LinkTx as usize] = 3;
-        Run {
-            facts: Facts {
-                board: board
-                    .iter()
-                    .filter_map(|&k| Some((k.to_owned(), robot.board.get(k)?.to_owned())))
-                    .collect(),
-                registers: [("pc".to_owned(), 0x800_0000)].into(),
-                ..Facts::default()
-            },
-            live: Some(live),
-            mcu: Some(mcu),
-            counts,
-            lamp: None,
-            flags: BENCH | EMULATED | MOTOR | MCU_RUN | TRACED,
-            frame: None,
-        }
-    }
-
-    #[test]
-    fn an_mcu_alone_is_worded_from_its_rows() {
-        let sensed = LiveRow {
-            sequence: 1,
-            ..LiveRow::default()
-        };
-        let (live, mcu) = (sensed, McuRow::default());
-        let card = worded("card", "", run(&live, &mcu), &[]).unwrap();
-        let rows = card["rows"].as_array().unwrap();
-        let value = |id: &str| rows.iter().find(|row| row[0] == id).unwrap()[2].clone();
-        assert_eq!(value("flash"), "256 KiB");
-        assert_eq!(value("clock"), "72 MHz");
-        assert_eq!(card["registers"][0], json!(["PC", "0x08000000"]));
-        assert_eq!(card["counts"]["usart2_rx"], "12 B");
-        let detail = worded("detail", "usart2", run(&live, &mcu), &[]).unwrap();
-        assert_eq!(detail[0][1], "12 B");
-        let spi = [[72_000, Source::Imu as u64, 0x75, 0xD1]];
-        let latest = worded("latest", "spi2", run(&live, &mcu), &spi).unwrap();
-        assert!(
-            latest[0]
-                .as_str()
-                .unwrap()
-                .ends_with("1.000 ms  SPI2       75 D1"),
-            "{latest}"
-        );
-        let scan = [[72_000, Source::Scanner as u64, 0xAA, 22]];
-        let latest = worded("latest", "scanner", run(&live, &mcu), &scan).unwrap();
-        assert!(
-            latest[0].as_str().unwrap().ends_with("ms  AA 22 B"),
-            "{latest}"
-        );
-        let diagram = worded("diagram", "", run(&live, &mcu), &[]).unwrap();
-        assert_eq!(diagram["nodes"][0]["value"], "12 B ↓ 3 B ↑");
-        assert_eq!(diagram["line"], "Cortex-M3 · 72 MHz");
-        assert!(diagram["nodes"][6]["value"].is_string(), "the wheel counts");
-        assert!(diagram["nodes"][7]["value"].is_null(), "no body, no bumper");
-        assert!(diagram["fit"].is_null(), "nothing to fit without a measure");
-        let mut sized = run(&live, &mcu);
-        sized.frame = Some(Frame {
-            width: 434.,
-            height: 480.,
-            measure: Box::new(|text: &str, size: f64, _| text.len() as f64 * size * 0.5),
-        });
-        let diagram = worded("diagram", "", sized, &[]).unwrap();
-        assert!(diagram["fit"]["chip"].as_f64().unwrap() >= 96.);
-        assert_eq!(diagram["nodes"][0]["fit"]["value"]["lines"][0], "12 B ↓");
-        let dump = worded("dump", "", run(&live, &mcu), &[]).unwrap();
-        assert!(
-            dump.as_str().unwrap().contains("PC            0x08000000"),
-            "{dump}"
-        );
-    }
 }

@@ -12,3 +12,17 @@ struct Joints: Decodable {
   var single = [Joint]()
   var paired = [Joint]()
 }
+
+private struct JointsAsk: Encodable {
+  let run: UInt64
+  let lidar: Bool
+  let tick: UInt64
+}
+
+extension RobotRun {
+  /// The joints of the physics step at `tick`.
+  func joints(at tick: UInt64, lidar: Bool) -> Joints {
+    let ask = JointsAsk(run: shownRun, lidar: lidar, tick: tick)
+    return AppWords.read(Joints.self, "joints", ask, of: handle) ?? Joints()
+  }
+}

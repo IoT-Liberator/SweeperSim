@@ -143,8 +143,6 @@ final class RobotRun {
   var traceGaps = TraceGaps()
   /// Transfers received so far; changes whenever the lists grew.
   var mcuTransfers = 0
-  /// Those of each channel since the start, by its number.
-  @ObservationIgnored var transferCounts = [UInt64](repeating: 0, count: Int(SWEEPERSIM_APP_CHANNELS))
 
   /// The newest `limit` transfers of a channel up to a tick, and how many
   /// there are up to it.
@@ -173,10 +171,6 @@ final class RobotRun {
   var newestTransferTick: UInt64 {
     Channel.allCases.compactMap { transfers($0, upTo: .max, limit: 1).rows.last?.tick }.max() ?? 0
   }
-  /// The IMU reads so far, zero unless the run was recorded throughout. Reading
-  /// it follows nothing: it is for a view that the live sample rebuilds.
-  var imuReads: Int { traceGaps.isEmpty ? Int(transferCounts[Channel.drdy.rawValue]) : 0 }
-
   /// The robot's own map, as its application believes it.
   var robotMap = RobotMapModel() {
     didSet { robotMapRevision += 1 }
@@ -291,7 +285,6 @@ final class RobotRun {
     clearCloud()
     scanner = nil
     mcuTransfers = 0
-    transferCounts = transferCounts.map { _ in 0 }
     traceGaps = TraceGaps()
     physics.clear()
     brushes.clear()

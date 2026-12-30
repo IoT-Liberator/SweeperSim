@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The sync chip, the status bar, the robot's map and the counters of a run.
-use crate::abi::{answer, text, Write};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{
-    collections::BTreeMap,
-    ffi::{c_char, c_void},
-};
+use std::collections::BTreeMap;
 use sweepersim_gui_shared::{
     map::Said,
     speed, strings as s,
@@ -14,10 +10,10 @@ use sweepersim_gui_shared::{
     units,
 };
 
-/// The run as the app tells it.
+/// The run as the window tells it.
 #[derive(Deserialize, Default)]
-#[serde(default)]
-struct Run {
+#[serde(default, deny_unknown_fields)]
+pub struct Run {
     bench: bool,
     board: bool,
     motor: bool,
@@ -34,7 +30,7 @@ struct Run {
     counters: BTreeMap<String, u64>,
 }
 
-fn run_of(run: Run) -> Value {
+pub fn run_of(run: Run) -> Value {
     let gap = run.gap_ms.map(|ms| (ms, run.lagging));
     let chip = SyncState {
         bench: run.bench,
@@ -82,8 +78,8 @@ fn run_of(run: Run) -> Value {
 
 /// The robot's map as the app has read it.
 #[derive(Deserialize, Default)]
-#[serde(default)]
-struct Map {
+#[serde(default, deny_unknown_fields)]
+pub struct Map {
     bench: bool,
     told: bool,
     running: bool,
@@ -101,7 +97,7 @@ struct Map {
     pose: Option<[f64; 2]>,
 }
 
-fn map_of(m: Map) -> Value {
+pub fn map_of(m: Map) -> Value {
     let said = Said {
         bench: m.bench,
         told: m.told,
@@ -122,46 +118,6 @@ fn map_of(m: Map) -> Value {
     json!({"state": said.state(), "line": said.line(), "summary": said.summary(),
         "alignment": said.alignment(), "orientation": said.orientation(),
         "description": said.description()})
-}
-
-/// # Safety
-/// The arguments are as words.h says.
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_words_run_v1(
-    run_json: *const c_char,
-    out: Option<Write>,
-    user: *mut c_void,
-) -> i32 {
-    // SAFETY: NULL or a string that lasts the call (words.h).
-    let run = unsafe { text(run_json) };
-    // SAFETY: `out` and `user` are the caller's, as words.h says.
-    unsafe {
-        answer(out, user, || {
-            Ok(run_of(
-                serde_json::from_str(run).map_err(|e| e.to_string())?,
-            ))
-        })
-    }
-}
-
-/// # Safety
-/// The arguments are as words.h says.
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_words_map_v1(
-    map_json: *const c_char,
-    out: Option<Write>,
-    user: *mut c_void,
-) -> i32 {
-    // SAFETY: NULL or a string that lasts the call (words.h).
-    let map = unsafe { text(map_json) };
-    // SAFETY: `out` and `user` are the caller's, as words.h says.
-    unsafe {
-        answer(out, user, || {
-            Ok(map_of(
-                serde_json::from_str(map).map_err(|e| e.to_string())?,
-            ))
-        })
-    }
 }
 
 #[cfg(test)]

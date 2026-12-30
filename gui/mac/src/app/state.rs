@@ -20,7 +20,7 @@ pub const CLOSED: u32 = 8192;
 pub const POSE: u32 = 16384;
 
 /// The channel numbers, 0 for none included.
-pub const CHANNELS: usize = Source::ALL.len() + 1;
+pub use crate::taken::CHANNELS;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]

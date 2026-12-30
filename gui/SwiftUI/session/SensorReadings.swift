@@ -40,29 +40,40 @@ struct ColumnRows: Decodable {
   var tiles = [TelemetryTile]()
 }
 
-/// The robot column and the details window use one sample. A run's history can
-/// outlive it, so a sample is only accepted while the run is active.
+/// The robot column and the drawing beside it. A run's history can outlive it,
+/// so a sample is only accepted while the run is active.
 struct RobotReadings {
   private let rows: ColumnRows
   /// Closed bumper switches, bit 0 left and bit 1 right.
   let bumperContact: UInt32?
 
-  /// `bench` is the row of an MCU alone. `drdy` counts the data-ready edges of
-  /// the transfers, which `recordWhole` says are all there.
-  init(
-    words: FinishedRows? = FinishedRows.bundled, running: Bool, sample: sweepersim_live_v1?,
-    bench: BenchState? = nil, drdy: Int = 0, recordWhole: Bool = true, imuBus: String?, dataReady: Bool,
-    lidar: Bool
-  ) {
-    let live = running ? sample.flatMap { $0.sequence == 0 ? nil : $0 } : nil
-    let alone = running ? bench : nil
-    rows = words?.column(
-      live: live, bench: alone, drdy: drdy, recordWhole: recordWhole, imuBus: imuBus, dataReady: dataReady,
-      lidar: lidar) ?? ColumnRows()
-    bumperContact = live?.bumper ?? alone.flatMap { $0.moves ? $0.bumper : nil }
+  fileprivate init(rows: ColumnRows, bumperContact: UInt32?) {
+    self.rows = rows
+    self.bumperContact = bumperContact
   }
 
   var tiles: [TelemetryTile] { rows.tiles }
 
   func reading(_ callout: TwinCallout) -> TwinReading { rows.parts[callout.part] ?? .none }
+}
+
+private struct ColumnAsk: Encodable {
+  let run: UInt64
+  let lidar, data_ready: Bool
+  let imu_bus: String?
+}
+
+extension RobotRun {
+  /// What the robot column says of the run. `sample` is its latest live row,
+  /// which the bumper is drawn from.
+  func readings(sample: sweepersim_live_v1?) -> RobotReadings {
+    // What the library takes from the run is followed here.
+    _ = traceGaps
+    let live = running ? sample.flatMap { $0.sequence == 0 ? nil : $0 } : nil
+    let alone = running && isBench ? bench : nil
+    let ask = ColumnAsk(run: shownRun, lidar: hasLidar, data_ready: dataReadyNamed, imu_bus: board["imu"])
+    return RobotReadings(
+      rows: AppWords.read(ColumnRows.self, "column", ask, of: handle) ?? ColumnRows(),
+      bumperContact: live?.bumper ?? alone.flatMap { $0.moves ? $0.bumper : nil })
+  }
 }

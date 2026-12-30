@@ -23,15 +23,15 @@ The session picks the class by the board that the description names (`sim:board`
 
 Time inside the engine counts 1/72,000,000 s, the clock of the S50's microcontroller. Other chips convert at their own border; everything outside sees nanoseconds.
 
-The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h). The Mac app loads one library, `gui/mac`, which exports them; in [`words.h`](../gui/mac/words.h), the values `gui/shared` words for the window; and in [`app.h`](../gui/mac/app.h), the session of `gui/shared` behind one handle. The GTK and WinUI apps use the same session from Rust. The MCP server keeps one process for each session, to contain a crash. What is derived from a run is worked out once, in `derived/`.
+The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h). The three apps run on the session of `gui/shared`, which the GTK and WinUI apps use from Rust. The Mac app loads one library, `gui/mac`: in [`app.h`](../gui/mac/app.h), that session behind one handle, asked for rows and for finished words; in [`words.h`](../gui/mac/words.h), the two answers that need no run; and the functions of `session.h`, of which the app uses the row layouts and the robot catalog. The MCP server keeps one process for each session, to contain a crash. What is derived from a run is worked out once, in `derived/`.
 
 ## Threads
 
 | Thread | Does |
 | --- | --- |
 | The app's main thread | Draws and answers input |
-| `sweepersim-control` (macOS: the queue `sweepersim.control`) | Commands the engine for the app, one command at a time |
-| `sweepersim-read` (macOS: `sweepersim-rows`) | Waits for what a run publishes and takes it |
+| `sweepersim-control` | Commands the engine for the app, one command at a time |
+| `sweepersim-read` | Waits for what a run publishes and takes it |
 | `sweepersim-robot` | Owns a session's robot and drives it; on an emulated S50 it runs the Linux half |
 | `sweepersim-stm32` | Beside an emulated Linux: the S50's microcontroller and the body |
 | `sweepersim-physics` | Rigid and soft bodies, scanner rays |

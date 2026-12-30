@@ -42,7 +42,8 @@ private struct CpuColumn: View {
   }
 
   var body: some View {
-    let card = run.mcuCard(sample: live.latest)
+    // `live` has the views of this screen built again with each sample.
+    let card = run.mcuCard()
     return ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         VStack(alignment: .leading, spacing: 6) {
@@ -177,7 +178,7 @@ private struct McuBench: View {
   }
 
   private func diagram(_ size: CGSize) -> some View {
-    let drawn = run.mcuDiagram(sample: live.latest, size: size)
+    let drawn = run.mcuDiagram(size: size)
     let left = drawn.nodes.filter(\.left)
     let right = drawn.nodes.filter { !$0.left }
     // The widths that leave the wires room for their values.
@@ -333,7 +334,7 @@ private struct PeripheralInspector: View {
   }
 
   var body: some View {
-    let rows = run.mcuDetail(selection.channel ?? selection.peripheral.rawValue, sample: live.latest)
+    let rows = run.mcuDetail(selection.channel ?? selection.peripheral.rawValue)
     VStack(alignment: .leading, spacing: 6) {
       PanelHeader(title: L.mcuPeripheralInspector) { Text(title) }
       ForEach(rows, id: \.name) { KeyValueRow(key: $0.name, value: $0.value) }
