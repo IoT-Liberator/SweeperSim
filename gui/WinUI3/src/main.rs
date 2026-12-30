@@ -25,7 +25,7 @@ use naui_windows::{Canvas, Ui, Window};
 use naui_winui3::Microsoft::UI::{
     Dispatching::DispatcherQueueTimer,
     Xaml::{
-        Controls::{Button, ComboBox, Grid, NumberBox, Slider, TextBlock, TextBox},
+        Controls::{Button, ComboBox, Grid, Slider, TextBlock, TextBox},
         Markup::XamlReader,
         RoutedEventHandler,
     },
@@ -207,47 +207,6 @@ impl Screen {
             "Step" => self
                 .sim
                 .advance(sweepersim_gui_shared::choices::STEPS[self.pick("Duration")?]),
-            "Drive" | "Brake" => {
-                let v = get::<Slider>(&self.root, "Velocity")?;
-                let w = get::<Slider>(&self.root, "Turn")?;
-                self.show("Placement", false)?;
-                if cmd == "Brake" {
-                    v.SetValue2(0.)?;
-                    w.SetValue2(0.)?;
-                }
-                self.sim.drive(v.Value()?, w.Value()?, cmd == "Brake");
-            }
-            "Pose" => {
-                self.sim.pause_for_pose();
-                let (w, h) = self.sim.scene.extent();
-                let r = self.sim.live;
-                for (id, max, value) in [
-                    ("PosX", w, r.pose[0]),
-                    ("PosY", h, r.pose[1]),
-                    ("Heading", 360., r.pose[2].to_degrees()),
-                ] {
-                    let field = get::<NumberBox>(&self.root, id)?;
-                    field.SetMaximum(max)?;
-                    field.SetValue2(value)?;
-                }
-                self.show("Placement", true)?;
-            }
-            "Place" => {
-                let read = |key| get::<NumberBox>(&self.root, key)?.Value();
-                let (x, y, angle) = (read("PosX")?, read("PosY")?, read("Heading")?);
-                if [x, y, angle].iter().all(|n| n.is_finite()) {
-                    self.sim.pause_for_pose();
-                    self.sim.place(x, y, angle.to_radians());
-                    self.show("Placement", false)?;
-                    self.problem.clear();
-                } else {
-                    self.problem = s::error_place_missing();
-                }
-            }
-            "DismissPose" => {
-                self.show("Placement", false)?;
-                self.problem.clear();
-            }
             "InspectWindow" | "FullCpu" | "ModelInspect" => {
                 self.open_tool_window(Tool::Inspector)?;
                 if let Some(panel) = &self.inspector {
@@ -263,7 +222,6 @@ impl Screen {
             "Viewer" => self.open_viewer(),
             "StandingOpen" => self.open_chooser()?,
             "StandingRobot" => self.click("Settings")?,
-            "AnalyzerWindow" => self.open_tool_window(Tool::Analyzer)?,
             "KeyStart" => self.sim.key(PanelKey::Start),
             "KeyDock" => self.sim.key(PanelKey::Dock),
             "KeySpot" => self.sim.key(PanelKey::Spot),
@@ -273,59 +231,7 @@ impl Screen {
                 let part = Removable::ALL[at.expect("an item of a part")];
                 self.sim.fit(part, self.checked(cmd)?);
             }
-            "Send" => {
-                let input = get::<TextBox>(&self.root, "Input")?;
-                if self.sim.takes_input() {
-                    self.sim.uart(&input.Text()?.to_string());
-                    input.SetText(&HSTRING::new())?;
-                }
-            }
-            "Live" => self.analyzer_cursor.live(&self.root)?,
-            "Previous" | "Next" => {
-                let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
-                self.analyzer_cursor
-                    .step(&self.root, &self.sim, span, cmd == "Next")?;
-            }
-            "LinuxFollow" => self.followed[0] = dock::Followed::START,
-            "StmFollow" => self.followed[1] = dock::Followed::START,
-            "LogFile" => self.show_log_file(),
             "PlotLive" => get::<Slider>(&self.root, "Seek")?.SetValue2(1000.)?,
-            "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
-            "Minus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 0.8),
-            "Plus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 1.25),
-            "TurnLeft" | "TurnRight" => {
-                let quarter = std::f64::consts::FRAC_PI_2;
-                let sign = if cmd == "TurnLeft" { 1. } else { -1. };
-                self.scene_view.angle += sign * quarter;
-                self.scene_view.pan = (0., 0.);
-            }
-            "MapWindow" | "LidarScope" => self.open_map_window(cmd == "LidarScope")?,
-            "CollapseMap" => self.scene_view.map_collapsed ^= true,
-            "Options" | "CloseOptions" => {
-                let open =
-                    get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
-                        .Visibility()?
-                        == naui_winui3::Microsoft::UI::Xaml::Visibility::Visible;
-                self.show("Extras", !open)?;
-            }
-            "CompareOpen" | "CompareClose" => {
-                self.show("Compare", cmd == "CompareOpen")?;
-                self.show("CompareOpen", cmd != "CompareOpen")?;
-            }
-            "FitScene" => {
-                self.scene_view.reset();
-                self.stop_following()?;
-            }
-            "Top" => self.stage.camera.preset(1),
-            "Under" => self.stage.camera.preset(2),
-            "Label" if self.stage.has_plate() => self.stage.camera.preset(3),
-            "Fit" => self.stage.camera.preset(0),
-            "RotateLeft" => self.stage.camera.turn(-1, 0),
-            "RotateRight" => self.stage.camera.turn(1, 0),
-            "TiltUp" => self.stage.camera.turn(0, 1),
-            "TiltDown" => self.stage.camera.turn(0, -1),
-            "ModelMinus" => self.stage.camera.scale(0.8),
-            "ModelPlus" => self.stage.camera.scale(1.25),
             "Sim" | "Focus" | "Model" | "Physics" => {
                 self.view = panels::VIEWS
                     .iter()
@@ -334,7 +240,15 @@ impl Screen {
                 self.select_view()?;
                 self.update_panels()?;
             }
-            _ => self.settings_action(cmd)?,
+            _ => {
+                let of_a_page = self.click_scene(cmd)?
+                    || self.click_bench(cmd)?
+                    || self.click_dock(cmd)?
+                    || self.click_model(cmd)?;
+                if !of_a_page {
+                    self.settings_action(cmd)?;
+                }
+            }
         }
         Ok(())
     }

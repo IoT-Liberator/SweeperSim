@@ -2,6 +2,7 @@
 //! The bottom dock: the two consoles and the logic analyzer.
 
 use crate::scene_canvas;
+use crate::tool_windows::Tool;
 use crate::{get, Screen};
 use naui_core::Painter;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
@@ -10,7 +11,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
-use sweepersim_gui_shared::{consoles, drawing, Session};
+use sweepersim_gui_shared::{choices, consoles, drawing, Session};
 use windows::Foundation::IReference;
 use windows::Foundation::PropertyValue;
 use windows_core::Interface;
@@ -251,7 +252,7 @@ impl Screen {
             self.block("Shown", &format!("{} / {}", table.shown, table.total))?;
             self.text("Bytes", table.rows)?;
         } else {
-            let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
+            let span = choices::span(self.pick("Span")?);
             self.analyzer_range = (self.sim.timeline_end(review), span);
             self.lanes = self.sim.lanes(review, span, mcu, linux);
         }
@@ -272,5 +273,32 @@ impl Screen {
         let _ = std::process::Command::new("explorer")
             .raw_arg(select)
             .spawn();
+    }
+}
+
+impl Screen {
+    /// The buttons of the consoles and the analyzer; false for any other command.
+    pub(crate) fn click_dock(&mut self, cmd: &str) -> Result<bool> {
+        match cmd {
+            "Send" => {
+                let input = get::<TextBox>(&self.root, "Input")?;
+                if self.sim.takes_input() {
+                    self.sim.uart(&input.Text()?.to_string());
+                    input.SetText(&HSTRING::new())?;
+                }
+            }
+            "Live" => self.analyzer_cursor.live(&self.root)?,
+            "Previous" | "Next" => {
+                let span = choices::span(self.pick("Span")?);
+                self.analyzer_cursor
+                    .step(&self.root, &self.sim, span, cmd == "Next")?;
+            }
+            "LinuxFollow" => self.followed[0] = Followed::START,
+            "StmFollow" => self.followed[1] = Followed::START,
+            "LogFile" => self.show_log_file(),
+            "AnalyzerWindow" => self.open_tool_window(Tool::Analyzer)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 }

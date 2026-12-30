@@ -5,6 +5,7 @@ use crate::scene_canvas;
 use crate::{get, Screen};
 use naui_core::Painter;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ListView;
+use naui_winui3::Microsoft::UI::Xaml::Controls::{NumberBox, Slider};
 use sweepersim_gui_shared::channels::Row;
 use sweepersim_gui_shared::drawing;
 use sweepersim_gui_shared::strings as s;
@@ -68,5 +69,57 @@ impl Screen {
             self.block(&format!("Count{i}"), count)?
         }
         Ok(())
+    }
+}
+
+impl Screen {
+    /// The buttons of the MCU bench; false for any other command.
+    pub(crate) fn click_bench(&mut self, cmd: &str) -> Result<bool> {
+        match cmd {
+            "Drive" | "Brake" => {
+                let v = get::<Slider>(&self.root, "Velocity")?;
+                let w = get::<Slider>(&self.root, "Turn")?;
+                self.show("Placement", false)?;
+                if cmd == "Brake" {
+                    v.SetValue2(0.)?;
+                    w.SetValue2(0.)?;
+                }
+                self.sim.drive(v.Value()?, w.Value()?, cmd == "Brake");
+            }
+            "Pose" => {
+                self.sim.pause_for_pose();
+                let (w, h) = self.sim.scene.extent();
+                let r = self.sim.live;
+                for (id, max, value) in [
+                    ("PosX", w, r.pose[0]),
+                    ("PosY", h, r.pose[1]),
+                    ("Heading", 360., r.pose[2].to_degrees()),
+                ] {
+                    let field = get::<NumberBox>(&self.root, id)?;
+                    field.SetMaximum(max)?;
+                    field.SetValue2(value)?;
+                }
+                self.show("Placement", true)?;
+            }
+            "Place" => {
+                let read = |key| get::<NumberBox>(&self.root, key)?.Value();
+                let (x, y, angle) = (read("PosX")?, read("PosY")?, read("Heading")?);
+                if [x, y, angle].iter().all(|n| n.is_finite()) {
+                    self.sim.pause_for_pose();
+                    self.sim.place(x, y, angle.to_radians());
+                    self.show("Placement", false)?;
+                    self.problem.clear();
+                } else {
+                    self.problem = s::error_place_missing();
+                }
+            }
+            "DismissPose" => {
+                self.show("Placement", false)?;
+                self.problem.clear();
+            }
+            "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 }
