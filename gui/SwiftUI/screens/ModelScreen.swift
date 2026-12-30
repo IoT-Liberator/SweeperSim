@@ -10,6 +10,7 @@ struct ModelScreen: View {
   @ObservedObject var state: ModelViewState
   @ObservedObject private var history: PhysicsHistory
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var rig: MechanicsRig?
   /// The robot `rig` was read for, and whether reading it failed.
   @State private var loaded: String?
@@ -107,6 +108,7 @@ struct ModelScreen: View {
       .padding(12)
     }
     .background(Theme.panel)
+    .onChange(of: reduceMotion) { if reduceMotion { state.spinning = .off } }
     .onChange(of: shown.value) {
       if state.camera.label { state.camera = .overhead(underside: true) }
     }

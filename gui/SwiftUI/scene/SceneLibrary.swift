@@ -25,7 +25,7 @@ import UniformTypeIdentifiers
     }
   }
 
-  static let shared = SceneLibrary()
+  static let shared = SceneLibrary(recents: .shared)
   static let currentKey = "SceneCurrent"
   static let openedKey = "SceneOpened"
   /// Opened scenes kept in the list, newest first.
@@ -33,15 +33,29 @@ import UniformTypeIdentifiers
 
   @Published private(set) var entries = [Entry]()
   @Published private(set) var current: URL?
+  /// The scene that was in use and whose file is gone, for the settings to say.
+  @Published private(set) var gone: URL?
+  /// The scenes the system remembers as opened lately, newest first.
+  @Published private(set) var recent = [URL]()
+  private let recents: NSDocumentController?
+  /// Where the scenes of the bundle lie: one of them is remembered without
+  /// where the app is, which may move.
+  private let packagedFolder: String?
   private(set) var refresh: Task<Void, Never>?
   private let configured: [URL]
   private let defaults: UserDefaults
 
   init(
     bundle: Bundle = .main, defaults: UserDefaults = .standard,
-    environment: [String: String] = ProcessInfo.processInfo.environment
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    recents: NSDocumentController? = nil
   ) {
     self.defaults = defaults
+    self.recents = recents
+    let folder = bundle.url(forResource: "packaged", withExtension: "txt", subdirectory: "scenes")?
+      .deletingLastPathComponent().standardizedFileURL.path
+    packagedFolder = folder
+    recent = recents?.recentDocumentURLs ?? []
     var list = [URL]()
     func add(_ path: String?) {
       guard let path, !path.isEmpty else { return }
@@ -57,7 +71,10 @@ import UniformTypeIdentifiers
     for path in bundle.object(forInfoDictionaryKey: "SceneReferences") as? [String] ?? [] { add(path) }
     configured = list
     rebuild()
-    let remembered = defaults.string(forKey: Self.currentKey).map { URL(fileURLWithPath: $0, isDirectory: false) }
+    let remembered = defaults.string(forKey: Self.currentKey).map { kept in
+      let path = kept.hasPrefix("/") ? kept : folder.map { "\($0)/\(kept)" } ?? kept
+      return URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL
+    }
     current = remembered.flatMap { url in entries.contains { $0.url == url } ? url : nil } ?? configured.first
   }
 
@@ -101,6 +118,7 @@ import UniformTypeIdentifiers
       guard !Task.isCancelled, let self else { return }
       entries = result.0
       if let current, !result.1.contains(current) {
+        gone = current
         let fallback = configured.first ?? entries.first?.url
         if current != fallback { self.current = fallback }
       }
@@ -110,7 +128,10 @@ import UniformTypeIdentifiers
   func select(_ url: URL) {
     guard url != current else { return }
     current = url
-    defaults.set(url.path, forKey: Self.currentKey)
+    gone = nil
+    var kept = url.path
+    if let packagedFolder, kept.hasPrefix(packagedFolder + "/") { kept.removeFirst(packagedFolder.count + 1) }
+    defaults.set(kept, forKey: Self.currentKey)
   }
 
   /// Add a scene file to the list (remembered) and use it.
@@ -120,6 +141,8 @@ import UniformTypeIdentifiers
       let paths = [url.path] + opened.map(\.path).filter { $0 != url.path }
       defaults.set(Array(paths.prefix(Self.openedLimit)), forKey: Self.openedKey)
       rebuild()
+      recents?.noteNewRecentDocumentURL(url)
+      recent = recents?.recentDocumentURLs ?? []
     }
     select(url)
   }
@@ -134,6 +157,22 @@ import UniformTypeIdentifiers
       if let first = entries.first?.url { select(first) }
       else { current = nil; defaults.removeObject(forKey: Self.currentKey) }
     }
+  }
+
+  /// Open Recent: a scene that is gone is said to be, not opened.
+  func openRecent(_ url: URL) {
+    Task {
+      let there = await Task.detached { FileManager.default.fileExists(atPath: url.path) }.value
+      guard !there else { return open(url) }
+      let alert = NSAlert()
+      alert.messageText = L.errorMissingFile(file: url.path)
+      alert.runModal()
+    }
+  }
+
+  func clearRecent() {
+    recents?.clearRecentDocuments(nil)
+    recent = []
   }
 
   /// Open Scene…: a file panel for a scene JSON.

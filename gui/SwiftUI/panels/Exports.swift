@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// The CSV files a run offers, written where the user chooses. The text of the
 /// transfers is built off the main thread: a long run has millions.
@@ -12,7 +11,7 @@ import UniformTypeIdentifiers
     Button(L.latestExportTransfers) {
       let recording = run.mcuRecording
       let api = recording.api, rows = recording.all, gaps = run.traceGaps
-      save("transfers-\(rows.last?.tick ?? 0)") {
+      save(\.transfers) {
         guard let api else { throw CocoaError(.executableLink) }
         return try api.transfersCSV(rows, gaps: gaps)
       }
@@ -23,15 +22,14 @@ import UniformTypeIdentifiers
       let history = ScanHistory(api: run.mcuRecording.api)
       history.setBeams(run.scanBeams)
       let text = Result { try history.csv() }
-      save("LiDAR-\(run.scanBeams.map(\.tick).max() ?? 0)") { try text.get() }
+      save(\.scan) { try text.get() }
     }
     .disabled(run.scanBeamCount == 0)
   }
 
-  private func save(_ name: String, _ text: @escaping @Sendable () throws -> String) {
+  private func save(_ file: KeyPath<ShellWords, ShellWords.NewFile>, _ text: @escaping @Sendable () throws -> String) {
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = name + ".csv"
-    panel.allowedContentTypes = [.commaSeparatedText]
+    FinishedRows.bundled?.shell()?[keyPath: file].offer(in: panel)
     guard panel.runModal() == .OK, let url = panel.url else { return }
     let run = run
     Task {

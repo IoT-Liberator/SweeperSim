@@ -11,6 +11,7 @@ cat > "$1" <<SWIFT
 // Written from gui/shared/data by tools/swift-data.sh.
 enum SharedData {
   static let speeds: [Double] = $(array controls speeds)
+  static let speedLabels: [String] = $(array controls speed_labels)
   static let inspectorPages: [String] = $(array controls inspector_pages)
   static let runStepNS: UInt64 = $(number controls run_step_ns)
   static let analyzerSpansMS: [UInt64] = $(array controls analyzer_spans_ms)

@@ -20,6 +20,8 @@ struct SessionSetupSheet: View {
   @State private var hasSaved = false
   @State private var pathsNote = ""
   @State private var confirmingRemoval = false
+  /// The chosen files that are gone.
+  @State private var gone = Set<String>()
   /// From the robots read at the start: the window builds this view anew with
   /// each of its own updates.
   private let robots: [RobotChoice]
@@ -29,12 +31,25 @@ struct SessionSetupSheet: View {
     self.run = run
     self.scenes = scenes
     var first = run.setup
+    if let picked = ui.pickedRobot { first.robot = picked }
     // A recording is one run's.
     first.record = nil
     _draft = State(initialValue: first)
     let list = RobotChoice.all
     // A robot of the command line's own stays offered.
-    robots = list.contains(run.robot) ? list : list + [run.robot]
+    robots = [run.robot, ui.pickedRobot].compactMap { $0 }.reduce(list) { $0.contains($1) ? $0 : $0 + [$1] }
+  }
+
+  private var chosenPaths: [String] { SetupFile.allCases.compactMap { draft[chosen: $0]?.path } }
+
+  /// A file of this session's that is gone, in words.
+  private var missing: String? {
+    (draft.mcuFiles + draft.linuxFiles).compactMap { draft[chosen: $0]?.path }
+      .first { gone.contains($0) }.map { L.errorMissingFile(file: $0) }
+  }
+
+  private func warn(_ text: String) -> some View {
+    Label(text, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
   }
 
   private var chosenScene: URL? { scene ?? scenes.current }
@@ -56,7 +71,7 @@ struct SessionSetupSheet: View {
   }
 
   var body: some View {
-    let refusal = draft.refusal(run.bundled)
+    let refusal = draft.refusal(run.bundled) ?? missing
     VStack(spacing: 0) {
       Text(L.settingsTitle).font(.title2.bold())
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,6 +79,7 @@ struct SessionSetupSheet: View {
         .accessibilityAddTraits(.isHeader)
       Form {
         Section(L.settingsSceneHeading) {
+          if let lost = scenes.gone { warn(L.errorMissingFile(file: lost.path)) }
           Picker(L.settingsScene, selection: offeredScene) {
             ForEach(offeredScenes) { Text($0.title).tag(String?.some($0.url.path)) }
             Text(L.settingsSceneOther).tag(String?.none)
@@ -76,6 +92,7 @@ struct SessionSetupSheet: View {
           }
         }
         Section(L.settingsRobotHeading) {
+          if let lost = ui.goneRobot { warn(L.errorMissingFile(file: lost)) }
           Picker(L.settingsRobotModel, selection: $draft.robot) {
             ForEach(robots, id: \.self) { Text($0.title).tag($0) }
           }
@@ -86,6 +103,10 @@ struct SessionSetupSheet: View {
         savedPaths
       }
       .formStyle(.grouped)
+      .task(id: chosenPaths) {
+        let paths = chosenPaths
+        gone = await Task.detached { LastSession.gone(paths) }.value
+      }
       .task { hasSaved = await Task.detached { FileManager.default.fileExists(atPath: SavedBoard.file.path) }.value }
       .confirmationDialog(L.settingsPathsConfirm, isPresented: $confirmingRemoval) {
         Button(L.settingsPathsRemovePreset, role: .destructive) { removePaths() }
@@ -110,6 +131,7 @@ struct SessionSetupSheet: View {
       .padding(.horizontal, 20).padding(.vertical, 14)
     }
     .frame(width: 700, height: 660)
+    .onDisappear { ui.pickedRobot = nil }
   }
 
   private var recording: some View {
@@ -186,7 +208,7 @@ struct SessionSetupSheet: View {
     let panel = NSSavePanel()
     panel.title = L.settingsNewRecording
     panel.message = L.settingsRecordHint
-    panel.nameFieldStringValue = "run.tlm"
+    FinishedRows.bundled?.shell()?.recording.offer(in: panel)
     // The panel holds its delegate weakly.
     let newOnly = NewRecordingOnly()
     panel.delegate = newOnly
@@ -263,7 +285,8 @@ struct SessionSetupSheet: View {
       chosen?.path
       ?? bundled.map { library ? L.settingsBundledExample(name: $0.lastPathComponent) : L.settingsBundled(name: $0.lastPathComponent) }
       ?? (slot == .kernel ? L.settingsKernelDefault : L.settingsNoneSelected)
-    let warning = slot == .linuxImage ? draft.flashWarning : nil
+    let lost = chosen.map { gone.contains($0.path) ? L.errorMissingFile(file: $0.path) : nil } ?? nil
+    let warning = lost ?? (slot == .linuxImage ? draft.flashWarning : nil)
     return row(title, shown, help: (chosen ?? bundled)?.path, warning: warning) {
       if chosen != nil {
         // The kernel alone has a default that is not a bundled file.

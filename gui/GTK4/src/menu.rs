@@ -11,6 +11,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use std::cell::Cell;
 use sweepersim_gui_shared::choices;
+use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::robot_model;
@@ -262,7 +263,7 @@ fn session_actions(
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 let state = s.clone();
-                choose(&w, &s::open_panel_title(), false, false, move |path| {
+                choose(&w, &s::open_panel_title(), FileDialog::Scene, move |path| {
                     let mut s = state.borrow_mut();
                     let mut cfg = s.host.settings.clone();
                     cfg.scene = path;
@@ -390,9 +391,13 @@ fn step_unless_typing(win: &adw::ApplicationWindow) {
 /// The CSV exports.
 fn export_actions(actions: &Actions, st: &Shared) {
     let win = actions.win;
-    for (name, title, rays) in [
-        ("rays", s::menu_export_lidar(), true),
-        ("transfers", s::menu_export_transfers(), false),
+    for (name, title, kind) in [
+        ("rays", s::menu_export_lidar(), FileDialog::ScanCsv),
+        (
+            "transfers",
+            s::menu_export_transfers(),
+            FileDialog::TransfersCsv,
+        ),
     ] {
         let state = st.clone();
         let w = win.downgrade();
@@ -402,22 +407,21 @@ fn export_actions(actions: &Actions, st: &Shared) {
             Box::new(move || {
                 if let Some(w) = w.upgrade() {
                     let state = state.clone();
-                    choose(&w, &title, false, true, move |path| {
+                    choose(&w, &title, kind, move |path| {
                         let csv = {
                             let s = state.borrow();
-                            s.run
-                                .as_ref()
-                                .map(|e| e.csv(rays, s.mcu, s.linux, s.analyzer_cursor))
+                            s.run.as_ref().map(|e| {
+                                let rays = kind == FileDialog::ScanCsv;
+                                e.csv(rays, s.mcu, s.linux, s.analyzer_cursor)
+                            })
                         };
                         let Some(csv) = csv else { return };
                         let state = state.clone();
                         off_thread(
-                            // The dialog has asked before it names a file that is there.
-                            move || std::fs::write(path, csv()),
+                            move || kind.export(path, &csv()),
                             move |written| {
                                 if let Err(error) = written {
-                                    state.borrow_mut().host.problem =
-                                        s::error_csv(&error.to_string());
+                                    state.borrow_mut().host.problem = error;
                                 }
                             },
                         );

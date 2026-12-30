@@ -165,6 +165,9 @@ put CFBundleShortVersionString "$version"
 IFS=. read -r major minor patch <<<"$version"
 put CFBundleVersion $((major * 1000000 + minor * 1000 + patch))
 put CFBundlePackageType APPL
+# A scene can be opened with the app; .json stays with whoever has it.
+plutil -insert CFBundleDocumentTypes -json \
+  '[{"CFBundleTypeRole":"Viewer","LSHandlerRank":"Alternate","LSItemContentTypes":["public.json"]}]' "$plist"
 put CFBundleIconFile AppIcon-macOS
 put CFBundleIconName AppIcon-macOS
 put LSMinimumSystemVersion 26.0

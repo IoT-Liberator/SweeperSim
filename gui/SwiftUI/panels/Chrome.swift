@@ -55,6 +55,7 @@ struct ChipToggleStyle: ToggleStyle {
     let tint: Color
     let symbol: String
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
       Button {
         configuration.isOn.toggle()
@@ -67,7 +68,8 @@ struct ChipToggleStyle: ToggleStyle {
         .padding(.horizontal, 10).frame(minHeight: 24)
         .foregroundStyle(configuration.isOn ? Color.white : Color.primary)
         .background(configuration.isOn ? tint : Color.clear, in: Capsule())
-        .overlay(Capsule().strokeBorder(configuration.isOn ? tint : Color.secondary.opacity(0.6)))
+        .overlay(Capsule().strokeBorder(
+          configuration.isOn ? tint : contrast == .increased ? Color.primary : Color.secondary.opacity(0.6)))
         .opacity(enabled ? 1 : 0.5)
       }
       .buttonStyle(.plain)

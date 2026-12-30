@@ -22,6 +22,7 @@ license = "Licensed under the Apache License 2.0. The separate sweepersim-unicor
 family_short = "Part of the IoT-Liberator family"
 robots = "Robots"
 repository = "SweeperSim on GitHub"
+notices = { text = "Third-party notices", title = "Third-Party Notices", comment = "Opens the file of the licences of what the program is built from" }
 
 [screen]
 simulation = "Simulation"
@@ -52,6 +53,7 @@ open_scene = { text = "Open scene…", title = "Open Scene…" }
 scene = "Scene"
 remove_from_list = { text = "Remove from list", title = "Remove from List" }
 viewer = { text = "Recording viewer…", title = "Recording Viewer…" }
+guide = { text = "Getting started", title = "Getting Started", comment = "The Help entry that opens the guide in a browser" }
 export_lidar = { text = "Export LiDAR CSV…", title = "Export LiDAR CSV…" }
 export_transfers = { text = "Export transfers CSV…", title = "Export Transfers CSV…" }
 inspector_window = { text = "Robot inspector…", title = "Robot Inspector…" }
@@ -72,6 +74,8 @@ zoom_out = { text = "Zoom out", title = "Zoom Out" }
 zoom_fit = { text = "Zoom to fit", title = "Zoom to Fit" }
 inspect = "Inspect"
 scan_csv = "Scan CSV"
+open_recent = { text = "Open recent", title = "Open Recent", comment = "A submenu of the scenes opened lately" }
+clear_recent = { text = "Clear menu", title = "Clear Menu", comment = "Empties the list of recent scenes" }
 
 [shortcut]
 switch_view = { text = "Switch view", title = "Switch View" }
@@ -152,8 +156,8 @@ in_sync = "in sync"
 out_of_sync = "out of sync"
 lagging = "out of sync"
 simulation_out_of_sync = "Simulation out of sync"
-help = "Synchronisation of the simulated parts. The engine reports one offset for the MCU and the Linux CPU; Rapier has no signal yet."
-summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}, Rapier no signal" }
+help = "Whether the simulated parts keep in step. The MCU and the Linux CPU are compared with each other; the physics engine is not compared yet."
+summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}" }
 not_running = "not running"
 
 [telemetry]
@@ -208,6 +212,7 @@ options = "Scene options and scopes"
 more = "More scene controls"
 
 [scene]
+first_run = { args = { key = "str" }, text = "Press Run, then {key}", comment = "In the scene before the first run; {key} is the letter of the panel key that starts cleaning" }
 dock = "Dock"
 name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
 loading = "Loading the scene…"
@@ -718,6 +723,13 @@ scanner = "LiDAR UART"
 drdy = "IMU · DRDY"
 buttons = "Buttons A·B·C"
 
+[dialog]
+scenes = { text = "Scenes", comment = "The kind of file a file dialog shows" }
+robots = { text = "Robot descriptions", comment = "The kind of file a file dialog shows" }
+libraries = { text = "Libraries", comment = "The kind of file a file dialog shows" }
+recordings = { text = "Recordings", comment = "The kind of file a file dialog shows" }
+csv = { text = "CSV files", comment = "The kind of file a file dialog shows" }
+
 [latest]
 export = "Export CSV"
 export_transfers = "Transfers…"
@@ -725,7 +737,7 @@ export_scan = "LiDAR Scan…"
 
 [fault]
 no_recording = "No recording"
-missing_recording_header_or_index = "Missing recording header or index"
+missing_recording_header_or_index = "The recording is incomplete or is not a recording."
 incomplete_session = "Incomplete session"
 unknown_synthetic_probe = "Unknown synthetic probe"
 missing_profile_folder = "Missing profile folder"
@@ -738,7 +750,7 @@ reference_scan_interrupted = "Reference scan interrupted"
 cannot_slice_this_mesh = "Cannot slice this mesh"
 incomplete_power_stream = "Incomplete power stream"
 missing_electrical_channels = "Missing electrical channels"
-invalid_tlm2_stream = "Invalid TLM2 stream"
+invalid_tlm2_stream = "The power measurements of this run cannot be read."
 missing_house_mesh = "Missing house mesh"
 invalid_floor_geometry = "Invalid floor geometry"
 

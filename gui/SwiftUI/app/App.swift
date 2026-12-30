@@ -34,17 +34,25 @@ struct SweeperSimApp: App {
     let process = ProcessInfo.processInfo
     let chosen = RobotCatalog.modelChoice(
       arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
+    let lastFile = LastSession.file
     let read = await Task.detached(priority: .userInitiated) {
-      let builtIn = RobotCatalog.builtIn
-      if case .success = builtIn { _ = RobotRecord.all }
-      if let chosen { _ = try? RobotCatalog.robot(chosen) }
-      return builtIn
+      let records = RobotRecord.read
+      var last: LastSession?
+      if case .success = records {
+        if let chosen { _ = try? RobotCatalog.robot(chosen) }
+        // What the command line chose is not replaced.
+        if chosen == nil { last = LastSession.read(from: lastFile) }
+      }
+      return (records, last)
     }.value
-    switch read {
+    switch read.0 {
     case .success:
       let made = RobotUI()
+      made.restore(read.1, from: lastFile)
       app.run = made.run
       ui = made
+      // A scene double-clicked wins over the remembered one.
+      app.opens = { made.open($0) }
     case .failure(let error): failure = error.localizedDescription
     }
   }
@@ -81,6 +89,7 @@ struct SweeperSimApp: App {
         Button(L.aboutItem(app: L.appName)) { AboutPanel.show() }
       }
       if let ui { RobotCommands(ui: ui) }
+      HelpCommands()
     }
     Settings { AppSettingsView() }
     further(L.mapWindow, id: MapWindowID.map, width: 760, height: 610) { MapWindow(ui: $0) }

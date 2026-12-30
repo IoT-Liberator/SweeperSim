@@ -45,6 +45,7 @@ struct SessionChecks {
     try checkSmoothing()
     checkScreens()
     checkPhysicsPanel()
+    try await checkAppFiles(runtime: viewLibrary)
     if let viewLibrary {
       try checkMechanics(runtime: viewLibrary)
       try checkRobotNobodyNamed(runtime: viewLibrary)

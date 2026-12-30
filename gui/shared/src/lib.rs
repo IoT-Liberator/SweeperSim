@@ -12,6 +12,7 @@ pub mod consoles;
 pub mod drawing;
 mod electrical;
 mod engine_run;
+pub mod file_dialog;
 pub mod geometry;
 pub mod inspector;
 mod joined_meshes;
@@ -62,6 +63,11 @@ pub use sweepersim_engine::host::{leave_if_library_stuck, PhysicsRow};
 pub use sweepersim_engine::VERSION;
 /// Where the program's source and issues are, as the About boxes link it.
 pub const REPOSITORY: &str = "https://github.com/IoT-Liberator/SweeperSim";
+
+/// The getting-started guide as this version has it.
+pub fn guide_url() -> String {
+    format!("{REPOSITORY}/blob/v{VERSION}/docs/getting-started.md")
+}
 
 /// The MCU's ticks in a second.
 pub const HZ: f64 = 72_000_000.;

@@ -4,6 +4,20 @@ import AppKit
 /// The app quits with its window, once the run has closed its files.
 final class Lifecycle: NSObject, NSApplicationDelegate {
   var run: RobotRun?
+  /// Opens a file handed to the app (double click, "Open With"); those that
+  /// came before there was a window wait for it.
+  var opens: ((URL) -> Void)? {
+    didSet {
+      guard let opens else { return }
+      waiting.forEach(opens)
+      waiting = []
+    }
+  }
+  private var waiting = [URL]()
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    if let opens { urls.forEach(opens) } else { waiting += urls }
+  }
   /// Seconds after which the app quits though the run has not answered.
   private static let limit = 5.0
 

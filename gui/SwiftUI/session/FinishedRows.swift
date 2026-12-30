@@ -22,6 +22,8 @@ struct FinishedRows: @unchecked Sendable {
   private typealias FromJSON = @convention(c) (UnsafePointer<CChar>, Output, UnsafeMutableRawPointer) -> Int32
   private let runCall, mapCall: FromJSON
   private let namesCall: Names
+  private typealias Shell = @convention(c) (Output, UnsafeMutableRawPointer) -> Int32
+  private let shellCall: Shell
   private let columnCall: Column
   private let jointsCall: JointsCall
   private let pageCall: Page
@@ -37,10 +39,12 @@ struct FinishedRows: @unchecked Sendable {
     guard let robots = symbol("robots", as: Robots.self), let column = symbol("column", as: Column.self),
       let joints = symbol("joints", as: JointsCall.self), let page = symbol("page", as: Page.self),
       let names = symbol("names", as: Names.self), let mcu = symbol("mcu", as: Page.self),
-      let run = symbol("run", as: FromJSON.self), let map = symbol("map", as: FromJSON.self)
+      let run = symbol("run", as: FromJSON.self), let map = symbol("map", as: FromJSON.self),
+      let shell = symbol("shell", as: Shell.self)
     else { return nil }
     (self.robots, columnCall, jointsCall, pageCall, namesCall, mcuCall) = (robots, column, joints, page, names, mcu)
     (runCall, mapCall) = (run, map)
+    shellCall = shell
   }
 
   /// The answer of one call, decoded; nil if it was refused.
@@ -66,6 +70,9 @@ struct FinishedRows: @unchecked Sendable {
       }
     }
   }
+
+  /// What the menus and file panels share with the other apps.
+  func shell() -> ShellWords? { answer(ShellWords.self) { shellCall($0, $1) } }
 
   /// What the channels and peripherals of a robot are called.
   func names(_ board: [String: String], lidar: Bool) -> ChannelNames? {

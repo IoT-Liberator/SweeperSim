@@ -143,6 +143,14 @@ struct SceneCommands: Commands {
       Button(L.menuOpenScene) { scenes.chooseFile() }
         .keyboardShortcut(AppCommand.openScene.shortcut)
         .disabled(fixed)
+      Menu(L.menuOpenRecent) {
+        ForEach(scenes.recent, id: \.self) { url in
+          Button(url.lastPathComponent) { scenes.openRecent(url) }
+        }
+        Divider()
+        Button(L.menuClearRecent) { scenes.clearRecent() }
+      }
+      .disabled(fixed || scenes.recent.isEmpty)
       Menu(L.menuScene) {
         Picker(L.menuScene, selection: choice) {
           ForEach(scenes.entries) { entry in
@@ -179,6 +187,19 @@ enum RecordingViewer {
   }
 }
 
+/// Help ▸ Getting started, in the person's browser. The menu has it from the
+/// start, before the robots are read.
+struct HelpCommands: Commands {
+  var body: some Commands {
+    CommandGroup(replacing: .help) {
+      Button(L.menuGuide) {
+        guard let guide = FinishedRows.bundled?.shell()?.guide, let url = URL(string: guide) else { return }
+        NSWorkspace.shared.open(url)
+      }
+    }
+  }
+}
+
 /// The standard About panel, with the licence, the robots and the line about the
 /// IoT-Liberator family.
 enum AboutPanel {
@@ -201,6 +222,12 @@ enum AboutPanel {
     linkAttributes[.link] = repository
     credits.append(
       NSAttributedString(string: "github.com/IoT-Liberator/SweeperSim", attributes: linkAttributes))
+    // The licences of what the app is built from, a file of the bundle.
+    if let notices = Bundle.main.resourceURL?.appendingPathComponent("Licenses/THIRD-PARTY-NOTICES.txt") {
+      linkAttributes[.link] = notices
+      credits.append(NSAttributedString(string: "\n", attributes: base))
+      credits.append(NSAttributedString(string: L.aboutNotices, attributes: linkAttributes))
+    }
     NSApp.orderFrontStandardAboutPanel(options: [
       .applicationName: L.appName,
       .credits: credits,
