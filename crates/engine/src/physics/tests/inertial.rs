@@ -129,9 +129,7 @@ fn share_within_25_mg(samples: &[Sample]) -> f64 {
     debug_assertions,
     ignore = "fixture recorded with the release profile: unoptimised builds differ in the last printed digit (sin_cos is lowered differently); run with --release"
 )]
-fn an_ideal_imu_matches_the_sequence_recorded_before_the_noise_work() {
-    // Recorded on 6c73859, before the noise became a function of the
-    // tick and the vibration existed.
+fn an_ideal_imu_gives_the_recorded_sequence() {
     let mut rig = Rig::new();
     drive(&mut rig);
     assert_eq!(rig.samples.len(), 650);

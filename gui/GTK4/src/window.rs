@@ -716,7 +716,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     let foot = bx(H, 10);
     pad(&foot, 8);
     foot.append(&status);
-    let clock = label(&s::status_modelled_time("72"), "caption");
+    let clock = label("", "caption");
     foot.append(&clock);
     sync.add_css_class("tile");
     root.add_bottom_bar(&foot);

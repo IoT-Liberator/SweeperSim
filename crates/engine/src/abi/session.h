@@ -50,7 +50,8 @@ typedef struct sweepersim_session sweepersim_session;
    emulated processor, or null), board_names (the names of the board's ports,
    buses, timers and clock by the word the views ask for them, {} where its
    wiring is not described), buttons (the panel keys it has, of start,
-   dock and spot), commands (those of the phone app that a run of its flash
+   dock and spot), keys_on_robot (those keys stand on the robot itself),
+   commands (those of the phone app that a run of its flash
    image takes: [{"id", "title": key in the string table}]), library_robot_map (a run of firmware libraries tells the
    robot's own map and path), removable (the parts a hand can take off it: id of bin,
    cloth or tank; fitted, when a run starts; and libraries, whether a

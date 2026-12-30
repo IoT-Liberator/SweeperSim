@@ -59,12 +59,14 @@ What is missing is in [known limits](known-limits.md#apps).
 | --- | --- |
 | Space | Run, pause, resume (not while typing in the Linux console) |
 | ⌘. | Stop |
-| ⌘→ | Step (MCU bench) |
-| ⌘R | Reset (MCU bench) |
+| ⌘→ | Step |
+| ⌘R | Reset: restart the session |
 | ⌘1, ⌘2, ⌘3, ⌘4 | Simulation, MCU Focus, 3D Model, Physics |
 | ⌥⌘0 | Show or hide the inspector |
+| ⇧⌘I | Inspector window |
 | ⌥⌘M, ⌥⌘L | Show or hide MCU, Linux channels |
 | ⌘O | Open scene (while stopped) |
+| ⌘, | App settings |
 | ⌘W | Close the window, which quits the app |
 | ⌘Q | Quit |
 | ⌘H | Hide the app |

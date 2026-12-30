@@ -19,7 +19,7 @@ What a hand can take off the robot (dust bin, mop cloth, water tank) is a checka
 ## Screens
 
 - **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console and, for a robot and run that have them, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
-- **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
+- **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers.
 - **3D Model.** The robot without its station: orbit, zoom, top, underside and label views, brush preview. The right column of Simulation is beside it, with the joints' positions. Robots and their models are listed in [`robots/`](../robots/README.md).
 - **Physics.** The graphs of the physics history, with the same column beside them.
 
@@ -47,9 +47,9 @@ The robot map is the map the robot's software builds: the S50's own Linux applic
 
 | | macOS | Windows | Fedora |
 | --- | --- | --- | --- |
-| Robot inspector window | No | Yes | Yes |
-| Analyzer window | No | Yes (**Expand**) | No |
-| CSV export (transfers, lidar scan) | MCU bench only | Yes | Yes, main menu |
+| Robot inspector window | Yes | Yes | Yes |
+| Analyzer window | Yes | Yes | Yes |
+| CSV export (transfers, lidar scan) | Yes, **File** menu | Yes | Yes, main menu |
 
 ## Session settings
 
@@ -71,18 +71,19 @@ A session starts once every file its choices need is chosen.
 | Register library for one processor, emulation for the other | Yes | Yes |
 | Run two register libraries on the emulated S50 board | **Connect the libraries through the emulated board** | The same. The apps bring no example register library: browse to your own |
 | **Map saving** on the emulated R16 (the robot keeps its map) | Yes | Yes |
-| Record to a chosen file | No, runs are recorded automatically | Yes |
+| Record to a chosen file | Yes | Yes |
 
 macOS also has **File > Open Scene…** and a list of the packaged and opened scenes. The scene cannot be changed while a session runs.
 
 ### Saved paths
 
-Windows and Fedora can save one preset: the robot, the scene and the files of both processors of an emulated board. **Load** puts the paths back into the form for you to check; removing the preset keeps your files.
+Each app can save one preset: the robot, the scene and the files of both processors of an emulated board. **Load** puts the paths back into the form for you to check; removing the preset keeps your files.
 
 - Fedora: `~/.config/sweepersim/board.json`, readable by you only.
 - Windows: `%LOCALAPPDATA%\SweeperSim\board.json`.
+- macOS: `board.json` in `~/Library/Application Support/`, in the app's own folder.
 
-macOS has no presets. It takes default images from the build (below) and remembers the opened scenes and the height of the console area.
+macOS also takes default images from the build (below) and remembers the opened scenes and the height of the console area.
 
 ## Use your own firmware and images
 
@@ -108,9 +109,9 @@ On macOS you can also set these when you build. The paths are written into the l
 | Control | macOS | Windows and Fedora |
 | --- | --- | --- |
 | Run, pause, stop | All sessions | All sessions |
-| Step | MCU bench only | MCU bench and firmware libraries |
-| Reset or restart | **Reset**: cold start of the MCU bench only | Restarts any session |
-| Speed ¼× to 4× | MCU bench only; other runs are 1× | MCU bench and firmware libraries |
+| Step | MCU bench and firmware libraries | MCU bench and firmware libraries |
+| Reset or restart | Restarts any session | Restarts any session |
+| Speed ¼× to 4× | MCU bench and firmware libraries | MCU bench and firmware libraries |
 | UART0 command | Running session on the emulated board | Running session with the emulated R16 |
 
 A value the engine does not report is shown as "no signal", "not modelled" or "—". "Not modelled" means that the robot has the part and the engine does not simulate it; the dock receivers read "no station in the scene" where it is simulated and the scene has no station.

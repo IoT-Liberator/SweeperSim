@@ -15,8 +15,8 @@ pub use sweepersim_parts::bmi160::counts as bosch_raw;
 /// so it is not running in any sense the firmware can see.
 pub const DRIVE_TURNING: f64 = 0.001;
 
-/// Actuator activity that shakes the chassis. The engine derives activity
-/// from the drive wheels. [`Activity::any`] combines all actuator flags.
+/// Actuator activity that shakes the chassis: the drive wheels, the brushes
+/// and the fan. [`Activity::any`] combines them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Activity {
     pub drive: bool,

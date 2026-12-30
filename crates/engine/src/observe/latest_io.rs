@@ -69,7 +69,7 @@ pub const DOCK_PILOT: u32 = 1 << 15;
 pub const DOCK_RATED: u32 = 1 << 28;
 pub const CELL_CHARGING: u32 = 1 << 29;
 
-/// Bit 30, spare until now: the dock's receivers and contacts are simulated
+/// The dock's receivers and contacts are simulated
 /// and no station stands in the scene, which is not the same as no model.
 pub const NO_STATION: u32 = 1 << 30;
 

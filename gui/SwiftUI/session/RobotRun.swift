@@ -241,7 +241,7 @@ final class RobotRun {
   /// Ask the robot's own MCU, the one that runs in step with Linux, for every
   /// byte on USART1 and USART2, every SPI2 exchange, the IMU's data-ready line
   /// and the wheel encoder edges. Off, the run sends none of it. It follows
-  /// `viewNeedsTrace` and `recordMCU`.
+  /// `viewNeedsTrace`.
   var traceMCU = false {
     didSet {
       guard traceMCU != oldValue, !isBenchRun, commandable else { return }
@@ -251,11 +251,7 @@ final class RobotRun {
   }
   /// Set by the window while a view that draws the MCU's transfers is on screen.
   var viewNeedsTrace = false {
-    didSet { traceMCU = viewNeedsTrace || recordMCU }
-  }
-  /// The user's own request to record, whatever is on screen.
-  var recordMCU = false {
-    didSet { traceMCU = viewNeedsTrace || recordMCU }
+    didSet { traceMCU = viewNeedsTrace }
   }
   /// The spans of this run that were not recorded.
   private(set) var traceGaps = TraceGaps()
@@ -300,14 +296,9 @@ final class RobotRun {
   }
   /// The scene also needs pose, fit and path-only changes, including a new run.
   private(set) var robotMapRevision = 0
-  /// How often the board publishes the robot's map, in virtual seconds; nil
-  /// turns it off. Asked before the first tick.
-  var robotMapPeriod: Double? = 2 {
-    didSet {
-      guard robotMapPeriod != oldValue, boardRun, hasLinux, commandable else { return }
-      send(.robotMap(robotMapPeriod))
-    }
-  }
+  /// How often the board publishes the robot's map, in virtual seconds. Asked
+  /// before the first tick.
+  private static let robotMapPeriod = 2.0
 
   /// The commands of the robot's phone app that this run takes.
   private(set) var commands: [PhoneCommand] = []
@@ -664,7 +655,7 @@ final class RobotRun {
       if traceMCU { first.append(.trace(true)) } else { traceGaps.stop(at: 0) }
     }
     if boardRun {
-      if hasLinux, let robotMapPeriod { first.append(.robotMap(robotMapPeriod)) }
+      if hasLinux { first.append(.robotMap(Self.robotMapPeriod)) }
     }
     first.append(.start)
     // The bench waits at reset.

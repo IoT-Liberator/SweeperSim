@@ -121,6 +121,9 @@ struct BenchDrive: View {
   @State private var y = 0.0
   @State private var heading = 0.0
 
+  /// The most a setpoint can ask, m/s and rad/s: the description's, or the usual where it tells none.
+  private var limits: [Double] { (try? run.geometry.get())?.driveLimits ?? [0.3, 1.5] }
+
   private func slider(
     _ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double, _ text: String
   ) -> some View {
@@ -139,8 +142,8 @@ struct BenchDrive: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       PanelHeader(title: L.benchTitle) { EmptyView() }
-      slider(L.benchForward, $forward, -300...300, 10, "\(Int(forward)) mm/s")
-      slider(L.benchTurn, $turn, -1.5...1.5, 0.05, Units.radiansPerSecond(turn) + " rad/s")
+      slider(L.benchForward, $forward, -limits[0] * 1000...limits[0] * 1000, 10, "\(Int(forward)) mm/s")
+      slider(L.benchTurn, $turn, -limits[1]...limits[1], 0.05, Units.radiansPerSecond(turn) + " rad/s")
       HStack(spacing: 8) {
         Button(L.benchDrive) { run.driveBench(forward / 1000, turn) }
           .buttonStyle(.borderedProminent)

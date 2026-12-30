@@ -157,8 +157,7 @@
       </collision>
       <!-- The lip in three pieces on one slope, each shorter than the next
            narrower one, so that its rear edge follows the round shell as on the
-           robot: as one box its corners stood 7 mm outside the shell and were
-           what met a station's bay. -->
+           robot. The corners of one box would stand outside the shell. -->
       <collision name="rear_lip">
         <pose>-0.099031 0 0.011636 0 -0.030294 0</pose>
         <geometry>

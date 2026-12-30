@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A mesh of a robot made from the collision shapes of its description, in the
-//! format of the mesh files (`robots/README.md`), for a robot that has none.
+//! A mesh of a robot or a station made from the collision shapes of its
+//! description, in the format of the mesh files (`robots/README.md`), for one
+//! that has none.
 //! Parts are told apart by the names descriptions give their links and shapes.
 
 use super::{rotate, rotation, Collision, Link, Model, Shape};
