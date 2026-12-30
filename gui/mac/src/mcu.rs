@@ -224,7 +224,11 @@ mod tests {
 
     #[test]
     fn an_mcu_alone_is_worded_from_its_rows() {
-        let (live, mcu) = (LiveRow::default(), McuRow { tick: 71, ..McuRow::default() });
+        let sensed = LiveRow {
+            sequence: 1,
+            ..LiveRow::default()
+        };
+        let (live, mcu) = (sensed, McuRow::default());
         let card = worded("card", "", run(&live, &mcu), &[]).unwrap();
         let rows = card["rows"].as_array().unwrap();
         let value = |id: &str| rows.iter().find(|row| row[0] == id).unwrap()[2].clone();
@@ -243,8 +247,8 @@ mod tests {
         let diagram = worded("diagram", "", run(&live, &mcu), &[]).unwrap();
         assert_eq!(diagram["nodes"][0]["value"], "12 B ↓ 3 B ↑");
         assert_eq!(diagram["line"], "Cortex-M3 · 72 MHz");
-        assert!(diagram["nodes"][7]["value"].is_string(), "the wheel counts");
-        assert!(diagram["nodes"][8]["value"].is_null(), "no body, no bumper");
+        assert!(diagram["nodes"][6]["value"].is_string(), "the wheel counts");
+        assert!(diagram["nodes"][7]["value"].is_null(), "no body, no bumper");
         let dump = worded("dump", "", run(&live, &mcu), &[]).unwrap();
         assert!(dump.as_str().unwrap().contains("PC            0x08000000"), "{dump}");
     }
