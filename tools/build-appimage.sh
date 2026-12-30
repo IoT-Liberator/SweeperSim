@@ -29,9 +29,15 @@ bundle_libraries() {
   ldd "$@" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | sort -u | while read -r library; do
     name=${library##*/}
     [[ $name =~ $host || -e $usr/lib/$name ]] && continue
+    # A library of the image's own programs is copied, and has its licence here.
+    if [[ $library = "$usr"/* ]]; then
+      install -m 755 "$library" "$usr/lib/$name"
+      continue
+    fi
+    # The licence of the package each copied library came from: none, no image.
+    package=$(rpm -qf --qf '%{NAME}' "$library" 2>/dev/null) ||
+      { echo "no package owns $library: it would ship without its licence" >&2; exit 1; }
     install -m 755 "$library" "$usr/lib/$name"
-    # The licence of the package each copied library came from.
-    package=$(rpm -qf --qf '%{NAME}' "$library" 2>/dev/null) || continue
     if [ -d "/usr/share/licenses/$package" ]; then
       cp -a "/usr/share/licenses/$package" "$licenses/system/" 2>/dev/null || true
     fi
