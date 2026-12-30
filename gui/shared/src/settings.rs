@@ -2,7 +2,7 @@
 //! What the next session takes, and the saved paths of an emulated board.
 use crate::setup::File;
 use crate::strings as s;
-use crate::{err, example, library, recording, root, Result};
+use crate::{err, example, library, recording, root, Keep, Result};
 use std::{
     collections::BTreeMap,
     fs,
@@ -46,6 +46,11 @@ pub struct Settings {
     /// The empty library fields are still to get the robot's example ones.
     #[serde(skip)]
     pub offer: bool,
+}
+/// Every run is recorded, so none needs a chosen file for what only a
+/// recording holds.
+fn all_recorded() -> bool {
+    crate::paths::recordings().keep == Keep::All
 }
 /// The scenes that ship with the simulator, each with its title, the default
 /// first.
@@ -203,11 +208,12 @@ impl Settings {
     }
 }
 impl Settings {
-    /// Recordings and scheduled commands are per-run options.
+    /// Recordings and scheduled commands are per-run options; the electrical
+    /// channels stay chosen where every run is recorded.
     pub fn repeat(&self) -> Self {
         Self {
             record: Default::default(),
-            power: false,
+            power: self.power && all_recorded(),
             start_at: None,
             ..self.clone()
         }
@@ -258,7 +264,7 @@ impl Settings {
         if !self.bench() && !self.board() && !libraries {
             return Err(s::error_no_libraries());
         }
-        if self.power && (!self.board() || self.record.as_os_str().is_empty()) {
+        if self.power && (!self.board() || self.record.as_os_str().is_empty() && !all_recorded()) {
             return Err(s::error_power_needs_record());
         }
         if self.bench() && !self.record.as_os_str().is_empty() {

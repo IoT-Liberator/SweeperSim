@@ -294,6 +294,29 @@ fn a_board_of_register_libraries_takes_console_text_and_stops() {
 }
 
 #[test]
+fn where_all_runs_are_kept_the_power_channels_need_no_chosen_file_and_stay() {
+    let cfg = in_room(Settings {
+        linux_library: true,
+        nav: built("s50_ap_registers"),
+        mcu: built("s50_mcu_registers"),
+        power: true,
+        ..Settings::default()
+    });
+    assert!(cfg.check().is_err() && !cfg.repeat().power);
+    let dir = Scratch::new();
+    crate::paths::keep_all_in(&dir.file("recordings"));
+    cfg.check().unwrap();
+    // As Reset asks for it again.
+    let again = cfg.repeat();
+    assert!(again.power);
+    let mut s = Session::start(again).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    end(&mut s);
+    assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+    s.verify_recording(false).unwrap();
+}
+
+#[test]
 fn a_run_that_fails_ends_and_says_why() {
     // Reset vectors and a branch to itself: an MCU that never gets ready
     // cannot take a panel key.
