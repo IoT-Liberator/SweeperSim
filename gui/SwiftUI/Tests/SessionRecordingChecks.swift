@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import Foundation
+import AppKit
 
 extension SessionChecks {
   /// An export is written off the main thread, and one that cannot be written
@@ -14,6 +14,35 @@ extension SessionChecks {
     let failed = await writeCSV("tick\n", to: folder.appendingPathComponent("missing/a.csv"))
     precondition(failed?.hasPrefix(L.errorCsv(detail: "")) == true, failed ?? "a failed export is silent")
     print("CSV_WRITE_OK")
+  }
+
+  /// The save panel takes no file a run would refuse: the telemetry or its events.
+  @MainActor static func checkRecordingChoice() throws {
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appendingPathComponent("choice-\(UUID().uuidString)")
+    try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("run.tlm"), panel = NewRecordingOnly()
+    try panel.panel(self, validate: file)
+    for taken in [file, RunRecording.events(beside: file)] {
+      try Data().write(to: taken)
+      precondition((try? panel.panel(self, validate: file)) == nil, "the panel takes \(taken.lastPathComponent)")
+      try fm.removeItem(at: taken)
+    }
+    print("RECORDING_CHOICE_OK")
+  }
+
+  /// A file that is no telemetry stream is given up, not read again and again.
+  @MainActor static func checkBrokenTelemetry(runtime: URL) async throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("broken-\(UUID().uuidString).tlm")
+    try Data(repeating: 0xff, count: 64).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let follower = PowerFollower(library: runtime)
+    try await until(within: 5) {
+      follower.follow(file)
+      return follower.broken
+    }
+    print("BROKEN_TELEMETRY_OK")
   }
 
   /// A run that does not open or does not load leaves no recording.

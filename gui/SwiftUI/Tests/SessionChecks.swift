@@ -25,6 +25,8 @@ struct SessionChecks {
       checkTrailShape()
     }
     await checkCSVWrite()
+    try checkRecordingChoice()
+    if let viewLibrary { try await checkBrokenTelemetry(runtime: viewLibrary) }
     checkRobotMap()
     checkSceneCamera()
     checkSceneMarks()

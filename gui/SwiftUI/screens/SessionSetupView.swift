@@ -187,6 +187,10 @@ struct SessionSetupSheet: View {
     panel.title = L.settingsNewRecording
     panel.message = L.settingsRecordHint
     panel.nameFieldStringValue = "run.tlm"
+    // The panel holds its delegate weakly.
+    let newOnly = NewRecordingOnly()
+    panel.delegate = newOnly
+    defer { withExtendedLifetime(newOnly) {} }
     if panel.runModal() == .OK, let url = panel.url { draft.record = url }
   }
 

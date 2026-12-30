@@ -1,42 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
-/// The electrical channels of the run's recording, followed piece by piece
-/// off the main thread.
-@MainActor final class PowerFollower {
-  private var file: URL?
-  private var view: NativeView?
-  private var offset: UInt64 = 0
-  private var reading = false
-  private(set) var latest = Electrical()
-
-  func follow(_ recording: URL) {
-    if recording != file {
-      file = recording
-      view = ViewRuntime.bundled.flatMap { NativeView(library: $0, packaged: $0) }
-      (offset, reading, latest) = (0, false, Electrical())
-    }
-    // Bit 3: the recording has ended and all of it is in.
-    guard !reading, latest.available & 8 == 0 else { return }
-    reading = true
-    let from = offset
-    Task {
-      let piece = await Task.detached(priority: .utility) { () -> Data in
-        guard let handle = try? FileHandle(forReadingFrom: recording) else { return Data() }
-        defer { try? handle.close() }
-        try? handle.seek(toOffset: from)
-        return (try? handle.read(upToCount: 524_288)) ?? Data()
-      }.value
-      guard recording == file else { return }
-      reading = false
-      if !piece.isEmpty, view?.feed(telemetry: piece) == true {
-        offset += UInt64(piece.count)
-        latest = view?.electrical() ?? latest
-      }
-    }
-  }
-}
-
 /// The window of the run's details, a page at a time, as Linux and Windows
 /// have it.
 struct DetailsWindow: View {
@@ -114,6 +78,7 @@ struct DetailsWindow: View {
     default:
       guard run.recordsPower, let recording = run.telemetryURL else { return L.inspectorNewRecording }
       power.follow(recording)
+      if power.broken { return L.errorOutput(detail: recording.path) }
       return DetailsPages.power(power.latest)
     }
   }
