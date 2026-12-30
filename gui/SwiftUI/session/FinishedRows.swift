@@ -19,13 +19,15 @@ struct FinishedRows: @unchecked Sendable {
 
   private let robots: Robots
   private let mcuCall: Page
+  private typealias FromJSON = @convention(c) (UnsafePointer<CChar>, Output, UnsafeMutableRawPointer) -> Int32
+  private let runCall, mapCall: FromJSON
   private let namesCall: Names
   private let columnCall: Column
   private let jointsCall: JointsCall
   private let pageCall: Page
 
   /// The app's own; nil for checks, which name theirs.
-  static let bundled = ViewRuntime.bundled.flatMap(FinishedRows.init)
+  static let bundled = RobotCatalog.library.flatMap(FinishedRows.init)
 
   init?(_ library: URL) {
     guard let handle = AppLibrary.handle(library) else { return nil }
@@ -34,9 +36,11 @@ struct FinishedRows: @unchecked Sendable {
     }
     guard let robots = symbol("robots", as: Robots.self), let column = symbol("column", as: Column.self),
       let joints = symbol("joints", as: JointsCall.self), let page = symbol("page", as: Page.self),
-      let names = symbol("names", as: Names.self), let mcu = symbol("mcu", as: Page.self)
+      let names = symbol("names", as: Names.self), let mcu = symbol("mcu", as: Page.self),
+      let run = symbol("run", as: FromJSON.self), let map = symbol("map", as: FromJSON.self)
     else { return nil }
     (self.robots, columnCall, jointsCall, pageCall, namesCall, mcuCall) = (robots, column, joints, page, names, mcu)
+    (runCall, mapCall) = (run, map)
   }
 
   /// The answer of one call, decoded; nil if it was refused.
@@ -173,6 +177,14 @@ struct FinishedRows: @unchecked Sendable {
         }
       }
     }
+  }
+
+  func run(_ input: RunInput) -> RunRows? {
+    answer(RunRows.self) { out, user in json(input).withCString { runCall($0, out, user) } }
+  }
+
+  func map(_ input: MapInput) -> MapRows? {
+    answer(MapRows.self) { out, user in json(input).withCString { mapCall($0, out, user) } }
   }
 
   private func json(_ value: some Encodable) -> String {

@@ -39,7 +39,7 @@ struct RobotMapInset: View {
       }
       if ui.mapInsetExpanded {
         let map = run.robotMap
-        if let state = run.isBench ? L.statusNotSimulated : RobotMapText.state(map, running: run.running) {
+        if let state = map.words(running: run.running, bench: run.isBench).state {
           HStack(spacing: 6) {
             Image(systemName: "map")
             Text(state).fixedSize(horizontal: false, vertical: true)
@@ -50,9 +50,9 @@ struct RobotMapInset: View {
           RobotMapPicture(map: map)
             .frame(height: 150)
             .accessibilityElement()
-            .accessibilityLabel(Text(RobotMapText.description(map, running: run.running)))
+            .accessibilityLabel(Text(map.words(running: run.running).description))
             .accessibilityAddTraits(.isImage)
-          Text(RobotMapText.line(map, running: run.running))
+          Text(map.words(running: run.running).line)
             .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }

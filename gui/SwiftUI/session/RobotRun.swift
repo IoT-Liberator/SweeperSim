@@ -113,13 +113,6 @@ final class RobotRun {
       effectiveSpeed = nil
     }
   }
-  /// The speed the label shows: the one reached when it falls short of the one
-  /// asked for. Less than a twentieth short is the measure's own error.
-  var shownSpeed: Double? {
-    let asked = askedSpeed
-    // No speed asked for: as fast as it goes.
-    return effectiveSpeed.map { asked > 0 && $0 >= asked * 0.95 ? asked : $0 }
-  }
   var syncLagging: Bool?
   var syncGapMs: Double?
 

@@ -99,9 +99,6 @@ struct RobotMapFit: Equatable, Sendable {
 
 /// What the robot's application believes about its map.
 struct RobotMapModel: Equatable, Sendable {
-  // Denominator shown while the engine is waiting for enough pose pairs.
-  static let minimumPairs = 5
-
   var status: RobotMapStatus?
   var grid: RobotMapGrid?
   /// Increases with every new grid, for caches of its picture.

@@ -72,6 +72,24 @@ typedef struct {
 int32_t sweepersim_words_mcu_v1(const sweepersim_words_mcu *input,
     sweepersim_write out, void *user);
 
+/* The sync chip, the status bar and the counters. run_json: {"bench",
+   "board", "motor", "running", "lagging": bool, "asked", "reached", "gap_ms",
+   "seconds", "tick", "led": number, "clock": text, "counters": {name: count}},
+   what is not known left out. {"chip": {"marks": [{"name", "mark": "ok",
+   "lagging", "idle" or null}], "note", "speed", "offset", "spoken"}, "time",
+   "tick", "mode", "modelled", "counted": {name: text}}. */
+int32_t sweepersim_words_run_v1(const char *run_json, sweepersim_write out,
+    void *user);
+
+/* The robot's map in words. map_json: {"bench", "told", "running": bool,
+   "status": the engine's, left out before it was read, "why", "width",
+   "height", "cell" (m), "walls", "rooms", "path", "time" (s), "pairs",
+   "fit": [rms m, peak m, turn rad], "pose": [x m, y m]}. {"state", "line",
+   "summary", "alignment", "orientation", "description"}; state is null where
+   there is a map to show, orientation where it cannot lie in the scene. */
+int32_t sweepersim_words_map_v1(const char *map_json, sweepersim_write out,
+    void *user);
+
 /* The joints of one physics sample of the views (232 bytes):
    {"single": [{"label", "value", "right"}], "paired": [...]}. */
 int32_t sweepersim_words_joints_v1(const void *physics, uint32_t flags,

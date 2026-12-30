@@ -57,15 +57,6 @@ impl RobotMap {
         self.head.fitted == 1
     }
 
-    /// Why the map does not lie in the scene, while it does not.
-    pub fn unfitted(&self) -> String {
-        if self.head.why.starts_with(MAP_UNPLACED.as_bytes()) {
-            s::map_unplaced()
-        } else {
-            s::map_move_further()
-        }
-    }
-
     /// Where the believed place `(x, y)` lies in the scene.
     pub fn place(&self, x: f64, y: f64) -> (f64, f64) {
         let (sn, cs) = self.head.angle.sin_cos();
@@ -84,73 +75,212 @@ impl RobotMap {
     }
 }
 
-/// What the views of the robot's map say about it, in words.
-impl Session {
+/// Pose pairs the fit waits for.
+pub const POSES_WANTED: u32 = 5;
+
+/// What the views say of the robot's map is made from. The macOS app gives its
+/// own reading of the map.
+#[derive(Clone, Debug, Default)]
+pub struct Said {
+    /// The MCU alone runs: nothing makes a map.
+    pub bench: bool,
+    /// This run tells the robot's map.
+    pub told: bool,
+    pub running: bool,
+    /// The engine's status of the map, none before it was first read.
+    pub status: Option<u32>,
+    /// Why it could not be read.
+    pub why: String,
+    /// The box of known cells, and the side of a cell in metres.
+    pub width: u32,
+    pub height: u32,
+    pub cell: f64,
+    pub walls: u64,
+    /// The rooms, none while the map is not divided.
+    pub rooms: Option<u64>,
+    pub path: u64,
+    /// The virtual time of the newest change, seconds.
+    pub time: Option<f64>,
+    pub pairs: u32,
+    /// How the map lies in the scene: the root mean square and largest
+    /// distance in metres, and the turn in radians.
+    pub fit: Option<[f64; 3]>,
+    /// Where the robot believes it is, in its map's metres.
+    pub pose: Option<[f64; 2]>,
+}
+
+impl Said {
+    fn empty(&self) -> bool {
+        self.width == 0 || self.height == 0
+    }
+    /// The map comes without a pose: it never gets a fit.
+    fn unplaced(&self) -> bool {
+        self.why.starts_with(MAP_UNPLACED)
+    }
+
     /// Why there is no map to show, if there is none.
-    pub fn map_state(&self) -> Option<String> {
-        let m = &self.map;
-        if !m.is_empty() {
+    pub fn state(&self) -> Option<String> {
+        if !self.empty() {
             return None;
         }
-        Some(if self.config.bench() {
+        Some(if self.bench {
             s::status_not_simulated()
-        } else if !self.parts.robot_map {
+        } else if !self.told {
             s::map_no_linux()
-        } else if m.revision == 0 && self.running() {
-            s::map_waiting()
-        } else if m.revision == 0 {
-            s::map_none()
         } else {
-            match m.head.status {
-                MAP_NONE => s::map_not_created(),
-                MAP_EMPTY => s::map_empty(),
-                MAP_UNREADABLE => unreadable(&m.head.why),
+            match self.status {
+                None if self.running => s::map_waiting(),
+                None => s::map_none(),
+                Some(MAP_NONE) => s::map_not_created(),
+                Some(MAP_EMPTY) => s::map_empty(),
+                Some(MAP_UNREADABLE) => unreadable(&self.why),
                 _ => s::map_waiting(),
             }
         })
     }
 
     /// The map's size and age in a line, or why there is none.
-    pub fn map_line(&self) -> String {
-        if let Some(state) = self.map_state() {
+    pub fn line(&self) -> String {
+        if let Some(state) = self.state() {
             return state;
         }
-        let m = &self.map;
-        let walls = m.grid.iter().filter(|&&v| v == 1).count();
-        let mut parts = vec![s::map_wall_cells(walls as u64)];
-        if !m.labels.is_empty() {
-            parts.push(s::map_room_count(m.labels.len() as u64));
+        let mut parts = vec![s::map_wall_cells(self.walls)];
+        if let Some(rooms) = self.rooms {
+            parts.push(s::map_room_count(rooms));
         }
-        parts.push(s::map_path_points(m.path.len() as u64));
-        if m.head.status == MAP_UNREADABLE {
-            parts.push(unreadable(&m.head.why));
+        parts.push(s::map_path_points(self.path));
+        if self.status == Some(MAP_UNREADABLE) {
+            parts.push(unreadable(&self.why));
+        }
+        if let Some(time) = self.time {
+            parts.push(format!("T+ {}", units::clock(time)));
         }
         parts.join(" · ")
     }
 
     /// How well the map lies in the scene, or why it does not yet.
-    pub fn map_alignment(&self) -> String {
-        let m = &self.map;
-        if !m.fitted() {
-            return m.unfitted();
+    pub fn alignment(&self) -> String {
+        if self.unplaced() {
+            return s::map_unplaced();
         }
-        s::map_aligned(
-            m.head.pairs.into(),
-            &format!("{:.1}", m.head.rms * 100.),
-            &format!("{:.1}", m.head.peak * 100.),
-            &units::degrees(m.head.angle),
-        )
+        if let Some([rms, peak, angle]) = self.fit {
+            return s::map_aligned(
+                self.pairs.into(),
+                &format!("{:.1}", rms * 100.),
+                &format!("{:.1}", peak * 100.),
+                &units::degrees(angle),
+            );
+        }
+        if self.pairs < POSES_WANTED {
+            return s::map_poses_wanted(self.pairs.into(), POSES_WANTED.into());
+        }
+        s::map_move_further()
+    }
+
+    /// The size of the map, the poses that fit it and how well, or why not.
+    pub fn summary(&self) -> String {
+        if self.empty() {
+            return self.state().unwrap_or_else(s::map_waiting);
+        }
+        let fit = match self.fit {
+            Some([rms, peak, _]) => s::map_fit(
+                &format!("{:.2}", rms * 100.),
+                &format!("{:.2}", peak * 100.),
+            ),
+            None => self.alignment(),
+        };
+        let size = s::map_size(
+            &self.width.to_string(),
+            &self.height.to_string(),
+            self.pairs.into(),
+        );
+        format!("{size} · {fit}")
+    }
+
+    /// Which way the comparison's middle map is turned; none for a map that
+    /// cannot lie in the scene.
+    pub fn orientation(&self) -> Option<String> {
+        match self.fit {
+            Some([_, _, angle]) => Some(s::map_turned(&units::degrees(angle))),
+            None => (!self.unplaced()).then(s::map_not_turned),
+        }
+    }
+
+    /// The map for a screen reader.
+    pub fn description(&self) -> String {
+        if self.empty() {
+            return format!("{}: {}", s::map_title(), self.line());
+        }
+        let metres = |cells: u32| format!("{:.1}", f64::from(cells) * self.cell);
+        let mut text = s::map_mapped(
+            &s::map_title(),
+            &metres(self.width),
+            &metres(self.height),
+            &s::map_wall_cells(self.walls),
+            &s::map_path_points(self.path),
+        );
+        if let Some(rooms) = self.rooms {
+            text += &format!(", {}", s::map_room_count(rooms));
+        }
+        if let Some([x, y]) = self.pose {
+            text += &format!(
+                ", {}",
+                s::map_believed(&units::metres(x), &units::metres(y))
+            );
+        }
+        text + "."
+    }
+}
+
+impl Session {
+    /// The map as the words are made from it.
+    fn map_said(&self) -> Said {
+        let m = &self.map;
+        let head = &m.head;
+        let read = m.revision > 0;
+        Said {
+            bench: self.config.bench(),
+            told: self.parts.robot_map,
+            running: self.running(),
+            status: read.then_some(head.status),
+            why: crate::text(&head.why).into_owned(),
+            width: if m.is_empty() { 0 } else { head.width },
+            height: if m.is_empty() { 0 } else { head.height },
+            cell: head.cell,
+            walls: m.grid.iter().filter(|&&v| v == 1).count() as u64,
+            rooms: (!m.labels.is_empty()).then_some(m.labels.len() as u64),
+            path: m.path.len() as u64,
+            time: read.then_some(head.ns as f64 / 1e9),
+            pairs: head.pairs,
+            fit: m.fitted().then_some([head.rms, head.peak, head.angle]),
+            pose: (head.pose_valid != 0).then_some([head.x, head.y]),
+        }
+    }
+
+    /// Why there is no map to show, if there is none.
+    pub fn map_state(&self) -> Option<String> {
+        self.map_said().state()
+    }
+
+    /// The map's size and age in a line, or why there is none.
+    pub fn map_line(&self) -> String {
+        self.map_said().line()
+    }
+
+    /// How well the map lies in the scene, or why it does not yet.
+    pub fn map_alignment(&self) -> String {
+        self.map_said().alignment()
     }
 
     /// Which way the comparison's middle map is turned; none for a map that
     /// cannot lie in the scene.
     pub fn map_orientation(&self) -> Option<String> {
-        let m = &self.map;
-        if m.fitted() {
-            Some(s::map_turned(&units::degrees(m.head.angle)))
-        } else {
-            (!m.head.why.starts_with(MAP_UNPLACED.as_bytes())).then(s::map_not_turned)
-        }
+        self.map_said().orientation()
+    }
+
+    /// The line under the map's own window.
+    pub fn map_summary(&self) -> String {
+        self.map_said().summary()
     }
 }
 
@@ -191,9 +321,8 @@ impl Session {
     }
 }
 
-fn unreadable(why: &[u8]) -> String {
-    let why = crate::text(why);
-    let reason = match why.as_ref() {
+fn unreadable(why: &str) -> String {
+    let reason = match why {
         "kernel" => s::map_reason_kernel(),
         "ambiguous" => s::map_reason_ambiguous(),
         "busy" => s::map_reason_busy(),
@@ -211,10 +340,23 @@ mod tests {
 
     #[test]
     fn a_map_without_a_pose_is_not_waited_for() {
-        let mut map = RobotMap::default();
-        assert_eq!(map.unfitted(), s::map_move_further());
-        map.head.why[..MAP_UNPLACED.len()].copy_from_slice(MAP_UNPLACED.as_bytes());
-        assert_eq!(map.unfitted(), s::map_unplaced());
+        let mut map = Said {
+            pairs: POSES_WANTED,
+            ..Said::default()
+        };
+        assert_eq!(map.alignment(), s::map_move_further());
+        map.why = MAP_UNPLACED.into();
+        assert_eq!(map.alignment(), s::map_unplaced());
+        assert_eq!(map.orientation(), None);
+    }
+
+    #[test]
+    fn a_map_without_enough_poses_waits_for_them() {
+        let map = Said {
+            pairs: 2,
+            ..Said::default()
+        };
+        assert_eq!(map.alignment(), s::map_poses_wanted(2, POSES_WANTED.into()));
     }
 
     #[test]

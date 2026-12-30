@@ -9,5 +9,6 @@ mod column;
 mod mcu;
 mod names;
 mod pages;
+mod run;
 
 use sweepersim_engine as _;

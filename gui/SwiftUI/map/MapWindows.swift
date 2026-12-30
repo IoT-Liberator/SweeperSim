@@ -15,14 +15,14 @@ struct RobotMapAlone: View {
     let map = run.robotMap
     let palette = RobotMapPalette(scheme)
     VStack(spacing: 8) {
-      if let state = run.isBench ? L.statusNotSimulated : RobotMapText.state(map, running: run.running) {
+      if let state = map.words(running: run.running, bench: run.isBench).state {
         ContentUnavailableView(state, systemImage: "map")
       } else {
         RobotMapPicture(map: map)
           .accessibilityElement()
-          .accessibilityLabel(Text(RobotMapText.description(map, running: run.running)))
+          .accessibilityLabel(Text(map.words(running: run.running).description))
           .accessibilityAddTraits(.isImage)
-        Text(RobotMapText.summary(map)).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+        Text(map.words(running: run.running).summary).font(.callout).monospacedDigit().foregroundStyle(.secondary)
       }
     }
     .padding(12).padding(.top, top)
@@ -63,9 +63,9 @@ private struct RobotMapOverPlan: View {
         }
       }
       .accessibilityElement()
-      .accessibilityLabel(Text(RobotMapText.description(map, running: run.running)))
+      .accessibilityLabel(Text(map.words(running: run.running).description))
       .accessibilityAddTraits(.isImage)
-      Text(RobotMapText.summary(map)).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+      Text(map.words(running: run.running).summary).font(.callout).monospacedDigit().foregroundStyle(.secondary)
     }
     .padding(12)
   }

@@ -18,6 +18,11 @@ pub fn degrees(radians: f64) -> String {
     let within = turned - 360. * ((turned - 180.) / 360.).ceil();
     fixed(within, 1)
 }
+/// A run's time as minutes, seconds and milliseconds.
+pub fn clock(seconds: f64) -> String {
+    let ms = (seconds * 1000.).round() as u64;
+    format!("{:02}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000)
+}
 pub fn millimetres_per_second(metres_per_second: f64) -> String {
     fixed(metres_per_second * 1000., 0)
 }

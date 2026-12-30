@@ -605,20 +605,11 @@ impl Session {
                 core.insert(text(&row.name).into_owned(), row.value.to_string());
             }
         }
-        if self.progress.flags & PROGRESS_GAP != 0 {
-            let state = if self.progress.flags & PROGRESS_LAGGING != 0 {
-                s::status_sync_lagging()
-            } else {
-                s::status_sync_in_sync()
-            };
-            core.insert(
-                "clock_gap".into(),
-                format!("{:.3} ms · {state}", self.progress.gap_ms),
-            );
-        }
-        if let Some(pct) = self.led {
-            core.insert("led_pwm".into(), format!("{pct:.1} %"));
-        }
+        let gap = (self.progress.flags & PROGRESS_GAP != 0).then_some((
+            self.progress.gap_ms,
+            self.progress.flags & PROGRESS_LAGGING != 0,
+        ));
+        crate::sync::counted(&mut core, gap, self.led);
         core
     }
 

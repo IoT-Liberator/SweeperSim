@@ -46,7 +46,7 @@ struct RobotMapComparisonPanes: View {
           in: context)
       }
       .overlay {
-        if let state = RobotMapText.state(map, running: true), map.grid == nil {
+        if let state = map.words(running: true).state, map.grid == nil {
           Text(state).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             .padding()
         }
@@ -60,7 +60,7 @@ struct RobotMapComparisonPanes: View {
       }
       .overlay {
         if map.fit == nil {
-          Text(RobotMapText.alignment(map)).font(.callout).foregroundStyle(.secondary)
+          Text(map.words(running: true).alignment).font(.callout).foregroundStyle(.secondary)
             .multilineTextAlignment(.center).padding(8)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         }
@@ -157,7 +157,7 @@ struct RobotMapComparison: View {
           .padding(.horizontal, 5).padding(.vertical, 1)
           .overlay(Capsule().strokeBorder(Color.secondary))
         Spacer()
-        Text(RobotMapText.line(run.robotMap, running: run.running))
+        Text(run.robotMap.words(running: run.running).line)
           .font(.callout).foregroundStyle(.secondary).monospacedDigit()
       }
       if let sceneFile {
@@ -181,14 +181,14 @@ struct RobotMapComparison: View {
       HStack {
         RobotMapLegend(rooms: run.robotMap.rooms != nil)
         Spacer()
-        Text(RobotMapText.alignment(run.robotMap)).font(.callout).foregroundStyle(.secondary)
+        Text(run.robotMap.words(running: run.running).alignment).font(.callout).foregroundStyle(.secondary)
           .monospacedDigit()
       }
       HStack {
         if let sceneFile, sceneFile.mesh == nil || scan != nil {
           VStack(alignment: .leading, spacing: 3) {
-            if !run.robotMap.unplaced {
-              Text(RobotMapText.orientation(run.robotMap.fit)).monospacedDigit()
+            if let orientation = run.robotMap.words(running: run.running).orientation {
+              Text(orientation).monospacedDigit()
             }
             if scan != nil { Text(L.mapIdealLegend) }
           }

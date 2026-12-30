@@ -75,12 +75,38 @@ func checkFinishedRows(runtime: URL) throws {
   precondition(page(.counters(["b": "2", "a": "1"])).hasPrefix("a"))
   precondition(page(.power(Electrical())).hasPrefix(L.inspectorPowerEpoch))
 
-  // In a robot run the motion processor's outputs are the live sample's.
-  row.ns = 100_000
-  row.duty = (-0.25, 0.5)
-  let outputs = McuOutputs(bench: nil, sample: row)
-  precondition(outputs.ticks == 7_200 && outputs.duty == [-0.25, 0.5] && outputs.bumper == 2)
-  precondition(McuOutputs(bench: nil, sample: nil) == McuOutputs())
+  var run = RunInput()
+  (run.board, run.motor, run.running, run.asked, run.reached) = (true, true, true, 0, 7.5)
+  (run.gap_ms, run.seconds, run.tick, run.clock) = (0.5, 61.5, 7_200, "72")
+  let worded = words.run(run)!
+  precondition(worded.chip.speed == "7.50×" && worded.chip.marks.count == 2 && worded.tick == "7200", "\(worded)")
+  precondition(worded.time == "01:01.500" && worded.modelled == L.statusModelledTime(clock: "72"), "\(worded)")
+  var map = MapInput()
+  (map.status, map.width, map.height, map.pairs) = (SWEEPERSIM_MAP_OK, 2, 2, 2)
+  precondition(words.map(map)!.alignment == L.mapPosesWanted(n: 2, m: 5))
+  // What the views ask while a run goes on, timed with one call each.
+  var mcu = McuInput(part: .card)
+  mcu.facts.board = robot.boardNames
+  mcu.bench = BenchState(row: sweepersim_mcu_v1())
+  mcu.events = (0..<104).map { TraceLibrary.Row(tick: UInt64($0), channel: UInt64($0 % 12 + 1), a: 1, b: 2) }
+  func time(_ name: String, _ call: () -> Void) {
+    let start = ContinuousClock.now
+    for _ in 0..<200 { call() }
+    print("TIME", name, (ContinuousClock.now - start) / 200)
+  }
+  time("run") { _ = words.run(run) }
+  for part in [McuPart.card, .detail, .latest, .diagram] {
+    mcu.part = part
+    mcu.selection = part == .detail || part == .latest ? "usart2" : ""
+    time("mcu \(part.rawValue)") {
+      switch part {
+      case .card: _ = words.mcu(McuCard.self, mcu)
+      case .diagram: _ = words.mcu(McuDiagram.self, mcu)
+      case .detail: _ = words.mcu([McuLine].self, mcu)
+      default: _ = words.mcu([String].self, mcu)
+      }
+    }
+  }
   let angles = [Units.degrees(-348 * .pi / 180), Units.degrees(-.pi), Units.metres(-0.001), Units.analyzerMilliseconds(72_000)]
   precondition(angles == ["12.0", "180.0", "0.00", "1.000"], "\(angles)")
   print("FINISHED_ROWS_OK column, joints and pages of the library")
