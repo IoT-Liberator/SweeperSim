@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import AppKit
 import Foundation
 
 /// The parts of the MCU's screens that the app's library words.
@@ -13,6 +14,8 @@ struct McuInput {
     var registers = [String: UInt64]()
     var core, chip, linux_chip, file, line: String?
     var ticks_per_turn, sample_hz, bumper_trigger: Double?
+    var key_event: [UInt64]?
+    var phase: String?
   }
   var part: McuPart
   var selection = ""
@@ -24,6 +27,30 @@ struct McuInput {
   var events = [TraceLibrary.Row]()
   var lamp: Double?
   var flags: UInt32 = 0
+  /// The diagram's size, for its texts to be fitted to; zero: not asked.
+  var size = CGSize.zero
+}
+
+/// A text as it is written: its lines and their size.
+struct McuText: Decodable {
+  let lines: [String]
+  let size: Double
+  var said: String { lines.joined(separator: "\n") }
+}
+
+/// The advance width of a text of the diagram in the font of its role, as
+/// words.h numbers them.
+let mcuMeasure: @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, Double, UInt32) -> Double = {
+  _, text, size, role in
+  guard let text else { return 0 }
+  let font: NSFont =
+    switch role {
+    case 0, 4: .systemFont(ofSize: size, weight: role == 0 ? .semibold : .bold)
+    case 2: .monospacedSystemFont(ofSize: size, weight: .semibold)
+    case 3, 6: .monospacedSystemFont(ofSize: size, weight: .regular)
+    default: .systemFont(ofSize: size)
+    }
+  return (String(cString: text) as NSString).size(withAttributes: [.font: font]).width
 }
 
 /// A named value, nil where none is told.
@@ -64,7 +91,20 @@ struct McuDiagram: Decodable {
     let title, subtitle, link: String
     let value: String?
     let spoken: String
+    let fit: Fit?
   }
+  struct Fit: Decodable {
+    let height: Double
+    let title: McuText
+    let subtitle, link: McuText?
+    let value: McuText
+  }
+  struct Chip: Decodable {
+    let side, chip: Double
+    let name, line, phase: McuText
+    let values: [McuText]
+  }
+  var fit: Chip?
   var line = ""
   var values = [McuLine]()
   var nodes = [Node]()
@@ -80,7 +120,11 @@ extension RobotRun {
     input.facts.registers = input.bench?.registers ?? [:]
     input.facts.core = robot.motion?.core
     input.facts.chip = robot.motion?.chip
+    if part == .card || part == .detail || part == .diagram, let key = mcuRecording.channels[.keys]?.last {
+      input.facts.key_event = [UInt64(key.tick), UInt64(key.a)]
+    }
     input.facts.linux_chip = robot.linux?.chip
+    input.facts.phase = isBench ? L.mcuAlone : L.mcuInStep
     if part == .card { input.facts.file = mcuFile }
     if part == .detail { input.facts.line = mcuLog.last }
     if part == .diagram, let robot = try? geometry.get() {
@@ -103,7 +147,7 @@ extension RobotRun {
       (hasLidar, SWEEPERSIM_WORDS_LIDAR), (isBench, SWEEPERSIM_WORDS_BENCH),
       (hasBoard && !localMCU, SWEEPERSIM_WORDS_EMULATED), (motorController, SWEEPERSIM_WORDS_MOTOR),
       (hasBoard, SWEEPERSIM_WORDS_MCU_RUN), (hasBoard && !isBench, SWEEPERSIM_WORDS_LINUX_RUN),
-      (hasLinux, SWEEPERSIM_WORDS_LINUX), (part != .latest && (running || mcuTransfers > 0), SWEEPERSIM_WORDS_TRACED),
+      (part != .latest && (running || mcuTransfers > 0), SWEEPERSIM_WORDS_TRACED),
       (!traceGaps.isEmpty, SWEEPERSIM_WORDS_GAPS),
     ]
     input.flags = flags.reduce(0) { $1.0 ? $0 | $1.1 : $0 }
@@ -113,8 +157,10 @@ extension RobotRun {
   func mcuCard(sample: sweepersim_live_v1?) -> McuCard {
     FinishedRows.bundled?.mcu(McuCard.self, mcuInput(.card, sample: sample)) ?? McuCard()
   }
-  func mcuDiagram(sample: sweepersim_live_v1?) -> McuDiagram {
-    FinishedRows.bundled?.mcu(McuDiagram.self, mcuInput(.diagram, sample: sample)) ?? McuDiagram()
+  func mcuDiagram(sample: sweepersim_live_v1?, size: CGSize) -> McuDiagram {
+    var input = mcuInput(.diagram, sample: sample)
+    input.size = size
+    return FinishedRows.bundled?.mcu(McuDiagram.self, input) ?? McuDiagram()
   }
   func mcuDetail(_ selection: String, sample: sweepersim_live_v1?) -> [McuLine] {
     FinishedRows.bundled?.mcu([McuLine].self, mcuInput(.detail, selection: selection, sample: sample)) ?? []

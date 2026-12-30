@@ -80,7 +80,7 @@ private struct CpuColumn: View {
         ForEach(ChannelList.shared.peripherals) { group in
           let peripheral = McuPeripheral(rawValue: group.id)!
           if let title = run.names.peripheral(group.id) {
-            entry(McuSelection(peripheral: peripheral), title, nil)
+            entry(McuSelection(peripheral: peripheral), title, counts[group.id])
           }
           ForEach(ChannelList.shared.channels(of: group.id)) { channel in
             if let title = run.names.listed(channel.id) {
@@ -177,13 +177,13 @@ private struct McuBench: View {
   }
 
   private func diagram(_ size: CGSize) -> some View {
-    let drawn = run.mcuDiagram(sample: live.latest)
+    let drawn = run.mcuDiagram(sample: live.latest, size: size)
     let left = drawn.nodes.filter(\.left)
     let right = drawn.nodes.filter { !$0.left }
-    let nodeW = min(210.0, size.width * 0.27)
-    let chipW = min(210.0, size.width * 0.30)
+    // The widths that leave the wires room for their values.
+    let nodeW = drawn.fit?.side ?? 0
+    let chipW = drawn.fit?.chip ?? 0
     let chipX = size.width / 2
-    let cardH = 54.0
     func rowY(_ i: Int, _ n: Int) -> Double {
       let step = (size.height - 16) / Double(n)
       return 8 + step * (Double(i) + 0.5)
@@ -207,10 +207,10 @@ private struct McuBench: View {
       }
       chip(drawn).frame(width: chipW, height: size.height - 16).position(x: chipX, y: size.height / 2)
       ForEach(Array(left.enumerated()), id: \.element.id) { i, node in
-        card(node).frame(width: nodeW, height: cardH).position(x: nodeW / 2, y: rowY(i, left.count))
+        card(node).frame(width: nodeW, height: node.fit?.height ?? 0).position(x: nodeW / 2, y: rowY(i, left.count))
       }
       ForEach(Array(right.enumerated()), id: \.element.id) { i, node in
-        card(node).frame(width: nodeW, height: cardH)
+        card(node).frame(width: nodeW, height: node.fit?.height ?? 0)
           .position(x: size.width - nodeW / 2, y: rowY(i, right.count))
       }
     }
@@ -229,17 +229,25 @@ private struct McuBench: View {
 
   private func linkLabel(_ node: McuDiagram.Node) -> some View {
     VStack(spacing: 0) {
-      if !node.link.isEmpty {
-        Text(node.link).font(.system(size: 10, weight: .semibold, design: .monospaced))
+      if let link = node.fit?.link {
+        written(link, weight: .semibold, design: .monospaced)
       }
-      if let v = node.value {
-        Text(v).font(.system(size: 10, design: .monospaced)).monospacedDigit()
-      } else {
-        Text(L.sensorValueNoSignal).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+      if let value = node.fit?.value {
+        written(value, design: .monospaced).monospacedDigit()
+          .foregroundStyle(node.value == nil ? Color.secondary : Color.primary)
       }
     }
-    .padding(.horizontal, 4).background(Theme.wellBackground)
+    .multilineTextAlignment(.center)
+    .background(Theme.wellBackground)
     .accessibilityHidden(true)
+  }
+
+  /// A text in the lines and size the library fitted it to.
+  private func written(
+    _ text: McuText, weight: Font.Weight = .regular, design: Font.Design = .default
+  ) -> some View {
+    Text(text.said).font(.system(size: text.size, weight: weight, design: design))
+      .lineLimit(text.lines.count).fixedSize()
   }
 
   private func card(_ node: McuDiagram.Node) -> some View {
@@ -247,11 +255,11 @@ private struct McuBench: View {
     return Button {
       if let p = McuPeripheral(rawValue: node.peripheral) { ui.mcuSelection = McuSelection(peripheral: p) }
     } label: {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(node.title).font(.callout.weight(.semibold)).lineLimit(1)
-        Text(node.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      VStack(alignment: .leading, spacing: 0) {
+        if let title = node.fit?.title { written(title, weight: .semibold) }
+        if let subtitle = node.fit?.subtitle { written(subtitle).foregroundStyle(.secondary) }
       }
-      .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
+      .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
       .frame(maxHeight: .infinity)
       .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
       .overlay(
@@ -267,22 +275,21 @@ private struct McuBench: View {
 
   private func chip(_ drawn: McuDiagram) -> some View {
     VStack(spacing: 6) {
-      Text(run.robot.motion?.chip ?? L.termMcu).font(.title3.weight(.bold))
-      Text(drawn.line).font(.caption).foregroundStyle(.secondary)
-      Divider().padding(.vertical, 4)
-      VStack(spacing: 3) {
-        ForEach(drawn.values, id: \.name) { shown in
-          HStack(spacing: 4) {
-            Text(shown.name).foregroundStyle(.secondary)
-            if let value = shown.value { Text(value).monospacedDigit() } else { NoSignal() }
+      if let fit = drawn.fit {
+        written(fit.name, weight: .bold)
+        written(fit.line).foregroundStyle(.secondary)
+        Divider().padding(.vertical, 4)
+        VStack(spacing: 3) {
+          ForEach(Array(fit.values.enumerated()), id: \.offset) { _, value in
+            written(value, design: .monospaced).monospacedDigit()
           }
-          .font(.system(size: 11, design: .monospaced))
         }
+        Spacer(minLength: 0)
+        written(fit.phase).foregroundStyle(.secondary)
       }
-      Spacer(minLength: 0)
-      Text(run.isBench ? L.mcuAlone : L.mcuInStep).font(.caption).foregroundStyle(.secondary)
     }
-    .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity)
+    .multilineTextAlignment(.center)
+    .padding(.horizontal, 6).padding(.vertical, 14).frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.5), lineWidth: 2))
     .accessibilityElement(children: .combine)

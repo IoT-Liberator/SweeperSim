@@ -9,8 +9,6 @@ pub struct Hardware {
     /// The chips as the description names them.
     pub mcu_chip: Option<String>,
     pub linux_chip: Option<String>,
-    /// Linux is emulated or stood in for by a library of the board.
-    pub linux: bool,
     /// The wheel encoders' pulses in a turn and rate, and the bumper's travel
     /// in metres; none where the description was not read.
     pub ticks_per_turn: Option<f64>,
@@ -68,10 +66,18 @@ pub struct Node {
     pub part: Part,
     pub title: String,
     pub subtitle: String,
+    /// Shorter words that say the same, the longer first.
+    pub title_short: Vec<String>,
+    pub subtitle_short: Vec<String>,
+    /// Words that say less, for a box that holds none of the others.
+    pub title_least: Option<String>,
+    pub subtitle_least: Option<String>,
     /// The kind of line, empty where the board names none.
     pub link: String,
     /// The value on the line, none where none is told.
     pub value: Option<String>,
+    /// Shorter words for the value, where it has any.
+    pub value_short: Vec<String>,
     /// The box and its line in words.
     pub spoken: String,
 }
@@ -91,9 +97,22 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
         part,
         title,
         subtitle,
+        title_short: Vec::new(),
+        subtitle_short: Vec::new(),
+        title_least: None,
+        subtitle_least: None,
         link,
         value,
+        value_short: Vec::new(),
         spoken,
+    };
+    // What a firmware library has no bus for.
+    let simulated = |value: Option<String>| {
+        if m.library() {
+            Some(s::status_not_simulated())
+        } else {
+            value
+        }
     };
     let linux_chip = h.linux_chip.clone().unwrap_or_else(s::term_linux_cpu);
     let linux = node(
@@ -101,10 +120,8 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
         linux_chip.clone(),
         if m.bench {
             s::mcu_bench_stands_in()
-        } else if h.linux {
-            named("linux_port").map_or_else(s::term_linux_cpu, |port| s::mcu_node_linux_cpu(&port))
         } else {
-            fill("MMIO · {linux_port}")
+            named("linux_port").map_or_else(s::term_linux_cpu, |port| s::mcu_node_linux_cpu(&port))
         },
         // A firmware library has no DMA channels of its own.
         fill(if m.emulated {
@@ -112,11 +129,11 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
         } else {
             "{link}"
         }),
-        both(
+        simulated(both(
             m.count(Source::LinkRx),
             m.count(Source::LinkTx),
             |rx, tx| format!("{rx} ↓ {tx} ↑"),
-        ),
+        )),
         s::mcu_node_link(&joined([Some(linux_chip), named("link")], ", ")),
     );
     let console_title =
@@ -126,12 +143,10 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
         console_title.clone(),
         s::mcu_node_readonly(),
         named("console").unwrap_or_default(),
-        m.count(Source::ConsoleTx),
+        simulated(m.count(Source::ConsoleTx)),
         console_title,
     );
-    // The bench presses no key.
-    let released = m.bench && m.row.is_some();
-    let buttons = node(
+    let mut buttons = node(
         Part::Buttons,
         s::mcu_node_buttons(),
         format!(
@@ -141,41 +156,50 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
             s::keys_spot()
         ),
         fill("{gpio} · A·B·C"),
-        if released {
-            Some(s::mcu_node_released())
-        } else {
-            m.count(Source::Keys)
-        },
+        m.keys(),
         s::mcu_node_buttons(),
     );
+    buttons.title_least = Some(s::bus_buttons());
+    buttons.subtitle_least = Some("A · B · C".to_owned());
     let mut all = vec![linux, console, buttons];
     // Only a board that is described says that there is a lamp.
     if let Some(lamp) = named("lamp") {
         let title = format!("LED · {lamp}");
         let spoken = s::mcu_node_spoken(&title, &s::mcu_unconfirmed());
-        all.push(node(
+        let mut lamp = node(
             Part::Lamp,
             title,
             s::mcu_unconfirmed(),
             "PWM".to_owned(),
             m.lamp.map(|pct| format!("{pct:.1} %")),
             spoken,
-        ));
+        );
+        lamp.subtitle_short = vec![s::mcu_unconfirmed_short()];
+        all.push(lamp);
     }
     let imu_title = board.imu_title();
     let imu_spoken = joined([named("imu"), Some(s::mcu_node_data_ready())], ", ");
-    all.push(node(
+    let mut imu = node(
         Part::Imu,
         imu_title.clone(),
         fill("{imu} · DRDY"),
         fill("{imu} · DRDY"),
-        both(
+        simulated(both(
             m.count(Source::Imu),
             m.count(Source::ImuDataReady),
             |bytes, edges| format!("{bytes} · {edges}"),
-        ),
+        )),
         s::mcu_node_spoken(&imu_title, &imu_spoken),
-    ));
+    );
+    // The wire is named for data ready, so its edges can go without the word.
+    if !m.library() {
+        let edges = m.counted(Source::ImuDataReady, false);
+        let short = both(m.count(Source::Imu), edges, |bytes, edges| {
+            format!("{bytes} · {edges}")
+        });
+        imu.value_short = short.into_iter().collect();
+    }
+    all.push(imu);
     let told = m.live.sequence > 0;
     for (part, title, key, side) in [
         (Part::LeftMotor, s::mcu_node_left_motor(), "left_motor", 0),
@@ -208,7 +232,17 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
         .map(|n| s::sensor_detail_pulses_per_turn(n.round() as _));
     let rate = h.sample_hz.map(|hz| format!("{hz:.0} Hz"));
     let encoders = [turn.clone(), rate.clone()];
-    all.push(node(
+    let shorter = h.ticks_per_turn.map_or_else(Vec::new, |n| {
+        let n = n.round() as _;
+        [
+            s::sensor_detail_pulses_per_turn_short(n),
+            s::sensor_detail_per_turn(n),
+        ]
+        .into_iter()
+        .map(|turn| joined([Some(turn), rate.clone()], " · "))
+        .collect()
+    });
+    let mut wheels = node(
         Part::Encoders,
         s::mcu_node_encoders(),
         if turn.is_some() {
@@ -223,18 +257,26 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
             .flatten()
             .collect::<Vec<_>>()
             .join(", "),
-    ));
-    let travel = h
+    );
+    wheels.subtitle_short = shorter;
+    all.push(wheels);
+    let distance = h
         .bumper_trigger
-        .map(|metres| s::mcu_node_threshold(&format!("{}", (metres * 1e4).round() / 10.)));
+        .map(|metres| format!("{}", (metres * 1e4).round() / 10.));
+    let travel = distance.as_deref().map(s::mcu_node_threshold);
     let bumper = joined([named("gpio"), travel], " · ");
-    all.push(node(
+    let mut switches = node(
         Part::Bumper,
         s::sensor_bumper(),
         bumper.clone(),
         named("gpio").unwrap_or_default(),
         m.bumper(),
         s::mcu_node_spoken(&s::sensor_bumper(), &bumper),
-    ));
+    );
+    if let Some(distance) = distance {
+        let short = s::mcu_node_threshold_short(&distance);
+        switches.subtitle_short = vec![joined([named("gpio"), Some(short)], " · ")];
+    }
+    all.push(switches);
     all
 }

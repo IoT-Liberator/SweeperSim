@@ -9,13 +9,15 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
     collections::BTreeMap,
-    ffi::{c_char, c_void},
+    ffi::{c_char, c_void, CString},
 };
 use sweepersim_engine::host::{LiveRow, McuRow};
 use sweepersim_gui_shared::{
     channels::{data, Row, Source},
-    mcu_diagram::{self, Hardware},
+    mcu_diagram::{self, Hardware, Node},
+    mcu_fit::{self, Fitted, Role, MAC},
     mcu_readouts::{Line, Mcu},
+    strings as s,
     transfers::Event,
 };
 
@@ -24,7 +26,6 @@ pub const EMULATED: u32 = 16;
 pub const MOTOR: u32 = 32;
 pub const MCU_RUN: u32 = 64;
 pub const LINUX_RUN: u32 = 128;
-pub const LINUX: u32 = 256;
 pub const TRACED: u32 = 512;
 pub const GAPS: u32 = 1024;
 const CHANNELS: usize = Source::ALL.len() + 1;
@@ -43,7 +44,14 @@ pub struct Input {
     lamp_pct: f64,
     flags: u32,
     reserved: u32,
+    width: f64,
+    height: f64,
+    measure: Option<Width>,
+    measure_user: *mut c_void,
 }
+
+/// The app's measure of a text.
+pub type Width = unsafe extern "C" fn(*mut c_void, *const c_char, f64, u32) -> f64;
 
 /// What the app says of the run beside its rows.
 #[derive(Deserialize, Default)]
@@ -56,9 +64,13 @@ struct Facts {
     linux_chip: Option<String>,
     file: Option<String>,
     line: Option<String>,
+    /// What the diagram's chip says last.
+    phase: String,
     ticks_per_turn: Option<f64>,
     sample_hz: Option<f64>,
     bumper_trigger: Option<f64>,
+    /// The newest change of the panel keys: its tick and the keys held.
+    key_event: Option<(u64, u64)>,
 }
 
 /// The run as the app tells it.
@@ -69,6 +81,18 @@ struct Run<'a> {
     counts: [u64; CHANNELS],
     lamp: Option<f64>,
     flags: u32,
+    /// The diagram's size and the app's measure of its texts.
+    frame: Option<Frame<'a>>,
+}
+
+struct Frame<'a> {
+    width: f64,
+    height: f64,
+    measure: Box<mcu_fit::Measure<'a>>,
+}
+
+fn fitted(text: &Fitted) -> Value {
+    json!({"lines": text.lines, "size": text.size})
 }
 
 fn row_of(selection: &str) -> Option<Row> {
@@ -80,6 +104,54 @@ fn row_of(selection: &str) -> Option<Row> {
 
 fn lines(rows: Vec<Line>) -> Value {
     json!(rows)
+}
+
+/// The diagram's texts fitted to `frame`: what each node's box and wire and
+/// the chip say.
+fn laid_out(
+    view: &Mcu,
+    chip_name: &str,
+    nodes: &[Node],
+    phase: &str,
+    frame: &mut Frame,
+) -> (Value, Vec<Value>) {
+    let measure = &mut *frame.measure;
+    let columns = mcu_fit::columns(frame.width, 0.);
+    let rows = |left| {
+        nodes
+            .iter()
+            .filter(|n| n.part.left() == left)
+            .count()
+            .max(1)
+    };
+    let each = nodes
+        .iter()
+        .map(|node| {
+            let rows = rows(node.part.left());
+            let high = mcu_fit::box_height(frame.height, rows);
+            let (title, subtitle) = mcu_fit::card(node, columns.side, high, &MAC, measure);
+            let none = s::sensor_value_no_signal();
+            let (link, value) = mcu_fit::wire(node, &none, columns.gap, &MAC, measure);
+            json!({"height": high, "title": fitted(&title),
+                "subtitle": subtitle.as_ref().map(fitted),
+                "link": link.as_ref().map(fitted), "value": fitted(&value)})
+        })
+        .collect();
+    let mut on_chip =
+        |text: &str, role| fitted(&mcu_fit::on_chip(text, columns.chip, role, &MAC, measure));
+    let values: Vec<_> = view
+        .chip_values()
+        .into_iter()
+        .map(|(name, value)| {
+            let value = value.unwrap_or_else(s::sensor_value_no_signal);
+            on_chip(&format!("{name} {value}"), Role::ChipValue)
+        })
+        .collect();
+    let chip = json!({"side": columns.side, "chip": columns.chip,
+        "name": on_chip(chip_name, Role::Chip),
+        "line": on_chip(&view.chip_line(), Role::ChipLine),
+        "values": values, "phase": on_chip(phase, Role::Phase)});
+    (chip, each)
 }
 
 fn worded(part: &str, selection: &str, run: Run, events: &[[u64; 4]]) -> Result<Value, String> {
@@ -102,6 +174,7 @@ fn worded(part: &str, selection: &str, run: Run, events: &[[u64; 4]]) -> Result<
         counts: run.counts,
         traced: has(TRACED),
         gaps: has(GAPS),
+        key_event: run.facts.key_event,
         lamp: run.lamp,
         line: run.facts.line.clone(),
     };
@@ -109,10 +182,18 @@ fn worded(part: &str, selection: &str, run: Run, events: &[[u64; 4]]) -> Result<
     Ok(match part {
         "card" => {
             let rows = view.processor().into_iter();
-            let counts: Map<String, Value> = data()
-                .channels
-                .iter()
-                .map(|c| (c.id.clone(), json!(view.count(c.source))))
+            let counts: Map<String, Value> = Row::all()
+                .into_iter()
+                .filter_map(|row| {
+                    let value = view.listed_value(row);
+                    match row {
+                        Row::Channel(i) => Some((data().channels[i].id.clone(), json!(value))),
+                        // A peripheral's line has a value only where it says one.
+                        Row::Peripheral(i) => value
+                            .filter(|value| !value.is_empty())
+                            .map(|value| (data().peripherals[i].id.clone(), json!(value))),
+                    }
+                })
                 .collect();
             json!({
                 "title": view.processor_title(),
@@ -137,17 +218,22 @@ fn worded(part: &str, selection: &str, run: Run, events: &[[u64; 4]]) -> Result<
             let hardware = Hardware {
                 mcu_chip: run.facts.chip.clone(),
                 linux_chip: run.facts.linux_chip.clone(),
-                linux: has(LINUX),
                 ticks_per_turn: run.facts.ticks_per_turn,
                 sample_hz: run.facts.sample_hz,
                 bumper_trigger: run.facts.bumper_trigger,
             };
-            let nodes = mcu_diagram::nodes(&view, &hardware).into_iter().map(|n| {
+            let drawn = mcu_diagram::nodes(&view, &hardware);
+            let name = run.facts.chip.clone().unwrap_or_else(s::term_mcu);
+            let fit = run
+                .frame
+                .map(|mut frame| laid_out(&view, &name, &drawn, &run.facts.phase, &mut frame));
+            let (chip, each) = fit.map_or((None, Vec::new()), |(chip, each)| (Some(chip), each));
+            let nodes = drawn.iter().enumerate().map(|(i, n)| {
                 json!({"id": n.part.id(), "left": n.part.left(), "peripheral": n.part.peripheral(),
                     "title": n.title, "subtitle": n.subtitle, "link": n.link, "value": n.value,
-                    "spoken": n.spoken})
+                    "spoken": n.spoken, "fit": each.get(i)})
             });
-            json!({"line": view.chip_line(), "values": lines(view.chip_values()),
+            json!({"line": view.chip_line(), "values": lines(view.chip_values()), "fit": chip,
                 "nodes": nodes.collect::<Vec<_>>()})
         }
         "dump" => json!(view.register_dump()),
@@ -188,6 +274,20 @@ pub unsafe extern "C" fn sweepersim_words_mcu_v1(
                 counts,
                 lamp: (input.lamp_pct >= 0.).then_some(input.lamp_pct),
                 flags: input.flags,
+                frame: input.measure.map(|width| {
+                    let user = input.measure_user;
+                    let measure = move |words: &str, size: f64, role: Role| {
+                        let words = CString::new(words).unwrap_or_default();
+                        // SAFETY: the app's measure, as words.h says; the caller
+                        // of this function vouches for it.
+                        width(user, words.as_ptr(), size, role as u32)
+                    };
+                    Frame {
+                        width: input.width,
+                        height: input.height,
+                        measure: Box::new(measure),
+                    }
+                }),
             };
             worded(text(input.part), text(input.selection), run, events)
         })
@@ -227,6 +327,7 @@ mod tests {
             counts,
             lamp: None,
             flags: BENCH | EMULATED | MOTOR | MCU_RUN | TRACED,
+            frame: None,
         }
     }
 
@@ -266,6 +367,16 @@ mod tests {
         assert_eq!(diagram["line"], "Cortex-M3 · 72 MHz");
         assert!(diagram["nodes"][6]["value"].is_string(), "the wheel counts");
         assert!(diagram["nodes"][7]["value"].is_null(), "no body, no bumper");
+        assert!(diagram["fit"].is_null(), "nothing to fit without a measure");
+        let mut sized = run(&live, &mcu);
+        sized.frame = Some(Frame {
+            width: 434.,
+            height: 480.,
+            measure: Box::new(|text: &str, size: f64, _| text.len() as f64 * size * 0.5),
+        });
+        let diagram = worded("diagram", "", sized, &[]).unwrap();
+        assert!(diagram["fit"]["chip"].as_f64().unwrap() >= 96.);
+        assert_eq!(diagram["nodes"][0]["fit"]["value"]["lines"][0], "12 B ↓");
         let dump = worded("dump", "", run(&live, &mcu), &[]).unwrap();
         assert!(
             dump.as_str().unwrap().contains("PC            0x08000000"),

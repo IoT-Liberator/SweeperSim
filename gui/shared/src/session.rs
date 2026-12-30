@@ -15,6 +15,7 @@ use crate::{
     launch,
     map::RobotMap,
     mcu_live,
+    mcu_readouts::KEY_HOLD,
     motion::Motion,
     parts::{Item, PanelKey, Parts, Removable},
     reading::{self, Inbox, News},
@@ -40,8 +41,6 @@ use sweepersim_engine::{
 
 /// How long the MCU alone runs between two tellings of its state.
 const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
-/// How long a panel key is held.
-const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
 
 pub struct Session {
     engine: EngineRun,
