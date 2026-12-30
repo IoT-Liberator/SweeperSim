@@ -28,6 +28,7 @@ pub(crate) fn theme(appearance: Appearance) -> ElementTheme {
 impl Screen {
     /// Show what was remembered.
     pub(crate) fn show_preferences(&mut self) -> Result<()> {
+        self.host.chosen = self.kept.chosen.clone();
         let appearance = self.kept.appearance;
         // Nothing chosen leaves what the command line asked for.
         if appearance != Appearance::System {
@@ -82,6 +83,8 @@ impl Screen {
     /// Note the scene of the session in front and list the scenes anew.
     pub(crate) fn scene_opened(&mut self) -> Result<()> {
         let before = self.kept.clone();
+        // What the settings applied for this session.
+        self.kept.chosen.clone_from(&self.host.chosen);
         let (path, name) = (&self.sim.config.scene, self.sim.scene.name.as_deref());
         self.kept.remember(path, name);
         if self.kept != before {

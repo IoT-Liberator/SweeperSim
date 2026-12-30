@@ -46,6 +46,7 @@ impl Scenes {
     ) -> Self {
         let string = Some(glib::VariantTy::STRING);
         let scene = gio::SimpleAction::new_stateful("scene", string, &"".to_variant());
+        state.borrow_mut().host.chosen = kept.chosen.clone();
         apply(kept.appearance);
         let chosen = id(kept.appearance).to_variant();
         let appearance = gio::SimpleAction::new_stateful("appearance", string, &chosen);
@@ -97,6 +98,12 @@ impl Scenes {
 
     /// A session has started: remember its scene if it came from a file.
     pub(crate) fn opened(&self) {
+        // What the settings applied for this session.
+        let chosen = self.state.borrow().host.chosen.clone();
+        if self.kept.borrow().chosen != chosen {
+            self.kept.borrow_mut().chosen = chosen;
+            self.save();
+        }
         let found = {
             let state = self.state.borrow();
             let run = state.run.as_ref();

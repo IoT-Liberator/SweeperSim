@@ -6,6 +6,7 @@ pub mod brush_floor;
 pub mod catalog;
 pub mod channels;
 pub mod choices;
+pub mod chosen;
 pub mod chunks;
 pub mod column;
 pub mod consoles;
@@ -24,6 +25,7 @@ pub mod mcu_live;
 pub mod mcu_readouts;
 pub mod motion;
 mod opening;
+mod own_recordings;
 pub mod parts;
 mod paths;
 pub mod physics;
@@ -54,7 +56,11 @@ pub mod transfers;
 pub mod units;
 pub use opening::{standing, Opened, Opening, StandingWords};
 use paths::{beside, examples};
-pub use paths::{check_output, example, library, notices, output, root, viewer};
+pub use paths::{
+    check_output, example, library, notices, output, root, set_places, viewer, Places, Recordings,
+};
+pub(crate) use paths::{libraries, places};
+pub use reading::Watch;
 pub use session::Session;
 pub use session_host::SessionHost;
 pub use settings::{scenes, Settings};

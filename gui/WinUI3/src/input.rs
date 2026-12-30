@@ -272,8 +272,8 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
     ]) {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(|_, _| refresh_now()))?;
     }
+    connect_speed(root)?;
     for name in [
-        "Speed",
         "Bus",
         "Models",
         "MapMode",
@@ -312,6 +312,27 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         NavigationView,
         NavigationViewSelectionChangedEventArgs,
     >::new(|_, _| refresh_now()))?;
+    Ok(())
+}
+
+/// The speed the reader picks holds for this run and those that follow. A box
+/// set while the screen is shown needs nothing back.
+fn connect_speed(root: &Grid) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::Selector;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::SelectionChangedEventHandler;
+    get::<Selector>(root, "Speed")?.SelectionChanged(&SelectionChangedEventHandler::new(
+        |_, _| {
+            access(|s| {
+                // Where the run takes no speed the box shows 1×, not a choice.
+                if s.sim.controls.pace {
+                    let index = s.pick("Speed")?;
+                    s.host.set_speed(index, Some(&mut s.sim));
+                }
+                Ok(())
+            })?;
+            refresh_now()
+        },
+    ))?;
     Ok(())
 }
 

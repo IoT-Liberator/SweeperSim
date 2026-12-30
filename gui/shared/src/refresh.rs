@@ -3,7 +3,6 @@
 //! once when the run moves, and everything beside it ten times a second.
 use crate::{reference::Reference, Session};
 use std::{
-    collections::BTreeMap,
     mem::discriminant,
     time::{Duration, Instant},
 };
@@ -41,7 +40,8 @@ impl Stands {
 #[derive(Clone, PartialEq)]
 pub struct Shown {
     ticks: u64,
-    pose: [u64; 3],
+    /// The pose, the scan, the trail, the soft bodies and the counted.
+    revisions: crate::session::Revisions,
     motion: u64,
     map: u64,
     brush: [u64; 2],
@@ -49,40 +49,31 @@ pub struct Shown {
     consoles: u64,
     counts: [u64; 13],
     last_event: Option<u64>,
-    rays: (usize, Option<u64>),
     cloud: (u64, usize),
-    trail: (usize, Option<(u64, u64)>),
-    core: BTreeMap<String, String>,
     error: String,
     reference: std::mem::Discriminant<Reference>,
     electrical: (u32, u64),
     bench: (bool, bool),
-    gaps: usize,
+    gaps: u64,
 }
 
 impl Shown {
     pub fn of(s: &Session) -> Self {
         Self {
             ticks: s.ticks(),
-            pose: s.live.pose.map(f64::to_bits),
+            revisions: s.revisions,
             motion: s.motion.latest.sequence,
             map: s.map.revision,
             brush: s.motion.stats().brush_seconds.map(f64::to_bits),
             consoles: s.consoles.revision,
             counts: s.transfers.counts,
             last_event: s.transfers.events.back().map(|e| e.0),
-            rays: (s.rays.len(), s.rays.iter().map(|ray| ray.ns).max()),
             cloud: (s.cloud.points.began, s.cloud.points.len()),
-            trail: (
-                s.trail.len(),
-                s.trail.last().map(|p| (p[0].to_bits(), p[1].to_bits())),
-            ),
-            core: s.core.clone(),
             error: s.error.clone(),
             reference: discriminant(&s.reference),
             electrical: (s.power.latest.count, s.power.latest.tick),
             bench: (s.stepping, s.awaiting),
-            gaps: s.transfers.gaps.len(),
+            gaps: s.transfers.gap_revision,
         }
     }
 }

@@ -4,7 +4,7 @@
 //! keeps the run and hands it in. Nothing here waits.
 use crate::opening::{lacks_scene, play, Opened, Opening, Play};
 use crate::robot_model::{self, Camera};
-use crate::{Result, Session, Settings};
+use crate::{choices, chosen::Chosen, Result, Session, Settings};
 use std::borrow::Cow;
 
 pub struct SessionHost {
@@ -12,9 +12,16 @@ pub struct SessionHost {
     pub settings: Settings,
     /// What the app itself has to say, ahead of the run's fault.
     pub problem: String,
+    /// What the settings form starts from; the app keeps it with its
+    /// preferences.
+    pub chosen: Chosen,
     pending: Option<Settings>,
     opening: Option<Opening>,
     closing: bool,
+    /// The place in the speed list of the speed chosen, for every run.
+    speed: usize,
+    /// Whether the scene's display mesh is read with each start.
+    mesh: bool,
     /// The last start failed for want of a scene.
     lacks_scene: bool,
     /// Why the last start failed.
@@ -26,12 +33,42 @@ impl SessionHost {
         Self {
             settings,
             problem: String::new(),
+            chosen: Chosen::default(),
             pending: None,
             opening: None,
             closing: false,
+            speed: choices::real_time(),
+            mesh: true,
             lacks_scene: false,
             failure: None,
         }
+    }
+
+    /// For an app that draws the scene its own way.
+    pub fn without_mesh(mut self) -> Self {
+        self.mesh = false;
+        self
+    }
+
+    /// Choose the speed at `index` in the speed list: for the run in front and
+    /// those that follow.
+    pub fn set_speed(&mut self, index: usize, run: Option<&mut Session>) {
+        if index < choices::speeds().len() {
+            self.speed = index;
+        }
+        if let Some(run) = run {
+            run.set_speed(index);
+        }
+    }
+
+    /// The place in the speed list of the speed chosen.
+    pub fn speed(&self) -> usize {
+        self.speed
+    }
+
+    /// The settings the form shows.
+    pub fn form(&self) -> Settings {
+        self.chosen.form(&self.settings)
     }
 
     /// A run goes on or a session is starting.
@@ -117,13 +154,17 @@ impl SessionHost {
         self.lacks_scene = false;
         self.failure = None;
         let begun = settings.repeat();
-        self.opening = Some(Opening::new(settings));
+        self.opening = Some(Opening::for_app(settings, self.speed, self.mesh));
         Some(begun)
     }
 
     /// The session that was starting, or why there is none; once.
     pub fn take_opened(&mut self) -> Option<Result<Opened>> {
-        let (settings, opened) = self.opening.as_ref()?.take()?;
+        let (settings, mut opened) = self.opening.as_ref()?.take()?;
+        // Chosen anew while the session started.
+        if let Ok(opened) = &mut opened {
+            opened.session.set_speed(self.speed);
+        }
         self.opening = None;
         self.settings = settings.repeat();
         if let Err(why) = &opened {

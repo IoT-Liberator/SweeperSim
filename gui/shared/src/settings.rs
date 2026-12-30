@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the next session takes, and the saved paths of an emulated board.
+use crate::chosen::Files;
 use crate::setup::File;
 use crate::strings as s;
 use crate::{err, example, library, recording, root, Result};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -19,16 +20,18 @@ pub struct Settings {
     pub kernel: PathBuf,
     /// A flash image the emulated Linux boots in place of its boot directory.
     pub linux_image: PathBuf,
-    /// The `linux_image` last chosen for each other robot, by its `--robot`
-    /// value: an image is a robot's own.
+    /// The files last chosen for each other robot, by its `--robot` value: a
+    /// Linux image and libraries are a robot's own.
     #[serde(skip)]
-    pub other_images: BTreeMap<String, PathBuf>,
+    pub others: BTreeMap<String, Files>,
+    /// Remembered files that are not there any more, which the form says.
+    #[serde(skip)]
+    pub gone: BTreeSet<PathBuf>,
     /// The navigation library takes the Linux processor's place on the
     /// emulated board.
     pub linux_library: bool,
     /// The robot's "Map saving" setting on its fresh data partition; off
     /// unless asked for.
-    #[serde(skip)]
     pub map_saving: bool,
     /// One firmware library that is the whole robot, in place of `mcu` and
     /// `nav`.
@@ -46,6 +49,11 @@ pub struct Settings {
     /// The empty library fields are still to get the robot's example ones.
     #[serde(skip)]
     pub offer: bool,
+}
+/// The app records the telemetry of every run by itself, so what only a
+/// telemetry file holds needs no chosen one.
+fn own_telemetry() -> bool {
+    crate::paths::recordings().telemetry
 }
 /// The scenes that ship with the simulator, each with its title, the default
 /// first.
@@ -203,11 +211,12 @@ impl Settings {
     }
 }
 impl Settings {
-    /// Recordings and scheduled commands are per-run options.
+    /// Recordings and scheduled commands are per-run options; the electrical
+    /// channels stay chosen where the app's own recording holds them.
     pub fn repeat(&self) -> Self {
         Self {
             record: Default::default(),
-            power: false,
+            power: self.power && own_telemetry(),
             start_at: None,
             ..self.clone()
         }
@@ -258,7 +267,7 @@ impl Settings {
         if !self.bench() && !self.board() && !libraries {
             return Err(s::error_no_libraries());
         }
-        if self.power && (!self.board() || self.record.as_os_str().is_empty()) {
+        if self.power && (!self.board() || self.record.as_os_str().is_empty() && !own_telemetry()) {
             return Err(s::error_power_needs_record());
         }
         if self.bench() && !self.record.as_os_str().is_empty() {

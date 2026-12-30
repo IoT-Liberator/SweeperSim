@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The files a run is recorded into: the engine's telemetry where the settings
 //! ask for it, and beside it the run's events, as the command line writes them.
-use crate::{err, settings::Settings, strings as s, Result};
+//! Only the owner of the computer reads what is made here.
+use crate::{err, own_recordings, settings::Settings, strings as s, Result};
 use std::{
     fs,
     io::{self, BufWriter, Read, Seek, SeekFrom},
@@ -39,46 +40,13 @@ pub(crate) fn check_free(telemetry: &Path) -> Result<()> {
     }
 }
 
-/// How many logs of its own the program keeps; an hour's run fills some 100 MB.
-const OWN_LOGS: usize = 10;
-
-/// Removes the program's own logs in `folder` but the newest `count`.
-fn keep_newest(folder: &Path, count: usize) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    let mut logs: Vec<_> = entries
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("run-") && name.ends_with(".jsonl")
-        })
-        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-        .collect();
-    logs.sort();
-    let old = logs.len().saturating_sub(count);
-    for (_, log) in &logs[..old] {
-        let _ = fs::remove_file(log);
-    }
-}
-
-/// A new events file of the program's own, if the folder takes one. A run is
-/// not refused for want of a log nobody asked for.
-fn own_log() -> Option<(PathBuf, fs::File)> {
-    let folder = crate::paths::recordings();
-    fs::create_dir_all(&folder).ok()?;
-    keep_newest(&folder, OWN_LOGS - 1);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?;
-    let path = folder.join(format!(
-        "run-{}-{}.jsonl",
-        std::process::id(),
-        now.as_nanos()
-    ));
-    let file = create(&path).ok()?;
-    Some((path, file))
+/// Make `folder` and what leads to it.
+fn make_folder(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
 }
 
 /// The files of a run's recording, made before it starts and removed again if
@@ -91,13 +59,18 @@ pub(crate) struct Capture {
     log: Option<PathBuf>,
     pub power: bool,
     /// The run has started: its files stay.
-    pub started: bool,
+    started: bool,
     events: Option<fs::File>,
+    /// The folder of the app's own recordings, where this is one of them.
+    own: Option<PathBuf>,
+    /// What keeps the files of this one while the run is there.
+    held: Vec<fs::File>,
 }
 
 impl Drop for Capture {
     fn drop(&mut self) {
         if !self.started {
+            self.held.clear();
             let telemetry = (!self.path.as_os_str().is_empty()).then_some(&self.path);
             for file in telemetry.into_iter().chain(&self.log) {
                 let _ = fs::remove_file(file);
@@ -106,22 +79,35 @@ impl Drop for Capture {
     }
 }
 
+/// A new file; never one that is there, or what a link points to.
 fn create(path: &Path) -> Result<fs::File> {
-    fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(path)
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::AlreadyExists => there_already(path),
-            _ => s::error_recording_not_made(&path.display().to_string(), &e.to_string()),
-        })
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path).map_err(|e| match e.kind() {
+        io::ErrorKind::AlreadyExists => there_already(path),
+        _ => s::error_recording_not_made(&path.display().to_string(), &e.to_string()),
+    })
 }
 
 impl Capture {
-    /// Make the new files where ones are asked for.
+    /// Make the new files where ones are asked for, else those of the app.
     pub(crate) fn create(config: &Settings) -> Result<(Self, Option<Recording>)> {
         let power = config.board() && config.power;
-        let path = config.record.clone();
+        let kept = crate::paths::recordings();
+        let mut path = config.record.clone();
+        // No file was chosen, and the MCU alone records none.
+        let by_itself = path.as_os_str().is_empty() && !config.bench();
+        let mut own = None;
+        if by_itself && kept.telemetry {
+            make_folder(&kept.folder).map_err(|e| {
+                let folder = kept.folder.display().to_string();
+                s::error_recording_not_made(&folder, &e.to_string())
+            })?;
+            path = kept.folder.join(own_recordings::new_name(true));
+            own = Some(kept.folder.clone());
+        }
         let (mut record, mut events, mut log) = (None, None, None);
         if !path.as_os_str().is_empty() {
             let file = create(&path)?;
@@ -131,10 +117,19 @@ impl Capture {
             })?);
             log = Some(events_file(&path));
             record = Some(Recording { file, power });
-        } else if !config.bench() {
-            if let Some((path, file)) = own_log() {
-                (log, events) = (Some(path), Some(file));
+        } else if by_itself && make_folder(&kept.folder).is_ok() {
+            // A run is not refused for want of a log nobody asked for.
+            let file = kept.folder.join(own_recordings::new_name(false));
+            if let Ok(made) = create(&file) {
+                (log, events) = (Some(file), Some(made));
+                own = Some(kept.folder.clone());
             }
+        }
+        let mut held = Vec::new();
+        if own.is_some() {
+            let telemetry = record.is_some().then_some(&path);
+            let files = telemetry.into_iter().chain(&log);
+            held.extend(files.filter_map(|file| own_recordings::hold(file)));
         }
         Ok((
             Self {
@@ -143,9 +138,20 @@ impl Capture {
                 power,
                 started: false,
                 events,
+                own,
+                held,
             },
             record,
         ))
+    }
+
+    /// The run has started: its files stay, and where the app named them, the
+    /// oldest of its recordings go.
+    pub(crate) fn run_started(&mut self) {
+        self.started = true;
+        if let Some(folder) = &self.own {
+            own_recordings::prune(folder);
+        }
     }
 
     /// The file of the run's events.
@@ -178,32 +184,5 @@ impl Capture {
             return Err(s::fault_missing_recording_header_or_index());
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_newest_logs_of_its_own_are_kept() {
-        let folder = std::env::temp_dir().join(format!("sweepersim-logs-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        for (age, name) in ["run-1.jsonl", "run-2.jsonl", "run-3.jsonl", "mine.jsonl"]
-            .iter()
-            .enumerate()
-        {
-            let file = fs::File::create(folder.join(name)).unwrap();
-            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(age as u64);
-            file.set_modified(at).unwrap();
-        }
-        keep_newest(&folder, 1);
-        let mut left: Vec<_> = fs::read_dir(&folder)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["mine.jsonl", "run-3.jsonl"]);
-        fs::remove_dir_all(&folder).unwrap();
     }
 }

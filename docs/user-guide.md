@@ -139,6 +139,8 @@ A **firmware library** is your firmware built for this computer; no chip is emul
 
 A session starts once every file its choices need is chosen.
 
+Windows and Fedora remember the robot you last started from this form and each robot's files. In the next launch the form shows them, and says which file is no longer there; nothing of it starts before **Start session**.
+
 | Choice | macOS | Windows and Fedora |
 | --- | --- | --- |
 | Register library for one processor, emulation for the other | Yes | Yes |

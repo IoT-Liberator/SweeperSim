@@ -11,7 +11,7 @@ use crate::{
     engine_run::{Command, Update},
     opening::{play, Opening, Play},
     recording::Capture,
-    refresh::Stands,
+    refresh::{Shown, Stands},
     settings::Settings,
 };
 use std::{fs, path::PathBuf};
@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sweepersim_engine::{
-    host::{AppSession, LiveRow, MarkRow, NameRow, PinRow, MCU_MOVES},
+    host::{AppSession, LiveRow, MarkRow, NameRow, PinRow, MARK_PAUSED, MCU_MOVES},
     robot_live,
     session::{Pace, SlotId, SlotImage, VirtualDuration, VirtualTime},
 };
@@ -180,6 +180,114 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
     s.verify_recording(false).unwrap();
 }
 
+/// Who else on the computer may read or change `file`.
+#[cfg(unix)]
+fn rights(file: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(file).unwrap().permissions().mode() & 0o777
+}
+
+/// The names in `folder`, in order.
+fn names(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The recording of a run of `cfg` that started, and the names of its files.
+fn recorded(folder: &std::path::Path, cfg: &Settings) -> (Capture, Vec<String>) {
+    let before = names(folder);
+    let (mut capture, _) = Capture::create(cfg).unwrap();
+    let new = names(folder)
+        .into_iter()
+        .filter(|name| !before.contains(name))
+        .collect();
+    capture.run_started();
+    (capture, new)
+}
+
+#[test]
+fn of_the_recordings_the_app_names_those_of_the_newest_ten_runs_stay() {
+    let dir = Scratch::new();
+    let folder = dir.file("recordings");
+    fs::create_dir(&folder).unwrap();
+    crate::paths::keep_telemetry_in(&folder);
+    // Older than every run, and named by a person.
+    let named = [
+        "kitchen.jsonl",
+        "kitchen.tlm",
+        "linux-hall.tlm",
+        "run-hall.jsonl",
+    ];
+    for name in named {
+        let file = fs::File::create(folder.join(name)).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+    // Still open, as in another copy of the app.
+    let (open, held) = recorded(&folder, &libraries());
+    assert_eq!(held.len(), 2, "{held:?}");
+    let runs: Vec<_> = (0..11)
+        .map(|_| {
+            thread::sleep(Duration::from_millis(20));
+            recorded(&folder, &libraries()).1
+        })
+        .collect();
+    let there = |files: &[String]| files.iter().filter(|f| folder.join(f).exists()).count();
+    assert_eq!(there(&runs[0]), 0, "both files of the oldest go");
+    for files in runs[1..].iter().chain([&held]) {
+        assert_eq!(there(files), 2, "{files:?}");
+    }
+    #[cfg(unix)]
+    for file in &held {
+        assert_eq!(rights(&folder.join(file)), 0o600, "{file}");
+    }
+    drop(open);
+    recorded(&folder, &libraries());
+    assert_eq!(there(&held), 0, "let go, it goes as the oldest");
+    assert_eq!(names(&folder).len(), 2 * 10 + named.len());
+    assert!(named.iter().all(|name| folder.join(name).exists()));
+
+    // A file the person chooses is theirs, though in that folder.
+    let chosen = Settings {
+        record: folder.join("mine.tlm"),
+        ..libraries()
+    };
+    recorded(&folder, &chosen);
+    assert_eq!(names(&folder).len(), 2 * 11 + named.len());
+}
+
+#[test]
+fn a_run_records_into_the_apps_folder_or_does_not_start() {
+    let dir = Scratch::new();
+    let folder = dir.file("recordings");
+    crate::paths::keep_telemetry_in(&folder);
+    let mut s = Session::start(libraries()).unwrap();
+    let log = s.log_file().unwrap();
+    assert!(log.starts_with(&folder), "{log:?}");
+    #[cfg(unix)]
+    assert_eq!(rights(&folder), 0o700);
+    wait(&mut s, |s| s.live.sequence > 0);
+    end(&mut s);
+    assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+    s.verify_recording(false).unwrap();
+
+    let taken = dir.file("taken");
+    fs::write(&taken, "").unwrap();
+    crate::paths::keep_telemetry_in(&taken);
+    let refused = Session::start(libraries()).err().unwrap();
+    assert!(refused.contains("taken"), "{refused}");
+}
+
+#[test]
+fn a_log_nobody_asked_for_is_for_the_owner_alone() {
+    let (capture, _) = Capture::create(&libraries()).unwrap();
+    #[cfg(unix)]
+    assert_eq!(rights(&capture.events_path().unwrap()), 0o600);
+}
+
 /// Nothing is copied while the view does not show it, and all of it comes when
 /// it does, after the end too.
 #[test]
@@ -240,6 +348,29 @@ fn a_board_of_register_libraries_takes_console_text_and_stops() {
 }
 
 #[test]
+fn the_apps_own_telemetry_takes_the_power_channels_and_keeps_them() {
+    let cfg = in_room(Settings {
+        linux_library: true,
+        nav: built("s50_ap_registers"),
+        mcu: built("s50_mcu_registers"),
+        power: true,
+        ..Settings::default()
+    });
+    assert!(cfg.check().is_err() && !cfg.repeat().power);
+    let dir = Scratch::new();
+    crate::paths::keep_telemetry_in(&dir.file("recordings"));
+    cfg.check().unwrap();
+    // As Reset asks for it again.
+    let again = cfg.repeat();
+    assert!(again.power);
+    let mut s = Session::start(again).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    end(&mut s);
+    assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+    s.verify_recording(false).unwrap();
+}
+
+#[test]
 fn a_run_that_fails_ends_and_says_why() {
     // Reset vectors and a branch to itself: an MCU that never gets ready
     // cannot take a panel key.
@@ -257,6 +388,237 @@ fn a_run_that_fails_ends_and_says_why() {
     wait(&mut s, |s| !s.running());
     assert_eq!(s.status, Some(1));
     assert!(s.error.contains("the MCU was not ready"), "{}", s.error);
+}
+
+#[test]
+fn a_second_click_before_the_mark_resumes() {
+    let mut s = Session::start(libraries()).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    s.toggle();
+    assert!(s.paused, "the click shows at once");
+    s.toggle();
+    assert!(!s.paused);
+    // What the run still tells of the pause says nothing any more.
+    let before = s.live.ns;
+    wait(&mut s, |s| {
+        assert!(!s.paused);
+        s.turns == 0 && s.live.ns > before + 100_000_000
+    });
+    // Nor does it when it comes after both answers.
+    s.take(News {
+        marks: vec![MarkRow {
+            kind: MARK_PAUSED,
+            ns: before,
+            ..MarkRow::default()
+        }],
+        marks_end: s.turned,
+        ..News::default()
+    });
+    assert!(!s.paused);
+    end(&mut s);
+}
+
+/// The session `host` was asked for, once it has started.
+fn started(host: &mut crate::SessionHost) -> Session {
+    let begun = Instant::now();
+    host.start_pending(None).expect("nothing goes on");
+    loop {
+        if let Some(opened) = host.take_opened() {
+            return opened.unwrap().session;
+        }
+        assert!(begun.elapsed() < Duration::from_secs(60), "no session");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_speed_chosen_holds_for_the_next_run() {
+    let fast = choices::speeds().len() - 1;
+    let mut host = crate::SessionHost::new(libraries());
+    host.set_speed(fast, None);
+    host.restart(libraries(), None);
+    let mut s = started(&mut host);
+    assert_eq!(s.speed, choices::speeds()[fast]);
+    end(&mut s);
+    // Also for an MCU alone, and chosen while the session starts.
+    host.restart(
+        crate::settings::fixture("bench").map(in_room).unwrap(),
+        None,
+    );
+    host.set_speed(0, None);
+    let mut s = started(&mut host);
+    assert_eq!((s.speed, host.speed()), (choices::speeds()[0], 0));
+    end(&mut s);
+}
+
+#[test]
+fn what_was_chosen_for_a_robot_stands_in_the_form_and_starts_nothing() {
+    use crate::{
+        preferences::Preferences,
+        setup::{Change, File, Setup},
+    };
+    let dir = Scratch::new();
+    let image = dir.file("linux.img");
+    let library = dir.file("own.so");
+    for file in [&image, &library] {
+        fs::write(file, "").unwrap();
+    }
+    // As the settings of a K10+ are applied, with a library of the person's own
+    // left on the S50.
+    let mut applied = Settings {
+        robot: "switchbot_k10_plus".into(),
+        linux_image: image.clone(),
+        ..Settings::default()
+    };
+    applied.others.insert(
+        "roborock_s50".into(),
+        crate::chosen::Files {
+            nav: library.clone(),
+            ..Default::default()
+        },
+    );
+    let started_by_itself = Settings::default_scene();
+    let mut host = crate::SessionHost::new(started_by_itself.clone());
+    host.chosen.remember(&applied);
+
+    // In the next launch.
+    let file = Preferences::file_in(&dir.file("kept"));
+    let mut kept = Preferences::default();
+    kept.chosen.clone_from(&host.chosen);
+    kept.save(&file).unwrap();
+    let mut host = crate::SessionHost::new(started_by_itself.clone());
+    host.chosen = Preferences::load(&file).chosen;
+    assert!(host.start_pending(None).is_none(), "nothing starts");
+    let form = host.form();
+    assert_eq!(form.robot, "switchbot_k10_plus");
+    assert_eq!(form.linux_image, image);
+    assert_eq!(form.scene, started_by_itself.scene);
+    assert_eq!(host.settings.robot, "");
+    // The other robot's library comes back with it.
+    let mut setup = Setup::new(&form).unwrap();
+    let held = |file: File| file.of_settings(&form).clone();
+    let s50 = sweepersim_robot_catalog::ROBOTS
+        .iter()
+        .position(|robot| robot.name == "roborock_s50")
+        .unwrap();
+    let fields = setup.change(Change::Robot(s50), held).unwrap();
+    assert!(
+        fields.contains(&(File::NavigationLibrary, library)),
+        "{fields:?}"
+    );
+
+    // A run of the person's own is shown as it is.
+    host.settings = Settings {
+        robot: "roborock_s50".into(),
+        ..started_by_itself
+    };
+    assert_eq!(host.form().robot, "roborock_s50");
+
+    // A file that is gone is said where it stands.
+    fs::remove_file(&image).unwrap();
+    host.settings = Settings::default_scene();
+    host.chosen = Preferences::load(&file).chosen;
+    let form = host.form();
+    let setup = Setup::new(&form).unwrap();
+    let note = setup.field(File::LinuxImage, &image).note;
+    assert_eq!(
+        note,
+        Some(crate::strings::error_missing_file(
+            &image.display().to_string()
+        ))
+    );
+}
+
+#[test]
+fn saved_board_paths_keep_map_saving() {
+    let dir = Scratch::new();
+    let cfg = in_room(Settings {
+        linux_library: true,
+        nav: built("s50_ap_registers"),
+        mcu: built("s50_mcu_registers"),
+        map_saving: true,
+        ..Settings::default()
+    });
+    let file = Settings::board_file(&dir.0);
+    cfg.save(&file).unwrap();
+    assert!(Settings::load_board(&file).unwrap().map_saving);
+}
+
+#[test]
+fn an_app_that_draws_the_scene_itself_takes_no_mesh() {
+    let cfg = Settings {
+        whole: built("minimal_universal"),
+        ..Settings::example()
+    };
+    let cfg = Settings {
+        scene: repository("scenes/bathroom/bathroom.json"),
+        ..cfg
+    };
+    for (mut host, drawn) in [
+        (crate::SessionHost::new(cfg.clone()), true),
+        (crate::SessionHost::new(cfg.clone()).without_mesh(), false),
+    ] {
+        host.restart(cfg.clone(), None);
+        host.start_pending(None).expect("nothing goes on");
+        let begun = Instant::now();
+        let mut opened = loop {
+            if let Some(opened) = host.take_opened() {
+                break opened.unwrap();
+            }
+            assert!(begun.elapsed() < Duration::from_secs(60), "no session");
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(!opened.mesh.unwrap().is_empty(), drawn);
+        end(&mut opened.session);
+    }
+}
+
+#[test]
+fn what_is_replaced_is_drawn_again_though_its_length_and_end_are_as_before() {
+    let mut s = bench();
+    let ray = |bin| RayRow {
+        ns: 7,
+        bin,
+        ..RayRow::default()
+    };
+    let news = |bin, x| News {
+        scan: Some(vec![ray(bin)]),
+        trail: Some(vec![[x, 0.], [1., 1.]]),
+        ..News::default()
+    };
+    s.take(news(1, 0.));
+    for (scan, trail) in [(2, 0.), (1, 0.5)] {
+        s.take(news(1, 0.));
+        let before = Shown::of(&s);
+        s.take(news(scan, trail));
+        assert!(before != Shown::of(&s), "{scan} {trail}");
+    }
+    let before = Shown::of(&s);
+    s.take(News {
+        soft: Some(Vec::new()),
+        ..News::default()
+    });
+    assert!(before != Shown::of(&s));
+    end(&mut s);
+}
+
+#[test]
+fn another_thread_has_the_true_place_without_a_poll() {
+    let mut s = Session::start(libraries()).unwrap();
+    let watch = s.watch();
+    let asked = thread::spawn(move || {
+        let begun = Instant::now();
+        loop {
+            if let Some(truth) = watch.truth() {
+                return truth;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(60), "no true place");
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let truth = asked.join().unwrap();
+    assert!(truth.pose.iter().all(|v| v.is_finite()));
+    end(&mut s);
 }
 
 #[test]
@@ -497,6 +859,27 @@ fn lost_events_are_not_told_as_lost_samples() {
     let report = s.report(0, 0);
     assert!(report.contains(&s::physics_samples_lost(0)), "{report}");
     assert!(report.contains("5 events lost"), "{report}");
+    end(&mut s);
+}
+
+#[test]
+fn a_gap_is_drawn_where_pins_were_lost() {
+    let mut s = bench();
+    // More pin rows than can wait: the oldest, a millisecond apart, go.
+    let rows = |from: u64, count: u64| News {
+        pins: (from..from + count)
+            .map(|i| PinRow {
+                ns: i * 1_000_000,
+                channel: u32::MAX,
+                ..PinRow::default()
+            })
+            .collect(),
+        ..News::default()
+    };
+    let mut waiting = rows(0, 1 << 18);
+    waiting.join(rows(1 << 18, 500));
+    s.take(waiting);
+    assert_eq!(s.transfers.gaps, [(0, Some(crate::ticks(500_000_000)))]);
     end(&mut s);
 }
 
@@ -799,6 +1182,8 @@ fn a_late_mark_of_a_step_does_not_say_the_run_goes_on() {
             kind: MARK_RUNNING,
             ..MarkRow::default()
         }],
+        // Told after every answer, so that only the step speaks against it.
+        marks_end: s.turned + 100,
         ..News::default()
     });
     assert!(s.paused);

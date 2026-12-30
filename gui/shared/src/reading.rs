@@ -29,8 +29,14 @@ const ROWS_HELD: usize = 1 << 16;
 pub(crate) struct News {
     pub names: Vec<NameRow>,
     pub marks: Vec<MarkRow>,
+    /// How many marks the run had told once the last of these was read, which
+    /// places each among them all.
+    pub marks_end: u64,
     pub signals: Vec<SignalRow>,
     pub pins: Vec<PinRow>,
+    /// Spans of the run, from a nanosecond to a later one, whose pin rows are
+    /// lost.
+    pub unrecorded: Vec<(u64, u64)>,
     pub console: Vec<ConsoleRow>,
     pub physics: Vec<PhysicsRow>,
     /// Physics samples, and rows of the other histories, that were gone before
@@ -59,8 +65,10 @@ impl News {
         let News {
             names,
             marks,
+            marks_end,
             signals,
             pins,
+            unrecorded,
             console,
             physics,
             samples_lost,
@@ -77,7 +85,17 @@ impl News {
             counters,
             progress,
         } = newer;
+        self.marks_end = self.marks_end.max(marks_end);
         self.names.extend(names);
+        self.unrecorded.extend(unrecorded);
+        // The oldest pin rows go when too many wait; nothing is drawn of them.
+        let waiting = self.pins.len() + pins.len();
+        if waiting > PINS_HELD {
+            let at = |i| self.pins.iter().chain(&pins).nth(i).map(|row| row.ns);
+            if let (Some(from), Some(to)) = (at(0), at(waiting - PINS_HELD)) {
+                self.unrecorded.push((from, to));
+            }
+        }
         self.samples_lost += samples_lost + append(&mut self.physics, physics, ROWS_HELD);
         self.events_lost += events_lost
             + append(&mut self.marks, marks, ROWS_HELD)
@@ -116,6 +134,22 @@ fn append<T>(held: &mut Vec<T>, mut rows: Vec<T>, most: usize) -> u64 {
     gone as u64
 }
 
+/// The newest true place the run has told, for a thread that draws by itself
+/// and does not take the rows. It is held only while one row is copied.
+#[derive(Clone, Default)]
+pub struct Watch(Arc<Mutex<Option<TruthRow>>>);
+
+impl Watch {
+    /// None until the run has told one.
+    pub fn truth(&self) -> Option<TruthRow> {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set(&self, truth: TruthRow) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(truth);
+    }
+}
+
 /// What has been read and not yet taken.
 #[derive(Default)]
 struct Held {
@@ -139,9 +173,13 @@ impl Drop for End<'_> {
 /// The place the reading thread adds to and the drawing thread empties. The
 /// reader goes when this does.
 #[derive(Default)]
-pub(crate) struct Inbox(Arc<Mutex<Held>>);
+pub(crate) struct Inbox(Arc<Mutex<Held>>, Watch);
 
 impl Inbox {
+    pub(crate) fn watch(&self) -> Watch {
+        self.1.clone()
+    }
+
     /// All that has come since the last call, and whether nothing follows.
     /// Never waits for the run.
     pub(crate) fn take(&self) -> (News, bool) {
@@ -164,9 +202,10 @@ fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
 pub(crate) fn start(run: Arc<AppSession>, soft: bool) -> std::io::Result<Inbox> {
     let inbox = Inbox::default();
     let held = Arc::downgrade(&inbox.0);
+    let watch = inbox.watch();
     thread::Builder::new()
         .name("sweepersim-read".into())
-        .spawn(move || Reader::new(soft).follow(&run, &held))?;
+        .spawn(move || Reader::new(soft).follow(&run, &held, &watch))?;
     Ok(inbox)
 }
 
@@ -178,6 +217,8 @@ struct Reader {
     pins: History<PinRow>,
     console: History<ConsoleRow>,
     physics: History<PhysicsRow>,
+    /// The time of the last pin row read.
+    last_pin: u64,
     trail: State<[f64; 2]>,
     truth: State<TruthRow>,
     live: State<LiveRow>,
@@ -195,6 +236,8 @@ struct Reader {
 struct History<T> {
     after: u64,
     rows: Vec<T>,
+    /// Where in what the last take gave rows were missing before.
+    holes: Vec<usize>,
 }
 
 impl<T: Clone + Default> History<T> {
@@ -202,14 +245,20 @@ impl<T: Clone + Default> History<T> {
         Self {
             after: 0,
             rows: vec![T::default(); capacity],
+            holes: Vec::new(),
         }
     }
 
     /// Everything since the last time, counting what was gone in `lost`.
     fn take(&mut self, lost: &mut u64, read: impl Fn(u64, &mut [T]) -> Option<Taken>) -> Vec<T> {
         let mut all = Vec::new();
+        self.holes.clear();
         while let Some(taken) = read(self.after, &mut self.rows) {
-            *lost += (taken.next - self.after).saturating_sub(taken.count as u64);
+            let gone = (taken.next - self.after).saturating_sub(taken.count as u64);
+            *lost += gone;
+            if gone > 0 {
+                self.holes.push(all.len());
+            }
             self.after = taken.next;
             all.extend_from_slice(&self.rows[..taken.count]);
             if taken.count < self.rows.len() {
@@ -256,6 +305,7 @@ impl Reader {
             pins: History::new(1 << 16),
             console: History::new(4096),
             physics: History::new(8192),
+            last_pin: 0,
             trail: State::new(TRAIL_POINTS),
             truth: State::new(1),
             live: State::new(1),
@@ -270,13 +320,16 @@ impl Reader {
         }
     }
 
-    fn follow(mut self, run: &AppSession, held: &Weak<Mutex<Held>>) {
+    fn follow(mut self, run: &AppSession, held: &Weak<Mutex<Held>>, watch: &Watch) {
         let _end = End(held);
         let mut seen = 0;
         loop {
             let now = run.wait(seen);
             let began = Instant::now();
             let news = self.read(run);
+            if let Some(&truth) = news.truth.last() {
+                watch.set(truth);
+            }
             // An app that let the run go takes nothing more.
             let Some(held) = held.upgrade() else { return };
             {
@@ -299,6 +352,10 @@ impl Reader {
             .signals
             .take(&mut lost, |after, out| run.signals(after, out));
         let pins = self.pins.take(&mut lost, |after, out| run.pins(after, out));
+        let unrecorded = spans(&self.pins.holes, self.last_pin, &pins);
+        if let Some(last) = pins.last() {
+            self.last_pin = last.ns;
+        }
         let console = self
             .console
             .take(&mut lost, |after, out| run.console(after, out));
@@ -310,8 +367,10 @@ impl Reader {
         News {
             names,
             marks,
+            marks_end: self.marks.after,
             signals,
             pins,
+            unrecorded,
             console,
             physics,
             samples_lost,
@@ -334,6 +393,16 @@ impl Reader {
     }
 }
 
+/// The spans that the rows lost before `rows[at]`, for each `at` of `holes`,
+/// leave unrecorded; `before` is the time of the last row ahead of them all.
+fn spans(holes: &[usize], before: u64, rows: &[PinRow]) -> Vec<(u64, u64)> {
+    let span = |&at: &usize| {
+        let to = rows.get(at)?.ns;
+        Some((at.checked_sub(1).map_or(before, |i| rows[i].ns), to))
+    };
+    holes.iter().filter_map(span).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +417,27 @@ mod tests {
         });
         assert!(failed.join().is_err());
         assert!(inbox.take().1);
+    }
+
+    #[test]
+    fn rows_that_were_gone_before_the_read_leave_a_span() {
+        let pin = |ns| PinRow {
+            ns,
+            ..PinRow::default()
+        };
+        // A history of two rows that holds those of 30 and 40 ns, after one of
+        // 10 ns was read.
+        let mut pins = History::new(8);
+        pins.after = 1;
+        let mut lost = 0;
+        let rows = pins.take(&mut lost, |after, out| {
+            (after == 1).then(|| {
+                out[..2].copy_from_slice(&[pin(30), pin(40)]);
+                Taken { count: 2, next: 5 }
+            })
+        });
+        assert_eq!(lost, 2);
+        assert_eq!(spans(&pins.holes, 10, &rows), [(10, 30)]);
     }
 
     #[test]

@@ -17,7 +17,7 @@ use crate::{
     mcu_live,
     motion::Motion,
     parts::{Item, PanelKey, Parts, Removable},
-    reading::{self, Inbox, News},
+    reading::{self, Inbox, News, Watch},
     recording::Capture,
     reference::Reference,
     scene::Scene,
@@ -42,6 +42,20 @@ use sweepersim_engine::{
 const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
 /// How long a panel key is held.
 const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
+
+/// How often each of what a run tells whole has been replaced, so that a view
+/// sees by a number whether it has to draw or copy it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Revisions {
+    pub trail: u64,
+    pub scan: u64,
+    pub soft: u64,
+    pub live: u64,
+    pub counters: u64,
+    /// The counters and what is said beside them, [`Session::core`].
+    pub core: u64,
+    pub registers: u64,
+}
 
 pub struct Session {
     engine: EngineRun,
@@ -76,6 +90,7 @@ pub struct Session {
     /// Where the light has ended since the start, while the view shows it.
     pub cloud: PointCloud,
     pub trail: Vec<[f64; 2]>,
+    pub revisions: Revisions,
     /// The names that rows give by number: signals, channels.
     names: [Vec<String>; 2],
     /// Physics samples, and rows of everything else told, that were lost.
@@ -99,7 +114,12 @@ pub struct Session {
     tracing: bool,
     /// The run has gone on once.
     begun: bool,
+    /// What the last click made of it, until the run says otherwise.
     pub paused: bool,
+    /// Pauses and resumes not yet answered, and how many marks the run had
+    /// told by the last answer: a mark from before it says nothing of now.
+    turns: u32,
+    turned: u64,
     pub stopping: bool,
     pub status: Option<i32>,
     pub error: String,
@@ -127,9 +147,15 @@ impl Session {
     pub fn station(&self) -> Option<(std::path::PathBuf, [f64; 3])> {
         self.scene.station(&self.config.scene)
     }
-    /// Open the run `config` asks for and start it. It may wait for the
+    /// Open the run `config` asks for and start it at 1×. It may wait for the
     /// engine, the files and the robot's libraries.
     pub fn start(config: Settings) -> Result<Self> {
+        Self::start_at_speed(config, choices::real_time())
+    }
+
+    /// As [`start`](Self::start), at the speed at `speed` in the speed list
+    /// where the run takes one.
+    pub fn start_at_speed(config: Settings, speed: usize) -> Result<Self> {
         let board = config.board();
         let bench = config.bench();
         config.check()?;
@@ -158,7 +184,12 @@ impl Session {
             mcu: run.mcu_console().map(String::from),
             ..Consoles::default()
         };
+        let chosen = choices::speeds().get(speed).copied();
+        let speed = chosen.filter(|_| controls.pace).unwrap_or(1.);
         let engine = EngineRun::start(run, |run| {
+            if speed != 1. {
+                run.set_pace(pace(speed))?;
+            }
             if !bench {
                 run.set_trace(true)?;
                 if board {
@@ -173,7 +204,7 @@ impl Session {
             }
             Ok(())
         })?;
-        capture.started = true;
+        capture.run_started();
         let of_the_robot = Parts::of(&robot, &config);
         let parts = Parts {
             mcu_console: of_the_robot.mcu_console || consoles.mcu.is_some(),
@@ -213,6 +244,7 @@ impl Session {
             rays: Vec::new(),
             cloud,
             trail: Vec::new(),
+            revisions: Revisions::default(),
             names: Default::default(),
             samples_lost: 0,
             events_lost: 0,
@@ -228,6 +260,8 @@ impl Session {
             tracing: true,
             begun: false,
             paused: bench,
+            turns: 0,
+            turned: 0,
             stopping: false,
             status: None,
             error: String::new(),
@@ -237,9 +271,14 @@ impl Session {
             stepped_to: 0,
             awaiting: false,
             drove: None,
-            speed: 1.,
+            speed,
             controls,
         })
+    }
+
+    /// The run's newest true place, for another thread to ask for.
+    pub fn watch(&self) -> Watch {
+        self.news.watch()
     }
 
     /// The scanner has given samples, not only the preview of a turn.
@@ -287,6 +326,7 @@ impl Session {
             return false;
         }
         self.stopping = matches!(command, Command::Stop);
+        self.turns += u32::from(matches!(command, Command::Pause | Command::Resume));
         self.engine.send(command);
         true
     }
@@ -296,25 +336,26 @@ impl Session {
         if self.mcu.flags & MCU_HALTED != 0 {
             return;
         }
-        // A run's marks say whether it is paused; the bench's do not.
         let pause = !self.paused;
         if self.config.bench() {
             self.awaiting = false;
-            self.paused = pause;
         }
-        self.send(if pause {
+        let command = if pause {
             Command::Pause
         } else {
             Command::Resume
-        });
+        };
+        if self.send(command) {
+            self.paused = pause;
+        }
     }
 
     pub fn advance(&mut self, ticks: u64) {
         if !self.controls.step {
             return;
         }
-        if !self.paused {
-            self.send(Command::Pause);
+        if !self.paused && self.send(Command::Pause) {
+            self.paused = true;
         }
         if !self.config.bench() {
             if self.send(Command::Step(choices::run_step())) {
@@ -448,6 +489,18 @@ impl Session {
                         self.stepped_to = ns;
                     }
                 }
+                Update::Turned {
+                    pause,
+                    marks,
+                    refused,
+                } => {
+                    self.turns = self.turns.saturating_sub(1);
+                    self.turned = marks;
+                    // The run is as it was before what it refused.
+                    if refused && self.turns == 0 {
+                        self.paused = !pause;
+                    }
+                }
                 Update::Reached => {
                     self.awaiting = false;
                     self.paused = true;
@@ -487,6 +540,10 @@ impl Session {
             list[id] = text(&row.name).into_owned();
         }
         let channels = &self.names[CHANNEL_NAMES as usize];
+        // Silence must not stand for loss: the analyzer shows what is missing.
+        for &(from, to) in &news.unrecorded {
+            self.transfers.lost(crate::ticks(from), crate::ticks(to));
+        }
         self.transfers.take(&news.pins, channels);
         // The MCU alone tells its terminal byte by byte, a prompt included;
         // the console rows of the others are its lines.
@@ -497,17 +554,19 @@ impl Session {
         }
         self.samples_lost += news.samples_lost;
         self.events_lost += news.events_lost;
-        for mark in &news.marks {
+        let first = news.marks_end.saturating_sub(news.marks.len() as u64);
+        for (at, mark) in (first..).zip(&news.marks) {
+            let current = self.turns == 0 && at >= self.turned;
             match mark.kind {
                 MARK_RUNNING if !self.config.bench() => {
                     self.begun = true;
                     // A step's own mark may come after the step was told to be
                     // over: it is older than where the step came to.
-                    if self.under_way == 0 && mark.ns >= self.stepped_to {
+                    if current && self.under_way == 0 && mark.ns >= self.stepped_to {
                         self.paused = false;
                     }
                 }
-                MARK_PAUSED if !self.config.bench() && self.begun => self.paused = true,
+                MARK_PAUSED if !self.config.bench() && self.begun && current => self.paused = true,
                 MARK_STOPPED | MARK_FAILED => {
                     self.send(Command::Stop);
                 }
@@ -527,13 +586,16 @@ impl Session {
         self.motion.take(&news.physics);
         if let Some(trail) = news.trail {
             self.trail = trail;
+            self.revisions.trail += 1;
         }
         if let Some(rays) = news.scan {
             self.rays = rays;
+            self.revisions.scan += 1;
         }
         self.map.take(news.map, news.path);
         if let Some(soft) = news.soft {
             self.soft = soft;
+            self.revisions.soft += 1;
         }
         for t in news.truth {
             self.motion
@@ -546,6 +608,7 @@ impl Session {
                 self.sensed = Some(live);
             } else {
                 self.live = live;
+                self.revisions.live += 1;
             }
         }
         let bench_moved = news.mcu.is_some() && bench;
@@ -554,9 +617,11 @@ impl Session {
         }
         if bench && (bench_moved || news.live.is_some()) {
             self.live = mcu_live::live_row(&self.mcu, self.sensed.as_ref());
+            self.revisions.live += 1;
         }
         if let Some(registers) = news.registers {
             self.registers = registers;
+            self.revisions.registers += 1;
         }
         if bench {
             self.live.rays = self.rays.len() as u64;
@@ -567,11 +632,16 @@ impl Session {
         }
         if let Some(counters) = news.counters {
             self.counters = counters;
+            self.revisions.counters += 1;
         }
         if let Some(progress) = news.progress {
             self.progress = progress;
         }
-        self.core = self.counted();
+        let core = self.counted();
+        if core != self.core {
+            self.core = core;
+            self.revisions.core += 1;
+        }
     }
 
     /// The state of an MCU alone. A row tells why the chip halted, and the
@@ -630,12 +700,7 @@ impl Session {
             if self.controls.pace && self.speed != v {
                 self.speed = v;
                 self.progress.flags &= !PROGRESS_SPEED;
-                let thousandths = std::num::NonZeroU64::new((v * 1000.).round() as u64);
-                let pace = match thousandths {
-                    Some(n) if v != 1. => Pace::Factor(n),
-                    _ => Pace::RealTime,
-                };
-                self.send(Command::Pace(pace));
+                self.send(Command::Pace(pace(v)));
             }
         }
     }
@@ -654,6 +719,7 @@ impl Session {
         if self.paused && self.config.bench() {
             self.send(Command::Input(Input::place(x, y, yaw)));
             self.trail.clear();
+            self.revisions.trail += 1;
             self.motion.clear_coverage();
         }
     }
@@ -767,6 +833,14 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.send(Command::Stop);
+    }
+}
+
+/// The engine's pace for the speed `v` of the speed list.
+fn pace(v: f64) -> Pace {
+    match std::num::NonZeroU64::new((v * 1000.).round() as u64) {
+        Some(thousandths) if v != 1. => Pace::Factor(thousandths),
+        _ => Pace::RealTime,
     }
 }
 

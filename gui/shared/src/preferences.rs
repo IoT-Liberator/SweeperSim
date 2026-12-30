@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the Linux and Windows apps remember for the person: the appearance,
-//! the window's size, the last scene and the scenes opened from files. Reading
+//! the window's size, the last scene, the scenes opened from files, and the robot and
+//! files last chosen. Reading
 //! and writing the file is not for the window's thread.
-use crate::{err, root, settings::scenes, Result};
+use crate::{chosen::Chosen, err, root, settings::scenes, Result};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -84,6 +85,8 @@ pub struct Preferences {
     /// installation may move, else the whole path.
     last_scene: Option<PathBuf>,
     opened: Vec<Opened>,
+    /// The robot last chosen and the files of each robot's processors.
+    pub chosen: Chosen,
 }
 
 impl Preferences {
@@ -91,12 +94,15 @@ impl Preferences {
     pub fn file_in(folder: &Path) -> PathBuf {
         folder.join("preferences.json")
     }
-    /// A file that is absent or unreadable is nothing remembered.
+    /// A file that is absent or unreadable is nothing remembered. Looks for
+    /// the remembered files: not for the window's thread.
     pub fn load(file: &Path) -> Self {
-        fs::read(file)
+        let mut kept: Self = fs::read(file)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        kept.chosen.look();
+        kept
     }
     /// The file is replaced whole, so that an app ended while it writes leaves
     /// the one before.
