@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+//! The scene's picture: the shared drawing on the window's painter, over the
+//! mesh that `stage` renders.
 use super::*;
 use naui_core::Bitmap;
 use sweepersim_gui_shared::{
@@ -78,29 +80,28 @@ impl SceneCanvas {
         &mut self,
         p: &mut Painter,
         s: &Session,
-        mut f: SceneView,
-        ink: Color,
+        mut view: SceneView,
+        dark: bool,
         density: f64,
     ) {
         let (w, h) = (p.width(), p.height());
         if w < 30. || h < 30. {
             return;
         }
-        let pr = Projection::new(s, f, w, h);
-        let dark = ink == Color::rgb(227, 230, 235);
-        let mesh = !self.mesh.is_empty() && matches!(f.map, 0 | 2);
+        let projection = Projection::new(s, view, w, h);
+        let mesh = !self.mesh.is_empty() && matches!(view.map, 0 | 2);
         if mesh {
-            let mat = pr.direct3d();
+            let camera = projection.direct3d();
             let scale = density.min(3200. / w).min(2000. / h);
             let (x, y) = (((scale * w) as u32).max(1), ((scale * h) as u32).max(1));
-            let marked = !robot_model::station_drawn(s, f.iso);
-            scene_overlay::triangles(s, f, &pr, dark, &mut self.over);
-            let brushes = [f.main_brush, f.side_brush];
-            let floor = brushes.contains(&true).then_some(1. / pr.z);
+            let marked = !robot_model::station_drawn(s, view.iso);
+            scene_overlay::triangles(s, view, &projection, dark, &mut self.over);
+            let brushes = [view.main_brush, view.side_brush];
+            let floor = brushes.contains(&true).then_some(1. / projection.z);
             let r = s.live;
-            let eye = pr.eye().extend(0.).to_array();
+            let eye = projection.eye().extend(0.).to_array();
             let mut key = Vec::new();
-            for v in mat.to_cols_array() {
+            for v in camera.to_cols_array() {
                 key.extend_from_slice(&v.to_le_bytes());
             }
             let [main, side] = s.motion.stats().brush_seconds;
@@ -110,7 +111,7 @@ impl SceneCanvas {
             key.extend_from_slice(&x.to_le_bytes());
             key.extend_from_slice(&y.to_le_bytes());
             key.extend_from_slice(&s.motion.latest.sequence.to_le_bytes());
-            let dots = f.cloud.then(|| (point_cloud::DOT * scale) as f32);
+            let dots = view.cloud.then(|| (point_cloud::DOT * scale) as f32);
             key.extend_from_slice(&dots.unwrap_or_default().to_le_bytes());
             if dots.is_some() {
                 key.extend_from_slice(&s.cloud.points.began.to_le_bytes());
@@ -120,7 +121,7 @@ impl SceneCanvas {
             key.extend(s.fitted().map(u8::from));
             key.extend(brushes.map(u8::from));
             if floor.is_some() {
-                for layer in s.motion.floor.layers(1. / pr.z, dark, brushes) {
+                for layer in s.motion.floor.layers(1. / projection.z, dark, brushes) {
                     key.extend_from_slice(&layer.corners.began.to_le_bytes());
                     key.extend_from_slice(&layer.shown.to_le_bytes());
                 }
@@ -130,13 +131,13 @@ impl SceneCanvas {
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
                 match self.stage.scene(
                     &self.mesh,
-                    mat,
+                    camera,
                     eye,
                     x,
                     y,
                     dark,
                     Some(s),
-                    f.iso,
+                    view.iso,
                     dots,
                     floor,
                     brushes,
@@ -145,7 +146,7 @@ impl SceneCanvas {
                     Ok(bitmap) => {
                         // Drawn without the robot: not to be kept.
                         // Nor with the marker of a station that now stands.
-                        if self.stage.waiting || marked == robot_model::station_drawn(s, f.iso) {
+                        if self.stage.waiting || marked == robot_model::station_drawn(s, view.iso) {
                             key.clear();
                         }
                         self.cache = Some((key, bitmap));
@@ -162,10 +163,10 @@ impl SceneCanvas {
             }
         }
         let solid = mesh && self.cache.is_some();
-        f.solid = solid;
-        drawing::scene(&mut Fluent(p, dark), s, f, w, h, solid);
+        view.solid = solid;
+        drawing::scene(&mut Fluent(p, dark), s, view, w, h, solid);
         if !self.error.is_empty() {
-            drawing::scene_notice(&mut Fluent(p, dark), s, f, &self.error, w, h);
+            drawing::scene_notice(&mut Fluent(p, dark), s, view, &self.error, w, h);
             p.set_opacity(1.);
         }
     }

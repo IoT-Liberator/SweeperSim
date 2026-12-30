@@ -163,7 +163,7 @@ impl Screen {
         Grid::SetColumn(&side, if compact { 1 } else { 2 })?;
         side.SetWidth(if compact {
             f64::NAN
-        } else if self.view == 1 {
+        } else if self.view == crate::panels::FOCUS {
             334.
         } else {
             440.
@@ -232,7 +232,7 @@ impl Screen {
 impl Screen {
     /// The consoles and the analyzer.
     pub(crate) fn show_dock(&mut self) -> Result<()> {
-        for (index, key, linux) in [(0, "Linux", true), (1, "Stm", false)] {
+        for (index, key, linux) in [(0, "Linux", true), (1, "Mcu", false)] {
             self.block(&format!("{key}Title"), &self.sim.console_title(linux))?;
             self.block(&format!("{key}Count"), &self.sim.console_count(linux))?;
             self.console(index, key, self.sim.console(linux))?;
@@ -294,7 +294,7 @@ impl Screen {
                     .step(&self.root, &self.sim, span, cmd == "Next")?;
             }
             "LinuxFollow" => self.followed[0] = Followed::START,
-            "StmFollow" => self.followed[1] = Followed::START,
+            "McuFollow" => self.followed[1] = Followed::START,
             "LogFile" => self.show_log_file(),
             // Its accelerator is there for a robot without an analyzer too.
             "AnalyzerWindow" if self.sim.parts.logic_analyzer => {

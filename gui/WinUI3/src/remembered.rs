@@ -10,7 +10,6 @@ use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, RoutedEventHandler};
 use std::path::PathBuf;
 use sweepersim_gui_shared::preferences::{Appearance, Preferences};
 use sweepersim_gui_shared::{standing, strings as s};
-use windows::Foundation::PropertyValue;
 use windows_core::{Interface, Result, HSTRING};
 
 /// The app's own folder for what it keeps.
@@ -187,19 +186,15 @@ impl Screen {
         let failure = self.host.failure();
         let failure = failure.map(|why| (self.host.lacks_scene(), why));
         let words = standing(self.host.starting(), failure);
-        self.show("Standing", self.view == 0 && words.is_some())?;
+        self.show(
+            "Standing",
+            self.view == crate::panels::SIM && words.is_some(),
+        )?;
         let Some(words) = words else { return Ok(()) };
         self.show("Spinner", words.loading)?;
         self.show("StandingWays", !words.loading)?;
         self.block("StandingTitle", &words.title)?;
         self.block("StandingWhy", &words.why)?;
         self.show("StandingWhy", !words.loading)
-    }
-
-    /// The text of a button, which its content is.
-    pub(crate) fn caption(&self, name: &str, text: &str) -> Result<()> {
-        use naui_winui3::Microsoft::UI::Xaml::Controls::Button;
-        get::<Button>(&self.root, name)?
-            .SetContent(&PropertyValue::CreateString(&HSTRING::from(text))?)
     }
 }

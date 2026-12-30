@@ -119,14 +119,14 @@ impl Screen {
                 if step > 4 {
                     let expect = picks[(step - 5) as usize].max(1);
                     if self.stage.drawn != expect as u32
-                        || self.stage.frames <= self.shown
+                        || self.stage.frames <= self.frames_at_last_step
                         || self.stage.variation < 500
                     {
                         return Ok(false);
                     }
                     self.check_column()?;
                 }
-                self.shown = self.stage.frames;
+                self.frames_at_last_step = self.stage.frames;
                 let id = picks[(step - 4) as usize].min(3);
                 pick.SetSelectedIndex(id)?;
                 if pick.SelectedIndex()? != id {
@@ -135,15 +135,17 @@ impl Screen {
             }
             14 if !s.running()
                 && self.stage.drawn == 1
-                && self.stage.frames > self.shown
+                && self.stage.frames > self.frames_at_last_step
                 && self.stage.variation > 500 =>
             {
                 self.click("InspectWindow")?;
                 self.click("AnalyzerWindow")?;
                 self.click("Label")?;
-                self.shown = self.stage.frames;
+                self.frames_at_last_step = self.stage.frames;
             }
-            15 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
+            15 if self.stage.frames > self.frames_at_last_step + 1
+                && self.stage.variation > 500 =>
+            {
                 if self.analyzer_window_plot().is_none() || self.inspector.is_none() {
                     return Err(fail("Detached windows did not open"));
                 }

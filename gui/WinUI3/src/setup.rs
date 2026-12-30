@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//! The settings page, the file dialogs and the export of a run's tables.
 use super::*;
 use crate::remembered::config_folder;
 use naui_winui3::IWindowNative;
@@ -258,7 +259,7 @@ impl Screen {
             let back = format!("Back{name}");
             self.show(&back, field.back.is_some())?;
             if let Some((label, _)) = &field.back {
-                self.caption(&back, label)?;
+                self.label(&back, label)?;
             }
             let note = format!("{name}Note");
             self.show(&note, field.note.is_some())?;

@@ -48,9 +48,10 @@ impl ToolWindow {
                     if let Some(window) = s.analyzer.as_ref() {
                         let (mcu, linux) = window.domains()?;
                         let tick = window.analyzer_cursor.tick;
-                        let span = sweepersim_gui_shared::choices::span(window.selected("Span")?);
+                        let span =
+                            sweepersim_gui_shared::choices::span(selected(&window.root, "Span")?);
                         let lanes = s.sim.lanes(tick, span, mcu, linux);
-                        let chosen = window.selected("Channel")?.checked_sub(1);
+                        let chosen = selected(&window.root, "Channel")?.checked_sub(1);
                         s.draw_lanes(p, &lanes, (s.sim.timeline_end(tick), span), chosen);
                     }
                     Ok(())
@@ -88,24 +89,13 @@ impl ToolWindow {
     pub(crate) fn set_theme(&self, theme: ElementTheme) -> Result<()> {
         self.root.SetRequestedTheme(theme)
     }
-    fn selected(&self, id: &str) -> Result<usize> {
-        Ok(get::<ComboBox>(&self.root, id)?.SelectedIndex()?.max(0) as usize)
-    }
     /// Which processors' channels the filter asks for.
     fn domains(&self) -> Result<(bool, bool)> {
-        let filter = self.selected("Channels")?;
+        let filter = selected(&self.root, "Channels")?;
         Ok((filter != 2, filter != 1))
     }
     pub fn choose_inspector(&self, page: usize) -> Result<()> {
         get::<ComboBox>(&self.root, "Inspector")?.SetSelectedIndex(page as i32)
-    }
-    fn set(&self, name: &str, value: &str) -> Result<()> {
-        let view = get::<TextBlock>(&self.root, name)?;
-        let text = HSTRING::from(value);
-        if view.Text()? != text {
-            view.SetText(&text)?;
-        }
-        Ok(())
     }
     pub fn close(self) {
         if self.win.is_visible() {
@@ -137,7 +127,7 @@ impl Screen {
             self.analyzer = None;
         }
         if let Some(panel) = &self.inspector {
-            let mode = panel.selected("Inspector")? as u32;
+            let mode = selected(&panel.root, "Inspector")? as u32;
             if mode == sweepersim_gui_shared::choices::inspector_page("power") {
                 if let Err(e) = self.sim.electrical() {
                     self.host.problem = e;
@@ -147,17 +137,21 @@ impl Screen {
             let chassis = sweepersim_gui_shared::choices::inspector_page("chassis");
             slider.cast::<Control>()?.SetIsEnabled(mode == chassis)?;
             let tick = self.sim.history_tick(slider.Value()? / 1000.);
-            panel.set("Details", &self.sim.report(mode, tick))?;
+            set_text(&panel.root, "Details", &self.sim.report(mode, tick))?;
         }
         if let Some(panel) = &mut self.analyzer {
             let tick = panel.analyzer_cursor.follow(&panel.root, &self.sim)?;
             let (mcu, linux) = panel.domains()?;
-            let channel = panel.selected("Channel")?.checked_sub(1);
+            let channel = selected(&panel.root, "Channel")?.checked_sub(1);
             let table = self.sim.bytes(tick, channel, mcu, linux);
-            panel.set("Columns", &table.header)?;
-            panel.set("Shown", &format!("{} / {}", table.shown, table.total))?;
-            panel.set("Details", &table.rows)?;
-            panel.set("CursorTime", &self.sim.cursor_time(tick))?;
+            set_text(&panel.root, "Columns", &table.header)?;
+            set_text(
+                &panel.root,
+                "Shown",
+                &format!("{} / {}", table.shown, table.total),
+            )?;
+            set_text(&panel.root, "Details", &table.rows)?;
+            set_text(&panel.root, "CursorTime", &self.sim.cursor_time(tick))?;
         }
         Ok(())
     }
@@ -169,7 +163,7 @@ impl Screen {
         if button == "Now" {
             return panel.analyzer_cursor.live(&panel.root);
         }
-        let span = sweepersim_gui_shared::choices::span(panel.selected("Span")?);
+        let span = sweepersim_gui_shared::choices::span(selected(&panel.root, "Span")?);
         panel
             .analyzer_cursor
             .step(&panel.root, &self.sim, span, button == "Next")

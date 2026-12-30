@@ -20,7 +20,8 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
     // A bubbled key leaves text fields and focused controls in charge of their input.
     get::<TextBox>(root, "Input")?.KeyDown(&KeyEventHandler::new(|_, args| {
         if let Some(key) = args.as_ref() {
-            if key.Key()?.0 == 13 && !key.KeyStatus()?.WasKeyDown {
+            use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+            if key.Key()?.0 == i32::from(VK_RETURN.0) && !key.KeyStatus()?.WasKeyDown {
                 access(|s| s.click("Send"))?;
                 refresh_now()?;
                 key.SetHandled(true)?;
@@ -33,11 +34,11 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             return Ok(());
         };
         use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+            GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_MENU, VK_SHIFT,
         };
         let held = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0 as i32) } < 0;
         let vk = key.Key()?.0 as u16;
-        if vk == 27 && !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
+        if vk == VK_ESCAPE.0 && !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
             access(|s| {
                 if get::<UIElement>(&s.root, "Setup")?.Visibility()? == Visibility::Visible {
                     let confirmation = get::<UIElement>(&s.root, "ConfirmRemoval")?.Visibility()?
@@ -178,7 +179,7 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "Previous",
         "Next",
         "LinuxFollow",
-        "StmFollow",
+        "McuFollow",
         "LogFile",
         "Minus",
         "Plus",
@@ -331,7 +332,7 @@ pub(crate) fn connect_pointer(canvas: &Canvas) {
                     let old = s.drag.replace(e.point).unwrap();
                     if s.view == panels::MODEL {
                         s.stage.camera.orbit(e.point.x - old.x, e.point.y - old.y);
-                    } else if s.view == 0 {
+                    } else if s.view == panels::SIM {
                         s.scene_view.pan.0 += e.point.x - old.x;
                         s.scene_view.pan.1 += e.point.y - old.y;
                     }
@@ -346,7 +347,7 @@ pub(crate) fn connect_pointer(canvas: &Canvas) {
             let scale = if e.wheel_y < 0. { 1.12 } else { 1. / 1.12 };
             if s.view == panels::MODEL {
                 s.stage.camera.scale(scale);
-            } else if s.view == 0 {
+            } else if s.view == panels::SIM {
                 s.scene_view.zoom = sweepersim_gui_shared::choices::zoom(s.scene_view.zoom * scale);
             }
             Ok(())

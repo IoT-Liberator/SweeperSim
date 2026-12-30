@@ -461,7 +461,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         jobs: Vec::new(),
         signals,
         detail,
-        told: Default::default(),
+        tile_help: Default::default(),
         layer_help: Default::default(),
         analyzer_range: (0., 0.02),
         bus: default_row(),
@@ -480,7 +480,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         frames: 0,
         stage: Default::default(),
         drag: None,
-        shown: 0,
+        frames_at_last_step: 0,
         script: match test {
             Some("bench") => Some(Script::new(Test::Bench)),
             Some("echo") => Some(Script::new(Test::Echo)),
@@ -524,7 +524,7 @@ fn hover_twin(detail: &Canvas) {
         }
         let _ = access(|s| {
             let (w, h) = (target.ActualWidth()?, target.ActualHeight()?);
-            let now = (s.view != 1)
+            let now = (s.view != crate::panels::FOCUS)
                 .then(|| {
                     sweepersim_gui_shared::drawing::twin_hover(&s.sim, w, h, e.point.x, e.point.y)
                 })
@@ -551,7 +551,7 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
             let (w, h) = (p.width(), p.height());
             let canvas = &mut scene_canvas::Fluent(p, s.dark());
             // MCU Focus has the scene here; every other view the robot.
-            if s.view == 1 {
+            if s.view == crate::panels::FOCUS {
                 let at = Default::default();
                 sweepersim_gui_shared::drawing::scene(canvas, &s.sim, at, w, h, false)
             } else {
