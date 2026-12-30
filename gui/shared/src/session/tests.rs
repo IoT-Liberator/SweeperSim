@@ -55,7 +55,7 @@ fn end(s: &mut Session) {
 }
 
 fn bench() -> Session {
-    let cfg = crate::settings::fixture("bench").unwrap();
+    let cfg = crate::self_test::fixture("bench").unwrap();
     Session::start(in_room(cfg)).unwrap()
 }
 
@@ -449,7 +449,7 @@ fn the_speed_chosen_holds_for_the_next_run() {
     end(&mut s);
     // Also for an MCU alone, and chosen while the session starts.
     host.restart(
-        crate::settings::fixture("bench").map(in_room).unwrap(),
+        crate::self_test::fixture("bench").map(in_room).unwrap(),
         None,
     );
     host.set_speed(0, None);
@@ -958,7 +958,7 @@ fn a_console_line_is_shown_while_it_waits_for_its_end() {
 
 #[test]
 fn a_bench_shows_what_its_chip_writes_to_the_console() {
-    let echo = crate::settings::fixture("echo").unwrap();
+    let echo = crate::self_test::fixture("echo").unwrap();
     let mut s = Session::start(in_room(Settings {
         flash: echo.flash,
         ..Settings::default()
@@ -1053,7 +1053,7 @@ fn a_run_that_does_not_open_leaves_no_recording() {
 #[test]
 fn a_place_into_a_wall_is_told_each_time_and_the_bench_runs_on() {
     // The house has what a robot cannot be put into; the plain room takes any pose.
-    let cfg = crate::settings::fixture("bench").unwrap();
+    let cfg = crate::self_test::fixture("bench").unwrap();
     let mut s = Session::start(Settings {
         scene: repository("scenes/default/house.json"),
         ..cfg
@@ -1132,7 +1132,7 @@ fn each_figure_of_a_bench_has_one_source_whatever_a_batch_holds() {
 
 #[test]
 fn a_refusal_goes_with_the_next_command_that_succeeds() {
-    let cfg = crate::settings::fixture("bench").unwrap();
+    let cfg = crate::self_test::fixture("bench").unwrap();
     let mut s = Session::start(Settings {
         scene: repository("scenes/default/house.json"),
         ..cfg

@@ -2,7 +2,7 @@
 //! The scripts of the tests the GTK and WinUI apps run on themselves: what to
 //! wait for in the session and what to do next. Each app does it through its
 //! own widgets, so that those are tested too.
-use crate::{channels::Source, reference::Reference, Session, HZ};
+use crate::{channels::Source, reference::Reference, strings as s, Result, Session, Settings, HZ};
 
 /// The robots the native session's test picks in the preview's list, in order.
 pub const MODEL_PICKS: [usize; 10] = [4, 2, 4, 1, 1, 0, 2, 4, 2, 1];
@@ -182,4 +182,92 @@ impl Script {
             _ => return None,
         })
     }
+}
+
+/// The settings of the self-test `name`: inputs written here, never the saved
+/// board paths.
+pub fn fixture(name: &str) -> Result<Settings> {
+    use std::fs;
+    if !matches!(name, "native" | "bench" | "echo") {
+        return Err(s::fault_unknown_synthetic_probe());
+    }
+    let mut cfg = Settings::example();
+    let temp = crate::check_output().join("desktop-checks").join(format!(
+        "{name}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+    if name == "native" {
+        cfg.record = temp.join("native.tlm");
+        return Ok(cfg);
+    }
+    cfg.flash = temp.join("flash.bin");
+    let mut code = Vec::new();
+    for x in [0x2000ff00u32, 0x08000009] {
+        code.extend_from_slice(&x.to_le_bytes());
+    }
+    if name == "echo" {
+        // Thumb: turn on USART1 (the console) and USART2 (the link to the Linux
+        // processor, 115200 baud at the 8 MHz after a reset), then write a line
+        // to the console.
+        for x in [
+            0x4806u16, 0x4907, 0x6181, 0x4907, 0x61c1, 0x4808, 0x2145, 0x6081, 0x4905, 0x60c1,
+            0x4806, 0x60c1, 0xe00c, 0xbf00,
+        ] {
+            code.extend_from_slice(&x.to_le_bytes());
+        }
+        // RCC, its two clock bits, UE with TE and RE, USART2, USART1.
+        for x in [
+            0x40021000u32,
+            0x4000,
+            0x20000,
+            0x200c,
+            0x40004400,
+            0x40013800,
+        ] {
+            code.extend_from_slice(&x.to_le_bytes());
+        }
+        for &v in b"The test firmware has started\n" {
+            code.extend_from_slice(&[v, 0x21, 0x41, 0x60]);
+        }
+        cfg.kernel = temp.join("echo.bin");
+        cfg.boot = temp.clone();
+        let image: Vec<u8> = [
+            0xE3081000u32,
+            0xE34011C2,
+            0xE5912014,
+            0xE3120001,
+            0x0AFFFFFC,
+            0xE5910000,
+            0xE350000D,
+            0x03A0000A,
+            0xE5810000,
+            0xEAFFFFF7,
+        ]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+        fs::write(&cfg.kernel, image).map_err(|e| e.to_string())?;
+        fs::create_dir(temp.join("app")).map_err(|e| e.to_string())?;
+        for (file, data) in [
+            ("app/start", b"exit 0\n".to_vec()),
+            ("params", vec![0; 52]),
+            ("fex.bin", vec![0; 4]),
+            (
+                "flat.cpio",
+                format!("070701{}0000000500000000init\0\0", "0".repeat(88)).into_bytes(),
+            ),
+        ] {
+            fs::write(temp.join(file), data).map_err(|e| e.to_string())?;
+        }
+        cfg.record = temp.join("board.tlm");
+        cfg.power = true;
+    }
+    code.extend_from_slice(&0xe7feu16.to_le_bytes());
+    fs::write(&cfg.flash, code).map_err(|e| e.to_string())?;
+    Ok(cfg)
 }

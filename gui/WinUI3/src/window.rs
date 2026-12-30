@@ -734,7 +734,7 @@ fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settin
             (cfg, Preferences::default())
         }
         Some(mode) => (
-            sweepersim_gui_shared::settings::fixture(mode)?,
+            sweepersim_gui_shared::self_test::fixture(mode)?,
             Preferences::default(),
         ),
         // `--profile FILE` starts with saved board paths, its scene among them.
