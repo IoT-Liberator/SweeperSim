@@ -5,6 +5,8 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 ## Unreleased
 
 - **Files have a version.** Scene files carry `"version": 1`, robot and station descriptions `<sim:version>1</sim:version>`. A file without one is version 1; a newer one is refused. A member nothing reads is named once, so a misspelt one is seen.
+- **Stop works while a run is starting.** A firmware library or a processor emulator that never answers no longer keeps Stop out.
+- **Damaged files are refused, not fatal.** A description or a run file that nests without end, or a cut telemetry file, is refused.
 
 ## 0.2.1 — 2026-12-30
 
