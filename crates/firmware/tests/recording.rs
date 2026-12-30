@@ -132,3 +132,67 @@ fn a_recording_describes_itself() {
         .unwrap();
     assert_eq!(difference.from_step, 500);
 }
+
+/// A recording by hand: the header's text, then the records.
+fn by_hand(header: &str, records: &[u8]) -> Vec<u8> {
+    let mut file = b"SWEEPREC".to_vec();
+    file.extend(1u32.to_le_bytes());
+    file.extend((header.len() as u32).to_le_bytes());
+    file.extend(header.as_bytes());
+    file.extend(records);
+    file
+}
+
+fn processor(number: usize, ports: usize) -> String {
+    let mut lines = String::new();
+    for line in ["processor=mcu", "robot=r", "board=b", "step_ns=1", "seed=0", "storage_bytes=0"] {
+        lines += &format!("{number}.{line}\n");
+    }
+    for port in 0..ports {
+        lines += &format!("{number}.port=p{port}\n");
+    }
+    lines
+}
+
+struct Idle;
+
+impl Firmware for Idle {
+    fn start(_: &Robot) -> Result<Self, Refusal> {
+        Ok(Self)
+    }
+
+    fn step(&mut self, _: &mut Step) -> Result<(), Refusal> {
+        Ok(())
+    }
+}
+
+fn refusal(file: &[u8]) -> String {
+    let replayed = Recording::read(file)
+        .map_err(|e| e.to_string())
+        .and_then(|recording| recording.replay_into::<Idle>("mcu"));
+    replayed.unwrap_err()
+}
+
+/// What a file says about its sizes is not believed beyond what it holds or
+/// what the format can name.
+#[test]
+fn sizes_that_the_file_does_not_bear_out_are_refused() {
+    let mut header_only = by_hand("", &[]);
+    header_only[12..16].copy_from_slice(&(4u32 << 20).to_le_bytes());
+    assert_eq!(refusal(&header_only), "the header is cut off");
+    // A block that says it packs 8 MiB.
+    let block = by_hand(&processor(0, 0), &[1, 0, 2, 0, 2, 4, 0x80, 0x80, 0x80, 4]);
+    assert_eq!(refusal(&block), "the recording: a block is cut off");
+    // A block's processor is one byte.
+    let crowd: String = (0..257).map(|n| processor(n, 0)).collect();
+    assert_eq!(refusal(&by_hand(&crowd, &[])), "a damaged header");
+    // Two ports with room for 3 MiB each, in an input block of 32 bytes.
+    let mut input = vec![0; 16];
+    for _ in 0..2 {
+        input.extend(0u32.to_le_bytes());
+        input.extend((3u32 << 20).to_le_bytes());
+    }
+    let mut records = vec![1, 0, 2, 0, 2, 32, 34, 0, 32];
+    records.extend(&input);
+    assert_eq!(refusal(&by_hand(&processor(0, 2), &records)), "the recording: a damaged step 0");
+}
