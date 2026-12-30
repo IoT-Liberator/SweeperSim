@@ -10,6 +10,7 @@
 
 mod options;
 mod record;
+mod scene;
 mod run;
 mod repeat;
 mod replay;

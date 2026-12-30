@@ -3,9 +3,9 @@
 //! an example, robot and scene descriptions), what the client registers
 //! (firmware artifacts and scenes), and the workspace those files live in.
 
-use super::world::{self, Area, Chassis, Packaged, Plan};
+use super::world::{self, Chassis, Packaged, Plan};
+use crate::scene::{pose, Scene, DOCK};
 use serde_json::{json, Value};
-use sweepersim_engine::derived::FloorPlan;
 use sweepersim_engine::PACKAGED_SCENES;
 use std::{
     path::{Component, Path, PathBuf},
@@ -132,8 +132,6 @@ const fn all_resources() -> [Resource; COUNT] {
     all
 }
 
-pub const DOCK: &str = text!("robots/s50/dock.sdf");
-
 const TEMPLATE_CARGO: &str = r#"[package]
 name = "my-firmware"
 version = "0.1.0"
@@ -169,62 +167,9 @@ pub const TEMPLATE: &[(&str, &str)] = &[
     ("crates/firmware/include/sweepersim_registers.h", text!("crates/firmware/include/sweepersim_registers.h")),
 ];
 
-/// A scene: the floor plan the server evaluates against, and the files the
-/// engine loads.
-#[derive(Clone)]
-pub struct Scene {
-    pub id: String,
-    pub description: String,
-    pub class: &'static str,
-    pub width: usize,
-    pub height: usize,
-    pub cell: f64,
-    /// Rows bottom-up, as in the scene file.
-    pub grid: Vec<u8>,
-    pub start: [f64; 3],
-    pub dock: Option<[f64; 3]>,
-    /// Scene JSON and the sibling files it names.
-    files: Vec<(&'static str, String)>,
-    /// The scene as `scene_register` takes it.
-    pub form: Value,
-    /// Cells with no floor or no room, beyond the walls; empty without any.
-    pub no_go: Vec<bool>,
-    /// What the text drawing shows beside walls.
-    marks: Vec<(char, Area)>,
-}
-
 const DOCK_ROOM: &str = text!("scenes/dock-room.json");
 
-fn pose(value: &Value) -> Option<[f64; 3]> {
-    let a = value.as_array()?;
-    let n = |i: usize| a.get(i).and_then(Value::as_f64).filter(|v| v.is_finite());
-    (a.len() == 3).then_some(())?;
-    Some([n(0)?, n(1)?, n(2)?])
-}
-
 impl Scene {
-    /// The floor plan and start of a scene file, to evaluate a run in it.
-    pub fn from_file(path: &std::path::Path) -> Result<Scene, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let doc: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        Self::from_json("file", "", "client", &doc).map_err(|e| e.message)
-    }
-
-    fn from_json(id: &str, description: &str, class: &'static str, doc: &Value) -> Answer<Scene> {
-        let size = |k: &str| doc[k].as_u64().filter(|v| (1..=2000).contains(v)).ok_or_else(|| invalid(format!("scene {k} must be 1..2000")));
-        let (width, height) = (size("width")? as usize, size("height")? as usize);
-        let cell = doc["cell"].as_f64().filter(|c| (0.01..=0.5).contains(c)).ok_or_else(|| invalid("scene cell must be 0.01..0.5 metres"))?;
-        let grid = doc["grid"].as_str().unwrap_or("").as_bytes().to_vec();
-        if grid.len() != width * height || !grid.iter().all(|c| matches!(c, b'#' | b'?' | b'.' | b'A'..=b'J')) {
-            return Err(invalid("scene grid must hold width*height characters out of # ? . A-J, rows bottom-up"));
-        }
-        let start = pose(&doc["dockApproach"]).ok_or_else(|| invalid("scene needs a start pose [x,y,yaw]"))?;
-        // A scene may mark the station's place without standing a dock there.
-        let dock = pose(&doc["dock"]);
-        Ok(Scene { id: id.into(), description: description.into(), class, width, height, cell, grid, start, dock, files: Vec::new(),
-            form: Value::Null, no_go: Vec::new(), marks: Vec::new() })
-    }
-
     /// A scene of the simulator's own: `text`, and the files beside it that
     /// the engine reads.
     fn builtin(
@@ -346,7 +291,7 @@ impl Scene {
             files.push(world::dock_file());
         }
         let mut doc_out = Value::Object(clean);
-        let mut scene = Self::from_json(id, "Registered by the client.", "client", &doc_out)?;
+        let mut scene = Self::from_json(id, "Registered by the client.", "client", &doc_out).map_err(invalid)?;
         let plan = scene.plan();
         // Walls, then the openings cut through them.
         for (key, paint) in [("walls", b'#'), ("doors", b'.')] {
@@ -411,30 +356,6 @@ impl Scene {
             std::fs::write(dir.join(name), text)?;
         }
         Ok(dir.join("scene.json"))
-    }
-
-    /// The floor plan the run is evaluated against.
-    pub fn floor(&self) -> FloorPlan<'_> {
-        FloorPlan { width: self.width, height: self.height, cell: self.cell, grid: &self.grid, no_go: &self.no_go }
-    }
-
-    pub fn at(&self, x: f64, y: f64) -> u8 {
-        self.floor().at(x, y)
-    }
-
-    pub fn open(c: u8) -> bool {
-        FloorPlan::open(c)
-    }
-
-    /// The scene's station mark, where a station stands there.
-    pub fn station_at(&self) -> Option<[f64; 3]> {
-        self.dock.filter(|_| self.files.iter().any(|file| file.0 == "dock.sdf"))
-    }
-
-    /// The description of the station that stands, or would stand, at the
-    /// scene's mark.
-    pub fn station(&self) -> &str {
-        self.files.iter().find(|file| file.0 == "dock.sdf").map_or(DOCK, |file| file.1.as_str())
     }
 
     pub fn summary(&self) -> Value {

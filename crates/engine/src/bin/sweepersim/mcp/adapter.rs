@@ -7,11 +7,12 @@ use super::super::options::duration_ns;
 use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
 use sweepersim_engine::session::Removable;
 use super::library::{
-    invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
+    invalid, valid_id, Answer, Artifact, Fail, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
 };
 use super::process::{path_text, Process, Scrub};
 use super::assert;
 use crate::record::{self, Record, COLUMNS};
+use crate::scene::Scene;
 use super::render;
 use super::worker::CHUNK_MS;
 use serde_json::{json, Map, Value};
