@@ -146,8 +146,8 @@ pub fn station_drawn(s: &crate::Session, iso: bool) -> bool {
 
 /// The built-in robot that `--robot value` names.
 fn built_in(value: &str) -> Option<&'static Entry> {
-    let key = |name: &str| name.to_ascii_lowercase().replace('_', "-");
-    ROBOTS.iter().find(|r| key(r.name) == key(value))
+    let name = crate::catalog::canonical(value);
+    ROBOTS.iter().find(|r| r.name == name)
 }
 
 /// The description's file of the robot that `--robot value` selects.

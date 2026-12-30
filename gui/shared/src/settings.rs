@@ -186,7 +186,7 @@ impl Settings {
     /// reads files: not for the window's thread.
     pub fn load_board(file: &Path) -> Result<Self> {
         let settings = Self::load(file)?;
-        crate::catalog::robot(settings.robot_value())?;
+        crate::catalog::read(settings.robot_value())?;
         Ok(settings)
     }
     pub fn load(path: &Path) -> Result<Self> {

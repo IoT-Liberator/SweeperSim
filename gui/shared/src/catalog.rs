@@ -14,6 +14,8 @@ use sweepersim_engine::{
 
 /// The robots read so far, by their `--robot` value.
 static KEPT: Mutex<BTreeMap<String, Robot>> = Mutex::new(BTreeMap::new());
+/// Why the person's own descriptions could not be read, as last read.
+static REFUSED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
 #[cfg(test)]
 thread_local!(static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
@@ -107,11 +109,15 @@ impl Robot {
     }
 }
 
-/// The robot that `--robot value` selects: the one kept, else read now.
+/// The robot that `--robot value` selects: the one kept, else read now. A
+/// description that was refused is not read again: that is [`read`]'s to do.
 pub fn robot(value: &str) -> Result<Robot> {
     let value = canonical(value);
     if let Some(robot) = kept(value) {
         return Ok(robot);
+    }
+    if let Some(why) = refused().get(value) {
+        return Err(why.clone());
     }
     read(value)?;
     kept(value).ok_or_else(|| s::error_no_robot())
@@ -136,35 +142,53 @@ fn lock() -> std::sync::MutexGuard<'static, BTreeMap<String, Robot>> {
     KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn refused() -> std::sync::MutexGuard<'static, BTreeMap<String, String>> {
+    REFUSED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn kept(value: &str) -> Option<Robot> {
     lock().get(value).cloned()
 }
 
 /// Read every built-in robot, and `value`'s own description again if it is a
-/// file, and keep them.
+/// file, and keep them. The built-in ones are kept also where the file is
+/// refused.
 pub fn read(value: &str) -> Result<()> {
     #[cfg(test)]
     READS.with(|n| n.set(n.get() + 1));
     let value = canonical(value);
-    let own = sweepersim_robot_catalog::by_name(value).is_none();
-    let extra: Vec<PathBuf> = if own { vec![value.into()] } else { Vec::new() };
     let folder = crate::libraries();
     let examples: Vec<PathBuf> = crate::examples()
         .map(|name| crate::beside(&folder, name))
         .collect();
-    let listed = EngineHost::new(HostSettings::default())
-        .catalog(&extra)
-        .map_err(|e| e.to_string())?;
     let examples = read_firmware(&examples);
-    let mut robots: Vec<Robot> = listed
-        .into_iter()
-        .map(|r| Robot::new(r, &examples))
-        .collect();
+    let listed = |extra: &[PathBuf]| -> Result<Vec<Robot>> {
+        let listed = EngineHost::new(HostSettings::default())
+            .catalog(extra)
+            .map_err(|e| e.to_string())?;
+        let robots = listed.into_iter().map(|r| Robot::new(r, &examples));
+        Ok(robots.collect())
+    };
+    let own = sweepersim_robot_catalog::by_name(value).is_none();
+    let extra: Vec<PathBuf> = if own { vec![value.into()] } else { Vec::new() };
+    let (mut robots, refusal) = match listed(&extra) {
+        Ok(robots) => (robots, None),
+        Err(why) if own => (listed(&[])?, Some(why)),
+        Err(why) => return Err(why),
+    };
     let mut kept = lock();
+    if let Some(why) = refusal {
+        kept.extend(robots.into_iter().map(|r| (r.name.clone(), r)));
+        refused().insert(value.to_owned(), why.clone());
+        return Err(why);
+    }
     if own {
         // The file's robot comes after the built-in ones.
         let robot = robots.pop().ok_or_else(|| s::error_no_robot())?;
         kept.insert(value.to_owned(), robot);
+        refused().remove(value);
     }
     kept.extend(robots.into_iter().map(|r| (r.name.clone(), r)));
     Ok(())
@@ -173,6 +197,19 @@ pub fn read(value: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_description_is_not_read_again_and_keeps_the_built_in_robots() {
+        let file = std::env::temp_dir().join(format!("refused-{}.sdf", std::process::id()));
+        std::fs::write(&file, "<sdf/>").unwrap();
+        let value = file.to_str().unwrap();
+        let why = read(value).unwrap_err();
+        assert!(kept(sweepersim_robot_catalog::default_robot().name).is_some());
+        let reads = READS.with(std::cell::Cell::get);
+        assert_eq!(robot(value).err(), Some(why));
+        assert_eq!(READS.with(std::cell::Cell::get), reads);
+        std::fs::remove_file(&file).unwrap();
+    }
 
     #[test]
     fn the_robots_are_read_once() {
