@@ -6,7 +6,8 @@ use crate::{
 };
 use sweepersim_engine::host::stuck_library;
 
-/// A session that has started, and the display mesh of its scene.
+/// A session that has started, and the display mesh of its scene, empty for an
+/// app that draws the scene its own way.
 pub struct Opened {
     pub session: Session,
     pub mesh: Result<scene::Display>,
@@ -75,10 +76,11 @@ pub struct Opening {
 impl Opening {
     /// Read the robots again, fill in the offered libraries and start.
     pub fn new(cfg: Settings) -> Self {
-        Self::at_speed(cfg, choices::real_time())
+        Self::for_app(cfg, choices::real_time(), true)
     }
-    /// As [`new`](Self::new), for a run at the speed at `speed` in the list.
-    pub(crate) fn at_speed(mut cfg: Settings, speed: usize) -> Self {
+    /// As [`new`](Self::new), for a run at the speed at `speed` in the list,
+    /// with the scene's display mesh only where `mesh` asks for it.
+    pub(crate) fn for_app(mut cfg: Settings, speed: usize, mesh: bool) -> Self {
         crate::robot_model::read_again();
         // No thread may start where a stuck library holds the loader.
         if let Some(why) = stuck_library() {
@@ -89,7 +91,11 @@ impl Opening {
             let opened = catalog::read(cfg.robot_value()).and_then(|()| {
                 cfg.fill_offered();
                 let session = Session::start_at_speed(cfg.clone(), speed)?;
-                let mesh = scene::mesh(&session.config.scene, &session.scene);
+                let mesh = if mesh {
+                    scene::mesh(&session.config.scene, &session.scene)
+                } else {
+                    Ok(Default::default())
+                };
                 Ok(Opened { session, mesh })
             });
             (cfg, opened)

@@ -20,6 +20,8 @@ pub struct SessionHost {
     closing: bool,
     /// The place in the speed list of the speed chosen, for every run.
     speed: usize,
+    /// Whether the scene's display mesh is read with each start.
+    mesh: bool,
     /// The last start failed for want of a scene.
     lacks_scene: bool,
     /// Why the last start failed.
@@ -36,9 +38,16 @@ impl SessionHost {
             opening: None,
             closing: false,
             speed: choices::real_time(),
+            mesh: true,
             lacks_scene: false,
             failure: None,
         }
+    }
+
+    /// For an app that draws the scene its own way.
+    pub fn without_mesh(mut self) -> Self {
+        self.mesh = false;
+        self
     }
 
     /// Choose the speed at `index` in the speed list: for the run in front and
@@ -130,7 +139,7 @@ impl SessionHost {
         self.lacks_scene = false;
         self.failure = None;
         let begun = settings.repeat();
-        self.opening = Some(Opening::at_speed(settings, self.speed));
+        self.opening = Some(Opening::for_app(settings, self.speed, self.mesh));
         Some(begun)
     }
 

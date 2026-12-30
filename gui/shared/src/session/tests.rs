@@ -491,6 +491,35 @@ fn saved_board_paths_keep_map_saving() {
 }
 
 #[test]
+fn an_app_that_draws_the_scene_itself_takes_no_mesh() {
+    let cfg = Settings {
+        whole: built("minimal_universal"),
+        ..Settings::example()
+    };
+    let cfg = Settings {
+        scene: repository("scenes/bathroom/bathroom.json"),
+        ..cfg
+    };
+    for (mut host, drawn) in [
+        (crate::SessionHost::new(cfg.clone()), true),
+        (crate::SessionHost::new(cfg.clone()).without_mesh(), false),
+    ] {
+        host.restart(cfg.clone(), None);
+        host.start_pending(None).expect("nothing goes on");
+        let begun = Instant::now();
+        let mut opened = loop {
+            if let Some(opened) = host.take_opened() {
+                break opened.unwrap();
+            }
+            assert!(begun.elapsed() < Duration::from_secs(60), "no session");
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(!opened.mesh.unwrap().is_empty(), drawn);
+        end(&mut opened.session);
+    }
+}
+
+#[test]
 fn the_time_follows_every_step() {
     let mut s = Session::start(libraries()).unwrap();
     wait(&mut s, |s| s.live.sequence > 0);
