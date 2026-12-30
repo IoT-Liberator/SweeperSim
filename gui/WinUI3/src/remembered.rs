@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What is remembered for the person: the appearance and the scenes opened
-//! from files, with the command bar's list of them.
+//! What is remembered for the person: the appearance, the window and the
+//! scenes opened, with the command bar's list of them.
 use crate::window::refresh_now;
 use crate::{access, get, Screen};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
@@ -8,17 +8,13 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 };
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, RoutedEventHandler};
 use std::path::PathBuf;
-use sweepersim_gui_shared::preferences::{Appearance, Preferences};
+use sweepersim_gui_shared::preferences::{Appearance, Frame};
 use sweepersim_gui_shared::{standing, strings as s};
 use windows_core::{Interface, Result, HSTRING};
 
 /// The app's own folder for what it keeps.
 pub(crate) fn config_folder() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("SweeperSim")
-}
-
-fn file() -> PathBuf {
-    Preferences::file_in(&config_folder())
 }
 
 pub(crate) fn theme(appearance: Appearance) -> ElementTheme {
@@ -30,42 +26,39 @@ pub(crate) fn theme(appearance: Appearance) -> ElementTheme {
 }
 
 impl Screen {
-    /// Read what is remembered, off the window's thread, and show it.
-    pub(crate) fn load_preferences(&mut self) {
-        self.off_thread(
-            || Preferences::load(&file()),
-            |screen, kept| {
-                // Nothing chosen leaves what the command line asked for.
-                if kept.appearance != Appearance::System {
-                    screen.theme_windows(kept.appearance)?;
-                }
-                let at = Appearance::ALL.iter().position(|&a| a == kept.appearance);
-                get::<ComboBox>(&screen.root, "Appearance")?
-                    .SetSelectedIndex(at.unwrap_or(0) as i32)?;
-                screen.kept = kept;
-                screen.loaded_preferences = true;
-                screen.scene_opened()
-            },
-        );
+    /// Show what was remembered.
+    pub(crate) fn show_preferences(&mut self) -> Result<()> {
+        let appearance = self.kept.appearance;
+        // Nothing chosen leaves what the command line asked for.
+        if appearance != Appearance::System {
+            self.theme_windows(appearance)?;
+        }
+        let at = Appearance::ALL.iter().position(|&a| a == appearance);
+        get::<ComboBox>(&self.root, "Appearance")?.SetSelectedIndex(at.unwrap_or(0) as i32)?;
+        self.scene_opened()
     }
 
     fn save_preferences(&mut self) {
-        let kept = self.kept.clone();
-        self.off_thread(
-            move || kept.save(&file()),
-            |screen, saved| {
-                if let Err(why) = saved {
-                    screen.host.problem = why;
-                }
-                Ok(())
-            },
-        );
+        if let Some(saver) = &self.saver {
+            saver.save(&self.kept);
+        }
+    }
+
+    /// Note the window as it is closed.
+    pub(crate) fn remember_window(&mut self) {
+        let placement = self.win.placement();
+        self.kept.window = Some(Frame {
+            width: placement.size.0,
+            height: placement.size.1,
+            maximized: placement.state == naui_core::WindowState::Maximized,
+        });
+        self.save_preferences();
     }
 
     /// Take the appearance chosen on the settings page.
     pub(crate) fn take_appearance(&mut self) -> Result<()> {
         let chosen = Appearance::ALL[self.pick("Appearance")?.min(Appearance::ALL.len() - 1)];
-        if self.loaded_preferences && chosen != self.kept.appearance {
+        if chosen != self.kept.appearance {
             self.kept.appearance = chosen;
             self.theme_windows(chosen)?;
             self.save_preferences();
@@ -88,13 +81,11 @@ impl Screen {
 
     /// Note the scene of the session in front and list the scenes anew.
     pub(crate) fn scene_opened(&mut self) -> Result<()> {
-        if self.loaded_preferences {
-            let before = self.kept.clone();
-            let (path, name) = (&self.sim.config.scene, self.sim.scene.name.as_deref());
-            self.kept.remember(path, name);
-            if self.kept != before {
-                self.save_preferences();
-            }
+        let before = self.kept.clone();
+        let (path, name) = (&self.sim.config.scene, self.sim.scene.name.as_deref());
+        self.kept.remember(path, name);
+        if self.kept != before {
+            self.save_preferences();
         }
         self.list_scenes()
     }
@@ -156,29 +147,6 @@ impl Screen {
             menu.Append(&forget)?;
         }
         Ok(())
-    }
-
-    /// Open the page that shows a recording, in the person's browser.
-    pub(crate) fn open_viewer(&mut self) {
-        self.off_thread(
-            || {
-                let page = sweepersim_gui_shared::viewer();
-                if !page.is_file() {
-                    return Err(s::error_missing_file(&page.display().to_string()));
-                }
-                std::process::Command::new("explorer")
-                    .arg(page)
-                    .spawn()
-                    .map(drop)
-                    .map_err(|e| e.to_string())
-            },
-            |screen, opened| {
-                if let Err(why) = opened {
-                    screen.host.problem = why;
-                }
-                Ok(())
-            },
-        );
     }
 
     /// The overlay over the scene while a session starts or one failed to.

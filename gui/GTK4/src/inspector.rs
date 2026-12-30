@@ -18,7 +18,9 @@ pub fn inspector_tab(state: &Shared, win: &adw::ApplicationWindow, tab: u32) -> 
     let st = state.clone();
     button(&s::menu_inspect(), move || {
         let Some(win) = weak.upgrade() else { return };
-        if let Some((w, cat, ..)) = &st.borrow().inspector {
+        // Not borrowed while the window is shown.
+        let open = st.borrow().inspector.clone();
+        if let Some((w, cat, ..)) = open {
             cat.set_selected(tab);
             w.present();
             return;

@@ -79,6 +79,13 @@ pub fn read_again() {
     AGAIN.fetch_add(1, Ordering::Relaxed);
 }
 
+/// A model of `value` is being read and nobody has taken it yet: draw again.
+pub fn reading(value: &str) -> bool {
+    let slots = slots();
+    let mut of_it = slots.iter().filter(|(key, _)| key.0 == value);
+    of_it.any(|(_, slot)| slot.reading.is_some())
+}
+
 /// The model of the robot that `--robot value` selects, at the station that
 /// `station` describes: `None` until it is there. Files are looked at and read
 /// off the thread that draws; while a changed one is read, the model before it
@@ -618,5 +625,17 @@ mod tests {
         let second = until_read(value).unwrap();
         std::fs::remove_dir_all(folder).unwrap();
         assert!((reach(&second, "Case") - 200.).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_model_is_being_read_until_it_is_taken() {
+        let value = "no-robot-of-this-name";
+        assert!(!reading(value));
+        assert!(shared(value, None).is_none() && reading(value));
+        let taken = (0..6000).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            shared(value, None)
+        });
+        assert!(taken.expect("never read").is_err() && !reading(value));
     }
 }

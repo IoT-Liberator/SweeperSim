@@ -2,6 +2,7 @@
 //! Building the window: the markup, the drawing surfaces and the session it opens with.
 
 use crate::input::{connect_buttons, connect_choices, connect_keys, connect_pointer};
+use crate::remembered::config_folder;
 use crate::scene_canvas;
 use crate::SCREEN;
 use crate::{access, fail, get, keep_toolbar, Screen};
@@ -19,6 +20,8 @@ use sweepersim_gui_shared::background::Pending;
 use sweepersim_gui_shared::channels::{data, default_row, Row};
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::parts::PanelKey;
+use sweepersim_gui_shared::preferences::{Preferences, Saver};
+use sweepersim_gui_shared::refresh::Due;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
@@ -149,51 +152,52 @@ pub(crate) fn filled(markup: String) -> String {
     markup
 }
 
-/// Draws the surfaces in view. A canvas draws while it is asked to, so the
-/// screen is not borrowed then.
-fn redraw() -> Result<()> {
-    let mut next = None;
+/// Draws what is due of the surfaces on the screen. A canvas draws while it is
+/// asked to, so the screen is not borrowed then.
+fn redraw(due: Due) -> Result<()> {
+    let mut canvases = Vec::new();
     access(|s| {
-        next = Some((
-            s.canvas.clone(),
-            s.signals.clone(),
-            s.detail.clone(),
-            !s.beside_column(),
-            s.analyzer_window_plot(),
-            s.comparing()?
-                .then(|| (s.compare.clone(), s.compare_legend.clone())),
-            s.map_window_plots(),
-        ));
+        let main = s.seen()[0];
+        if due.scene {
+            if main {
+                canvases.push(s.canvas.clone());
+            }
+            canvases.extend(s.map_window_plots());
+        }
+        if due.rest {
+            if main {
+                // The robot's card is in every view; the wiring's signals are
+                // not beside the model or the graphs.
+                canvases.push(s.detail.clone());
+                if !s.beside_column() {
+                    canvases.push(s.signals.clone());
+                }
+                if s.comparing()? {
+                    canvases.extend(s.compare.iter().cloned());
+                    canvases.push(s.compare_legend.clone());
+                }
+            }
+            canvases.extend(s.analyzer_window_plot());
+        }
         Ok(())
     })?;
-    if let Some((c, sig, detail, active, floating, compare, windows)) = next {
-        if let Some((maps, legend)) = compare {
-            maps.iter().for_each(Canvas::redraw);
-            legend.redraw();
-        }
-        windows.iter().for_each(Canvas::redraw);
-        c.redraw();
-        // The robot's card is in every view; the wiring's signals are not beside the model or the graphs.
-        detail.redraw();
-        if active {
-            sig.redraw();
-        }
-        if let Some(plot) = floating {
-            plot.redraw();
-        }
-    }
+    canvases.iter().for_each(Canvas::redraw);
     Ok(())
 }
 
 /// Shows at once what a click, a key or a choice changed.
 pub(crate) fn refresh_now() -> Result<()> {
     access(Screen::show_changes)?;
-    redraw()
+    redraw(Due {
+        scene: true,
+        rest: true,
+    })
 }
 
-/// Only start a session once the selected profile has finished loading.
+/// Only start a session once the preferences and the selected profile have
+/// finished loading.
 enum Startup {
-    Settings(Pending<sweepersim_gui_shared::Result<Settings>>),
+    Settings(Pending<sweepersim_gui_shared::Result<(Settings, Preferences)>>),
     Session(Opening),
 }
 
@@ -204,7 +208,23 @@ struct Starting {
     closing: bool,
     /// The window, which a message about the start belongs to.
     owner: HWND,
-    screen: Box<dyn FnOnce(Opened) -> Result<()>>,
+    win: Window,
+    kept: Preferences,
+    screen: Box<dyn FnOnce(Opened, Preferences) -> Result<()>>,
+}
+
+/// Open the window as large as it was left, within the screen.
+fn place(win: &Window, owner: HWND, kept: &Preferences) -> Result<()> {
+    let room = crate::screen_room();
+    let Some(frame) = kept.window.and_then(|frame| frame.within(&[room])) else {
+        return Ok(());
+    };
+    win.set_size(frame.width, frame.height);
+    centre(owner)?;
+    if frame.maximized {
+        win.set_state(naui_core::WindowState::Maximized);
+    }
+    Ok(())
 }
 thread_local! {static STARTING: RefCell<Option<Starting>> = const{RefCell::new(None)};}
 
@@ -216,7 +236,10 @@ fn start() -> Result<()> {
         let starting = slot.as_mut()?;
         let opened = match &starting.startup {
             Startup::Settings(pending) => match pending.take()? {
-                Ok(cfg) => {
+                Ok((cfg, kept)) => {
+                    // A failure leaves the window as it was made.
+                    let _ = place(&starting.win, starting.owner, &kept);
+                    starting.kept = kept;
                     starting.startup = Startup::Session(Opening::new(cfg));
                     return None;
                 }
@@ -225,11 +248,12 @@ fn start() -> Result<()> {
             Startup::Session(opening) => opening.take()?.1,
         };
         let starting = slot.take()?;
-        Some((starting.screen, starting.closing, starting.owner, opened))
+        let (screen, kept) = (starting.screen, starting.kept);
+        Some((screen, kept, starting.closing, starting.owner, opened))
     });
     match taken {
-        Some((screen, closing, _, Ok(opened))) => {
-            screen(opened)?;
+        Some((screen, kept, closing, _, Ok(opened))) => {
+            screen(opened, kept)?;
             if closing {
                 access(|s| {
                     s.host.close(Some(&mut s.sim));
@@ -238,8 +262,8 @@ fn start() -> Result<()> {
             }
             Ok(())
         }
-        Some((_, true, _, Err(_))) => exit(0),
-        Some((_, false, owner, Err(why))) => {
+        Some((_, _, true, _, Err(_))) => exit(0),
+        Some((_, _, false, owner, Err(why))) => {
             report(owner, &why);
             exit(1)
         }
@@ -276,21 +300,24 @@ fn tick() -> Result<()> {
     if STARTING.with(|slot| slot.borrow().is_some()) {
         return start();
     }
-    let mut finish = false;
+    // A tick that finds the screen busy draws and ends nothing.
+    let mut due = Some(Due::default());
     access(|s| {
-        finish = s.update()?;
+        due = s.update()?;
         Ok(())
     })?;
-    if !finish {
-        redraw()?;
+    if let Some(due) = due {
+        redraw(due)?;
     } else {
         if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
             s.close_tool_windows();
             s.close_map_windows();
             s.timer.Stop()?;
+            s.win.close();
+            // Waits until what is remembered is written.
+            drop(s);
             // The session is over and its files are closed.
             leave_if_library_stuck(0);
-            s.win.close();
         }
     }
     Ok(())
@@ -331,6 +358,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         let mut held = false;
         let _ = access(|s| {
             held = true;
+            s.remember_window();
             s.host.close(Some(&mut s.sim));
             Ok(())
         });
@@ -360,7 +388,8 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     let mode = test.clone();
     let settings = Pending::run(move || session_settings(mode.as_deref()));
     let (ui, window, started) = (ui.clone(), win.clone(), timer.clone());
-    let screen = Box::new(move |opened: Opened| {
+    let placed = win.clone();
+    let screen = Box::new(move |opened: Opened, kept: Preferences| {
         let parts = Parts {
             ui,
             win: window,
@@ -372,7 +401,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             compare_legend,
             timer: started,
         };
-        show_screen(parts, opened, test.as_deref(), preview)
+        show_screen(parts, opened, kept, test.as_deref(), preview)
     });
     let native = win.native_window().cast::<naui_winui3::IWindowNative>()?;
     // SAFETY: the window made above lives.
@@ -382,6 +411,8 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             startup: Startup::Settings(settings),
             closing: false,
             owner,
+            win: placed,
+            kept: Default::default(),
             screen,
         }))
     });
@@ -433,7 +464,13 @@ struct Parts {
     timer: DispatcherQueueTimer,
 }
 
-fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) -> Result<()> {
+fn show_screen(
+    parts: Parts,
+    opened: Opened,
+    kept: Preferences,
+    test: Option<&str>,
+    preview: bool,
+) -> Result<()> {
     let Parts {
         ui,
         win,
@@ -450,6 +487,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         inspector: None,
         analyzer: None,
         win,
+        awake: Default::default(),
         root,
         canvas,
         host: SessionHost::new(opened.session.config.repeat()),
@@ -475,8 +513,8 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         map_windows: Default::default(),
         compare_legend,
         scene_canvas: Default::default(),
-        refresh: Instant::now(),
-        shown_run: Default::default(),
+        refreshed: Instant::now(),
+        drawing: Default::default(),
         frames: 0,
         stage: Default::default(),
         drag: None,
@@ -489,13 +527,16 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         },
         preview: Default::default(),
         last: Instant::now(),
-        kept: Default::default(),
-        loaded_preferences: false,
+        kept,
+        // A self-test leaves what the person chose as it is.
+        saver: test
+            .is_none()
+            .then(|| Saver::new(Preferences::file_in(&config_folder()))),
         followed: [crate::dock::Followed::START; 2],
         compare,
     };
     screen.scene_canvas.load(opened.mesh);
-    screen.load_preferences();
+    screen.show_preferences()?;
     screen.drive_sliders()?;
     screen.select_view()?;
     if preview {
@@ -627,8 +668,9 @@ fn legend_canvas(ui: &Ui, root: &Grid) -> Result<Canvas> {
     Ok(legend)
 }
 
-/// The session the window opens with.
-fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<Settings> {
+/// The session the window opens with, and what is remembered.
+fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settings, Preferences)> {
+    let kept = || Preferences::load(&Preferences::file_in(&config_folder()));
     Ok(match test {
         Some("board") => {
             let location = std::env::var_os("SWEEPERSIM_BOARD_TEST_PROFILE")
@@ -638,13 +680,23 @@ fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<Setting
                 .ok_or_else(s::error_new_recording)?
                 .into();
             cfg.power = true;
-            cfg
+            (cfg, Preferences::default())
         }
-        Some(mode) => sweepersim_gui_shared::settings::fixture(mode)?,
-        // `--profile FILE` starts with saved board paths.
+        Some(mode) => (
+            sweepersim_gui_shared::settings::fixture(mode)?,
+            Preferences::default(),
+        ),
+        // `--profile FILE` starts with saved board paths, its scene among them.
         None => match std::env::args_os().skip_while(|a| a != "--profile").nth(1) {
-            Some(file) => Settings::load(std::path::Path::new(&file))?,
-            None => Settings::default_scene(),
+            Some(file) => (Settings::load(std::path::Path::new(&file))?, kept()),
+            None => {
+                let kept = kept();
+                let mut cfg = Settings::default_scene();
+                if let Some(scene) = kept.start_scene() {
+                    cfg.scene = scene;
+                }
+                (cfg, kept)
+            }
         },
     })
 }

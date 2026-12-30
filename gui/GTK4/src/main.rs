@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native GTK4 front end. Simulation, telemetry and session state live in Rust outside the toolkit.
 mod appended;
+mod awake;
 mod compare_window;
 mod controls;
 mod dock;
@@ -26,9 +27,10 @@ use draw::SceneView;
 use gtk::{gio, glib};
 use renderer::Camera;
 use std::borrow::Cow;
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 use sweepersim_gui_shared::channels;
 use sweepersim_gui_shared::parts::PanelKey;
+use sweepersim_gui_shared::preferences::{Preferences, Saver};
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{physics, robot_model, Opened, Session, SessionHost, Settings};
@@ -182,22 +184,40 @@ impl State {
 pub(crate) fn config_folder() -> PathBuf {
     PathBuf::from(glib::user_config_dir()).join("sweepersim")
 }
+fn preferences_file() -> PathBuf {
+    Preferences::file_in(&config_folder())
+}
 pub(crate) fn board_file() -> PathBuf {
     Settings::board_file(&config_folder())
 }
-fn parse() -> Result<(Settings, Option<String>), String> {
+/// The command line: the settings, the self-test asked for and whether the
+/// scene was named, which the last one must not replace then.
+struct Asked {
+    cfg: Settings,
+    check: Option<String>,
+    scene_named: bool,
+}
+
+fn parse() -> Result<Asked, String> {
     let mut args = std::env::args().skip(1);
     let mut cfg = Settings::default_scene();
     let mut check = None;
+    let mut scene_named = false;
     while let Some(key) = args.next() {
         let mut value = || {
             args.next()
                 .ok_or_else(|| format!("Missing value for {key}"))
         };
         match key.as_str() {
-            "--last-board" => cfg = Settings::load(&board_file())?,
+            "--last-board" => {
+                cfg = Settings::load(&board_file())?;
+                scene_named = true;
+            }
             "--robot" => cfg.robot = value()?,
-            "--scene" => cfg.scene = value()?.into(),
+            "--scene" => {
+                cfg.scene = value()?.into();
+                scene_named = true;
+            }
             "--library" => cfg.whole = value()?.into(),
             "--mcu" => cfg.mcu = value()?.into(),
             "--nav" => cfg.nav = value()?.into(),
@@ -232,7 +252,11 @@ fn parse() -> Result<(Settings, Option<String>), String> {
             }
         }
     }
-    Ok((cfg, check))
+    Ok(Asked {
+        cfg,
+        check,
+        scene_named,
+    })
 }
 /// Translations lie in `share/locale` of the prefix the program is installed in.
 #[cfg(target_os = "linux")]
@@ -248,7 +272,7 @@ fn translations() {
 fn main() -> glib::ExitCode {
     #[cfg(target_os = "linux")]
     translations();
-    let (cfg, check) = parse().unwrap_or_else(|e| {
+    let asked = parse().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)
     });
@@ -262,8 +286,38 @@ fn main() -> glib::ExitCode {
         .application_id("org.iot_liberator.SweeperSim")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    app.connect_activate(move |app| window::build(app, cfg.clone(), check.clone()));
+    // A self-test leaves what the person chose as it is.
+    let saver = asked
+        .check
+        .is_none()
+        .then(|| Arc::new(Saver::new(preferences_file())));
+    let writer = saver.clone();
+    app.connect_activate(move |app| {
+        let held = app.hold();
+        let (app, saver) = (app.clone(), writer.clone());
+        let mut cfg = asked.cfg.clone();
+        let (check, scene_named) = (asked.check.clone(), asked.scene_named);
+        widgets::off_thread(
+            move || {
+                let kept = match &check {
+                    Some(_) => Preferences::default(),
+                    None => Preferences::load(&preferences_file()),
+                };
+                if let Some(scene) = kept.start_scene().filter(|_| !scene_named) {
+                    cfg.scene = scene;
+                }
+                (cfg, check, kept)
+            },
+            move |(cfg, check, kept)| {
+                window::build(&app, cfg, check, kept, saver);
+                drop(held);
+            },
+        );
+    });
     let code = app.run_with_args(&["sweepersim-gtk"]);
+    if let Some(saver) = saver {
+        saver.finish();
+    }
     sweepersim_gui_shared::leave_if_library_stuck(0);
     code
 }

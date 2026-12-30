@@ -19,6 +19,11 @@ pub struct ToolWindow {
     analyzer_cursor: dock::AnalyzerCursor,
 }
 impl ToolWindow {
+    /// Open and not minimised.
+    pub(crate) fn shown(&self) -> bool {
+        self.win.is_visible() && self.win.state() != naui_core::WindowState::Minimized
+    }
+
     fn open(ui: &Ui, tool: Tool) -> Result<Self> {
         let analyzer = tool == Tool::Analyzer;
         let (title, w, h, markup) = if analyzer {
@@ -171,7 +176,7 @@ impl Screen {
     pub fn analyzer_window_plot(&self) -> Option<Canvas> {
         self.analyzer
             .as_ref()
-            .filter(|w| w.win.is_visible())
+            .filter(|w| w.shown())
             .and_then(|w| w.plot.clone())
     }
     pub fn close_tool_windows(&mut self) {

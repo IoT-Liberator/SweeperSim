@@ -77,6 +77,7 @@ fn items(robot: &gio::Menu, scenes: &gio::Menu) -> gio::Menu {
     menu.append_section(
         None,
         &section(&[
+            ("guide", s::menu_guide()),
             ("shortcuts", s::menu_shortcuts()),
             ("about", s::about_item(&s::app_name())),
             ("quit", s::menu_quit()),
@@ -448,6 +449,17 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     );
     let w = win.downgrade();
     actions.add(
+        "guide",
+        None,
+        Box::new(move || {
+            if let Some(w) = w.upgrade() {
+                let uri = sweepersim_gui_shared::guide_url();
+                gtk::UriLauncher::new(&uri).launch(Some(&w), gio::Cancellable::NONE, |_| {});
+            }
+        }),
+    );
+    let w = win.downgrade();
+    actions.add(
         "about",
         None,
         Box::new(move || {
@@ -460,10 +472,31 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
                     .license_type(gtk::License::Apache20)
                     .application_icon("org.iot_liberator.SweeperSim")
                     .website(sweepersim_gui_shared::REPOSITORY)
-                    .comments(s::about_family_short())
+                    .comments(format!(
+                        "{}\n\n{}",
+                        s::about_family_short(),
+                        s::about_license()
+                    ))
                     .build();
                 let robots: Vec<&str> = robot_model::ROBOTS.iter().map(|r| r.app_title).collect();
                 about.add_credit_section(Some(&s::about_robots()), &robots);
+                // A file of the package, which the portal opens from a Flatpak.
+                const NOTICES: &str = "sweepersim:notices";
+                about.add_link(&s::about_notices(), NOTICES);
+                let parent = w.downgrade();
+                about.connect_activate_link(move |_, uri| {
+                    if uri != NOTICES {
+                        return false;
+                    }
+                    let file = gio::File::for_path(sweepersim_gui_shared::notices());
+                    let window = parent.upgrade();
+                    gtk::FileLauncher::new(Some(&file)).launch(
+                        window.as_ref(),
+                        gio::Cancellable::NONE,
+                        |_| {},
+                    );
+                    true
+                });
                 about.present(Some(&w))
             }
         }),

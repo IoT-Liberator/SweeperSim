@@ -54,7 +54,7 @@ pub mod transfers;
 pub mod units;
 pub use opening::{standing, Opened, Opening, StandingWords};
 use paths::{beside, examples};
-pub use paths::{check_output, example, library, output, root, viewer};
+pub use paths::{check_output, example, library, notices, output, root, viewer};
 pub use session::Session;
 pub use session_host::SessionHost;
 pub use settings::{scenes, Settings};

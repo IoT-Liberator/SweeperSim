@@ -2,6 +2,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Native WinUI 3 host. All session and device state belongs to sweepersim-gui-shared.
 mod appended;
+mod awake;
 mod constants;
 mod dock;
 mod gpu;
@@ -9,8 +10,10 @@ mod input;
 mod map_windows;
 mod mcu_page;
 mod model_page;
+mod outside;
 mod panels;
 mod physics_page;
+mod refresh;
 mod remembered;
 mod scene_canvas;
 mod self_test;
@@ -36,7 +39,7 @@ use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    background::Pending, choices, parts::Removable, refresh::Stands, Opened, Session, SessionHost,
+    background::Pending, choices, parts::Removable, refresh::Due, Opened, Session, SessionHost,
     Settings,
 };
 use windows_core::{IInspectable, Interface, Result, HSTRING};
@@ -47,11 +50,12 @@ pub(crate) type Job = Box<dyn FnMut(&mut Screen) -> Result<bool>>;
 /// The toolbar's elements that the panels set. The bar takes its commands out
 /// of the tree while it moves them to its "…" menu or back, and only what is
 /// in the tree is found by its name: these are kept from the start.
-const TOOLBAR: [&str; 8] = [
+const TOOLBAR: [&str; 9] = [
     "Scenes",
     "Viewer",
     "Play",
     "PlayIcon",
+    "Stop",
     "Step",
     "PartBin",
     "PartCloth",
@@ -88,6 +92,7 @@ pub(crate) struct Screen {
     pub(crate) inspector: Option<tool_windows::ToolWindow>,
     pub(crate) analyzer: Option<tool_windows::ToolWindow>,
     pub(crate) win: Window,
+    pub(crate) awake: awake::Awake,
     pub(crate) root: Grid,
     pub(crate) canvas: Canvas,
     pub(crate) sim: Session,
@@ -119,9 +124,9 @@ pub(crate) struct Screen {
     pub(crate) physics_tick: u64,
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
-    pub(crate) refresh: Instant,
-    /// How the run stood when the panels last showed it.
-    pub(crate) shown_run: Stands,
+    /// When the panels were last shown.
+    pub(crate) refreshed: Instant,
+    pub(crate) drawing: refresh::Drawing,
     pub(crate) frames: usize,
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
@@ -131,9 +136,10 @@ pub(crate) struct Screen {
     pub(crate) script: Option<sweepersim_gui_shared::self_test::Script>,
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
     pub(crate) last: Instant,
-    /// The appearance and the scenes opened, and whether they have been read.
+    /// The appearance, the window and the scenes opened.
     pub(crate) kept: sweepersim_gui_shared::preferences::Preferences,
-    pub(crate) loaded_preferences: bool,
+    /// None in a self-test, which leaves them as they are.
+    pub(crate) saver: Option<sweepersim_gui_shared::preferences::Saver>,
     pub(crate) followed: [dock::Followed; 2],
     pub(crate) compare: [Canvas; 3],
     pub(crate) compare_legend: Canvas,
@@ -184,6 +190,7 @@ impl Screen {
         for mut job in std::mem::take(&mut self.jobs) {
             if job(self)? {
                 self.show_changes()?;
+                self.drawing.again();
             } else {
                 self.jobs.push(job);
             }
@@ -210,6 +217,8 @@ impl Screen {
             "OpenScene" => self.click("Sim")?,
             "OpenFile" => self.open_chooser()?,
             "Viewer" => self.open_viewer(),
+            "Guide" => self.open_guide(),
+            "Notices" => self.open_notices(),
             "StandingOpen" => self.open_chooser()?,
             "StandingRobot" => self.click("Settings")?,
             "KeyStart" => self.sim.key(PanelKey::Start),
@@ -265,7 +274,9 @@ impl Screen {
             .paint(p, s, self.scene_view, dark, density(&self.root));
         self.frames += 1;
     }
-    pub(crate) fn update(&mut self) -> Result<bool> {
+    /// One tick of the timer: returns what is to be drawn, and nothing once
+    /// the window is to close.
+    pub(crate) fn update(&mut self) -> Result<Option<Due>> {
         self.sim.poll();
         let delta = self.last.elapsed().as_secs_f64().min(0.1);
         self.last = Instant::now();
@@ -273,25 +284,42 @@ impl Screen {
             self.update_preview(delta)?;
         }
         if self.host.closed(Some(&self.sim)) {
-            return Ok(true);
+            self.awake.hold(false);
+            return Ok(None);
         }
         self.finish_jobs()?;
         self.start_pending()?;
-        if Stands::of(&self.sim) != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
+        if let Some(why) = self.saver.as_ref().and_then(|saver| saver.failure()) {
+            self.host.problem = why;
+        }
+        self.awake.hold(self.host.keeps_awake(Some(&self.sim)));
+        // Read while the inspector is open; what arrives is a change.
+        if self.inspector.is_some() && self.sim.config.power {
+            let _ = self.sim.electrical();
+        }
+        let Some(step) = self.test else {
+            let due = self.due(Instant::now())?;
+            if due.rest {
+                self.show_changes()?;
+            }
+            return Ok(Some(due));
+        };
+        // A self-test counts pictures: it draws at every tick.
+        if self.refreshed.elapsed().as_millis() > 145 {
             self.show_changes()?;
         }
-        if let Some(step) = self.test {
-            return self.test_step(step);
-        }
-        Ok(false)
+        let over = self.test_step(step)?;
+        Ok((!over).then_some(Due {
+            scene: true,
+            rest: true,
+        }))
     }
     /// The panels, the other windows and the title, as they are now.
     pub(crate) fn show_changes(&mut self) -> Result<()> {
         if self.view == MODEL {
             self.update_preview(0.)?;
         }
-        self.refresh = Instant::now();
-        self.shown_run = Stands::of(&self.sim);
+        self.refreshed = Instant::now();
         self.update_panels()?;
         self.refresh_tool_windows()?;
         self.refresh_map_windows()?;
@@ -320,6 +348,7 @@ impl Screen {
     }
     fn show_session(&mut self, opened: Opened) -> Result<()> {
         self.sim = opened.session;
+        self.drawing.sessions += 1;
         self.show("Placement", false)?;
         self.drive_sliders()?;
         self.scene_view = sweepersim_gui_shared::scene_view::SceneView::opening();

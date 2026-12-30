@@ -138,6 +138,7 @@ self_test.rs|external worker, UART0 echo, USART1, pause, resume, TLM2 and shutdo
 self_test.rs|board, scene mesh, movement, encoders, SLAM, IMU, UART, control and stop
 # Files and folders.
 paths.rs|Viewer
+paths.rs|Licenses
 RobotCommands.swift|Viewer
 RunRecording.swift|linux- .tlm
 # A key of the system's About panel.
