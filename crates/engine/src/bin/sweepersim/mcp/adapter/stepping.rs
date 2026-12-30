@@ -162,13 +162,17 @@ impl Adapter {
         let began = std::time::Instant::now();
         let outcome = self.rerun(&run, None, tick);
         // A run that crashed reproduces when it crashes the same way.
+        let opened = self.current.is_some();
         let same = self.current.as_ref().is_some_and(|live| digest_of(&live.record) == digest_of(&run.record));
         // The session made for the export is not a run of the client's.
         if let Some((_, id)) = self.retire() {
             self.runs.retain(|(name, _)| *name != id);
         }
         if !same {
-            let _ = std::fs::remove_file(&target);
+            // Without a session nothing was written: what is there is not ours.
+            if opened {
+                let _ = std::fs::remove_file(&target);
+            }
             outcome?;
             return Err(Fail::new("invalid_state", "The run no longer reproduces: a library or scene changed since.")
                 .hint("Record while the run is made: session_create record_inputs."));
