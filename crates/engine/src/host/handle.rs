@@ -563,6 +563,20 @@ impl Handle {
         }
     }
 
+    /// Take `status`, of a paused session, into its next run; its number.
+    fn begin_run(&self, mut status: MutexGuard<'_, Status>) -> u64 {
+        let serial = status.next_run;
+        status.next_run += 1;
+        status.run = Some(serial);
+        status.state = SessionState::Running;
+        status.metrics.running(true);
+        let committed = status.clock.committed;
+        drop(status);
+        self.shared.emit(committed, self.capabilities.event_timing, None, Event::State(SessionState::Running));
+        self.shared.pulse.beat();
+        serial
+    }
+
     fn admit_run(&self, key: SessionKey, request: RunUntil) -> SessionResult<RunTicket> {
         let RunUntil { deadline, reaching } = request;
         if let Some(milestone) = reaching.filter(|m| !self.capabilities.milestones.contains(m)) {
@@ -594,22 +608,19 @@ impl Handle {
                 DeadlineSupport::None => return unsupported("run_until", "no deadlines on this backend"),
             }
         }
-        let serial = status.next_run;
-        status.next_run += 1;
-        let ticket = RunTicket { session: status.key, serial: NonZeroU64::new(serial).unwrap() };
+        let ticket = |status: &Status, serial| RunTicket { session: status.key, serial: NonZeroU64::new(serial).unwrap() };
         if deadline == Some(committed) {
+            let serial = status.next_run;
+            status.next_run += 1;
+            let ticket = ticket(&status, serial);
             // Nothing to execute: complete at the current frontier.
             let report = stop_report(StopReason::Deadline, status.clock.clone());
             status.runs.push_back((serial, report.clone()));
             status.last_stop = Some(report);
             return Ok(ticket);
         }
-        status.run = Some(serial);
-        status.state = SessionState::Running;
-        status.metrics.running(true);
-        drop(status);
-        self.shared.emit(committed, self.capabilities.event_timing, None, Event::State(SessionState::Running));
-        self.shared.pulse.beat();
+        let ticket = ticket(&status, status.next_run);
+        self.begin_run(status);
         self.send(&control, Command::Run(request))?;
         Ok(ticket)
     }
@@ -926,19 +937,20 @@ impl Session for Handle {
             return unsupported("step", format!("{unit:?} is not a step unit of this backend"));
         }
         let control = lock(&self.control);
-        let mut status = self.check(key)?;
+        let status = self.check(key)?;
         if status.state != SessionState::Paused {
             return invalid_state(status.state, "steps start from a paused session");
         }
-        let serial = status.next_run;
-        status.next_run += 1;
-        status.run = Some(serial);
-        status.state = SessionState::Running;
-        status.metrics.running(true);
-        drop(status);
+        let serial = self.begin_run(status);
         self.send(&control, Command::Step { count })?;
         drop(control);
-        let status = self.wait(self.shared.status(), |s| s.run != Some(serial));
+        let watch = &self.shared.watch;
+        let status = self.wait(self.shared.status(), |s| s.run != Some(serial) || watch.overdue().is_some());
+        if status.run == Some(serial) {
+            if let Some(why) = watch.overdue() {
+                return Err(SessionError::InvalidState { state: Some(status.state), detail: why });
+            }
+        }
         status
             .runs
             .iter()
