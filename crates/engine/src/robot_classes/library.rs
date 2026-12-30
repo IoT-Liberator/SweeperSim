@@ -323,6 +323,6 @@ impl RunningRobot for LibraryRobot {
     fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), Error> {
         let at = VirtualTime(self.engine.ms() * MS);
         self.console(at, true, out);
-        Ok(())
+        self.engine.keep_storage()
     }
 }

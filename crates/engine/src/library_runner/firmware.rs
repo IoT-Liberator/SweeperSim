@@ -2,7 +2,7 @@
 //! The simulator's side of the firmware interface: one library loaded for one
 //! processor, its private copy, what it is told of the robot, and its steps.
 
-use sweepersim_error::Error;
+use sweepersim_error::{Context, Error};
 use super::loaded::{self, read, Loaded};
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
@@ -295,6 +295,15 @@ impl Firmware {
         &self.told.storage
     }
 
+    /// Write the flash to the file it is kept in, once.
+    pub(crate) fn keep_storage(&mut self) -> Result<(), Error> {
+        match self.keep.take() {
+            Some(keep) => std::fs::write(&keep, &self.told.storage)
+                .context(format_args!("cannot keep persistent storage in {}", keep.display())),
+            None => Ok(()),
+        }
+    }
+
     /// What the last step sent to the wire.
     pub(crate) fn sent(&self) -> &[u8] {
         &self.ports.sent
@@ -328,10 +337,9 @@ impl Drop for Firmware {
             // SAFETY: the state is from start, and this is its only stop.
             unsafe { stop(self.state) };
         }
-        if let Some(keep) = &self.keep {
-            if let Err(error) = std::fs::write(keep, &self.told.storage) {
-                eprintln!("sweepersim: cannot keep persistent storage: {error}");
-            }
+        // A run that ended without finishing has nobody left to answer.
+        if let Err(error) = self.keep_storage() {
+            eprintln!("sweepersim: {error}");
         }
     }
 }

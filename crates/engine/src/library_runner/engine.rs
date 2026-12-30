@@ -428,6 +428,11 @@ impl Engine {
 
     /// The lines firmware printed since the last call, with the processor;
     /// `end` says that the run is over.
+    /// Keep each processor's flash for the next session; the first failure.
+    pub(crate) fn keep_storage(&mut self) -> Result<(), Error> {
+        self.processors.iter_mut().map(Firmware::keep_storage).fold(Ok(()), Result::and)
+    }
+
     pub(crate) fn take_console(&mut self, end: bool) -> Vec<(String, Vec<u8>)> {
         self.processors
             .iter_mut()
