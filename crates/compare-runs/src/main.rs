@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `sweepersim-compare-runs BEFORE AFTER`: record the reference runs with two release builds
-//! and show where they differ (CONTRIBUTING.md). Exit 0: every run is the
-//! same; 1: one differs; 2: one did not run or recorded only part.
+//! `sweepersim-compare-runs BEFORE AFTER [TRAILERS]`: record the reference runs
+//! with two release builds and show where they differ (CONTRIBUTING.md).
+//! `TRAILERS` holds the change's `Recordings-change:` trailers, which declare
+//! the runs that may differ. Exit 0: no run differs, but for declared ones; 1:
+//! one differs; 2: one did not run or recorded only part.
 
 mod compare;
 #[path = "../../engine/tests/common/echo.rs"]

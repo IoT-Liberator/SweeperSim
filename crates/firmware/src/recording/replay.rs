@@ -496,22 +496,20 @@ fn start<'a>(table: &'a c::Firmware, robot: &Robot) -> Result<Running<'a>, Repla
     // SAFETY: the robot and what it points to outlive the replay.
     let state = unsafe { begin(&robot.robot, &mut error) };
     let said = error.split(|b| *b == 0).next().unwrap_or_default();
-    let running = Running {
+    // A failed start has no state, so there is nothing that `stop` may get;
+    // one that says why and has a state is stopped as `running` drops.
+    let running = (!state.is_null()).then(|| Running {
         table,
         state,
         values: vec![0.0; robot.counts.outputs],
-    };
-    if state.is_null() || !said.is_empty() {
-        if state.is_null() {
-            // A failed start has no state, so `stop` must not be called.
-            std::mem::forget(running);
-        }
+    });
+    let Some(running) = running.filter(|_| said.is_empty()) else {
         return Err(ReplayError::Library(format!(
             "{}: {}",
             robot.processor,
             String::from_utf8_lossy(said)
         )));
-    }
+    };
     Ok(running)
 }
 

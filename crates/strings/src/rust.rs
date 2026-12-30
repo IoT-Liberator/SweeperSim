@@ -207,11 +207,33 @@ impl Table {
             out += &format!("pub fn {}({}) -> String {{\n    {}\n}}\n", name(key), parameters(entry), filled(entry, &text));
         }
         if platform == Platform::Windows {
-            out += "\n/// Fills every `$(key)` of XAML markup.\npub fn xaml(markup: &str) -> String {\n    let mut parts = markup.split(\"$(\");\n    let mut out = parts.next().unwrap_or_default().to_string();\n    for part in parts {\n        let (key, rest) = part.split_once(')').unwrap_or((part, \"\"));\n        let text = match key {\n";
+            out += r##"
+/// Fills every `$(key)` of XAML markup.
+pub fn xaml(markup: &str) -> String {
+    let mut parts = markup.split("$(");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let (key, rest) = part.split_once(')').unwrap_or((part, ""));
+        let text = match key {
+"##;
             for (key, _) in self.entries.iter().filter(|(_, e)| e.args.is_empty()) {
                 out += &format!("            {key:?} => {}(),\n", name(key));
             }
-            out += "            _ => format!(\"$({key})\"),\n        };\n        for c in text.chars() {\n            match c {\n                '&' => out += \"&amp;\",\n                '<' => out += \"&lt;\",\n                '\"' => out += \"&quot;\",\n                _ => out.push(c),\n            }\n        }\n        out += rest;\n    }\n    out\n}\n";
+            out += r##"            _ => format!("$({key})"),
+        };
+        for c in text.chars() {
+            match c {
+                '&' => out += "&amp;",
+                '<' => out += "&lt;",
+                '"' => out += "&quot;",
+                _ => out.push(c),
+            }
+        }
+        out += rest;
+    }
+    out
+}
+"##;
         }
         out + &self.engine_lookup()
     }

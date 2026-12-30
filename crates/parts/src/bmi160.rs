@@ -252,7 +252,7 @@ impl Bmi160 {
         self.line = stream.irq_high.is_some_and(|active| active == rising);
         self.samples += 1;
         // An unserviced line must still deassert before the next conversion.
-        // Retain the prior half-period fallback in the absence of a DATA read.
+        // Without a DATA read it falls after half a period.
         let delta = if rising {
             period / 2
         } else {

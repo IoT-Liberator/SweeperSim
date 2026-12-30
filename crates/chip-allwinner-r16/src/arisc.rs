@@ -467,11 +467,11 @@ mod tests {
     #[test]
     fn rsb_register_pairs_reach_the_power_path_and_are_read_back_as_words() {
         let (mut a, mut low) = start();
-        assert!(!a.axp.dldo3_powered());
+        assert_eq!(a.axp.dldo3_mv(), 0);
         let enabled = u32::from(a.axp.read(0x12) | 0x20);
         let write = [0x10002, AXP_ADDRESS, 0x1217, 26, enabled];
         assert_eq!(poll(&mut a, &mut low, RSB_WRITE, &write), 0);
-        assert!(a.axp.dldo3_powered());
+        assert_ne!(a.axp.dldo3_mv(), 0);
         assert_eq!(
             poll(&mut a, &mut low, RSB_READ, &[0x10002, AXP_ADDRESS, 0x1712]),
             0
@@ -486,7 +486,7 @@ mod tests {
             poll(&mut a, &mut low, RSB_WRITE, &[0x10005, AXP_ADDRESS]),
             INVALID
         );
-        assert!(a.axp.dldo3_powered());
+        assert_ne!(a.axp.dldo3_mv(), 0);
     }
 
     #[test]

@@ -18,11 +18,12 @@ const LOGS: [&str; 11] = [
 /// Files without UI text: bone names and shader source of the 3D models, and
 /// the programs that check scene files from a terminal.
 const NOT_UI: [&str; 4] = ["MechanicsRig.swift", "RobotNodes.swift", "StudioFinish.swift", "scene_check.rs"];
+/// The markup files of the Windows app.
+const XAML: [&str; 4] = ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"];
 /// The names XAML gives its elements, which the code finds them by.
 fn element_names() -> BTreeSet<String> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui/WinUI3/src");
-    ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"]
-        .iter()
+    XAML.iter()
         .flat_map(|file| {
             let markup = std::fs::read_to_string(source.join(file)).unwrap();
             markup.split("x:Name=\"").skip(1).map(|name| name.split('"').next().unwrap().to_string()).collect::<Vec<_>>()
@@ -217,7 +218,7 @@ fn every_key_is_used() {
 fn markup_names_keys_of_the_table() {
     let gui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui");
     let table = sweepersim_strings::Table::load(&gui.join("strings")).unwrap();
-    for file in ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"] {
+    for file in XAML {
         let markup = std::fs::read_to_string(gui.join("WinUI3/src").join(file)).unwrap();
         table.check_references(file, &markup).unwrap();
     }

@@ -106,7 +106,6 @@ impl Robot {
     pub fn name(&self) -> &str {
         // SAFETY: the simulator keeps what the robot points to
         // valid and unchanged from start to stop.
-        // SAFETY: as in `name`.
         unsafe { text(self.0.name) }
     }
 

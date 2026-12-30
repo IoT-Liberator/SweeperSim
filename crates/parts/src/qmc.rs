@@ -81,10 +81,6 @@ impl Qmc {
         }
     }
 
-    pub fn min_mv(&self) -> u32 {
-        self.characteristics.min_mv
-    }
-
     pub fn power(&mut self, enabled: bool) {
         if self.powered != enabled {
             self.powered = enabled;

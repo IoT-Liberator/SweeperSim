@@ -17,7 +17,7 @@ pub const REFERENCE_MV: u32 = 1800;
 
 #[derive(Default)]
 pub struct Saradc {
-    inputs: [u32; 8],
+    inputs: [u32; crate::ADC_INPUTS as usize],
     data: u32,
     control: u32,
     delay: u32,

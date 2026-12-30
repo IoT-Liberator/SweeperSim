@@ -107,6 +107,15 @@ impl Icm43600 {
         accel.into_iter().chain(gyro).min()
     }
 
+    /// What the FIFO holds, in the unit the host asked for.
+    fn fifo_count(&self) -> usize {
+        if self.register(INTERFACE_CONFIG) & COUNT_IN_PACKETS != 0 {
+            self.fifo.len() / PACKET
+        } else {
+            self.fifo.len()
+        }
+    }
+
     /// Temperature, accelerometer and gyroscope, high bytes first.
     fn sample(&self) -> [u8; 14] {
         let range = |config| self.register(config) >> 5 & 3;
@@ -143,11 +152,7 @@ impl Icm43600 {
             }
             let watermark = usize::from(self.register(WATERMARK_LOW))
                 | usize::from(self.register(WATERMARK_HIGH) & 0x0f) << 8;
-            let held = if self.register(INTERFACE_CONFIG) & COUNT_IN_PACKETS != 0 {
-                self.fifo.len() / PACKET
-            } else {
-                self.fifo.len()
-            };
+            let held = self.fifo_count();
             if held >= watermark.max(1) {
                 self.status |= WATERMARK_REACHED;
                 pulse |= self.register(INTERRUPT_SOURCE) & WATERMARK_REACHED != 0;
@@ -210,11 +215,7 @@ impl Icm43600 {
             DATA_READY_STATUS => std::mem::take(&mut self.ready),
             DATA..DATA_END => self.sample()[usize::from(at - DATA)],
             FIFO_COUNT_HIGH | FIFO_COUNT_LOW => {
-                let count = if self.register(INTERFACE_CONFIG) & COUNT_IN_PACKETS != 0 {
-                    self.fifo.len() / PACKET
-                } else {
-                    self.fifo.len()
-                };
+                let count = self.fifo_count();
                 (count as u16).to_be_bytes()[usize::from(at - FIFO_COUNT_HIGH)]
             }
             FIFO_DATA => self.fifo.pop_front().unwrap_or(0xff),
