@@ -11,6 +11,7 @@ mod model_page;
 mod outside;
 mod panels;
 mod physics_page;
+mod refresh;
 mod remembered;
 mod scene_canvas;
 mod self_test;
@@ -36,7 +37,7 @@ use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    background::Pending, choices, parts::Removable, refresh::Stands, Opened, Session, SessionHost,
+    background::Pending, choices, parts::Removable, refresh::Due, Opened, Session, SessionHost,
     Settings,
 };
 use windows_core::{IInspectable, Interface, Result, HSTRING};
@@ -107,9 +108,9 @@ pub(crate) struct Screen {
     pub(crate) physics_tick: u64,
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
-    pub(crate) refresh: Instant,
-    /// How the run stood when the panels last showed it.
-    pub(crate) shown_run: Stands,
+    /// When the panels were last shown.
+    pub(crate) refreshed: Instant,
+    pub(crate) drawing: refresh::Drawing,
     pub(crate) frames: usize,
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
@@ -172,6 +173,7 @@ impl Screen {
         for mut job in std::mem::take(&mut self.jobs) {
             if job(self)? {
                 self.show_changes()?;
+                self.drawing.again();
             } else {
                 self.jobs.push(job);
             }
@@ -258,7 +260,9 @@ impl Screen {
             .paint(p, s, self.scene_view, ink, density(&self.root));
         self.frames += 1;
     }
-    pub(crate) fn update(&mut self) -> Result<bool> {
+    /// One tick of the timer: returns what is to be drawn, and nothing once
+    /// the window is to close.
+    pub(crate) fn update(&mut self) -> Result<Option<Due>> {
         self.sim.poll();
         let delta = self.last.elapsed().as_secs_f64().min(0.1);
         self.last = Instant::now();
@@ -267,7 +271,7 @@ impl Screen {
         }
         if self.host.closed(Some(&self.sim)) {
             self.awake.hold(false);
-            return Ok(true);
+            return Ok(None);
         }
         self.finish_jobs()?;
         self.start_pending()?;
@@ -275,21 +279,33 @@ impl Screen {
             self.host.problem = why;
         }
         self.awake.hold(self.host.keeps_awake(Some(&self.sim)));
-        if Stands::of(&self.sim) != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
+        // Read while the inspector is open; what arrives is a change.
+        if self.inspector.is_some() && self.sim.config.power {
+            let _ = self.sim.electrical();
+        }
+        let Some(step) = self.test else {
+            let due = self.due(Instant::now())?;
+            if due.rest {
+                self.show_changes()?;
+            }
+            return Ok(Some(due));
+        };
+        // A self-test counts pictures: it draws at every tick.
+        if self.refreshed.elapsed().as_millis() > 145 {
             self.show_changes()?;
         }
-        if let Some(step) = self.test {
-            return self.test_step(step);
-        }
-        Ok(false)
+        let over = self.test_step(step)?;
+        Ok((!over).then_some(Due {
+            scene: true,
+            rest: true,
+        }))
     }
     /// The panels, the other windows and the title, as they are now.
     pub(crate) fn show_changes(&mut self) -> Result<()> {
         if self.view == MODEL {
             self.update_preview(0.)?;
         }
-        self.refresh = Instant::now();
-        self.shown_run = Stands::of(&self.sim);
+        self.refreshed = Instant::now();
         self.update_panels()?;
         self.refresh_tool_windows()?;
         self.refresh_map_windows()?;
@@ -318,6 +334,7 @@ impl Screen {
     }
     fn show_session(&mut self, opened: Opened) -> Result<()> {
         self.sim = opened.session;
+        self.drawing.sessions += 1;
         self.show("Placement", false)?;
         self.drive_sliders()?;
         self.scene_view = sweepersim_gui_shared::scene_view::SceneView::opening();

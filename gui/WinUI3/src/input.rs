@@ -8,6 +8,7 @@ use naui_windows::Canvas;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
+use naui_winui3::Microsoft::UI::Xaml::Controls::TextChangedEventHandler;
 use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler};
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::shortcuts::Command;
@@ -290,6 +291,21 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
     }
     for name in ["Seek", "Review"] {
         connect_slider(root, name)?;
+    }
+    // What the settings page says of a file follows what is typed.
+    for name in [
+        "ScenePath",
+        "WholePath",
+        "McuPath",
+        "NavPath",
+        "FlashPath",
+        "BootPath",
+        "KernelPath",
+        "LinuxImagePath",
+        "RecordPath",
+    ] {
+        get::<TextBox>(root, name)?
+            .TextChanged(&TextChangedEventHandler::new(|_, _| refresh_now()))?;
     }
     get::<NavigationView>(root, "Nav")?.SelectionChanged(&TypedEventHandler::<
         NavigationView,

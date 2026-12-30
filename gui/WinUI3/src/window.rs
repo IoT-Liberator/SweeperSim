@@ -21,6 +21,7 @@ use sweepersim_gui_shared::channels::{data, default_row, Row};
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::preferences::{Preferences, Saver};
+use sweepersim_gui_shared::refresh::Due;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
@@ -151,46 +152,46 @@ pub(crate) fn filled(markup: String) -> String {
     markup
 }
 
-/// Draws the surfaces in view. A canvas draws while it is asked to, so the
-/// screen is not borrowed then.
-fn redraw() -> Result<()> {
-    let mut next = None;
+/// Draws what is due of the surfaces on the screen. A canvas draws while it is
+/// asked to, so the screen is not borrowed then.
+fn redraw(due: Due) -> Result<()> {
+    let mut canvases = Vec::new();
     access(|s| {
-        next = Some((
-            s.canvas.clone(),
-            s.signals.clone(),
-            s.detail.clone(),
-            !s.beside_column(),
-            s.analyzer_window_plot(),
-            s.comparing()?
-                .then(|| (s.compare.clone(), s.compare_legend.clone())),
-            s.map_window_plots(),
-        ));
+        let main = s.seen()[0];
+        if due.scene {
+            if main {
+                canvases.push(s.canvas.clone());
+            }
+            canvases.extend(s.map_window_plots());
+        }
+        if due.rest {
+            if main {
+                // The robot's card is in every view; the wiring's signals are
+                // not beside the model or the graphs.
+                canvases.push(s.detail.clone());
+                if !s.beside_column() {
+                    canvases.push(s.signals.clone());
+                }
+                if s.comparing()? {
+                    canvases.extend(s.compare.iter().cloned());
+                    canvases.push(s.compare_legend.clone());
+                }
+            }
+            canvases.extend(s.analyzer_window_plot());
+        }
         Ok(())
     })?;
-    if let Some((c, sig, detail, active, floating, compare, windows)) = next {
-        if let Some((maps, legend)) = compare {
-            maps.iter().for_each(Canvas::redraw);
-            legend.redraw();
-        }
-        windows.iter().for_each(Canvas::redraw);
-        c.redraw();
-        // The robot's card is in every view; the wiring's signals are not beside the model or the graphs.
-        detail.redraw();
-        if active {
-            sig.redraw();
-        }
-        if let Some(plot) = floating {
-            plot.redraw();
-        }
-    }
+    canvases.iter().for_each(Canvas::redraw);
     Ok(())
 }
 
 /// Shows at once what a click, a key or a choice changed.
 pub(crate) fn refresh_now() -> Result<()> {
     access(Screen::show_changes)?;
-    redraw()
+    redraw(Due {
+        scene: true,
+        rest: true,
+    })
 }
 
 /// Only start a session once the preferences and the selected profile have
@@ -299,13 +300,14 @@ fn tick() -> Result<()> {
     if STARTING.with(|slot| slot.borrow().is_some()) {
         return start();
     }
-    let mut finish = false;
+    // A tick that finds the screen busy draws and ends nothing.
+    let mut due = Some(Due::default());
     access(|s| {
-        finish = s.update()?;
+        due = s.update()?;
         Ok(())
     })?;
-    if !finish {
-        redraw()?;
+    if let Some(due) = due {
+        redraw(due)?;
     } else {
         if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
             s.close_tool_windows();
@@ -511,8 +513,8 @@ fn show_screen(
         map_windows: Default::default(),
         compare_legend,
         scene_canvas: Default::default(),
-        refresh: Instant::now(),
-        shown_run: Default::default(),
+        refreshed: Instant::now(),
+        drawing: Default::default(),
         frames: 0,
         stage: Default::default(),
         drag: None,

@@ -60,6 +60,11 @@ impl MapWindow {
         })
     }
 
+    /// Open and not minimised.
+    pub(crate) fn shown(&self) -> bool {
+        self.win.is_visible() && self.win.state() != naui_core::WindowState::Minimized
+    }
+
     pub(crate) fn set_theme(&self, theme: ElementTheme) -> Result<()> {
         self.root.SetRequestedTheme(theme)
     }
@@ -124,7 +129,7 @@ impl Screen {
     }
 
     pub fn map_window_plots(&self) -> Vec<Canvas> {
-        let open = self.map_windows.iter().flatten();
+        let open = self.map_windows.iter().flatten().filter(|w| w.shown());
         open.map(|w| w.canvas.clone()).collect()
     }
 
