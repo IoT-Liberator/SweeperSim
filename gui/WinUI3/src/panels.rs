@@ -245,17 +245,6 @@ impl Screen {
         self.show("MainLegend", view.main_brush)?;
         self.show("SideLegend", view.side_brush)
     }
-    pub fn ink(&self) -> Color {
-        if self
-            .root
-            .ActualTheme()
-            .is_ok_and(|t| t == ElementTheme::Dark)
-        {
-            Color::rgb(227, 230, 235)
-        } else {
-            Color::rgb(34, 40, 52)
-        }
-    }
     pub fn dark(&self) -> bool {
         self.root
             .ActualTheme()

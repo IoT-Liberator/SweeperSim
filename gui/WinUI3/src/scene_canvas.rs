@@ -79,7 +79,7 @@ impl SceneCanvas {
         p: &mut Painter,
         s: &Session,
         mut f: SceneView,
-        ink: Color,
+        dark: bool,
         density: f64,
     ) {
         let (w, h) = (p.width(), p.height());
@@ -87,7 +87,6 @@ impl SceneCanvas {
             return;
         }
         let pr = Projection::new(s, f, w, h);
-        let dark = ink == Color::rgb(227, 230, 235);
         let mesh = !self.mesh.is_empty() && matches!(f.map, 0 | 2);
         if mesh {
             let mat = pr.direct3d();

@@ -236,19 +236,16 @@ impl Screen {
         }
         let s = &self.sim;
         if self.view == MODEL {
-            let dark = self
-                .root
-                .ActualTheme()
-                .is_ok_and(|t| t == naui_winui3::Microsoft::UI::Xaml::ElementTheme::Dark);
+            let dark = self.dark();
             let density = density(&self.root);
             if let Err(e) = self.stage.render(p, s, self.preview, dark, density) {
                 self.host.problem = e;
             }
             return;
         }
-        let ink = self.ink();
+        let dark = self.dark();
         self.scene_canvas
-            .paint(p, s, self.scene_view, ink, density(&self.root));
+            .paint(p, s, self.scene_view, dark, density(&self.root));
         self.frames += 1;
     }
     pub(crate) fn update(&mut self) -> Result<bool> {
