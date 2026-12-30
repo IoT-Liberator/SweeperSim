@@ -273,9 +273,12 @@ fn bench(state: &Shared, win: &adw::ApplicationWindow) -> (gtk::Box, [gtk::Scale
     let b = bx(V, 6);
     b.append(&label(&s::bench_title(), "heading"));
     let r = bx(H, 6);
-    r.append(&combo(state, &strs(&choices::step_labels()), choices::STEP_AT_START as u32, |s, i| {
-        s.step = choices::STEPS[i as usize]
-    }));
+    r.append(&combo(
+        state,
+        &strs(&choices::step_labels()),
+        choices::STEP_AT_START as u32,
+        |s, i| s.step = choices::STEPS[i as usize],
+    ));
     r.append(&action(state, &s::cmd_step(), State::advance));
     b.append(&r);
     for (txt, key) in [

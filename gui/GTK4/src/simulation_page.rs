@@ -19,6 +19,7 @@ use sweepersim_gui_shared::drawing::{self, Ink};
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::scene_view::SceneView;
+use sweepersim_gui_shared::scene_view::MAP_BESIDE_SCENE;
 use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Session;
@@ -180,7 +181,8 @@ impl MapCard {
 
     fn show(&self, run: &Session, view: SceneView) {
         let (w, h) = (self.overlay.width().into(), self.overlay.height().into());
-        let card = drawing::inset(run, view, w, h).filter(|_| run.parts.map_mode(view.map) == 0);
+        let card = drawing::inset(run, view, w, h)
+            .filter(|_| run.parts.map_mode(view.map) == MAP_BESIDE_SCENE);
         self.buttons.set_visible(card.is_some());
         if self.at.replace(card) != card {
             self.overlay.queue_allocate();
@@ -207,7 +209,7 @@ pub(crate) fn scene_view(
         // With a mesh under it, the canvas leaves out what the mesh's renderer draws.
         let mut view = s.view;
         view.map = e.parts.map_mode(view.map);
-        view.solid = s.mesh_frames > 0 && !s.mesh.is_empty() && matches!(view.map, 0 | 2);
+        view.solid = s.mesh_frames > 0 && !s.mesh.is_empty() && view.takes_mesh();
         draw::scene(c, e, view, w, h, view.solid)
     });
     gestures(state, &canvas, false);

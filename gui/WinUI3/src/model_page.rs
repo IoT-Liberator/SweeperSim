@@ -3,6 +3,7 @@
 
 use crate::{get, Screen};
 use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
+use sweepersim_gui_shared::robot_model::Preset;
 use sweepersim_gui_shared::{robot_model, strings as s};
 use windows_core::Result;
 
@@ -18,7 +19,7 @@ impl Screen {
         let idx = robot_model::picked(choice);
         if self.stage.camera.model != idx {
             self.stage.camera.model = idx;
-            self.stage.camera.preset(0);
+            self.stage.camera.preset(Preset::Fit);
             self.preview.reset();
         }
         self.preview.advance(self.stage.camera, &self.sim, delta);
@@ -67,10 +68,10 @@ impl Screen {
     /// The buttons that turn and zoom the 3D Model; false for any other command.
     pub(crate) fn click_model(&mut self, cmd: &str) -> Result<bool> {
         match cmd {
-            "Top" => self.stage.camera.preset(1),
-            "Under" => self.stage.camera.preset(2),
-            "Label" if self.stage.has_plate() => self.stage.camera.preset(3),
-            "Fit" => self.stage.camera.preset(0),
+            "Top" => self.stage.camera.preset(Preset::Top),
+            "Under" => self.stage.camera.preset(Preset::Under),
+            "Label" if self.stage.has_plate() => self.stage.camera.preset(Preset::Label),
+            "Fit" => self.stage.camera.preset(Preset::Fit),
             "RotateLeft" => self.stage.camera.turn(-1, 0),
             "RotateRight" => self.stage.camera.turn(1, 0),
             "TiltUp" => self.stage.camera.turn(0, 1),

@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use sweepersim_gui_shared::robot_model::Preset;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{consoles, Session};
 
@@ -235,7 +236,7 @@ pub(crate) fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
                 gdk::Key::Down => cam.orbit(0., -12.),
                 gdk::Key::plus | gdk::Key::equal => cam.scale(1.25),
                 gdk::Key::minus => cam.scale(0.8),
-                gdk::Key::Home => cam.preset(0),
+                gdk::Key::Home => cam.preset(Preset::Fit),
                 _ => return glib::Propagation::Proceed,
             }
             glib::Propagation::Stop

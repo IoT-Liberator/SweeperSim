@@ -6,7 +6,7 @@ use crate::{
     board::Board,
     channels::{self, data, Row, Source, SOURCES},
     mcu_diagram::Hardware,
-    strings as s, text,
+    strings as s,
     transfers::Event,
     units, Session, HZ,
 };
@@ -531,7 +531,7 @@ impl Session {
                 .iter()
                 .map(|row| {
                     (
-                        &crate::text(&row.name),
+                        std::str::from_utf8(field(&row.name)).unwrap_or(""),
                         row.value,
                     )
                 })
@@ -637,6 +637,11 @@ impl Session {
             s::status_not_simulated()
         }
     }
+}
+
+/// The bytes of a row's name, which a zero byte ends.
+fn field(name: &[u8]) -> &[u8] {
+    name.split(|&b| b == 0).next().unwrap_or_default()
 }
 
 /// Rows as text, "no signal" where none is told.

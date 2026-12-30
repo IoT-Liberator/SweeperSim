@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main menu, the window's actions and their shortcuts.
 
-use crate::setup::{choose, settings};
 use crate::dock::Analyzer;
 use crate::inspector::show_inspector;
 use crate::scenes::Scenes;
+use crate::setup::{choose, settings};
 use crate::widgets::{off_thread, open_file, told};
 use crate::{Shared, State};
 use adw::prelude::*;
@@ -15,6 +15,7 @@ use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::robot_model;
+use sweepersim_gui_shared::robot_model::Preset;
 use sweepersim_gui_shared::shortcuts::{self, Command};
 use sweepersim_gui_shared::strings as s;
 
@@ -199,7 +200,7 @@ fn zoom_actions(actions: &Actions, st: &Shared, pages: &adw::ViewStack) {
             "zoom-fit",
             Command::ZoomFit,
             |s| s.view.reset(),
-            |s| s.camera.preset(0),
+            |s| s.camera.preset(Preset::Fit),
         ),
     ];
     for (name, command, scene, model) in zooms {

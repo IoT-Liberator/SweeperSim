@@ -214,7 +214,7 @@ impl Model {
         frame: &PhysicsRow,
         live: bool,
         seconds: [f64; 2],
-    ) -> Result<([Mat4; 18], bool)> {
+    ) -> Result<([Mat4; BONES.len()], bool)> {
         let neutral = PhysicsRow {
             model: self.id,
             ..Default::default()
@@ -266,20 +266,25 @@ impl Default for Camera {
         }
     }
 }
+/// The views of the 3D Model that a button or a key goes to.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Preset {
+    /// The view the page opens with.
+    Fit,
+    Top,
+    Under,
+    /// The rating plate, up close.
+    Label,
+}
+
 impl Camera {
-    pub fn preset(&mut self, mode: u32) {
-        self.plate = mode == 3;
-        self.yaw = if mode == 0 {
-            -0.83
-        } else if mode == 1 {
-            -PI
-        } else {
-            0.
-        };
-        self.tilt = match mode {
-            0 => 0.59,
-            1 => PI / 2.,
-            _ => -PI / 2.,
+    pub fn preset(&mut self, view: Preset) {
+        self.plate = view == Preset::Label;
+        (self.yaw, self.tilt) = match view {
+            Preset::Fit => (-0.83, 0.59),
+            Preset::Top => (-PI, PI / 2.),
+            Preset::Under => (0., -PI / 2.),
+            Preset::Label => (0., -PI / 2.),
         };
         self.zoom = if self.plate { 6. } else { 1. };
     }
@@ -303,10 +308,15 @@ impl Camera {
     }
 }
 
+// Places in the engine's list of bones, which is that of a model's joints.
+const BEAM: usize = 4;
+const STATION: usize = 12;
+const INDICATOR: usize = 15;
+
 pub struct Frame {
     pub camera: Mat4,
     pub eye: Vec3,
-    pub links: [Option<Mat4>; 18],
+    pub links: [Option<Mat4>; BONES.len()],
 }
 impl Camera {
     pub fn frame(
@@ -342,9 +352,9 @@ impl Camera {
         };
         let camera = projection(2. * (height / 2600.).atan(), aspect, 300., 3200.)
             * Mat4::look_at_rh(target + eye * 1300., target, eye.cross(right));
-        // The station's parts, on joint 12, are not the robot's.
+        // The station's parts are not the robot's.
         let links = std::array::from_fn(|j| {
-            (j != 12 && (beam || !matches!(j, 4 | 15))).then_some(poses[j])
+            (j != STATION && (beam || !matches!(j, BEAM | INDICATOR))).then_some(poses[j])
         });
         Ok(Frame { camera, eye, links })
     }
@@ -353,7 +363,7 @@ impl Model {
     /// The joints of the robot where the run has it in its scene, and of the
     /// station in the isometric view: each from the model's millimetres to the
     /// scene's metres, none for what is not there.
-    pub fn in_scene(&self, s: &crate::Session, iso: bool) -> Result<[Option<Mat4>; 18]> {
+    pub fn in_scene(&self, s: &crate::Session, iso: bool) -> Result<[Option<Mat4>; BONES.len()]> {
         let robot = Camera::default();
         let seconds = s.motion.stats().brush_seconds;
         let frame = robot.frame(self, 1., &s.motion.latest, s.running(), seconds, false)?;
@@ -366,7 +376,7 @@ impl Model {
         let world = placed(x, y, yaw);
         let mut links = frame.links.map(|link| link.map(|joint| world * joint));
         // A station's mesh is in the frame of its description.
-        links[12] = s.station().filter(|_| iso).map(|(_, at)| {
+        links[STATION] = s.station().filter(|_| iso).map(|(_, at)| {
             let [x, y, yaw] = at.map(|v| v as f32);
             placed(x, y, yaw)
         });

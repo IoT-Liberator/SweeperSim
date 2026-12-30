@@ -353,8 +353,8 @@ impl Screen {
     /// Record the MCU's transfers only while something shows them: the dock's
     /// analyzer (or its own window) and the MCU Focus counts.
     fn trace_while_shown(&mut self, parts: Parts) -> Result<()> {
-        let tabs = self.root.ActualWidth()? < COMPACT_WIDTH
-            || self.root.ActualHeight()? < SHORT_HEIGHT;
+        let tabs =
+            self.root.ActualWidth()? < COMPACT_WIDTH || self.root.ActualHeight()? < SHORT_HEIGHT;
         let docked =
             parts.logic_analyzer && self.view == SIM && (!tabs || self.pick("DockPage")? == 2);
         self.sim

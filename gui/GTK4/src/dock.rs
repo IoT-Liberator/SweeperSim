@@ -3,9 +3,8 @@
 
 use crate::draw;
 use crate::widgets::{
-    told,
     area, button, bx, check_button, combo, console, flex, horizontal, icon_button, label, pad,
-    scroll, slider, strs, Pane,
+    scroll, slider, strs, told, Pane,
 };
 use crate::Shared;
 use adw::prelude::*;
@@ -141,9 +140,12 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     logic_header.append(&check_button(state, &s::term_linux_cpu(), true, |s, b| {
         s.linux = b
     }));
-    logic_header.append(&combo(state, &strs(&choices::span_labels()), choices::SPAN_AT_START as u32, |s, i| {
-        s.analyzer_span = choices::span(i as usize)
-    }));
+    logic_header.append(&combo(
+        state,
+        &strs(&choices::span_labels()),
+        choices::SPAN_AT_START as u32,
+        |s, i| s.analyzer_span = choices::span(i as usize),
+    ));
     let expand = icon_button("view-fullscreen-symbolic", &s::analyzer_separate());
     let window_key = Command::AnalyzerWindow.label();
     expand.set_tooltip_text(Some(&s::cmd_tip(&s::analyzer_separate(), &window_key)));

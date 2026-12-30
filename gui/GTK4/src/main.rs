@@ -79,7 +79,8 @@ impl State {
             version: 0,
             mesh: Display::default(),
             preview: Default::default(),
-            step: sweepersim_gui_shared::choices::STEPS[sweepersim_gui_shared::choices::STEP_AT_START],
+            step: sweepersim_gui_shared::choices::STEPS
+                [sweepersim_gui_shared::choices::STEP_AT_START],
             physics_tick: u64::MAX,
             physics_span: physics::span_ticks(physics::default_span()),
             analyzer_cursor: u64::MAX,

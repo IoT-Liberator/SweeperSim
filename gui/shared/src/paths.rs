@@ -89,7 +89,9 @@ pub fn present(file: PathBuf) -> Result<PathBuf, String> {
     if file.is_file() {
         Ok(file)
     } else {
-        Err(crate::strings::error_missing_file(&file.display().to_string()))
+        Err(crate::strings::error_missing_file(
+            &file.display().to_string(),
+        ))
     }
 }
 /// The third-party notices of the program.

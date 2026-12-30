@@ -185,7 +185,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool, out: &m
         m.coloured(tri, cloth.map(|v| (f64::from(v) * shade) as u8));
     }
     // Before what lies on them: they are blended over the floor alone.
-    if f.robot && s.map.fitted() && f.map == 0 {
+    if f.robot && s.map.fitted() && f.map == crate::scene_view::MAP_BESIDE_SCENE {
         m.rooms(&s.map, TRAIL - 0.004);
     }
     if f.trail {

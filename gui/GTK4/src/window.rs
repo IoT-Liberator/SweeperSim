@@ -387,7 +387,11 @@ impl Ui {
             slots,
         } = &self.dock;
         let sidebar = &self.sidebar;
-        let widgets = [&self.consoles.linux_panel, &self.consoles.mcu_panel, &self.analyzer.logic];
+        let widgets = [
+            &self.consoles.linux_panel,
+            &self.consoles.mcu_panel,
+            &self.analyzer.logic,
+        ];
         let small = win.width() < 1090;
         let homeless = self.analyzer.logic.parent().is_none();
         if compact.replace(Some(small)) != Some(small) || homeless {
@@ -728,9 +732,14 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
         b.set_tooltip_text(Some(&title));
         header.pack_start(b);
     }
-    let speed = combo(state, &strs(&choices::speed_labels()), choices::real_time() as u32, |s, i| {
-        s.host.set_speed(i as usize, s.run.as_mut());
-    });
+    let speed = combo(
+        state,
+        &strs(&choices::speed_labels()),
+        choices::real_time() as u32,
+        |s, i| {
+            s.host.set_speed(i as usize, s.run.as_mut());
+        },
+    );
     header.pack_start(&speed);
     let root = adw::ToolbarView::new();
     root.add_top_bar(&header);
