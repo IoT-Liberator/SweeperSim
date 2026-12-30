@@ -7,7 +7,7 @@
 
 use sweepersim_error::Error;
 use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind, WorkerArgs};
-use sweepersim_worker_link::proto::{op, status, DrainReply, Payload};
+use sweepersim_worker_link::proto::{op, status, DrainReply};
 use sweepersim_worker_link::shm::Mapping;
 use sweepersim_worker_link::wake::Channel;
 use sweepersim_worker_link::{Envelope, Event, Host, IpcError, Profile, PushError, Region, Worker};
@@ -15,30 +15,9 @@ use std::collections::VecDeque;
 use std::io::Write;
 use std::time::Duration;
 
-pub const ECHO: u32 = 0x7001;
-pub const PRODUCE: u32 = 0x7002;
-pub const CONSUME: u32 = 0x7003;
-pub const DECIDE: u32 = 0x7004;
-pub const RAM_PATTERN: u32 = 0x7005;
-pub const HANG: u32 = 0x7006;
-pub const DOUBLE_REPLY: u32 = 0x7007;
-pub const BOGUS_REPLY: u32 = 0x7008;
-pub const CORRUPT_TAIL: u32 = 0x7009;
-pub const LIE_ABOUT_BACKLOG: u32 = 0x700a;
-pub const BUSY: u32 = 0x700b;
-pub const TEST_PROFILE: u32 = 0x7e57;
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Words {
-    a: u64,
-    b: u64,
-}
-
-// SAFETY: `repr(C)`, two `u64`: no padding, any bits are valid.
-unsafe impl Payload for Words {
-    const VERSION: u16 = 1;
-}
+#[path = "../../tests/test_protocol/mod.rs"]
+mod test_protocol;
+use test_protocol::*;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
