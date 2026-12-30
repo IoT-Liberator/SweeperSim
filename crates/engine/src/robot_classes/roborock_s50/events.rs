@@ -227,7 +227,6 @@ impl Reader {
             | Report::StartUnresolved
             | Report::ServicesUp { .. }
             | Report::RobotMap(_)
-            | Report::KernelMessage(_)
             | Report::Notice(_)
             | Report::ScannerTotals { .. }
             | Report::ExploreOk

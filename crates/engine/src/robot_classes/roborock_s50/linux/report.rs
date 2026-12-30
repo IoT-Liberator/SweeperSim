@@ -60,7 +60,6 @@ pub(crate) enum Report {
     RobotMap(String),
     /// The robot's own map as values, for which there is no line.
     MapRead(Box<super::MapRead>),
-    KernelMessage(String),
     /// What a chip says about itself.
     Notice(String),
     ScannerTotals { sent: u64, skipped: u64, rays: u64 },

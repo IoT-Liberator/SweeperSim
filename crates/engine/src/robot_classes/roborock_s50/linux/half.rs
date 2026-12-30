@@ -147,7 +147,6 @@ pub(crate) struct LinuxHalf {
     /// The guest helper's table, if the image runs `/mapx`.
     pub(super) maps: Option<GuestMaps>,
     pub(super) map_dump: Option<MapDump>,
-    pub(super) klog: Option<KlogGrep>,
     pub(super) robot_map: Option<RobotMap>,
     pub(super) robot_map_cost: PublishCost,
     /// The floor sensors a fault may name.
@@ -289,7 +288,6 @@ impl LinuxHalf {
             page_cache: PageCache::default(),
             maps: None,
             map_dump: if config.library.is_none() { MapDump::from_env() } else { None },
-            klog: if config.library.is_none() { KlogGrep::from_env() } else { None },
             robot_map: None,
             floors: config.robot.floor_names(),
             parts: config.robot.removable_parts().collect(),

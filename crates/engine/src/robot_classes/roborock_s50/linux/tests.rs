@@ -484,15 +484,6 @@ fn console_filters_follow_the_reference_patterns() {
 }
 
 #[test]
-fn kernel_lines_are_found_in_ram_once_and_format_strings_left_out() {
-    let klog = KlogGrep { pattern: b"BogoMIPS".to_vec(), at: 0 };
-    let mut ram = vec![0u8; 256];
-    let text = b"<6>Calibrating delay loop... 48.00 BogoMIPS (lpj=240000)\n<6>other\nCalibrating... %lu.%02lu BogoMIPS (lpj=%lu)\n<6>Calibrating delay loop... 48.00 BogoMIPS (lpj=240000)\n";
-    ram[10..10 + text.len()].copy_from_slice(text);
-    assert_eq!(klog.lines(&ram), ["<6>Calibrating delay loop... 48.00 BogoMIPS (lpj=240000)"]);
-}
-
-#[test]
 fn map_saving_is_seeded_right_after_the_data_partition_is_made() {
     let script = "#!/bin/sh\nmount -t tmpfs tmpfs /run\nmount -t tmpfs tmpfs /mnt/data\nstart-services\n";
     let seeded = String::from_utf8(seed_map_saving(script.as_bytes()).unwrap()).unwrap();

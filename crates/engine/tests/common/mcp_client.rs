@@ -89,7 +89,6 @@ impl Client {
             .args(["mcp", "--robot", "roborock_s50", "--robot", "roborock_s6_pure"])
             .args(["--robot", "xiaomi_mijia_g1_mjstg1"])
             .args(args)
-            .env_remove("SWEEPERSIM_MAP_DUMP")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

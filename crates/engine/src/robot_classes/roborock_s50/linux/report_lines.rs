@@ -134,7 +134,6 @@ pub(crate) fn line(report: &Report) -> String {
             let _ = write!(line, " busy={:.6} idle={:.6} host_us={}", maps.busy_s, maps.idle_s, maps.host_us);
             line
         }
-        Report::KernelMessage(text) => format!("KLOG {text}"),
         Report::ScannerTotals { sent, skipped, rays } => format!("LIDAR_FINAL sent={sent} skipped={skipped} rays={rays}"),
         Report::ExploreOk => "R16_OK explore".into(),
         Report::ExploreUnresolved(error) => {

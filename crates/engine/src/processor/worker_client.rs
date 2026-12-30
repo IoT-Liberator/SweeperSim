@@ -6,7 +6,7 @@
 //! process, its shared-memory segment and its pipes; dropping it ends the
 //! worker. Nothing here links or loads an emulator.
 
-use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind};
+use sweepersim_worker_link::endpoint::SpawnOptions;
 use sweepersim_worker_link::proto::{
     caps, op, status, BoardStatus, BoardText, Envelope, PointValue, QuantumReply, QuantumRequest, Value,
     WATCHED_POINTS,
@@ -84,10 +84,6 @@ pub(crate) struct Client {
     failed: Option<String>,
 }
 
-fn knob(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
-}
-
 impl Client {
     /// Start the worker, load `loads` into the guest's RAM, build the board
     /// `board` describes and look at the points of `watch`.
@@ -104,18 +100,6 @@ impl Client {
         opts.args = start.args;
         opts.ready_timeout = start.ready_timeout;
         opts.required_caps = caps::BOARD;
-        // Tuning knobs for measurements; the defaults (20 µs spins, then
-        // sleep) are the product's. Spinning longer trades a core for a few
-        // per cent of speed.
-        if let Some(wake) = knob("SWEEPERSIM_WORKER_WAKE") {
-            opts.wake = WakeKind::parse(&wake).ok_or("SWEEPERSIM_WORKER_WAKE must be pipe or address")?;
-        }
-        if let Some(spin) = knob("SWEEPERSIM_WORKER_SPIN_US") {
-            opts.worker_spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_WORKER_SPIN_US must be a number")?);
-        }
-        if let Some(spin) = knob("SWEEPERSIM_HOST_SPIN_US") {
-            opts.spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_HOST_SPIN_US must be a number")?);
-        }
         let file = opts.program.file_name().unwrap_or(opts.program.as_os_str()).to_string_lossy().into_owned();
         let call = waits::call(Message::WaitWorker { file: &file }.text());
         opts.give_up = call.give_up();
