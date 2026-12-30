@@ -45,6 +45,8 @@ const INPUT: u8 = 2;
 const OUTPUT: u8 = 3;
 /// Longest block and header.
 const LONGEST: u64 = 4 << 20;
+/// A block names its processor in one byte.
+const PROCESSORS: usize = 256;
 
 fn bad(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
@@ -436,7 +438,6 @@ impl Robot {
             .parse()
             .ok()
             .filter(|n| u64::from(*n) <= LONGEST)?;
-        let mut storage = vec![0; storage_bytes as usize].into_boxed_slice();
         let robot = c::Robot {
             size: size_of::<c::Robot>() as u32,
             storage_bytes,
@@ -453,7 +454,7 @@ impl Robot {
             inputs: inputs.as_ptr(),
             outputs: outputs.as_ptr(),
             ports: ports.as_ptr(),
-            storage: storage.as_mut_ptr(),
+            storage: std::ptr::null_mut(),
         };
         Some(Self {
             robot,
@@ -469,8 +470,17 @@ impl Robot {
             _inputs: inputs,
             _outputs: outputs,
             _ports: ports,
-            storage,
+            storage: Box::default(),
         })
+    }
+
+    /// The processor's flash, made when a library is about to get it.
+    fn storage(&mut self) -> &mut [u8] {
+        if self.storage.len() != self.robot.storage_bytes as usize {
+            self.storage = vec![0; self.robot.storage_bytes as usize].into_boxed_slice();
+            self.robot.storage = self.storage.as_mut_ptr();
+        }
+        &mut self.storage
     }
 
     /// The name of output, or of the port, at `index`.
@@ -552,16 +562,18 @@ impl<R: Read> Recording<R> {
         if u64::from(length) > LONGEST {
             return Err(bad("header too long"));
         }
-        let mut text = vec![0; length as usize];
-        input.read_exact(&mut text)?;
+        let text = exactly(&mut input, length.into(), "the header is cut off")?;
         let header: Vec<(String, String)> = String::from_utf8(text)
             .map_err(|_| bad("header is not text"))?
             .lines()
             .filter_map(|l| l.split_once('=').map(|(k, v)| (k.into(), v.into())))
             .collect();
-        let robots = (0..)
+        let robots: Vec<Robot> = (0..=PROCESSORS)
             .map_while(|processor| Robot::read(&header, processor))
             .collect::<io::Result<_>>()?;
+        if robots.len() > PROCESSORS {
+            return Err(bad("a damaged header"));
+        }
         Ok(Self {
             input,
             header,
@@ -657,8 +669,9 @@ impl<R: Read> Recording<R> {
                     let robot = &mut self.robots[index];
                     match kind {
                         STORAGE => {
-                            let used = block.len().min(robot.storage.len());
-                            robot.storage[..used].copy_from_slice(&block[..used]);
+                            let storage = robot.storage();
+                            let used = block.len().min(storage.len());
+                            storage[..used].copy_from_slice(&block[..used]);
                         }
                         INPUT => {
                             if last != Some(step) {
@@ -666,6 +679,7 @@ impl<R: Read> Recording<R> {
                                 replay.steps += 1;
                             }
                             if running[index].is_none() {
+                                robot.storage();
                                 running[index] = Some(start(table, robot)?);
                             }
                             let library = running[index].as_mut().ok_or("not started")?;
@@ -717,8 +731,7 @@ impl<R: Read> Recording<R> {
         {
             return Err(bad("a damaged block"));
         }
-        let mut bytes = vec![0; packed as usize];
-        self.input.read_exact(&mut bytes)?;
+        let bytes = exactly(&mut self.input, packed, "a block is cut off")?;
         let mut bytes = bytes.as_slice();
         let block = &mut previous[processor][usize::from(kind - 1)];
         block.resize(length as usize, 0);
@@ -739,6 +752,17 @@ impl<R: Read> Recording<R> {
         }
         Ok((processor, kind))
     }
+}
+
+/// The next `length` bytes. They are taken as they come, so that a length the
+/// file does not bear out asks for no more memory than the file holds.
+fn exactly(input: &mut impl Read, length: u64, short: &'static str) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    input.take(length).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != length {
+        return Err(bad(short));
+    }
+    Ok(bytes)
 }
 
 fn number(input: &mut impl Read) -> io::Result<u64> {
@@ -819,6 +843,8 @@ fn step_with(library: &mut Running, robot: &Robot, mut block: &[u8]) -> Option<V
         })
         .collect::<Option<Vec<_>>>()?;
     let (mut received, mut buffers) = (Vec::new(), Vec::new());
+    // What all ports of one step may send together.
+    let mut room = LONGEST;
     for _ in 0..robot.counts.ports {
         let count = u32::from_le_bytes(take(block)?) as usize;
         let (bytes, rest) = block.split_at_checked(count)?;
@@ -829,7 +855,8 @@ fn step_with(library: &mut Running, robot: &Robot, mut block: &[u8]) -> Option<V
             reserved: 0,
         });
         let capacity = u32::from_le_bytes(take(block)?);
-        buffers.push(vec![0u8; capacity.min(LONGEST as u32) as usize]);
+        room = room.checked_sub(capacity.into())?;
+        buffers.push(vec![0u8; capacity as usize]);
     }
     let mut send: Vec<_> = buffers
         .iter_mut()

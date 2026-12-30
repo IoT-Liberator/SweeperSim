@@ -116,12 +116,6 @@ impl LinuxHalf {
             *next_progress = wall + Duration::from_millis(350);
         }
         self.dump_maps(out)?;
-        if self.klog.as_ref().is_some_and(|klog| self.ticks() >= klog.at) {
-            let klog = self.klog.take().expect("checked");
-            for line in klog.lines(&self.chip.read(RAM.into(), RAM_SIZE)?) {
-                self.tell(out, Report::KernelMessage(line))?;
-            }
-        }
         self.publish_robot_map(out)?;
         Ok(!self.ended())
     }

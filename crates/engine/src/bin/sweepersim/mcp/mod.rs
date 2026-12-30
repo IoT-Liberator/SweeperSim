@@ -44,9 +44,6 @@ const PROMPTS: [(&str, &str, &str); 3] = [
 ];
 
 pub fn serve(args: &[String]) -> Exit {
-    if std::env::var_os("SWEEPERSIM_MAP_DUMP").is_some() {
-        return exit(2, "mcp requires map dumps to be disabled");
-    }
     let adapter = match Adapter::launch(args) {
         Ok(a) => a,
         Err(message) => return exit(2, message),

@@ -547,6 +547,9 @@ impl AppSession {
         let request = RunUntil { deadline: Some(deadline), ..RunUntil::default() };
         let ticket = self.session.run_until(info.key, request).sentence()?;
         while let RunProgress::Running(_) = self.session.poll_run(ticket).sentence()? {
+            if let Some(why) = self.session.shared().watch.overdue() {
+                return Err(why);
+            }
             std::thread::sleep(Duration::from_millis(1));
         }
         Ok(())

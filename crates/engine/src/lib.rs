@@ -30,6 +30,7 @@ pub mod session;
 mod library_runner;
 pub mod slam;
 mod tick;
+mod waits;
 mod warmup;
 mod world;
 #[cfg(test)]
@@ -58,6 +59,7 @@ pub use sweepersim_parts::bmi160::counts as imu_counts;
 pub use library_runner::register_library as registers;
 pub use slam::record as slam_record;
 pub use physics::duty_replay::replay_s50 as replay_duty;
+pub use waits::set_wait_limit;
 
 /// The version of this SweeperSim, as the file `VERSION` says: what every
 /// program and package shows.

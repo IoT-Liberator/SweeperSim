@@ -28,8 +28,7 @@ const CLOCK: tick::Clock = tick::Clock::new(24_000_000);
 
 /// Where the worker is.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, String> {
-    let variable = "SWEEPERSIM_HYPERVISOR_WORKER";
-    super::worker_client::locate("sweepersim-hypervisor-worker", explicit, variable, variable)
+    super::worker_client::locate("sweepersim-hypervisor-worker", explicit, "SWEEPERSIM_HYPERVISOR_WORKER")
 }
 
 /// The board and what it boots.

@@ -11,6 +11,8 @@ use crate::description::{Robot, Role};
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
 use sweepersim_firmware::c;
+use crate::waits;
+use std::sync::Arc;
 use crate::pins::{Board, IrEdge, Sensors};
 
 /// Size of each processor's flash.
@@ -113,6 +115,8 @@ pub(crate) struct Firmware {
     ports: Ports,
     role: Role,
     keep: Option<PathBuf>,
+    /// The library as the run waits for it.
+    call: Arc<waits::Call>,
     // Declared last: stop runs before the library goes.
     library: Loaded,
 }
@@ -158,8 +162,12 @@ impl Firmware {
         let outputs = names::outputs(seat.robot, seat.role);
         let told = Box::new(tell(seat, &inputs, &outputs));
         let mut error = [0; c::ERROR_BYTES];
+        let shown = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        let call = waits::call(Message::WaitLibrary { file: &shown }.text());
+        let waiting = call.enter();
         // SAFETY: what the robot points to stays until the value is dropped.
         let state = unsafe { start(&told.robot, &mut error) };
+        drop(waiting);
         let said = sentence(&error);
         let mut firmware = Self {
             processor: seat.processor.into(),
@@ -174,6 +182,7 @@ impl Firmware {
             state,
             told,
             keep: None,
+            call,
             library: loaded,
         };
         if state.is_null() || !said.is_empty() {
@@ -246,7 +255,9 @@ impl Firmware {
             if let Some((tape, slot)) = &mut record {
                 tape.input(*slot, &input, send.as_ptr())?;
             }
+            let waiting = self.call.enter();
             let code = step(self.state, &input, &mut output, &mut error);
+            drop(waiting);
             if let Some((tape, slot)) = &mut record {
                 tape.output(*slot, &output, code, &error)?;
             }
@@ -316,6 +327,7 @@ impl Drop for Firmware {
     fn drop(&mut self) {
         // Stop is owed for every start that returned a state.
         if let (false, Some(stop)) = (self.state.is_null(), self.library.table.stop) {
+            let _waiting = self.call.enter();
             // SAFETY: the state is from start, and this is its only stop.
             unsafe { stop(self.state) };
         }

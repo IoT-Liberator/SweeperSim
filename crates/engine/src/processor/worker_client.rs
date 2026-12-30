@@ -6,36 +6,35 @@
 //! process, its shared-memory segment and its pipes; dropping it ends the
 //! worker. Nothing here links or loads an emulator.
 
-use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind};
+use sweepersim_worker_link::endpoint::SpawnOptions;
 use sweepersim_worker_link::proto::{
     caps, op, status, BoardStatus, BoardText, Envelope, PointValue, QuantumReply, QuantumRequest, Value,
     WATCHED_POINTS,
 };
 use sweepersim_worker_link::{Event, Host, Profile, PushError, RamWords};
+use crate::{messages::Message, waits};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Where a worker's program `name` is: `explicit` (given by `option`), then the
-/// environment variable `variable`, then next to the running executable (beside
+/// Where a worker's program `name` is: `explicit`, then the environment
+/// variable `variable`, then next to the running executable (beside
 /// `sweepersim` in `target/release`; `Contents/MacOS` in the app bundle).
-pub(crate) fn locate(name: &str, explicit: Option<&Path>, option: &str, variable: &str) -> Result<PathBuf, String> {
+pub(crate) fn locate(name: &str, explicit: Option<&Path>, variable: &str) -> Result<PathBuf, String> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let (path, source) = if let Some(path) = explicit {
-        (path.to_owned(), option)
+    let path = if let Some(path) = explicit {
+        path.to_owned()
     } else if let Some(path) = std::env::var_os(variable) {
-        (PathBuf::from(path), variable)
+        PathBuf::from(path)
     } else {
-        let exe = std::env::current_exe().map_err(|e| format!("cannot locate {file}: {e}"))?;
-        let dir = exe.parent().ok_or_else(|| format!("cannot locate {file} next to {}", exe.display()))?;
-        (dir.join(&file), "next to the executable")
+        // A process that cannot say where it is looks where it was started.
+        std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(&file))).unwrap_or_else(|| (&file).into())
     };
+    let shown = path.display().to_string();
     match std::fs::metadata(&path) {
         Ok(meta) if meta.is_file() => Ok(path),
-        Ok(_) => Err(format!("{file} at {} ({source}) is not a file", path.display())),
-        Err(e) => Err(format!(
-            "{file} not found at {} ({source}): {e}; build the worker or pass {option} PATH",
-            path.display()
-        )),
+        Ok(_) => Err(Message::WorkerNotAFile { file: &file, path: &shown }.text()),
+        Err(e) => Err(Message::WorkerMissing { file: &file, path: &shown, why: &e.to_string() }.text()),
     }
 }
 
@@ -63,6 +62,8 @@ pub(crate) struct Start {
 pub(crate) struct Client {
     host: Host,
     program: String,
+    /// The worker as the run waits for it.
+    call: Arc<waits::Call>,
     /// What the guest starts from, kept for its reset: `(RAM offset, bytes)`
     /// and the board's text.
     loads: Vec<(usize, Vec<u8>)>,
@@ -83,10 +84,6 @@ pub(crate) struct Client {
     failed: Option<String>,
 }
 
-fn knob(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
-}
-
 impl Client {
     /// Start the worker, load `loads` into the guest's RAM, build the board
     /// `board` describes and look at the points of `watch`.
@@ -103,20 +100,14 @@ impl Client {
         opts.args = start.args;
         opts.ready_timeout = start.ready_timeout;
         opts.required_caps = caps::BOARD;
-        // Tuning knobs for measurements; the defaults (20 µs spins, then
-        // sleep) are the product's. Spinning longer trades a core for a few
-        // per cent of speed.
-        if let Some(wake) = knob("SWEEPERSIM_WORKER_WAKE") {
-            opts.wake = WakeKind::parse(&wake).ok_or("SWEEPERSIM_WORKER_WAKE must be pipe or address")?;
-        }
-        if let Some(spin) = knob("SWEEPERSIM_WORKER_SPIN_US") {
-            opts.worker_spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_WORKER_SPIN_US must be a number")?);
-        }
-        if let Some(spin) = knob("SWEEPERSIM_HOST_SPIN_US") {
-            opts.spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_HOST_SPIN_US must be a number")?);
-        }
+        let file = opts.program.file_name().unwrap_or(opts.program.as_os_str()).to_string_lossy().into_owned();
+        let call = waits::call(Message::WaitWorker { file: &file }.text());
+        opts.give_up = call.give_up();
+        let waiting = call.enter();
         let host = Host::spawn(&opts).map_err(|e| format!("{program}: {e}"))?;
+        drop(waiting);
         let mut client = Self {
+            call,
             host,
             program,
             loads,
@@ -148,8 +139,10 @@ impl Client {
             ram[*offset..end].copy_from_slice(bytes);
         }
         self.host.set_generation(self.host.generation() + 1);
+        let waiting = self.call.enter();
         let reply = self.host.call(op::INIT, &self.board).map_err(|e| e.to_string())?;
         self.status = Self::check(reply, "INIT")?.get();
+        drop(waiting);
         // What stands on the watched points before the first quantum.
         self.values.clear();
         for at in 0..self.watch.len() {
@@ -169,12 +162,14 @@ impl Client {
 
     /// Put on a point what a quantum cannot carry, such as a whole scan.
     pub fn set_point(&mut self, point: u32, value: &Value) -> Result<(), String> {
+        let _waiting = self.call.enter();
         let reply = self.host.call(op::SET_POINT, &PointValue::new(point, value)).map_err(|e| e.to_string())?;
         Self::check(reply, "SET_POINT").map(|_| ())
     }
 
     fn get_point(&mut self, point: u32) -> Result<Value, String> {
         let request = PointValue::new(point, &Value::Open);
+        let _waiting = self.call.enter();
         let reply = self.host.call(op::GET_POINT, &request).map_err(|e| e.to_string())?;
         let value = Self::check(reply, "GET_POINT")?.get::<PointValue>().value();
         value.ok_or_else(|| "GET_POINT: a value of an unknown kind".into())
@@ -253,6 +248,7 @@ impl Client {
                 // No guest time passes, and the lines are raised by the
                 // quantum exactly as if every byte had come at once.
                 self.stats.saturated += 1;
+                let _waiting = self.call.enter();
                 let reply = self.host.call_empty(op::DELIVER).map_err(|e| e.to_string())?;
                 Self::check(reply, "DELIVER")?;
             }
@@ -269,6 +265,7 @@ impl Client {
     /// The worker's decision (slice or sleep) for a quantum begun with
     /// `NOTIFY_DECISION`; `None` if it replied without one.
     pub fn decision(&mut self) -> Result<Option<u32>, String> {
+        let _waiting = self.call.enter();
         self.host.wait_decision().map_err(|e| e.to_string())
     }
 
@@ -277,6 +274,7 @@ impl Client {
         if let Some(why) = self.failed.take() {
             return Err(why);
         }
+        let _waiting = self.call.enter();
         let reply = self.host.wait_reply().map_err(|e| e.to_string())?;
         let reply: QuantumReply = Self::check(reply, "RUN_QUANTUM")?.get();
         if let Some(began) = self.posted.take() {
@@ -296,5 +294,17 @@ impl Client {
         self.stats.saturated += drains;
         self.status.tx_overflow = 0;
         Ok(reply)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_worker_is_named_with_what_to_do() {
+        let why = locate("sweepersim-some-worker", Some(Path::new("/nowhere/x")), "UNSET").unwrap_err();
+        assert!(why.starts_with("sweepersim-some-worker") && why.contains("/nowhere/x"), "{why}");
+        assert!(why.contains("Install SweeperSim again"), "{why}");
     }
 }

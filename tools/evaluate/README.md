@@ -7,6 +7,9 @@ vendor software builds. They need your own firmware and Linux images
 `SWEEPERSIM_LINUX_DIR`, by default two levels above the firmware image. A run is 15 virtual minutes; results go to
 `target/validate/` (`SWEEPERSIM_RUN_ROOT`).
 
+`SWEEPERSIM_MAP_DUMP=DIR` makes the S50's session write its maps to DIR every
+`SWEEPERSIM_MAP_EVERY` virtual seconds (30 if not given); `run_once.sh` sets both.
+
 | Script | What it does |
 | --- | --- |
 | `run_once.sh LABEL BINARY [options]` | One headless run of the scene in `SWEEPERSIM_SCENE`, with its events (`run.ndjson`) and map dumps |

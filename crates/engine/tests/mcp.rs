@@ -44,7 +44,6 @@ impl Client {
             command.arg("--processor").arg(format!("all=library:{}", alias.0.display()));
         }
         let mut proc = command
-            .env_remove("SWEEPERSIM_MAP_DUMP")
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

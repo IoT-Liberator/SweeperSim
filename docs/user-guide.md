@@ -217,6 +217,8 @@ The headless tools are separate ([how to call them](#the-command-line-in-the-pac
 | `--command-at TIME ID` | Give the command `clean` or `dock` at a virtual time, such as `--command-at 2m clean`; repeatable. A command given before the robot's programs listen is lost |
 | `commands = ["2m clean"]` | The same in a `--config` file, under `[run]` |
 
+`SWEEPERSIM_UNICORN_WORKER` and `SWEEPERSIM_HYPERVISOR_WORKER` give the path of an emulator's worker program that is not beside `sweepersim` or in the app. `--unicorn-worker` wins over the variable.
+
 ### Repeated runs
 
 One cleaning compared with one says little: with another noise seed the robot drives another way. `sweepersim repeat` does the same run with seeds 1..N, one after another (`--jobs J` for J at a time), and prints each run's figures with their median, smallest and largest:

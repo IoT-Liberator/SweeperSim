@@ -10,6 +10,8 @@
 
 use super::{pulse::Pulse, session_loop::RobotPlan, store::EventStore};
 use crate::library_runner::stuck_library;
+use crate::waits::Watch;
+use crate::messages::Message;
 use crate::observe::{readouts::Readouts, telemetry::Recorder};
 use crate::processor::{Inspect, Inspected};
 use crate::session::*;
@@ -134,6 +136,8 @@ pub(crate) struct Shared {
     pub store: Mutex<EventStore>,
     /// Beats whenever a reader may find something new.
     pub pulse: Pulse,
+    /// The calls of the run into workers and libraries.
+    pub(crate) watch: Arc<Watch>,
 }
 
 /// Wall span of `MetricsQuery::Latest`.
@@ -186,6 +190,7 @@ impl Shared {
             changed: Condvar::new(),
             store: Mutex::new(EventStore::new(key, event_limit, processors)),
             pulse: Pulse::default(),
+            watch: Arc::default(),
         }
     }
 
@@ -195,6 +200,15 @@ impl Shared {
 
     pub(crate) fn store(&self) -> MutexGuard<'_, EventStore> {
         lock(&self.store)
+    }
+
+    /// A sentence of the engine's own, at where the run stands.
+    pub(crate) fn say(&self, sentence: String) {
+        let at = self.status().clock.committed;
+        self.emit(at, StampTiming::Exact, None, Event::Log(sentence));
+        // Whoever waits for the run looks at the watch again.
+        self.changed.notify_all();
+        self.pulse.beat();
     }
 
     pub(crate) fn emit(&self, time: VirtualTime, timing: StampTiming, local: Option<LocalTicks>, event: Event) {
@@ -226,6 +240,11 @@ impl Shared {
     /// End the active run, or record a terminal state, and wake waiters.
     pub(crate) fn land(&self, state: SessionState, report: StopReport, timing: StampTiming) {
         let mut status = self.status();
+        // What a run that was ended without a library says later changes nothing.
+        let ended = matches!(status.state, SessionState::Stopped | SessionState::Failed);
+        if ended && self.watch.given_up().is_some() {
+            return;
+        }
         status.clock = report.clock.clone();
         status.metrics.running(false);
         status.metrics.sample(report.clock.committed.0);
@@ -257,6 +276,8 @@ impl Shared {
     }
 
     pub(crate) fn fail(&self, backend: &str, detail: String, clock: Clock) {
+        // A worker ended on the user's word fails for that reason.
+        let detail = self.watch.given_up().unwrap_or(detail);
         let error = SessionError::BackendFailure { backend: backend.into(), detail: detail.clone() };
         self.emit(clock.committed, StampTiming::Exact, None, Event::Log(format!("{backend} failed: {detail}")));
         self.land(SessionState::Failed, stop_report(StopReason::Failed(error), clock), StampTiming::Exact);
@@ -286,6 +307,9 @@ impl Shared {
     }
 }
 
+/// How long a run is given to fail once its worker has been ended.
+const LET_GO: Duration = Duration::from_secs(2);
+
 /// Marks the end of an owner thread on every path, a panic included, so
 /// that no caller waits for an owner that is gone.
 pub(crate) struct OwnerExit<'a> {
@@ -297,7 +321,7 @@ impl Drop for OwnerExit<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
             let clock = self.shared.status().clock.clone();
-            self.shared.fail(self.backend, "the backend owner panicked".into(), clock);
+            self.shared.fail(self.backend, Message::RunBroke.text(), clock);
         }
         self.shared.finished();
     }
@@ -306,6 +330,8 @@ impl Drop for OwnerExit<'_> {
 struct Control {
     mailbox: Option<mpsc::Sender<Command>>,
     owner: Option<JoinHandle<()>>,
+    /// An owner thread was left to a call that does not return.
+    abandoned: bool,
     /// Inputs admitted before `start`.
     early: Vec<(u64, Injection)>,
     telemetry: Option<Recorder>,
@@ -399,6 +425,7 @@ impl Handle {
             control: Mutex::new(Control {
                 mailbox: None,
                 owner: None,
+                abandoned: false,
                 early: Vec::new(),
                 telemetry: parts.telemetry,
             }),
@@ -565,8 +592,40 @@ impl Handle {
             let _ = mailbox.send(Command::Stop);
         }
         if let Some(owner) = control.owner.take() {
-            let _ = stuck_library::join(owner);
+            let status = self.wait(self.shared.status(), |s| s.finished || self.shared.watch.overdue().is_some());
+            let finished = status.finished;
+            drop(status);
+            if finished || self.give_up(control) {
+                let _ = stuck_library::join(owner);
+            }
         }
+    }
+
+    /// Stop waiting for the call that is overdue. A worker is ended and its
+    /// run fails on its own thread; a call into a library cannot be ended, so
+    /// its thread is left to it and the run ends here. False once it is left:
+    /// otherwise the owner thread ends by itself and can be joined.
+    fn give_up(&self, control: &mut Control) -> bool {
+        // It has answered after all: it is waited for like any other.
+        let Some(why) = self.shared.watch.give_up() else { return true };
+        let until = Instant::now() + LET_GO;
+        let mut status = self.shared.status();
+        while !status.finished {
+            let Some(left) = until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) else { break };
+            status = self.shared.changed.wait_timeout(status, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        if status.finished {
+            return true;
+        }
+        let (clock, state) = (status.clock.clone(), status.state);
+        drop(status);
+        control.mailbox = None;
+        control.abandoned = true;
+        if !matches!(state, SessionState::Stopped | SessionState::Failed) {
+            self.shared.fail(&format!("{:?}", self.mode), why, clock);
+        }
+        self.shared.finished();
+        false
     }
 
     pub(crate) fn destroy(&self) {
@@ -666,7 +725,13 @@ impl Session for Handle {
                 // A failed send means the owner just finished the run and is
                 // exiting; its report, published before it is gone, answers.
                 let _ = self.send(&control, Command::Pause(cause));
-                let status = self.wait(self.shared.status(), |s| s.run != serial);
+                let watch = &self.shared.watch;
+                let status = self.wait(self.shared.status(), |s| s.run != serial || watch.overdue().is_some());
+                if status.run == serial {
+                    if let Some(why) = watch.overdue() {
+                        return Err(SessionError::InvalidState { state: Some(status.state), detail: why });
+                    }
+                }
                 let serial = serial.unwrap_or_default();
                 status
                     .runs
@@ -707,9 +772,18 @@ impl Session for Handle {
             SessionState::Running | SessionState::Paused => {
                 drop(status);
                 let _ = self.send(&control, Command::Stop);
-                let status = self.wait(self.shared.status(), |s| {
-                    matches!(s.state, SessionState::Stopped | SessionState::Failed)
-                });
+                let over = |s: &Status| matches!(s.state, SessionState::Stopped | SessionState::Failed);
+                let status = loop {
+                    let status = self.wait(self.shared.status(), |s| over(s) || self.shared.watch.overdue().is_some());
+                    if over(&status) || status.finished {
+                        break status;
+                    }
+                    drop(status);
+                    if !self.give_up(&mut control) {
+                        control.owner = None;
+                        break self.shared.status();
+                    }
+                };
                 status.last_stop.clone().ok_or(SessionError::InvalidState {
                     state: Some(status.state),
                     detail: "stopped without a report".into(),
@@ -731,6 +805,9 @@ impl Session for Handle {
             SessionState::Paused | SessionState::Stopped | SessionState::Failed => true,
             SessionState::Running => return invalid_state(status.state, "pause before reset"),
         };
+        if control.abandoned {
+            return invalid_state(status.state, "this run was ended without a library; open a new session");
+        }
         drop(status);
         self.shut_down(&mut control);
         control.early.clear();

@@ -79,16 +79,17 @@ fn resource<'a>(image: &'a [u8], wanted: &str) -> Result<&'a [u8], String> {
     Err(format!("flash image: the resources have no {wanted}"))
 }
 
-fn kernel(stored: &[u8]) -> Result<Cow<'_, [u8]>, String> {
+fn kernel(stored: &[u8], memory: usize) -> Result<Cow<'_, [u8]>, String> {
     if !stored.starts_with(&lz4::MAGIC) {
         return Ok(Cow::Borrowed(stored));
     }
-    lz4::frame(stored)
+    lz4::frame(stored, memory)
         .map(Cow::Owned)
         .map_err(|e| format!("flash image: the packed kernel: {e}"))
 }
 
-pub fn read(disk: &[u8]) -> Result<Boot<'_>, String> {
+/// What the board with `memory` bytes of memory boots from `disk`.
+pub fn read(disk: &[u8], memory: usize) -> Result<Boot<'_>, String> {
     let boot = partition(disk)?;
     if boot.get(..8) != Some(b"ANDROID!") {
         return Err("flash image: the boot partition holds no boot image".into());
@@ -102,7 +103,7 @@ pub fn read(disk: &[u8]) -> Result<Boot<'_>, String> {
     let ramdisk_at = page + kernel_size.next_multiple_of(page);
     let second_at = ramdisk_at + ramdisk_size.next_multiple_of(page);
     Ok(Boot {
-        kernel: kernel(bytes(boot, page, kernel_size)?)?,
+        kernel: kernel(bytes(boot, page, kernel_size)?, memory)?,
         tree: resource(bytes(boot, second_at, second_size)?, TREE)?,
     })
 }
@@ -150,7 +151,7 @@ mod tests {
     #[test]
     fn the_kernel_and_its_tree_come_from_the_boot_partition() {
         assert_eq!(
-            read(&disk()),
+            read(&disk(), 1 << 20),
             Ok(Boot {
                 kernel: Cow::Borrowed(&b"kernel"[..]),
                 tree: b"tree"
@@ -161,11 +162,11 @@ mod tests {
     #[test]
     fn a_disk_without_them_says_what_is_missing() {
         assert_eq!(
-            read(&[0; 4096]),
+            read(&[0; 4096], 1 << 20),
             Err("flash image: no partition table".into())
         );
         let mut cut = disk();
         cut.truncate(4 * SECTOR + 3000);
-        assert!(read(&cut).unwrap_err().contains("cut short"));
+        assert!(read(&cut, 1 << 20).unwrap_err().contains("cut short"));
     }
 }

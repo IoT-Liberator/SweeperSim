@@ -17,7 +17,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -107,6 +107,10 @@ pub struct SpawnOptions {
     /// After this long without a reply the host says so, once, on stderr. It
     /// never ends the worker: one stopped in a debugger must survive.
     pub stall_report: Duration,
+    /// Set by whoever no longer waits for the worker, from any thread: the
+    /// wait in progress then ends the worker and returns. Only a user's Stop
+    /// sets it.
+    pub give_up: Arc<AtomicBool>,
 }
 
 impl SpawnOptions {
@@ -124,6 +128,7 @@ impl SpawnOptions {
             worker_spin: Duration::from_micros(20),
             ready_timeout: Duration::from_secs(10),
             stall_report: Duration::from_secs(10),
+            give_up: Arc::default(),
         }
     }
 }
@@ -216,6 +221,7 @@ pub struct Host {
     stall_reported: bool,
     stall_report: Duration,
     stall_sink: Box<dyn Write + Send>,
+    give_up: Arc<AtomicBool>,
     // Owns the memory every field above points into; dropped last, or with the
     // last [`RamWords`].
     map: Arc<Mapping>,
@@ -329,6 +335,7 @@ impl Host {
             stall_reported: false,
             stall_report: opts.stall_report,
             stall_sink: Box::new(std::io::stderr()),
+            give_up: opts.give_up.clone(),
             map: Arc::new(map),
         };
         let ready = host.await_ready(opts.ready_timeout);
@@ -367,6 +374,10 @@ impl Host {
             Wait::Changed(_) => Ok(()),
             Wait::TimedOut => match self.child.try_wait() {
                 Ok(Some(status)) => Err(self.gone(status.to_string())),
+                Ok(None) if self.give_up.load(Relaxed) => {
+                    let status = self.reap(Duration::ZERO);
+                    Err(self.gone(status))
+                }
                 Ok(None) => {
                     self.report_stall();
                     Ok(())

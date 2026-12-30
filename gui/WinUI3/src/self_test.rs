@@ -192,11 +192,8 @@ impl Screen {
     }
     /// Its window opens for a run with an analyzer, and for no other.
     fn check_analyzer_window(&self) -> Result<()> {
-        let (open, has) = (self.analyzer.is_some(), self.sim.parts.logic_analyzer);
-        if open != has {
-            return Err(fail(format!(
-                "Analyzer window open: {open}, in this run: {has}"
-            )));
+        if self.analyzer.is_some() != self.sim.parts.logic_analyzer {
+            return Err(fail("Analyzer window open against what this run has"));
         }
         Ok(())
     }

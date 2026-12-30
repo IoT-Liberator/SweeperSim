@@ -3,6 +3,7 @@
 //! (`session`, documented in `session.h`), the soft bodies of a scene before
 //! its run (`soft_preview`) and the presentation state the apps share (`view`).
 
+mod asked;
 mod catalog;
 mod session;
 mod soft_preview;

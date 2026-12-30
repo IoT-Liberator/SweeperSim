@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Which lines of the guest and MCU consoles are shown.
 
-use super::*;
-
 /// Text of one serial line: colour sequences removed, control bytes replaced.
 pub(super) fn printable(raw: &[u8]) -> String {
     let mut text = String::with_capacity(raw.len());
@@ -110,41 +108,3 @@ pub(super) const MILESTONES: [&str; 9] = [
     "RoboController started",
     "APP_DONE",
 ];
-
-/// `SWEEPERSIM_KLOG_GREP=TEXT` prints, once the AP clock reaches `SWEEPERSIM_KLOG_AT`
-/// seconds (default 2), every line of guest RAM that contains TEXT as a
-/// `KLOG` line: a way to read kernel messages the console's log level hides,
-/// such as the delay-loop calibration, from the kernel's log buffer. Format
-/// strings (lines with `%`) and lines with control bytes are left out.
-/// Reads RAM only, between quanta; the run does not depend on it.
-pub(super) struct KlogGrep {
-    pub(super) pattern: Vec<u8>,
-    pub(super) at: u64,
-}
-
-impl KlogGrep {
-    pub(super) fn from_env() -> Option<Self> {
-        let pattern = std::env::var("SWEEPERSIM_KLOG_GREP").ok().filter(|p| !p.is_empty())?.into_bytes();
-        let seconds = std::env::var("SWEEPERSIM_KLOG_AT").ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(2.0);
-        Some(Self { pattern, at: (seconds.max(0.0) * HZ as f64) as u64 })
-    }
-
-    pub(super) fn lines(&self, ram: &[u8]) -> Vec<String> {
-        let mut found: Vec<String> = Vec::new();
-        let mut from = 0;
-        while let Some(hit) = ram[from..].windows(self.pattern.len()).position(|w| w == self.pattern.as_slice()) {
-            let at = from + hit;
-            let start = ram[..at].iter().rposition(|&b| b == b'\n' || b == 0).map_or(0, |i| i + 1);
-            let end = ram[at..].iter().position(|&b| b == b'\n' || b == 0).map_or(ram.len(), |i| at + i);
-            let line = &ram[start..end];
-            if !line.contains(&b'%') && line.iter().all(|&b| (0x20..0x7f).contains(&b)) {
-                let text = String::from_utf8_lossy(line).into_owned();
-                if !found.contains(&text) {
-                    found.push(text);
-                }
-            }
-            from = end.max(at + 1);
-        }
-        found
-    }
-}

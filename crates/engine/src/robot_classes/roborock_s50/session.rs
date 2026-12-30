@@ -399,7 +399,7 @@ impl RunningRobot for Running {
                 estimate: match &told.estimate {
                     Some(estimate) => EstimateState::Available(estimate.clone()),
                     None => EstimateState::Unavailable {
-                        detail: "no map published (map dumps need SWEEPERSIM_MAP_DUMP)".into(),
+                        detail: "no map published".into(),
                     },
                 },
             },

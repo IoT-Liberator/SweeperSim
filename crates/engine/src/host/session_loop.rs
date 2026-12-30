@@ -108,15 +108,38 @@ impl RobotPlan {
             readouts.posted.follow(&setup.scene, setup.robot().radius);
         }
         let pace = if manner.self_paced { Pace::Maximum } else { launch.pace };
+        shared.watch.begin();
+        watch_calls(shared.clone())?;
         let builder = std::thread::Builder::new().name("sweepersim-robot".into());
         stuck_library::spawn_beside_load(builder, move || {
             let _exit = OwnerExit { shared: &shared, backend: manner.backend };
+            crate::waits::follow(Some(shared.watch.clone()));
             match (class.open)(setup) {
                 Ok(robot) => Owner::new(&shared, &mut mailbox, robot, readouts, manner, pace, end).run(injections),
                 Err(error) => shared.fail(manner.backend, error, initial),
             }
         })
     }
+}
+
+/// How often the calls of a run are looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+
+/// Tell what does not answer, on a thread beside the run, until it is over.
+fn watch_calls(shared: Arc<Shared>) -> std::io::Result<()> {
+    let builder = std::thread::Builder::new().name("sweepersim-watch".into());
+    stuck_library::spawn_beside_load(builder, move || loop {
+        std::thread::sleep(LOOK_EVERY);
+        let status = shared.status();
+        if status.finished || status.destroyed {
+            break;
+        }
+        drop(status);
+        for sentence in shared.watch.look(Instant::now()) {
+            shared.say(sentence);
+        }
+    })
+    .map(drop)
 }
 
 fn time_of(ticks: u64) -> VirtualTime {

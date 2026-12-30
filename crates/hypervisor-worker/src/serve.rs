@@ -346,7 +346,7 @@ mod worker {
         };
         let (kernel, tree) = match (kernel, tree, flash) {
             // As the boot loader does: from the flash chip's own boot partition.
-            (None, None, Some(flash)) => boot_partition(flash)?,
+            (None, None, Some(flash)) => boot_partition(flash, len)?,
             _ => (read("kernel", kernel)?, read("tree", tree)?),
         };
         let own = fdt::Tree::parse(&tree)?
@@ -374,12 +374,12 @@ mod worker {
         })
     }
 
-    fn boot_partition(flash: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+    fn boot_partition(flash: &str, memory: usize) -> Result<(Vec<u8>, Vec<u8>), String> {
         let failed = |e: std::io::Error| format!("{flash}: {e}");
         let raw = std::io::BufReader::new(std::fs::File::open(flash).map_err(failed)?);
         let mut disk = Vec::new();
         sweepersim_rockchip_nand::read(Geometry::RK3308_256MIB, raw, &mut disk).map_err(failed)?;
-        let boot = boot::read(&disk)?;
+        let boot = boot::read(&disk, memory)?;
         Ok((boot.kernel.into_owned(), boot.tree.to_vec()))
     }
 

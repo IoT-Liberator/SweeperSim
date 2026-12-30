@@ -2,20 +2,20 @@
 //! Open, command, read and close: a session as an app drives it through C,
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
-use super::{WriteFn, FAILED, OK, PANIC};
+use super::{
+    asked::{self, Command},
+    WriteFn, FAILED, OK, PANIC,
+};
 use crate::{
     host::{AppSession, HostSettings, Recording, RunState, Taken},
     session::*,
 };
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
     ffi::{c_char, c_int, c_void, CStr},
     fs::File,
     io::BufWriter,
-    num::NonZeroU64,
     panic::{catch_unwind, AssertUnwindSafe},
-    path::PathBuf,
     ptr,
 };
 
@@ -53,54 +53,12 @@ unsafe fn parse(text: *const c_char) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 
-fn path(value: &Value, what: &str) -> Result<PathBuf, String> {
-    match value.as_str() {
-        Some(text) if !text.is_empty() => Ok(text.into()),
-        _ => Err(format!("missing {what}")),
-    }
-}
-
-fn image(slot: &str, filled: &Value) -> Result<SlotImage, String> {
-    let file = |key: &str| path(&filled[key], &format!("file of slot {slot}"));
-    let has = |key: &str| !filled[key].is_null();
-    let vendor = |artifacts| SlotImage::Vendor { artifacts };
-    Ok(if has("image") {
-        SlotImage::Custom { artifacts: ImageArtifacts::Raw(file("image")?) }
-    } else if has("vendor_image") {
-        vendor(ImageArtifacts::Raw(file("vendor_image")?))
-    } else if has("boot_directory") {
-        let kernel = if has("kernel") { Some(file("kernel")?) } else { None };
-        vendor(ImageArtifacts::BootDirectory { root: file("boot_directory")?, kernel })
-    } else if has("flash_image") {
-        vendor(ImageArtifacts::FlashImage(file("flash_image")?))
-    } else if has("register_library") {
-        SlotImage::RegisterLibrary { path: file("register_library")? }
-    } else if has("firmware_library") {
-        SlotImage::FirmwareLibrary { path: file("firmware_library")? }
-    } else {
-        return Err(format!("slot {slot} has no file this engine knows"));
-    })
-}
-
-fn pace(value: &Value) -> Result<Pace, String> {
-    match (value.as_str(), value.as_f64()) {
-        (Some("real_time"), _) => Ok(Pace::RealTime),
-        (Some("maximum"), _) => Ok(Pace::Maximum),
-        (None, Some(factor)) if factor >= 0.001 && factor.is_finite() => match (factor * 1000.0).round() as u64 {
-            1000 => Ok(Pace::RealTime),
-            thousandths => Ok(Pace::Factor(NonZeroU64::new(thousandths).ok_or("no such pace")?)),
-        },
-        _ => Err("no such pace".into()),
-    }
-}
-
-/// The caller's file named by `key` of the configuration, where one is given.
-fn descriptor(config: &Value, key: &str) -> Result<Option<File>, String> {
-    let Some(descriptor) = config[key].as_i64() else { return Ok(None) };
+/// The caller's file of `descriptor`, where one is given.
+fn file(descriptor: Option<i32>) -> Result<Option<File>, String> {
+    let Some(descriptor) = descriptor else { return Ok(None) };
     #[cfg(unix)]
     {
         use std::os::fd::BorrowedFd;
-        let descriptor = i32::try_from(descriptor).ok().filter(|d| *d >= 0).ok_or("no such file")?;
         // SAFETY: the caller lends an open descriptor for this call.
         let file = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned().map_err(|e| e.to_string())?;
         Ok(Some(file.into()))
@@ -113,37 +71,31 @@ fn descriptor(config: &Value, key: &str) -> Result<Option<File>, String> {
 }
 
 /// The telemetry file, where one is given.
-fn recording(config: &Value, board: bool) -> Result<Option<Recording>, String> {
+fn recording(record_power: bool, descriptor: Option<i32>, board: bool) -> Result<Option<Recording>, String> {
     // Power is recorded from an emulated board when asked for: by `record_power`,
     // the way in for a program that writes the configuration, or by the variable,
     // for whoever starts the macOS app from a shell (docs/telemetry.md).
-    let asked = config["record_power"] == true || std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
-    let power = board && asked;
-    Ok(descriptor(config, "record_descriptor")?.map(|file| Recording { file, power }))
+    let power = board && (record_power || std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1"));
+    Ok(file(descriptor)?.map(|file| Recording { file, power }))
 }
 
 fn open(config: &Value) -> Result<AppSession, String> {
-    let robot = config["robot"].as_str().filter(|v| !v.is_empty()).ok_or("no robot is chosen")?;
-    let filled = config["slots"].as_object().ok_or("no processor slot is filled")?;
-    let slots = filled
-        .iter()
-        .map(|(slot, filled)| Ok((SlotId(slot.clone()), image(slot, filled)?)))
-        .collect::<Result<BTreeMap<_, _>, String>>()?;
-    let mut session = AppSession::config(robot, path(&config["scene"], "scene")?, slots)?;
-    session.recording.signal_interval = config["signal_interval_ms"].as_u64().map(|ms| VirtualDuration(ms * 1_000_000));
-    if !config["pace"].is_null() {
-        session.pace = pace(&config["pace"])?;
+    let asked = asked::session(config)?;
+    let events = file(asked.events_descriptor)?;
+    let mut session = AppSession::config(&asked.robot, asked.scene, asked.slots)?;
+    session.recording.signal_interval = asked.signal_interval;
+    if let Some(pace) = asked.pace {
+        session.pace = pace;
     }
-    session.board.map_saving = config["map_saving"] == true;
-    session.end = config["end_ns"].as_u64().map(VirtualTime);
-    let optional = |key: &str| config["host"][key].as_str().map(PathBuf::from);
+    session.board.map_saving = asked.map_saving;
+    session.end = asked.end;
     let host = HostSettings {
-        unicorn_library: optional("unicorn_library"),
-        shim_dir: optional("shim_dir"),
-        unicorn_worker: optional("unicorn_worker"),
+        unicorn_library: asked.unicorn_library,
+        shim_dir: asked.shim_dir,
+        unicorn_worker: asked.unicorn_worker,
     };
-    let record = recording(config, session.mode() != Some(RunMode::FirmwareLibraries))?;
-    let events = descriptor(config, "events_descriptor")?;
+    let board = session.mode() != Some(RunMode::FirmwareLibraries);
+    let record = recording(asked.record_power, asked.record_descriptor, board)?;
     let session = AppSession::open(session, host, record)?;
     if let Some(file) = events {
         session.record_events(Box::new(BufWriter::new(file)))?;
@@ -170,70 +122,21 @@ fn command(session: &AppSession, command: &Value) -> Result<Value, String> {
     if let Some(ended) = session.ended() {
         return Ok(reply(session, &ended));
     }
-    let (name, value) = match command {
-        Value::String(name) => (name.as_str(), &Value::Null),
-        Value::Object(map) if map.len() == 1 => {
-            let (name, value) = map.iter().next().expect("one");
-            (name.as_str(), value)
-        }
-        _ => return Err("one command at a time".into()),
-    };
-    match name {
-        "info" => session.wake(),
-        "start" => session.start()?,
-        "resume" => session.resume()?,
-        "pause" => session.pause()?,
-        "stop" => return Ok(reply(session, &session.stop()?)),
-        "run_until" => session.run_until(match value.as_str() {
-            Some("mcu_reply") => Milestone::McuReply,
-            Some("imu_read") => Milestone::ImuRead,
-            _ => return Err("a run waits for mcu_reply or imu_read".into()),
-        })?,
-        "step" => session.step(VirtualDuration(value.as_u64().ok_or("a step lasts nanoseconds")?))?,
-        "pace" => session.set_pace(pace(value)?)?,
-        "trace" => session.set_trace(value.as_bool().ok_or("trace is on or off")?)?,
-        "robot_map" => session.tell_robot_map(value.as_f64()),
-        "input" => input(session, value)?,
-        _ => return Err(format!("no such command: {name}")),
+    match asked::command(command)? {
+        Command::Info => session.wake(),
+        Command::Start => session.start()?,
+        Command::Resume => session.resume()?,
+        Command::Pause => session.pause()?,
+        Command::Stop => return Ok(reply(session, &session.stop()?)),
+        Command::RunUntil(milestone) => session.run_until(milestone)?,
+        Command::Step(length) => session.step(length)?,
+        Command::Pace(pace) => session.set_pace(pace)?,
+        Command::Trace(on) => session.set_trace(on)?,
+        Command::RobotMap(period) => session.tell_robot_map(period),
+        Command::Input(input) => session.input(input)?,
+        Command::Console(bytes) => session.type_console(bytes)?,
     }
     Ok(reply(session, &session.state()?))
-}
-
-fn input(session: &AppSession, value: &Value) -> Result<(), String> {
-    let numbers = |value: &Value| -> Option<Vec<f64>> { value.as_array()?.iter().map(Value::as_f64).collect() };
-    if let Some(button) = value.get("button") {
-        let id = button["id"].as_str().ok_or("a button has a name")?.into();
-        let hold = button["hold_ms"].as_u64().unwrap_or(250);
-        return session.input(Input::Button { id, hold: VirtualDuration(hold * 1_000_000) });
-    }
-    if let Some(command) = value.get("command") {
-        let id: String = command["id"].as_str().ok_or("a command has a name")?.into();
-        if command.get("values").is_some_and(|values| *values != json!({})) {
-            return Err(format!("the command {id} takes no values"));
-        }
-        return session.input(Input::Command { id });
-    }
-    if let Some(&[forward_m_s, yaw_rad_s]) = value.get("drive").and_then(numbers).as_deref() {
-        return session.input(Input::Drive { forward_m_s, yaw_rad_s });
-    }
-    if let Some(&[x, y, yaw]) = value.get("place").and_then(numbers).as_deref() {
-        return session.input(Input::place(x, y, yaw));
-    }
-    if let Some(part) = value.get("part") {
-        let part_of = |id| Removable::ALL.into_iter().find(|part| part.id() == id);
-        let id = part["id"].as_str().and_then(part_of).ok_or("no such part")?;
-        let fitted = part["fitted"].as_bool().ok_or("a part is fitted or not")?;
-        return session.input(Input::fit(id, fitted));
-    }
-    if let Some(hex) = value.get("console").and_then(Value::as_str) {
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|i| hex.get(i..i + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
-            .collect::<Option<Vec<u8>>>()
-            .ok_or("console bytes are pairs of hexadecimal digits")?;
-        return session.type_console(bytes);
-    }
-    Err("no such input".into())
 }
 
 /// Give `write` the outcome and return its status.

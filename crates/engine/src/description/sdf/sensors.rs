@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The scanner, the other sensors and what each reads.
 use super::*;
+use crate::host::SCAN_RAYS;
 
 /// The scanner `lds`, `forward` of the drive axle. Its blind bins and posts and
 /// its cap go into `cap`.
 pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lidar::Sensor, String> {
     let bins = sensor.num("lidar/scan/horizontal/samples")?;
     let hz = sensor.num("update_rate")?;
-    if !(hz > 0.0) || bins < 1.0 || bins.fract() != 0.0 {
-        return Err("LiDAR needs a positive scan rate and a whole sample count".into());
+    if !(hz > 0.0) || bins < 1.0 || bins.fract() != 0.0 || bins > SCAN_RAYS as f64 {
+        return Err(format!("LiDAR needs a positive scan rate and a whole sample count of at most {SCAN_RAYS}"));
     }
     for e in sensor.elements().filter(|e| e.node.tag_name().namespace() == Some(SIM)) {
         match e.node.tag_name().name() {
@@ -154,8 +155,8 @@ impl Sensor {
         let lidar = match sensor.child("lidar") {
             Ok(lidar) => {
                 let samples = lidar.num("scan/horizontal/samples")?;
-                if samples < 1.0 || samples.fract() != 0.0 || samples > f64::from(u32::MAX) {
-                    return Err(format!("{}/scan/horizontal/samples: expected a whole number", lidar.path));
+                if samples < 1.0 || samples.fract() != 0.0 || samples > SCAN_RAYS as f64 {
+                    return Err(format!("{}/scan/horizontal/samples: expected a whole number of at most {SCAN_RAYS}", lidar.path));
                 }
                 Some(LidarScan {
                     samples: samples as u32,

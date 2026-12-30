@@ -22,6 +22,15 @@ fn revision_strap_must_fit_the_two_pins() {
 }
 
 #[test]
+fn a_scanner_of_more_samples_than_a_scan_holds_is_refused() {
+    for count in ["360", "1"] {
+        let many = BUILT_IN.replacen(&format!("<samples>{count}</samples>"), "<samples>4000000000</samples>", 1);
+        let why = Robot::parse(&many).map(|_| ()).unwrap_err();
+        assert!(why.contains("4096"), "{why}");
+    }
+}
+
+#[test]
 fn built_in_ids_are_the_sdf_model_names_in_any_spelling() {
     for (id, text) in BUILT_INS {
         assert_eq!(Robot::parse(text).unwrap().name, id);
