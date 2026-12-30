@@ -165,14 +165,19 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 | To | Read |
 | --- | --- |
 | Take the first steps, with pictures | [Getting started](docs/getting-started.md) |
+| Find a quick answer | [Questions](docs/faq.md) |
+| Make a room of your own | [Add a scene](docs/add-a-scene.md) |
 | Use the apps | [User guide](docs/user-guide.md) |
 | Write firmware | [Firmware interface](docs/firmware-interface.md), [examples](examples/README.md) |
 | Test with an MCP client | [MCP server](docs/mcp.md) |
 | Boot your own Linux | [Linux boot](docs/linux-boot.md) |
 | Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |
 | Read recordings | [Telemetry](docs/telemetry.md) |
+| Drive the engine from your own program | [C interface](docs/c-interface.md) |
+| Add a processor in a process of its own | [Worker protocol](docs/worker-protocol.md) |
 | Change the code | [Contributing](CONTRIBUTING.md), [architecture](docs/architecture.md), [interface guidelines](docs/interface-guidelines.md) |
 | See what differs from real robots | [Known limits](docs/known-limits.md) |
+| See what may come next | [Roadmap](docs/roadmap.md) |
 
 ## Licensing
 
