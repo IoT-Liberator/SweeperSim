@@ -4,7 +4,7 @@ The app is in `gui/WinUI3` (Rust, WinUI 3, Direct3D 11 with a WARP fallback).
 
 ## Prerequisites
 
-- Stable Rust, 1.90 or later, for `x86_64-pc-windows-msvc`.
+- Rust for `x86_64-pc-windows-msvc`, through [rustup](https://rustup.rs): it takes the version in [`rust-toolchain.toml`](../rust-toolchain.toml).
 - Visual Studio 2022 Build Tools (17.x) with the x64 C++ tools, a Windows SDK and CMake. A newer Visual Studio alone is not enough: the script looks for 17.x.
 - Git, used to patch Unicorn.
 - A .NET SDK, only to build the MSI (CI uses .NET 10; WiX 5.0.2 comes from NuGet).
