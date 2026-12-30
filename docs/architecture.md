@@ -60,7 +60,7 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on
 | `crates/chip-rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
 | `crates/rockchip-nand` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
-| `crates/worker-link` | The shared-memory protocol and endpoints between the engine and its worker processes. |
+| `crates/worker-link` | The shared-memory protocol and endpoints between the engine and its worker processes, and the workers' command loop. |
 | `crates/cpu` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
 | `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)): the K10+'s processor in a session. |
 | `crates/parts` | The parts on the boards that answer in physical values: sensors, chargers, scanners. They know no chip. |

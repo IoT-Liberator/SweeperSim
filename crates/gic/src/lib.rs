@@ -67,6 +67,7 @@ impl Gic {
     }
 
     /// The level of a shared interrupt, or of a private one of CPU 0.
+    #[inline]
     pub fn line(&mut self, irq: usize, level: bool) {
         if irq < PRIVATE {
             self.private_line(0, irq, level);
@@ -76,6 +77,7 @@ impl Gic {
     }
 
     /// The level of one CPU's own interrupt, below 32.
+    #[inline]
     pub fn private_line(&mut self, cpu: usize, irq: usize, level: bool) {
         set(&mut self.cpus[cpu].pending, 1 << (irq % 32), level);
     }

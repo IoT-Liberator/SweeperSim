@@ -15,6 +15,7 @@ pub mod layout;
 pub mod lifetime;
 pub mod proto;
 pub mod ring;
+pub mod serve;
 #[cfg_attr(windows, path = "windows_shm.rs")]
 pub mod shm;
 pub mod wake;
