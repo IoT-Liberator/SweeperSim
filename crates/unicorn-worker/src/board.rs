@@ -613,22 +613,21 @@ impl Board {
     /// that closes again within one, and a guest whose idle loop disables IRQs
     /// before WFI would never be interrupted. Returns what is left of the slice.
     fn run_to_unmask(&mut self, budget: i64, reply: &mut QuantumReply) -> Result<i64, Error> {
+        let before = reply.consumed;
         let mut used = 0i64;
         for _ in 0..MASKED_STEPS {
             if used >= budget {
                 break;
             }
             self.execute(MASKED_BYTES, reply);
-            used += reply.consumed as i64;
+            used = (reply.consumed - before) as i64;
             if matches!(reply.stop, stop::ENGINE_ERROR | stop::FAULT) {
-                reply.consumed = used as u64;
                 return Ok(0);
             }
             if self.enter_irq()? {
                 break;
             }
         }
-        reply.consumed = used as u64;
         Ok((budget - used).max(0))
     }
 
@@ -651,8 +650,7 @@ impl Board {
             }
         }
         let consumed = (budget - left).max(0) as u64;
-        // Steps before this one in the same quantum are already counted.
-        reply.consumed = consumed;
+        reply.consumed += consumed;
         self.executed += consumed;
         let fault = self.hooks.get_mut().fault.take();
         if let Err(error) = &run {
