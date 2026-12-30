@@ -18,6 +18,8 @@ struct Controls {
     map_modes: Vec<String>,
     scope_ranges_m: Vec<f64>,
     scope_range_m: f64,
+    scale_bar_m: Vec<f64>,
+    scale_bar_share: f64,
 }
 #[derive(Deserialize)]
 struct Layers {
@@ -85,6 +87,16 @@ pub fn span(index: usize) -> f64 {
 /// `zoom` held within the range of the scene's zoom.
 pub fn zoom(zoom: f64) -> f64 {
     zoom.clamp(controls().zoom_min, controls().zoom_max)
+}
+/// The scale bar's length in metres for a view `width` wide: the longest step
+/// that takes less than its share of it, else the shortest.
+pub fn scale_bar(per_metre: f64, width: f64) -> f64 {
+    let steps = &controls().scale_bar_m;
+    let fits = |&&metres: &&f64| metres * per_metre < width * controls().scale_bar_share;
+    *steps
+        .iter()
+        .find(fits)
+        .unwrap_or_else(|| steps.last().expect("data/controls.json: scale_bar_m"))
 }
 /// The names of the inspector's pages, in their order.
 pub fn inspector_pages() -> Vec<String> {
@@ -182,6 +194,13 @@ pub fn step_labels() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scale_bar_takes_less_than_its_share_of_the_view() {
+        assert_eq!(scale_bar(100., 1000.), 1.);
+        assert_eq!(scale_bar(100., 1200.), 2.);
+        assert_eq!(scale_bar(2000., 1000.), 0.05);
+    }
 
     #[test]
     fn the_lists_and_colours_of_data_read() {

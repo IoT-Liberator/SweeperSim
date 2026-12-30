@@ -315,10 +315,7 @@ fn wrapped(p: &mut impl Surface, text: &str, room: f64) -> Vec<String> {
 
 /// Returns where its plate begins.
 fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) -> f64 {
-    let scale = [2., 1., 0.5, 0.25, 0.1, 0.05]
-        .into_iter()
-        .find(|q| q * pr.z < w * 0.18)
-        .unwrap_or(0.05);
+    let scale = crate::choices::scale_bar(pr.z, w);
     let origin = w - 57. - scale * pr.z;
     p.plate((origin - 7., h - 32.), w - origin - 1., 25., Overlay);
     p.line((origin, h - 19.), (w - 57., h - 19.), Text, 1.5);
