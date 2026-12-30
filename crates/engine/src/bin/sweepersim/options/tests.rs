@@ -161,3 +161,33 @@ fn a_run_file_that_nests_without_end_is_refused() {
     }
     assert!(toml(&table).is_err());
 }
+
+#[test]
+fn a_wrong_value_is_reported_under_the_option_that_holds_it() {
+    let said = |args: &[&str]| parse(&args.iter().map(ToString::to_string).collect::<Vec<_>>()).unwrap_err().to_string();
+    assert_eq!(said(&["--pace", "soon"]), "--pace: expected realtime, max or a factor, not soon");
+    assert_eq!(said(&["--for=600"]), "--for: 600: a duration needs a unit (ns, us, ms, s, m, h)");
+}
+
+/// The run file in the module's documentation, with its commented settings.
+#[test]
+fn the_documented_run_file_is_taken() {
+    let documented = include_str!("../options.rs")
+        .lines()
+        .skip_while(|line| *line != "//! ```toml")
+        .skip(1)
+        .take_while(|line| *line != "//! ```")
+        .map(|line| line.trim_start_matches("//!").trim_start());
+    let mut file = String::new();
+    for line in documented {
+        // A commented line that reads as a setting is one.
+        let setting = line.strip_prefix("# ").filter(|line| toml(line).is_ok());
+        file += setting.unwrap_or(line);
+        file += "\n";
+    }
+    let mut spec = RunSpec::default();
+    for (key, value) in toml(&file).unwrap() {
+        assert!(set(&mut spec, &key, value, Path::new("")).unwrap(), "{key}");
+    }
+    assert!(spec.map_saving);
+}
