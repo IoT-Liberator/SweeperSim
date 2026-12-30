@@ -8,10 +8,27 @@ mod rust;
 use std::collections::{BTreeMap, BTreeSet};
 use toml::Value;
 
-/// Plural forms of each language that has a rule here, in gettext's order.
-const LANGUAGES: [(&str, &[&str]); 2] = [("en", &["one", "other"]), ("ro", &["one", "few", "other"])];
-const FIELDS: [&str; 12] =
-    ["args", "comment", "linux", "macos", "plural", "text", "title", "windows", "zero", "one", "few", "other"];
+/// A language the table can be written in.
+struct Language {
+    name: &'static str,
+    /// Its plural forms, in gettext's order.
+    forms: &'static [&'static str],
+    /// Which form a number `n` takes, as Rust and as gettext write it.
+    rust_rule: &'static str,
+    gettext_rule: &'static str,
+}
+
+const LANGUAGES: [Language; 2] = [
+    Language { name: "en", forms: &["one", "other"], rust_rule: "usize::from(n != 1)", gettext_rule: "(n != 1)" },
+    Language {
+        name: "ro",
+        forms: &["one", "few", "other"],
+        rust_rule: "if n == 1 { 0 } else if n == 0 || (1..20).contains(&(n % 100)) { 1 } else { 2 }",
+        gettext_rule: "(n==1 ? 0 : (n==0 || (n%100>0 && n%100<20)) ? 1 : 2)",
+    },
+];
+const FIELDS: [&str; 11] =
+    ["args", "comment", "linux", "macos", "plural", "text", "title", "windows", "one", "few", "other"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Platform {
@@ -64,7 +81,8 @@ impl Entry {
 }
 
 pub struct Table {
-    languages: Vec<(String, &'static [&'static str])>,
+    /// English first.
+    languages: Vec<&'static Language>,
     entries: BTreeMap<String, Entry>,
 }
 
@@ -217,7 +235,7 @@ impl Table {
         }
         for (language, source) in ordered {
             let file = format!("{language}.toml");
-            let Some(&(_, forms)) = LANGUAGES.iter().find(|l| l.0 == language) else {
+            let Some(known) = LANGUAGES.iter().find(|l| l.name == language) else {
                 return Err(format!("{file}: add the plural rule of `{language}` to the generator first."));
             };
             let parsed: toml::Table = source.parse().map_err(|e| format!("{file}: {e}"))?;
@@ -233,7 +251,7 @@ impl Table {
             for (key, entry) in &mut table.entries {
                 match values.remove(key) {
                     Some(value) => {
-                        let read = text(&file, key, value, forms, entry, english, &mut errors);
+                        let read = text(&file, key, value, known.forms, entry, english, &mut errors);
                         entry.texts.push(read);
                     }
                     None => errors.push(format!("{file}: `{key}` has no translation.")),
@@ -242,7 +260,7 @@ impl Table {
             for key in values.keys() {
                 errors.push(format!("{file}: `{key}` is not a key of en.toml."));
             }
-            table.languages.push((language.into(), forms));
+            table.languages.push(known);
         }
         let mut names = BTreeSet::new();
         for key in table.entries.keys() {
@@ -274,7 +292,7 @@ impl Table {
 
     /// The languages other than English.
     pub fn translations(&self) -> impl Iterator<Item = &str> {
-        self.languages.iter().skip(1).map(|l| l.0.as_str())
+        self.languages.iter().skip(1).map(|l| l.name)
     }
 
     /// Fails on a `$(key)` in markup that the table cannot fill.
