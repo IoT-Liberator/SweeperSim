@@ -3,11 +3,11 @@
 //! A UI owns an opaque View per session. All access (including release) is serialized
 //! on that UI's thread. Addresses and nonoverlapping buffers must remain valid during
 //! the call. Outputs carry abi=1 and the caller initializes size before each request.
-mod bench;
 mod electrical;
 mod model;
+mod lidar_scope;
+mod reference;
 mod rig;
-mod scan;
 mod signals;
 #[cfg(test)]
 mod tests;
@@ -20,10 +20,10 @@ pub use crate::observe::physics_history::{PhysicsV1, MAIN_BRUSH, SIDE_BRUSH};
 use crate::observe::physics_history::SIZE;
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
-pub use bench::scan_csv;
+pub use lidar_scope::scan_csv;
 pub use model::{robot_model, scene_drawing, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
 pub use rig::rig_pose;
-pub use scan::reference_slice;
+pub use reference::reference_slice;
 pub use signals::Signals;
 pub use trace::events_csv;
 use std::collections::VecDeque;
