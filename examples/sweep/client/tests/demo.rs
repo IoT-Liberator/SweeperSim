@@ -96,7 +96,7 @@ fn a_drop_is_not_met_again_and_again_and_the_map_arrives() {
 #[ignore = "needs the sweepersim server built into the same target directory"]
 fn a_robot_with_its_contacts_at_the_rear_backs_onto_its_station() {
     let mut server = paths("back-in").server().unwrap();
-    let setup = Setup { one_processor: Some("switchbot_k10_plus"), ..Setup::scene("dock_room") };
+    let setup = Setup { one_processor_model: Some("switchbot_k10_plus"), ..Setup::scene("dock_room") };
     let mut s = Session::create(&mut server, &setup).unwrap();
     s.press("start").unwrap();
     s.run(8_000).unwrap();
