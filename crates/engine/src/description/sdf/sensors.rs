@@ -46,6 +46,16 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
         Ok(e) => e.number()?,
         Err(_) => 0.0,
     };
+    let elevation = match sensor.sim("beam_elevation_deg") {
+        Ok(e) => {
+            let degrees = e.number()?;
+            if !(-10.0..=10.0).contains(&degrees) {
+                return Err(Error::damaged(format!("{}: expected an angle from -10 to 10 degrees", e.path)));
+            }
+            degrees.to_radians()
+        }
+        Err(_) => 0.0,
+    };
     let phase = match sensor.sim("phase_deg") {
         Ok(e) => {
             let degrees = e.number()?;
@@ -103,6 +113,7 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
         bins: bins as u64,
         lens,
         sector_time,
+        elevation,
         beam,
         noise,
     })

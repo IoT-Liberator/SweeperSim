@@ -105,6 +105,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | How far the castor's wheel trails its pivot | 10 mm, so it stands 72 mm ahead of the axle while driving forwards | ruler | the pose of `caster_wheel` |
 | Brushes | main brush's axis 60 mm behind the axle; side brush's axis 73 mm ahead and 80 mm to the right | ruler | `main_brush`, `side_brush` |
 | Scanner | beam 83 mm up; cap 69 mm across, its top 92 mm up | ruler | the pose of `lds`, the collisions `turret` and `cap` |
+| Scanner's beam upwards | 0.96 degrees, the same all round: at 1 m it passes 100 mm up, meeting from 0.9 m on an edge it passes under from nearer. It rests on the 83 mm above | room | `sim:beam_elevation_deg` |
 | Scanner's axis | 10 mm ahead of the shell's centre, on the middle. The shell is taken to be centred on the axle; no figure from the robot's own configuration is known for it | scan | the x of `lds`, `turret` and `lds_cap` |
 | Circle on which the cap's posts stand | 32.7 mm radius, 1.8 mm inside the cap | estimate | `cap_radius` |
 | Width of each of the cap's three posts, seen from the axis | 9 degrees: in three cleanings the scanner lost about 57 of its 400 points a turn to six sectors, one for the laser and one for the receiver at each post | room | `sim:blind_sector_deg` |

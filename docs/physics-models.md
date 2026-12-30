@@ -70,6 +70,11 @@ in front of a near background reads between the two over the width of the beam,
 and one far in front of it reads as one or the other. The receiver's own view is
 not shadowed by what stands before it.
 
+The beam leaves the turning head upwards by the description's
+[`sim:beam_elevation_deg`](../robots/README.md#the-scanner), the same all round,
+beside what the body's roll and pitch give it. It has no height: a low thing is
+met or passed over at one distance, where a real beam does so over some way.
+
 ## Range noise
 
 A reading is the true distance `d` plus two gaussian errors, with the standard

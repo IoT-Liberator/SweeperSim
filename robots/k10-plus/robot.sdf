@@ -290,6 +290,12 @@
         <sim:phase_deg>98.4</sim:phase_deg>
         <sim:lens_offset>0.01792 90</sim:lens_offset>
         <sim:receiver_xy>0.012 0.014</sim:receiver_xy>
+        <!-- The beam leaves the turning head upwards, the same all round: the
+             lower edge of a toilet's body, 100 mm up, is passed under from near
+             and met from 0.9 m on (44 266 rays of three cleanings of a real
+             K10+; the robot's own lean would differ by direction). The figure
+             rests on the pose's 83 mm. -->
+        <sim:beam_elevation_deg>0.96</sim:beam_elevation_deg>
         <sim:cap_radius>0.0327</sim:cap_radius>
         <!-- The cap's posts. Each hides its width twice, from the laser and
              from the receiver beside it: six sectors, as three cleanings of a
