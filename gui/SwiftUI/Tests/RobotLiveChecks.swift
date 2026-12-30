@@ -3,15 +3,15 @@ import Foundation
 
 extension SessionChecks {
   @MainActor static func checkRobotLive() {
-    let snapshots = Snapshots()
+    var newest: sweepersim_live_v1?
     let live = RobotLive()
-    live.attach(snapshots)
+    live.attach { newest }
     live.sample()
     precondition(live.latest == nil)
 
     var told = sweepersim_live_v1()
     (told.sequence, told.pulses.0) = (1, 1 << 35)
-    snapshots.tell(live: told)
+    newest = told
     live.sample()
     precondition(live.latest == told && live.latest!.pulses.0 > UInt32.max)
     told.flags = 1

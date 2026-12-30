@@ -25,19 +25,9 @@ extension SessionChecks {
     precondition(cloud.chunks.map(\.count) == [size, 10] && cloud.count == size + 10)
     precondition(cloud.chunks[1][1].kind == SWEEPERSIM_CLOUD_MIRRORED && cloud.chunks[1][0].x == Float(size))
 
-    // The window: batches add up, a cloud that began anew replaces, a new run clears.
-    let run = RobotRun()
-    var update = RunUpdate()
-    update.cloud = [Array(many[..<50]), Array(many[50..<80])]
-    run.apply(update)
-    precondition(run.cloud.count == 80)
-    var anew = RunUpdate()
-    anew.cloudBegan = true
-    anew.cloud = [Array(many[..<5])]
-    run.apply(anew)
-    precondition(run.cloud.count == 5 && run.cloud.generation == 1)
-    run.clear()
-    precondition(run.cloud.count == 0 && run.cloud.generation == 2)
+    // Clearing leaves no point, and what comes after is another cloud.
+    cloud.clear()
+    precondition(cloud.count == 0 && cloud.generation == 1)
 
     let layer = CloudLayer()
     let top = LidarDepth(height: 0.09, toCamera: SIMD3(0, 0, 1), overhead: true)

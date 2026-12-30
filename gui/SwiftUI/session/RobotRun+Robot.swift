@@ -13,7 +13,7 @@ extension RobotRun {
   var dataReadyNamed: Bool { motorController && board["ready"] != nil }
   /// There is an MCU console: that processor's, or what goes over the link to
   /// one that the run stands in for.
-  var hasMcuConsole: Bool { motorController || mcuChannel != nil }
+  var hasMcuConsole: Bool { motorController || runHasMcuConsole }
   var board: [String: String] { robot.engine?.boardNames ?? [:] }
   var hasLidar: Bool { (try? geometry.get())?.lidar != nil }
   /// What its channels and peripherals are called.

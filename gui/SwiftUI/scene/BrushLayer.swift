@@ -14,7 +14,7 @@ import SceneKit
   private var shared: SharedSweeps?
 
   func attach(_ view: NativeView?) {
-    shared = view.flatMap { $0.hasBrushes ? SharedSweeps($0) : nil }
+    shared = view.map(SharedSweeps.init)
   }
   private var look: BrushFloor.Look?
   private var showMain = false, showSide = false

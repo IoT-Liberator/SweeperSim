@@ -1,28 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// The electrical record of a recording, as the view library gives it:
-/// SweeperSimViewElectricalV1 of view.h.
-struct Electrical {
-  static let size = 168
-  var bytes = [UInt64](repeating: 0, count: Electrical.size / 8)
-  /// Bit 3: the recording has ended and all of it is in.
-  var available: UInt32 { bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) } }
-}
-
-/// One non-simulation view per session. The main actor owns both the handle
-/// and all of its buffers. The archive and live readers keep their own cursors.
+/// The reading functions of view.h over the physics view of the run, which the
+/// session owns: it is borrowed anew for every call, and nothing is read while
+/// there is none. The main actor owns the buffers.
 @MainActor final class NativeView {
-  private typealias Create = @convention(c) () -> OpaquePointer?
-  private typealias Free = @convention(c) (OpaquePointer) -> Void
-  private typealias Command = @convention(c) (OpaquePointer) -> Int32
   private typealias Read = @convention(c) (OpaquePointer, UnsafeMutableRawPointer) -> Int32
-  private typealias Push = @convention(c) (OpaquePointer, UnsafeRawPointer, UInt32, UInt64) -> Int32
   private typealias Cursor = @convention(c) (OpaquePointer, UInt64, UnsafeMutableRawPointer) -> Int32
   private typealias History = @convention(c) (
     OpaquePointer, UInt64, UInt64, UnsafeMutableRawPointer, UInt32) -> Int32
-  private typealias Observe3D = @convention(c) (
-    OpaquePointer, Double, Double, Double, Double, Double, Double, Double) -> Int32
   private typealias Sweeps = @convention(c) (
     OpaquePointer, UInt64, UInt32, UInt64, UnsafeMutableRawPointer?, UInt32, UnsafeMutableRawPointer) -> Int32
 
@@ -57,96 +43,51 @@ struct Electrical {
     var revision: UInt64 = 0, first: UInt64 = 0, end: UInt64 = 0
   }
 
-  private let view: OpaquePointer
-  private let free: Free
-  private let reset: Command
-  private let push: Push
+  private let borrow: () -> OpaquePointer?
   private let history: History
   private let cursor: Cursor
   private let stats: Read
-  private let observe3D: Observe3D?
-  private let sweeps: Sweeps?
-  private let brushTime: Cursor?
-  private typealias Feed = @convention(c) (OpaquePointer, UnsafeRawPointer, UInt32) -> Int32
-  private let telemetry: Feed?
-  private let electricalRead: Read?
+  private let sweeps: Sweeps
+  private let brushTime: Cursor
 
-  init?(library engine: URL, packaged: URL? = ViewRuntime.bundled) {
-    let url = packaged ?? engine
-    guard let lib = AppLibrary.handle(url) else { return nil }
+  init?(library engine: URL, borrow: @escaping () -> OpaquePointer?) {
+    guard let lib = AppLibrary.handle(ViewRuntime.bundled ?? engine) else { return nil }
     func symbol<T>(_ name: String, _ type: T.Type) -> T? {
       dlsym(lib, "sweepersim_native_view_" + name + "_v1").map { unsafeBitCast($0, to: T.self) }
     }
-    guard let create = symbol("create", Create.self), let free = symbol("free", Free.self),
-          let reset = symbol("reset", Command.self), let push = symbol("push", Push.self),
-          let history = symbol("history", History.self), let cursor = symbol("cursor", Cursor.self),
-          let stats = symbol("stats", Read.self), let handle = create()
+    guard let history = symbol("history", History.self), let cursor = symbol("cursor", Cursor.self),
+          let stats = symbol("stats", Read.self), let sweeps = symbol("sweeps", Sweeps.self),
+          let brushTime = symbol("brush_time", Cursor.self)
     else { return nil }
-    self.view = handle
-    self.free = free
-    self.reset = reset
-    self.push = push
-    self.history = history
-    self.cursor = cursor
-    self.stats = stats
-    observe3D = symbol("observe_3d", Observe3D.self)
-    sweeps = symbol("sweeps", Sweeps.self)
-    brushTime = symbol("brush_time", Cursor.self)
-    telemetry = symbol("telemetry", Feed.self)
-    electricalRead = symbol("electrical", Read.self)
-  }
-
-  /// The next bytes of a recording's telemetry file.
-  func feed(telemetry bytes: Data) -> Bool {
-    guard let telemetry else { return false }
-    return bytes.withUnsafeBytes { telemetry(view, $0.baseAddress!, UInt32($0.count)) } == 0
-  }
-
-  func electrical() -> Electrical? {
-    guard let electricalRead else { return nil }
-    var record = Electrical()
-    return record.bytes.withUnsafeMutableBytes { raw in
-      raw.storeBytes(of: UInt32(Electrical.size), toByteOffset: 4, as: UInt32.self)
-      return electricalRead(view, raw.baseAddress!) == 0
-    } ? record : nil
-  }
-
-  deinit {
-    free(view)
+    self.borrow = borrow
+    (self.history, self.cursor, self.stats, self.sweeps, self.brushTime) = (history, cursor, stats, sweeps, brushTime)
   }
 
   private(set) var summary = Stats()
   private(set) var oldest: PhysicsV1?
   private(set) var latest: PhysicsV1?
 
-  func clear() {
-    _ = reset(view)
-    summary = Stats()
-    oldest = nil
-    latest = nil
-  }
-
-  func append(_ batch: [PhysicsV1], count: Int, dropped: UInt64) -> Bool {
+  /// Read how much the view holds, and its ends; whether that has changed.
+  func refresh() -> Bool {
     var next = Stats()
-    guard count > 0, count <= batch.count,
-          push(view, batch, UInt32(count), dropped) >= 0,
-          stats(view, &next) >= 0, next.abi == 1, next.size == MemoryLayout<Stats>.stride,
-          next.count > 0, next.count <= PhysicsHistory.capacity,
-          let first = row(at: next.firstTick), let last = row(at: .max)
+    guard let view = borrow(), stats(view, &next) >= 0, next.abi == 1,
+          next.size == MemoryLayout<Stats>.stride, next.count <= PhysicsHistory.capacity
     else { return false }
+    let changed = (next.count, next.sequence, next.lastTick, next.dropped)
+      != (summary.count, summary.sequence, summary.lastTick, summary.dropped)
     summary = next
-    oldest = first
-    latest = last
-    return true
+    oldest = next.count > 0 ? row(at: next.firstTick) : nil
+    latest = next.count > 0 ? row(at: .max) : nil
+    return changed
   }
 
   func row(at tick: UInt64) -> PhysicsV1? {
     var value = PhysicsV1()
-    return cursor(view, tick, &value) == 1 ? value : nil
+    return borrow().map { cursor($0, tick, &value) } == 1 ? value : nil
   }
 
   func samples(from first: UInt64, through last: UInt64) -> [PhysicsV1] {
-    guard summary.count > 0, first <= last else { return [] }
+    guard summary.count > 0, first <= last, let view = borrow() else { return [] }
     if first == last {
       guard let exact = row(at: first), exact.ticks == first else { return [] }
       return [exact]
@@ -160,19 +101,14 @@ struct Electrical {
     }
   }
 
-  var hasBrushes: Bool { observe3D != nil && sweeps != nil && brushTime != nil }
-  func observe(_ sample: BrushTruth) {
-    _ = observe3D?(view, Double(sample.ticks) / 72_000_000, sample.x, sample.y, sample.yaw,
-                   sample.floorZ + sample.z, sample.roll, sample.pitch)
-  }
   /// How long the main and the side brush motor had been driven.
   func brushSeconds(at tick: UInt64) -> SIMD2<Double> {
     var value = SIMD2<Double>()
-    return brushTime?(view, tick, &value) == 1 ? value : SIMD2(summary.mainSeconds, summary.sideSeconds)
+    return borrow().map { brushTime($0, tick, &value) } == 1 ? value : SIMD2(summary.mainSeconds, summary.sideSeconds)
   }
   func readSweeps(through tick: UInt64, side: Int, after offset: UInt64,
                   into buffer: inout [Sweep], range: inout SweepRange) -> Int {
-    guard let sweeps, !buffer.isEmpty else { return -1 }
+    guard let view = borrow(), !buffer.isEmpty else { return -1 }
     buffer[0] = Sweep()
     range = SweepRange()
     let capacity = UInt32(buffer.count)

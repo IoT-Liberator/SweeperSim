@@ -39,7 +39,8 @@ enum AppLibrary {
   }
 }
 
-/// The app's library, loaded: the symbols a session and a soft scene take.
+/// The app's library, loaded, for what needs no run: a soft scene and the
+/// loader's state at a quit.
 final class NativeRuntime: @unchecked Sendable {
   private struct RuntimeError: LocalizedError {
     let message: String
@@ -109,51 +110,16 @@ final class NativeRuntime: @unchecked Sendable {
     return unsafeBitCast(address, to: type)
   }
 
-  /// Before a run, the selected scene uses the app's runtime. Opening a
-  /// scene never starts a session or holds a second library open.
+  /// The soft bodies of a scene as they rest, loaded before any run.
   struct SoftPreview: Sendable {
     static let capacity = 32_768
     let file: URL
     let triangles: [Float]
-    private let xml: Version?
-    private let runtime: Version?
-
-    // Stat afresh on attachment. A replacement can preserve the timestamp,
-    // and a different runtime must always load its own geometry.
-    private struct Version: Equatable, Sendable {
-      let device: dev_t
-      let inode: ino_t
-      let seconds: Int
-      let nanoseconds: Int
-
-      init?(_ path: UnsafePointer<CChar>) {
-        var info = stat()
-        guard stat(path, &info) == 0 else { return nil }
-        device = info.st_dev
-        inode = info.st_ino
-        seconds = info.st_mtimespec.tv_sec
-        nanoseconds = info.st_mtimespec.tv_nsec
-      }
-
-      static func image(_ handle: UnsafeMutableRawPointer) -> Self? {
-        var info = Dl_info()
-        guard let symbol = dlsym(handle, "sweepersim_native_soft_preview_v1"),
-          dladdr(symbol, &info) != 0, let path = info.dli_fname else { return nil }
-        return Self(path)
-      }
-    }
-
-    fileprivate func matches(_ handle: UnsafeMutableRawPointer) -> Bool {
-      guard let xml, let runtime else { return false }
-      return xml == Version(file.path) && runtime == Version.image(handle)
-    }
 
     init(library url: URL, file: URL) throws {
       guard let handle = AppLibrary.handle(url) else {
         throw RuntimeError(message: L.errorLibrary(detail: "\(file.path): \(url.path)"))
       }
-      xml = Version(file.path)
-      runtime = Version.image(handle)
       triangles = try NativeRuntime.preview(in: handle, file: file)
       self.file = file
     }
@@ -183,12 +149,5 @@ final class NativeRuntime: @unchecked Sendable {
       throw RuntimeError(message: text.isEmpty ? L.errorSoftBodies(detail: "\(file.path), \(count)") : text)
     }
     return Array(data.prefix(Int(count) * 10))
-  }
-
-  /// Reuse the scene loader's triangles only for unchanged inputs. A miss
-  /// goes through the session's own library before the first live frame.
-  func softPreview(_ preview: SoftPreview) throws -> [Float] {
-    if preview.matches(library) { return preview.triangles }
-    return try Self.preview(in: library, file: preview.file)
   }
 }

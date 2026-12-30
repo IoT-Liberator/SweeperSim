@@ -2,8 +2,7 @@
 import Combine
 import Foundation
 
-/// One physics step in the layout the view library takes, sampled at its
-/// beginning. All left/right pairs follow the model's +Y / −Y convention.
+/// One physics step in the layout of view.h, sampled at its beginning. All left/right pairs follow the model's +Y / −Y convention.
 struct PhysicsV1: Sendable, Equatable {
   static let size: UInt32 = 232
   static let stepTicks: UInt64 = 180_000
@@ -33,28 +32,8 @@ struct PhysicsV1: Sendable, Equatable {
   var sideBrush: Bool { flags & 256 != 0 }
 }
 
-/// The true places told and not yet observed: each waits until the physics
-/// has reached its tick.
-struct HeldPlaces {
-  private var places = [BrushTruth]()
-
-  /// Those of the run of `last` up to it, of what was held and is now `told`.
-  mutating func take(_ told: [BrushTruth], through last: PhysicsV1?) -> [BrushTruth] {
-    places += told
-    // With no physics to reach them only the newest are kept.
-    guard let last else {
-      places = Array(places.suffix(256))
-      return []
-    }
-    let end = places.firstIndex { $0.run == last.run && $0.ticks > last.ticks } ?? places.endIndex
-    let ready = places[..<end].filter { $0.run == last.run }
-    places.removeFirst(end)
-    return ready
-  }
-}
-
-/// Observable display cursor into the Rust view, which owns retention, reset,
-/// range and drop rules.
+/// The physics steps the run's view holds, which owns retention, reset, range
+/// and drop rules.
 @MainActor final class PhysicsHistory: ObservableObject {
   static let capacity = 48_000
   @Published private(set) var revision = 0
@@ -63,44 +42,34 @@ struct HeldPlaces {
   /// Rows of the run other than samples that were lost, told beside them.
   private(set) var eventsLost: UInt64 = 0
   private(set) var shared: NativeView?
-  private var places = HeldPlaces()
   var count: Int { Int(shared?.summary.count ?? 0) }
   var dropped: UInt64 { (shared?.summary.dropped ?? 0) + missed }
   var oldest: PhysicsV1? { shared?.oldest }
   var latest: PhysicsV1? { shared?.latest }
 
-  func attach(library: URL, packaged: URL? = ViewRuntime.bundled) {
-    shared = NativeView(library: library, packaged: packaged)
+  /// The view of the run that is now shown.
+  func show(_ view: NativeView?) {
+    clear()
+    shared = view
   }
 
   func clear() {
-    shared?.clear()
-    places = HeldPlaces()
+    shared = nil
     missed = 0
     eventsLost = 0
     revision += 1
   }
 
-  func append(_ samples: [PhysicsV1], lost: Int, eventsLost events: Int = 0) {
-    if events > 0 {
-      eventsLost += UInt64(events)
-      revision += 1
-    }
-    guard let shared, !samples.isEmpty || lost > 0 else { return }
-    // The view takes at most its own capacity at once.
-    for start in stride(from: 0, to: samples.count, by: Self.capacity) {
-      let batch = Array(samples[start..<min(start + Self.capacity, samples.count)])
-      guard shared.append(batch, count: batch.count, dropped: 0) else { return }
-    }
-    missed += UInt64(lost)
+  /// Take what the view holds now, and what the run says was lost.
+  func update(lost: UInt64, eventsLost events: UInt64) {
+    let changed = shared?.refresh() == true
+    guard changed || lost != missed || events != eventsLost else { return }
+    (missed, eventsLost) = (lost, events)
     revision += 1
   }
 
-  /// Show the view where the robot truly was, for the floor its brushes
-  /// swept: after the samples, up to the newest of them.
-  func observe(_ told: [BrushTruth]) {
-    for place in places.take(told, through: latest) { shared?.observe(place) }
-  }
+  /// The view's newest sample now, for what draws between two polls.
+  func newest() -> PhysicsV1? { shared?.row(at: .max) }
 
   /// The newest sample at or before the MCU tick.
   func sample(at tick: UInt64) -> PhysicsV1? { shared?.row(at: tick) }

@@ -77,12 +77,6 @@ struct PoseGlide {
   }
 }
 
-/// Tells where the robot truly is: any thread asks, without waiting for the
-/// engine.
-protocol TruePlace: AnyObject, Sendable {
-  var truth: BrushTruth? { get }
-}
-
 /// Where the scene view puts the robot, the camera that follows it and the
 /// scanner's beam, frame by frame. Prefers the run's true state (no
 /// smoothing); a run without one falls back to `PoseGlide` over the pose

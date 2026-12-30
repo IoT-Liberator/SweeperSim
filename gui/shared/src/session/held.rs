@@ -76,6 +76,11 @@ impl Session {
         Some(self.capture.path.as_path()).filter(|path| !path.as_os_str().is_empty())
     }
 
+    /// Physics samples, and rows of everything else told, that were lost.
+    pub fn lost(&self) -> (u64, u64) {
+        (self.samples_lost, self.events_lost)
+    }
+
     /// Read the point cloud or leave it, as the window shows it or not.
     pub fn show_cloud(&self, on: bool) {
         self.cloud.show(on);

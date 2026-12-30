@@ -77,7 +77,7 @@ struct AnalyzerPanel: View {
     return result
   }
 
-  private var last: UInt64 { run.mcuRecording.newestTick }
+  private var last: UInt64 { run.newestTransferTick }
   private var end: UInt64 { min(state.cursor ?? last, max(last, 1)) }
   private var start: UInt64 { end > state.span ? end - state.span : 0 }
   private let rowHeight = 15.0

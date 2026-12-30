@@ -26,17 +26,3 @@ extension BrushTruth {
       flags: row.flags, bins: row.bins)
   }
 }
-
-extension PhysicsV1 {
-  init(_ row: sweepersim_physics_v1, run: UInt32, epoch: UInt32) {
-    self.init(
-      abi: 1, run: run, epoch: epoch, sequence: row.sequence, ticks: mcuTicks(ns: row.ns),
-      roll: row.roll, pitch: row.pitch, accelX: row.accel.0, accelY: row.accel.1, accelZ: row.accel.2,
-      yawRate: row.yaw_rate, suspensionL: row.suspension.0, suspensionR: row.suspension.1,
-      compressionL: row.compression.0, compressionR: row.compression.1,
-      angleL: row.angle.0, angleR: row.angle.1, speedL: row.speed.0, speedR: row.speed.1,
-      rimL: row.rim.0, rimR: row.rim.1, loadL: row.load.0, loadR: row.load.1,
-      swivel: row.swivel, roller: row.roller, bumper: row.bumper, cap: row.cap,
-      head: row.head, rpm: row.rpm, flags: row.flags, model: row.model)
-  }
-}

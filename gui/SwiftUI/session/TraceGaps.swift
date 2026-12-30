@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/// When the MCU's transfers were not being recorded in a run, on the MCU
-/// clock. A view draws these spans as unknown, never as silence.
+/// The spans of a run that hold none of the MCU's transfers, on the MCU clock:
+/// not recorded, or lost. A view draws them as unknown, never as silence.
 struct TraceGaps: Equatable, Sendable {
   struct Gap: Equatable, Sendable {
     /// Recording stopped here.
@@ -9,17 +9,9 @@ struct TraceGaps: Equatable, Sendable {
     /// And started again here; nil while it is still off.
     var to: UInt64?
   }
-  private(set) var gaps = [Gap]()
+  var gaps = [Gap]()
   var isEmpty: Bool { gaps.isEmpty }
 
-  mutating func stop(at tick: UInt64) {
-    guard gaps.last.map({ $0.to != nil }) ?? true else { return }
-    gaps.append(Gap(from: max(tick, gaps.last?.to ?? 0)))
-  }
-  mutating func start(at tick: UInt64) {
-    guard let last = gaps.last, last.to == nil else { return }
-    gaps[gaps.count - 1].to = max(tick, last.from)
-  }
   /// Whether anything between `older` and `newer` went unrecorded.
   func interrupts(_ older: UInt64, _ newer: UInt64) -> Bool {
     gaps.contains { $0.from < newer && ($0.to.map { $0 > older } ?? true) }

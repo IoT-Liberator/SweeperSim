@@ -48,6 +48,8 @@ pub struct State {
     pub counters_revision: u64,
     pub registers_revision: u64,
     pub gaps_revision: u64,
+    pub samples_lost: u64,
+    pub events_lost: u64,
 }
 
 /// The revisions that the handle counts itself, and what each was last counted
@@ -176,4 +178,5 @@ fn fill(state: &mut State, run: &Session, set: impl Fn(&mut u32, u32, bool)) {
     state.counters_revision = revisions.counters;
     state.registers_revision = revisions.registers;
     state.gaps_revision = run.gaps().1;
+    (state.samples_lost, state.events_lost) = run.lost();
 }

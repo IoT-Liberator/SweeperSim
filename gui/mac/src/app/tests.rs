@@ -412,7 +412,9 @@ fn the_header_declares_the_layouts_of_the_app() {
         cloud_points,
         counters_revision,
         registers_revision,
-        gaps_revision
+        gaps_revision,
+        samples_lost,
+        events_lost
     );
     source += &layout!("sweepersim_app_gap", Gap, from, to);
     source += &layout!(

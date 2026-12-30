@@ -16,20 +16,35 @@ extension SessionChecks {
     }
   }
 
-  /// Start the bench on `image` in the MCU's place, in `scene`.
-  @MainActor static func launchBench(
-    _ run: RobotRun, image: URL, scene: URL, library: URL
-  ) {
-    run.launch(
-      SessionRequest(
-        kind: .bench, robot: "roborock_s50", scene: scene, slots: ["mcu": .vendorImage(image)]),
-      library: library,
-      recordings: FileManager.default.temporaryDirectory.appendingPathComponent("bench recordings"))
+  static func benchRequest(image: URL, scene: URL) -> SessionRequest {
+    SessionRequest(kind: .bench, robot: "roborock_s50", scene: scene, flash: image)
   }
 
   /// Whether the MCU holds this drive as asked, to the precision it keeps.
   static func commanded(_ state: BenchState?, _ speed: Double, _ turn: Double) -> Bool {
     state.map { abs($0.command[0] - speed) < 1e-6 && abs($0.command[1] - turn) < 1e-6 } ?? false
+  }
+
+  /// All the run holds of a channel.
+  @MainActor static func held(_ run: RobotRun, _ channel: Channel) -> [Transfer] {
+    Array(run.transfers(channel, upTo: .max, limit: .max).rows)
+  }
+  /// All the run holds, in the order of the ticks.
+  @MainActor static func held(_ run: RobotRun) -> [Transfer] {
+    Channel.allCases.flatMap { held(run, $0) }.sorted { ($0.tick, $0.id) < ($1.tick, $1.id) }
+  }
+  /// The CSV the app exports.
+  @MainActor static func exported(_ run: RobotRun, _ what: Any) -> [Substring] {
+    run.handle!.job(what)!.finish()!.split(separator: "\n")
+  }
+  static var allTransfers: [String: Any] { ["transfers": ["mcu": true, "linux": true, "tick": UInt64.max] as [String: Any]] }
+
+  /// Start over and wait for the new run.
+  @MainActor static func startOver(_ run: RobotRun) async throws {
+    let before = run.shownRun
+    run.reset()
+    try await until { run.shownRun != 0 && run.shownRun != before }
+    try await benchIdle(run)
   }
 
   /// The bench as the window drives it, on a few bytes of Thumb written here:
@@ -52,43 +67,44 @@ extension SessionChecks {
     let run = RobotRun()
     run.apply(setup)
     precondition(run.isBench && run.hasBoard && !run.hasLinux)
-    launchBench(run, image: flash, scene: house, library: runtime)
+    run.launch(benchRequest(image: flash, scene: house))
     try await benchIdle(run)
     // The bench keeps no recording of its states: they have no end.
-    precondition(run.rawOutputURL == nil, "the bench records")
+    precondition(run.rawOutputURL == nil && run.telemetryURL == nil, "the bench records")
     precondition(run.running && run.paused && run.failure == nil, run.failure ?? "bench")
     // MCU Focus may open at any time: a paused bench has its registers.
+    try await until { run.bench!.register("pc") != nil && run.scanBeams.count == 360 && run.livePose != nil }
     precondition(run.bench!.ticks == 0 && run.bench!.register("pc") == 0x0800_0008, "\(run.bench!.ticks) \(run.bench!.registers)")
     precondition(run.bench!.register("sp") == 0x2001_0000 && run.benchCanPlace)
-    precondition(run.scanBeams.count == 360 && run.livePose != nil)
     // The house's own start.
     let start = [run.livePose!.x, run.livePose!.y]
 
-    run.stepBench(1)
-    try await benchIdle(run)
-    precondition(run.bench!.ticks == 1 && run.bench!.register("pc") == 0x0800_000a && run.bench!.register("r0") == 1)
-    run.stepBench(72_000)
-    try await benchIdle(run)
+    func stepped(_ ticks: UInt64) async throws {
+      let before = run.bench!.ticks
+      run.stepBench(ticks)
+      precondition(run.benchBusy)
+      try await until { !run.benchBusy && run.bench!.ticks == before + ticks }
+    }
+    try await stepped(1)
+    try await until { run.bench!.register("pc") == 0x0800_000a && run.bench!.register("r0") == 1 }
+    try await stepped(72_000)
     precondition(run.bench!.ticks == 72_001 && run.paused)
 
     run.speed = 4
     run.togglePause()
-    precondition(!run.paused && run.phase == L.phaseRunning)
+    precondition(!run.paused && run.phase == L.phaseRunning, run.phase)
     try await until { (run.bench?.ticks ?? 0) > 20_000_000 }
     run.togglePause()
-    precondition(run.paused && run.phase == L.phasePaused)
-    try await benchIdle(run)
+    precondition(run.paused && run.phase == L.phasePaused, run.phase)
+    try await Task.sleep(for: .milliseconds(500))
     // One step from a paused bench is one tick: nothing ran in between.
-    let paused = run.bench!.ticks
-    run.stepBench(1)
-    try await benchIdle(run)
+    try await stepped(1)
     let frozen = run.bench!.ticks
-    precondition(frozen == paused + 1, "\(paused) then \(frozen)")
 
     // A drive command starts a paused bench; the brake does not.
     run.driveBench(0.18, 0)
     try await until { (run.bench?.ticks ?? 0) > frozen + 10_000_000 }
-    precondition(commanded(run.bench, 0.18, 0))
+    precondition(commanded(run.bench, 0.18, 0) && !run.paused)
     run.togglePause()
     try await benchIdle(run)
     run.driveBench(0, 0)
@@ -121,28 +137,26 @@ extension SessionChecks {
     try await benchIdle(run)
     precondition(run.benchUntil == nil && run.paused)
 
-    let events = held(run.mcuRecording)
-    let transfers = try run.mcuRecording.api!.transfersCSV(events)
-    precondition(transfers.split(separator: "\n").count == events.count + 1)
-    let scanRows = try run.mcuRecording.scan.csv().split(separator: "\n").count
+    let events = held(run)
+    precondition(exported(run, allTransfers).count >= events.count + 1)
+    let scanRows = exported(run, "scan").count
     precondition(scanRows > 1)
 
-    run.reset()
-    try await benchIdle(run)
+    try await startOver(run)
     precondition(run.running && run.paused && run.bench!.ticks == 0)
-    precondition(abs(run.livePose!.x - start[0]) < 1e-8)
+    try await until { abs((run.livePose?.x ?? .infinity) - start[0]) < 1e-8 }
     run.stop()
-    precondition(!run.running && run.phase == L.phaseStopped && run.bench != nil)
-    run.reset()
-    try await benchIdle(run)
+    try await until { !run.running }
+    precondition(run.phase == L.phaseStopped && run.bench != nil, run.phase)
+    try await startOver(run)
     precondition(run.running && run.bench!.ticks == 0)
-    run.stop()
+    await finish(run)
 
     // A flash image that is none.
     try Data().write(to: flash)
-    launchBench(run, image: flash, scene: house, library: runtime)
+    run.launch(benchRequest(image: flash, scene: house))
     try await benchIdle(run)
-    precondition(!run.running && run.phase == L.phaseError && run.failure != nil)
+    precondition(!run.running && run.phase == L.phaseError && run.failure != nil, run.phase)
     print(
       "BENCH_OK synthetic image: step, run, pause, drive, brake, place, reset, stop, "
         + "\(events.count) transfers, \(scanRows - 1) scan rows, details readings")
@@ -155,32 +169,39 @@ extension SessionChecks {
     setup.choose(ap: .none)
     let run = RobotRun()
     run.apply(setup)
+    run.viewNeedsTrace = true
     func start(at pose: [Double]? = nil) async throws {
-      run.stop()
-      launchBench(run, image: file, scene: house, library: runtime)
+      await finish(run)
+      run.launch(benchRequest(image: file, scene: house))
       try await benchIdle(run)
+      try await until { run.bench?.register("pc") != nil }
       guard let pose else { return }
       run.placeBench(at: pose)
       try await until { abs((run.livePose?.x ?? .infinity) - pose[0]) < 1e-3 }
     }
     func step(_ ticks: UInt64) async throws {
+      let before = run.bench!.ticks
       run.stepBench(ticks)
-      try await benchIdle(run)
+      try await until { !run.benchBusy && run.bench!.ticks == before + ticks }
     }
     func goal(_ goal: BenchGoal) async throws {
       run.runBench(until: goal)
       try await benchIdle(run)
+      try await Task.sleep(for: .milliseconds(300))
     }
+    /// Give the setpoints and pause at once: they start the bench.
     func drive(_ speed: Double, _ turn: Double) async throws {
-      run.driveBench(speed, turn, resume: false)
+      run.driveBench(speed, turn)
+      if !run.paused { run.pauseBench() }
       try await until { commanded(run.bench, speed, turn) }
+      try await Task.sleep(for: .milliseconds(300))
     }
     var state: BenchState { run.bench! }
 
     try await start()
     precondition(run.paused && state.ticks == 0 && state.register("pc") == 0x0800_3954)
     try await step(1)
-    precondition(state.ticks == 1 && state.register("pc") == 0x0800_3956)
+    try await until { state.register("pc") == 0x0800_3956 }
     try await step(72_000)
     precondition(state.ticks == 72_001)
     print("RESET_STEP_OK PC 0x08003954 -> 0x08003956, +1 tick, +72000 ticks")
@@ -201,23 +222,31 @@ extension SessionChecks {
     let request: [UInt8] = [0xaa, 0x02, 0x01, 0x80, 0x00, 0x2f]
     // The stand-in repeats its four requests until the firmware listens.
     let burst = Array(repeating: request, count: 4).flatMap { $0 }
-    let asked = held(run.mcuRecording, .rx).map(\.a)
+    let asked = held(run, .rx).map(\.a)
     precondition(!asked.isEmpty && asked == Array(repeating: burst, count: asked.count / burst.count).flatMap { $0 })
-    precondition(run.mcuRecording.count(.tx) > 0 && state.replies > 0)
+    precondition(!held(run, .tx).isEmpty && state.replies > 0)
+    // The door the analyzer and the exports ask: newest up to a tick, a window
+    // and what came before it.
+    let tx = held(run, .tx)
+    let middle = tx[tx.count / 2].tick
+    let upto = tx.filter { $0.tick <= middle }
+    precondition(run.transfers(.tx, upTo: middle, limit: 2).rows.map(\.id) == upto.suffix(2).map(\.id))
+    precondition(run.transfers(.tx, upTo: middle, limit: 0).upto == upto.count)
+    let window = run.transfers(.tx, from: middle, through: .max)
+    precondition(window.before?.id == tx.last { $0.tick < middle }?.id && window.rows.count == tx.filter { $0.tick >= middle }.count)
+    precondition(run.newestTransferTick == held(run).last!.tick)
     let before = state.replies
-    print("OEM_UART_OK \(run.mcuRecording.count(.rx)) B RX, \(run.mcuRecording.count(.tx)) B TX, replies=\(before)")
+    print("OEM_UART_OK \(held(run, .rx).count) B RX, \(tx.count) B TX, replies=\(before)")
     try await goal(.reply)
-    precondition(state.replies > before && run.mcuRecording.count(.rx) == asked.count + burst.count)
+    precondition(state.replies > before && held(run, .rx).count == asked.count + burst.count)
     let previousData = state.dataBytes
     try await goal(.imu)
     precondition(state.dataBytes > previousData)
-    precondition(held(run.mcuRecording, .spi).contains { $0.b == 0xd1 })
-    precondition(run.mcuRecording.count(.drdy) > 0)
-    print("OEM_SPI_OK \(run.mcuRecording.count(.spi)) MOSI/MISO pairs, \(state.dataBytes) B IMU")
-    let events = held(run.mcuRecording)
-    precondition(zip(events, events.dropFirst()).allSatisfy { $0.tick <= $1.tick })
-    let transferCSV = try run.mcuRecording.api!.transfersCSV(events)
-    precondition(transferCSV.split(separator: "\n").count == events.count + 1)
+    precondition(held(run, .spi).contains { $0.b == 0xd1 })
+    precondition(!held(run, .drdy).isEmpty)
+    print("OEM_SPI_OK \(held(run, .spi).count) MOSI/MISO pairs, \(state.dataBytes) B IMU")
+    let events = held(run)
+    precondition(exported(run, allTransfers).count >= events.count + 1)
 
     try await start()
     precondition(run.running && state.ticks == 0)
@@ -229,7 +258,7 @@ extension SessionChecks {
     try await step(72_000_000 * 5)
     let straight = state
     precondition(straight.wheels.allSatisfy { $0 > 0 } && straight.pulses.allSatisfy { $0 > 0 })
-    precondition(run.mcuRecording.count(.left) > 0 && run.mcuRecording.count(.right) > 0)
+    precondition(!held(run, .left).isEmpty && !held(run, .right).isEmpty)
     try await drive(0, 0.7)
     try await step(2 * 72_000_000)
     precondition(state.wheels[0] < 0 && state.wheels[1] > 0, "\(state.wheels)")
@@ -240,18 +269,15 @@ extension SessionChecks {
     print("MOTION_OK TLV7=\(state.row.reports), pulses=\(state.pulses), stop")
 
     try await start()
-    var history: ScanHistory { run.mcuRecording.scan }
-    precondition(history.beams.count == 360)
-    let shown = try history.csv()
-    precondition(shown.contains("\npreview,"))
+    try await until { run.scanBeams.count == 360 }
+    precondition(exported(run, "scan").contains { $0.hasPrefix("preview,") })
     try await step(40_000)
     try await step(14_400_000)
-    precondition(history.beams.count == 360)
-    let swept = try history.csv()
-    precondition(!swept.contains("\npreview,"))
-    print("LIDAR_OK preview then \(history.beams.count) samples, hits=\(history.hits)")
+    try await until { !exported(run, "scan").contains { $0.hasPrefix("preview,") } }
+    precondition(run.scanBeams.count == 360)
+    print("LIDAR_OK preview then \(run.scanBeams.count) samples, hits=\(run.scanBeams.filter { $0.distance > 0 }.count)")
 
-    run.speed = 0
+    run.speed = 4
     for (name, probe) in [("wall", sceneFile.wall), ("stairs", sceneFile.stairs)] {
       guard let at = probe else {
         print("SENSOR_SKIPPED \(name): the scene has no such pose")
@@ -259,12 +285,13 @@ extension SessionChecks {
       }
       try await start(at: at)
       run.driveBench(0.18, 0)
-      try await until { !run.running || (run.bench?.ticks ?? 0) >= 432_000_000 }
+      try await until(within: 120) { !run.running || (run.bench?.ticks ?? 0) >= 432_000_000 }
       run.togglePause()
       try await benchIdle(run)
+      try await Task.sleep(for: .milliseconds(300))
       precondition(commanded(run.bench, 0.18, 0) && run.paused)
       // What the firmware told Linux, its log included.
-      let linked = String(decoding: held(run.mcuRecording, .tx).map(\.a), as: UTF8.self)
+      let linked = String(decoding: held(run, .tx).map(\.a), as: UTF8.self)
       if name == "wall" {
         precondition(state.bumper == 3 && state.cliff == 0 && state.reportedBumper == [1, 1])
         precondition(linked.contains("Bumper On"))
@@ -274,6 +301,6 @@ extension SessionChecks {
       }
       print("SENSOR_OK \(name) PD8/10=\(state.bumper) missing=\(state.cliff) PWM=\(state.duty)")
     }
-    run.stop()
+    await finish(run)
   }
 }

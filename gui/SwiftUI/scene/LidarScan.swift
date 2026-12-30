@@ -26,6 +26,15 @@ struct Beam: Equatable, Sendable {
     turns > 0 ? (0...min(Int(turns), 3)).map(place) : []
   }
 
+  /// A row of the run's scan.
+  init(_ row: sweepersim_ray_v1) {
+    let path = rowArray(row.path, of: Double.self)
+    self.init(
+      tick: mcuTicks(ns: row.ns), bin: Int(row.bin), ox: row.from.0, oy: row.from.1, oz: row.from.2,
+      x: row.to.0, y: row.to.1, z: row.to.2, distance: row.metres,
+      mirrored: Self.mirrored(turns: row.turns) { SIMD3(path[3 * $0], path[3 * $0 + 1], path[3 * $0 + 2]) })
+  }
+
   init(_ ray: LiveRay) {
     let path = rowArray(ray.path, of: Double.self), heights = rowArray(ray.z, of: Double.self)
     self.init(
@@ -43,8 +52,33 @@ struct LiveRay {
   var z: (Double, Double, Double, Double, Double, Double) = (0, 0, 0, 0, 0, 0)
 }
 
-/// One sweep as the scene draws it and the bench exports it. Tick selection,
-/// echo statistics and CSV conventions are owned by the Rust projection.
+/// The functions of view-bench.h that project a sweep.
+final class ScanProjection: @unchecked Sendable {
+  let create: @convention(c) () -> OpaquePointer
+  let free: @convention(c) (OpaquePointer) -> Void
+  let scan: @convention(c) (OpaquePointer, UInt32, Double, Double, UnsafeRawPointer?, UInt32, UnsafeMutableRawPointer)
+    -> Int32
+
+  static let bundled = ViewRuntime.bundled.flatMap(ScanProjection.init)
+
+  init?(_ url: URL) {
+    guard let handle = AppLibrary.handle(url) else { return nil }
+    func symbol<T>(_ name: String, _: T.Type) -> T? {
+      dlsym(handle, "sweepersim_native_view_\(name)_v1").map { unsafeBitCast($0, to: T.self) }
+    }
+    guard let create = symbol("bench_create", (@convention(c) () -> OpaquePointer).self),
+      let free = symbol("bench_free", (@convention(c) (OpaquePointer) -> Void).self),
+      let scan = symbol(
+        "bench_scan",
+        (@convention(c) (OpaquePointer, UInt32, Double, Double, UnsafeRawPointer?, UInt32, UnsafeMutableRawPointer)
+          -> Int32).self)
+    else { return nil }
+    (self.create, self.free, self.scan) = (create, free, scan)
+  }
+}
+
+/// One sweep as the scene draws it. Tick selection and echo statistics are
+/// owned by the Rust projection.
 final class ScanHistory {
   private struct Summary {
     var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
@@ -52,13 +86,13 @@ final class ScanHistory {
     var minimum = 0.0, maximum = 0.0
     var beams: UnsafePointer<LiveRay>?
   }
-  private let api: TraceLibrary?
+  private let api: ScanProjection?
   private let bench: OpaquePointer?
-  init(api: TraceLibrary? = TraceLibrary.bundled) {
+  init(api: ScanProjection? = ScanProjection.bundled) {
     self.api = api
-    bench = api?.benchCreate()
+    bench = api?.create()
   }
-  deinit { if let bench { api?.benchFree(bench) } }
+  deinit { if let bench { api?.free(bench) } }
   private(set) var beams = [Beam]()
   private(set) var trail = [CGPoint]()
   private(set) var last: Beam?
@@ -81,7 +115,7 @@ final class ScanHistory {
     }
     var data = Summary()
     let status = input.withUnsafeBytes {
-      api.benchScan(bench, mode, x, y, $0.baseAddress, UInt32(input.count), &data)
+      api.scan(bench, mode, x, y, $0.baseAddress, UInt32(input.count), &data)
     }
     guard status == 0, data.abi == 1 else { return }
     beams = UnsafeBufferPointer(start: data.beams, count: Int(data.count)).map(Beam.init)
@@ -91,9 +125,5 @@ final class ScanHistory {
     last = data.flags & 8 == 0 ? nil : beams[Int(data.last)]
     if data.flags & 1 != 0 { trail.removeAll(keepingCapacity: true) }
     if data.flags & 2 != 0 { trail.append(CGPoint(x: x, y: y)) }
-  }
-  func csv() throws -> String {
-    guard let api, let bench else { throw CocoaError(.executableLink) }
-    return try api.raysCSV(bench)
   }
 }

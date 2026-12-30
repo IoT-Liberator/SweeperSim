@@ -73,11 +73,11 @@ func checkDrawnSensors(runtime: URL) throws {
   precondition(try! run.geometry.get().radius == 0.1765)
 
   // A session takes what was read and does not go to the file itself.
-  let refused = SessionRequest(kind: .bench, robot: file.path, scene: file, slots: [:])
+  let refused = SessionRequest(kind: .bench, robot: file.path, scene: file)
   try FileManager.default.removeItem(at: file)
-  run.launch(refused, library: runtime, recordings: file.deletingLastPathComponent())
+  run.launch(refused)
   precondition((try? run.geometry.get()) != nil, "a session read the description where it draws")
-  run.stop()
+  await SessionChecks.finish(run)
 
   var edited = original.replacingOccurrences(of: "<radius>0.1765</radius>", with: "<radius>0.18</radius>")
   for side in ["0.1195", "-0.1195"] {
@@ -86,7 +86,7 @@ func checkDrawnSensors(runtime: URL) throws {
   edited = edited.replacingOccurrences(of: "<sim:main_brush>", with: "<!-- <sim:side_brushes/> --><sim:main_brush>")
   try Data(edited.utf8).write(to: file)
   await run.rereadOwnRobot()
-  run.launch(refused, library: runtime, recordings: file.deletingLastPathComponent())
+  run.launch(refused)
   let robot = try run.geometry.get()
   precondition(robot.radius == 0.18, "an edited robot is still drawn with radius \(robot.radius)")
   precondition(robot.sideBrushes.count == 1, "a commented-out side brush counts")

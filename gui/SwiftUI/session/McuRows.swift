@@ -7,6 +7,11 @@ enum McuPart: String {
   case card, detail, latest, diagram, dump, registers
 }
 
+/// A transfer as words.h takes it: tick, channel, value and reply.
+struct McuEvent: Equatable, Sendable {
+  var tick: UInt64 = 0, channel: UInt64 = 0, a: UInt64 = 0, b: UInt64 = 0
+}
+
 /// What a part is worded from.
 struct McuInput {
   struct Facts: Encodable {
@@ -24,7 +29,7 @@ struct McuInput {
   var facts = Facts()
   /// Transfers by channel number.
   var counts = [UInt64](repeating: 0, count: 13)
-  var events = [TraceLibrary.Row]()
+  var events = [McuEvent]()
   var lamp: Double?
   var flags: UInt32 = 0
   /// The diagram's size, for its texts to be fitted to; zero: not asked.
@@ -120,7 +125,8 @@ extension RobotRun {
     input.facts.registers = input.bench?.registers ?? [:]
     input.facts.core = robot.motion?.core
     input.facts.chip = robot.motion?.chip
-    if part == .card || part == .detail || part == .diagram, let key = mcuRecording.channels[.keys]?.last {
+    let counted = part == .card || part == .detail || part == .diagram
+    if counted, let key = transfers(.keys, upTo: .max, limit: 1).rows.last {
       input.facts.key_event = [UInt64(key.tick), UInt64(key.a)]
     }
     input.facts.linux_chip = robot.linux?.chip
@@ -132,14 +138,15 @@ extension RobotRun {
       input.facts.sample_hz = robot.wheels[0].sampleHz
       input.facts.bumper_trigger = robot.bumperTrigger
     }
-    if part == .card || part == .detail || part == .diagram {
-      for (channel, count) in mcuRecording.counted { input.counts[channel.rawValue] = UInt64(count) }
+    if counted {
+      _ = mcuTransfers
+      input.counts = transferCounts
       input.lamp = liveLedPwmPct
     }
     if part == .latest {
       input.events = Channel.allCases.flatMap { channel in
         transfers(channel, upTo: .max, limit: 8).rows.map {
-          TraceLibrary.Row(tick: $0.tick, channel: UInt64($0.channel.rawValue), a: UInt64($0.a), b: UInt64($0.b))
+          McuEvent(tick: $0.tick, channel: UInt64($0.channel.rawValue), a: UInt64($0.a), b: UInt64($0.b))
         }
       }
     }

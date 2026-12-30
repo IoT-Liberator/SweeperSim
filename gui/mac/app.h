@@ -88,6 +88,8 @@ typedef struct {
     uint64_t counters_revision;
     uint64_t registers_revision;
     uint64_t gaps_revision;
+    uint64_t samples_lost;  /* physics samples that were lost */
+    uint64_t events_lost;   /* other rows that were lost */
 } sweepersim_app_state;
 
 /* Take what the run has told and start what waits; fill *state. Never waits.

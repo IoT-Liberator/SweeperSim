@@ -2,6 +2,23 @@
 import SceneKit
 import simd
 
+/// The soft bodies' triangles as the run last told them.
+@MainActor final class SoftSkinFeed {
+  private(set) var revision = 0
+  private(set) var triangles = [Float]()
+
+  func tell(_ rows: [sweepersim_triangle_v1]) {
+    // A triangle is ten floats: its kind and its corners.
+    triangles = rows.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    revision += 1
+  }
+
+  func clear() {
+    triangles = []
+    revision += 1
+  }
+}
+
 /// One mesh in map metres. Both the rest shape and the live triangles
 /// come from the engine, so no contact law or shape parser runs in the UI.
 /// Each record is ten floats: kind (1 sack, 2 upholstery), then A, B and C.
@@ -10,19 +27,8 @@ import simd
   private var revision = 0
   private var displayed = [Float]()
   private var preview: NativeRuntime.SoftPreview?
-  weak var reader: Snapshots? {
-    didSet {
-      reader?.wantsSkin = preview != nil
-      if reader !== oldValue { revision = 0 }
-      guard let reader, reader !== oldValue, let preview else { return }
-      do {
-        display(try reader.preview(preview))
-      } catch {
-        // Never keep a preview from a different runtime on screen.
-        display([])
-        NSLog("Soft preview: %@", error.localizedDescription)
-      }
-    }
+  weak var reader: SoftSkinFeed? {
+    didSet { if reader !== oldValue { revision = 0 } }
   }
 
   func show(_ preview: NativeRuntime.SoftPreview?, in root: SCNNode) {
@@ -48,12 +54,11 @@ import simd
   /// Called on the existing 20 Hz scene watch, even with a still robot
   /// (foam may be recovering). A miss or a stopped run holds the last skin.
   func refresh() -> Bool {
-    guard preview != nil, let reader else { return false }
-    let skin = reader.skinTriangles()
-    guard skin.revision != revision else { return false }
-    revision = skin.revision
-    guard displayed != skin.data else { return false }
-    display(skin.data)
+    guard preview != nil, let reader, reader.revision != revision else { return false }
+    revision = reader.revision
+    // Empty while a run has told none yet: the scene's preview stays.
+    guard !reader.triangles.isEmpty, displayed != reader.triangles else { return false }
+    display(reader.triangles)
     return true
   }
 
