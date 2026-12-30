@@ -109,8 +109,9 @@ void sweepersim_app_poll_v1(sweepersim_app *, sweepersim_app_state *state);
                 "record", "power"}}   each may be left out; ends what goes on
                                       first. Why a session cannot start comes
                                       later, in "said"
-     "play"     run or pause; "stop"; "again" start over; "close" end all, and
-                poll until SWEEPERSIM_APP_CLOSED before the handle is freed
+     "play"     run or pause; "stop"; "again" start over; "close" end all and
+                write what is remembered; poll until SWEEPERSIM_APP_CLOSED
+                before the handle is freed
      {"step": ticks}
      {"speed": place in the speed list of data/controls.json, from 0}
      {"key": "start"|"dock"|"spot"}

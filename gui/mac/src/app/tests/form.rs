@@ -160,3 +160,14 @@ fn board_paths_are_saved_loaded_and_removed_as_jobs() {
     app.close();
     std::fs::remove_dir_all(kept).unwrap();
 }
+
+#[test]
+fn a_choice_that_cannot_be_kept_is_told() {
+    let folder = recordings().join("not a folder");
+    std::fs::create_dir_all(recordings()).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    let mut app = Handle::open_keeping(Some(&folder), "");
+    app.act(json!({"run": repository().join("scenes/default/house.json")}));
+    app.until("the failed write", |app, _| app.said()["fault"] != "");
+    app.close();
+}

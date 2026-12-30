@@ -164,6 +164,10 @@ impl App {
             None => {}
         }
         self.host.start_pending(self.run.as_ref());
+        // A start clears what was said before: the writer's word comes after.
+        if let Some(why) = self.kept.as_ref().and_then(|(_, saver)| saver.failure()) {
+            self.host.problem = why;
+        }
     }
 
     fn drop_run(&mut self) {
