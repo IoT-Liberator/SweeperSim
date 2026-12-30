@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The two consoles an app shows: the Linux console and the MCU console, put
-//! together from the rows of their channels.
+//! together from the rows of their channels. What the engine itself says stands
+//! in the Linux console.
 use std::{borrow::Cow, collections::VecDeque};
 use sweepersim_engine::host::{ConsoleRow, PinRow};
 
 /// The lines each console holds.
-const LINES: usize = 500;
+const LINES: usize = 512;
 /// The characters a line shows. An app lays out all the text again whenever some
 /// comes, and a map on one line has tens of thousands.
 const LINE_CHARS: usize = 200;
@@ -44,16 +45,20 @@ pub fn moved_on<'a>(old: &str, new: &'a str) -> Option<(usize, &'a str)> {
 }
 
 impl Console {
+    fn keep(&mut self, line: String) {
+        if self.ended.len() >= LINES {
+            self.ended.pop_front();
+        }
+        self.ended.push_back(line);
+        self.total += 1;
+    }
+
     fn push(&mut self, bytes: &[u8], ends: bool) {
         let room = LINE_BYTES - self.waiting.len();
         self.waiting
             .extend_from_slice(&bytes[..bytes.len().min(room)]);
         if ends {
-            if self.ended.len() >= LINES {
-                self.ended.pop_front();
-            }
-            self.ended.push_back(line(&self.waiting).into_owned());
-            self.total += 1;
+            self.keep(line(&self.waiting).into_owned());
             self.waiting.clear();
         }
     }
@@ -91,6 +96,9 @@ impl Console {
 pub(crate) struct Consoles {
     pub linux: Console,
     pub stm: Console,
+    /// The engine's line that has not ended: it goes in whole, so that no
+    /// line of Linux is broken by it.
+    pub said: Vec<u8>,
     /// The channel that feeds `stm`, as the run names it.
     pub mcu: Option<String>,
     /// Grows whenever a console's text does.
@@ -127,9 +135,24 @@ impl Consoles {
     pub(crate) fn take(&mut self, rows: &[ConsoleRow], channels: &[String]) {
         for row in rows {
             let bytes = &row.bytes[..usize::from(row.length).min(row.bytes.len())];
+            let name = channels.get(row.channel as usize);
+            if name.is_some_and(|n| n == "engine") {
+                self.say(bytes, row.ends != 0);
+                continue;
+            }
             self.add(row.channel, channels, |console| {
                 console.push(bytes, row.ends != 0);
             });
+        }
+    }
+
+    fn say(&mut self, bytes: &[u8], ends: bool) {
+        let room = LINE_BYTES - self.said.len();
+        self.said.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        if ends {
+            self.linux.keep(line(&self.said).into_owned());
+            self.said.clear();
+            self.revision += 1;
         }
     }
 
@@ -159,11 +182,11 @@ mod tests {
             let lines: Vec<_> = (from..from + LINES).map(|n| n.to_string()).collect();
             lines.join("\n")
         };
-        assert_eq!(moved_on(&full(0), &full(1)), Some((1, "\n500")));
+        assert_eq!(moved_on(&full(0), &full(1)), Some((1, "\n512")));
     }
 
     #[test]
-    fn a_line_in_parts_comes_whole_and_others_do_not_show() {
+    fn a_line_in_parts_comes_whole_and_the_engine_s_does_not_break_it() {
         let row = |channel, text: &[u8], ends| {
             let mut row = ConsoleRow {
                 channel,
@@ -195,7 +218,10 @@ mod tests {
         }
         assert_eq!(
             (shown(&consoles.linux), shown(&consoles.stm)),
-            (vec!["abcd".into(), "k".into()], vec!["m".into()])
+            (
+                vec!["x".into(), "abcd".into(), "k".into()],
+                vec!["m".into()]
+            )
         );
     }
 

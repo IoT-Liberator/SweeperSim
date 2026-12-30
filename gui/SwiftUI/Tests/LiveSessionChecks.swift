@@ -257,9 +257,9 @@ extension SessionChecks {
     precondition(run.mcuLog == ["ab", "msh >x"] && run.mcuLogRevision == 2, "\(run.mcuLog)")
     tell("\nmsh >")
     precondition(run.mcuLog == ["ab", "msh >x", "msh >"] && run.mcuLogRevision == 3, "\(run.mcuLog)")
-    // A line is taken as ended at 4096 bytes, the waiting prompt's included.
-    tell(String(repeating: "y", count: 4096) + "\n")
-    precondition(run.mcuLog.count == 4 && run.mcuLog[2].utf8.count == 4096 && run.mcuLog[3] == "yyyyy", "\(run.mcuLog.count)")
+    // A full line goes on in the next one, the waiting prompt's included.
+    tell(String(repeating: "y", count: 200) + "\n")
+    precondition(run.mcuLog.count == 4 && run.mcuLog[2].utf8.count == 200 && run.mcuLog[3] == "yyyyy", "\(run.mcuLog.count)")
 
     var board = RunTranslation(run: 2, mcuConsole: "mcu.usart1.tx")
     board.take(names: [name("mcu.usart1.tx")][...])
