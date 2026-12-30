@@ -119,7 +119,9 @@ pub fn logic(
                 }
                 if lane.input && value != 0 {
                     p.line((a, 18.), (a, h), color, 0.8);
-                    if crate::channels::data().channels[lane.channel].source == 8 && prev - a > 17.
+                    if crate::channels::data().channels[lane.channel].source
+                        == crate::channels::Source::Keys
+                        && prev - a > 17.
                     {
                         p.label(
                             a + 4.,

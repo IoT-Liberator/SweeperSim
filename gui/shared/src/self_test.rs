@@ -2,7 +2,7 @@
 //! The scripts of the tests the GTK and WinUI apps run on themselves: what to
 //! wait for in the session and what to do next. Each app does it through its
 //! own widgets, so that those are tested too.
-use crate::{reference::Reference, Session, HZ};
+use crate::{channels::Source, reference::Reference, Session, HZ};
 
 /// The robots the native session's test picks in the preview's list, in order.
 pub const MODEL_PICKS: [usize; 10] = [4, 2, 4, 1, 1, 0, 2, 4, 2, 1];
@@ -99,8 +99,8 @@ impl Script {
                 .linux
                 .lines()
                 .any(|line| line.contains("SweeperSim"))
-                && s.counts()[10] >= 8
-                && s.counts()[11] >= 8 =>
+                && s.transferred(Source::LinuxTx) >= 8
+                && s.transferred(Source::LinuxRx) >= 8 =>
             {
                 Act::Play
             }

@@ -1194,9 +1194,10 @@ fn the_robots_rooms_tint_the_floor_under_the_trail() {
 /// Put transfers into the session as the run's pin rows would.
 fn feed(s: &mut Session, rows: &[(u64, usize, u64, u64)]) {
     for &(tick, source, value, reply) in rows {
+        let channel = crate::channels::Source::try_from(source).expect("a channel");
         s.transfers.counts[source] += 1;
         s.transfers
-            .keep(crate::transfers::Event(tick, source, value, reply));
+            .keep(crate::transfers::Event(tick, channel, value, reply));
     }
 }
 

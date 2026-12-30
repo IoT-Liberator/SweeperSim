@@ -6,8 +6,82 @@ use crate::{board::Board, strings as s};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
-/// The pin channels of the engine that are drawn, and the number 0 of none.
-pub(crate) const SOURCES: usize = 13;
+/// A pin channel of the engine that the views draw. Its number is what
+/// data/channels.json and the exported CSV write; 0 is no channel.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Deserialize)]
+#[serde(try_from = "usize")]
+pub enum Source {
+    ConsoleTx = 1,
+    LinkTx,
+    LinkRx,
+    /// The exchange with the IMU, both of its bytes.
+    Imu,
+    ImuDataReady,
+    LeftEncoder,
+    RightEncoder,
+    Keys,
+    Bumper,
+    LinuxTx,
+    LinuxRx,
+    Scanner,
+}
+
+impl Source {
+    /// Every channel, in the order of their numbers.
+    pub const ALL: [Source; 12] = {
+        use Source::*;
+        [
+            ConsoleTx,
+            LinkTx,
+            LinkRx,
+            Imu,
+            ImuDataReady,
+            LeftEncoder,
+            RightEncoder,
+            Keys,
+            Bumper,
+            LinuxTx,
+            LinuxRx,
+            Scanner,
+        ]
+    };
+
+    /// The pin is one of the Linux processor's.
+    pub(crate) fn of_linux(self) -> bool {
+        matches!(self, Source::LinuxTx | Source::LinuxRx | Source::Scanner)
+    }
+
+    /// The name of the pin the engine's rows give it.
+    pub(crate) fn pin(self) -> &'static str {
+        use Source::*;
+        match self {
+            ConsoleTx => "usart1.tx",
+            LinkTx => "usart2.tx",
+            LinkRx => "usart2.rx",
+            Imu => "spi2",
+            ImuDataReady => "imu.drdy",
+            LeftEncoder => "encoder.left",
+            RightEncoder => "encoder.right",
+            Keys => "panel.keys",
+            Bumper => "bumpers",
+            LinuxTx => "uart0.tx",
+            LinuxRx => "uart0.rx",
+            Scanner => "scanner",
+        }
+    }
+}
+
+/// The places of a list by channel number, the one of no channel included.
+pub(crate) const SOURCES: usize = Source::ALL.len() + 1;
+
+impl TryFrom<usize> for Source {
+    /// The number that is no channel's.
+    type Error = usize;
+    fn try_from(number: usize) -> Result<Self, usize> {
+        let at = number.checked_sub(1).and_then(|at| Source::ALL.get(at));
+        at.copied().ok_or(number)
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Data {
@@ -24,7 +98,7 @@ pub struct Channel {
     name: Option<String>,
     text: Option<String>,
     /// The engine's pin channel; MOSI and MISO are the two bytes of one.
-    pub source: usize,
+    pub source: Source,
     #[serde(default)]
     pub reply: bool,
     /// A line that is high or low, not bytes.
@@ -92,7 +166,7 @@ pub fn data() -> &'static Data {
 
 /// The name of an engine's pin channel, where one row holds what two channels
 /// show: that of the peripheral's bus.
-pub(crate) fn source_name(source: usize, board: &Board) -> String {
+pub(crate) fn source_name(source: Source, board: &Board) -> String {
     let mut of = data().channels.iter().filter(|c| c.source == source);
     let name = |c: &Channel| c.name(board).unwrap_or_default();
     match (of.next(), of.next()) {
@@ -148,7 +222,7 @@ impl Row {
         }
     }
     /// The engine's pin channels the row stands for.
-    pub fn sources(self) -> Vec<usize> {
+    pub fn sources(self) -> Vec<Source> {
         match self {
             Row::Channel(i) => vec![data().channels[i].source],
             Row::Peripheral(i) => {
@@ -210,6 +284,17 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_has_one_number() {
+        for (at, source) in Source::ALL.into_iter().enumerate() {
+            assert_eq!(
+                (source as usize, Source::try_from(at + 1)),
+                (at + 1, Ok(source))
+            );
+        }
+        assert!(Source::try_from(0).is_err() && Source::try_from(SOURCES).is_err());
+    }
+
+    #[test]
     fn the_apps_open_with_the_line_to_linux() {
         assert_eq!(Row::at(default_row()), Row::Peripheral(1));
     }
@@ -237,7 +322,6 @@ mod tests {
         );
         for channel in &data().channels {
             // Every channel is a part or a port some board names.
-            assert!(channel.source < SOURCES);
             let listed = data()
                 .peripherals
                 .iter()
@@ -249,7 +333,7 @@ mod tests {
             .filter(|row| matches!(row, Row::Channel(_)));
         assert_eq!(channels.count(), ids.len());
         let board: Board = [("imu", "SPI2".to_owned())].into_iter().collect();
-        assert_eq!(source_name(4, &board), "SPI2");
+        assert_eq!(source_name(Source::Imu, &board), "SPI2");
         assert_eq!(board.fill("{imu} MOSI").as_deref(), Some("SPI2 MOSI"));
         assert_eq!(board.fill("{imu} {link}"), None);
     }

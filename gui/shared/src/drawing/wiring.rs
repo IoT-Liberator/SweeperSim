@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The microcontroller and what hangs on it, with the values on each line.
 use super::{Ink::*, Surface};
-use crate::{channels::Row, strings as s, units, Session};
+use crate::{
+    channels::{Row, Source},
+    strings as s, units, Session,
+};
 
 pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, chosen: Row) {
     if w < 300. || h < 160. {
@@ -167,7 +170,7 @@ struct Node {
 
 fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
     let sources = chosen.sources();
-    let bus = |of: &[usize]| sources.iter().any(|source| of.contains(source));
+    let bus = |of: &[Source]| sources.iter().any(|source| of.contains(source));
     let timers = chosen.peripheral() == "timers";
     let duty = |v: f64| format!("{} %", units::percent(v));
     let named = |key: &str| s.board.get(key);
@@ -182,7 +185,7 @@ fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
         Some(gpio) => format!("{gpio} · {travel}"),
         None => travel,
     };
-    let events = |i: usize| s.counts()[i].to_string();
+    let events = |source| s.transferred(source).to_string();
     let node = |part, side, name: String, desc: String, kind: String, value: String, active| Node {
         part,
         side,
@@ -200,8 +203,18 @@ fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
             s.chip_names().1,
             named("linux_port").map_or_else(s::term_linux_cpu, s::mcu_node_linux_cpu),
             fill("{link}"),
-            format!("{} / {}", s.counts()[2], s.counts()[3]),
-            bus(&[2, 3, 10, 11, 12]),
+            format!(
+                "{} / {}",
+                s.transferred(Source::LinkTx),
+                s.transferred(Source::LinkRx)
+            ),
+            bus(&[
+                Source::LinkTx,
+                Source::LinkRx,
+                Source::LinuxTx,
+                Source::LinuxRx,
+                Source::Scanner,
+            ]),
         ),
         node(
             Part::Console,
@@ -209,8 +222,8 @@ fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
             named("console").map_or_else(s::panel_mcu_console, s::mcu_node_console),
             s::mcu_node_readonly(),
             fill("{console}"),
-            events(1),
-            bus(&[1]),
+            events(Source::ConsoleTx),
+            bus(&[Source::ConsoleTx]),
         ),
         node(
             Part::Buttons,
@@ -223,8 +236,8 @@ fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
                 s::keys_spot()
             ),
             fill("{gpio}"),
-            events(8),
-            bus(&[8]),
+            events(Source::Keys),
+            bus(&[Source::Keys]),
         ),
     ];
     // Only a board that is described says that there is a lamp.
@@ -259,8 +272,8 @@ fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
             s.board.imu_title(),
             fill("{imu} · DRDY"),
             fill("{imu}"),
-            events(4),
-            bus(&[4, 5]),
+            events(Source::Imu),
+            bus(&[Source::Imu, Source::ImuDataReady]),
         ),
         motor(s::mcu_node_left_motor(), "left_motor", 0),
         motor(s::mcu_node_right_motor(), "right_motor", 1),
@@ -271,7 +284,7 @@ fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
             encoders,
             fill("{exti}"),
             format!("{} / {}", s.live.pulses[0], s.live.pulses[1]),
-            bus(&[6, 7]),
+            bus(&[Source::LeftEncoder, Source::RightEncoder]),
         ),
         node(
             Part::Bumper,
@@ -280,7 +293,7 @@ fn nodes(s: &Session, chosen: Row) -> Vec<Node> {
             bumper,
             fill("{gpio}"),
             bumper_state(s),
-            bus(&[9]),
+            bus(&[Source::Bumper]),
         ),
     ]);
     all

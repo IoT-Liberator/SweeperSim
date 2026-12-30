@@ -2,7 +2,7 @@
 //! The transfers on the buses and the edges of the pins that the analyzer and
 //! the MCU's diagram draw, from the pin rows, and the spans in which none were
 //! asked for.
-use crate::channels::SOURCES;
+use crate::channels::{Source, SOURCES};
 use std::collections::VecDeque;
 use sweepersim_engine::{host::PinRow, view::events_csv};
 
@@ -10,9 +10,9 @@ use sweepersim_engine::{host::PinRow, view::events_csv};
 /// produces tens of thousands a second.
 const HISTORY: usize = 2_000_000;
 
-/// One transfer: the run's tick, the analyzer's channel, the value and the reply.
+/// One transfer: the run's tick, its pin channel, the value and the reply.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Event(pub u64, pub usize, pub u64, pub u64);
+pub struct Event(pub u64, pub Source, pub u64, pub u64);
 
 #[derive(Default)]
 pub(crate) struct Transfers {
@@ -28,31 +28,13 @@ pub(crate) struct Transfers {
     pub gaps: Vec<(u64, Option<u64>)>,
 }
 
-/// The analyzer's channel of the IMU's data-ready edges.
-pub const DRDY: usize = 5;
-
-/// The analyzer's channel of the pin channel `name`, which is `slot.pin` or the
-/// pin alone; none it does not draw.
-fn channel(name: &str) -> Option<usize> {
-    const PINS: [&str; 12] = [
-        "usart1.tx",
-        "usart2.tx",
-        "usart2.rx",
-        "spi2",
-        "imu.drdy",
-        "encoder.left",
-        "encoder.right",
-        "panel.keys",
-        "bumpers",
-        "uart0.tx",
-        "uart0.rx",
-        "scanner",
-    ];
-    let at = PINS.iter().position(|pin| {
-        name.strip_suffix(pin)
+/// The channel of the pin `name`, which is `slot.pin` or the pin alone; none
+/// that is not drawn.
+fn channel(name: &str) -> Option<Source> {
+    Source::ALL.into_iter().find(|source| {
+        name.strip_suffix(source.pin())
             .is_some_and(|slot| slot.is_empty() || slot.ends_with('.'))
-    })?;
-    Some(at + 1)
+    })
 }
 
 impl Transfers {
@@ -66,12 +48,13 @@ impl Transfers {
                 continue;
             };
             // The scanner's bytes are told a burst at a time.
-            let count = if channel == 12 {
+            let count = if channel == Source::Scanner {
                 u64::from(row.reply)
             } else {
                 1
             };
-            self.counts[channel] = self.counts[channel].saturating_add(count);
+            let total = &mut self.counts[channel as usize];
+            *total = total.saturating_add(count);
             self.keep(Event(
                 crate::ticks(row.ns),
                 channel,
@@ -84,27 +67,28 @@ impl Transfers {
     pub(crate) fn keep(&mut self, event: Event) {
         if self.events.len() == HISTORY {
             if let Some(oldest) = self.events.pop_front() {
-                self.of[oldest.1].pop_front();
+                self.of[oldest.1 as usize].pop_front();
                 self.dropped += 1;
             }
         }
-        self.of[event.1].push_back(self.dropped + self.events.len() as u64);
+        self.of[event.1 as usize].push_back(self.dropped + self.events.len() as u64);
         self.events.push_back(event);
     }
 
     /// How many events of `source` are retained.
-    pub(crate) fn retained(&self, source: usize) -> usize {
-        self.of[source].len()
+    pub(crate) fn retained(&self, source: Source) -> usize {
+        self.of[source as usize].len()
     }
 
     /// The event of `source` at `index`, the oldest retained one being 0.
-    pub(crate) fn of(&self, source: usize, index: usize) -> Event {
-        self.events[(self.of[source][index] - self.dropped) as usize]
+    pub(crate) fn of(&self, source: Source, index: usize) -> Event {
+        self.events[(self.of[source as usize][index] - self.dropped) as usize]
     }
 
     /// How many events of `source` came up to `tick`.
-    pub(crate) fn upto(&self, source: usize, tick: u64) -> usize {
-        self.of[source].partition_point(|&at| self.events[(at - self.dropped) as usize].0 <= tick)
+    pub(crate) fn upto(&self, source: Source, tick: u64) -> usize {
+        self.of[source as usize]
+            .partition_point(|&at| self.events[(at - self.dropped) as usize].0 <= tick)
     }
 
     /// Note that transfers are asked for from the tick `now` on, or no more.
@@ -185,9 +169,9 @@ mod tests {
         );
         assert_eq!(
             (
-                transfers.counts[1],
-                transfers.counts[12],
-                transfers.counts[9]
+                transfers.counts[Source::ConsoleTx as usize],
+                transfers.counts[Source::Scanner as usize],
+                transfers.counts[Source::Bumper as usize]
             ),
             (1, 127, 1)
         );
@@ -201,7 +185,10 @@ mod tests {
 
     #[test]
     fn the_csv_says_what_the_screens_say() {
-        let events = [Event(72_000, 8, 1, 0), Event(360_000, 9, 2, 0)];
+        let events = [
+            Event(72_000, Source::Keys, 1, 0),
+            Event(360_000, Source::Bumper, 2, 0),
+        ];
         let gaps = [(144_000, Some(288_000)), (432_000, None), (900_000, None)];
         let text = csv(events.iter(), &gaps, 720_000);
         let lines: Vec<_> = text.lines().skip(1).collect();

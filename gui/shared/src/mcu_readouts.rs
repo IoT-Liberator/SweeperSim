@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The MCU's registers and the traffic of its buses, as the apps print them.
 use crate::{
-    channels::{self, data, Row},
+    channels::{self, data, Row, Source},
     strings as s, text, units, Session, HZ,
 };
 use sweepersim_engine::host::{MCU_MOVES, MCU_VERSION};
@@ -162,19 +162,19 @@ impl Session {
         }
         rows.join("\n")
     }
-    /// Whether the engine's pin channel `source` can carry anything in this run.
-    fn carries(&self, source: usize) -> bool {
+    /// Whether the pin channel `source` can carry anything in this run.
+    fn carries(&self, source: Source) -> bool {
         match source {
-            10.. => self.config.board(),
+            linux if linux.of_linux() => self.config.board(),
             // Firmware libraries tell of the keys and bumpers too.
-            8 | 9 => self.parts.motor_controller,
+            Source::Keys | Source::Bumper => self.parts.motor_controller,
             _ => self.config.board() || self.config.bench(),
         }
     }
     /// The count of one channel: bytes, or the edges of a line. With
     /// unrecorded spans in the run it is only a lower bound.
-    fn count(&self, source: usize) -> Option<String> {
-        let n = self.transfers.counts[source];
+    fn count(&self, source: Source) -> Option<String> {
+        let n = self.transferred(source);
         let traced = self.running() || self.transfers.counts.iter().any(|&n| n > 0);
         if !traced || !self.carries(source) {
             return None;
@@ -232,7 +232,7 @@ impl Session {
         let mut last = None;
         match row.peripheral() {
             "usart1" => {
-                put("TX".into(), self.count(1));
+                put("TX".into(), self.count(Source::ConsoleTx));
                 let line = self.consoles.stm.lines().last().map(|l| l.into_owned());
                 put(s::mcu_last_line(), line);
                 last = status("usart1.sr");
@@ -242,8 +242,8 @@ impl Session {
                     Some(channel) => format!("{way} · {channel}"),
                     None => way.to_owned(),
                 };
-                put(on("RX", "link_rx"), self.count(3));
-                put(on("TX", "link_tx"), self.count(2));
+                put(on("RX", "link_rx"), self.count(Source::LinkRx));
+                put(on("TX", "link_tx"), self.count(Source::LinkTx));
                 let version = self.bench_figure(u64::from(self.mcu.flags)).map(|flags| {
                     if flags & u64::from(MCU_VERSION) != 0 {
                         s::mcu_report_received()
@@ -272,8 +272,8 @@ impl Session {
                 last = status("usart2.sr");
             }
             "spi2" => {
-                put(s::mcu_report_transfers(), self.count(4));
-                put("DRDY".into(), self.count(5));
+                put(s::mcu_report_transfers(), self.count(Source::Imu));
+                put("DRDY".into(), self.count(Source::ImuDataReady));
                 let rate = match self.live.imu_hz {
                     0 => None,
                     hz => Some(format!("{hz} Hz")),
@@ -302,11 +302,11 @@ impl Session {
                 );
             }
             "gpio" => {
-                put(self.board.encoder(true), self.count(6));
-                put(self.board.encoder(false), self.count(7));
+                put(self.board.encoder(true), self.count(Source::LeftEncoder));
+                put(self.board.encoder(false), self.count(Source::RightEncoder));
                 let ready = self.board.get("ready");
                 let ready = ready.map_or_else(|| "DRDY".into(), |line| format!("{line} · DRDY"));
-                put(ready, self.count(5));
+                put(ready, self.count(Source::ImuDataReady));
                 put(s::bus_buttons(), bench.then(s::mcu_node_released));
                 put(s::sensor_bumper(), live.then(|| switches(self.live.bumper)));
             }

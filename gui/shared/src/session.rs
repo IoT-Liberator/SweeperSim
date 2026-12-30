@@ -4,7 +4,9 @@
 use crate::point_cloud::PointCloud;
 use crate::{
     board::Board,
-    catalog, choices,
+    catalog,
+    channels::Source,
+    choices,
     consoles::Consoles,
     electrical::Power,
     engine_run::{Command, EngineRun, Update},
@@ -259,9 +261,9 @@ impl Session {
         crate::ticks(self.live.ns)
     }
 
-    /// Transfers of each analyzer channel since the start.
-    pub fn counts(&self) -> &[u64] {
-        &self.transfers.counts
+    /// Transfers of the channel `source` since the start.
+    pub fn transferred(&self, source: Source) -> u64 {
+        self.transfers.counts[source as usize]
     }
 
     /// Record the MCU's transfers only while a view that draws them is on
