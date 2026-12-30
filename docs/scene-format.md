@@ -200,6 +200,30 @@ The wall-follow sensor and the dock's infrared pass through it.
 A mesh or grid must not hold the pane as well: leave it out of the mesh's
 obstacle layer and out of the grid, or the scanner finds a wall there.
 
+Finishes, over a grid or a mesh:
+
+```xml
+<finish name="black_gloss" x="1" y="2" x2="1.2" y2="2" width=".2" bottom="0" height=".3"/>
+```
+
+A finish says what a thing is made of where a scanner may see it differently:
+every surface inside the box has it. The box is given as a pane of glass is:
+its centre line (`x`, `y`)–(`x2`, `y2`), its `width`, its lower edge `bottom`
+and its `height`, all required, and on a platform it stands on it. It is no
+solid: the thing itself is in the mesh or the grid. Draw it a little larger
+than the thing, and clear of its neighbours. Where two boxes overlap, the
+later one counts.
+
+| `name` | For |
+|---|---|
+| `black_gloss` | glossy black, such as a bin |
+| `black_matt` | matt black plastic, such as furniture legs |
+| `black_window` | a dark window that light partly goes into |
+
+Another name is an error. What a finish does is the robot's to say
+([physics](physics-models.md#finishes)); a scanner without figures for it sees
+any surface.
+
 Floor regions (friction only, mesh scenes only):
 
 - `region` has `surface`, the name of an entry in the robot's
@@ -309,7 +333,7 @@ tight and difficult place for a robot. It has no dock.
 |---|---|
 | `bathroom.json` | the scene: grid, pose and the files below |
 | `bathroom.mesh` | floor and obstacles, among them the shower's 7 mm sill and the cabinet's panel, with a 10 mm slot below it |
-| `bathroom.xml` | tile joints, floor regions and the shower's two panes of [glass](physics-models.md#glass) |
+| `bathroom.xml` | tile joints, floor regions, the shower's two panes of [glass](physics-models.md#glass) and the [finishes](physics-models.md#finishes) of the black things |
 | `drawing/` | the textured drawing for the apps; walls, glass and door are cut low to see in |
 
 The room is taken from a real one. Its lengths were measured; the thickness of

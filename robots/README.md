@@ -135,6 +135,19 @@ The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's
 </sim:beam>
 ```
 
+`sim:finish` says what the scanner makes of a surface with a finish that a [scene](../docs/scene-format.md#surface-xml) names: `black_gloss`, `black_matt` or `black_window`, in its attribute `name`, one element each:
+
+```xml
+<sim:finish name="black_matt">
+  <sim:incidence_deg>5 30</sim:incidence_deg>   <!-- the angles of the columns, rising -->
+  <sim:lost_pct>0.2 26 45</sim:lost_pct>   <!-- a distance in metres, then the share lost at each angle, percent -->
+  <sim:lost_pct>1 9 17</sim:lost_pct>
+  <sim:range_offset_mm>0</sim:range_offset_mm>   <!-- how much farther than the surface it reads -->
+</sim:finish>
+```
+
+The rows go by rising distance. Between the figures the share is taken straight, beyond them the nearest holds ([physics](../docs/physics-models.md#finishes)). A finish without an element is any surface.
+
 `sim:range_noise` is the error of the ranges, two gaussian parts, each as a standard deviation in mm at no distance and in mm for each metre:
 
 ```xml
