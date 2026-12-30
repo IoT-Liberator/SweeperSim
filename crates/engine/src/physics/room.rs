@@ -77,7 +77,7 @@ impl Worker {
             // rolling parts. Without regions nothing is set.
             self.dynamics.set_floor_regions(&scan.region_friction());
             self.mesh = Some((mesh, map_to_world.inverse()));
-            scan.panes().iter().for_each(|&pane| self.dynamics.add_box(pane));
+            scan.panes().iter().for_each(|pane| self.dynamics.add_box(pane.block));
             return;
         }
         let (width, height, cell, grid, start) = scan.plan();
@@ -115,7 +115,7 @@ impl Worker {
         }
         // Panes stop the body. Not among the walls: the infrared of the
         // wall sensor goes through them.
-        scan.panes().iter().for_each(|&pane| self.dynamics.add_box(pane));
+        scan.panes().iter().for_each(|pane| self.dynamics.add_box(pane.block));
         self.walls = obstacles;
         let floors: Vec<_> = plan
             .slabs

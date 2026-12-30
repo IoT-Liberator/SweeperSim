@@ -90,7 +90,8 @@ impl Lidar {
     }
 
     pub(super) fn sample(&self, tick: u64, bin: u64, scanner: [f64; 3], at: &Placement) -> Ray {
-        let mut ray = if self.mesh().is_none() && self.skins.is_empty() && self.dock.is_none() {
+        let level = self.sensor.elevation == 0.0;
+        let mut ray = if level && self.mesh().is_none() && self.skins.is_empty() && self.dock.is_none() {
             self.flat_ray(tick, bin, scanner, at)
         } else {
             self.ray_3d(tick, bin, scanner, at)
@@ -105,8 +106,8 @@ impl Lidar {
     }
 
     /// Where the beam of `bin` leaves the lens and where it points, in the
-    /// map, as the body's roll and pitch carry the turntable. `[x, y, yaw]`
-    /// is the turntable axis.
+    /// map, as the beam's own elevation and the body's roll and pitch give it.
+    /// `[x, y, yaw]` is the turntable axis.
     pub(super) fn aim(&self, bin: u64, [x, y, yaw]: [f64; 3], at: &Placement) -> ([f64; 3], [f64; 3]) {
         let angle = self.sensor.beam_angle_at(yaw, bin, self.spin());
         let (dy, dx) = angle.sin_cos();
@@ -129,7 +130,8 @@ impl Lidar {
         };
         let lens = tilt([off[0], off[1], 0.0]);
         let origin = [x + lens[0], y + lens[1], at.scanner_z + self.ground_z + lens[2]];
-        (origin, tilt([dx, dy, 0.0]))
+        let (up, along) = self.sensor.elevation.sin_cos();
+        (origin, tilt([along * dx, along * dy, up]))
     }
 
     /// How far a ray goes before it meets something solid to light, at most

@@ -13,22 +13,23 @@
 //! The scanner takes every return to come from straight ahead. Where panes
 //! turned the light, the ray also tells its true path (`Bend`).
 //!
-//! Three constants are fitted on scans of a K10+ in a bathroom with a shower
-//! pane (incidence 0 to 80 degrees, up to 3.5 m): the echo's strength head on
-//! equals that of a wall at the same distance, its fall with the angle is
-//! [`LOBE`], and the pane lets far less light through than clean glass
-//! ([`CLARITY`]).
+//! Going through, light loses what the faces reflect (Fresnel) and what the
+//! glass takes up or scatters on the slanting way through its thickness
+//! (Beer-Lambert, the pane's `extinction`), both ways.
+//!
+//! Fitted on scans of a K10+ in a bathroom with a shower (incidence 0 to 80
+//! degrees, up to 3.5 m): the echo's strength head on equals that of a wall at
+//! the same distance, its fall with the angle is [`LOBE`], and the shower's
+//! glass takes up far more light than clean glass ([`Pane::EXTINCTION`]).
 
 use super::beam::Echo;
+use crate::scene::floor_relief::Pane;
 use super::*;
 use rapier3d_f64::prelude::{Cuboid, Pose, Ray as Line, RayCast, Vector};
 
 /// Angle of incidence, radians, at which the pane's own echo is 1/e of what
 /// it is head on: 3 degrees (fitted).
 const LOBE: f64 = 3.0 * TAU / 360.0;
-/// Share of the light left after passing a pane there and back, beside what
-/// it reflects (fitted).
-const CLARITY: f64 = 0.14;
 /// Wavelength taken for a scanner that does not say its own, nm: the near
 /// infrared such scanners work in.
 const WAVELENGTH: f64 = 800.0;
@@ -102,12 +103,15 @@ pub(super) struct Meeting {
     pane: usize,
     /// Cosine of the angle of incidence.
     cos: f64,
+    /// Share of the light the glass itself leaves after the way through it
+    /// and back.
+    clear: f64,
     /// The direction mirrored in the face met, in the map.
     mirrored: [f64; 3],
 }
 
 impl Lidar {
-    pub(crate) fn panes(&self) -> &[crate::physics::dynamics::Block] {
+    pub(crate) fn panes(&self) -> &[Pane] {
         self.ground.as_ref().map_or(&[], |g| &g.glass)
     }
 
@@ -121,18 +125,29 @@ impl Lidar {
             .iter()
             .enumerate()
             .filter(|&(i, _)| Some(i) != skip)
-            .filter_map(|(pane, b)| {
+            .filter_map(|(pane, p)| {
+                let b = &p.block;
                 let pose = Pose::new(b.center.into(), Vector::Z * b.yaw);
                 let hit = Cuboid::new(b.half.into()).cast_ray_and_get_normal(&pose, &ray, max, true)?;
                 let along = dir.dot(hit.normal);
+                let cos = along.abs().min(1.0);
+                // The way through the glass is slanted less than the way to it.
+                let n = index(self.wavelength());
+                let inside = (1.0 - (1.0 - cos * cos) / (n * n)).sqrt();
                 Some(Meeting {
                     distance: hit.time_of_impact,
                     pane,
-                    cos: along.abs().min(1.0),
+                    cos,
+                    clear: (-2.0 * p.extinction * (2.0 * b.half[1]) / inside).exp(),
                     mirrored: (map.rotation * (dir - hit.normal * (2.0 * along))).into(),
                 })
             })
             .min_by(|a, b| a.distance.total_cmp(&b.distance))
+    }
+
+    /// The scanner's wavelength, nm.
+    fn wavelength(&self) -> f64 {
+        self.sensor.beam.map_or(WAVELENGTH, |b| b.wavelength)
     }
 
     /// The strongest return along `leg` and what it leads to.
@@ -163,8 +178,8 @@ impl Lidar {
             let (from, bounces) = (Some(pane.pane), leg.bounces - 1);
             self.echo(Leg { tick: leg.tick, origin: point, dir, gone, share: leg.share * share, from, bounces })
         };
-        let reflected = reflectance(pane.cos, self.sensor.beam.map_or(WAVELENGTH, |b| b.wavelength));
-        let through = next(leg.dir, CLARITY * (1.0 - reflected).powi(2));
+        let reflected = reflectance(pane.cos, self.wavelength());
+        let through = next(leg.dir, pane.clear * (1.0 - reflected).powi(2));
         let image = next(pane.mirrored, reflected * reflected)
             .map(|e| Echo { bend: e.bend.after(point), ..e });
         [own, through, image].into_iter().flatten().max_by(|a, b| a.strength.total_cmp(&b.strength))

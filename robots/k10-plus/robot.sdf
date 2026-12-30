@@ -84,8 +84,11 @@
     <!-- Parts beside the processor: name, part, the chip's places, options.
          Unconfirmed: the voltages of the floor sensors (`dark`, `floor`), the
          dividers in front of the pack's and the station's voltage (the latter
-         chosen so that 24 V reads what the software takes for a station) and
-         the scanner module. Measured on
+         chosen so that 24 V reads inside the range the software accepts) and
+         the scanner module. `dock_idle`, the volts on that converter input away
+         from a station, is derived: a K10+ cleaning a room reports no fault of
+         it, which its software does outside 430 to 550 of 1023 at 1.8 V; 0.86 V
+         is 489. Measured on
          a K10+: where the scanner's angles start (`zero`, degrees clockwise from
          forward).
          Floor sensors: the device tree names four converter inputs, the running
@@ -99,11 +102,11 @@
     <sim:circuits>
       <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>
       <sim:circuit processor="linux">clock hym8563 I2C1 0x51 int=GPIO4_A6 set=2026-01-01T12:00:00</sim:circuit>
-      <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11 dock_divider=28</sim:circuit>
+      <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11 dock_divider=28 dock_idle=0.86</sim:circuit>
       <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 active=low dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=124.4</sim:circuit>
+      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=123.7</sim:circuit>
     </sim:circuits>
     <self_collide>false</self_collide>
     <link name="chassis">
@@ -287,10 +290,19 @@
         <sim:phase_deg>98.4</sim:phase_deg>
         <sim:lens_offset>0.01792 90</sim:lens_offset>
         <sim:receiver_xy>0.012 0.014</sim:receiver_xy>
+        <!-- The beam leaves the turning head upwards, the same all round: the
+             lower edge of a toilet's body, 100 mm up, is passed under from near
+             and met from 0.9 m on (44 266 rays of three cleanings of a real
+             K10+; the robot's own lean would differ by direction). The figure
+             rests on the pose's 83 mm. -->
+        <sim:beam_elevation_deg>0.96</sim:beam_elevation_deg>
         <sim:cap_radius>0.0327</sim:cap_radius>
-        <sim:blind_sector_deg>60 13</sim:blind_sector_deg>
-        <sim:blind_sector_deg>180 13</sim:blind_sector_deg>
-        <sim:blind_sector_deg>300 13</sim:blind_sector_deg>
+        <!-- The cap's posts. Each hides its width twice, from the laser and
+             from the receiver beside it: six sectors, as three cleanings of a
+             K10+ show, about 57 of its 400 points a turn lost to them. -->
+        <sim:blind_sector_deg>60 9</sim:blind_sector_deg>
+        <sim:blind_sector_deg>180 9</sim:blind_sector_deg>
+        <sim:blind_sector_deg>300 9</sim:blind_sector_deg>
         <!-- The beam in the scan plane: the wavelength is an estimate; the
              angle, the head's turning during a sample included, and the step
              under which two returns make one reading are fitted on scans of
@@ -301,13 +313,13 @@
           <sim:merge_step>0.1</sim:merge_step>
         </sim:beam>
         <!-- Range error, two gaussian parts, each in mm at no distance and mm for each
-             metre: one drawn for every ray, one once a turn. Fitted on what one K10+
-             read at rest on a wall: within a turn about 1 mm at 1 m and 3 mm at 2.5 m;
-             from turn to turn 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
-             Zero is exact ranges. -->
+             metre: one drawn for every ray, one once a turn. Fitted on a real K10+
+             standing, its turns compared at the same angle: neighbouring readings
+             differ by about 0.9 mm a metre, a whole turn from the next by about a
+             quarter of a millimetre a metre. Zero is exact ranges. -->
         <sim:range_noise>
-          <sim:ray_mm>0 1.2</sim:ray_mm>
-          <sim:turn_mm>2.3 1.8</sim:turn_mm>
+          <sim:ray_mm>0 0.9</sim:ray_mm>
+          <sim:turn_mm>0 0.25</sim:turn_mm>
         </sim:range_noise>
         <always_on>true</always_on>
         <update_rate>5.2</update_rate>

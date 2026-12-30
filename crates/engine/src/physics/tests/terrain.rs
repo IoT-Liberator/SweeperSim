@@ -337,7 +337,7 @@ fn a_pane_of_glass_stops_the_bumper_and_is_no_wall_to_the_wall_sensor() {
             <glass x="1.2" y=".5" x2="1.2" y2="1.5" bottom="0" height=".5" width=".01"/>
         </surface>"#;
     let glass = Surface::parse(xml, 80, 40, 0.05, &grid, start).unwrap().glass;
-    let pane = glass[0].center;
+    let pane = glass[0].block.center;
     let ground = Ground { mesh: None, relief: None, regions: Vec::new(), glass };
     r.w.handle(Request::LoadLidar(Box::new(scan.attach_ground(Some(Arc::new(ground))).unwrap())));
     // The pane's near face, 0.695 m ahead of the start in the world.

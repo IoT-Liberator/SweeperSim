@@ -34,6 +34,9 @@ pub struct Sensor {
     /// Time in seconds the robot's software assumes between two steps
     /// within a sector of a frame (interoperability analysis). Zero applies no sector timing.
     pub sector_time: f64,
+    /// The angle in radians by which the beam leaves upwards of the scanner's
+    /// own plane, the same all round the turn.
+    pub elevation: f64,
     /// The width of the laser's beam. None: a line.
     pub beam: Option<Beam>,
     /// Zero: the ranges are exact.
@@ -62,6 +65,7 @@ impl Sensor {
         bins: 360,
         lens: [0.0; 2],
         sector_time: 0.0,
+        elevation: 0.0,
         beam: None,
         noise: RangeNoise { ray: [0.0; 2], turn: [0.0; 2] },
     };

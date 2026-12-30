@@ -188,8 +188,11 @@ Glass, over a grid or a mesh:
 ```
 
 A pane on the centre line (`x`, `y`)–(`x2`, `y2`): its lower edge `bottom` (0 or
-more) and its `height` in metres above the floor, `width` its thickness. All
-seven attributes are required, and on a platform the pane stands on it. The
+more) and its `height` in metres above the floor, `width` its thickness. These
+seven attributes are required, and on a platform the pane stands on it.
+`extinction` (0 or more, per metre) is the light the glass takes up or scatters
+beside what its faces reflect. Clean glass is near 0; without the attribute it
+is 65, as measured on one shower. The
 bumper, the body and the start check meet it. The scanner sees through it,
 in it and, close to head on, the pane itself ([physics](physics-models.md#glass)).
 The wall-follow sensor and the dock's infrared pass through it.

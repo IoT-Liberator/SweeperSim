@@ -67,7 +67,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Wheel current crossing a low sill | peaks of 18 to 41 log units | room | a check |
 | Wheel current, highest | 48 log units in the room, 73 in the logs | room, logs | `resistance_ohm`: the simulated wheel held against a wall draws 57 to 69. The logs hold only averages of 36 and more, so they say nothing about driving |
 | Speed crossing a low sill | 0.22 to 0.27 m/s | room | a check |
-| Scanner noise at rest | 3.8 mm at 0.6 to 0.9 m, 7.5 mm at 2 to 3 m | room | `sim:range_noise` |
+| Scanner noise at rest | from one reading to the next 0.7 mm at 0.8 m and 2 mm at 2.6 m; a whole turn from the next under 1 mm | room | `sim:range_noise` |
 | Log units for each volt at the converter | 131 (118 to 157) | simulator | turns 13 to 15 units into about 0.1 V |
 | Current at which the software reports slip | 72 log units | simulator | a check |
 | Wheel duty against speed, steady driving | 0.03 to 0.09, and 1.77 to 2.05 more for each m/s (both wheels, three cleanings); 0.54 to 0.57 at 0.26 m/s | room | the two rows below |
@@ -89,7 +89,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Turning on the floor | as with wheels 144 mm (141 to 147) apart: the wheels' way against the gyro in 223 turns on the spot and 108 arcs, so the tyres slip a little | room | for comparison only |
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |
-| Scanner angle zero | 124.4 degrees clockwise from forward, within a few degrees: in the software's scans, ahead is at 55 degrees | room, simulator | `zero` of the scanner |
+| Scanner angle zero | 123.7 degrees clockwise from forward, within about half a degree: the walls of a measured room in the software's scans, and the angles the cap's posts hide from the laser | room, simulator | `zero` of the scanner |
 | Scanner beam in the scan plane | at free-standing edges with a step under about 10 % of the distance, readings lie between the two surfaces, over 0.2 samples at 0.5 m, 0.6 to 0.7 at 1.2 m and 1.2 to 1.4 at 2.5 m; with larger steps almost none do. A divergence of 1.4 degrees (0.8 and 2.0 fit worse) with a merge step of 0.1 gives 0.2 to 0.3, 0.6 to 0.9 and 1.4 there. The head's turning during a sample is in the figure and could not be told apart; the height of the beam was not measured | room, three cleanings in a bathroom | `divergence_deg` and `merge_step` of `sim:beam` |
 | Scanner wavelength | 793 nm | estimate | `wavelength_nm` of `sim:beam` |
 | Wall sensor reading | 15, constant, 7006 readings | logs | the sensor is left out |
@@ -105,8 +105,10 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | How far the castor's wheel trails its pivot | 10 mm, so it stands 72 mm ahead of the axle while driving forwards | ruler | the pose of `caster_wheel` |
 | Brushes | main brush's axis 60 mm behind the axle; side brush's axis 73 mm ahead and 80 mm to the right | ruler | `main_brush`, `side_brush` |
 | Scanner | beam 83 mm up; cap 69 mm across, its top 92 mm up | ruler | the pose of `lds`, the collisions `turret` and `cap` |
+| Scanner's beam upwards | 0.96 degrees, the same all round: at 1 m it passes 100 mm up, meeting from 0.9 m on an edge it passes under from nearer. It rests on the 83 mm above | room | `sim:beam_elevation_deg` |
 | Scanner's axis | 10 mm ahead of the shell's centre, on the middle. The shell is taken to be centred on the axle; no figure from the robot's own configuration is known for it | scan | the x of `lds`, `turret` and `lds_cap` |
 | Circle on which the cap's posts stand | 32.7 mm radius, 1.8 mm inside the cap | estimate | `cap_radius` |
+| Width of each of the cap's three posts, seen from the axis | 9 degrees: in three cleanings the scanner lost about 57 of its 400 points a turn to six sectors, one for the laser and one for the receiver at each post | room | `sim:blind_sector_deg` |
 | Floor sensors | three windows: middle 113 mm ahead of the axle and about 20 mm up; sides 30 mm ahead, 102 mm to each side and about 21 mm up, so at 9:30, 12 and 2:30 o'clock seen from above, looking straight down | ruler (tape, 2 mm); the heights derived from the tape's offsets and the scan's underside, open by a few mm; its running software claims emitter pads for right, middle and left only | `cliff_left`, `cliff_front`, `cliff_right` |
 | Level of an emitter's pad that lights it | low | simulator: the software sees floor only where the reading with the pad low is the higher one; not checked on a robot | `active` |
 | Floor sensor over floor and over nothing | 1.4 V and 0.2 V | estimate | `floor`, `dark` |

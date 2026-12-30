@@ -225,6 +225,7 @@ fn reproject_recorded_scans() {
         sector_time: h("lds_sector_time_s"),
         noise: Default::default(),
         phase: h("lds_phase_rad"),
+        elevation: 0.0,
     };
     let truth: Vec<&Truth> = set.truth().collect();
     let packets: Vec<&LdsPacket> = set.lds().collect();

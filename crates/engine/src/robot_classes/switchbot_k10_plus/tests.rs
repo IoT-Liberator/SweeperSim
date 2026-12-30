@@ -255,17 +255,51 @@ fn a_supplied_scanner_is_given_the_room() {
     run(&mut class, 0.5);
     let ranges = script.numbers("scanner.ranges");
     let seen: Vec<f64> = ranges.iter().copied().filter(|&mm| mm > 0.0).collect();
-    assert!(seen.len() > 300, "{}", seen.len());
+    // Every wall is in range, so what is missing is what the cap's posts hide:
+    // about 57 points a turn on a real K10+, in six sectors.
+    let hidden = ranges.len() - seen.len();
+    assert!((54..=64).contains(&hidden), "{hidden} of {} points hidden", ranges.len());
     // Ahead 2 m to the wall, behind 2 m, to the sides 1.5 m, at the bearings
     // beside the posts that hold the scanner's cap. The scanner's angle zero
-    // points 124 degrees clockwise from forward, as measured on a K10+: 138 of
+    // points 124 degrees clockwise from forward, as measured on a K10+: 137 of
     // its 400 points.
     for (bearing, wall) in [(0, 1950.0), (100, 1450.0), (200, 1950.0), (288, 1465.0)] {
-        let first = bearing + 400 - 138;
+        let first = bearing + 400 - 137;
         let near: Vec<f64> = (first..first + 5).map(|a| ranges[a % 400]).filter(|&mm| mm > 0.0).collect();
         let mean = near.iter().sum::<f64>() / near.len() as f64;
         assert!((mean - wall).abs() < 120.0, "bearing {bearing}: {mean} mm, wall at {wall}");
     }
+}
+
+#[test]
+fn the_cap_s_posts_hide_the_scan_angles_they_hide_on_the_real_robot() {
+    let (mut class, script) = open();
+    script.put("GPIO1_A2", Value::Level(true));
+    run(&mut class, 0.5);
+    let ranges = script.numbers("scanner.ranges");
+    // The middle of each run of angles without an echo, degrees.
+    let start = ranges.iter().position(|&mm| mm > 0.0).unwrap();
+    let mut centres = Vec::new();
+    let mut since = None;
+    for i in start..=start + 400 {
+        match (ranges[i % 400] == 0.0, since) {
+            (true, None) => since = Some(i),
+            (false, Some(first)) => {
+                centres.push(((first + i - 1) as f64 / 2.0 * 0.9) % 360.0);
+                since = None;
+            }
+            _ => {}
+        }
+    }
+    // The three sectors the posts hide from the laser, at any distance, in the
+    // module's own angles: measured on a K10+ over three cleanings.
+    let measured = [143.2, 24.0, 263.2];
+    let off: f64 = measured
+        .iter()
+        .map(|m| centres.iter().map(|c| c - m).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap())
+        .sum::<f64>()
+        / 3.0;
+    assert!(off.abs() < 0.6, "{off} degrees off on average: {centres:?}");
 }
 
 /// The distance in a packet's point is the one the head measured when it was
@@ -316,7 +350,7 @@ fn a_turning_robot_s_scan_is_as_fresh_as_its_packets() {
     // The distance from the scanner to the room's walls along a bearing
     // clockwise from its zero, the robot heading `yaw`.
     let wall = |yaw: f64, angle: f64| {
-        let (sin, cos) = (yaw - (angle + 124.4).to_radians()).sin_cos();
+        let (sin, cos) = (yaw - (angle + 123.7).to_radians()).sin_cos();
         let (x, y) = (2.0 + 0.01 * yaw.cos(), 1.5 + 0.01 * yaw.sin());
         let along = |from: f64, to: f64, step: f64| if step > 0.0 { (to - from) / step } else { (0.05 - from) / step };
         along(x, 3.95, cos).min(along(y, 2.95, sin))
@@ -500,13 +534,16 @@ fn a_seated_robot_senses_its_station_and_loses_it_driving_off() {
     run(&mut class, 0.1);
     assert_eq!(script.seen("GPIO4_D4"), Value::Level(false), "charger present");
     assert!(class.power().unwrap().contact);
-    // The software takes a reading of 430 to 550 of 1023 for a station.
+    // The software reports a fault of the line outside 430 to 550 of 1023.
     let raw = script.numbers("switch.in3")[0] / 1.8 * 1024.0;
     assert!((430.0..=550.0).contains(&raw), "{raw}");
     drive(&script, 0.6, 0.6);
     run(&mut class, 1.0);
     assert_eq!(script.seen("GPIO4_D4"), Value::Level(true));
-    assert_eq!(script.numbers("switch.in3"), [0.0]);
+    // Away from it the line still reads inside the software's range: a K10+
+    // reports nothing of the station while it cleans a room.
+    let raw = script.numbers("switch.in3")[0] / 1.8 * 1024.0;
+    assert!((430.0..=550.0).contains(&raw), "{raw}");
 }
 
 #[test]

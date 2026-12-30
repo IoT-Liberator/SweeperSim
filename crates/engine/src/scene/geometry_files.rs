@@ -201,7 +201,7 @@ pub struct Ground {
     /// The mesh's floor regions with a surface of their own, in file order.
     pub regions: Vec<FloorRegion>,
     /// The panes of glass, in the world frame of the attachment.
-    pub glass: Vec<crate::physics::dynamics::Block>,
+    pub glass: Vec<crate::scene::floor_relief::Pane>,
 }
 
 /// A floor region resolved against the mesh and the robot model.

@@ -854,3 +854,68 @@ fn range_noise_grows_with_distance_and_has_a_ray_and_a_turn_part() {
     let between = deviation(&means);
     assert!((0.0025..0.0060).contains(&between), "{between}");
 }
+
+#[test]
+fn a_k10_plus_at_rest_reads_a_wall_as_steadily_as_the_real_one() {
+    // Measured on a real K10+ standing: neighbouring readings of a turn differ
+    // by about 0.9 mm a metre, and a whole turn against the next by a quarter
+    // of a millimetre a metre.
+    let robot = crate::description::resolve_value("switchbot_k10_plus").unwrap().robot;
+    let noise = robot.scanner().noise;
+    let exact = at_rest(RangeNoise::default(), 0);
+    let errors: Vec<Vec<f64>> = at_rest(noise, 0).iter().zip(&exact)
+        .map(|(turn, truth)| turn.iter().zip(truth).filter(|(_, t)| **t > 0.0).map(|(d, t)| (d - t) / t).collect())
+        .collect();
+    let within: f64 = errors.iter().map(|t| deviation(t)).sum::<f64>() / errors.len() as f64;
+    let means: Vec<f64> = errors.iter().map(|t| t.iter().sum::<f64>() / t.len() as f64).collect();
+    let between = deviation(&means);
+    assert!((0.0007..0.0012).contains(&within), "within a turn: {within} of the distance");
+    assert!(between < 0.0005, "from turn to turn: {between} of the distance");
+}
+
+#[test]
+fn a_beam_that_leaves_upwards_rises_with_its_distance() {
+    for mesh in [false, true] {
+        let mut map = walled(mesh);
+        map.sensor.elevation = 0.02;
+        let at = Placement { scanner_z: 0.08, ..Placement::default() };
+        let ray = map.sample(0, 0, [1.0, 2.5, DEFAULT_PHASE], &at);
+        assert!(ray.distance > 2.5, "{mesh}: {}", ray.distance);
+        near(ray.end[2] - ray.origin[2], ray.distance * 0.02f64.sin());
+        let flat = (ray.end[0] - ray.origin[0]).hypot(ray.end[1] - ray.origin[1]);
+        near(flat, ray.distance * 0.02f64.cos());
+    }
+}
+
+#[test]
+fn a_k10_plus_meets_a_water_station_up_close_and_looks_over_it_from_afar() {
+    // On a real K10+ the 99 mm water station of another robot is met up to
+    // about 0.9 m and passed over beyond, the scanner's plane 83 mm up.
+    use crate::scene::mesh::{tests::patch, tests::square, MeshScene};
+    let robot = crate::description::resolve_value("switchbot_k10_plus").unwrap().robot;
+    let upright = |x: f64, h: f64| [[x, 0., 0., x, 5., 0., x, 5., h], [x, 0., 0., x, 5., h, x, 0., h]];
+    let faces = [upright(3.0, 0.099), upright(4.0, 0.5)].concat();
+    let ground = Ground {
+        mesh: Some(Arc::new(MeshScene::new(patch(&square(5., 0.)), Some(patch(&faces)), None))),
+        relief: None,
+        regions: Vec::new(),
+        glass: Vec::new(),
+    };
+    let scan = Lidar::new(20, 20, 0.25, &".".repeat(400), [1.0, 2.5, 0.0], 0, [0.0; 3])
+        .unwrap()
+        .with_sensor(robot.scanner())
+        .attach_ground(Some(Arc::new(ground)))
+        .unwrap();
+    let sensor = robot.scanner();
+    let bin = (0..sensor.bins).find(|&b| !scan.blocked(b)).unwrap();
+    let yaw = -sensor.beam_angle_at(0.0, bin, sensor.hz * TAU);
+    let at = Placement { scanner_z: 0.083, ..Placement::default() };
+    // From this far before the station.
+    let read = |far: f64| scan.sample(0, bin, [3.0 - far, 2.5, yaw], &at).distance;
+    for far in [0.3, 0.6, 0.8] {
+        assert!((read(far) - far).abs() < 0.05, "{far} m: {}", read(far));
+    }
+    for far in [1.1, 1.5, 2.0] {
+        assert!((read(far) - far - 1.0).abs() < 0.05, "{far} m: {}", read(far));
+    }
+}

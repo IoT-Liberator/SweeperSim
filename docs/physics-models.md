@@ -70,6 +70,11 @@ in front of a near background reads between the two over the width of the beam,
 and one far in front of it reads as one or the other. The receiver's own view is
 not shadowed by what stands before it.
 
+The beam leaves the turning head upwards by the description's
+[`sim:beam_elevation_deg`](../robots/README.md#the-scanner), the same all round,
+beside what the body's roll and pitch give it. It has no height: a low thing is
+met or passed over at one distance, where a real beam does so over some way.
+
 ## Range noise
 
 A reading is the true distance `d` plus two gaussian errors, with the standard
@@ -79,12 +84,11 @@ for every ray, one drawn once a turn and shared by all of its rays. Each is
 what the firmware gets are all this reading; a sample without an echo stays
 without one.
 
-The figures come from one K10+ at rest before a wall. From turn to turn its
-readings spread about three times as far as between neighbours within a turn.
-An error that differed from bearing to bearing would show within the turn, so
-most of the difference between turns is taken to be shared by the whole turn.
-Whether the whole circle shares it, or only neighbouring bearings, was not
-measured.
+The K10+'s figures come from one robot standing for a few seconds at a time, its
+turns compared at the same angle. Its samples' angles differ by a few tenths of
+a degree from turn to turn, which on a slanting wall looks like noise if samples
+are compared by their number. The S50's figures are older ones taken that way
+from the K10+, not measured on an S50.
 
 ## Inertial sensor
 
@@ -114,19 +118,23 @@ for a way of length `d` and incidence `θ` on the pane:
 | Return | Strength | Where the scanner puts it |
 |---|---|---|
 | the pane itself | `exp(-(θ/3°)²) / d²` | on the pane |
-| what lies behind | `0.14 (1-R)² / d²` | where it is |
+| what lies behind | `exp(-2 k w / cos θ') (1-R)² / d²` | where it is |
 | what the pane mirrors | `R² / d²` | behind the pane, as far as the way through the mirror is long |
 
 `R` is the reflectance of the pane's two faces for unpolarised light (Fresnel),
 with the index of soda-lime glass at the beam's wavelength (800 nm without one).
+The glass itself takes up or scatters light on the way through, there and back:
+`k` is the pane's `extinction`, per metre, `w` its thickness and `θ'` the angle
+inside the glass (Snell). Each pane on the way counts.
 The strongest return above `1 / range²` wins, `range` being the scanner's; else
 nothing comes back. A path meets at most three panes. A ray that meets no pane
 is cast as without glass. The incidence on the surface at the end of a way is
 left out: the recordings are told no better with a cosine of it.
 
-The constants 3° and 0.14, and that a pane head on returns as much as a wall,
-are fitted on scans of a K10+ in a bathroom with a shower pane: one scanner and
-one pane. That pane lets much less through than clean glass would.
+The 3°, that a pane head on returns as much as a wall, and the 65 per metre of
+a pane that states no extinction are fitted on scans of a K10+ in a bathroom
+with a shower of two panes, one behind the other: one scanner and one shower.
+Clean glass takes up far less, so a scene that means clean glass says so.
 
 The reading of a mirrored return, behind the pane, is all the firmware and the
 robot's own map get. Besides it, a ray carries the path its light took: up to

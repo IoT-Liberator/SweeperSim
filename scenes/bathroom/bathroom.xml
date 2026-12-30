@@ -4,8 +4,8 @@
   <tiles zones="A" x="0.872" y="0.822" dx="0.6" dy="1.2" stagger="0" depth="0.00005" span="0.006"/>
   <tiles zones="B" x="2.020" y="3.190" dx="0.6" dy="1.2" stagger="0" depth="0.00005" span="0.006"/>
   <!-- The shower's glass: the fixed pane and, behind it, the open sliding door. -->
-  <glass x="2.089" y="2.072" x2="2.705" y2="2.072" bottom="0.009" height="1.941" width="0.008"/>
-  <glass x="2.145" y="2.057" x2="2.762" y2="2.057" bottom="0.009" height="1.941" width="0.008"/>
+  <glass x="2.089" y="2.072" x2="2.705" y2="2.072" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
+  <glass x="2.145" y="2.057" x2="2.762" y2="2.057" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
   <!-- Friction by the robot model's surfaces. The sill is rubber: low_pile_carpet is the nearest
        to the 0.9 assumed for it. -->
   <region surface="dry_tile" x="0.210" y="0.189" width="3.449" height="1.861"/>

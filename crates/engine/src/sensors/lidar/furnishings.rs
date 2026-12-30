@@ -20,7 +20,7 @@ impl Lidar {
         };
         for (i, body) in self.furnishings.iter().enumerate() {
             let label = format!("<{}> #{}", body.element(), i + 1);
-            for pane in self.panes() {
+            for pane in self.panes().iter().map(|p| &p.block) {
                 let turn = Rotation::from_rotation_z(pane.yaw);
                 let pose = self.world_in_map() * Pose::from_parts(Vector::from(pane.center), turn);
                 if body.penetrates(&pose, &Cuboid::new(Vector::from(pane.half))) {
