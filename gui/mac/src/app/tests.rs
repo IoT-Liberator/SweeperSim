@@ -336,7 +336,7 @@ fn closing_during_a_run_leaves_whole_files() {
 
 #[test]
 fn the_mcu_alone_tells_its_console_transfers_and_registers() {
-    let firmware = sweepersim_gui_shared::settings::fixture("echo")
+    let firmware = sweepersim_gui_shared::self_test::fixture("echo")
         .unwrap()
         .flash;
     let mut app = Handle::open();
@@ -542,7 +542,7 @@ fn the_header_declares_the_layouts_of_the_app() {
 #[test]
 #[ignore = "a measurement"]
 fn measure_poll() {
-    let firmware = sweepersim_gui_shared::settings::fixture("echo")
+    let firmware = sweepersim_gui_shared::self_test::fixture("echo")
         .unwrap()
         .flash;
     let room = repository().join("crates/engine/tests/fixtures/room.json");
