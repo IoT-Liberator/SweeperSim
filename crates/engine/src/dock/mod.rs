@@ -249,6 +249,3 @@ pub(crate) fn fixture(at: [f64; 3]) -> GroundSpec {
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-mod firmware_tests;
-

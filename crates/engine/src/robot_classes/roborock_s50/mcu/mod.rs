@@ -6,6 +6,7 @@ use sweepersim_error::{Context, Error};
 #[cfg(test)]
 mod firmware_tests {
     mod clean;
+    mod dock;
     mod switch;
     mod wheel;
 }

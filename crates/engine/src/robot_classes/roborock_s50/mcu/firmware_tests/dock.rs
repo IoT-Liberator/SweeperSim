@@ -36,7 +36,7 @@ fn real_mcu_reseat_and_sectors() {
                 &grid,
                 [1. + x, 1.5 + y, std::f64::consts::PI],
                 None,
-                &super::fixture([1., 1.5, 0.]),
+                &crate::dock::fixture([1., 1.5, 0.]),
             )
             .unwrap();
         }
@@ -87,7 +87,7 @@ fn real_mcu_drive_off_and_back() {
         &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI],
         None,
-        &super::fixture([1., 1.5, 0.]),
+        &crate::dock::fixture([1., 1.5, 0.]),
     )
     .unwrap();
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
@@ -145,7 +145,7 @@ fn real_mcu_dock() {
             &".".repeat(3600),
             [1. + x, 1.5, std::f64::consts::PI],
             None,
-            &super::fixture([1., 1.5, 0.]),
+            &crate::dock::fixture([1., 1.5, 0.]),
         )
         .unwrap();
         if approach {

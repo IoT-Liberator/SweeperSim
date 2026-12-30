@@ -72,12 +72,7 @@ impl Run {
         let target = [left, right];
         for _ in 0..(seconds / crate::physics::dynamics::DT).round() as u64 {
             let rim = self.rim();
-            let mut duty = [0.0; 2];
-            for i in 0..2 {
-                let err = target[i] - rim[i];
-                self.integ[i] = (self.integ[i] + 0.03 * err).clamp(-1.0, 1.0);
-                duty[i] = (self.integ[i] + 0.8 * err).clamp(-1.0, 1.0);
-            }
+            let duty = super::wheel_pi(&mut self.integ, target, rim);
             self.dynamics.step(duty);
         }
     }

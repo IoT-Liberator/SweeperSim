@@ -95,12 +95,7 @@ impl Rig {
         let target = [v - rate * self.half_track, v + rate * self.half_track];
         for _ in 0..(secs / 0.0025).round() as u64 {
             let rim = self.rim();
-            let mut duty = [0.0; 2];
-            for i in 0..2 {
-                let err = target[i] - rim[i];
-                self.integ[i] = (self.integ[i] + 0.03 * err).clamp(-1.0, 1.0);
-                duty[i] = (self.integ[i] + 0.8 * err).clamp(-1.0, 1.0);
-            }
+            let duty = wheel_pi(&mut self.integ, target, rim);
             self.span(duty);
         }
     }
@@ -145,6 +140,15 @@ fn with_mesh(scan: lidar::Lidar, floor: &[[f64; 9]], walls: &[[f64; 9]], trim: &
     let layer = |rows: &[[f64; 9]]| (!rows.is_empty()).then(|| patch(rows));
     let mesh = MeshScene::new(patch(floor), layer(walls), layer(trim));
     scan.attach_ground(Some(Arc::new(Ground { mesh: Some(Arc::new(mesh)), relief: None, regions: Vec::new(), glass: Vec::new() }))).unwrap()
+}
+
+/// The duties of the test rigs' PI controller on both rim speeds.
+fn wheel_pi(integ: &mut [f64; 2], target: [f64; 2], rim: [f64; 2]) -> [f64; 2] {
+    std::array::from_fn(|i| {
+        let error = target[i] - rim[i];
+        integ[i] = (integ[i] + 0.03 * error).clamp(-1.0, 1.0);
+        (integ[i] + 0.8 * error).clamp(-1.0, 1.0)
+    })
 }
 
 #[path = "tests/default_scene.rs"]
