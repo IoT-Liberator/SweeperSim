@@ -9,7 +9,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, RoutedEventHandler};
 use std::path::PathBuf;
 use sweepersim_gui_shared::preferences::{Appearance, Preferences};
-use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::{standing, strings as s};
 use windows::Foundation::PropertyValue;
 use windows_core::{Interface, Result, HSTRING};
 
@@ -182,19 +182,16 @@ impl Screen {
 
     /// The overlay over the scene while a session starts or one failed to.
     pub(crate) fn show_standing(&self) -> Result<()> {
-        let loading = self.opening.is_some();
-        let failed = self.failed.as_ref().filter(|_| !loading);
-        self.show("Standing", self.view == 0 && (loading || failed.is_some()))?;
-        self.show("Spinner", loading)?;
-        self.show("StandingWays", failed.is_some())?;
-        let title = match failed {
-            None => s::scene_loading(),
-            Some((true, _)) => s::status_no_scene(),
-            Some(_) => s::error_run_failed(),
-        };
-        self.block("StandingTitle", &title)?;
-        self.block("StandingWhy", failed.map_or("", |(_, why)| why.as_str()))?;
-        self.show("StandingWhy", failed.is_some())
+        let failure = self.failed.as_ref();
+        let failure = failure.map(|(lacks, why)| (*lacks, why.as_str()));
+        let words = standing(self.opening.is_some(), failure);
+        self.show("Standing", self.view == 0 && words.is_some())?;
+        let Some(words) = words else { return Ok(()) };
+        self.show("Spinner", words.loading)?;
+        self.show("StandingWays", !words.loading)?;
+        self.block("StandingTitle", &words.title)?;
+        self.block("StandingWhy", &words.why)?;
+        self.show("StandingWhy", !words.loading)
     }
 
     /// The text of a button, which its content is.

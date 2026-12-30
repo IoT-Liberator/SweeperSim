@@ -10,6 +10,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::self_test::{Act, Test, MODEL_PICKS};
 use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::Settings;
 use windows_core::Result;
 use windows_core::HSTRING;
 
@@ -76,7 +77,7 @@ impl Screen {
                 }
                 self.click("Play")?;
             }
-            Act::Clean => self.click("Start")?,
+            Act::Clean => self.click("KeyStart")?,
             Act::Map(map) => {
                 if !self.scene_canvas.loaded() && map == 3 {
                     return Err(fail(&s::fault_missing_house_mesh()));
@@ -100,7 +101,7 @@ impl Screen {
         let s = &self.sim;
         let pick = get::<ComboBox>(&self.root, "Models")?;
         match step {
-            0 if self.frames > 1 && s.has_scanned() => self.click("Start")?,
+            0 if self.frames > 1 && s.has_scanned() => self.click("KeyStart")?,
             1 if s.live.pulses[0] > 0 => {
                 self.click("Physics")?;
                 self.click("Play")?;
@@ -161,7 +162,9 @@ impl Screen {
                 }
                 self.arrange(false, false)?;
                 self.click("Settings")?;
-                self.click("Example")?;
+                let mut example = Settings::default_scene();
+                example.fill_offered();
+                self.populate(&example)?;
                 if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Setup")?
                     .Visibility()?
                     != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible

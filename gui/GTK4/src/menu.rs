@@ -9,6 +9,7 @@ use crate::Shared;
 use adw::prelude::*;
 use gtk::gio;
 use std::cell::Cell;
+use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts;
@@ -183,16 +184,12 @@ fn session_actions(
         let p = pages.clone();
         actions.add(name, key, Box::new(move || p.set_visible_child_name(name)));
     }
-    for (ch, key) in [
-        ('A', shortcuts::PANEL_KEY_A),
-        ('B', shortcuts::PANEL_KEY_B),
-        ('C', shortcuts::PANEL_KEY_C),
-    ] {
+    for key in PanelKey::ALL {
         let s = st.clone();
         actions.add(
-            &format!("key-{ch}"),
-            key,
-            Box::new(move || s.borrow_mut().key(ch)),
+            &format!("key-{}", key.letter()),
+            key.shortcut(),
+            Box::new(move || s.borrow_mut().key(key)),
         );
     }
     let s = st.clone();

@@ -14,7 +14,7 @@ use crate::{
     map::RobotMap,
     mcu_live,
     motion::Motion,
-    parts::{Item, Parts, Removable},
+    parts::{Item, PanelKey, Parts, Removable},
     reading::{self, Inbox, News},
     recording::Capture,
     reference::Reference,
@@ -328,21 +328,15 @@ impl Session {
         }
     }
 
-    pub fn key(&mut self, key: char) {
+    pub fn key(&mut self, key: PanelKey) {
         if self.config.bench() || !self.keys_act() {
             return;
         }
-        let (at, button) = match key {
-            'A' => (0, "start"),
-            'B' => (1, "dock"),
-            'C' => (2, "spot"),
-            _ => return,
-        };
-        if !self.parts.keys[at] {
+        if !self.parts.keys[key as usize] {
             return;
         }
         self.send(Command::Input(Input::Button {
-            id: button.into(),
+            id: key.button().into(),
             hold: KEY_HOLD,
         }));
     }
@@ -432,7 +426,7 @@ impl Session {
             .is_some_and(|t| self.live.sequence > 0 && self.ticks() as f64 >= t * HZ)
         {
             self.config.start_at = None;
-            self.key('A');
+            self.key(PanelKey::Start);
         }
     }
 

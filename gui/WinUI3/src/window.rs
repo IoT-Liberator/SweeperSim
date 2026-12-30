@@ -18,6 +18,7 @@ use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::background::Pending;
 use sweepersim_gui_shared::channels::{data, default_row, Row};
 use sweepersim_gui_shared::layers::Layer;
+use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
@@ -501,7 +502,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
     screen.drive_sliders()?;
     screen.select_view()?;
     if preview {
-        screen.sim.key('A');
+        screen.sim.key(PanelKey::Start);
         if std::env::args().any(|a| a == "--settings") {
             screen.click("Settings")?;
         }

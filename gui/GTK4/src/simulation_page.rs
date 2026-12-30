@@ -18,6 +18,7 @@ use std::cell::RefCell;
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::drawing::{self, Ink};
 use sweepersim_gui_shared::layers::Layer;
+use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::shortcuts;
@@ -381,25 +382,13 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     keys_title.set_margin_start(6);
     keys_title.set_margin_top(4);
     let mut key_buttons = vec![];
-    for (ch, txt, key) in [
-        (
-            'A',
-            format!("A   {}", s::keys_start()),
-            shortcuts::PANEL_KEY_A,
-        ),
-        (
-            'B',
-            format!("B   {}", s::keys_dock()),
-            shortcuts::PANEL_KEY_B,
-        ),
-        (
-            'C',
-            format!("C   {}", s::keys_spot()),
-            shortcuts::PANEL_KEY_C,
-        ),
-    ] {
-        let b = action(state, &txt, move |s| s.key(ch));
-        b.set_tooltip_text(Some(&format!("{txt} · {}", shortcuts::label(key))));
+    for key in PanelKey::ALL {
+        let txt = format!("{}   {}", key.letter(), key.label());
+        let b = action(state, &txt, move |s| s.key(key));
+        b.set_tooltip_text(Some(&format!(
+            "{txt} · {}",
+            shortcuts::label(key.shortcut())
+        )));
         b.remove_css_class("flat");
         b.add_css_class("caption-heading");
         b.set_hexpand(true);

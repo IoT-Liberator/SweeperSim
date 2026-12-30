@@ -6,7 +6,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
 use std::path::{Path, PathBuf};
 use sweepersim_gui_shared::catalog;
 use sweepersim_gui_shared::settings::{house_of, house_path};
-use sweepersim_gui_shared::setup::{Change, File, Setup};
+use sweepersim_gui_shared::setup::{Change, File, Row as ProcessorRow, Setup};
 use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
     Foundation::HWND,
@@ -32,9 +32,9 @@ fn element(file: File) -> &'static str {
         File::LinuxImage => "LinuxImage",
     }
 }
-/// The picker of row `row`: a robot with one processor has the Linux one only.
-fn combo(row: usize, rows: usize) -> &'static str {
-    if row == 0 && rows == 2 {
+/// The picker of a processor's row.
+fn combo(row: &ProcessorRow) -> &'static str {
+    if row.motion {
         "McuKind"
     } else {
         "ApKind"
@@ -184,7 +184,7 @@ impl Screen {
             let rows = setup.rows();
             let mut picked = None;
             for (i, row) in rows.iter().enumerate() {
-                let option = self.pick(combo(i, rows.len()))?;
+                let option = self.pick(combo(row))?;
                 if option != row.selected {
                     picked = Some(Change::Processor(i, option));
                 }
@@ -244,15 +244,14 @@ impl Screen {
         let (robots, robot) = setup.robots();
         self.set_lines("Robot", 2, "", robots, robot)?;
         let rows = setup.rows();
-        let count = rows.len();
         for name in ["McuKind", "ApKind"] {
             // Hiding a list closes it, so one that stays is left alone.
-            if !(0..count).any(|i| combo(i, count) == name) {
+            if !rows.iter().any(|row| combo(row) == name) {
                 self.show(name, false)?;
             }
         }
-        for (i, row) in rows.into_iter().enumerate() {
-            let name = combo(i, count);
+        for row in rows {
+            let name = combo(&row);
             self.show(name, true)?;
             get::<Control>(&self.root, name)?.SetIsEnabled(row.options.len() > 1)?;
             let slot = usize::from(name == "ApKind");
@@ -291,7 +290,7 @@ impl Screen {
         self.take_choices()?;
         self.show_setup()
     }
-    fn populate(&self, cfg: &Settings) -> Result<()> {
+    pub(crate) fn populate(&self, cfg: &Settings) -> Result<()> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg).map_err(fail)?);
         let houses = sweepersim_gui_shared::scenes();
         let house = house_of(&houses, &cfg.scene.to_string_lossy());
@@ -471,11 +470,6 @@ impl Screen {
                     return Ok(s::settings_goes_on());
                 }
                 "Cancel" | "Back" => self.settings_page(false)?,
-                "Example" => {
-                    let mut cfg = Settings::default_scene();
-                    cfg.fill_offered();
-                    self.populate(&cfg)?
-                }
                 "SaveBoard" => {
                     let cfg = self.read_settings()?;
                     let file = profile();

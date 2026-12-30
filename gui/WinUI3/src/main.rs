@@ -30,6 +30,7 @@ use naui_winui3::Microsoft::UI::{
     },
 };
 use std::{cell::RefCell, time::Instant};
+use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
     background::Pending, choices, lacks_scene, parts::Removable, play, refresh::Stands, Opened,
@@ -260,9 +261,9 @@ impl Screen {
             "StandingOpen" => self.open_chooser()?,
             "StandingRobot" => self.click("Settings")?,
             "ScopeWindow" => self.open_panel(true)?,
-            "Start" => self.sim.key('A'),
-            "Home" => self.sim.key('B'),
-            "Spot" => self.sim.key('C'),
+            "KeyStart" => self.sim.key(PanelKey::Start),
+            "KeyDock" => self.sim.key(PanelKey::Dock),
+            "KeySpot" => self.sim.key(PanelKey::Spot),
             "Restart" => self.again(),
             "PartBin" | "PartCloth" | "PartTank" => {
                 let at = panels::PARTS.iter().position(|&item| item == cmd);

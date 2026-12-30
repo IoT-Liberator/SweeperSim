@@ -6,7 +6,7 @@ use crate::State;
 use adw::prelude::*;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
-use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::{standing, strings as s};
 
 pub(crate) struct Standing {
     pub(crate) card: gtk::Box,
@@ -62,24 +62,19 @@ impl Standing {
     }
 
     pub(crate) fn show(&self, state: &State) {
-        let loading = state.opening.is_some();
-        let failed = !loading && state.run.is_none() && !state.problem.is_empty();
-        self.card.set_visible(loading || failed);
-        self.spinner.set_visible(loading);
-        self.ways.set_visible(failed);
-        let (title, why) = if loading {
-            (s::scene_loading(), "")
-        } else if state.lacks_scene {
-            (s::status_no_scene(), state.problem.as_str())
-        } else {
-            (s::error_run_failed(), state.problem.as_str())
-        };
-        if self.title.label() != title {
-            self.title.set_label(&title);
+        let failed = state.run.is_none() && !state.problem.is_empty();
+        let failure = failed.then_some((state.lacks_scene, state.problem.as_str()));
+        let words = standing(state.opening.is_some(), failure);
+        self.card.set_visible(words.is_some());
+        let Some(words) = words else { return };
+        self.spinner.set_visible(words.loading);
+        self.ways.set_visible(!words.loading);
+        if self.title.label() != words.title {
+            self.title.set_label(&words.title);
         }
-        if self.why.label() != why {
-            self.why.set_label(why);
+        if self.why.label() != words.why {
+            self.why.set_label(&words.why);
         }
-        self.why.set_visible(!why.is_empty());
+        self.why.set_visible(!words.why.is_empty());
     }
 }

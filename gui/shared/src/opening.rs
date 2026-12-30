@@ -40,6 +40,31 @@ pub fn lacks_scene(why: &str, settings: &Settings) -> bool {
         || why == s::error_missing_file(&settings.scene.display().to_string())
 }
 
+/// The words over the scene while there is no run to show.
+pub struct StandingWords {
+    /// A session is starting; else one failed to.
+    pub loading: bool,
+    pub title: String,
+    /// Why it failed; empty while it starts.
+    pub why: String,
+}
+
+/// What stands over the scene while a session starts, or after `failure`:
+/// whether it was for want of a scene, and why.
+pub fn standing(loading: bool, failure: Option<(bool, &str)>) -> Option<StandingWords> {
+    let (title, why) = match failure {
+        _ if loading => (s::scene_loading(), ""),
+        Some((true, why)) => (s::status_no_scene(), why),
+        Some((false, why)) => (s::error_run_failed(), why),
+        None => return None,
+    };
+    Some(StandingWords {
+        loading,
+        title,
+        why: why.to_owned(),
+    })
+}
+
 /// A session starting off the thread that draws.
 pub struct Opening {
     work: Pending<(Settings, Result<Opened>)>,
@@ -85,6 +110,18 @@ impl Opening {
 mod tests {
     use super::*;
     use std::{path::PathBuf, thread};
+
+    #[test]
+    fn a_starting_session_hides_the_failure_before_it() {
+        assert!(standing(false, None).is_none());
+        let loading = standing(true, Some((true, "gone"))).unwrap();
+        assert!(loading.loading && loading.why.is_empty());
+        let failed = standing(false, Some((false, "gone"))).unwrap();
+        assert_eq!(
+            (failed.title, failed.why.as_str()),
+            (s::error_run_failed(), "gone")
+        );
+    }
 
     #[test]
     fn a_missing_scene_is_told_apart_from_other_failures() {

@@ -49,7 +49,7 @@ mod test_libraries;
 pub mod timeline;
 mod transfers;
 mod units;
-pub use opening::{lacks_scene, play, Opened, Opening, Play};
+pub use opening::{lacks_scene, play, standing, Opened, Opening, Play, StandingWords};
 use paths::{beside, examples};
 pub use paths::{check_output, example, library, output, root, viewer};
 pub use session::Session;

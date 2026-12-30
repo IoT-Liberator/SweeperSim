@@ -27,6 +27,7 @@ use renderer::Camera;
 use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use sweepersim_gui_shared::channels;
+use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
@@ -197,7 +198,7 @@ impl State {
             e.advance(self.step);
         }
     }
-    pub(crate) fn key(&mut self, k: char) {
+    pub(crate) fn key(&mut self, k: PanelKey) {
         if let Some(e) = &mut self.run {
             e.key(k);
         }

@@ -164,9 +164,9 @@
     <Grid x:Name="Twin" Height="218" AutomationProperties.Name="$(robot.sensors)"/>
     <StackPanel x:Name="RobotKeys" Orientation="Horizontal" Spacing="6" Padding="10,6">
      <TextBlock x:Name="KeysTitle" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
-     <Button x:Name="Start" Content="A   $(keys.start)" ToolTipService.ToolTip="$(keys.start) (%KEY_A%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_A.key%" Modifiers="%KEY_A.modifiers%"/></Button.KeyboardAccelerators></Button>
-<Button x:Name="Home" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
-<Button x:Name="Spot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
+     <Button x:Name="KeyStart" Content="A   $(keys.start)" ToolTipService.ToolTip="$(keys.start) (%KEY_A%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_A.key%" Modifiers="%KEY_A.modifiers%"/></Button.KeyboardAccelerators></Button>
+<Button x:Name="KeyDock" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
+<Button x:Name="KeySpot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
     </StackPanel>
     <!-- A drop-down, so that no command is taken for a physical key. -->
     <StackPanel x:Name="PhoneCommandsSection" Padding="12,4,12,8" Spacing="4" Visibility="Collapsed">

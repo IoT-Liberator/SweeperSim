@@ -7,7 +7,6 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{Control, FontIcon, Grid};
 use naui_winui3::Microsoft::UI::Xaml::UIElement;
 use naui_winui3::Microsoft::UI::Xaml::Visibility;
 use sweepersim_gui_shared::drawing;
-use sweepersim_gui_shared::reference::Reference;
 use sweepersim_gui_shared::strings as s;
 use windows_core::Result;
 use windows_core::HSTRING;
@@ -53,17 +52,11 @@ impl Screen {
     }
     /// The words around the comparison's maps.
     fn show_comparison(&mut self) -> Result<()> {
-        // A scene drawn from a mesh is compared with the ideal scan of it.
-        let ideal = self.sim.scene.mesh.is_some();
-        if ideal {
-            self.sim.request_reference();
-        }
-        let mut notes = vec![self.sim.map_alignment()];
-        notes.extend(self.sim.map_orientation());
-        if ideal && matches!(self.sim.reference, Reference::Ready(_)) {
-            notes.push(s::map_ideal_legend());
-        }
-        self.block("CompareFigures", &self.sim.map_line())?;
+        self.sim.want_ideal_scan();
+        let said = self.sim.comparison();
+        let mut notes = vec![said.alignment];
+        notes.extend(said.notes);
+        self.block("CompareFigures", &said.figures)?;
         self.block("CompareNotes", &notes.join("\n"))
     }
     pub(crate) fn comparing(&self) -> Result<bool> {

@@ -104,6 +104,8 @@ const LINUX: usize = 1;
 
 /// One processor's picker.
 pub struct Row {
+    /// The processor is the one that drives the motors.
+    pub motion: bool,
     pub title: String,
     pub options: Vec<String>,
     pub selected: usize,
@@ -388,6 +390,7 @@ impl Setup {
                 let options = self.options(slot);
                 let fill = self.effective()[slot];
                 Some(Row {
+                    motion: slot == MOTION,
                     title: title(self.processor(slot)?),
                     selected: options.iter().position(|o| o.0 == fill).unwrap_or(0),
                     options: options.into_iter().map(|o| o.1).collect(),

@@ -260,7 +260,10 @@ impl Screen {
         self.show("Bench", bench && running)?;
         self.show("RobotKeys", !bench)?;
         self.block("KeysTitle", &self.sim.keys_title())?;
-        for (name, shown) in ["Start", "Home", "Spot"].into_iter().zip(parts.keys) {
+        for (name, shown) in ["KeyStart", "KeyDock", "KeySpot"]
+            .into_iter()
+            .zip(parts.keys)
+        {
             self.show(name, shown)?;
         }
         let typing = self.sim.shows_input();
@@ -277,9 +280,9 @@ impl Screen {
             ("Send", self.sim.takes_input()),
             ("UntilReply", bench && running),
             ("UntilImu", bench && running),
-            ("Start", !bench && self.sim.keys_act()),
-            ("Home", !bench && self.sim.keys_act()),
-            ("Spot", !bench && self.sim.keys_act()),
+            ("KeyStart", !bench && self.sim.keys_act()),
+            ("KeyDock", !bench && self.sim.keys_act()),
+            ("KeySpot", !bench && self.sim.keys_act()),
             ("PhoneCommands", self.sim.keys_act()),
             ("Speed", controls.pace),
             ("Label", self.stage.has_plate()),

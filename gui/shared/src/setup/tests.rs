@@ -336,6 +336,7 @@ fn a_one_processor_robot_takes_a_library_or_its_image_and_no_mcu_file() {
     let mut k10 = of("switchbot_k10_plus");
     let rows = k10.rows();
     assert_eq!(rows.len(), 1);
+    assert!(!rows[0].motion);
     assert!(!k10.shows(File::McuImage) && !k10.shows(File::McuLibrary));
     // Where the computer cannot run its processor there is no image to choose,
     // and the screen says why.
