@@ -4,7 +4,11 @@ import contextlib
 import csv
 import io
 import json
+import os
+import random
 import struct
+import time
+import tracemalloc
 import unittest
 from unittest.mock import patch
 
@@ -175,6 +179,49 @@ class TestReader(unittest.TestCase):
             struct.pack_into(fmt, data, offset, value)
             with self.assertRaises(ValueError):
                 t.summary(t.Capture(io.BytesIO(data)))
+
+
+class TestChangedCaptures(unittest.TestCase):
+    def test_a_changed_capture_is_refused_or_read(self):
+        """Cut, flipped, overwritten and doubled, from a fixed seed. A capture
+        is refused with ValueError and never takes much memory.
+        SWEEPERSIM_FUZZ_SECONDS=N goes on for that long."""
+        good = [bytes(capture((1, 2, 0, imu(1)), (2, 3, 0, struct.pack("<I", 5)), (t.HZ, 4, 1, b""),
+                              (3 * t.HZ, 2, 1, imu(2)), magic=magic)) for magic in (b"RSimTLM1", b"RSimTLM2")]
+        numbers = [0, 1, 255, 0xffff, 2**31, 2**32 - 1, 2**63, 2**64 - 1]
+        seconds = float(os.environ.get("SWEEPERSIM_FUZZ_SECONDS", 0))
+        rng, begun, count = random.Random(0x5EED), time.monotonic(), 0
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        while time.monotonic() - begun < seconds if seconds else count < 1500:
+            count += 1
+            data = bytearray(rng.choice(good))
+            for _ in range(rng.choice((1, 1, 2, 4))):
+                at, piece = rng.randrange(len(data) + 1), rng.choice((1, 2, 8, 16, 64))
+                kind = rng.randrange(5)
+                if kind == 0:
+                    del data[at:]
+                elif kind == 1 and at < len(data):
+                    data[at] ^= 1 << rng.randrange(8)
+                elif kind == 2:
+                    size = rng.choice((2, 4, 8))
+                    data[at:at + size] = (rng.choice(numbers) % 2**(8 * size)).to_bytes(size, "little")
+                elif kind == 3:
+                    del data[at:at + piece]
+                else:
+                    data[at:at] = data[at:at + piece] * rng.choice((1, 2, 100))
+            tracemalloc.reset_peak()
+            try:
+                reader = t.Capture(io.BytesIO(data))
+                t.summary(reader)
+                for name in reader.streams.values():
+                    t.export(reader, io.StringIO(), name, None, 0, None, None)
+                    t.export(reader, io.StringIO(), name, None, 0, 4 * t.HZ, 8)
+            except ValueError:
+                pass
+            except Exception as fault:
+                self.fail(f"{fault!r} on {bytes(data)!r}")
+            self.assertLess(tracemalloc.get_traced_memory()[1], 64 << 20, bytes(data))
 
 
 if __name__ == "__main__":

@@ -10,4 +10,5 @@ description = "Write firmware for a SweeperSim robot: the C headers, their types
 [dependencies]
 
 [dev-dependencies]
+sweepersim-mutated-input = { path = "../mutated-input" }
 libloading = "0.8" # to run the C firmware of the tests

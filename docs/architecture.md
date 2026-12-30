@@ -66,6 +66,7 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on
 | `crates/parts` | The parts on the boards that answer in physical values: sensors, chargers, scanners. They know no chip. |
 | `crates/robot-catalog` | The list of built-in robots, generated from `robots/registry.tsv`. |
 | `crates/s50-serial-link` | `sweepersim-s50-serial-link`: the serial protocol between the two processors. |
+| `crates/mutated-input` | `sweepersim-mutated-input`: for tests only; feeds the readers of a user's files changed inputs. |
 | `crates/strings` | Turns `gui/strings/en.toml` into each app's and the engine's form. |
 | `crates/licences` | Writes a package's licence folder, with the worker's sources. |
 | `crates/compare-runs` | Compares what two builds record on the reference runs ([CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)). |

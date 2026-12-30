@@ -200,3 +200,34 @@ test("electrical stream requires TLM2, honors presence flags and keeps signed cu
   power.writeFloatLE(NaN, 72);
   await assert.rejects(scan(archive()), /Nonfinite power/);
 });
+
+// Cut, flipped, overwritten and doubled, from a fixed seed: a capture is read
+// or refused with the viewer's own sentence. SWEEPERSIM_FUZZ_SECONDS=N goes on
+// for that long.
+test("a changed capture is refused or read", async () => {
+  const good = ["RSimTLM1", "RSimTLM2"].map(magic => capture(
+    [[1, 2, imu(1)], [2, 3, digital(5)], [hz, 4, reset, 1], [3 * hz, 2, imu(2), 1], [3 * hz, 1, sample(3 * hz), 1]], magic));
+  let state = 0x5eed;
+  const below = limit => {
+    state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+    return (state >>> 0) % Math.max(limit, 1);
+  };
+  const seconds = Number(process.env.SWEEPERSIM_FUZZ_SECONDS || 0), begun = Date.now();
+  for (let count = 0; seconds ? Date.now() - begun < 1000 * seconds : count < 1500; count++) {
+    let data = Buffer.from(good[below(good.length)]);
+    for (let changes = [1, 1, 2, 4][below(4)]; changes; changes--) {
+      const at = below(data.length + 1), piece = [1, 2, 8, 16, 64][below(5)], kind = below(5);
+      if (kind === 0) data = data.subarray(0, at);
+      else if (kind === 1 && at < data.length) data[at] ^= 1 << below(8);
+      else if (kind === 2) data.subarray(at, at + piece).fill([0, 1, 0x7f, 0xff][below(4)]);
+      else if (kind === 3) data = Buffer.concat([data.subarray(0, at), data.subarray(at + piece)]);
+      else data = Buffer.concat([data.subarray(0, at + piece), data.subarray(at)]);
+    }
+    try {
+      const log = await scan(new Blob([data]));
+      await reduce(log, ["gz", "bumper_l"], 0, 4 * hz, 8);
+    } catch (fault) {
+      assert.equal(fault.constructor, Error, `${fault.stack} on ${data.toString("base64")}`);
+    }
+  }
+});

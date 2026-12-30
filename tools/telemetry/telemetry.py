@@ -81,7 +81,10 @@ def values(kind, raw):
 class Capture:
     def __init__(self, source):
         self.source = source
-        magic, hz, rate = HEADER.unpack(source.read(HEADER.size))
+        header = source.read(HEADER.size)
+        if len(header) < HEADER.size:
+            raise ValueError("unrecognized telemetry header")
+        magic, hz, rate = HEADER.unpack(header)
         if magic not in (b"RSimTLM1", b"RSimTLM2") or (hz, rate) != (HZ, 60):
             raise ValueError("unrecognized telemetry header")
         self.format = magic.decode("ascii")

@@ -10,3 +10,6 @@ description = "Models of the Allwinner R16 outside its cores: peripherals, timer
 sweepersim-gic = { path = "../gic" }
 sweepersim-parts = { path = "../parts" }
 sweepersim-worker-link = { path = "../worker-link" }
+
+[dev-dependencies]
+sweepersim-mutated-input = { path = "../mutated-input" }

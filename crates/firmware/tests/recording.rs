@@ -6,6 +6,7 @@ mod robot;
 use robot::{Has, Running};
 use sweepersim_firmware::recording::{Recording, Writer};
 use sweepersim_firmware::{table, Firmware, Input, Output, Port, Refusal, Robot, Step};
+use sweepersim_mutated_input::Fuzz;
 
 const HAS: Has = Has {
     processor: "mcu",
@@ -103,6 +104,28 @@ fn a_recording_survives_a_new_input_and_finds_the_first_difference() {
     ended_early.extend([0, 20, 0]);
     let error = replayed(&ended_early).unwrap_err().to_string();
     assert!(error.contains("20 steps"), "{error}");
+}
+
+#[test]
+fn a_changed_recording_is_refused_or_replayed() {
+    let echo = table::<Echo<false, 5>>(c"echo", None, c"mcu");
+    let mut running = Running::start(&echo, HAS).unwrap();
+    let mut file = Vec::new();
+    // SAFETY: the test robot stays for the rest of the process.
+    let mut writer =
+        unsafe { Writer::new(&mut file, &[("seed", "7".into())], &[running.robot]) }.unwrap();
+    writer.storage(0, running.storage).unwrap();
+    for ms in 0..4u64 {
+        running.values[0] = f64::from(u8::from(ms >= 2));
+        running.record(&mut writer, ms);
+    }
+    writer.finish(false).unwrap();
+    drop(running);
+    Fuzz::new("recording").run(&[&file], |bytes| {
+        if let Ok(recording) = Recording::read(bytes) {
+            let _ = recording.replay_into::<Echo<false, 5>>("mcu");
+        }
+    });
 }
 
 /// The header says what its columns are and where the format is written down,

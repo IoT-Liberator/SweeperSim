@@ -37,6 +37,8 @@ mod world;
 #[path = "../tests/common/files.rs"]
 #[allow(dead_code)]
 mod test_files;
+#[cfg(test)]
+mod mutated_files;
 
 /// What a drawing of a run takes beside its rows.
 pub mod view {

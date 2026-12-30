@@ -45,6 +45,20 @@ CI checks the formatting of the examples, the app crates and several workspace c
 Where tests go in `sweepersim-engine`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
 Firmware benches are `<module>/firmware_tests*`, never in a product file.
 
+## Readers of a user's files
+
+Every reader of a file that a user hands to the program has a test that changes small made-up inputs in many ways from a fixed seed (cut, flipped bits, huge numbers, doubled pieces) and asserts that the reader returns, does not panic and holds no more memory than its limit. They run with the other tests, for a few seconds. A new reader gets one: see [`crates/mutated-input`](crates/mutated-input/src/lib.rs); those of the telemetry tools are in their own tests.
+
+For a long run give each reader a time in seconds, one test thread so that the times add up as said:
+
+```sh
+SWEEPERSIM_FUZZ_SECONDS=120 cargo test --release --workspace changed -- --test-threads 1
+SWEEPERSIM_FUZZ_SECONDS=120 python3 -B tools/telemetry/test_telemetry.py
+SWEEPERSIM_FUZZ_SECONDS=120 node --test tools/telemetry/test_telemetry_view.js
+```
+
+A failure prints the smallest input found. Where the process dies instead, such as of a stack overflow, run that test again with `SWEEPERSIM_FUZZ_TRACE=1 -- --nocapture`: the last input printed is the one. Add it to the test as a case of its own when the fault is mended.
+
 ## Same recordings before and after
 
 A change must not alter what the simulator records unless it says so. `sweepersim-compare-runs` runs the same configurations with two release builds and shows the first difference. Build the base and then your change, each with the libraries its runs load:

@@ -11,6 +11,7 @@ members = [
     "crates/gic",
     "crates/hypervisor-worker",
     "crates/licences",
+    "crates/mutated-input",
     "crates/parts",
     "crates/robot-catalog",
     "crates/rockchip-nand",
