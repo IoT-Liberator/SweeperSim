@@ -7,10 +7,6 @@ const MJSTG1: &str = include_str!("../../../../robots/mjstg1/robot.sdf");
 const S6_PURE: &str = include_str!("../../../../robots/s6-pure/robot.sdf");
 const CHASSIS_FIXTURES: [&str; 3] = [BUILT_IN, MJSTG1, S6_PURE];
 
-fn args(list: &[&str]) -> Vec<OsString> {
-    list.iter().map(OsString::from).collect()
-}
-
 fn sdf(name: &str) -> String {
     format!("{}/../../robots/{name}", env!("CARGO_MANIFEST_DIR"))
 }
@@ -49,7 +45,7 @@ fn built_in_ids_are_the_sdf_model_names_in_any_spelling() {
 fn all_embedded_models_parse_through_the_resolver() {
     assert_eq!(BUILT_INS.len(), sweepersim_robot_catalog::ROBOTS.len());
     for (id, _) in BUILT_INS {
-        assert_eq!(resolve(&args(&["s50", "--robot", id]), None).unwrap().id(), id);
+        assert_eq!(resolve_value(id).unwrap().id(), id);
     }
 }
 
@@ -74,6 +70,7 @@ fn a_path_that_looks_like_an_id_is_a_file_first() {
     assert_eq!(resolve_value(path).unwrap().id(), "xiaomi_mijia_g1_mjstg1");
     // Without separator or suffix, ids come first even if a file would match.
     assert_eq!(resolve_value("roborock_s50").unwrap().source, "builtin:roborock_s50");
+    assert_eq!(resolve_value("builtin:roborock_s50").unwrap().source, "builtin:roborock_s50");
     // A path-like value naming no file is not an id either.
     assert!(resolve_value("roborock_s50.sdf").unwrap_err().to_string().contains("not an existing file"));
     let _ = std::fs::remove_dir_all(dir);
@@ -104,19 +101,6 @@ fn a_broken_file_reports_its_name_and_the_parser_message() {
     std::fs::write(&file, "not xml").unwrap();
     assert!(resolve_value(path).unwrap_err().to_string().starts_with(&format!("robot model {path}: ")));
     let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn the_command_line_wins_over_the_environment() {
-    let env = Some(OsStr::new("xiaomi-mijia-g1-mjstg1"));
-    let id = |a: &[&str], env| resolve(&args(a), env).map(|c| c.id().to_string());
-    assert_eq!(id(&["s50"], None).unwrap(), "roborock_s50");
-    assert_eq!(id(&["s50"], Some(OsStr::new(""))).unwrap(), "roborock_s50");
-    assert_eq!(id(&["s50", "--live"], Some(OsStr::new("roborock-s6-pure"))).unwrap(), "roborock_s6_pure");
-    assert_eq!(id(&["s50", "--robot", "switchbot-k10-plus"], None).unwrap(), "switchbot_k10_plus");
-    assert!(id(&["s50", "--robot", "nonsense"], env).is_err());
-    assert!(id(&["s50", "--robot"], env).unwrap_err().to_string().contains("needs a value"));
-    assert!(id(&["s50"], Some(OsStr::new("nonsense"))).is_err());
 }
 
 #[test]

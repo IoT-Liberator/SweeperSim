@@ -23,7 +23,6 @@ pub fn read_firmware(libraries: &[PathBuf]) -> Vec<ExampleFirmware> {
 /// board that is each of its processors, else one for any board that is the
 /// whole robot. Nothing is offered for a robot that does not load.
 pub fn offered_firmware(value: &str, libraries: &[ExampleFirmware]) -> BTreeMap<String, PathBuf> {
-    let value = value.strip_prefix("builtin:").unwrap_or(value);
     let Ok(choice) = crate::description::resolve_value(value) else { return BTreeMap::new() };
     let robot = &choice.robot;
     let lanes = crate::description::lanes(&robot.processors);

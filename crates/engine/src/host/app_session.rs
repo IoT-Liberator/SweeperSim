@@ -68,7 +68,8 @@ struct States {
     counters: Latest<Vec<ValueRow>>,
     derived: Latest<DerivedRow>,
     /// What the derived values need of the scene, made on their first read.
-    sums: Option<Derived>,
+    /// None before the first read, `Some(None)` where it could not be made.
+    sums: Option<Option<Derived>>,
 }
 
 #[derive(Default)]
@@ -209,7 +210,7 @@ impl AppSession {
             robot_map: map.clone(),
         };
         let source = config.robot.sdf.to_string_lossy().into_owned();
-        let model = crate::host::chosen(Some(source.strip_prefix("builtin:").unwrap_or(&source)));
+        let model = crate::host::chosen(Some(&source));
         let kept = config.clone();
         let session = host.create_attached(SessionRole::Application, config, attach).sentence()?;
         let robot_description = model?.robot;
@@ -469,11 +470,11 @@ impl AppSession {
     /// state, summed as the run goes. The first call reads the scene.
     pub fn derived(&self, after: u64, out: &mut [DerivedRow]) -> Option<Taken> {
         let mut states = lock(&self.latest);
-        if states.sums.is_none() {
-            let source = self.config.robot.sdf.to_string_lossy();
-            states.sums = Derived::new(&self.config, source.strip_prefix("builtin:").unwrap_or(&source)).ok();
-        }
         let States { sums, derived, .. } = &mut *states;
+        let sums = sums.get_or_insert_with(|| {
+            let made = Derived::new(&self.config, &self.config.robot.sdf.to_string_lossy());
+            made.map_err(|error| self.session.say(format!("no distances or coverage: {error}"))).ok()
+        });
         if let Some(sums) = sums {
             let slipped = self.readouts.history.slipped();
             if let Some(row) = self.readouts.posted.driven(|driven| sums.row(driven, slipped)) {

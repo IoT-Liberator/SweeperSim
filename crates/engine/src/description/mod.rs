@@ -14,7 +14,6 @@
 
 use crate::{sensors::lidar, session::Removable};
 use roxmltree::{Document, Node};
-use std::ffi::{OsStr, OsString};
 use std::path::Path;
 #[cfg(test)]
 use std::sync::OnceLock;

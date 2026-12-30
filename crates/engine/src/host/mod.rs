@@ -161,7 +161,7 @@ impl EngineHost {
         }
         // A session's model belongs to it: read it once.
         let source = config.robot.sdf.to_string_lossy();
-        let choice = crate::description::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
+        let choice = crate::description::resolve_value(&source)
             .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
         if choice.id() != config.robot.id {
             return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));

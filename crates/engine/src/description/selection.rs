@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Which robot: built-in ids, and what `--robot` and `SWEEPERSIM_ROBOT` name.
-//! The programs read their arguments and environment; the engine never does.
+//! Which robot: built-in ids, and what one value names, a built-in model or
+//! a description file.
 
 use sweepersim_error::{Context, Error};
 use super::*;
@@ -96,10 +96,11 @@ pub(super) fn from_file(value: &str) -> Option<Result<Selected, Error>> {
     )
 }
 
-/// Resolve one `--robot` value. A value with a path separator or ending in
+/// Resolve one `--robot` value, or the `source` of a model already chosen. A value with a path separator or ending in
 /// `.sdf` is a file first, then an id; any other value is an id first, then
 /// a file. An existing file that fails to parse is an error, not a fallback.
 pub fn resolve_value(value: &str) -> Result<Selected, Error> {
+    let value = value.strip_prefix("builtin:").unwrap_or(value);
     let pathlike = value.contains(['/', std::path::MAIN_SEPARATOR]) || value.ends_with(".sdf");
     let found = if pathlike {
         from_file(value).or_else(|| built_in(value))
@@ -109,19 +110,6 @@ pub fn resolve_value(value: &str) -> Result<Selected, Error> {
     found.unwrap_or_else(|| {
         Err(Error::damaged(format!("robot model {value}: not a built-in model ({}) and not an existing file", builtin_model_ids().join(", "))))
     })
-}
-
-/// The model a program selects: `--robot VALUE` in `args` (the first one),
-/// else `env` (`SWEEPERSIM_ROBOT`, empty counts as unset), else the Roborock S50.
-pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, Error> {
-    let value = match args.iter().position(|a| a == "--robot") {
-        Some(i) => Some(args.get(i + 1).ok_or_else(|| Error::damaged("--robot needs a value (ID or FILE)"))?.as_os_str()),
-        None => env.filter(|v| !v.is_empty()),
-    };
-    match value {
-        Some(v) => resolve_value(v.to_str().ok_or_else(|| Error::damaged("robot model: the value is not valid UTF-8"))?),
-        None => resolve_value(default_id()),
-    }
 }
 
 /// What a caller that names no robot gets.

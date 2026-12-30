@@ -81,7 +81,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
 pub fn request_board_features(config: &mut SessionConfig, board_access: bool, start_press_at: VirtualTime) {
     let source = config.robot.sdf.to_string_lossy();
     // A robot that does not load is reported when the session is created.
-    let Ok(choice) = crate::description::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source)) else { return };
+    let Ok(choice) = crate::description::resolve_value(&source) else { return };
     let takes = taken(&choice.robot, config);
     config.board.board_access = board_access && takes.contains(&SessionOption::BoardAccess);
     config.board.start_press_at = takes.contains(&SessionOption::TimedPress).then_some(start_press_at);
