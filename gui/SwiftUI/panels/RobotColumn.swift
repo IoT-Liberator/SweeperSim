@@ -94,7 +94,7 @@ struct PhoneCommandMenu: View {
       PanelHeader(title: L.commandsTitle) { EmptyView() }
       Menu(L.commandsChoose) {
         ForEach(run.commands) { command in
-          Button(L.engine(command.title, [:]) ?? command.title) { run.sendCommand(command.id) }
+          Button(command.title) { run.sendCommand(command.id) }
         }
       }
       .fixedSize()
