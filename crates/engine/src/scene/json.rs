@@ -29,6 +29,9 @@ pub(crate) fn read_bounded(path: &PathBuf) -> Result<String, Error> {
     file.take(MAX_SCENE as u64 + 1)
         .read_to_string(&mut text)
         .context(path.display())?;
+    if text.len() > MAX_SCENE {
+        return Err(Error::damaged(format!("{}: a scene file may hold {MAX_SCENE} bytes", path.display())));
+    }
     Ok(text)
 }
 
