@@ -305,8 +305,11 @@ fn connect_speed(root: &Grid) -> Result<()> {
     get::<Selector>(root, "Speed")?.SelectionChanged(&SelectionChangedEventHandler::new(
         |_, _| {
             access(|s| {
-                let index = s.pick("Speed")?;
-                s.host.set_speed(index, Some(&mut s.sim));
+                // Where the run takes no speed the box shows 1×, not a choice.
+                if s.sim.controls.pace {
+                    let index = s.pick("Speed")?;
+                    s.host.set_speed(index, Some(&mut s.sim));
+                }
                 Ok(())
             })?;
             refresh_now()
