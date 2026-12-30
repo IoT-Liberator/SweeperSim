@@ -152,9 +152,8 @@ window = { args = { window = "str" }, text = "{window} · SweeperSim" }
 [status.sync]
 in_sync = "in sync"
 out_of_sync = "out of sync"
-lagging = "out of sync"
 simulation_out_of_sync = "Simulation out of sync"
-help = "Whether the simulated parts keep in step. The MCU and the Linux CPU are compared with each other; the physics engine is not compared yet."
+help = "Whether the simulated parts keep in step. The MCU and the Linux CPU are compared with each other; the physics engine is not compared."
 summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}" }
 not_running = "not running"
 
@@ -392,7 +391,7 @@ firmware = "Firmware"
 registers = "Registers"
 all_registers = "All CPU registers"
 core_registers = "Every core and serial peripheral register"
-no_registers = "The engine does not expose the CPU registers of a robot run yet."
+no_registers = "A run of the whole robot shows no CPU registers."
 peripherals = "Peripherals"
 physical_context = "Physical context"
 open_scene = "Open scene"
