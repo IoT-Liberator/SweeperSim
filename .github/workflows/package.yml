@@ -15,6 +15,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # What is published is built from the sources alone.
+        if: github.ref_type != 'tag'
         with:
           path: |
             .work/cargo/registry
@@ -63,6 +65,8 @@ jobs:
           dotnet-version: "10.0.x"
       - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # What is published is built from the sources alone.
+        if: github.ref_type != 'tag'
         with:
           path: |
             ~/.cargo/registry
@@ -76,6 +80,13 @@ jobs:
         run: |
           ./tools/build-windows.ps1 -Package
           "version=$(Get-Content -LiteralPath VERSION)" >> $env:GITHUB_OUTPUT
+      # Installs the MSI quietly, runs the installed app's own tests, each with
+      # a time limit, and uninstalls it.
+      - name: Start the installed app
+        shell: pwsh
+        run: |
+          $version = "${{ steps.msi.outputs.version }}"
+          ./tools/package/windows/test-msi.ps1 -Msi "target\dist\rust\SweeperSim-$version-win-x64.msi"
       - name: Test the worker on the built Unicorn
         shell: pwsh
         run: |
@@ -100,11 +111,14 @@ jobs:
           dnf -y install git gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel pkgconf-pkg-config \
             mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts adwaita-mono-fonts rust cargo gcc gcc-c++ \
             make patch ninja-build cmake tar gzip curl flatpak binutils file glib2-devel gdk-pixbuf2 \
-            gettext glibc-langpack-en appstream appstream-compose desktop-file-utils
+            gettext glibc-langpack-en appstream appstream-compose desktop-file-utils \
+            xorg-x11-server-Xvfb xdotool dbus-daemon
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # What is published is built from the sources alone.
+        if: github.ref_type != 'tag'
         with:
           path: |
             ~/.cargo/registry
@@ -148,6 +162,18 @@ jobs:
           APPIMAGETOOL="$PWD/target/tools/appimagetool" APPIMAGE_RUNTIME="$PWD/target/tools/runtime-x86_64" \
             bash tools/build-appimage.sh
           echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+      - name: Start the AppImage
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24' bash tools/package/linux/start-check.sh \
+            "target/dist/SweeperSim-$(cat VERSION)-linux-x86_64.AppImage" --appimage-extract-and-run
+      - name: Start the Flatpak
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/runtime"
+          install -d -m 700 "$XDG_RUNTIME_DIR"
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y "target/dist/SweeperSim-$(cat VERSION)-linux-x86_64.flatpak"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash tools/package/linux/start-check.sh \
+            flatpak run org.iot_liberator.SweeperSim
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux
