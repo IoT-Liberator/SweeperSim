@@ -181,7 +181,7 @@ pub fn build(
         return Err("Invalid scene options".into());
     }
     let strip = match edge {
-        Some(e) => Some(Strip::new(e)?),
+        Some(e) => Some(Strip::new(e, [width as f64 * cell, height as f64 * cell])?),
         None => None,
     };
 
@@ -306,7 +306,9 @@ enum Strip {
 }
 
 impl Strip {
-    fn new(edge: [f64; 4]) -> Result<Self, String> {
+    /// `floor` is the floor's extent along X and Y from the origin: a slanted
+    /// strip is made of columns, and none is made where there is no floor.
+    fn new(edge: [f64; 4], floor: [f64; 2]) -> Result<Self, String> {
         let [ax, ay, bx, by] = edge;
         let (u, v) = (bx - ax, by - ay);
         let length = u.hypot(v);
@@ -343,8 +345,11 @@ impl Strip {
         // Columns lie on a fixed grid anchored at the strip's own extent, so
         // floor and pit are cut at the same places.
         let count = ((x_max - x_min) / RESOLUTION).ceil().max(1.0) as usize;
-        let mut columns = Vec::with_capacity(count);
-        for k in 0..count {
+        let extent = floor[usize::from(swap)];
+        let first = (-x_min / RESOLUTION).floor().max(0.0) as usize;
+        let past = ((extent - x_min) / RESOLUTION).ceil().max(0.0) as usize;
+        let mut columns = Vec::new();
+        for k in first..past.min(count) {
             let x0 = x_min + k as f64 * RESOLUTION;
             let x1 = (x0 + RESOLUTION).min(x_max);
             if let Some((lo, hi)) = section(&quad, (x0 + x1) / 2.0) {

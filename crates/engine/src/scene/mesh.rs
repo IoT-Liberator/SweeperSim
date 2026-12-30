@@ -29,8 +29,9 @@ fn layer(lines: &mut std::str::Lines<'_>, name: &str) -> Result<Option<SharedSha
     if n == 0 {
         return Ok(None);
     }
-    let mut vertices = Vec::with_capacity(3 * n);
-    let mut faces = Vec::with_capacity(n);
+    // Room is made as the triangles come: the count is only the file's word.
+    let mut vertices = Vec::new();
+    let mut faces = Vec::new();
     for k in 0..n {
         let v = lines
             .next()
@@ -171,6 +172,13 @@ pub(crate) mod tests {
     /// A square of floor from (0, 0) to (s, s) at height z.
     pub(crate) fn square(s: f64, z: f64) -> [[f64; 9]; 2] {
         [[0., 0., z, s, 0., z, s, s, z], [0., 0., z, s, s, z, 0., s, z]]
+    }
+
+    #[test]
+    fn a_count_that_the_file_does_not_hold_is_refused() {
+        let text = "1000000000000000000\n0 0 0 1 0 0 1 1 0";
+        let refused = layer(&mut text.lines(), "floor").map(|_| ()).unwrap_err();
+        assert_eq!(refused, "floor has fewer than 1000000000000000000 triangles");
     }
 
     #[test]

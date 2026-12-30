@@ -475,3 +475,13 @@ fn invalid_input_is_rejected() {
     .is_err());
     assert!(build(2, 1, 0.05, ok, None, o).is_ok());
 }
+
+/// An edge far longer than the floor costs no more than the floor's own width.
+#[test]
+fn a_stair_edge_far_longer_than_the_floor_is_cut_over_the_floor_only() {
+    let (w, h, cell, g) = floor_room();
+    let o = Options::default();
+    let scene = build(w, h, cell, &g, Some([0.0, 1.0, 1e15, 2e14]), o).unwrap();
+    assert!(matches!(scene.surface_at(1.0, 1.1), Some((_, Kind::Pit))), "beyond the edge");
+    assert!(matches!(scene.surface_at(1.0, 1.5), Some((_, Kind::Floor { .. }))), "on the floor");
+}
