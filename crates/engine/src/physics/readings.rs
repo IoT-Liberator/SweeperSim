@@ -117,8 +117,8 @@ pub(super) struct Fit {
     pub(super) lds_cap: Option<f64>,
     /// Static tyre friction of the first named floor surface: every floor's,
     /// except the floor regions a scene's surface file gives a surface of
-    /// their own (see `ground`), whose coefficient is read from the same
-    /// table when the scene loads.
+    /// their own (see `scene::geometry_files`), whose coefficient is read from
+    /// the same table when the scene loads.
     pub(super) floor_friction: f64,
     /// The wall-follow receiver, when the model says how it reaches the MCU.
     pub(super) wall: Option<WallFit>,

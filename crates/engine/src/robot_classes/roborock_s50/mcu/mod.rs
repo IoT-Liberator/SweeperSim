@@ -275,7 +275,8 @@ impl McuHalf {
             }
             rec.digital(self.ticks, bits);
         }
-        for (channel, now, was) in [(8, keys, self.pins[0]), (9, bumpers, self.pins[1])] {
+        use crate::robot_classes::library::{BUMPERS_CHANNEL, KEYS_CHANNEL};
+        for (channel, now, was) in [(KEYS_CHANNEL, keys, self.pins[0]), (BUMPERS_CHANNEL, bumpers, self.pins[1])] {
             if now != was {
                 self.events.push([self.ticks, channel, now.into(), 0]);
                 self.pins[channel as usize - 8] = now;

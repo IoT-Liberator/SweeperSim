@@ -151,7 +151,8 @@ pub(crate) fn scene_from_json(text: &str) -> Result<String, Error> {
 /// The `lidar …` command for a grid scene file:
 /// grid size and resolution, the dock approach pose and the step edge, and
 /// the optional mesh, surface, soft body and dock geometry (see
-/// `ground`), relative paths taken from `base`, the scene file's directory.
+/// `scene::geometry_files`), relative paths taken from `base`, the scene
+/// file's directory.
 pub(crate) fn scene_from_json_in(text: &str, base: &Path) -> Result<String, Error> {
     let members = json_members(text)?;
     crate::scene::format::check_version(&members)?;

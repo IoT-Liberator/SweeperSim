@@ -20,6 +20,9 @@ mod tests;
 pub(crate) use board_run::BoardRun;
 pub(crate) use library::clock as library_clock;
 
+/// The keys of the panel as firmware libraries and the S50 have them.
+pub(crate) const PANEL_BUTTONS: [&str; 3] = ["start", "dock", "spot"];
+
 /// The buttons of a session whose one processor runs its own image: the keys
 /// Power, which starts a cleaning, and Home.
 pub(crate) const IMAGE_BUTTONS: [&str; 2] = ["start", "dock"];

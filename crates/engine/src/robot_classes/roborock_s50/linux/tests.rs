@@ -217,8 +217,7 @@ fn cap_holes_keep_lds_slots_checksums_and_observer_ticks() {
 }
 
 #[test]
-fn lds_frame_matches_the_reference_encoder() {
-    // Expected bytes were produced by the reference host's encoder.
+fn lds_frame_is_encoded_byte_for_byte() {
     // Half-millimetre ties round to even; no return and 16384 mm are invalid.
     let four = [ray(8, 1.2345), ray(9, 0.0025), ray(10, 0.0), ray(11, 16.384)];
     assert_eq!(

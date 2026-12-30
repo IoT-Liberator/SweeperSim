@@ -107,8 +107,6 @@ pub enum Input {
     },
 }
 
-/// The capability a request needs. The host also validates concrete IDs and
-/// parameters.
 impl Input {
     /// Stand the robot at `(x, y)` metres of its scene, heading `yaw` radians.
     pub fn place(x: f64, y: f64, yaw: f64) -> Self {
@@ -132,6 +130,8 @@ impl Input {
         })
     }
 
+    /// The capability a request needs. The host also validates concrete IDs and
+    /// parameters.
     pub fn target(&self) -> InjectionTarget {
         match self {
             Self::Button { .. } => InjectionTarget::Button,

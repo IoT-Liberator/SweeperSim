@@ -5,7 +5,7 @@ use super::{
 };
 use std::num::NonZeroUsize;
 
-/// Domain local to a model. The Linux analyzer group is the AP slot.
+/// Domain local to a model.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Domain {
     Slot(SlotId),

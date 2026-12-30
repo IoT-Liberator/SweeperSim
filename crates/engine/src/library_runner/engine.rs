@@ -481,8 +481,9 @@ impl Engine {
         self.z_roll_pitch
     }
 
-    /// Hold panel key `index` (0, 1, 2 = A, B, C; [`CAP_KEY`] = the turret cap switch) from the
-    /// start of the next tick for `duration_ms`, replacing any hold.
+    /// Hold panel key `index` (0 start, 1 dock, 2 spot; [`CAP_KEY`] = the
+    /// turret cap switch) from the start of the next tick for `duration_ms`,
+    /// replacing any hold.
     pub(crate) fn press(&mut self, index: usize, duration_ms: u64) -> Result<(), Error> {
         let tick = self.ms * tick::PER_MS;
         let release = duration_ms.checked_mul(tick::PER_MS).and_then(|n| tick.checked_add(n))
@@ -601,7 +602,7 @@ fn beams(
 
 /// What an app draws of a tick beside the events: the latest world-space ray
 /// of every bin each 40 ms and, when traced, the pins of each change of the
-/// keys (id 8) or the bumpers (id 9) that the libraries read.
+/// keys or the bumpers that the libraries read.
 #[derive(Default)]
 pub(crate) struct Drawing {
     rays: std::collections::BTreeMap<u64, lidar::Ray>,
@@ -612,7 +613,8 @@ pub(crate) struct Drawing {
 impl Drawing {
     pub(crate) fn after_tick(&mut self, report: &TickReport, trace: bool, posted: &crate::host::Posted) {
         let inputs = [report.seen.keys, report.seen.bumper];
-        for ((id, value), old) in [8, 9].into_iter().zip(inputs).zip(self.inputs) {
+        use crate::robot_classes::library::{BUMPERS_CHANNEL, KEYS_CHANNEL};
+        for ((id, value), old) in [KEYS_CHANNEL, BUMPERS_CHANNEL].into_iter().zip(inputs).zip(self.inputs) {
             if trace && value != old {
                 posted.pins(&[[report.seen.tick, id, u64::from(value), 0]]);
             }

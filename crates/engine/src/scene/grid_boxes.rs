@@ -92,8 +92,7 @@ impl Default for Options {
     }
 }
 
-/// Depth of the region without floor beyond a stair edge. This repeats the
-/// private `TREAD` of `bench/switch_inputs.rs`; the stair tests compare both.
+/// Depth of the region without floor beyond a stair edge, m.
 const TREAD: f64 = 0.30;
 /// Width of the columns used to cut a slanted strip out of the floor. A
 /// column is sampled at its middle, so the cut is off by at most half of this
@@ -122,7 +121,7 @@ pub fn open_floor(edge: [f64; 4], options: Options) -> Result<Vec<Slab>, Error> 
     if !edge.iter().all(|c| c.is_finite()) || !(length > 1e-9) {
         return Err(Error::damaged("Degenerate stair edge"));
     }
-    // Along the edge and toward the pit, as `contact::unsupported` has it.
+    // Along the edge and toward the pit, on the edge's right-hand side.
     let (u, n) = (
         [(bx - ax) / length, (by - ay) / length],
         [(by - ay) / length, -(bx - ax) / length],
@@ -293,9 +292,8 @@ fn cover(width: usize, height: usize, mut labels: Vec<u8>) -> Vec<([isize; 4], u
     out
 }
 
-/// The region without floor beyond a stair edge, as `contact::unsupported`
-/// defines it: right-hand side of the segment, depth `TREAD`, between the
-/// segment's end normals.
+/// The region without floor beyond a stair edge: right-hand side of the
+/// segment, depth `TREAD`, between the segment's end normals.
 enum Strip {
     /// Edge parallel to an axis: the strip is one rectangle, cut exactly.
     Exact(Rect),
