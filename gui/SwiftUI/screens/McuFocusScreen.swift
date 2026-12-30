@@ -140,7 +140,7 @@ private struct AllRegisters: View {
   var body: some View {
     ScrollView {
       Text(text)
-        .font(.system(size: 12, design: .monospaced))
+        .font(.system(.callout, design: .monospaced))
         .textSelection(.enabled)
         .padding(14)
     }
@@ -230,12 +230,12 @@ private struct McuBench: View {
   private func linkLabel(_ node: McuDiagram.Node) -> some View {
     VStack(spacing: 0) {
       if !node.link.isEmpty {
-        Text(node.link).font(.system(size: 10, weight: .semibold, design: .monospaced))
+        Text(node.link).font(.system(.caption, design: .monospaced, weight: .semibold))
       }
       if let v = node.value {
-        Text(v).font(.system(size: 10, design: .monospaced)).monospacedDigit()
+        Text(v).font(.system(.caption, design: .monospaced)).monospacedDigit()
       } else {
-        Text(L.sensorValueNoSignal).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+        Text(L.sensorValueNoSignal).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
       }
     }
     .padding(.horizontal, 4).background(Theme.wellBackground)
@@ -276,7 +276,7 @@ private struct McuBench: View {
             Text(shown.name).foregroundStyle(.secondary)
             if let value = shown.value { Text(value).monospacedDigit() } else { NoSignal() }
           }
-          .font(.system(size: 11, design: .monospaced))
+          .font(.system(.subheadline, design: .monospaced))
         }
       }
       Spacer(minLength: 0)
@@ -347,7 +347,7 @@ private struct LatestTransfers: View {
         Text(L.mcuLatestWaiting).font(.callout).foregroundStyle(.secondary)
       }
       ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-        Text(line).font(.system(size: 11, design: .monospaced))
+        Text(line).font(.system(.subheadline, design: .monospaced))
       }
     }
     .textSelection(.enabled)

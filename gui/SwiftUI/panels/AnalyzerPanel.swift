@@ -145,7 +145,7 @@ struct AnalyzerPanel: View {
   @ViewBuilder private func nameRow(_ lane: Lane) -> some View {
     switch lane.kind {
     case .header:
-      Text(lane.title).font(.system(size: 10, weight: .bold)).foregroundStyle(lane.color)
+      Text(lane.title).font(.caption.weight(.bold)).foregroundStyle(lane.color)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
         .frame(height: rowHeight)
         .accessibilityAddTraits(.isHeader)
@@ -157,10 +157,10 @@ struct AnalyzerPanel: View {
       } label: {
         HStack(spacing: 4) {
           RoundedRectangle(cornerRadius: 1).fill(lane.color).frame(width: 3, height: 10)
-          Text(lane.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+          Text(lane.title).font(.subheadline.weight(.medium)).lineLimit(1)
           Spacer(minLength: 2)
           if let current {
-            Text(current).font(.system(size: 10, weight: .semibold, design: .monospaced))
+            Text(current).font(.system(.caption, design: .monospaced, weight: .semibold))
               .foregroundStyle(lane.color)
           }
         }
@@ -409,7 +409,7 @@ extension AnalyzerPanel {
   }
 
   private func gapRow(_ gap: TraceGaps.Gap) -> some View {
-    Text(gapText(gap)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+    Text(gapText(gap)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
       .frame(maxWidth: .infinity).frame(height: 18).background(Color.secondary.opacity(0.16))
   }
 
@@ -423,7 +423,7 @@ extension AnalyzerPanel {
       Text(miso).frame(width: 50, alignment: .leading)
       Text(ascii).frame(maxWidth: .infinity, alignment: .leading)
     }
-    .font(.system(size: 11, weight: header ? .semibold : .regular, design: .monospaced))
+    .font(.system(.subheadline, design: .monospaced, weight: header ? .semibold : .regular))
     .foregroundStyle(header ? Color.secondary : Color.primary)
     .padding(.horizontal, 10).frame(height: 18)
   }

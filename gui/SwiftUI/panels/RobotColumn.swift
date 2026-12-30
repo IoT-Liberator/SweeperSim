@@ -196,10 +196,10 @@ struct Telemetry: View {
             Text(tile.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             Group {
               if let value = tile.value {
-                Text(value).font(.system(size: 15, weight: .semibold, design: .monospaced))
+                Text(value).font(.system(.title3, design: .monospaced, weight: .semibold))
                   .monospacedDigit().lineLimit(value.count > 15 ? 2 : 1).minimumScaleFactor(0.7)
               } else {
-                Text(tile.unavailable).font(.system(size: 13, design: .monospaced))
+                Text(tile.unavailable).font(.system(.body, design: .monospaced))
                   .foregroundStyle(.secondary)
               }
             }

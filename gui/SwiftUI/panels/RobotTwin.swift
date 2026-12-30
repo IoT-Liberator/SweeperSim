@@ -140,10 +140,10 @@ struct RobotTwin: View {
     let left = callout.left
     VStack(alignment: left ? .trailing : .leading, spacing: 1) {
       Text(callout.name + (value.rate.map { " \($0)" } ?? ""))
-        .font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.76)
+        .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.76)
       ForEach(lines.indices, id: \.self) { i in
         Text(lines[i])
-          .font(.system(size: 11, weight: value.state == .alert ? .bold : .regular, design: .monospaced))
+          .font(.system(.subheadline, design: .monospaced, weight: value.state == .alert ? .bold : .regular))
           .foregroundStyle(color(value.state)).lineLimit(1).minimumScaleFactor(0.70)
       }
     }

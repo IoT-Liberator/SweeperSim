@@ -59,7 +59,7 @@ struct ConsoleLog: View {
         }
       }
       .textSelection(.enabled)
-      .font(.system(size: 11, design: .monospaced))
+      .font(.system(.subheadline, design: .monospaced))
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(8)
     }

@@ -128,11 +128,11 @@ struct PhysicsPanel: View {
       if !lane.unit.isEmpty { Text(lane.unit).foregroundStyle(.secondary) }
       Spacer(minLength: 2)
       if lane.digital != true {
-        Text("±" + String(format: "%.4g", scale)).font(.system(size: 10).monospacedDigit())
+        Text("±" + String(format: "%.4g", scale)).font(.caption.monospacedDigit())
           .foregroundStyle(.secondary).fixedSize()
       }
     }
-    .font(.system(size: 11, weight: .medium)).lineLimit(1)
+    .font(.subheadline.weight(.medium)).lineLimit(1)
     .padding(.horizontal, 6)
     .accessibilityElement(children: .combine)
   }
@@ -148,7 +148,7 @@ struct PhysicsPanel: View {
           .frame(width: (readingsWidth - 8) / 2, alignment: .trailing)
       }
     }
-    .font(.system(size: 11, weight: .semibold, design: .monospaced)).lineLimit(1)
+    .font(.system(.subheadline, design: .monospaced, weight: .semibold)).lineLimit(1)
     .frame(width: readingsWidth, alignment: .leading)
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.updatesFrequently)
