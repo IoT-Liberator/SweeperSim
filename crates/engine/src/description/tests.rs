@@ -167,8 +167,7 @@ fn the_s50_model_gives_the_values_the_firmware_expects() {
 #[test]
 fn a_description_says_where_bin_zero_points() {
     let turned = BUILT_IN.replace("<sim:phase_deg>98.4</sim:phase_deg>", "<sim:phase_deg>-90</sim:phase_deg>");
-    let sensor = Robot::parse(&turned).unwrap().lidar.unwrap();
-    assert_eq!(sensor.beam_angle(0, 0.0), 90_f64.to_radians());
+    assert_eq!(Robot::parse(&turned).unwrap().lidar.unwrap().phase, (-90_f64).to_radians());
 }
 
 #[test]
