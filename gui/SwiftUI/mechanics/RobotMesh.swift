@@ -66,7 +66,6 @@ struct RobotMesh: Sendable {
   /// Why a mesh file is not drawn.
   let fault: String?
 
-
   private typealias Output = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
   private typealias Call = @convention(c) (
     UnsafePointer<CChar>?, Output, UnsafeMutableRawPointer?
