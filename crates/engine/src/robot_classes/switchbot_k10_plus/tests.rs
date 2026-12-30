@@ -255,6 +255,10 @@ fn a_supplied_scanner_is_given_the_room() {
     run(&mut class, 0.5);
     let ranges = script.numbers("scanner.ranges");
     let seen: Vec<f64> = ranges.iter().copied().filter(|&mm| mm > 0.0).collect();
+    // Every wall is in range, so what is missing is what the cap's posts hide:
+    // about 57 points a turn on a real K10+, in six sectors.
+    let hidden = ranges.len() - seen.len();
+    assert!((54..=64).contains(&hidden), "{hidden} of {} points hidden", ranges.len());
     // Ahead 2 m to the wall, behind 2 m, to the sides 1.5 m, at the bearings
     // beside the posts that hold the scanner's cap. The scanner's angle zero
     // points 124 degrees clockwise from forward, as measured on a K10+: 138 of
