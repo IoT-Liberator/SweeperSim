@@ -37,9 +37,8 @@ fn serve(args: Vec<String>) -> Result<(), Error> {
     use sweepersim_worker_link::IpcError;
     let args = WorkerArgs::parse(args.into_iter())
         .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
-    if let Err(e) = sweepersim_worker_link::lifetime::exit_when_stdin_closes(args.wake) {
-        eprintln!("sweepersim-hypervisor-worker: no stdin watcher ({e})");
-    }
+    sweepersim_worker_link::lifetime::exit_when_stdin_closes(args.wake)
+        .map_err(|e| Error::fault(format!("no stdin watcher ({e})")).caused_by(e))?;
     match sweepersim_hypervisor_worker::serve::serve(&args) {
         Ok(()) | Err(IpcError::HostGone) => Ok(()),
         Err(e) => Err(e.into()),

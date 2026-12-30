@@ -190,7 +190,8 @@ fn main() -> ExitCode {
     // The host's death, or its close of our stdin, ends us even while the
     // main thread is inside the engine.
     if let Err(e) = sweepersim_worker_link::lifetime::exit_when_stdin_closes(args.wake) {
-        eprintln!("sweepersim-unicorn-worker: no stdin watcher ({e}); the end of stdin is noticed between commands");
+        eprintln!("sweepersim-unicorn-worker: no stdin watcher ({e})");
+        return ExitCode::from(2);
     }
     stay_awake();
     let mut worker = match Worker::attach(&args, caps::BOARD, accept_profile) {

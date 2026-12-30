@@ -12,9 +12,20 @@
 use crate::endpoint::WakeKind;
 use std::io::{self, Read};
 
-/// Start the watcher. A watcher that cannot start says why; the worker then
-/// still ends when its main thread next waits for a command.
+/// Start the watcher. An error is one the worker must not run with: only the
+/// Unix pipe shows a gone host to the main thread when it next waits for a
+/// command, so there a watcher that cannot start is only reported.
 pub fn exit_when_stdin_closes(wake: WakeKind) -> io::Result<()> {
+    match start(wake) {
+        Err(error) if cfg!(not(windows)) && wake == WakeKind::Pipe => {
+            eprintln!("worker: no stdin watcher ({error}); the end of stdin is noticed between commands");
+            Ok(())
+        }
+        started => started,
+    }
+}
+
+fn start(wake: WakeKind) -> io::Result<()> {
     match wake {
         WakeKind::Address => {
             std::thread::Builder::new().name("stdin-eof".into()).spawn(|| {
@@ -31,7 +42,7 @@ pub fn exit_when_stdin_closes(wake: WakeKind) -> io::Result<()> {
             Ok(())
         }
         #[cfg(windows)]
-        WakeKind::Pipe => exit_when_stdin_closes(WakeKind::Address),
+        WakeKind::Pipe => start(WakeKind::Address),
         #[cfg(not(windows))]
         WakeKind::Pipe => hangup::watch(),
     }
