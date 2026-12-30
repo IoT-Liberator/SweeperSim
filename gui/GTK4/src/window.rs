@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main window: its pages and what the timer refreshes in them.
 use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
+use crate::map_windows::scope_controls;
 use crate::mcu_page::{focus_page, Focus};
 use crate::menu::{menu, PartsMenu};
 use crate::model_page::{model_page, ModelPage};
@@ -9,8 +10,8 @@ use crate::refresh::Choices;
 use crate::scenes::Scenes;
 use crate::self_test;
 use crate::simulation_page::{
-    column_split, joints_card, robot_card, scene_view, scope_controls, telemetry_card, RobotCard,
-    ScenePane, TelemetryCard,
+    column_split, joints_card, robot_card, scene_view, telemetry_card, RobotCard, ScenePane,
+    TelemetryCard,
 };
 use crate::widgets::{action, bx, combo, label, pad, scroll, strs, update_text};
 use crate::{Shared, State};

@@ -8,6 +8,7 @@ mod dots;
 mod draw;
 mod floor;
 mod inspector;
+mod map_windows;
 mod mcu_page;
 mod menu;
 mod model_page;
