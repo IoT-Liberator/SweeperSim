@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The text of the inspector's pages, in the order of data/controls.json. The
-//! Mac app has the same rules in Swift (`session/DetailsPages.swift`), and
-//! `data/inspector-sample.json` holds both to the same pages.
+//! The text of the inspector's pages, in the order of data/controls.json.
+//! `data/inspector-sample.json` holds the pages.
 use crate::{
     choices,
     column::{self, reading, Joint},
-    geometry::Drawn,
+    geometry::{Drawn, Part},
     strings as s, units, Session, HZ,
 };
 use std::collections::BTreeMap;
@@ -23,7 +22,7 @@ fn rows(rows: &[(String, String)]) -> String {
 }
 
 /// The joints at a step of the physics, under how much of the run it holds.
-fn chassis_page(count: u64, lost: u64, events: u64, p: &PhysicsRow, lidar: bool) -> String {
+pub fn chassis_page(count: u64, lost: u64, events: u64, p: &PhysicsRow, lidar: bool) -> String {
     let events = match events {
         0 => String::new(),
         n => format!("   {}", s::inspector_events_lost(n)),
@@ -57,7 +56,7 @@ fn chassis_page(count: u64, lost: u64, events: u64, p: &PhysicsRow, lidar: bool)
 }
 
 /// Where the robot is and how it moves.
-fn motion_page(r: LiveRow, lidar: bool) -> String {
+pub fn motion_page(r: LiveRow, lidar: bool) -> String {
     if r.sequence == 0 {
         return s::sensor_value_no_signal();
     }
@@ -112,7 +111,7 @@ fn motion_page(r: LiveRow, lidar: bool) -> String {
 }
 
 /// The inertial sensor and the scanner. `p` is the newest step, if any.
-fn imu_page(r: LiveRow, p: Option<&PhysicsRow>, t: &TruthRow, lidar: bool) -> String {
+pub fn imu_page(r: LiveRow, p: Option<&PhysicsRow>, t: &TruthRow, lidar: bool) -> String {
     if r.sequence == 0 {
         return s::sensor_value_no_signal();
     }
@@ -171,7 +170,7 @@ fn imu_page(r: LiveRow, p: Option<&PhysicsRow>, t: &TruthRow, lidar: bool) -> St
 }
 
 /// What the engine and the chips of a run count.
-fn counters_page(counters: &BTreeMap<String, String>) -> String {
+pub fn counters_page(counters: &BTreeMap<String, String>) -> String {
     if counters.is_empty() {
         return s::inspector_no_counters();
     }
@@ -216,7 +215,7 @@ const FIELD_BITS: u8 = 0x63;
 const FRESH_FIELD: u8 = 0x21;
 
 /// Power, battery, dock and compass as the last record has them.
-fn power_page(e: &Electrical) -> String {
+pub fn power_page(e: &Electrical) -> String {
     let v = e.values;
     let mut txt = format!(
         "{} {} · {} · {} T+{:.3} s",
@@ -310,6 +309,15 @@ fn power_page(e: &Electrical) -> String {
     txt
 }
 
+/// Each sensor by its name with what it reads, one on a line.
+pub fn sensors_page(r: LiveRow, sensors: impl IntoIterator<Item = (String, Part)>) -> String {
+    let line = |(name, part): (String, Part)| {
+        let text = reading(r, part).text.replace('\n', "  ");
+        format!("{name:20}  {text}\n")
+    };
+    sensors.into_iter().map(line).collect()
+}
+
 impl Session {
     /// The text of page `page` of the inspector; `tick` is where its history
     /// stands, which the joints follow.
@@ -318,7 +326,8 @@ impl Session {
         match choices::inspector_page_id(page) {
             "chassis" => chassis_page(
                 self.motion.stats().count.into(),
-                self.samples_lost,
+                self.samples_lost
+                    .saturating_add(self.motion.stats().dropped),
                 self.events_lost,
                 &self.motion.cursor(tick),
                 lidar,
@@ -338,18 +347,8 @@ impl Session {
 
     /// Every sensor of the drawing with what it reads.
     fn reading_report(&self) -> String {
-        let r = self.live;
-        self.geometry
-            .callouts()
-            .iter()
-            .map(|c| {
-                format!(
-                    "{:20}  {}\n",
-                    c.name,
-                    reading(r, c.part).text.replace('\n', "  ")
-                )
-            })
-            .collect()
+        let callouts = self.geometry.callouts();
+        sensors_page(self.live, callouts.into_iter().map(|c| (c.name, c.part)))
     }
 
     /// The registers of the MCU bench, or a run's counters.
@@ -452,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sample_pages_read_as_the_mac_app_reads_them() {
+    fn the_sample_pages_read_as_written() {
         let sample: Value =
             serde_json::from_str(include_str!("../data/inspector-sample.json")).unwrap();
         for (kind, cases) in sample.as_object().unwrap() {
