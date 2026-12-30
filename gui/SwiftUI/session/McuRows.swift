@@ -112,6 +112,8 @@ extension RobotRun {
     (ask.motor, ask.has_board, ask.board) = (motorController, hasBoard, board)
     (ask.core, ask.chip, ask.linux_chip) = (robot.motion?.core, robot.motion?.chip, robot.linux?.chip)
     if part == .card { ask.file = mcuFile }
+    // The detail shows the console's last line.
+    if part == .detail { _ = mcuLogRevision }
     if part == .diagram, let robot = try? geometry.get() {
       ask.ticks_per_turn = robot.wheels[0].ticksPerRev
       ask.sample_hz = robot.wheels[0].sampleHz
