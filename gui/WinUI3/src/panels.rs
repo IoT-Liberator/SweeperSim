@@ -201,11 +201,13 @@ impl Screen {
         self.sim.refresh_view(self.scene_view, u64::MAX);
         self.show_speed()?;
         self.show_run_controls(parts)?;
-        self.physics_tick = self
-            .sim
-            .history_tick(get::<Slider>(&self.root, "Seek")?.Value()? / 1000.);
+        let seek = get::<Slider>(&self.root, "Seek")?.Value()? / 1000.;
+        let sim = &self.sim;
+        let tick = self
+            .physics_cursor
+            .follow(seek, |position| sim.history_tick(position));
         if self.beside_column() {
-            self.block("Joints", &self.sim.report(0, self.physics_tick))?;
+            self.block("Joints", &self.sim.report(0, tick))?;
         } else {
             self.show_dock()?;
         }

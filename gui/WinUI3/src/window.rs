@@ -513,7 +513,7 @@ fn show_screen(
         setup: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
-        physics_tick: u64::MAX,
+        physics_cursor: Default::default(),
         scene_view: SceneView::opening(),
         map_windows: Default::default(),
         compare_legend,

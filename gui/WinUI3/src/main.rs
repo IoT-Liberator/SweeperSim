@@ -121,8 +121,8 @@ pub(crate) struct Screen {
     pub(crate) setup_options: RefCell<[(String, Vec<String>); 3]>,
     /// The house last seen on the settings page.
     pub(crate) setup_house: std::cell::Cell<usize>,
-    /// The tick the physics history is shown at; `u64::MAX` for the newest.
-    pub(crate) physics_tick: u64,
+    /// The place the physics history is shown at.
+    pub(crate) physics_cursor: sweepersim_gui_shared::timeline::Cursor,
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
     /// When the panels were last shown.
@@ -360,6 +360,7 @@ impl Screen {
         self.sim = opened.session;
         self.drawing.sessions += 1;
         self.show("Placement", false)?;
+        self.open_live()?;
         self.drive_sliders()?;
         self.scene_view = sweepersim_gui_shared::scene_view::SceneView::opening();
         self.scene_canvas.load(opened.mesh);
@@ -367,6 +368,23 @@ impl Screen {
             self.click("Focus")?;
         }
         self.scene_opened()
+    }
+    /// Nothing of the run before stays in view: the cursors at the newest, the
+    /// 3D Model and its preview as they open.
+    fn open_live(&mut self) -> Result<()> {
+        self.analyzer_cursor.live(&self.root)?;
+        if let Some(window) = &mut self.analyzer {
+            window.live()?;
+        }
+        get::<Slider>(&self.root, "Seek")?.SetValue2(1000.)?;
+        self.physics_cursor = Default::default();
+        if let Some(window) = &self.inspector {
+            window.seek_newest()?;
+        }
+        get::<ComboBox>(&self.root, "Models")?.SetSelectedIndex(0)?;
+        self.stage.camera = Default::default();
+        self.preview.reset();
+        Ok(())
     }
     /// Both setpoints at rest, within what the session's robot takes.
     pub(crate) fn drive_sliders(&self) -> Result<()> {

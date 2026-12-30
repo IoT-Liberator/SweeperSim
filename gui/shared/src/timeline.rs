@@ -250,3 +250,52 @@ impl Session {
         t.first + (t.last.saturating_sub(t.first) as f64 * position.max(0.)) as u64
     }
 }
+
+/// The place a slider points at in a history that grows. The slider says how
+/// far along it stands, so the tick is worked out only when it is moved: the
+/// same position would otherwise slide on with the run.
+pub struct Cursor {
+    /// `u64::MAX` for the newest.
+    pub tick: u64,
+    at: f64,
+}
+
+impl Default for Cursor {
+    fn default() -> Self {
+        Self {
+            tick: u64::MAX,
+            at: 1.,
+        }
+    }
+}
+
+impl Cursor {
+    /// Take up where the slider stands, from 0 to 1.
+    pub fn follow(&mut self, at: f64, tick_of: impl FnOnce(f64) -> u64) -> u64 {
+        if at != self.at {
+            self.at = at;
+            self.tick = tick_of(at);
+        }
+        self.tick
+    }
+    /// Stand on `tick`, with the slider put at `at`.
+    pub fn hold(&mut self, at: f64, tick: u64) {
+        *self = Self { tick, at };
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    #[test]
+    fn a_cursor_stays_until_its_slider_moves() {
+        let mut cursor = Cursor::default();
+        assert_eq!(cursor.follow(1., |_| 7), u64::MAX);
+        assert_eq!(cursor.follow(0.5, |_| 100), 100);
+        assert_eq!(cursor.follow(0.5, |_| 200), 100);
+        cursor.hold(0.25, 40);
+        assert_eq!(cursor.follow(0.25, |_| 200), 40);
+        assert_eq!(cursor.follow(1., |_| u64::MAX), u64::MAX);
+    }
+}
