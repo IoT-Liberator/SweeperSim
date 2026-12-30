@@ -201,6 +201,20 @@ extension SessionChecks {
     source.push(nil, scene: "b", at: 3.2)
     precondition(source.shown(at: 3.2) == nil)
     print("SMOOTH_OK glide, hold, pause, arc, snap, source")
+
+    // Whoever tells the true place is followed, and left for the next.
+    let told = MadeUpPlace(BrushTruth(run: 1, sequence: 1, x: 3, y: 4))
+    source.attach(told)
+    let shown = source.shown(at: 4)
+    precondition(shown?.live == true && shown?.x == 3 && shown?.y == 4)
+    source.attach(nil)
+    precondition(source.shown(at: 4) == nil)
+    print("TRUE_PLACE_OK a made-up place is shown, and none once let go")
+  }
+
+  private final class MadeUpPlace: TruePlace {
+    let truth: BrushTruth?
+    init(_ place: BrushTruth) { truth = place }
   }
 
   /// A map as the engine hands it over: the head, the cells and the room

@@ -19,6 +19,8 @@ struct RunUpdate: Sendable {
   /// The run was paused.
   var paused = false
   var map: RobotMapModel?
+  /// Where the robot truly was, every place read.
+  var places = [BrushTruth]()
   /// MCU transfers, while the run is traced and on an MCU alone.
   var transfers = [TraceLibrary.Row]()
   /// The span of ticks in which transfers were lost.
@@ -40,6 +42,30 @@ struct RunUpdate: Sendable {
   var ended: Result<SessionReply, Error>?
   /// Why reading failed.
   var failure: String?
+}
+
+extension RobotMapModel {
+  /// Take the map as `SWEEPERSIM_READ_ROBOT_MAP` gives it, in one block: the
+  /// head, a pair of bytes for each cell and the room labels.
+  mutating func take(block: [UInt8]) {
+    var head = sweepersim_map_v1()
+    let headSize = MemoryLayout<sweepersim_map_v1>.size
+    guard block.count >= headSize else { return }
+    withUnsafeMutableBytes(of: &head) { $0.copyBytes(from: block[..<headSize]) }
+    let count = Int(head.width) * Int(head.height), rooms = Int(head.rooms)
+    let labelSize = MemoryLayout<sweepersim_room_v1>.stride
+    guard block.count >= headSize + 2 * count + rooms * labelSize else {
+      return take(head: head, classes: [], rooms: [], labels: [])
+    }
+    take(
+      head: head, classes: (0..<count).map { block[headSize + 2 * $0] },
+      rooms: (0..<count).map { block[headSize + 2 * $0 + 1] },
+      labels: block.withUnsafeBytes { bytes in
+        (0..<rooms).map {
+          bytes.loadUnaligned(fromByteOffset: headSize + 2 * count + $0 * labelSize, as: sweepersim_room_v1.self)
+        }
+      })
+  }
 }
 
 /// Makes a run's rows into what the window draws. It belongs to the run's
@@ -98,7 +124,9 @@ struct RunTranslation {
   /// The states that change faster than the window is told, into `snapshots`.
   mutating func refresh(_ session: EngineSession, into snapshots: Snapshots, _ update: inout RunUpdate) throws {
     if let row = try session.latest(SWEEPERSIM_READ_TRUTH, &truthRevision, &truthRows)?.first {
-      snapshots.tell(truth: BrushTruth(row, run: run))
+      let place = BrushTruth(row, run: run)
+      snapshots.tell(truth: place)
+      update.places.append(place)
     }
     if let row = try session.latest(SWEEPERSIM_READ_LIVE, &liveRevision, &liveRows)?.first {
       snapshots.tell(live: row)

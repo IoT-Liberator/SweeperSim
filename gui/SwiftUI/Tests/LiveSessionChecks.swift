@@ -123,6 +123,36 @@ extension SessionChecks {
     print("QUIET_RUN_OK a view is built again for what it reads, and for nothing else")
   }
 
+  /// The door the analyzer, the byte list and the exports ask for transfers.
+  @MainActor static func checkTransferDoor(api: TraceLibrary) {
+    let run = RobotRun(trace: api)
+    var update = RunUpdate()
+    update.transfers = rows([[100,2,1,0], [200,8,1,0], [300,2,2,0], [300,2,3,0], [400,8,0,0], [500,2,4,0]])
+    run.apply(update)
+    func asked(_ channel: Channel, _ tick: UInt64, _ limit: Int) -> ([UInt8], Int) {
+      let answer = run.transfers(channel, upTo: tick, limit: limit)
+      return (answer.rows.map(\.a), answer.upto)
+    }
+    precondition(asked(.tx, .max, .max) == ([1,2,3,4], 4))
+    precondition(asked(.tx, 300, 2) == ([2,3], 3), "the newest up to a tick, and how many there are")
+    precondition(asked(.tx, 99, 5) == ([], 0) && asked(.tx, 300, 0) == ([], 3) && asked(.rx, .max, 1) == ([], 0))
+    func window(_ channel: Channel, _ from: UInt64, _ through: UInt64) -> (UInt8?, [UInt8]) {
+      let answer = run.transfers(channel, from: from, through: through)
+      return (answer.before?.a, answer.rows.map(\.a))
+    }
+    precondition(window(.tx, 300, 400) == (1, [2,3]) && window(.tx, 0, 100) == (nil, [1]))
+    precondition(window(.keys, 450, 500) == (0, []), "a level carried into a quiet window")
+    precondition(run.mcuRecording.newestTick == 500)
+    let all = Channel.allCases.map { run.transfers($0, upTo: .max, limit: .max).rows }
+    precondition(Transfer.inOrder(all).map(\.id) == Array(0..<6), "the export's order")
+    precondition(rebuilds({ _ = run.transfers(.tx, upTo: .max, limit: 1) }) {
+      var more = RunUpdate()
+      more.transfers = self.rows([[600,2,5,0]])
+      run.apply(more)
+    }, "A transfer did not reach who asked")
+    print("TRANSFER_DOOR_OK newest up to a tick, a window and what came before, the export's order")
+  }
+
   /// The pin channels' names as the analyzer's lanes take them, and the
   /// recording of the Linux serial lines and the panel keys.
   @MainActor static func checkPinChannels(api: TraceLibrary) throws {
@@ -142,16 +172,16 @@ extension SessionChecks {
     let rec = run.mcuRecording
     precondition(rec.total == 8 && rec.count(.keys) == 2 && rec.count(.console) == 1)
     precondition(rec.count(.uart0Tx) == 2 && rec.count(.uart0Rx) == 1 && rec.count(.scanner) == 2)
-    precondition(rec.channels[.scanner]!.map(\.b) == [22, 200] && rec.channels[.scanner]!.allSatisfy { $0.a == 250 })
-    precondition(rec.channels[.uart0Tx]!.map(\.a) == [76, 10] && rec.channels[.uart0Rx]!.first?.tick == 790)
-    precondition(rec.channels[.keys]!.map(\.a) == [1, 0] && Channel.keys.level && !Channel.scanner.level)
-    let csv = try api.transfersCSV(rec.channels[.scanner]!)
+    precondition(held(rec, .scanner).map(\.b) == [22, 200] && held(rec, .scanner).allSatisfy { $0.a == 250 })
+    precondition(held(rec, .uart0Tx).map(\.a) == [76, 10] && held(rec, .uart0Rx).first?.tick == 790)
+    precondition(held(rec, .keys).map(\.a) == [1, 0] && Channel.keys.level && !Channel.scanner.level)
+    let csv = try api.transfersCSV(held(rec, .scanner))
     precondition(csv.contains(",LiDAR UART,FA,22\n"))
     // A span that was not recorded has its own row, between the transfers.
     var gaps = TraceGaps()
     gaps.stop(at: 144)
     gaps.start(at: 216)
-    let marked = try api.transfersCSV(rec.channels[.keys]!, gaps: gaps).split(separator: "\n").dropFirst()
+    let marked = try api.transfersCSV(held(rec, .keys), gaps: gaps).split(separator: "\n").dropFirst()
     precondition(
       marked.map { String($0) } == [
         "100,0.001389,Buttons A·B·C,01,", "144,0.002000,Not recorded,216,", "300,0.004167,Buttons A·B·C,00,",
@@ -164,18 +194,27 @@ extension SessionChecks {
     tape.limit = 4
     tape.wide = true
     tape.append(rows: rows((0..<6).map { [100, 2, UInt64($0), 0] }))
-    precondition(tape.all.map(\.id) == [4,5] && tape.channels[.tx]!.map(\.id) == [4,5])
+    precondition(held(tape).map(\.id) == [4,5] && held(tape, .tx).map(\.id) == [4,5])
     tape.append(rows: rows([[100,9,3,0], [100,9,1,0]]))
-    precondition(tape.channels[.bumper]!.map(\.a) == [3,1] && tape.count(.tx) == 2)
+    precondition(held(tape, .bumper).map(\.a) == [3,1] && tape.count(.tx) == 2)
     tape.append(rows: rows([[100,1,65,0], [100,1,13,0], [100,1,10,0], [100,1,66,0], [100,12,249,230]]))
-    precondition(tape.all.map(\.id) == [11,12] && tape.count(.bumper) == 0 && tape.count(.tx) == 0)
+    precondition(held(tape).map(\.id) == [11,12] && tape.count(.bumper) == 0 && tape.count(.tx) == 0)
     tape.append(rows: rows([[101,1,67,0], [101,1,10,0]]))
-    precondition(tape.all.count == tape.channels.values.reduce(0) { $0 + $1.count })
+    precondition(held(tape).count == Channel.allCases.reduce(0) { $0 + tape.count($1) })
     let last = Recording(api: api)
     last.limit = 1
     last.append(rows: rows([[100,2,1,0], [100,4,0,1]]))
-    precondition(last.total == 2 && last.all.count == last.channels.values.reduce(0) { $0 + $1.count })
+    precondition(last.total == 2 && held(last).count == last.count(.tx) + last.count(.spi))
     print("TRACE_RETENTION_OK same-tick 2/2, stable IDs and bumper")
+  }
+
+  /// All a recording holds of a channel.
+  static func held(_ recording: Recording, _ channel: Channel) -> [Transfer] {
+    Array(recording.transfers(channel, upTo: .max, limit: .max).rows)
+  }
+  /// All a recording holds, in the order it came.
+  static func held(_ recording: Recording) -> [Transfer] {
+    Transfer.inOrder(Channel.allCases.map { recording.transfers($0, upTo: .max, limit: .max).rows })
   }
 
   static func rows(_ rows: [[UInt64]]) -> [TraceLibrary.Row] {

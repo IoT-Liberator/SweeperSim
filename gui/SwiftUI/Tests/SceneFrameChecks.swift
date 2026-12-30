@@ -237,8 +237,8 @@ extension SessionChecks {
       step.sequence += 1
       step.ticks += 1_200_000
       history.append([step], lost: 0)
-      brushes.samples.record(BrushTruth(run: 1, sequence: UInt64(n + 1), ticks: step.ticks,
-                                        x: 1 + Double(n) * 0.013, y: 1))
+      history.observe([BrushTruth(run: 1, sequence: UInt64(n + 1), ticks: step.ticks,
+                                  x: 1 + Double(n) * 0.013, y: 1)])
       brushes.collect(history)
     }
     var marks = [NativeView.Sweep](repeating: .init(), count: 256), range = NativeView.SweepRange()

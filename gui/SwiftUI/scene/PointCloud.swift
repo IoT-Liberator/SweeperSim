@@ -10,6 +10,11 @@ struct PointCloud {
 
   var count: Int { chunks.reduce(0) { $0 + $1.count } }
 
+  /// The cloud as the scene draws it.
+  var drawn: CloudRows {
+    CloudRows(generation: generation, count: count) { [chunks] from in chunks[from / Self.chunkSize][...] }
+  }
+
   mutating func append(_ rows: [sweepersim_cloud_point_v1]) {
     var rest = rows[...]
     while !rest.isEmpty {

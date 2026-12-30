@@ -137,8 +137,8 @@ extension RobotRun {
       input.lamp = liveLedPwmPct
     }
     if part == .latest {
-      input.events = mcuRecording.channels.values.flatMap { list in
-        list.suffix(8).map {
+      input.events = Channel.allCases.flatMap { channel in
+        transfers(channel, upTo: .max, limit: 8).rows.map {
           TraceLibrary.Row(tick: $0.tick, channel: UInt64($0.channel.rawValue), a: UInt64($0.a), b: UInt64($0.b))
         }
       }

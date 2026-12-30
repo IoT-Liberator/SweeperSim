@@ -26,7 +26,7 @@ cargo run --release --locked -p sweepersim-strings -- gui/strings "$PWD/.work/st
 bash tools/swift-data.sh .work/strings/SharedData.swift
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-header gui/mac/words.h \
   gui/SwiftUI/session/{BenchState,McuRows,RunRows,EngineSession,Recording,ChannelList,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,RobotRun,RobotRun+Robot,RobotRun+Readouts,RobotRun+Commands,RobotRun+Bench,RobotRun+Session,RobotRun+Updates,Consoles,TraceGaps,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,SensorReadings,Joints,FinishedRows,PhysicsHistory,RobotScreen,Units,PowerFollower,Shortcuts,ShellWords,OpenedFile,LastSession,FirstRun}.swift \
-  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,PointCloud,CloudLayer,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,SceneRobot,ReferenceScan,SceneCamera,SceneMarks,BrushControls,SceneLayers,BrushSamples,BrushFloor,BrushLayer,ScenePose,FrameLayout,SceneBackdrop}.swift \
+  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,PointCloud,CloudLayer,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,SceneRobot,ReferenceScan,SceneCamera,SceneMarks,BrushControls,SceneLayers,BrushFloor,BrushLayer,ScenePose,FrameLayout,SceneBackdrop}.swift \
   gui/SwiftUI/panels/{PhysicsPanelData,Chrome,RobotTwin,TileGrid}.swift \
   gui/SwiftUI/mechanics/*.swift \
   gui/SwiftUI/map/{RobotMapModel,RobotMapLayer,RobotMapDrawing,RobotMapComparison,MapModes,LidarScope}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/CanvasDrawing.swift \

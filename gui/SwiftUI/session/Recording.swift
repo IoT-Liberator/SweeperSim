@@ -28,8 +28,15 @@ struct Transfer: Identifiable {
 
 let hexByte = (0...255).map { String(format: "%02X", $0) }
 
+extension Transfer {
+  /// The lists of several channels as one, in the order the run told them.
+  static func inOrder(_ lists: [ArraySlice<Transfer>]) -> [Transfer] {
+    lists.flatMap { $0 }.sorted { $0.id < $1.id }
+  }
+}
+
 extension Array where Element == Transfer {
-  func insertionIndex(for tick: UInt64) -> Int {
+  fileprivate func insertionIndex(for tick: UInt64) -> Int {
     var lo = 0
     var hi = count
     while lo < hi {
@@ -146,14 +153,26 @@ final class Recording {
   deinit { if let trace { api?.free(trace) } }
 
   let scan: ScanHistory
-  private(set) var all = [Transfer]()
-  private(set) var channels = [Channel: [Transfer]]()
+  private var channels = [Channel: [Transfer]]()
+  /// The ordinal below which the transfers are no longer held.
+  private var dropped = 0
   private(set) var total = 0
   /// Bytes and edges of each channel since the start, the dropped ones too.
   private(set) var counted = [Channel: Int]()
   var limit: Int?
   var wide = false
   func count(_ c: Channel) -> Int { channels[c]?.count ?? 0 }
+  /// The newest `limit` transfers of a channel up to a tick, and how many of
+  /// those held there are up to it.
+  func transfers(_ channel: Channel, upTo tick: UInt64, limit: Int) -> (rows: ArraySlice<Transfer>, upto: Int) {
+    let list = channels[channel] ?? []
+    let upto = tick == .max ? list.count : list.insertionIndex(for: tick + 1)
+    return (list[max(0, upto - limit)..<upto], upto)
+  }
+  /// The tick of the newest transfer, 0 with none.
+  var newestTick: UInt64 {
+    Channel.allCases.compactMap { transfers($0, upTo: .max, limit: 1).rows.last?.tick }.max() ?? 0
+  }
   func append(rows: [TraceLibrary.Row]) {
     guard let api, let trace else { return }
     var batch = rows, span = TraceLibrary.Span()
@@ -165,8 +184,8 @@ final class Recording {
     precondition(count >= 0 && span.abi == 1)
     total = Int(span.end)
     let first = Int(span.first), start = total - Int(count)
-    if let oldest = all.first, oldest.id < first {
-      all.removeFirst(min(first - oldest.id, all.count))
+    if first > dropped {
+      dropped = first
       for (channel,list) in channels {
         channels[channel] = Array(list.drop(while: { $0.id < first }))
       }
@@ -175,7 +194,6 @@ final class Recording {
       let e = batch[id - start]
       let row = Transfer(id: id, tick: e.tick, channel: Channel(rawValue: Int(e.channel))!,
                          a: UInt8(truncatingIfNeeded: e.a), b: UInt8(truncatingIfNeeded: e.b))
-      all.append(row)
       channels[row.channel, default: []].append(row)
       // The scanner's bytes are told a burst at a time.
       counted[row.channel, default: 0] += row.channel.burst ? Int(row.b) : 1

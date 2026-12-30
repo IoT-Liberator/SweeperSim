@@ -32,7 +32,7 @@ struct SceneViewport: NSViewRepresentable {
   /// The bumper's arc is shown, round the front of the shell.
   var bumped = false
   /// The run's point cloud, while it is shown.
-  var cloud: PointCloud?
+  var cloud: CloudRows?
   var brushes: BrushLayer?
   var showMainBrush = false, showSideBrush = false
   /// The robot's map over the scene: what is behind it, not the window's appearance.

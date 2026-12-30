@@ -51,8 +51,6 @@ struct AnalyzerPanel: View {
   /// In its own window there is no button for one.
   var detached = false
 
-  private var recording: Recording { run.mcuRecording }
-
   // MARK: Model
 
   /// The Linux processor's lanes first, each group in the order of the list.
@@ -79,7 +77,7 @@ struct AnalyzerPanel: View {
     return result
   }
 
-  private var last: UInt64 { recording.all.last?.tick ?? 0 }
+  private var last: UInt64 { run.mcuRecording.newestTick }
   private var end: UInt64 { min(state.cursor ?? last, max(last, 1)) }
   private var start: UInt64 { end > state.span ? end - state.span : 0 }
   private let rowHeight = 15.0
@@ -100,7 +98,7 @@ struct AnalyzerPanel: View {
       Divider()
       TimelinePlayback(
         cursor: $state.cursor, span: state.span, last: last,
-        empty: recording.all.isEmpty ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
+        empty: run.mcuTransfers == 0 ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
     }
   }
 
@@ -133,11 +131,9 @@ struct AnalyzerPanel: View {
 
   private func value(of lane: Lane) -> String? {
     guard let entry = lane.entry else { return nil }
-    let events = recording.channels[entry.channel] ?? []
-    let hi = events.insertionIndex(for: end + 1)
+    let newest = run.transfers(entry.channel, upTo: end, limit: 1).rows.last
     // A value from before an unrecorded span says nothing about the cursor.
-    guard hi > 0, !run.traceGaps.interrupts(events[hi - 1].tick, end) else { return "—" }
-    let e = events[hi - 1]
+    guard let e = newest, !run.traceGaps.interrupts(e.tick, end) else { return "—" }
     if e.channel.level { return String(e.a) }
     return hexByte[Int(entry.isReply ? e.b : e.a)]
   }
@@ -252,12 +248,12 @@ struct TimeSpanMenu: View {
 
 extension AnalyzerPanel {
   private func timeline(_ lanes: [Lane]) -> some View {
-    let rec = recording
     let span = state.span
     let start = start
     let end = end
     let rowH = rowHeight
     let gaps = run.traceGaps.gaps
+    let windows = lanes.map { lane in lane.entry.map { run.transfers($0.channel, from: start, through: end) } }
     return Canvas { g, size in
       let w = size.width
       func x(_ tick: UInt64) -> Double { Double(tick - start) / Double(span) * w }
@@ -271,30 +267,28 @@ extension AnalyzerPanel {
           g.rect(0, y - rowH / 2, w, rowH, lane.color.opacity(0.10))
           continue
         }
-        guard let entry = lane.entry else { continue }
+        guard let entry = lane.entry, let window = windows[i] else { continue }
         let c = entry.channel, col = lane.color
-        let events = rec.channels[c] ?? []
-        let lo = events.insertionIndex(for: start)
-        let hi = events.insertionIndex(for: end + 1)
+        let events = window.rows
         let half = min(5.0, rowH * 0.34)
         if c.level {
-          var level = lo == 0 ? UInt8(0) : events[lo - 1].a
+          var level = window.before?.a ?? 0
           func yy(_ v: UInt8) -> Double { y + (v == 0 ? half : -half) }
           var path = [p(0, yy(level))]
-          for e in events[lo..<hi] {
+          for e in events {
             path += [p(x(e.tick), yy(level)), p(x(e.tick), yy(e.a))]
             level = e.a
           }
           path.append(p(x(end), yy(level)))
           g.seg(path, col, 1.3)
         } else {
-          var j = lo
-          while j < hi {
+          var j = events.startIndex
+          while j < events.endIndex {
             let event = events[j]
             let xx = x(event.tick)
             var next = j + 1
-            while next < hi && x(events[next].tick) - xx < 1.6 { next += 1 }
-            let width = (next < hi ? x(events[next].tick) : w) - xx
+            while next < events.endIndex && x(events[next].tick) - xx < 1.6 { next += 1 }
+            let width = (next < events.endIndex ? x(events[next].tick) : w) - xx
             // A burst stands for its bytes; the others for one each.
             let count = c.burst ? events[j..<next].reduce(0) { $0 + Int($1.b) } : next - j
             let text = count > 1 ? "\(count) B" : hexByte[Int(entry.isReply ? event.b : event.a)]
@@ -338,11 +332,10 @@ extension AnalyzerPanel {
     var total = 0
     var page = [Transfer]()
     for channel in channels {
-      let events = recording.channels[channel] ?? []
-      let hi = events.insertionIndex(for: end + 1)
-      shown += hi
-      total += events.count
-      page += events[max(0, hi - 300)..<hi]
+      let (rows, upto) = run.transfers(channel, upTo: end, limit: 300)
+      shown += upto
+      total += run.transfers(channel, upTo: .max, limit: 0).upto
+      page += rows
     }
     page = Array(page.sorted { ($0.tick, $0.id) > ($1.tick, $1.id) }.prefix(300))
     return (page, shown, total)

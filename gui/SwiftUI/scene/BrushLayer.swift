@@ -3,12 +3,11 @@ import SceneKit
 
 /// The run owns coverage so that changing screens, hiding both layers or
 /// stopping the run does not discard the floor. All scene edits stay on
-/// the main actor. Only the small queue receives render-thread writes.
+/// the main actor.
 @MainActor final class BrushLayer {
   let root = SCNNode()
   var controls: BrushControls?
   let roller = BrushFloor(side: false), tips = BrushFloor(side: true)
-  private(set) var samples = BrushSamples()
   /// What the robot in the scene is posed from.
   let feed = RigFeed()
   private var world: (UInt32, UInt32)?
@@ -33,7 +32,6 @@ import SceneKit
   }
 
   func clear() {
-    samples = BrushSamples()
     feed.set(nil)
     world = nil
     clearFloor()
@@ -45,20 +43,16 @@ import SceneKit
     tips.clear()
   }
 
-  /// Drain after the physics history, using only matching worker, epoch
-  /// and tick. The display, not the 5 Hz POSE text, supplies the path.
+  /// Read the sweeps after the physics history and the places it has
+  /// observed, up to its newest sample.
   func collect(_ physics: PhysicsHistory) {
     guard let last = physics.latest else { return }
     feed.set(rigSample(last))
     guard controls != nil, let shared else { return }
-    let batch = samples.take(through: last)
     let id = (last.run, last.epoch)
     if world.map({ $0 != id }) ?? true {
       world = id
       clearFloor()
-    }
-    for frame in batch.frames where frame.run == last.run {
-      shared.view.observe(frame)
     }
     shared.collect(self, through: last)
     if let look, showMain || showSide {

@@ -2,6 +2,16 @@
 import SceneKit
 import simd
 
+/// The cloud's points as they are drawn: chunks of a fixed size, of which a
+/// full one never changes.
+struct CloudRows {
+  /// Rows of another generation are other points.
+  var generation: Int
+  var count: Int
+  /// The rows from the start of a chunk on, to its end at most.
+  var rows: (Int) -> ArraySlice<sweepersim_cloud_point_v1>
+}
+
 /// The point cloud in the scene: a node of point primitives for every chunk.
 /// A full chunk's geometry is built once, only the last one again.
 @MainActor final class CloudLayer {
@@ -16,7 +26,7 @@ import simd
   private let materials = [surface(0), surface(0)]
 
   /// Show `cloud`, or nothing; what was built stays for the next time.
-  func update(_ cloud: PointCloud?, depth: LidarDepth, backdrop: SceneBackdrop) {
+  func update(_ cloud: CloudRows?, depth: LidarDepth, backdrop: SceneBackdrop) {
     root.isHidden = cloud == nil
     guard let cloud else { return }
     for (material, colour) in zip(materials, [backdrop.cloud, backdrop.mirrored]) {
@@ -26,25 +36,27 @@ import simd
       material.writesToDepthBuffer = depth.testsPoints
     }
     root.simdPosition = SIMD3<Float>(depth.lift(LidarDepth.pointBias(radius: Self.size)))
-    if generation != cloud.generation || cloud.chunks.count < built.count {
+    let size = PointCloud.chunkSize, chunks = (cloud.count + size - 1) / size
+    if generation != cloud.generation || chunks < built.count {
       generation = cloud.generation
       root.childNodes.forEach { $0.removeFromParentNode() }
       built = []
     }
-    for (i, chunk) in cloud.chunks.enumerated() {
+    for i in 0..<chunks {
       if i == built.count {
         let node = SCNNode()
         node.renderingOrder = SceneOrder.cloud
         root.addChildNode(node)
         built.append(0)
       }
-      if built[i] == chunk.count { continue }
-      built[i] = chunk.count
-      root.childNodes[i].geometry = geometry(chunk)
+      let count = min(size, cloud.count - i * size)
+      if built[i] == count { continue }
+      built[i] = count
+      root.childNodes[i].geometry = geometry(cloud.rows(i * size))
     }
   }
 
-  private func geometry(_ chunk: [sweepersim_cloud_point_v1]) -> SCNGeometry {
+  private func geometry(_ chunk: ArraySlice<sweepersim_cloud_point_v1>) -> SCNGeometry {
     let stride = MemoryLayout<sweepersim_cloud_point_v1>.stride
     let source = SCNGeometrySource(
       data: chunk.withUnsafeBytes { Data($0) }, semantic: .vertex, vectorCount: chunk.count,

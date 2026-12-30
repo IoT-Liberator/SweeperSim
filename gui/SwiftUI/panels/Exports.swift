@@ -9,11 +9,11 @@ import SwiftUI
 
   var body: some View {
     Button(L.latestExportTransfers) {
-      let recording = run.mcuRecording
-      let api = recording.api, rows = recording.all, gaps = run.traceGaps
+      let api = run.mcuRecording.api, gaps = run.traceGaps
+      let lists = Channel.allCases.map { run.transfers($0, upTo: .max, limit: .max).rows }
       save(\.transfers) {
         guard let api else { throw CocoaError(.executableLink) }
-        return try api.transfersCSV(rows, gaps: gaps)
+        return try api.transfersCSV(Transfer.inOrder(lists), gaps: gaps)
       }
     }
     .disabled(run.mcuTransfers == 0)

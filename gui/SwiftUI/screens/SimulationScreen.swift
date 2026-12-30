@@ -150,7 +150,7 @@ private struct SceneContent: View {
             robotMap: mode.robotMapInFull || ui.showRobotMap && run.tellsMap
               ? .init(model: run.robotMap, revision: run.robotMapRevision, full: mode.robotMapInFull) : nil,
             bumped: ui.showContacts && bump.time != nil,
-            cloud: ui.showCloud ? run.cloud : nil,
+            cloud: ui.showCloud ? run.cloud.drawn : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )
           .id("\(run.robot.value) \(run.robotReadings)")

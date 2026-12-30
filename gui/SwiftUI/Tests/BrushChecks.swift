@@ -108,17 +108,19 @@ extension SessionChecks {
     let hubs = models.reduce(0) { $0 + $1.sides.count }
     print("BRUSH_GEOMETRY_OK \(models.count) models, \(hubs) hubs, widths and offsets, pivot, independent drives")
 
-    let run = RobotRun()
-    for i in 0...256 { run.brushes.samples.record(pose(Double(i) / 100, 0)) }
-    let queue = run.brushes.samples.take()
-    precondition(queue.gap && queue.frames.count == 1)
-    run.brushes.samples.record(pose(0.1, 0.1))
-    run.brushes.samples.record(pose(0.2, 0.2))
-    let behind = PhysicsV1(run: 1, ticks: 7_200_000)
-    precondition(run.brushes.samples.take(through: behind).frames.map(\.x) == [0.1])
-    precondition(run.brushes.samples.take().frames.map(\.x) == [0.2])
-    print("BRUSH_QUEUE_OK turn and queue gap")
+    var held = HeldPlaces()
+    let places = [pose(0.1, 0.1), pose(0.2, 0.2)]
+    precondition(places[0].ticks < places[1].ticks && places[0].run == 1)
+    var reached = PhysicsV1(run: 1, ticks: places[0].ticks)
+    precondition(held.take(places, through: reached).map(\.x) == [0.1])
+    reached.ticks = places[1].ticks
+    precondition(held.take([], through: reached).map(\.x) == [0.2] && held.take([], through: reached).isEmpty)
+    precondition(held.take(places, through: PhysicsV1(run: 2, ticks: 0)).isEmpty, "another run's places")
+    for i in 0...256 { precondition(held.take([pose(Double(i) / 100, 0)], through: nil).isEmpty) }
+    precondition(held.take([], through: PhysicsV1(run: 1, ticks: .max)).count == 256)
+    print("HELD_PLACES_OK held until the physics reaches them, the run's own, the newest without any")
 
+    let run = RobotRun()
     let layer = run.brushes, floor = layer.roller
     let a = P(0.25, 0.25, 0.35), b = P(0.25, 0.5, 0.35)
     let c = P(0.75, 0.5, 0.35), d = P(0.75, 0.25, 0.35)
