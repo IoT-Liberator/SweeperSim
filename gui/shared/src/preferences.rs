@@ -49,6 +49,10 @@ pub struct Preferences {
 }
 
 impl Preferences {
+    /// Where they are kept in the app's own configuration folder.
+    pub fn file_in(folder: &Path) -> PathBuf {
+        folder.join("preferences.json")
+    }
     /// A file that is absent or unreadable is nothing remembered.
     pub fn load(file: &Path) -> Self {
         fs::read(file)

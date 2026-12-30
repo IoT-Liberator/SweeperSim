@@ -13,9 +13,13 @@ use sweepersim_gui_shared::{standing, strings as s};
 use windows::Foundation::PropertyValue;
 use windows_core::{Interface, Result, HSTRING};
 
+/// The app's own folder for what it keeps.
+pub(crate) fn config_folder() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("SweeperSim")
+}
+
 fn file() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("SweeperSim/preferences.json")
+    Preferences::file_in(&config_folder())
 }
 
 pub(crate) fn theme(appearance: Appearance) -> ElementTheme {

@@ -227,8 +227,12 @@ impl State {
         }
     }
 }
-pub(crate) fn profile() -> PathBuf {
-    PathBuf::from(glib::user_config_dir()).join("sweepersim/board.json")
+/// The app's own folder for what it keeps.
+pub(crate) fn config_folder() -> PathBuf {
+    PathBuf::from(glib::user_config_dir()).join("sweepersim")
+}
+pub(crate) fn board_file() -> PathBuf {
+    Settings::board_file(&config_folder())
 }
 fn parse() -> Result<(Settings, Option<String>), String> {
     let mut args = std::env::args().skip(1);
@@ -240,7 +244,7 @@ fn parse() -> Result<(Settings, Option<String>), String> {
                 .ok_or_else(|| format!("Missing value for {key}"))
         };
         match key.as_str() {
-            "--last-board" => cfg = Settings::load(&profile())?,
+            "--last-board" => cfg = Settings::load(&board_file())?,
             "--robot" => cfg.robot = value()?,
             "--scene" => cfg.scene = value()?.into(),
             "--library" => cfg.whole = value()?.into(),
