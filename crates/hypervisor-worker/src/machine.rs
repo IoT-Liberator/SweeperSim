@@ -12,7 +12,7 @@
 mod run;
 mod shared;
 
-use crate::devices::Pl011;
+use crate::pl011::Pl011;
 use run::{drive, Thread};
 use shared::{CpuState, Devices, Shared};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};

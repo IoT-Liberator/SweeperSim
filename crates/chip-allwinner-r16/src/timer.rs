@@ -11,12 +11,13 @@
 //! Not modelled: the current value is not writable, and the low-speed
 //! oscillator is taken as exactly 32768 Hz.
 
+use crate::TICKS_PER_SECOND;
+
 /// Offset of the timer block in physical address space.
 pub const BASE: u32 = 0x01c2_0c00;
 /// GIC interrupt of TMR0; TMR1 is the next one.
 pub const IRQ: usize = 50;
 
-const TICK_HZ: u64 = 24_000_000;
 const ENABLE: u32 = 1;
 const RELOAD: u32 = 2;
 const SINGLE: u32 = 0x80;
@@ -36,7 +37,7 @@ impl Channel {
     fn rate(&self) -> (u64, u64) {
         let prescale = 1u64 << ((self.control >> 4) & 7);
         match (self.control >> 2) & 3 {
-            0 => (prescale * TICK_HZ, 32_768),
+            0 => (prescale * TICKS_PER_SECOND, 32_768),
             _ => (prescale, 1),
         }
     }

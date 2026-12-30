@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! R16 AP peripheral registers, and the GICv2 in [`Gic`].
+//! The Allwinner R16 outside its cores: peripheral registers, the GICv2 in
+//! [`Gic`], timers, the eMMC and two-wire controllers, the ARISC, and the
+//! reading of boot images.
 //!
-//! The register behaviour is the one the OEM image was validated against in
-//! the reference host. It is deliberately not a complete 16550: the UART
+//! The register behaviour is the one the OEM image was validated against. It
+//! is deliberately not a complete 16550: the UART
 //! drains the transmitter immediately. RX and THRE have independent causes
 //! on one IRQ. Unmodelled registers are plain storage.
 //!
-//! These models run beside the CPU in `sweepersim-unicorn-worker`; they are our own
-//! work and `MIT OR Apache-2.0`, so the GPL-2.0-only worker may link them.
+//! These models are our own work and `MIT OR Apache-2.0`, so that the
+//! GPL-2.0-only `sweepersim-unicorn-worker` may link them beside its CPU.
 
 use sweepersim_parts::Qmc;
 use sweepersim_worker_link::circuit::Circuit;
@@ -60,7 +62,7 @@ const TICKS_PER_SECOND: u64 = 24_000_000;
 pub const BUSES: u8 = 3;
 const CCU_BASE: u32 = 0x01c2_0000;
 /// Port H configuration word 0; PH0 is its low nibble.
-const PH_CFG0: u32 = 0x01c2_0800 + 7 * 0x24;
+const PH_CFG0: u32 = PIO_BASE + 7 * PIO_STRIDE;
 const PWM_BASE: u32 = 0x01c2_1400;
 const SD_BASE: u32 = 0x01c0_f000;
 const SID_BASE: u32 = 0x01c2_3800;

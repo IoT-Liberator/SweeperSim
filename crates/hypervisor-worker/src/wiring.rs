@@ -70,7 +70,7 @@ pub struct Wiring {
     /// The parts' names and what their points reach, in the order wired.
     parts: Vec<(String, String, Vec<Target>)>,
     motions: Vec<Motion>,
-    ranges: Vec<Wired<Vl6180>>,
+    rangefinders: Vec<Wired<Vl6180>>,
     switches: Vec<Wired<Sgm48752>>,
     floors: Vec<Wired<Reflective>>,
     scanners: Vec<Scanner>,
@@ -109,8 +109,8 @@ impl Wiring {
                 let (bus, address) = self.i2c(place(0)?, place(1)?)?;
                 let part = Wired::new(Vl6180::new());
                 chip.attach_i2c(bus, address, Box::new(part.clone()));
-                targets.push(Target::Range(self.ranges.len()));
-                self.ranges.push(part);
+                targets.push(Target::Range(self.rangefinders.len()));
+                self.rangefinders.push(part);
             }
             "hym8563" => {
                 let (bus, address) = self.i2c(place(0)?, place(1)?)?;
@@ -286,7 +286,7 @@ impl Wiring {
                     Value::Open => None,
                     _ => Some(numbers(1)?[0].clamp(0.0, 255.0) as u8),
                 };
-                self.ranges[n].part().set_range(range);
+                self.rangefinders[n].part().set_range(range);
             }
             Target::SwitchInput(n, input) => {
                 let volts = match value {

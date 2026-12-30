@@ -278,7 +278,6 @@ pub struct Producer<'a> {
 unsafe impl Send for Producer<'_> {}
 
 impl Producer<'_> {
-    /// Append an event, or give it back if the ring is full.
     /// Append an event. A full ring hands the event back; a consumer that
     /// published an impossible position (ahead of what was produced) is
     /// reported, never taken for a full ring, so nobody waits on it for ever.
@@ -392,7 +391,8 @@ impl Drainer<'_> {
 
 /// A ring in this process's own shared memory, for tests and benchmarks.
 pub struct OwnedRing {
-    map: crate::shm::Mapping,
+    /// Keeps the memory `ring` points into mapped.
+    _map: crate::shm::Mapping,
     ring: RingPtr,
 }
 
@@ -401,11 +401,10 @@ impl OwnedRing {
         let bytes = ring_bytes(capacity);
         let map = crate::shm::Mapping::anonymous(bytes).map_err(|_| RingError::Shape)?;
         let ring = unsafe { RingPtr::format(map.as_ptr(), map.len(), capacity)? };
-        Ok(Self { map, ring })
+        Ok(Self { _map: map, ring })
     }
 
     pub fn split(&self) -> Result<(Producer<'_>, Consumer<'_>), RingError> {
-        let _ = &self.map;
         unsafe { Ok((self.ring.producer()?, self.ring.consumer()?)) }
     }
 
@@ -521,7 +520,7 @@ mod tests {
     fn shape_is_checked() {
         assert!(OwnedRing::new(3).is_err());
         let ring = OwnedRing::new(4).unwrap();
-        let base = ring.map.as_ptr();
+        let base = ring._map.as_ptr();
         assert!(unsafe { RingPtr::attach(base, ring_bytes(4), 8) }.is_err());
         assert!(unsafe { RingPtr::attach(base, ring_bytes(4) - 1, 4) }.is_err());
         assert!(unsafe { RingPtr::attach(base, ring_bytes(4), 4) }.is_ok());

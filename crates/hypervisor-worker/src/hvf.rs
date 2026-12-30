@@ -139,7 +139,8 @@ pub struct Hvf {
     offset: Option<Arc<AtomicU64>>,
     irq: bool,
     timer_masked: bool,
-    /// Register and syndrome of the read being served.
+    /// Of the read being served: its register, whether it sign-extends,
+    /// whether it is 64-bit, and its size.
     pending_read: Option<(u8, bool, bool, u8)>,
     /// Trapped system register accesses answered with zero / ignored.
     pub trapped_sys: u64,
@@ -228,7 +229,7 @@ impl Hvf {
         check("hv_vcpu_get_exec_time", unsafe {
             hv_vcpu_get_exec_time(self.vcpu, &mut ticks)
         })?;
-        Ok((u128::from(ticks) * 1_000_000_000 / u128::from(self.hz)) as u64)
+        Ok(ticks_to_ns(ticks, self.hz))
     }
 
     fn sys(&self, reg: u16) -> Result<u64, String> {

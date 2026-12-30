@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The machine's own devices besides the interrupt controller: one PL011.
-//! Bytes move at once: there is no baud rate.
+//! The machine's UART, a PL011: its one device besides the interrupt
+//! controller. Bytes move at once: there is no baud rate.
 
 use std::collections::VecDeque;
 

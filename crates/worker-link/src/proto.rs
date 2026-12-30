@@ -151,7 +151,7 @@ pub mod op {
     /// What stands on the point of a [`super::PointValue`].
     pub const GET_POINT: u32 = 0x0042;
 
-    // Reserved, not implemented by worker ABI 1.0.
+    // Reserved: no worker implements them.
     pub const DEBUG_READ_REGS_ALL: u32 = 0x0100;
     pub const DEBUG_WRITE_REGS: u32 = 0x0101;
     pub const DEBUG_CP15: u32 = 0x0102;
@@ -281,17 +281,11 @@ unsafe impl Payload for Text {
 
 impl Text {
     pub fn set(&mut self, text: &str) {
-        let mut n = text.len().min(self.bytes.len());
-        while !text.is_char_boundary(n) {
-            n -= 1;
-        }
-        self.bytes[..n].copy_from_slice(&text.as_bytes()[..n]);
-        self.len = n as u32;
+        self.len = copy_text(&mut self.bytes, text);
     }
 
     pub fn as_string(&self) -> String {
-        let n = (self.len as usize).min(self.bytes.len());
-        String::from_utf8_lossy(&self.bytes[..n]).into_owned()
+        read_text(&self.bytes, self.len)
     }
 }
 
@@ -329,8 +323,7 @@ impl BoardText {
     }
 
     pub fn as_string(&self) -> String {
-        let n = (self.len as usize).min(self.bytes.len());
-        String::from_utf8_lossy(&self.bytes[..n]).into_owned()
+        read_text(&self.bytes, self.len)
     }
 }
 
@@ -552,9 +545,9 @@ pub struct QuantumReply {
     pub worker_ns: u64,
     pub run_error_len: u32,
     pub fault_len: u32,
-    /// `uc_emu_start` failure, worded as the in-process host worded it.
+    /// The sentence of a `uc_emu_start` failure.
     pub run_error: [u8; 256],
-    /// Unmapped access or unhandled trap, worded likewise.
+    /// The sentence of an unmapped access or an unhandled trap.
     pub fault: [u8; 256],
     pub reading_count: u32,
     pub _pad: u32,
@@ -583,8 +576,7 @@ impl QuantumReply {
     }
 
     fn text(bytes: &[u8], len: u32) -> Option<String> {
-        let n = (len as usize).min(bytes.len());
-        (n > 0).then(|| String::from_utf8_lossy(&bytes[..n]).into_owned())
+        (len > 0 && !bytes.is_empty()).then(|| read_text(bytes, len))
     }
 
     pub fn run_error(&self) -> Option<String> {
@@ -602,6 +594,10 @@ impl QuantumReply {
     pub fn set_fault(&mut self, text: &str) {
         self.fault_len = copy_text(&mut self.fault, text);
     }
+}
+
+fn read_text(bytes: &[u8], len: u32) -> String {
+    String::from_utf8_lossy(&bytes[..(len as usize).min(bytes.len())]).into_owned()
 }
 
 fn copy_text(out: &mut [u8], text: &str) -> u32 {
