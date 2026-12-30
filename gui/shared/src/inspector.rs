@@ -179,6 +179,42 @@ fn counters_page(counters: &BTreeMap<String, String>) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+// The electrical record of a recording, as the engine's telemetry writes it
+// (crates/engine/src/observe/telemetry.rs).
+/// `Electrical::available`: a power record has come.
+const HAS_POWER: u32 = 1;
+/// `Electrical::available`: the first compass has been read; the second is the
+/// next bit.
+const HAS_COMPASS: u32 = 1 << 1;
+/// `Electrical::flags`: which of the values are fed.
+const FEEDBACK: u32 = 1;
+const CURRENTS: u32 = 1 << 1;
+const PACK: u32 = 1 << 3;
+const DETECTOR: u32 = 1 << 8;
+/// `Electrical::flags`: the dock's and the battery's switches.
+const SEATED: u32 = 1 << 4;
+const RATED: u32 = 1 << 5;
+const GATE: u32 = 1 << 6;
+const PILOT: u32 = 1 << 7;
+const CUT: u32 = 1 << 9;
+/// Places in `Electrical::values`: the two wheels' duties come first.
+const FAN_HZ: usize = 10;
+const MOTOR_LOAD_A: usize = 11;
+const PACK_V: usize = 12;
+const CELL_A: usize = 13;
+const CHARGE: usize = 14;
+const DOCK_V: usize = 15;
+const DOCK_A: usize = 16;
+const DETECTOR_V: usize = 17;
+/// `Compass::meta` is the part's status in the low bits and the mode it
+/// measured in above them.
+const OVERFLOWED: u8 = 1 << 1;
+const SELF_TEST_MODE: u8 = 1 << 6;
+/// The bits that tell a fresh field from a normal measurement: data ready, no
+/// overflow, normal mode.
+const FIELD_BITS: u8 = 0x63;
+const FRESH_FIELD: u8 = 0x21;
+
 /// Power, battery, dock and compass as the last record has them.
 fn power_page(e: &Electrical) -> String {
     let v = e.values;
@@ -190,54 +226,62 @@ fn power_page(e: &Electrical) -> String {
         s::term_mcu(),
         e.tick as f64 / HZ
     );
-    if e.available & 1 != 0 {
+    if e.available & HAS_POWER != 0 {
         txt += &format!(
             "\n{:12}{} / {} %",
             s::inspector_label_wheel_pwm(),
             units::percent(v[0].into()),
             units::percent(v[1].into())
         );
-        if e.flags & 1 != 0 {
-            txt += &format!("\n{:12}{:.0} Hz", s::inspector_power_fan(), v[10]);
+        if e.flags & FEEDBACK != 0 {
+            txt += &format!("\n{:12}{:.0} Hz", s::inspector_power_fan(), v[FAN_HZ]);
         }
-        if e.flags & 2 != 0 {
-            txt += &format!("\n{:12}{:.3} A", s::inspector_power_motor_load(), v[11]);
+        if e.flags & CURRENTS != 0 {
+            txt += &format!(
+                "\n{:12}{:.3} A",
+                s::inspector_power_motor_load(),
+                v[MOTOR_LOAD_A]
+            );
         }
-        if e.flags & 8 != 0 {
+        if e.flags & PACK != 0 {
             txt += &format!(
                 "\n{:12}{:.2} V   {:.3} A   {:.1} %\n{:12}{:.2} V   {:.3} A\n",
                 s::inspector_power_battery(),
-                v[12],
-                v[13],
-                v[14] * 100.,
+                v[PACK_V],
+                v[CELL_A],
+                v[CHARGE] * 100.,
                 s::inspector_power_dock_input(),
-                v[15],
-                v[16]
+                v[DOCK_V],
+                v[DOCK_A]
             );
-            for (i, key) in [
-                (4, s::inspector_power_seated()),
-                (5, s::inspector_power_rated()),
-                (6, s::inspector_power_gate()),
-                (7, s::inspector_power_pilot()),
-                (9, s::inspector_power_cut()),
+            for (switch, key) in [
+                (SEATED, s::inspector_power_seated()),
+                (RATED, s::inspector_power_rated()),
+                (GATE, s::inspector_power_gate()),
+                (PILOT, s::inspector_power_pilot()),
+                (CUT, s::inspector_power_cut()),
             ] {
                 txt += &format!(
                     "{key} {}  ",
-                    if e.flags & (1 << i) != 0 {
+                    if e.flags & switch != 0 {
                         s::inspector_power_on()
                     } else {
                         s::inspector_power_off()
                     }
                 );
             }
-            if e.flags & 256 != 0 {
-                txt += &format!("\n{:12}{:.2} V", s::inspector_power_detector(), v[17]);
+            if e.flags & DETECTOR != 0 {
+                txt += &format!(
+                    "\n{:12}{:.2} V",
+                    s::inspector_power_detector(),
+                    v[DETECTOR_V]
+                );
             }
         }
     }
     for (i, m) in e.compass.iter().enumerate() {
         txt += &format!("\n\nQMC {i}  ");
-        if e.available & (2 << i) == 0 {
+        if e.available & (HAS_COMPASS << i) == 0 {
             txt += &s::inspector_power_no_reads();
             continue;
         }
@@ -247,11 +291,11 @@ fn power_page(e: &Electrical) -> String {
             m.tick as f64 / HZ,
             m.ap as f64 / 24e6
         );
-        if m.meta & 64 != 0 {
+        if m.meta & SELF_TEST_MODE != 0 {
             txt += &s::inspector_power_self_test()
-        } else if m.meta & 2 != 0 {
+        } else if m.meta & OVERFLOWED != 0 {
             txt += &s::inspector_power_overflow()
-        } else if m.meta & 99 == 33 {
+        } else if m.meta & FIELD_BITS == FRESH_FIELD {
             txt += &format!(
                 "XYZ  {:.2}  {:.2}  {:.2} µT",
                 m.x as f64 / m.gain,
