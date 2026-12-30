@@ -243,6 +243,8 @@ mod tests {
         let diagram = worded("diagram", "", run(&live, &mcu), &[]).unwrap();
         assert_eq!(diagram["nodes"][0]["value"], "12 B ↓ 3 B ↑");
         assert_eq!(diagram["line"], "Cortex-M3 · 72 MHz");
+        assert!(diagram["nodes"][7]["value"].is_string(), "the wheel counts");
+        assert!(diagram["nodes"][8]["value"].is_null(), "no body, no bumper");
         let dump = worded("dump", "", run(&live, &mcu), &[]).unwrap();
         assert!(dump.as_str().unwrap().contains("PC            0x08000000"), "{dump}");
     }

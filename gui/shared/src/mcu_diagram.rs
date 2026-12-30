@@ -2,7 +2,7 @@
 //! The texts of the MCU's wiring diagram: what hangs on the microcontroller,
 //! the line to each part and the value on it. Ports, buses and timers are
 //! written only where the board names them.
-use crate::{channels::Source, mcu_readouts::switches, mcu_readouts::Mcu, strings as s, units};
+use crate::{channels::Source, mcu_readouts::Mcu, strings as s, units};
 
 /// What the diagram says of the robot beyond its board.
 pub struct Hardware {
@@ -233,7 +233,7 @@ pub fn nodes(m: &Mcu, h: &Hardware) -> Vec<Node> {
         s::sensor_bumper(),
         bumper.clone(),
         named("gpio").unwrap_or_default(),
-        told.then(|| switches(m.live.bumper)),
+        m.bumper(),
         s::mcu_node_spoken(&s::sensor_bumper(), &bumper),
     ));
     all

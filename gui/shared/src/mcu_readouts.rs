@@ -96,6 +96,12 @@ impl Mcu<'_> {
     pub fn tick(&self) -> Option<String> {
         self.told().then(|| crate::ticks(self.live.ns).to_string())
     }
+    /// The bumper's switches, where something can press them: an MCU alone
+    /// without a body has nothing to feel.
+    pub(crate) fn bumper(&self) -> Option<String> {
+        let felt = self.row.is_none_or(|row| row.flags & MCU_MOVES != 0);
+        (self.told() && felt).then(|| switches(self.live.bumper))
+    }
     /// The core the MCU has.
     pub fn core_name(&self) -> String {
         let core = self.board.get("mcu_core").or(self.core);
@@ -267,7 +273,6 @@ impl Mcu<'_> {
             self.told()
                 .then(|| format!("{} %", units::percent(self.live.duty[i])))
         };
-        let bumper = self.told().then(|| switches(self.live.bumper));
         let mut rows: Vec<Line> = Vec::new();
         let mut put = |key: String, value: Option<String>| rows.push((key, value));
         let mut last = None;
@@ -341,7 +346,7 @@ impl Mcu<'_> {
                 let ready = ready.map_or_else(|| "DRDY".into(), |line| format!("{line} · DRDY"));
                 put(ready, self.count(Source::ImuDataReady));
                 put(s::bus_buttons(), state.map(|_| s::mcu_node_released()));
-                put(s::sensor_bumper(), bumper);
+                put(s::sensor_bumper(), self.bumper());
             }
             _ => {
                 for channel in data().channels.iter().filter(|c| c.linux) {
@@ -543,7 +548,7 @@ pub fn register_label(name: &str) -> String {
 }
 
 /// The bumper's switches in words, from its bits.
-pub fn switches(bits: u32) -> String {
+fn switches(bits: u32) -> String {
     match bits & 3 {
         1 => s::mcu_node_left_closed(),
         2 => s::mcu_node_right_closed(),
