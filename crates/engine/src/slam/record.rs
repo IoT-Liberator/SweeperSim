@@ -420,7 +420,7 @@ impl<W: Write> Recorder<W> {
 
 /// The `H` lines for a robot model and the scene file's base name.
 /// Everything comes from the model's public data (`description::Robot`,
-/// `lidar::Sensor`, `lidar::PHASE`). The sector rule is
+/// `lidar::Sensor`). The sector rule is
 /// `Sensor::sector_step`; only its time constant is written.
 pub fn header_for(robot: &crate::description::Robot, model: &str, scene: &str) -> Vec<Vec<(String, String)>> {
     let kv = |pairs: Vec<(&str, String)>| -> Vec<(String, String)> {
@@ -449,7 +449,7 @@ pub fn header_for(robot: &crate::description::Robot, model: &str, scene: &str) -
     lines.push(kv(vec![
         ("lds_enabled", format!("{}", u8::from(s.enabled))),
         ("lds_rotation", "clockwise".into()),
-        ("lds_phase_rad", format!("{}", crate::sensors::lidar::PHASE)),
+        ("lds_phase_rad", format!("{}", s.phase)),
         ("lds_bins", format!("{}", s.bins)),
         ("lds_rev_per_s", format!("{}", s.hz)),
         ("lds_range_min_m", format!("{}", s.range_min)),

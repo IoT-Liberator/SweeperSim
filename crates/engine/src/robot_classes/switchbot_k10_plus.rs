@@ -121,6 +121,9 @@ pub(crate) struct SwitchbotK10Plus {
     /// The measurement at each of the scanner's angles, mm; 0 for none.
     ranges: Vec<f64>,
     ranges_changed: bool,
+    /// The bearing of bin 0 of the body's scanner, degrees clockwise from
+    /// forward.
+    phase_deg: f64,
     /// The scanner's turns a minute while it is supplied.
     rpm: f64,
     next_scan: u64,
@@ -238,6 +241,7 @@ impl SwitchbotK10Plus {
             world,
             ranges: vec![0.0; bins],
             ranges_changed: true,
+            phase_deg: scanner.phase.to_degrees(),
             rpm: scanner.hz * 60.0,
             next_scan: 0,
             head_start: None,
@@ -415,7 +419,7 @@ impl SwitchbotK10Plus {
         // The module counts from its angle zero as it is supplied.
         self.head_start = supplied.then(|| {
             self.head_start.unwrap_or_else(|| {
-                let zero = (self.wiring.scanner_zero - lidar::PHASE.to_degrees()) / step;
+                let zero = (self.wiring.scanner_zero - self.phase_deg) / step;
                 let lead = rate / 60.0 * bins as f64 * SCAN_LEAD as f64 / tick::PER_SECOND as f64;
                 (now, (zero + lead).round().rem_euclid(bins as f64) as u64)
             })
@@ -438,7 +442,7 @@ impl SwitchbotK10Plus {
         }
         for ray in rays {
             // The beam's bearing, clockwise from forward, is the bin's.
-            let degrees = lidar::PHASE.to_degrees() + ray.bin as f64 * step - self.wiring.scanner_zero;
+            let degrees = self.phase_deg + ray.bin as f64 * step - self.wiring.scanner_zero;
             let at = (degrees.rem_euclid(360.0) / step).round() as usize % bins;
             let millimetres = if ray.blocked { 0.0 } else { ray.distance * 1000.0 };
             self.ranges_changed |= self.ranges[at] != millimetres;

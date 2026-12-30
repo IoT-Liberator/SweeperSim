@@ -205,8 +205,8 @@ fn reproject_recorded_scans() {
         lens: [h("lds_lens_radius_m"), h("lds_lens_tilt_rad")],
         sector_time: h("lds_sector_time_s"),
         noise: Default::default(),
+        phase: h("lds_phase_rad"),
     };
-    assert_eq!(h("lds_phase_rad"), crate::sensors::lidar::PHASE);
     let truth: Vec<&Truth> = set.truth().collect();
     let packets: Vec<&LdsPacket> = set.lds().collect();
     // Pose at an AP tick, from the T records (heading unwrapped by the shortest turn).

@@ -157,10 +157,18 @@ fn the_s50_model_gives_the_values_the_firmware_expects() {
     // Lens offset and sector timing from interoperability analysis.
     assert_eq!((scanner.lens[0], scanner.lens[1].to_degrees()), (0.020, 7.0));
     assert_eq!(scanner.sector_time, 512e-6);
+    assert_eq!(scanner.phase, lidar::DEFAULT_PHASE);
     let model = &robot.model;
     assert_eq!(model.floor_friction[0], ("laminate_wood".into(), [0.70, 0.60]));
     near(model.bumper_trigger, 0.0045);
     assert_eq!(model.encoder_ticks, [262.0; 2]);
+}
+
+#[test]
+fn a_description_says_where_bin_zero_points() {
+    let turned = BUILT_IN.replace("<sim:phase_deg>98.4</sim:phase_deg>", "<sim:phase_deg>-90</sim:phase_deg>");
+    let sensor = Robot::parse(&turned).unwrap().lidar.unwrap();
+    assert_eq!(sensor.beam_angle(0, 0.0), 90_f64.to_radians());
 }
 
 #[test]

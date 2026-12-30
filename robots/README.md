@@ -119,7 +119,7 @@ The S50's board needs the first three beside its motion processor. A pin that a 
 
 ## The scanner
 
-The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's own elements. Beside them, all optional: `sim:lens_offset` (the lens's distance from the turning axis, m, and its angle), `sim:blind_bins` or `sim:blind_sector_deg` with `sim:cap_radius` and `sim:receiver_xy` (what the cover hides), `sim:sector_time` (s), and `sim:beam`, the width of the laser's beam:
+The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's own elements. Beside them, all optional: `sim:lens_offset` (the lens's distance from the turning axis, m, and its angle), `sim:blind_bins` or `sim:blind_sector_deg` with `sim:cap_radius` and `sim:receiver_xy` (what the cover hides), `sim:sector_time` (s), `sim:phase_deg` (where bin 0 points, degrees clockwise from forward; 98.4, the S50's convention, for a description that does not say it), and `sim:beam`, the width of the laser's beam:
 
 ```xml
 <sim:beam>

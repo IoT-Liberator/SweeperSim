@@ -44,6 +44,16 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
         Ok(e) => e.number()?,
         Err(_) => 0.0,
     };
+    let phase = match sensor.sim("phase_deg") {
+        Ok(e) => {
+            let degrees = e.number()?;
+            if !(-360.0..=360.0).contains(&degrees) {
+                return Err(format!("{}: expected an angle from -360 to 360 degrees", e.path));
+            }
+            degrees.to_radians()
+        }
+        Err(_) => lidar::DEFAULT_PHASE,
+    };
     if cap.fixed.is_empty() && !cap.posts.is_empty() &&
         (cap.radius <= lens[0] || cap.receiver.is_some_and(|[x, y]| x.hypot(y) >= cap.radius)) {
         return Err("LiDAR transmitter and receiver must lie inside the support circle".into());
@@ -84,6 +94,7 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
     Ok(lidar::Sensor {
         enabled: true,
         forward,
+        phase,
         range: sensor.num("lidar/range/max")?,
         range_min: sensor.num("lidar/range/min")?,
         hz,

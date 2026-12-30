@@ -214,6 +214,8 @@
       <!-- Position [x, y, z]: 0.031 m ahead of the origin [analysis]; +0.030 [photo]. Minimum range 0.15 m [official LDS datasheet]. Maximum range 6 m [analysis; official LDS datasheet]. Rate 5 Hz = 300 RPM [analysis]. Samples: 360, 1 degree resolution [analysis]. -->
       <sensor name="lds" type="lidar">
         <pose>0.031 0 0.088 0 0 0</pose>
+        <!-- Where bin 0 points, degrees clockwise from forward. The S50's laser convention as assumed from interoperability analysis, not measured. -->
+        <sim:phase_deg>98.4</sim:phase_deg>
         <!-- Range error, two gaussian parts, each in mm at no distance and mm for each
              metre: one drawn for every ray, one once a turn. Fitted on what one K10+
              read at rest on a wall: within a turn about 1 mm at 1 m and 3 mm at 2.5 m;

@@ -24,7 +24,7 @@ const BEAM: Beam = Beam { wavelength: 800., divergence: 0.02, merge: 0.2 };
 
 /// The sample of a beam that leaves (0.5, 1.5) at `angle` radians from +X.
 fn read(map: &Lidar, angle: f64) -> f64 {
-    map.sample(0, 0, [0.5, 1.5, angle + PHASE], &Placement::default()).distance
+    map.sample(0, 0, [0.5, 1.5, angle + DEFAULT_PHASE], &Placement::default()).distance
 }
 
 /// The distances read while the beam turns past the upper edge of a block

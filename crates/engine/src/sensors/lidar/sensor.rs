@@ -4,11 +4,10 @@
 
 use super::*;
 
-/// The angle, clockwise, from the scanner's zero direction (the robot's
-/// heading) to bin 0: 98.4 degrees, in radians. The default, and for now the
-/// only value: every robot's scanner counts from here. It is the S50's laser
-/// convention as assumed from interoperability analysis, not measured.
-pub const PHASE: f64 = 98.4_f64.to_radians();
+/// [`Sensor::phase`] of a description that does not say it: 98.4 degrees, the
+/// S50's laser convention as assumed from interoperability analysis, not
+/// measured.
+pub const DEFAULT_PHASE: f64 = 98.4_f64.to_radians();
 
 /// Geometry and timing of one robot's scanner.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,6 +16,9 @@ pub struct Sensor {
     pub enabled: bool,
     /// Optical origin ahead of the axle midpoint, m.
     pub forward: f64,
+    /// The angle, clockwise, from the scanner's zero direction (the robot's
+    /// heading) to bin 0, in radians.
+    pub phase: f64,
     /// Farthest and nearest distance that yields an echo, m.
     pub range: f64,
     pub range_min: f64,
@@ -53,6 +55,7 @@ impl Sensor {
     pub const REFERENCE: Self = Self {
         enabled: true,
         forward: 0.031,
+        phase: DEFAULT_PHASE,
         range: 6.0,
         range_min: 0.0,
         hz: 5.0,
@@ -86,7 +89,7 @@ impl Sensor {
     /// Direction of the beam for `bin`, in radians, relative to the
     /// scanner's zero direction (the robot's heading): counterclockwise
     /// positive, so the values are negative and decrease with `bin`, since
-    /// the head turns clockwise. It is `-PHASE - TAU * bin / bins`, plus,
+    /// the head turns clockwise. It is `-phase - TAU * bin / bins`, plus,
     /// when `sector_time` is not 0, `sector_step(bin) * (TAU / bins - spin *
     /// sector_time)`; that term vanishes when `sector_time` is 0. `spin` is
     /// the head's rotation rate in rad/s (rpm * TAU / 60, where the
@@ -103,9 +106,9 @@ impl Sensor {
     /// [`Sensor::beam_angle`] for a scanner whose zero direction points
     /// along `yaw` (counterclockwise from +X, radians): the beam's world
     /// direction, bit-identical to the one `Lidar` casts. The operations run
-    /// in the order `((yaw - PHASE) - TAU * bin / bins) + sector_term`.
+    /// in the order `((yaw - phase) - TAU * bin / bins) + sector_term`.
     pub fn beam_angle_at(&self, yaw: f64, bin: u64, spin: f64) -> f64 {
-        let mut angle = yaw - PHASE - TAU * bin as f64 / self.bins as f64;
+        let mut angle = yaw - self.phase - TAU * bin as f64 / self.bins as f64;
         if self.sector_time != 0.0 {
             // The robot software's per-sector correction: each step into the
             // sector turns the head by the nominal bin angle less what it
