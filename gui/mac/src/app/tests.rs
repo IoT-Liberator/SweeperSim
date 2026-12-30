@@ -51,6 +51,7 @@ impl Handle {
             "recordings": recordings(), "language": "en",
         }));
         let mut app = ptr::null_mut();
+        // SAFETY: a NUL-terminated text and room for the handle, both alive for the call.
         let (status, why) = said_by(|out, user| unsafe {
             sweepersim_app_open_v1(config.as_ptr(), &mut app, out, user)
         });
@@ -60,6 +61,8 @@ impl Handle {
 
     fn tell(&mut self, action: Value) -> (i32, String) {
         let action = c(&action);
+        // SAFETY: the handle is from `open` and this thread's until it is dropped; the action is
+        // NUL-terminated.
         said_by(|out, user| unsafe { sweepersim_app_do_v1(self.0, action.as_ptr(), out, user) })
     }
 
@@ -69,6 +72,8 @@ impl Handle {
 
     fn poll(&mut self) -> State {
         let mut state = State::default();
+        // SAFETY: the handle is from `open` and this thread's until it is dropped; `state` is this
+        // frame's.
         unsafe { sweepersim_app_poll_v1(self.0, &mut state) };
         state
     }
@@ -88,6 +93,8 @@ impl Handle {
 
     fn read(&self, what: Value) -> Value {
         let what = c(&what);
+        // SAFETY: the handle is from `open` and this thread's until it is dropped; the question is
+        // NUL-terminated.
         let (status, said) = said_by(|out, user| unsafe {
             sweepersim_app_read_v1(self.0, what.as_ptr(), out, user)
         });
@@ -101,6 +108,8 @@ impl Handle {
 
     fn rows<T: Copy>(&self, kind: u32, from: u64) -> Vec<T> {
         let mut count = 0;
+        // SAFETY: the handle is from `open` and this thread's until it is dropped; `count` is this
+        // frame's.
         let rows = unsafe { sweepersim_app_rows_v1(self.0, kind, from, &mut count) };
         if count == 0 {
             assert!(rows.is_null());
@@ -112,11 +121,14 @@ impl Handle {
 
     fn export(&self, job: Value) -> String {
         let job = c(&job);
+        // SAFETY: the handle is from `open` and this thread's until it is dropped; the job is NUL-
+        // terminated.
         let job = unsafe { sweepersim_app_job_v1(self.0, job.as_ptr()) };
         assert!(!job.is_null());
         // A job is finished off the main thread.
         let job = job as usize;
         thread::spawn(move || {
+            // SAFETY: the job is from `job_v1` and finished once, here.
             let (status, text) = said_by(|out, user| unsafe {
                 sweepersim_job_finish_v1(job as *mut Job, out, user)
             });
@@ -135,6 +147,7 @@ impl Handle {
 
 impl Drop for Handle {
     fn drop(&mut self) {
+        // SAFETY: the handle is from `open` and freed once, here.
         unsafe { sweepersim_app_free_v1(self.0) };
     }
 }
@@ -190,6 +203,7 @@ fn a_run_starts_pauses_steps_resets_stops_and_closes() {
     assert_eq!(truth[0].pose, state.pose);
     assert!(app.rows::<LiveRow>(LIVE, 1).is_empty());
     assert!(app.rows::<u8>(999, 0).is_empty());
+    // SAFETY: the handle is from `open` and this thread's until it is dropped.
     let view = unsafe { sweepersim_app_view_v1(app.0) };
     assert!(!view.is_null());
     assert!(app.poll().physics_revision > 0);
@@ -264,9 +278,11 @@ fn a_scene_that_is_missing_is_named() {
 #[test]
 fn another_thread_watches_the_true_place_while_the_run_goes_on() {
     let mut app = Handle::open();
+    // SAFETY: the handle is from `open` and this thread's until it is dropped.
     let watch = unsafe { sweepersim_app_watch_v1(app.0) } as usize;
     let truth = move || {
         let (mut run, mut row) = (0, TruthRow::default());
+        // SAFETY: the watch is not freed before this thread is joined, and any thread may read it.
         let told =
             unsafe { sweepersim_watch_truth_v1(watch as *const Watcher, &mut run, &mut row) };
         (told == 1).then_some((run, row))
@@ -292,6 +308,7 @@ fn another_thread_watches_the_true_place_while_the_run_goes_on() {
     // The watch outlives the app and then has no run.
     drop(app);
     assert!(truth().is_none());
+    // SAFETY: freed once; the thread that read it has been joined.
     unsafe { sweepersim_watch_free_v1(watch as *mut Watcher) };
 }
 
@@ -340,11 +357,15 @@ fn the_mcu_alone_tells_its_console_transfers_and_registers() {
     assert_eq!(sent, line.len() as u64 + 1);
     let mut out = [Transfer::default(); 4];
     let mut upto = 0;
+    // SAFETY: the handle is from `open` and this thread's until it is dropped; `out` holds the four
+    // rows asked for.
     let count =
         unsafe { sweepersim_app_transfers_v1(app.0, 1, u64::MAX, out.as_mut_ptr(), 4, &mut upto) };
     assert_eq!((count, upto), (4, sent));
     assert_eq!(out[3].value, u64::from(b'\n'));
     assert!(out.windows(2).all(|two| two[0].tick <= two[1].tick));
+    // SAFETY: the handle is from `open` and this thread's until it is dropped; no rows are asked
+    // for, so none is written.
     let before = unsafe { sweepersim_app_transfers_v1(app.0, 1, 0, ptr::null_mut(), 0, &mut upto) };
     assert_eq!((before, upto), (0, 0));
 
