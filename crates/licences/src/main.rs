@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `sweepersim-licences DIR [--unicorn-archive FILE]` writes the licence folder of
-//! a package into DIR: the project's licences and notices, the licence files of
-//! the crates the package is built from, and worker-source.tar.gz, the sources
-//! of the GPL-2.0-only worker. Which crates these are is asked of Cargo, so a
-//! new dependency cannot be left out.
+//! a package into DIR: the project's licences and notices (those of the crates
+//! from crates.io are in THIRD-PARTY-NOTICES.txt), the licence files of this
+//! repository's crates that the package is built from, and worker-source.tar.gz,
+//! the sources of the GPL-2.0-only worker. Which crates these are is asked of
+//! Cargo, so a new dependency cannot be left out.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -12,8 +13,8 @@ use std::{env, fs};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-/// What a package is built from: the engine, the library of the macOS app and
-/// the worker.
+/// Whose crates are looked at for licence files, in every system's package: the
+/// engine, the library of the macOS app and the worker.
 const PROGRAMS: [&str; 3] = ["sweepersim-engine", "sweepersim-mac", WORKER];
 const WORKER: &str = "sweepersim-unicorn-worker";
 
@@ -70,7 +71,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// The project's licences, and those of each crate that has its own.
+/// The project's licences, and those of each of its crates that has its own.
 fn licences(root: &Path, out: &Path) -> Result<()> {
     for file in ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"] {
         copy(&root.join(file), &out.join(file))?;
@@ -248,6 +249,8 @@ mod tests {
             "cortexsim-core-NOTICE.txt",
             "unicorn-worker-LICENSE.txt",
             "cpu-LICENSE-MIT.txt",
+            "error-LICENSE-MIT.txt",
+            "gic-LICENSE-MIT.txt",
         ] {
             assert!(out.join(file).is_file(), "{file}");
         }
