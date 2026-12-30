@@ -702,7 +702,9 @@ impl AppSession {
         // Nothing follows: the recording takes what there is and ends.
         self.session.shared().pulse.end();
         let writer = lock(&self.events).take();
-        let events = writer.and_then(stuck_library::join).map_or(Ok(()), |written| {
+        let events = writer.map_or(Ok(()), |writer| {
+            let written = stuck_library::join(writer)
+                .ok_or_else(|| Error::fault("a library that does not answer leaves it unknown whether the events were written"))?;
             written.unwrap_or_else(|_| Err(Error::fault("the events' writer panicked")))
         });
         self.host.destroy(key).sentence()?;
