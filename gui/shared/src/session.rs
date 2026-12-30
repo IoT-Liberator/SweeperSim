@@ -99,7 +99,12 @@ pub struct Session {
     tracing: bool,
     /// The run has gone on once.
     begun: bool,
+    /// What the last click made of it, until the run says otherwise.
     pub paused: bool,
+    /// Pauses and resumes not yet answered, and how many marks the run had
+    /// told by the last answer: a mark from before it says nothing of now.
+    turns: u32,
+    turned: u64,
     pub stopping: bool,
     pub status: Option<i32>,
     pub error: String,
@@ -228,6 +233,8 @@ impl Session {
             tracing: true,
             begun: false,
             paused: bench,
+            turns: 0,
+            turned: 0,
             stopping: false,
             status: None,
             error: String::new(),
@@ -287,6 +294,7 @@ impl Session {
             return false;
         }
         self.stopping = matches!(command, Command::Stop);
+        self.turns += u32::from(matches!(command, Command::Pause | Command::Resume));
         self.engine.send(command);
         true
     }
@@ -296,25 +304,26 @@ impl Session {
         if self.mcu.flags & MCU_HALTED != 0 {
             return;
         }
-        // A run's marks say whether it is paused; the bench's do not.
         let pause = !self.paused;
         if self.config.bench() {
             self.awaiting = false;
-            self.paused = pause;
         }
-        self.send(if pause {
+        let command = if pause {
             Command::Pause
         } else {
             Command::Resume
-        });
+        };
+        if self.send(command) {
+            self.paused = pause;
+        }
     }
 
     pub fn advance(&mut self, ticks: u64) {
         if !self.controls.step {
             return;
         }
-        if !self.paused {
-            self.send(Command::Pause);
+        if !self.paused && self.send(Command::Pause) {
+            self.paused = true;
         }
         if !self.config.bench() {
             if self.send(Command::Step(choices::run_step())) {
@@ -448,6 +457,18 @@ impl Session {
                         self.stepped_to = ns;
                     }
                 }
+                Update::Turned {
+                    pause,
+                    marks,
+                    refused,
+                } => {
+                    self.turns = self.turns.saturating_sub(1);
+                    self.turned = marks;
+                    // The run is as it was before what it refused.
+                    if refused && self.turns == 0 {
+                        self.paused = !pause;
+                    }
+                }
                 Update::Reached => {
                     self.awaiting = false;
                     self.paused = true;
@@ -497,17 +518,19 @@ impl Session {
         }
         self.samples_lost += news.samples_lost;
         self.events_lost += news.events_lost;
-        for mark in &news.marks {
+        let first = news.marks_end.saturating_sub(news.marks.len() as u64);
+        for (at, mark) in (first..).zip(&news.marks) {
+            let current = self.turns == 0 && at >= self.turned;
             match mark.kind {
                 MARK_RUNNING if !self.config.bench() => {
                     self.begun = true;
                     // A step's own mark may come after the step was told to be
                     // over: it is older than where the step came to.
-                    if self.under_way == 0 && mark.ns >= self.stepped_to {
+                    if current && self.under_way == 0 && mark.ns >= self.stepped_to {
                         self.paused = false;
                     }
                 }
-                MARK_PAUSED if !self.config.bench() && self.begun => self.paused = true,
+                MARK_PAUSED if !self.config.bench() && self.begun && current => self.paused = true,
                 MARK_STOPPED | MARK_FAILED => {
                     self.send(Command::Stop);
                 }

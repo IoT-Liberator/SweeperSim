@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 use sweepersim_engine::{
-    host::AppSession,
+    host::{AppSession, MarkRow},
     session::{Input, Milestone, Pace, SessionState, VirtualDuration},
 };
 
@@ -46,6 +46,13 @@ pub(crate) enum Update {
     Stepped(u64),
     /// What a run was waiting for has come, or the run was paused first.
     Reached,
+    /// The answer to `Pause` or `Resume`, ahead of `Done` or `Refused`: how
+    /// many marks the run had told by then.
+    Turned {
+        pause: bool,
+        marks: u64,
+        refused: bool,
+    },
     /// The run is over, with why it failed.
     Ended(Option<String>),
 }
@@ -85,6 +92,7 @@ impl EngineRun {
 
 fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
     let mut awaiting = false;
+    let mut marks = 0;
     loop {
         let command = if awaiting {
             match asked.recv_timeout(Duration::from_millis(10)) {
@@ -101,6 +109,11 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
         if let Some(command) = command {
             // The app asks for the transfers by itself, not on a user's behalf.
             let asked_by_user = !matches!(command, Command::Trace(_));
+            let turn = match command {
+                Command::Pause => Some(true),
+                Command::Resume => Some(false),
+                _ => None,
+            };
             let done = match command {
                 Command::Resume => run.resume(),
                 Command::Pause => run.pause(),
@@ -142,6 +155,13 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                     Ok(())
                 }
             };
+            if let Some(pause) = turn {
+                let _ = told.send(Update::Turned {
+                    pause,
+                    marks: marks_told(run, &mut marks),
+                    refused: done.is_err(),
+                });
+            }
             match done {
                 Ok(()) if asked_by_user => {
                     let _ = told.send(Update::Done);
@@ -168,6 +188,18 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
     }
     // The app let the run go.
     let _ = run.stop();
+}
+
+/// How many marks the run has told so far; `seen` was the count before.
+fn marks_told(run: &AppSession, seen: &mut u64) -> u64 {
+    let mut rows = [MarkRow::default(); 64];
+    while let Some(taken) = run.marks(*seen, &mut rows) {
+        *seen = taken.next;
+        if taken.count < rows.len() {
+            break;
+        }
+    }
+    *seen
 }
 
 #[cfg(test)]

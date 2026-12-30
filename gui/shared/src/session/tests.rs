@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sweepersim_engine::{
-    host::{AppSession, LiveRow, MarkRow, NameRow, PinRow, MCU_MOVES},
+    host::{AppSession, LiveRow, MarkRow, NameRow, PinRow, MARK_PAUSED, MCU_MOVES},
     robot_live,
     session::{Pace, SlotId, SlotImage, VirtualDuration, VirtualTime},
 };
@@ -334,6 +334,34 @@ fn a_run_that_fails_ends_and_says_why() {
     wait(&mut s, |s| !s.running());
     assert_eq!(s.status, Some(1));
     assert!(s.error.contains("the MCU was not ready"), "{}", s.error);
+}
+
+#[test]
+fn a_second_click_before_the_mark_resumes() {
+    let mut s = Session::start(libraries()).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    s.toggle();
+    assert!(s.paused, "the click shows at once");
+    s.toggle();
+    assert!(!s.paused);
+    // What the run still tells of the pause says nothing any more.
+    let before = s.live.ns;
+    wait(&mut s, |s| {
+        assert!(!s.paused);
+        s.turns == 0 && s.live.ns > before + 100_000_000
+    });
+    // Nor does it when it comes after both answers.
+    s.take(News {
+        marks: vec![MarkRow {
+            kind: MARK_PAUSED,
+            ns: before,
+            ..MarkRow::default()
+        }],
+        marks_end: s.turned,
+        ..News::default()
+    });
+    assert!(!s.paused);
+    end(&mut s);
 }
 
 #[test]
@@ -876,6 +904,8 @@ fn a_late_mark_of_a_step_does_not_say_the_run_goes_on() {
             kind: MARK_RUNNING,
             ..MarkRow::default()
         }],
+        // Told after every answer, so that only the step speaks against it.
+        marks_end: s.turned + 100,
         ..News::default()
     });
     assert!(s.paused);

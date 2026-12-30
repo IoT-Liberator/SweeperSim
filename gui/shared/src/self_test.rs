@@ -106,6 +106,7 @@ impl Script {
             }
             2 if s.paused => return self.note_pause(ticks),
             3 if s.paused && ticks == self.held => Act::Play,
+            3 => return self.still(ticks),
             4 if !s.paused && ticks > self.held => Act::Stop,
             5 if !s.running() => {
                 s.verify_recording(false).expect("recording");
@@ -113,6 +114,12 @@ impl Script {
             }
             _ => return None,
         })
+    }
+    /// A pause shows at the click, ahead of the run: wait until its tick
+    /// stands.
+    fn still(&mut self, ticks: u64) -> Option<Act> {
+        self.held = ticks;
+        None
     }
     /// Keeps the tick of a pause, which the next step sees standing still.
     fn note_pause(&mut self, ticks: u64) -> Option<Act> {
@@ -162,6 +169,7 @@ impl Script {
             4 if model_shown => Act::Play,
             5 if s.paused => return self.note_pause(s.ticks()),
             6 if s.paused && s.ticks() == self.held => Act::Play,
+            6 => return self.still(s.ticks()),
             7 if !s.paused && s.ticks() > self.held => Act::Stop,
             8 if !s.running() => {
                 if !s.config.record.as_os_str().is_empty() {

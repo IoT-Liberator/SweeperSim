@@ -29,6 +29,9 @@ const ROWS_HELD: usize = 1 << 16;
 pub(crate) struct News {
     pub names: Vec<NameRow>,
     pub marks: Vec<MarkRow>,
+    /// How many marks the run had told once the last of these was read, which
+    /// places each among them all.
+    pub marks_end: u64,
     pub signals: Vec<SignalRow>,
     pub pins: Vec<PinRow>,
     pub console: Vec<ConsoleRow>,
@@ -59,6 +62,7 @@ impl News {
         let News {
             names,
             marks,
+            marks_end,
             signals,
             pins,
             console,
@@ -77,6 +81,7 @@ impl News {
             counters,
             progress,
         } = newer;
+        self.marks_end = self.marks_end.max(marks_end);
         self.names.extend(names);
         self.samples_lost += samples_lost + append(&mut self.physics, physics, ROWS_HELD);
         self.events_lost += events_lost
@@ -310,6 +315,7 @@ impl Reader {
         News {
             names,
             marks,
+            marks_end: self.marks.after,
             signals,
             pins,
             console,
