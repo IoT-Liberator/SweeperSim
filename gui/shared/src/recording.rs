@@ -161,10 +161,7 @@ impl Capture {
             })?);
             log = Some(events_file(&path));
             record = Some(Recording { file, power });
-        } else if !config.bench() {
-            let Keep::Newest(count) = own.keep else {
-                unreachable!("all runs but a bench's have a file")
-            };
+        } else if let (false, Keep::Newest(count)) = (config.bench(), own.keep) {
             if let Some((path, file)) = own_log(&own.folder, count) {
                 (log, events) = (Some(path), Some(file));
             }
