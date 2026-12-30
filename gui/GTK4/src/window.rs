@@ -341,7 +341,12 @@ impl Ui {
             for b in bins.iter().chain(slots) {
                 b.set_child(gtk::Widget::NONE);
             }
-            for (i, panel) in widgets.iter().enumerate() {
+            // A detached panel stays in its window, which hands it back.
+            let docked = widgets
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.parent().is_none());
+            for (i, panel) in docked {
                 (if small { &slots } else { &bins })[i].set_child(Some(*panel));
             }
             tabs.set_visible(small);
@@ -581,7 +586,9 @@ impl Ui {
             let drawn = robot_model::drawn(s.camera, Some(e));
             // Only while it shows: nothing else holds this model, so asking
             // for it from another screen would read it again every time.
-            let readable = model_status.is_mapped().then(|| robot_model::shared(drawn, None));
+            let readable = model_status
+                .is_mapped()
+                .then(|| robot_model::shared(drawn, None));
             if let Some(Ok(model)) = readable.flatten() {
                 let said = model.readout(robot_model::run_of_drawn(s.camera, Some(e)));
                 model_status.set_label(&said.status);
