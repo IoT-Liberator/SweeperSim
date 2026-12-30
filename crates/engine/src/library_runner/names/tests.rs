@@ -26,6 +26,27 @@ fn a_robot_lists_only_what_it_describes() {
     assert!(!is_board_signal("lidar.rays") && !is_board_signal("navigation.request.linear"));
 }
 
+/// What a robot's board cannot measure is not listed: never a value of 0 in
+/// its place.
+#[test]
+fn a_board_without_the_part_has_no_input_for_it() {
+    let k10 = names("switchbot_k10_plus", Role::Both);
+    let lists = |name: &str| k10.iter().any(|n| n == name);
+    assert!(lists("battery.voltage") && lists("cliff_front.drop") && lists("charger.charging"));
+    for name in ["battery.current", "battery.temperature", "cliff_front.code", "led.0"] {
+        assert!(!lists(name), "{name}");
+    }
+}
+
+/// A pack without the S50's circuit is read in volts, which is the input's unit.
+#[test]
+fn a_pack_without_a_converter_reads_its_volts() {
+    let robot = crate::description::resolve_value("switchbot_k10_plus").unwrap().robot;
+    let view = crate::pins::Board { battery_v: 14.25, ..Default::default() };
+    let input = inputs(&robot, Role::Both).into_iter().find(|i| &*i.name == "battery.voltage").unwrap();
+    assert_eq!(value(&robot, input.source, &Default::default(), &view) * input.scale, 14.25);
+}
+
 #[test]
 fn a_processor_has_what_it_has_on_the_board() {
     let navigating = names("roborock_s50", Role::Navigation);
