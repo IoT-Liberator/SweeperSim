@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The C interface an app runs a robot through: six functions.
+/* The C interface an app runs a robot through.
 
    catalog, open and command take text as NUL-terminated UTF-8, answer through
    a `write` callback, which borrows the bytes for the call and must not

@@ -2,9 +2,32 @@
 
 A desktop app can record a run to a binary `.tlm` file: true pose, physics,
 wheels, IMU, contacts and, for a board, power and compass readings. The
-simulation selects the records; window layout and redraw rate do not. Recordings
-are private data and no app deletes a finished one. `sweepersim run` and
-`sweepersim mcp` do not write this format.
+simulation selects the records; window layout and redraw rate do not.
+`sweepersim run` and `sweepersim mcp` do not write this format.
+
+## What the apps write
+
+The apps write a log of a run without being asked. The MCU bench writes none.
+
+| App | For each run | Where | How long it stays |
+| --- | --- | --- | --- |
+| macOS | A recording, `linux-UUID.tlm` and `linux-UUID.jsonl`, unless you name one | `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/` | Until you delete it |
+| Linux | A log of events, `run-….jsonl`, unless you name a recording | `~/.local/share/sweepersim/recordings/` (under `$XDG_DATA_HOME` if that is set); the Flatpak: `~/.var/app/org.iot_liberator.SweeperSim/data/sweepersim/recordings/` | The newest ten; older ones are deleted when a run starts |
+| Windows | The same as Linux | `%LOCALAPPDATA%\sweepersim\recordings\` | The newest ten, as on Linux |
+
+A log holds the run's events, among them what the firmware prints on its
+consoles and where the robot was. Treat logs and recordings as private: they can
+hold data from your firmware and your home. To delete them, delete the files in
+that folder.
+
+A recording into a file that you name is never deleted by an app. On Linux and
+Windows the deleting takes only files named `run-*.jsonl` in the folder above, so
+do not give a recording of your own such a name there.
+
+Another folder: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch, on every
+system. On macOS also, after the variable and in this order,
+`defaults write org.iot-liberator.sweepersim RecordingsDirectory /path/to/folder`
+and `SWEEPERSIM_RECORDINGS_DIR` set while building the app.
 
 ## Record
 
@@ -34,12 +57,6 @@ is in neither file, whether or not an app's window shows it. To keep it, use
 
 On Linux and Windows a name without `.tlm` gets `.jsonl` added for the events.
 Both files must be new.
-
-On macOS each run gets `linux-UUID.tlm` and `linux-UUID.jsonl` in
-`~/Library/Application Support/org.iot-liberator.sweepersim/recordings/`. Another
-folder, first match wins: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch;
-`defaults write org.iot-liberator.sweepersim RecordingsDirectory /path/to/folder`;
-`SWEEPERSIM_RECORDINGS_DIR` set while building the app.
 
 ```sh
 SWEEPERSIM_TELEMETRY_POWER=1 dist/SweeperSim.app/Contents/MacOS/SweeperSim

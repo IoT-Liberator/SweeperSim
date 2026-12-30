@@ -1,0 +1,55 @@
+# Changelog
+
+What changes from one version to the next, for who uses SweeperSim. A release's notes are made from its entry here.
+
+## 0.2.1 — 2026-12-30
+
+### What is new
+
+- **The same elements on all three systems.** Sensors, plots, map windows, inspector pages, layers, settings and shortcuts are now the same on macOS, Windows and Linux, each drawn the way its system does it.
+- **Calmer plots.** Physics overlays left and right in one lane, roll with pitch, and forward with sideways acceleration. Scales keep still while the plots move, and a span can be up to 120 s.
+- **The station in 3D.** The isometric view draws the robot's station where the scene puts it, hidden by furniture and walls like everything else.
+- **Sensors that are not perfect.** Lidar ranges vary from ray to ray and from turn to turn, more so farther away. Inertial sensors have noise at rest, a drifting bias, and vibration while motors run. The figures and what they rest on are in each robot's description.
+- **One set of shortcuts.** The same keys in all three apps, with ⌘ on macOS and Ctrl elsewhere. New: zoom, the analyzer window on macOS and Linux, and on macOS the session settings and the robot's keys. Step is now → with ⌘ or Ctrl (it was F8 on Windows and Linux), and the robot column on macOS is ⌥⌘I.
+- **Getting started.** A [short guide with pictures](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/getting-started.md) from the download to a robot that cleans and goes home.
+- **Repeated cleanings.** `sweepersim repeat` runs the same cleaning with several noise seeds and shows the median and range of time, distance, area, position error and bumps. Runs of firmware libraries and of the K10+'s programs take a seed; runs of the S50's images do not.
+- **Robot map beside the house.** Linux and Windows compare the robot's map with the scene in three panes and have the map window and the LiDAR scope.
+- **What a robot has, and no more.** A part that a robot does not have is not listed. Wall sensor, floor sensors and station receivers of the S50 show their readings in runs of firmware libraries too.
+- **SwitchBot K10+:** its inertial sensor is where the board has it.
+- **Linux:** `--robot NAME` chooses the robot, and software centres show the pictures, description and licence of the Flatpak.
+
+### Fixed
+
+- Linux: the app could close by itself while the pointer rested on the robot's drawing.
+- Linux: the 3D view was torn on NVIDIA cards with the nouveau driver.
+- Linux: the last line of a console could be cut in half, and changed numbers left marks behind.
+- `sweepersim run --output` no longer keeps up to 256 MB of events it has already written.
+- The point cloud is green in all three apps.
+- A run no longer falls to less than half its speed over a finely cut floor, such as the House's Bedroom.
+- The demo firmware backs the K10+ onto its station; it used to drive at it nose first and give up.
+
+### Changes to know before you upgrade
+
+- Recordings differ from 0.2.0 because of the sensors' noise. Runs are still repeatable: the same seed gives the same run.
+- The scan's CSV has the same columns on every system, those of the Mac app.
+- The Linux and Windows apps keep a [log of each run](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/telemetry.md#what-the-apps-write), the newest ten.
+- The Linux app no longer has `--isometric`: the isometric view is the first one shown.
+- From 0.1, see [moving older firmware](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/moving-older-firmware.md) and the [notes of 0.2.0](https://github.com/IoT-Liberator/SweeperSim/releases/tag/v0.2.0).
+
+## 0.2.0 — 2026-12-29
+
+### What is new
+
+- SwitchBot K10+, a fourth built-in robot; on a Mac with Apple silicon it also runs the programs of your own flash image.
+- A textured bathroom and the whole ground floor of a house.
+- Glass that passes, mirrors and returns the lidar's beam, and a point cloud of a whole run.
+- The floor that each brush has touched; 3D Model and Physics as screens of their own.
+- Recordings of typed events, one `sweepersim` command line, one [firmware interface](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/firmware-interface.md), and robots of your own drawn in all three apps.
+
+### Changes to know before you upgrade
+
+Firmware libraries, recordings, robot descriptions, signal names, application identifiers and command line options of 0.1 changed. See [moving older firmware](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.0/docs/moving-older-firmware.md) and the [notes of 0.2.0](https://github.com/IoT-Liberator/SweeperSim/releases/tag/v0.2.0).
+
+## 0.1
+
+The first public version.

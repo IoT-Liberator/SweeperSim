@@ -186,7 +186,7 @@ A mesh is a few files, described below, so any 3D tool with a script for them wi
 
 1. Model the robot in millimetres, +X forward, +Y left, +Z up, with the origin of its description, all joints at rest. Give each part the bone it moves with (under "Bones"), and put each moving part where its link is in the description: that point is its pivot.
 2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/` for a station, with every part on the bone `Dock`). A station is modelled in the frame of its description: the origin at the middle of its rear edge on the floor, +X into the room. Apps place it by the scene's `dock`, with no offset of their own.
-3. Look at it in an app, under Mechanics, which shows the robot alone. A built-in robot's meshes also pass the two checks below.
+3. Look at it in an app, on the **3D Model** screen, which shows the robot alone. A built-in robot's meshes also pass the two checks below.
 
 ## Meshes, version 1
 

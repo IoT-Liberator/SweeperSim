@@ -4,6 +4,37 @@ SweeperSim has three desktop apps: SwiftUI on macOS, WinUI 3 on Windows x64 and 
 
 To build them: macOS in the [README](../README.md), [Windows](build-windows.md), [Fedora](build-fedora.md). Keyboard shortcuts: [interface guidelines](interface-guidelines.md#keyboard-shortcuts).
 
+## Install
+
+| System | Package |
+| --- | --- |
+| macOS 26 or later, Apple silicon | `.dmg` |
+| Windows 10 (build 19041) or later, x64 | `.msi` |
+| Linux x86_64 with GNOME Platform 51 | `.flatpak` |
+| Linux x86_64 with a glibc as new as Fedora 45's | `.AppImage` |
+
+Take the package of your system from the [latest release](https://github.com/IoT-Liberator/SweeperSim/releases/latest). The packages hold the desktop app; the command line and the MCP server are [built from source](../README.md#quick-start).
+
+### Check the download
+
+`SHA256SUMS`, beside the packages of a release, lists the checksum of each file. In the folder with your download:
+
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
+sha256sum -c SHA256SUMS --ignore-missing          # Linux
+```
+
+On Windows, compare the output of `Get-FileHash .\SweeperSim-X.Y.Z-win-x64.msi` with the line in `SHA256SUMS`.
+
+### Open an unsigned package
+
+No package is signed with a developer certificate, and the macOS app is not notarised. Your system warns you; continue only if the checksum matches.
+
+- **macOS:** open the disk image and drag the app to Applications. The app is signed ad hoc. After the first blocked launch, open **System Settings → Privacy & Security** and choose **Open Anyway**.
+- **Windows:** SmartScreen reports an unknown publisher. Choose **More info**, then **Run anyway**. The app installs for the current user.
+- **Linux, Flatpak:** `flatpak install --user ./SweeperSim-X.Y.Z-linux-x86_64.flatpak`, then `flatpak run org.iot_liberator.SweeperSim`.
+- **Linux, AppImage:** `chmod +x SweeperSim-X.Y.Z-linux-x86_64.AppImage`, then run it.
+
 ## First run
 
 | | macOS | Windows and Fedora |
@@ -129,11 +160,11 @@ With `--trace` the recording holds the bytes on the serial ports, the SPI words,
 
 ## Recording
 
-macOS records every board and native-library run to its Application Support folder. Windows and Fedora record only when you choose a new file in session settings; the MCU bench cannot record there. Existing files are never overwritten. Electrical channels, file locations, the viewer and CSV tools are in [telemetry](telemetry.md). Fedora opens the viewer from **Recording viewer…** in the main menu.
+The apps write a log of each run by themselves and, when you choose a new file in session settings, a recording there; the MCU bench cannot record. Existing files are never overwritten. [What each app writes, where and for how long](telemetry.md#what-the-apps-write), the electrical channels, the viewer and the CSV tools are in [telemetry](telemetry.md). Fedora opens the viewer from **Recording viewer…** in the main menu.
 
 `sweepersim run --record-slam FILE` on an emulated Linux also writes what Linux receives from its sensors and the microcontroller, with the true pose. `sweepersim-slam-replay FILE` runs the simulator's own scan matcher over such a file and can write its poses, grids and rays (`sweepersim-slam-replay --help`).
 
-Recordings can contain data from your firmware and your home. Keep them private.
+Logs and recordings can contain data from your firmware and your home. Keep them private.
 
 ## Command-line options
 
@@ -163,14 +194,14 @@ It takes the options of `run`, with a scene JSON file and `--for`. `--keep DIR` 
 | --- | --- |
 | `--robot ID\|FILE`, `SWEEPERSIM_ROBOT` | Built-in robot id, or an SDF description of your own; the option wins |
 | `SWEEPERSIM_SCENE` | Scene to offer first, if the build recorded no other |
-| `SWEEPERSIM_RECORDINGS_DIR` | Recording folder |
+| `SWEEPERSIM_RECORDINGS_DIR` | [Recording folder](telemetry.md#what-the-apps-write), on every system |
 | `SWEEPERSIM_TELEMETRY_POWER=1` | Add electrical channels to board recordings |
 | `SWEEPERSIM_LABEL_SVG` | SVG artwork for the S50's label plate. The `LabelSVG` user default can also supply the file. |
 
 Start the executable inside the bundle to pass these:
 
 ```sh
-dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
+dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot roborock_s6_pure
 ```
 
 ### Fedora (`sweepersim-gtk`)
