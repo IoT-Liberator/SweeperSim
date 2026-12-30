@@ -157,9 +157,11 @@ const ADD_PROCESSORS: &str = r#"no <sim:processors>. Add inside <model> (these a
     </sim:processors>
 A robot whose one processor drives the wheels has one, named ap, with role="both". Leave out sim:profile if the robot has no number, and sim:board if no built-in wiring fits. See robots/README.md."#;
 
-/// First parts of the engine's own channel and signal names, and its two
-/// domains: events are filed by that part, so no slot may be called so.
-const TAKEN: [&str; 8] = ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"];
+/// First parts of the engine's own channel and signal names, its two domains,
+/// by which events are filed, and the word for one library for the whole
+/// robot: no slot may be called so.
+const TAKEN: [&str; 9] =
+    ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine", crate::description::ALL];
 
 /// `sim:processors`: the processors and whether they are tightly coupled.
 pub(super) fn processors(model: &Element) -> Result<(Vec<ProcessorSpec>, Option<bool>), Error> {

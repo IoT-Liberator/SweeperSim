@@ -641,7 +641,7 @@ fn a_slot_name_cannot_take_the_engines_signals() {
         let renamed = renamed.replace("processor=\"mcu\"", &format!("processor=\"{name}\""));
         Robot::parse(&renamed.replace(">mcu:", &format!(">{name}:")))
     };
-    for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"] {
+    for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine", "all"] {
         let error = named(name).err().unwrap_or_else(|| panic!("{name} loads")).to_string();
         assert!(error.to_string().contains("the engine's"), "{name}: {error}");
     }
