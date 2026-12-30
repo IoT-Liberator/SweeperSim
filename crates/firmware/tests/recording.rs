@@ -124,7 +124,10 @@ fn a_recording_describes_itself() {
         recording.get("columns.input"),
         Some("name\tunit\tflags\tmin\tmax\tscale\toffset\tx\ty\tz\troll\tpitch\tyaw")
     );
-    assert!(recording.get("format").unwrap().ends_with("recording.rs"));
+    assert!(recording
+        .get("format")
+        .unwrap()
+        .ends_with("recording/mod.rs"));
     let difference = recording
         .replay_into::<Echo<false, 6>>("mcu")
         .unwrap()
