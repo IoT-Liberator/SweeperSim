@@ -505,7 +505,7 @@ impl Handle {
         if self.capabilities.operations.contains(&operation) {
             Ok(())
         } else {
-            unsupported(name, format!("not implemented by the {:?} adapter", self.mode))
+            unsupported(name, format!("not implemented by the {} backend", self.plan.manner.backend))
         }
     }
 
@@ -533,7 +533,7 @@ impl Handle {
             detail: "the backend is not running".into(),
         })?;
         mailbox.send(command).map_err(|_| SessionError::BackendFailure {
-            backend: format!("{:?}", self.mode),
+            backend: self.plan.manner.backend.into(),
             detail: "the backend owner exited".into(),
         })
     }
@@ -661,7 +661,7 @@ impl Handle {
         control.mailbox = None;
         control.abandoned = true;
         if !matches!(state, SessionState::Stopped | SessionState::Failed) {
-            self.shared.fail(&format!("{:?}", self.mode), why, clock);
+            self.shared.fail(self.plan.manner.backend, why, clock);
         }
         self.shared.finished();
         false
@@ -724,7 +724,7 @@ impl Session for Handle {
 
     fn start(&self, key: SessionKey) -> SessionResult<SessionInfo> {
         self.supports(SessionOperation::Start, "start")?;
-        stuck_library::check().map_err(|e| SessionError::BackendFailure { backend: format!("{:?}", self.mode), detail: e.to_string() })?;
+        stuck_library::check().map_err(|e| SessionError::BackendFailure { backend: self.plan.manner.backend.into(), detail: e.to_string() })?;
         // The caller has to hear of a load that hangs, and go on after it.
         stuck_library::ready_for_a_load();
         let mut control = lock(&self.control);
@@ -745,8 +745,8 @@ impl Session for Handle {
             Ok(owner) => owner,
             Err(e) => {
                 let detail = format!("cannot start the owner thread: {e}");
-                self.shared.fail(&format!("{:?}", self.mode), detail.clone(), self.initial.clone());
-                return Err(SessionError::BackendFailure { backend: format!("{:?}", self.mode), detail });
+                self.shared.fail(self.plan.manner.backend, detail.clone(), self.initial.clone());
+                return Err(SessionError::BackendFailure { backend: self.plan.manner.backend.into(), detail });
             }
         };
         control.mailbox = Some(mailbox);
