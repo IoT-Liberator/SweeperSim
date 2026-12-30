@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Open, command, read and close: a session as an app drives it through C,
+//! Open, command, read and close: a session as a program drives it through C,
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
 use sweepersim_error::Error;

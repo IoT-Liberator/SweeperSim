@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The C interface of the desktop apps: the robots (`catalog`), a run
+//! The C interface: the robots (`catalog`), a run for other programs
 //! (`session`, documented in `session.h`), the soft bodies of a scene before
 //! its run (`soft_preview`) and the presentation state the apps share (`view`).
 

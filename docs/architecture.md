@@ -78,7 +78,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 
 | Folder | Contents |
 | --- | --- |
-| `abi/` | The C interface of the desktop apps: the robots, the sessions of `session.h`, `soft_preview.rs`, a scene's soft bodies before a run, `view/` presentation state. |
+| `abi/` | The C interface: the robots, the sessions of `session.h` for other programs, `soft_preview.rs`, a scene's soft bodies before a run, `view/` presentation state. |
 | `bin/` | The command line in `sweepersim/`, the MCP server in `sweepersim/mcp/`, `record.rs` and `scene.rs`, which score a recording for `repeat` and the server alike, and the `sweepersim-slam-replay.rs` entry point to `slam_replay/`. |
 | `processor/` | The `Processor` interface covers time, named points, serial ports, registers and memory. `stm32f103/` and `allwinner_r16/` serve the S50's MCU and Linux processor. `rk3308/` serves the K10+'s virtualised processor. `worker_client.rs` talks to a chip running in a separate process. |
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |

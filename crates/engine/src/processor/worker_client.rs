@@ -124,7 +124,7 @@ impl Client {
 
     fn load_and_init(&mut self) -> Result<(), Error> {
         for (offset, bytes) in &self.loads {
-            // Not through a slice: the K10+'s map is read from this memory meanwhile.
+            // Not through a slice: a map is read from this memory meanwhile.
             if !self.host.load(*offset, bytes) {
                 return Err(Error::fault(format!("RAM load out of bounds at {offset:#x}")));
             }
