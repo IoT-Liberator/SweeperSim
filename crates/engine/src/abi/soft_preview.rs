@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The soft bodies of a scene as they stand before a run, for the macOS app.
 
+use super::WriteFn;
 use std::{
     ffi::{c_char, c_int, c_void, CStr},
     panic::{catch_unwind, AssertUnwindSafe},
@@ -8,8 +9,6 @@ use std::{
 };
 
 const MAX_PATH: usize = 4096;
-
-type OutputFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 /// # Safety
 /// `p` is null or a NUL-terminated string.
@@ -41,7 +40,7 @@ pub unsafe extern "C" fn sweepersim_native_soft_preview_v1(
     path: *const c_char,
     out: *mut f32,
     capacity: u32,
-    error: Option<OutputFn>,
+    error: Option<WriteFn>,
     user: *mut c_void,
 ) -> c_int {
     // A bad pointer is refused before a slice is made of it, also for a

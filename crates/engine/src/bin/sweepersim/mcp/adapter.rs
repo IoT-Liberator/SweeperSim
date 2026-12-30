@@ -10,7 +10,7 @@ use super::library::{
     invalid, valid_id, Answer, Artifact, Fail, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
 };
 use super::process::{path_text, Process, Scrub};
-use super::assert;
+use super::assert::{self, EVENT_KINDS};
 use crate::record::{self, Record, COLUMNS};
 use crate::scene::Scene;
 use super::render;
@@ -491,6 +491,10 @@ fn dead(error: Option<&Value>) -> Fail {
         fail = fail.details(json!({"failure":error}));
     }
     fail
+}
+
+fn wall_ms(began: std::time::Instant) -> u64 {
+    u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Host time and virtual seconds per host second.

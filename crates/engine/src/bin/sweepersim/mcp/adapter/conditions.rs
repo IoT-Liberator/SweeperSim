@@ -19,12 +19,6 @@ pub(super) fn triple(value: &Value) -> Answer<[f64; 3]> {
     <[f64; 3]>::try_from(v).map_err(|_| invalid("start_pose is [x, y, yaw] in metres and radians"))
 }
 
-/// Event kinds `events_read` can filter by.
-pub(super) const EVENT_KINDS: [&str; 14] = [
-    "bumper", "cliff", "key", "board", "disturbance", "input_applied", "console", "uart", "bus", "fault", "estimate", "log", "link",
-    "loss",
-];
-
 /// Arguments another mode of the same tool uses.
 pub(super) fn only_without(args: &Value, names: &[&str], why: &str) -> Answer<()> {
     match names.iter().find(|n| args.get(**n).is_some()) {

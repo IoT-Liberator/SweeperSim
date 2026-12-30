@@ -7,10 +7,17 @@ use crate::record::{round, Record};
 use serde_json::{json, Map, Value};
 use sweepersim_engine::derived::wrap;
 
-/// Event kinds that can be counted.
-pub const EVENTS: [&str; 13] = [
-    "bumper", "cliff", "key", "board", "disturbance", "input_applied", "console", "uart", "bus", "fault", "log", "link", "loss",
+/// The event kinds of a record: what `events_read` filters by.
+pub const EVENT_KINDS: [&str; 14] = [
+    "bumper", "cliff", "key", "board", "disturbance", "input_applied", "console", "uart", "bus", "fault", "estimate", "log", "link",
+    "loss",
 ];
+
+/// The kinds an assertion can count: all but `estimate`, which samples where
+/// the software believes it is at a fixed rate, so its count says nothing.
+fn counted_kinds() -> impl Iterator<Item = &'static str> {
+    EVENT_KINDS.into_iter().filter(|kind| *kind != "estimate")
+}
 /// Motion below this is standing still.
 const STILL_M: f64 = 0.01;
 const STILL_RAD: f64 = 0.05;
@@ -50,8 +57,8 @@ pub fn validate(asserts: &[Value]) -> Answer<()> {
             "metric" if a.get("op").is_none() || a.get("value").is_none() => {
                 return Err(invalid("a metric assertion needs op and value"))
             }
-            "event" if !EVENTS.iter().any(|e| a["event"] == *e) => {
-                return Err(invalid("no such event kind").hint(format!("Events: {}.", EVENTS.join(", "))))
+            "event" if !counted_kinds().any(|kind| a["event"] == kind) => {
+                return Err(invalid("no such event kind").hint(format!("Events: {}.", counted_kinds().collect::<Vec<_>>().join(", "))))
             }
             "console" if a["console"].as_str().is_none_or(str::is_empty) => {
                 return Err(invalid("a console assertion needs the text to look for"))

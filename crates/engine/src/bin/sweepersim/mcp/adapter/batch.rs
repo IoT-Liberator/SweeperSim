@@ -158,10 +158,8 @@ impl Adapter {
             }
             create.insert("slots".into(), args["slots"].clone());
             create.insert("model".into(), args.get("model").cloned().unwrap_or_else(|| json!(self.models[0].facts.id)));
-            for key in ["link"] {
-                if let Some(value) = args.get(key) {
-                    create.insert(key.into(), value.clone());
-                }
+            if let Some(link) = args.get("link") {
+                create.insert("link".into(), link.clone());
             }
             let mut recipe = self.recipe(&Value::Object(create))?;
             let board = recipe.slots.values().any(|id| self.artifacts.get(id).is_some_and(|a| a.kind != "firmware_library"));
