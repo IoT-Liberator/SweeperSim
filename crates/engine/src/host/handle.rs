@@ -11,6 +11,7 @@
 use super::{pulse::Pulse, session_loop::RobotPlan, store::EventStore};
 use crate::library_runner::stuck_library;
 use crate::waits::Watch;
+use crate::messages::Message;
 use crate::observe::{readouts::Readouts, telemetry::Recorder};
 use crate::processor::{Inspect, Inspected};
 use crate::session::*;
@@ -320,7 +321,7 @@ impl Drop for OwnerExit<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
             let clock = self.shared.status().clock.clone();
-            self.shared.fail(self.backend, "the backend owner panicked".into(), clock);
+            self.shared.fail(self.backend, Message::RunBroke.text(), clock);
         }
         self.shared.finished();
     }

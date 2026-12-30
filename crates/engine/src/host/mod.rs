@@ -49,6 +49,7 @@ pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::description::ImageKind;
 
 use crate::derived::Berth;
+use crate::messages::Message;
 use crate::session::*;
 use crate::description::{ProcessorSpec, Role, Robot, Topology};
 use crate::robot_classes::{class_of, roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
@@ -412,7 +413,7 @@ impl EngineHost {
                 _ => return unsupported("create", "the emulated AP boots from a boot directory or a flash image"),
             }
             let (Some(unicorn), Some(shim)) = (&self.settings.unicorn_library, &self.settings.shim_dir) else {
-                return invalid("emulated sessions need this host's Unicorn library and shim directory");
+                return invalid(Message::WorkerNoEmulator.text());
             };
             let worker = match crate::processor::allwinner_r16::locate(self.settings.unicorn_worker.as_deref()) {
                 Ok(worker) => worker,

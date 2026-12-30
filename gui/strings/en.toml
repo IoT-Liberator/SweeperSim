@@ -152,9 +152,9 @@ in_sync = "in sync"
 out_of_sync = "out of sync"
 lagging = "out of sync"
 simulation_out_of_sync = "Simulation out of sync"
-rapier = { text = "Rapier", comment = "Name of the physics engine, not translated" }
-help = "Synchronisation of the simulated parts. The engine reports one offset for the MCU and the Linux CPU; Rapier has no signal yet."
-summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}, Rapier no signal" }
+rapier = { text = "Physics", comment = "The physics simulation, beside the two processors" }
+help = "Synchronisation of the simulated parts. The offset shown is between the MCU and the Linux CPU; the physics has none of its own to show."
+summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}; no figure for the physics" }
 not_running = "not running"
 
 [telemetry]
@@ -559,7 +559,7 @@ no = "no"
 legend = "Body +X forward, +Y left, +Z up · +g at rest · Suspension + compressed · Bumper + inward"
 help = "Positive: turning left, wheels forward, suspension compressed. Lines in the same lane share a scale."
 keys = "Arrows move one step. Return pins the cursor. Escape leaves."
-rapier = { text = "Rapier · 400 Hz", comment = "Name of the physics engine" }
+rapier = { text = "Physics · 400 Hz", comment = "The rate of the physics simulation" }
 samples = { args = { n = "int" }, plural = "n", one = "{n} sample", other = "{n} samples" }
 history = "Physics history"
 
@@ -741,7 +741,7 @@ reference_scan_interrupted = "Reference scan interrupted"
 cannot_slice_this_mesh = "Cannot slice this mesh"
 incomplete_power_stream = "Incomplete power stream"
 missing_electrical_channels = "Missing electrical channels"
-invalid_tlm2_stream = "Invalid TLM2 stream"
+invalid_tlm2_stream = "The run's recording is damaged, so the power readings have stopped. Stop the run and start a new one."
 missing_house_mesh = "Missing house mesh"
 invalid_floor_geometry = "Invalid floor geometry"
 
@@ -789,6 +789,14 @@ is_firmware = { args = { file = "str" }, text = "{file} is a firmware library, n
 is_registers = { args = { file = "str" }, text = "{file} is a register library, not a firmware library. Use it as a register library." }
 registers_other = { args = { file = "str", processor = "str" }, text = "{file} is not a register library for the {processor} of this robot.", comment = "processor is term.linux_cpu or term.mcu" }
 not_registers = { args = { file = "str" }, text = "{file} does not export sweepersim_register_library_v1_supports, so it is not a register library." }
+
+[engine.worker]
+missing = { args = { file = "str", path = "str", why = "str" }, text = "{file}, the part of SweeperSim that emulates the processor, is not at {path}: {why}. Install SweeperSim again; in a build of your own, build it too." }
+not_a_file = { args = { file = "str", path = "str" }, text = "{path} is not a program; {file} belongs there. Install SweeperSim again." }
+no_emulator = "SweeperSim was not told where its processor emulator is, so this run cannot start. Install SweeperSim again, or give --unicorn-library and --shim-dir."
+
+[engine.run]
+broke = "SweeperSim failed while running this robot. Start the run again."
 
 [engine.wait]
 worker = { args = { file = "str" }, text = "The emulator ({file})", comment = "What a run waits for; {what} below" }

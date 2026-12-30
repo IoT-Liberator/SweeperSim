@@ -110,7 +110,7 @@ impl Default for McuHalf {
 impl McuHalf {
     pub(crate) fn load(opts: &Options, robot: Arc<description::Robot>) -> Result<Self, String> {
         if opts.image.as_os_str().is_empty() {
-            return Err("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE".into());
+            return Err("no flash image is given for the MCU".into());
         }
         let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
         Self::boot(opts, &bytes, robot)

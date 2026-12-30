@@ -17,27 +17,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Where a worker's program `name` is: `explicit` (given by `option`), then the
-/// environment variable `variable`, then next to the running executable (beside
+/// Where a worker's program `name` is: `explicit`, then the environment
+/// variable `variable`, then next to the running executable (beside
 /// `sweepersim` in `target/release`; `Contents/MacOS` in the app bundle).
-pub(crate) fn locate(name: &str, explicit: Option<&Path>, option: &str, variable: &str) -> Result<PathBuf, String> {
+pub(crate) fn locate(name: &str, explicit: Option<&Path>, variable: &str) -> Result<PathBuf, String> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let (path, source) = if let Some(path) = explicit {
-        (path.to_owned(), option)
+    let path = if let Some(path) = explicit {
+        path.to_owned()
     } else if let Some(path) = std::env::var_os(variable) {
-        (PathBuf::from(path), variable)
+        PathBuf::from(path)
     } else {
-        let exe = std::env::current_exe().map_err(|e| format!("cannot locate {file}: {e}"))?;
-        let dir = exe.parent().ok_or_else(|| format!("cannot locate {file} next to {}", exe.display()))?;
-        (dir.join(&file), "next to the executable")
+        // A process that cannot say where it is looks where it was started.
+        std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(&file))).unwrap_or_else(|| (&file).into())
     };
+    let shown = path.display().to_string();
     match std::fs::metadata(&path) {
         Ok(meta) if meta.is_file() => Ok(path),
-        Ok(_) => Err(format!("{file} at {} ({source}) is not a file", path.display())),
-        Err(e) => Err(format!(
-            "{file} not found at {} ({source}): {e}; build the worker or pass {option} PATH",
-            path.display()
-        )),
+        Ok(_) => Err(Message::WorkerNotAFile { file: &file, path: &shown }.text()),
+        Err(e) => Err(Message::WorkerMissing { file: &file, path: &shown, why: &e.to_string() }.text()),
     }
 }
 
@@ -313,5 +310,17 @@ impl Client {
         self.stats.saturated += drains;
         self.status.tx_overflow = 0;
         Ok(reply)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_worker_is_named_with_what_to_do() {
+        let why = locate("sweepersim-some-worker", Some(Path::new("/nowhere/x")), "UNSET").unwrap_err();
+        assert!(why.starts_with("sweepersim-some-worker") && why.contains("/nowhere/x"), "{why}");
+        assert!(why.contains("Install SweeperSim again"), "{why}");
     }
 }

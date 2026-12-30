@@ -71,7 +71,7 @@ const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
 
 /// Where the worker that emulates the chip is.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, String> {
-    super::worker_client::locate(DIRECTORY_PROGRAM, explicit, "--unicorn-worker", "SWEEPERSIM_UNICORN_WORKER")
+    super::worker_client::locate(DIRECTORY_PROGRAM, explicit, "SWEEPERSIM_UNICORN_WORKER")
 }
 
 /// The points every slice reads: what [`Processor::get`] and
