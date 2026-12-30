@@ -113,9 +113,7 @@ running = "Running"
 paused = "Paused"
 stopping = "Stopping"
 stopped = "Stopped"
-finished = "Finished"
 error = "Error"
-output_error = "Output error"
 
 [panel]
 linux_console = "Linux console"
@@ -677,7 +675,6 @@ recording_not_made = { args = { file = "str", why = "str" }, text = "{file} cann
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
 run_failed = "The simulation stopped"
-output = { args = { detail = "str" }, text = "The run's output cannot be read: {detail}" }
 library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
 soft_bodies = { args = { detail = "str" }, text = "The soft bodies cannot be shown ({detail})." }
 csv = { args = { detail = "str" }, text = "The CSV export failed: {detail}" }
@@ -691,7 +688,6 @@ view_unreadable = { args = { file = "str", detail = "str" }, text = "{file} cann
 catalog_format = "The engine lists its robots in another format."
 no_linux_image = "Choose a Linux flash image."
 library_path = "The library path is invalid."
-live_stream = "Cannot read the live stream."
 model = "The robot model cannot be read."
 no_libraries = "Choose the firmware libraries."
 missing_file = { args = { file = "str" }, text = "{file} does not exist." }
