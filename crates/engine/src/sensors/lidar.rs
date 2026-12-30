@@ -204,14 +204,14 @@ impl Lidar {
         })
     }
 
-    /// Load the geometry `spec` names. With a mesh, world z = 0 is the
-    /// highest floor of its floor layer under the axle where the robot
-    /// stands now. A spec that names nothing leaves the grid scene as it is.
     #[cfg(test)]
     pub fn with_ground(self, spec: &GroundSpec) -> Result<Self, Error> {
         self.with_ground_for(spec, crate::description::s50())
     }
 
+    /// Load the geometry `spec` names. With a mesh, world z = 0 is the
+    /// highest floor of its floor layer under the axle where the robot
+    /// stands now. A spec that names nothing leaves the grid scene as it is.
     pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::description::Robot) -> Result<Self, Error> {
         self.cap.clone_from(&robot.cap);
         if spec.is_empty() {

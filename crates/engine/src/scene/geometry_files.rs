@@ -217,16 +217,6 @@ pub struct FloorRegion {
 }
 
 impl Ground {
-    /// Read what `spec` names for this grid, with the world origin at the
-    /// map pose `start`. Nothing named, nothing loaded.
-    ///
-    /// With both a mesh and a surface the mesh owns every surface the robot
-    /// can touch, and the relief only raises or lowers the level floor of
-    /// the mesh's floor layer (see `dynamics`): a surface with platforms,
-    /// thresholds or skirting is refused, since the mesh has its own levels
-    /// and edges, and so is a rug or a drain within reach of a floor face
-    /// that is not level (a riser or a ramp of the floor layer), which the
-    /// floor's shift towards the relief would raise or lower with it.
     #[cfg(test)]
     pub fn load(
         spec: &GroundSpec,
@@ -239,6 +229,16 @@ impl Ground {
         Self::load_for(spec, width, height, cell, grid, start, crate::description::s50())
     }
 
+    /// Read what `spec` names for this grid, with the world origin at the
+    /// map pose `start`. Nothing named, nothing loaded.
+    ///
+    /// With both a mesh and a surface the mesh owns every surface the robot
+    /// can touch, and the relief only raises or lowers the level floor of
+    /// the mesh's floor layer (see `dynamics`): a surface with platforms,
+    /// thresholds or skirting is refused, since the mesh has its own levels
+    /// and edges, and so is a rug or a drain within reach of a floor face
+    /// that is not level (a riser or a ramp of the floor layer), which the
+    /// floor's shift towards the relief would raise or lower with it.
     pub(crate) fn load_for(
         spec: &GroundSpec, width: usize, height: usize, cell: f64, grid: &str,
         start: [f64; 3], robot: &crate::description::Robot,

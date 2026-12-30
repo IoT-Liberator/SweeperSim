@@ -29,7 +29,7 @@ pub(crate) trait SpanWatch: Send {
     fn span(&mut self, now: u64, duty: [f64; 2], pose: [f64; 3], supply_v: Option<f64>);
 }
 
-pub(crate) struct Body {
+pub(crate) struct Motion {
     /// Next physics boundary, and the first one: the span grid.
     pub(crate) next: Option<u64>,
     pub(crate) started: Option<u64>,
@@ -51,7 +51,7 @@ pub(crate) struct Body {
     pub(super) captured: Option<Box<physics::Captured>>,
 }
 
-impl Body {
+impl Motion {
     /// A body whose first span starts at `now`.
     pub(super) fn new(now: u64) -> Self {
         Self {

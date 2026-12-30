@@ -26,7 +26,7 @@ use crate::{
     scene::geometry_files::GroundSpec,
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
 };
-use body::Body;
+use body::Motion;
 #[cfg(test)]
 pub(crate) use body::SpanWatch;
 use std::{collections::VecDeque, sync::Arc};
@@ -132,7 +132,7 @@ pub(crate) struct World {
     /// The physics thread, from the first time the body moves.
     pub(crate) physics: Option<PhysicsHandle>,
     /// The body in motion: its span grid and what is computed ahead.
-    pub(crate) body: Option<Body>,
+    pub(crate) body: Option<Motion>,
     pub(crate) switches: switches_and_keys::SwitchesAndKeys,
     pub(crate) charging: Option<Charging>,
     /// Where a viewer reads this body; one of its own until its owner says.
@@ -266,7 +266,7 @@ impl World {
         let mut changes = Vec::new();
         self.motors = self.connect_motors(now, out, &mut changes);
         self.mean = Default::default();
-        self.body = Some(Body::new(now));
+        self.body = Some(Motion::new(now));
         changes
     }
 
