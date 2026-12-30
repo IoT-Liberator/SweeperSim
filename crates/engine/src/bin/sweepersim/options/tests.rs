@@ -150,3 +150,14 @@ mcu = "library:mcu.so"
         let _ = if text.trim_start().starts_with('{') { json(&text) } else { toml(&text) };
     });
 }
+
+#[test]
+fn a_run_file_that_nests_without_end_is_refused() {
+    let arrays = format!("{{\"a\":{}", "[".repeat(100_000));
+    let objects = "{\"a\":".repeat(100_000);
+    let table = format!("a = {}", "[".repeat(100_000));
+    for text in [arrays, objects] {
+        assert!(json(&text).unwrap_err().contains("too deep"));
+    }
+    assert!(toml(&table).is_err());
+}

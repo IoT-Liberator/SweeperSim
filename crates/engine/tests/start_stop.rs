@@ -89,10 +89,23 @@ fn stop_ends_the_start_of_a_worker_that_never_answers() {
     std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o755)).unwrap();
     let firmware = temp.0.join("mcu.bin");
     std::fs::write(&firmware, answering_image::answering()).unwrap();
+    // A boot directory with just what is read before the worker starts: an
+    // initramfs of one empty `init`.
     let root = temp.0.join("root");
-    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir_all(root.join("app")).unwrap();
+    let mut header = String::from("070701");
+    for field in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0] {
+        header.push_str(&format!("{field:08x}"));
+    }
+    let cpio = [header.as_bytes(), b"init\0\0"].concat();
+    let files: [(&str, &[u8]); 5] =
+        [("Image", &[0; 64]), ("params", &[0; 64]), ("fex.bin", b""), ("app/start", b"true"), ("flat.cpio", &cpio)];
+    for (name, bytes) in files {
+        std::fs::write(root.join(name), bytes).unwrap();
+    }
+    let kernel = Some(root.join("Image"));
     let slots = vec![
-        ("ap", SlotImage::Custom { artifacts: ImageArtifacts::BootDirectory { root, kernel: None } }),
+        ("ap", SlotImage::Custom { artifacts: ImageArtifacts::BootDirectory { root, kernel } }),
         ("mcu", SlotImage::Custom { artifacts: ImageArtifacts::Raw(firmware) }),
     ];
     let host = HostSettings {

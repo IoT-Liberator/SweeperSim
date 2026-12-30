@@ -71,7 +71,7 @@ static COUNTING: Counting = Counting;
 
 /// What `work` returns, and the most bytes this thread held during it beyond
 /// what it held before.
-pub(crate) fn peak<T>(work: impl FnOnce() -> T) -> (T, usize) {
+pub fn peak<T>(work: impl FnOnce() -> T) -> (T, usize) {
     let before = HELD.get();
     MOST.set(before);
     let done = work();

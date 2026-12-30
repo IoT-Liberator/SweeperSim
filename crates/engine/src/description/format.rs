@@ -106,36 +106,72 @@ fn has(parent: &str, child: &str) -> bool {
     ELEMENTS.iter().any(|(name, list)| *name == parent && list.split_ascii_whitespace().any(|e| e == child))
 }
 
-/// The elements of `model` that nothing reads, each by its path.
+/// No description nests this deep; what lies below is not looked at.
+const DEEPEST: usize = 32;
+/// The most elements one call names.
+const MOST: usize = 100;
+
+/// An element and its ancestors up to `model`, as `tag name/sim:tag`.
+fn path(element: Node<'_, '_>, model: Node<'_, '_>) -> String {
+    let steps = element.ancestors().take_while(|node| *node != model).map(|node| {
+        let tag = node.tag_name().name();
+        match (node.tag_name().namespace() == Some(SIM), node.attribute("name")) {
+            (true, _) => format!("sim:{tag}"),
+            (false, Some(own)) => format!("{tag} {own}"),
+            (false, None) => tag.to_string(),
+        }
+    });
+    let mut steps: Vec<String> = steps.collect();
+    steps.reverse();
+    steps.join("/")
+}
+
+/// The elements of `model` that nothing reads, each by its path, in the file's
+/// order.
 pub(crate) fn unread(model: Node<'_, '_>) -> Vec<String> {
     let mut found = Vec::new();
     // Without recursion: a file of a user may nest without end.
-    let mut open = vec![(model, String::from("model"), false, String::new())];
-    while let Some((node, name, surface, path)) = open.pop() {
+    let mut open = vec![(model, 0, false)];
+    while let Some((node, depth, surface)) = open.pop() {
+        let own = node.tag_name().name();
+        let name = if depth == 0 {
+            "model".to_string()
+        } else if node.tag_name().namespace() == Some(SIM) {
+            format!("sim:{own}")
+        } else {
+            own.to_string()
+        };
         let chosen = NAMED_BY_THE_FILE.contains(&name.as_str());
         for child in node.children().filter(Node::is_element) {
             let tag = child.tag_name().name();
-            let sim = child.tag_name().namespace() == Some(SIM);
-            let label = if sim { format!("sim:{tag}") } else { tag.to_string() };
-            let shown = match child.attribute("name") {
-                Some(own) if !sim => format!("{label} {own}"),
-                _ => label.clone(),
-            };
-            let at = if path.is_empty() { shown } else { format!("{path}/{shown}") };
             let known = if surface {
                 matches!(tag, "mu_static" | "mu_kinetic")
             } else if name.starts_with("sim:") {
                 chosen || has(&name, tag)
             } else {
-                !sim || has(&name, tag)
+                child.tag_name().namespace() != Some(SIM) || has(&name, tag)
             };
-            if known {
-                open.push((child, label, name == "sim:floor_friction", at));
-            } else {
-                found.push((child.range().start, at));
+            if !known {
+                found.push(child);
+            } else if depth < DEEPEST {
+                open.push((child, depth + 1, name == "sim:floor_friction"));
             }
         }
     }
-    found.sort();
-    found.into_iter().map(|(_, at)| at).collect()
+    found.sort_by_key(|node| node.range().start);
+    found.into_iter().take(MOST).map(|node| path(node, model)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_description_that_nests_without_end_takes_no_more_than_it_holds() {
+        let text = format!("<m>{}{}<sim:x xmlns:sim=\"{SIM}\"/></m>", "<a>".repeat(20_000), "</a>".repeat(20_000));
+        let document = roxmltree::Document::parse(&text).unwrap();
+        let (named, peak) = sweepersim_mutated_input::peak(|| unread(document.root_element()));
+        assert_eq!(named, ["sim:x"]);
+        assert!(peak < 1 << 20, "{peak}");
+    }
 }

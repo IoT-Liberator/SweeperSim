@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub use memory::peak;
 pub use mutate::Rng;
 pub use overlay::Overlay;
 
