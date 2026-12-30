@@ -2,7 +2,6 @@
 //! Virtualised ARM guests with the simulator's own devices and clock. No
 //! Unicorn and no GPL code; see this crate's README.md.
 
-pub mod pl011;
 pub mod fdt;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod hvf;
@@ -10,6 +9,7 @@ pub mod hvf;
 pub mod kvm;
 pub mod linux;
 pub mod machine;
+pub mod pl011;
 pub mod rk3308;
 pub mod serve;
 pub mod watchdog;
