@@ -11,7 +11,7 @@ use crate::{
     engine_run::{Command, Update},
     opening::{play, Opening, Play},
     recording::Capture,
-    refresh::Stands,
+    refresh::{Shown, Stands},
     settings::Settings,
 };
 use std::{fs, path::PathBuf};
@@ -517,6 +517,35 @@ fn an_app_that_draws_the_scene_itself_takes_no_mesh() {
         assert_eq!(!opened.mesh.unwrap().is_empty(), drawn);
         end(&mut opened.session);
     }
+}
+
+#[test]
+fn what_is_replaced_is_drawn_again_though_its_length_and_end_are_as_before() {
+    let mut s = bench();
+    let ray = |bin| RayRow {
+        ns: 7,
+        bin,
+        ..RayRow::default()
+    };
+    let news = |bin, x| News {
+        scan: Some(vec![ray(bin)]),
+        trail: Some(vec![[x, 0.], [1., 1.]]),
+        ..News::default()
+    };
+    s.take(news(1, 0.));
+    for (scan, trail) in [(2, 0.), (1, 0.5)] {
+        s.take(news(1, 0.));
+        let before = Shown::of(&s);
+        s.take(news(scan, trail));
+        assert!(before != Shown::of(&s), "{scan} {trail}");
+    }
+    let before = Shown::of(&s);
+    s.take(News {
+        soft: Some(Vec::new()),
+        ..News::default()
+    });
+    assert!(before != Shown::of(&s));
+    end(&mut s);
 }
 
 #[test]

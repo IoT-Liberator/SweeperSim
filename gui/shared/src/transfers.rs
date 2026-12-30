@@ -27,6 +27,8 @@ pub(crate) struct Transfers {
     /// The spans (the run's ticks) that hold no transfers: the run was not
     /// asked for them, or they were lost.
     pub gaps: Vec<(u64, Option<u64>)>,
+    /// How often the spans have changed.
+    pub gap_revision: u64,
 }
 
 /// The channel of the pin `name`, which is `slot.pin` or the pin alone; none
@@ -94,6 +96,7 @@ impl Transfers {
 
     /// Note that the transfers from the tick `from` to `to` are lost.
     pub(crate) fn lost(&mut self, from: u64, to: u64) {
+        self.gap_revision += 1;
         let at = self.gaps.partition_point(|gap| gap.0 <= from);
         self.gaps.insert(at, (from, Some(to.max(from))));
         // Spans that meet are one.
@@ -111,13 +114,14 @@ impl Transfers {
     pub(crate) fn mark_tracing(&mut self, on: bool, now: u64) {
         match self.gaps.last_mut() {
             Some(gap) if on && gap.1.is_none() => gap.1 = Some(now.max(gap.0)),
-            Some(gap) if !on && gap.1.is_none() => {}
+            Some(gap) if !on && gap.1.is_none() => return,
             last if !on => {
                 let from = last.and_then(|g| g.1).unwrap_or(0).max(now);
                 self.gaps.push((from, None));
             }
-            _ => {}
+            _ => return,
         }
+        self.gap_revision += 1;
     }
 
     /// The tick of the newest transfer.

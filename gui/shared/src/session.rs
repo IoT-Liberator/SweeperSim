@@ -43,6 +43,20 @@ const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
 /// How long a panel key is held.
 const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
 
+/// How often each of what a run tells whole has been replaced, so that a view
+/// sees by a number whether it has to draw or copy it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Revisions {
+    pub trail: u64,
+    pub scan: u64,
+    pub soft: u64,
+    pub live: u64,
+    pub counters: u64,
+    /// The counters and what is said beside them, [`Session::core`].
+    pub core: u64,
+    pub registers: u64,
+}
+
 pub struct Session {
     engine: EngineRun,
     news: Inbox,
@@ -76,6 +90,7 @@ pub struct Session {
     /// Where the light has ended since the start, while the view shows it.
     pub cloud: PointCloud,
     pub trail: Vec<[f64; 2]>,
+    pub revisions: Revisions,
     /// The names that rows give by number: signals, channels.
     names: [Vec<String>; 2],
     /// Physics samples, and rows of everything else told, that were lost.
@@ -229,6 +244,7 @@ impl Session {
             rays: Vec::new(),
             cloud,
             trail: Vec::new(),
+            revisions: Revisions::default(),
             names: Default::default(),
             samples_lost: 0,
             events_lost: 0,
@@ -565,13 +581,16 @@ impl Session {
         self.motion.take(&news.physics);
         if let Some(trail) = news.trail {
             self.trail = trail;
+            self.revisions.trail += 1;
         }
         if let Some(rays) = news.scan {
             self.rays = rays;
+            self.revisions.scan += 1;
         }
         self.map.take(news.map, news.path);
         if let Some(soft) = news.soft {
             self.soft = soft;
+            self.revisions.soft += 1;
         }
         for t in news.truth {
             self.motion
@@ -584,6 +603,7 @@ impl Session {
                 self.sensed = Some(live);
             } else {
                 self.live = live;
+                self.revisions.live += 1;
             }
         }
         let bench_moved = news.mcu.is_some() && bench;
@@ -592,9 +612,11 @@ impl Session {
         }
         if bench && (bench_moved || news.live.is_some()) {
             self.live = mcu_live::live_row(&self.mcu, self.sensed.as_ref());
+            self.revisions.live += 1;
         }
         if let Some(registers) = news.registers {
             self.registers = registers;
+            self.revisions.registers += 1;
         }
         if bench {
             self.live.rays = self.rays.len() as u64;
@@ -605,11 +627,16 @@ impl Session {
         }
         if let Some(counters) = news.counters {
             self.counters = counters;
+            self.revisions.counters += 1;
         }
         if let Some(progress) = news.progress {
             self.progress = progress;
         }
-        self.core = self.counted();
+        let core = self.counted();
+        if core != self.core {
+            self.core = core;
+            self.revisions.core += 1;
+        }
     }
 
     /// The state of an MCU alone. A row tells why the chip halted, and the
@@ -687,6 +714,7 @@ impl Session {
         if self.paused && self.config.bench() {
             self.send(Command::Input(Input::place(x, y, yaw)));
             self.trail.clear();
+            self.revisions.trail += 1;
             self.motion.clear_coverage();
         }
     }
