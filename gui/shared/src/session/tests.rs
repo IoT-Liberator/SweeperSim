@@ -174,6 +174,66 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
     s.verify_recording(false).unwrap();
 }
 
+/// Who else on the computer may read or change `file`.
+#[cfg(unix)]
+fn rights(file: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(file).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn where_all_runs_are_kept_each_has_its_two_files_for_the_owner_alone() {
+    let dir = Scratch::new();
+    let folder = dir.file("recordings");
+    crate::paths::keep_all_in(&folder);
+    for _ in 0..11 {
+        let (mut capture, record) = Capture::create(&libraries()).unwrap();
+        assert!(record.is_some());
+        capture.started = true;
+    }
+    let files: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    for kind in ["tlm", "jsonl"] {
+        let of_the_kind = files.iter().filter(|file| {
+            let name = file.file_name().unwrap().to_string_lossy();
+            name.starts_with("linux-") && file.extension().is_some_and(|k| k == kind)
+        });
+        assert_eq!(of_the_kind.count(), 11, "{kind}: {files:?}");
+    }
+    #[cfg(unix)]
+    {
+        assert_eq!(rights(&folder), 0o700);
+        for file in &files {
+            assert_eq!(rights(file), 0o600, "{file:?}");
+        }
+    }
+
+    let mut s = Session::start(libraries()).unwrap();
+    let log = s.log_file().unwrap();
+    assert!(log.starts_with(&folder), "{log:?}");
+    wait(&mut s, |s| s.live.sequence > 0);
+    end(&mut s);
+    assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+    s.verify_recording(false).unwrap();
+
+    // Without its files there is no run.
+    let taken = dir.file("taken");
+    fs::write(&taken, "").unwrap();
+    crate::paths::keep_all_in(&taken);
+    let refused = Session::start(libraries()).err().unwrap();
+    assert!(refused.contains("taken"), "{refused}");
+}
+
+#[test]
+fn a_log_nobody_asked_for_is_for_the_owner_alone() {
+    let (mut capture, _) = Capture::create(&libraries()).unwrap();
+    #[cfg(unix)]
+    assert_eq!(rights(&capture.events_path().unwrap()), 0o600);
+    capture.started = false;
+}
+
 /// Nothing is copied while the view does not show it, and all of it comes when
 /// it does, after the end too.
 #[test]

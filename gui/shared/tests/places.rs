@@ -2,7 +2,9 @@
 //! An app whose files lie apart from its program says where, as a macOS bundle
 //! does. The places are the process's, so this test is a program of its own.
 use std::{fs, path::PathBuf, thread, time::Duration};
-use sweepersim_gui_shared::{library, scenes, set_places, viewer, Places, Session, Settings};
+use sweepersim_gui_shared::{
+    library, scenes, set_places, viewer, Keep, Places, Recordings, Session, Settings,
+};
 
 #[path = "../../../crates/engine/tests/common/files.rs"]
 #[allow(dead_code)]
@@ -20,7 +22,10 @@ fn the_files_are_taken_from_where_the_app_says() {
     set_places(Places {
         resources: resources.clone(),
         libraries: libraries.clone(),
-        recordings: recordings.clone(),
+        recordings: Recordings {
+            folder: recordings.clone(),
+            keep: Keep::Newest(10),
+        },
     });
     assert!(scenes()
         .iter()

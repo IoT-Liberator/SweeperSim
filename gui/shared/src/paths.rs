@@ -12,8 +12,24 @@ pub struct Places {
     pub resources: PathBuf,
     /// The example libraries, and the ARM emulator with its shims.
     pub libraries: PathBuf,
-    /// Where the events of a run go that no recording was chosen for.
-    pub recordings: PathBuf,
+    pub recordings: Recordings,
+}
+
+/// Where the files go of a run that no recording was chosen for, and what of
+/// them stays.
+#[derive(Clone, Debug)]
+pub struct Recordings {
+    pub folder: PathBuf,
+    pub keep: Keep,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Keep {
+    /// The events of the newest this many runs. A run goes on without its file.
+    Newest(usize),
+    /// The events and the telemetry of every run but a bench's, and no run
+    /// without them.
+    All,
 }
 
 static PLACES: OnceLock<Places> = OnceLock::new();
@@ -80,21 +96,45 @@ pub fn output() -> PathBuf {
         .unwrap()
         .to_owned()
 }
-/// Where the events of a run go that no recording was chosen for:
-/// `SWEEPERSIM_RECORDINGS_DIR`, else the user's application data.
-pub(crate) fn recordings() -> PathBuf {
+#[cfg(test)]
+thread_local! {
+    /// What the running test keeps its recordings in, in place of the app's.
+    static KEPT_BY_TEST: std::cell::RefCell<Option<Recordings>> = Default::default();
+}
+
+/// Keep all recordings in `folder` until the thread of the test ends.
+#[cfg(test)]
+pub(crate) fn keep_all_in(folder: &Path) {
+    KEPT_BY_TEST.set(Some(Recordings {
+        folder: folder.to_owned(),
+        keep: Keep::All,
+    }));
+}
+
+/// What the app set; else the newest few logs in `SWEEPERSIM_RECORDINGS_DIR`,
+/// else in the user's application data.
+pub(crate) fn recordings() -> Recordings {
     let set = |name| {
         std::env::var_os(name)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
+    // An hour's run fills some 100 MB.
+    let newest = |folder| Recordings {
+        folder,
+        keep: Keep::Newest(10),
+    };
+    #[cfg(test)]
+    if let Some(kept) = KEPT_BY_TEST.with_borrow(Clone::clone) {
+        return kept;
+    }
     if cfg!(test) {
-        return std::env::temp_dir().join("sweepersim-test-recordings");
+        return newest(std::env::temp_dir().join("sweepersim-test-recordings"));
     }
     if let Some(places) = places() {
         return places.recordings.clone();
     }
-    set("SWEEPERSIM_RECORDINGS_DIR").unwrap_or_else(|| {
+    newest(set("SWEEPERSIM_RECORDINGS_DIR").unwrap_or_else(|| {
         let data = if cfg!(windows) {
             set("LOCALAPPDATA")
         } else {
@@ -102,7 +142,7 @@ pub(crate) fn recordings() -> PathBuf {
         };
         data.unwrap_or_else(std::env::temp_dir)
             .join("sweepersim/recordings")
-    })
+    }))
 }
 pub fn example() -> PathBuf {
     root().join("scenes").join("bathroom").join("bathroom.json")

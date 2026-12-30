@@ -122,7 +122,10 @@ mod tests {
         let host = mac_host(Some(&Places {
             resources: bundle.join("Resources"),
             libraries: bundle.join("Frameworks"),
-            recordings: "recordings".into(),
+            recordings: crate::Recordings {
+                folder: "recordings".into(),
+                keep: crate::Keep::All,
+            },
         }));
         let libraries = bundle.join("Frameworks");
         assert_eq!(

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The files a run is recorded into: the engine's telemetry where the settings
 //! ask for it, and beside it the run's events, as the command line writes them.
-use crate::{err, settings::Settings, strings as s, Result};
+//! Only the owner of the computer reads what is made here.
+use crate::{err, settings::Settings, strings as s, Keep, Result};
 use std::{
     fs,
     io::{self, BufWriter, Read, Seek, SeekFrom},
@@ -39,9 +40,6 @@ pub(crate) fn check_free(telemetry: &Path) -> Result<()> {
     }
 }
 
-/// How many logs of its own the program keeps; an hour's run fills some 100 MB.
-const OWN_LOGS: usize = 10;
-
 /// Removes the program's own logs in `folder` but the newest `count`.
 fn keep_newest(folder: &Path, count: usize) {
     let Ok(entries) = fs::read_dir(folder) else {
@@ -63,12 +61,20 @@ fn keep_newest(folder: &Path, count: usize) {
     }
 }
 
-/// A new events file of the program's own, if the folder takes one. A run is
-/// not refused for want of a log nobody asked for.
-fn own_log() -> Option<(PathBuf, fs::File)> {
-    let folder = crate::paths::recordings();
-    fs::create_dir_all(&folder).ok()?;
-    keep_newest(&folder, OWN_LOGS - 1);
+/// Make `folder` and what leads to it.
+fn make_folder(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
+}
+
+/// A new events file of the program's own among the newest `count`, if the
+/// folder takes one. A run is not refused for want of a log nobody asked for.
+fn own_log(folder: &Path, count: usize) -> Option<(PathBuf, fs::File)> {
+    make_folder(folder).ok()?;
+    keep_newest(folder, count.saturating_sub(1));
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?;
@@ -79,6 +85,24 @@ fn own_log() -> Option<(PathBuf, fs::File)> {
     ));
     let file = create(&path).ok()?;
     Some((path, file))
+}
+
+/// The telemetry file of a run that is kept with all others, named by a random
+/// UUID as the macOS app has named them.
+fn kept_file(folder: &Path) -> Result<PathBuf> {
+    make_folder(folder)
+        .map_err(|e| s::error_recording_not_made(&folder.display().to_string(), &e.to_string()))?;
+    // Each new state has keys of its own, from the system's random numbers.
+    let random = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0);
+    let (a, b) = (random(), random());
+    Ok(folder.join(format!(
+        "linux-{:08X}-{:04X}-4{:03X}-{:04X}-{:012X}.tlm",
+        a >> 32,
+        (a >> 16) & 0xffff,
+        a & 0xfff,
+        (b >> 48) & 0x3fff | 0x8000,
+        b & 0xffff_ffff_ffff
+    )))
 }
 
 /// The files of a run's recording, made before it starts and removed again if
@@ -106,22 +130,28 @@ impl Drop for Capture {
     }
 }
 
+/// A new file; never one that is there, or what a link points to.
 fn create(path: &Path) -> Result<fs::File> {
-    fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(path)
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::AlreadyExists => there_already(path),
-            _ => s::error_recording_not_made(&path.display().to_string(), &e.to_string()),
-        })
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path).map_err(|e| match e.kind() {
+        io::ErrorKind::AlreadyExists => there_already(path),
+        _ => s::error_recording_not_made(&path.display().to_string(), &e.to_string()),
+    })
 }
 
 impl Capture {
     /// Make the new files where ones are asked for.
     pub(crate) fn create(config: &Settings) -> Result<(Self, Option<Recording>)> {
         let power = config.board() && config.power;
-        let path = config.record.clone();
+        let own = crate::paths::recordings();
+        let mut path = config.record.clone();
+        // Where all runs are kept, one that no file was chosen for has its own.
+        if path.as_os_str().is_empty() && own.keep == Keep::All && !config.bench() {
+            path = kept_file(&own.folder)?;
+        }
         let (mut record, mut events, mut log) = (None, None, None);
         if !path.as_os_str().is_empty() {
             let file = create(&path)?;
@@ -132,7 +162,10 @@ impl Capture {
             log = Some(events_file(&path));
             record = Some(Recording { file, power });
         } else if !config.bench() {
-            if let Some((path, file)) = own_log() {
+            let Keep::Newest(count) = own.keep else {
+                unreachable!("all runs but a bench's have a file")
+            };
+            if let Some((path, file)) = own_log(&own.folder, count) {
                 (log, events) = (Some(path), Some(file));
             }
         }
