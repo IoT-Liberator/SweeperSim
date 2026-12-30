@@ -929,7 +929,7 @@ fn attach_clearance_uses_the_board_profiles_collision_height() {
     let regular = attach(crate::description::s50().clone());
     std::fs::remove_file(soft).unwrap();
     regular.unwrap();
-    assert_eq!(result.unwrap_err(), "scene start overlaps obstacle or boundary");
+    assert_eq!(result.unwrap_err().to_string(), "scene start overlaps obstacle or boundary");
 }
 
 #[test]
@@ -958,7 +958,7 @@ fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
     bench.drive(0.0, 0.0);
     // The shell would reach into the box.
     let refused = bench.attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &ground).unwrap_err();
-    assert_eq!(refused, "scene start overlaps obstacle or boundary");
+    assert_eq!(refused.to_string(), "scene start overlaps obstacle or boundary");
     assert!(!bench.world.has_room());
     // Clear of it, the scene attaches; the grid alone has no such check.
     bench.attach_scene((40, 40, 0.05), &grid, [0.6, 1.0, 0.0], None, &ground).unwrap();

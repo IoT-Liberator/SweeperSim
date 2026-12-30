@@ -15,6 +15,7 @@
 //! while the AP executes the slice, and the two exchange bytes only at the
 //! slice boundary, so AP bytes reach the MCU one slice (0.5 ms) later.
 
+use sweepersim_error::Error;
 use super::{
     link::{ApInputs, FromMcu, Mcu},
     linux::{Config, Listener, LinuxHalf, Pressed, Publish, Report, KEY_MS, MCU_BOOT, QUANTUM},
@@ -30,8 +31,8 @@ use std::time::{Duration, Instant};
 const PEER_QUANTUM: u64 = 48_000;
 
 /// Opens what stands in the MCU's place and hands it the run's telemetry.
-pub(super) trait OpenMcu: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, String> {}
-impl<F: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, String>> OpenMcu for F {}
+pub(super) trait OpenMcu: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, Error> {}
+impl<F: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, Error>> OpenMcu for F {}
 
 pub(super) struct Halves {
     pub(super) linux: LinuxHalf,
@@ -65,7 +66,7 @@ impl Halves {
         publish: Publish,
         recorder: Option<Telemetry>,
         open_mcu: impl OpenMcu,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let (linux, recorder) = LinuxHalf::open(config, recorder)?;
         let mcu = open_mcu(recorder)?;
         let mut halves = Self::of(linux, mcu, config.parallel);
@@ -95,7 +96,7 @@ impl Halves {
     }
 
     /// One slice, with what is due before it; `false` when the run is over.
-    pub(super) fn turn(&mut self, out: &mut Listener) -> Result<bool, String> {
+    pub(super) fn turn(&mut self, out: &mut Listener) -> Result<bool, Error> {
         if !self.linux.begin_turn(&mut self.next_progress, out)? {
             return Ok(false);
         }
@@ -135,7 +136,7 @@ impl Halves {
     /// Run the AP over one slice and take in what it sent. In parallel mode the
     /// MCU starts on the interval as soon as the AP says it may. `Some`: the AP
     /// slept, and skipped that many ticks.
-    fn quantum(&mut self, out: &mut Listener) -> Result<Option<u64>, String> {
+    fn quantum(&mut self, out: &mut Listener) -> Result<Option<u64>, Error> {
         if self.linux.begin_slice()? && self.parallel {
             // From here to the next slice boundary both processors run.
             self.launch()?;
@@ -155,7 +156,7 @@ impl Halves {
     }
 
     /// Run the MCU for `ticks` of the AP's clock ahead of `from`, and wait.
-    fn request(&mut self, ticks: u64, rx: ApInputs, out: &mut Listener) -> Result<FromMcu, String> {
+    fn request(&mut self, ticks: u64, rx: ApInputs, out: &mut Listener) -> Result<FromMcu, Error> {
         let table = self.linux.scanner_table();
         let began = Instant::now();
         let frame = self.mcu.step(ticks, rx, table)?;
@@ -165,7 +166,7 @@ impl Halves {
         Ok(frame)
     }
 
-    fn open_link(&mut self, out: &mut Listener) -> Result<(), String> {
+    fn open_link(&mut self, out: &mut Listener) -> Result<(), Error> {
         // The MCU finishes its own reset before the AP opens the port.
         let now = self.linux.ticks();
         let boot = self.request(MCU_BOOT, ApInputs::default(), out)?;
@@ -174,7 +175,7 @@ impl Halves {
 
     /// Bring the MCU up to the AP's committed time, or as close as the coupling
     /// asks; `force`: to it.
-    fn advance(&mut self, force: bool, out: &mut Listener) -> Result<(), String> {
+    fn advance(&mut self, force: bool, out: &mut Listener) -> Result<(), Error> {
         if self.parallel {
             return self.settle(force, out);
         }
@@ -186,7 +187,7 @@ impl Halves {
 
     /// Serial coupling. Returns the report that carries new observations, if
     /// the MCU moved.
-    fn step_in_turn(&mut self, force: bool, out: &mut Listener) -> Result<Option<FromMcu>, String> {
+    fn step_in_turn(&mut self, force: bool, out: &mut Listener) -> Result<Option<FromMcu>, Error> {
         if self.linux.mcu_at().is_none() {
             self.open_link(out)?;
         }
@@ -228,7 +229,7 @@ impl Halves {
 
     /// Parallel coupling. Wait for the interval the MCU ran beside the last
     /// AP slice.
-    fn collect(&mut self, out: &mut Listener) -> Result<(), String> {
+    fn collect(&mut self, out: &mut Listener) -> Result<(), Error> {
         if !self.flying {
             return Ok(());
         }
@@ -253,7 +254,7 @@ impl Halves {
     /// the next interval. After an idle jump it is behind by the whole jump,
     /// and the AP may not continue without what the MCU sent meanwhile.
     /// `exact` is for a key press, which must land at the AP's time.
-    fn settle(&mut self, exact: bool, out: &mut Listener) -> Result<(), String> {
+    fn settle(&mut self, exact: bool, out: &mut Listener) -> Result<(), Error> {
         if self.linux.mcu_at().is_none() {
             self.open_link(out)?;
         }
@@ -269,7 +270,7 @@ impl Halves {
             if last - now <= QUANTUM {
                 return Ok(());
             }
-            return Err("the MCU was started past the AP clock".into());
+            return Err(Error::fault("the MCU was started past the AP clock"));
         }
         let waiting = self.linux.written();
         // Even a zero-duration interval can carry multiple PA12 edges.
@@ -293,13 +294,13 @@ impl Halves {
     /// read after the slice. It takes the bytes the AP wrote in earlier
     /// slices; the ones from this slice follow with the next interval, so
     /// neither side needs anything the other has not finished.
-    fn launch(&mut self) -> Result<(), String> {
+    fn launch(&mut self) -> Result<(), Error> {
         let Some(last) = self.linux.mcu_at() else {
             return Ok(());
         };
         let now = self.linux.ticks();
         if self.flying || last > now {
-            return Err("the MCU was not settled before the AP slice".into());
+            return Err(Error::fault("the MCU was not settled before the AP slice"));
         }
         let end = now + self.next_step();
         let pending = self.linux.take_written(last);
@@ -314,7 +315,7 @@ impl Halves {
     }
 
     /// Press panel key `A`, `B` or `C` now; the report is taken in as any.
-    fn press(&mut self, key: char, out: &mut Listener) -> Result<FromMcu, String> {
+    fn press(&mut self, key: char, out: &mut Listener) -> Result<FromMcu, Error> {
         let frame = self.mcu.button(key, KEY_MS)?;
         self.linux.note(&frame, out)?;
         self.linux.trace(&frame, out)?;
@@ -322,7 +323,7 @@ impl Halves {
     }
 
     /// Press panel key `A`, `B` or `C`, and say whether the robot took it.
-    pub(super) fn key(&mut self, key: char, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn key(&mut self, key: char, out: &mut Listener) -> Result<(), Error> {
         self.advance(true, out)?;
         let frame = self.press(key, out)?;
         self.linux.receive(&frame, out)?;
@@ -333,7 +334,7 @@ impl Halves {
     }
 
     /// The scheduled Start/Clean press of an unattended run.
-    fn press_clean(&mut self, out: &mut Listener) -> Result<(), String> {
+    fn press_clean(&mut self, out: &mut Listener) -> Result<(), Error> {
         // Commit the residual AP interval before changing the GPIO.
         self.advance(true, out)?;
         let at = self.linux.seconds_now();
@@ -352,9 +353,9 @@ impl Halves {
                 self.linux.clean = Some(acked);
             }
             Err(error) => {
-                self.linux.tell(out, Report::CleanPressed { at, outcome: Err(error.clone()) })?;
+                self.linux.tell(out, Report::CleanPressed { at, outcome: Err(error.to_string()) })?;
                 self.linux.clean = Some(false);
-                self.linux.clean_error = Some(error);
+                self.linux.clean_error = Some(error.to_string());
             }
         }
         // The key reaching the GPIO does not establish movement; the run
@@ -367,7 +368,7 @@ impl Halves {
 
     /// Change the world or a part as `spec` says; `ending`: undo what had a
     /// duration.
-    pub(super) fn disturb(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn disturb(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), Error> {
         let change = self.linux.disturbance(spec, ending)?;
         // Before the link opens there is no interval to close, and opening it
         // here would shift the link.
@@ -380,22 +381,22 @@ impl Halves {
 
     /// Read the MCU without changing it, or how the run is sliced: a report of
     /// an interval that runs beside the AP is kept for the next slice.
-    pub(super) fn inspect(&mut self, what: Inspect) -> Result<Inspected, String> {
+    pub(super) fn inspect(&mut self, what: Inspect) -> Result<Inspected, Error> {
         if self.flying && self.held.is_none() {
             self.held = Some(self.mcu.finish()?);
         }
-        self.mcu.inspect(what)?.inspected.unwrap_or_else(|| Err("no answer".into()))
+        self.mcu.inspect(what)?.inspected.unwrap_or_else(|| Err(Error::fault("no answer")))
     }
 
     /// After the last slice: the MCU's last interval, the totals and, after an
     /// automatic press, how the run came out.
-    pub(super) fn land(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn land(&mut self, out: &mut Listener) -> Result<(), Error> {
         let landed = self.collect(out);
         self.linux.land(landed, out)
     }
 
     /// Account for the link even when the run failed.
-    pub(super) fn summary(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn summary(&mut self, out: &mut Listener) -> Result<(), Error> {
         self.linux.summary(out)?;
         if !self.parallel {
             return Ok(());

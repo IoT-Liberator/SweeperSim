@@ -8,6 +8,7 @@
 //! revision that says whether it changed. Reading them never waits for the run,
 //! and a run waits for none of them.
 
+use sweepersim_error::{Context, Error};
 use crate::{
     host::{rows::*, verdict, Closing, EventFile},
     host::{derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
@@ -40,7 +41,7 @@ fn record(
     session: &Handle,
     key: SessionKey,
     end: Option<VirtualTime>,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     let mut news = 0;
     while let Some(now) = session.shared().pulse.wait(news) {
         news = now;
@@ -48,13 +49,13 @@ fn record(
     }
     file.take(session, key, |_| {})?;
     let closing = Closing::of(session, key);
-    let report = closing.info.as_ref().and_then(|info| info.last_stop.clone()).ok_or("the run ended without a report")?;
+    let report = closing.info.as_ref().and_then(|info| info.last_stop.clone()).ok_or_else(|| Error::fault("the run ended without a report"))?;
     let lost = file.counts().1;
     let (code, message) = verdict(&report, end, lost);
-    file.end(key, &closing, Some(&report), (code, &message)).map_err(|e| format!("writing events: {e}"))?;
+    file.end(key, &closing, Some(&report), (code, &message)).context("writing events")?;
     match lost {
         0 => Ok(()),
-        _ => Err(format!("{lost} events were lost before the recording took them")),
+        _ => Err(Error::fault(format!("{lost} events were lost before the recording took them"))),
     }
 }
 
@@ -115,7 +116,7 @@ pub struct AppSession {
     map: crate::host::MapRequest,
     telemetry: Mutex<Option<telemetry::Writer>>,
     /// Writes the recording of the run's events.
-    events: Mutex<Option<JoinHandle<Result<(), String>>>>,
+    events: Mutex<Option<JoinHandle<Result<(), Error>>>>,
     /// Where the run stood when it was stopped.
     ended: Mutex<Option<RunState>>,
     /// The run towards a [`Milestone`], while one may be under way.
@@ -144,12 +145,12 @@ fn sentence(error: &SessionError) -> String {
 }
 
 trait Sentence<T> {
-    fn sentence(self) -> Result<T, String>;
+    fn sentence(self) -> Result<T, Error>;
 }
 
 impl<T> Sentence<T> for SessionResult<T> {
-    fn sentence(self) -> Result<T, String> {
-        self.map_err(|error| sentence(&error))
+    fn sentence(self) -> Result<T, Error> {
+        self.map_err(|error| Error::refused(sentence(&error)).caused_by(error))
     }
 }
 
@@ -160,7 +161,7 @@ impl AppSession {
         robot: &str,
         scene: PathBuf,
         slots: BTreeMap<SlotId, SlotImage>,
-    ) -> Result<SessionConfig, String> {
+    ) -> Result<SessionConfig, Error> {
         Ok(SessionConfig {
             robot: crate::host::robot_model(Some(robot))?,
             scene: SceneConfig { asset: scene, start: StartPose::Dock },
@@ -177,7 +178,7 @@ impl AppSession {
     }
 
     /// Make and validate a session, without starting it.
-    pub fn open(config: SessionConfig, host: HostSettings, record: Option<Recording>) -> Result<Self, String> {
+    pub fn open(config: SessionConfig, host: HostSettings, record: Option<Recording>) -> Result<Self, Error> {
         stuck_library::check()?;
         crate::warmup::enable();
         let robot = config.robot.id.clone();
@@ -468,11 +469,11 @@ impl AppSession {
         lock(&self.ended).clone()
     }
 
-    fn info(&self) -> Result<SessionInfo, String> {
+    fn info(&self) -> Result<SessionInfo, Error> {
         self.session.info().sentence()
     }
 
-    pub fn state(&self) -> Result<RunState, String> {
+    pub fn state(&self) -> Result<RunState, Error> {
         if let Some(ended) = self.ended() {
             return Ok(ended);
         }
@@ -487,25 +488,25 @@ impl AppSession {
     /// Record the run into `out`, as the command line writes its output of an
     /// untraced run, whether this one is traced or not. It is asked before the
     /// start, and closed by [`stop`](Self::stop).
-    pub fn record_events(&self, out: Box<dyn Write + Send>) -> Result<(), String> {
+    pub fn record_events(&self, out: Box<dyn Write + Send>) -> Result<(), Error> {
         if self.stop_asked() {
             return Ok(());
         }
         let info = self.info()?;
         if info.state != SessionState::Created {
-            return Err("a run is recorded from its start".into());
+            return Err(Error::fault("a run is recorded from its start"));
         }
-        let file = EventFile::begin(out, &info).map_err(|e| format!("writing events: {e}"))?.untraced();
+        let file = EventFile::begin(out, &info).context("writing events")?.untraced();
         let (session, key, end) = (self.session.clone(), info.key, info.config.end);
         let builder = std::thread::Builder::new().name("sweepersim-events".into());
         let writer = stuck_library::spawn_beside_load(builder, move || record(file, &session, key, end))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         *lock(&self.events) = Some(writer);
         Ok(())
     }
 
     /// Load the robot and stand paused at time zero.
-    pub fn start(&self) -> Result<(), String> {
+    pub fn start(&self) -> Result<(), Error> {
         let started = self.load();
         // A Stop that came first has ended the session before its load: that is
         // no fault of the start. A load that was given up says why.
@@ -515,7 +516,7 @@ impl AppSession {
         }
     }
 
-    fn load(&self) -> Result<(), String> {
+    fn load(&self) -> Result<(), Error> {
         let key = self.info()?.key;
         self.session.start(key).sentence()?;
         if self.trace_from_start.swap(false, Ordering::Relaxed) {
@@ -528,7 +529,7 @@ impl AppSession {
         self.stop_asked.load(Ordering::Acquire)
     }
 
-    pub fn pause(&self) -> Result<(), String> {
+    pub fn pause(&self) -> Result<(), Error> {
         if self.stop_asked() {
             return Ok(());
         }
@@ -539,7 +540,7 @@ impl AppSession {
         Ok(())
     }
 
-    pub fn resume(&self) -> Result<(), String> {
+    pub fn resume(&self) -> Result<(), Error> {
         if self.stop_asked() {
             return Ok(());
         }
@@ -551,7 +552,7 @@ impl AppSession {
     }
 
     /// Run until `milestone` comes, and pause there.
-    pub fn run_until(&self, milestone: Milestone) -> Result<(), String> {
+    pub fn run_until(&self, milestone: Milestone) -> Result<(), Error> {
         self.pause()?;
         let key = self.info()?.key;
         let request = RunUntil { reaching: Some(milestone), ..RunUntil::default() };
@@ -560,7 +561,7 @@ impl AppSession {
     }
 
     /// Let a run that waits for a [`Milestone`] go on without waiting.
-    fn stop_waiting(&self) -> Result<(), String> {
+    fn stop_waiting(&self) -> Result<(), Error> {
         let Some(ticket) = lock(&self.awaited).take() else { return Ok(()) };
         if let RunProgress::Running(_) = self.session.poll_run(ticket).sentence()? {
             self.session.pause(ticket.session, PauseCause::Requested).sentence()?;
@@ -570,7 +571,7 @@ impl AppSession {
     }
 
     /// Run `length` of virtual time and return when paused.
-    pub fn step(&self, length: VirtualDuration) -> Result<(), String> {
+    pub fn step(&self, length: VirtualDuration) -> Result<(), Error> {
         let info = self.info()?;
         // To the tick: that many after where the run stands.
         let deadline = VirtualTime(tick::ns(tick::from_ns(info.clock.committed.0.saturating_add(length.0))));
@@ -578,14 +579,14 @@ impl AppSession {
         let ticket = self.session.run_until(info.key, request).sentence()?;
         while let RunProgress::Running(_) = self.session.poll_run(ticket).sentence()? {
             if let Some(why) = self.session.shared().watch.overdue() {
-                return Err(why);
+                return Err(Error::fault(why));
             }
             std::thread::sleep(Duration::from_millis(1));
         }
         Ok(())
     }
 
-    pub fn set_pace(&self, pace: Pace) -> Result<(), String> {
+    pub fn set_pace(&self, pace: Pace) -> Result<(), Error> {
         let key = self.info()?.key;
         self.session.set_pace(key, pace).sentence()
     }
@@ -593,7 +594,7 @@ impl AppSession {
     /// Tell the MCU's transfers, or stop telling them. Before the start it is
     /// kept and asked of the run once that stands: a session started as traced
     /// tells nothing of what an emulated Linux does.
-    pub fn set_trace(&self, on: bool) -> Result<(), String> {
+    pub fn set_trace(&self, on: bool) -> Result<(), Error> {
         if self.stop_asked() {
             return Ok(());
         }
@@ -613,7 +614,7 @@ impl AppSession {
 
     /// Give `input` and wait for its outcome, where one comes without a run
     /// that has yet to be resumed. Driving ends a wait for a [`Milestone`].
-    pub fn input(&self, input: Input) -> Result<(), String> {
+    pub fn input(&self, input: Input) -> Result<(), Error> {
         if matches!(input, Input::Drive { .. }) {
             self.stop_waiting()?;
         }
@@ -623,7 +624,7 @@ impl AppSession {
         let begun = Instant::now();
         loop {
             match self.session.poll_injection(ticket).sentence()? {
-                InjectionStatus::Rejected(error) => return Err(sentence(&error)),
+                InjectionStatus::Rejected(error) => return Err(Error::fault(sentence(&error))),
                 InjectionStatus::Pending => {}
                 InjectionStatus::Applied { .. } | InjectionStatus::Cancelled { .. } => return Ok(()),
             }
@@ -638,15 +639,15 @@ impl AppSession {
     }
 
     /// Type `bytes` into the console that takes them.
-    pub fn type_console(&self, bytes: Vec<u8>) -> Result<(), String> {
+    pub fn type_console(&self, bytes: Vec<u8>) -> Result<(), Error> {
         let info = self.info()?;
-        let channel = info.capabilities.channels.iter().find(|c| c.can_inject).ok_or("this robot has no console to type into")?;
+        let channel = info.capabilities.channels.iter().find(|c| c.can_inject).ok_or_else(|| Error::fault("this robot has no console to type into"))?;
         self.input(Input::Bus { channel: channel.id.clone(), bytes, spacing: None })
     }
 
     /// End the run and its recording; where it stood. A recording
     /// that does not close is the error of what is returned.
-    pub fn stop(&self) -> Result<RunState, String> {
+    pub fn stop(&self) -> Result<RunState, Error> {
         self.stop_asked.store(true, Ordering::Release);
         let _one = lock(&self.stopping);
         if let Some(ended) = self.ended() {
@@ -661,7 +662,7 @@ impl AppSession {
         // Held while the session goes, so that nobody asks it where it stands.
         let mut cache = lock(&self.ended);
         if let Err(why) = self.finish(key) {
-            ended.error.get_or_insert(why);
+            ended.error.get_or_insert(why.to_string());
         }
         *cache = Some(ended.clone());
         Ok(ended)
@@ -669,12 +670,12 @@ impl AppSession {
 
     /// Destroy the session, which has stopped, and close the recordings it was
     /// writing.
-    fn finish(&self, key: SessionKey) -> Result<(), String> {
+    fn finish(&self, key: SessionKey) -> Result<(), Error> {
         // Nothing follows: the recording takes what there is and ends.
         self.session.shared().pulse.end();
         let writer = lock(&self.events).take();
         let events = writer.and_then(stuck_library::join).map_or(Ok(()), |written| {
-            written.unwrap_or_else(|_| Err("the events' writer panicked".into()))
+            written.unwrap_or_else(|_| Err(Error::fault("the events' writer panicked")))
         });
         self.host.destroy(key).sentence()?;
         let writer = lock(&self.telemetry).take();

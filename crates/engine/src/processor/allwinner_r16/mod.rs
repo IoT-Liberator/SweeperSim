@@ -14,6 +14,7 @@
 //! `UART2.sent` bytes, likewise for each port. `bus.trace` set high reports bus
 //! activity from the next slice on.
 
+use sweepersim_error::Error;
 mod ap_speed;
 mod library;
 pub use ap_speed::ApSpeed;
@@ -70,7 +71,7 @@ const SENT: u32 = u32::MAX - 8;
 const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
 
 /// Where the worker that emulates the chip is.
-pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, String> {
+pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, Error> {
     super::worker_client::locate(DIRECTORY_PROGRAM, explicit, "SWEEPERSIM_UNICORN_WORKER")
 }
 
@@ -116,11 +117,11 @@ trait Core {
     /// Bytes chosen for `port` that the program's receiver does not hold yet.
     fn pending(&self, port: usize) -> usize;
     fn queue_rx(&mut self, port: usize, byte: u8);
-    fn begin(&mut self, request: &QuantumRequest) -> Result<(), String>;
+    fn begin(&mut self, request: &QuantumRequest) -> Result<(), Error>;
     /// Slice or sleep, for a request with [`NOTIFY_DECISION`].
-    fn decision(&mut self) -> Result<Option<u32>, String>;
-    fn finish(&mut self) -> Result<QuantumReply, String>;
-    fn restart(&mut self) -> Result<(), String>;
+    fn decision(&mut self) -> Result<Option<u32>, Error>;
+    fn finish(&mut self) -> Result<QuantumReply, Error>;
+    fn restart(&mut self) -> Result<(), Error>;
     fn cost(&self) -> IpcStats;
     fn describe(&self) -> String;
 }
@@ -150,19 +151,19 @@ impl Core for Client {
         Client::queue_rx(self, port as u8, byte);
     }
 
-    fn begin(&mut self, request: &QuantumRequest) -> Result<(), String> {
+    fn begin(&mut self, request: &QuantumRequest) -> Result<(), Error> {
         Client::begin(self, request)
     }
 
-    fn decision(&mut self) -> Result<Option<u32>, String> {
+    fn decision(&mut self) -> Result<Option<u32>, Error> {
         Client::decision(self)
     }
 
-    fn finish(&mut self) -> Result<QuantumReply, String> {
+    fn finish(&mut self) -> Result<QuantumReply, Error> {
         Client::finish(self)
     }
 
-    fn restart(&mut self) -> Result<(), String> {
+    fn restart(&mut self) -> Result<(), Error> {
         Client::restart(self)
     }
 
@@ -211,7 +212,7 @@ pub(crate) struct R16 {
 }
 
 impl R16 {
-    fn new(core: Box<dyn Core>, options: Options, circuits: &[Circuit]) -> Result<Self, String> {
+    fn new(core: Box<dyn Core>, options: Options, circuits: &[Circuit]) -> Result<Self, Error> {
         let compasses = circuits
             .iter()
             .filter(|circuit| circuit.part == "qmc")
@@ -222,15 +223,15 @@ impl R16 {
                 let field = ShortValue::new(CIRCUIT_POINTS + at as u32, &Value::Numbers(vec![0.0; 3]));
                 Ok(Wired { name: circuit.name.clone(), bus: part.bus, address: part.address, field })
             })
-            .collect::<Result<Vec<Wired>, String>>()?;
+            .collect::<Result<Vec<Wired>, Error>>()?;
         if compasses.len() > QUANTUM_SETS {
-            return Err(format!("a slice carries the fields of at most {QUANTUM_SETS} compasses"));
+            return Err(Error::fault(format!("a slice carries the fields of at most {QUANTUM_SETS} compasses")));
         }
         Ok(Self { core, options, trace: false, compasses, driven: BTreeMap::new(), base: 0, slept: None, idle: false })
     }
 
     /// The emulated chip, booting as `boot` says with `circuits` on its board.
-    pub(crate) fn emulated(worker: &WorkerConfig, boot: Boot, circuits: &[Circuit], options: Options) -> Result<Self, String> {
+    pub(crate) fn emulated(worker: &WorkerConfig, boot: Boot, circuits: &[Circuit], options: Options) -> Result<Self, Error> {
         let mut args: Vec<std::ffi::OsString> = vec![
             "--unicorn-library".into(),
             worker.unicorn_lib.clone().into(),
@@ -249,7 +250,7 @@ impl R16 {
         }
         if let Some(image) = &worker.flash {
             let image = image.to_str().filter(|path| !path.contains('\n'));
-            board += &format!("flash {}\n", image.ok_or("the flash image's path is not one line of text")?);
+            board += &format!("flash {}\n", image.ok_or_else(|| Error::fault("the flash image's path is not one line of text"))?);
         }
         let start = Start {
             program: worker.program.clone(),
@@ -262,7 +263,7 @@ impl R16 {
     }
 
     /// The firmware library at `path` in the chip's place.
-    pub(crate) fn library(path: &Path, circuits: &[Circuit], options: Options) -> Result<Self, String> {
+    pub(crate) fn library(path: &Path, circuits: &[Circuit], options: Options) -> Result<Self, Error> {
         // SAFETY: the user names this library as the processor to run.
         let library = unsafe { library::Library::load(path, circuits)? };
         Self::new(Box::new(library), options, circuits)
@@ -270,7 +271,7 @@ impl R16 {
 
     /// `program` in the chip's place, as a firmware library is.
     #[cfg(test)]
-    pub(crate) fn running(program: Box<dyn Program>, circuits: &[Circuit], options: Options) -> Result<Self, String> {
+    pub(crate) fn running(program: Box<dyn Program>, circuits: &[Circuit], options: Options) -> Result<Self, Error> {
         Self::new(Box::new(library::Library::running(program, circuits)?), options, circuits)
     }
 
@@ -280,7 +281,7 @@ impl R16 {
     pub(crate) fn program(
         worker: std::path::PathBuf, unicorn_lib: std::path::PathBuf, shim_dir: std::path::PathBuf, program: Vec<u8>,
         options: Options,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         const PROGRAM: u32 = 0x8000;
         let config = WorkerConfig { program: worker, unicorn_lib, shim_dir, sid_file: None, flash: None };
         let boot = Boot {
@@ -371,7 +372,7 @@ fn notice(event: &Event) -> Option<Happened> {
 }
 
 impl Processor for R16 {
-    fn point(&self, name: &str, kind: PointKind) -> Result<Point, String> {
+    fn point(&self, name: &str, kind: PointKind) -> Result<Point, Error> {
         match kind {
             PointKind::Pin => chip::point(name)
                 .filter(|&n| n < SUPPLY_POINTS)
@@ -392,14 +393,14 @@ impl Processor for R16 {
                 .map(Point),
             PointKind::Analog => None,
         }
-        .ok_or_else(|| format!("{name:?} is not a place for it on the R16"))
+        .ok_or_else(|| Error::fault(format!("{name:?} is not a place for it on the R16")))
     }
 
     fn now(&self) -> u64 {
         self.base + CLOCK.tick(self.core.status().ticks)
     }
 
-    fn begin(&mut self, until: u64) -> Result<u64, String> {
+    fn begin(&mut self, until: u64) -> Result<u64, Error> {
         let now = self.now();
         // A posted slice runs its code budget however short it is.
         self.idle = until <= now;
@@ -427,7 +428,7 @@ impl Processor for R16 {
         Ok(if runs { until } else { now })
     }
 
-    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String> {
+    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
         if std::mem::take(&mut self.idle) {
             self.slept = None;
             return Ok(self.now());
@@ -440,12 +441,12 @@ impl Processor for R16 {
         }
         let cause: Vec<String> = [reply.run_error(), reply.fault()].into_iter().flatten().collect();
         if !cause.is_empty() {
-            return Err(format!("{} PC={:08x}", cause.join(": "), reply.status.pc));
+            return Err(Error::fault(format!("{} PC={:08x}", cause.join(": "), reply.status.pc)));
         }
         Ok(self.now())
     }
 
-    fn reset(&mut self, _cause: ResetCause) -> Result<(), String> {
+    fn reset(&mut self, _cause: ResetCause) -> Result<(), Error> {
         let now = self.now();
         self.core.restart()?;
         (self.base, self.slept) = (now, None);
@@ -486,8 +487,8 @@ impl Processor for R16 {
         }
     }
 
-    fn send(&mut self, port: Point, byte: u8) -> Result<bool, String> {
-        let port = Self::uart(port).ok_or("not a serial port of the R16")?;
+    fn send(&mut self, port: Point, byte: u8) -> Result<bool, Error> {
+        let port = Self::uart(port).ok_or_else(|| Error::fault("not a serial port of the R16"))?;
         // The FIFO takes a byte whether or not the program listens yet.
         self.core.queue_rx(port, byte);
         Ok(true)
@@ -514,13 +515,13 @@ impl Processor for R16 {
         vec![("pc", status.pc), ("cpsr", status.cpsr)]
     }
 
-    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String> {
+    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, Error> {
         let ram = self.core.ram();
         from.checked_sub(RAM.into())
             .and_then(|at| usize::try_from(at).ok())
             .and_then(|at| ram.get(at..at.checked_add(bytes)?))
             .map(Cow::Borrowed)
-            .ok_or_else(|| format!("no memory at {from:#x}+{bytes}"))
+            .ok_or_else(|| Error::fault(format!("no memory at {from:#x}+{bytes}")))
     }
 
     fn report(&self) -> HostCost {

@@ -4,11 +4,12 @@
 //! the trace.
 //!
 //! duty-replay TRACE
+use sweepersim_error::{Context, Error};
 
 fn main() -> std::process::ExitCode {
     let replay = || {
-        let path = std::env::args().nth(1).ok_or("duty-replay TRACE")?;
-        let trace = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+        let path = std::env::args().nth(1).ok_or_else(|| Error::refused("duty-replay TRACE"))?;
+        let trace = std::fs::read_to_string(&path).context(&path)?;
         sweepersim_engine::replay_duty(&trace)
     };
     match replay() {

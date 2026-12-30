@@ -2,6 +2,7 @@
 //! Unilateral, rate-dependent contact on a mobile sack or a fixed padded
 //! frame. The indentation field lives in material coordinates. Geometry,
 //! sensor rays and the display read the same field. See docs/physics-models.md.
+use sweepersim_error::{Context, Error};
 use crate::physics::dynamics::DT;
 use rapier3d_f64::{parry::shape::SupportMap, prelude::*};
 use std::{f64::consts::TAU, path::Path, sync::Arc};
@@ -40,77 +41,77 @@ pub enum Material {
 /// XML declarations only. Both native preview and scene loading use this limit.
 pub(crate) const MAX_FILE: u64 = 1 << 20;
 
-pub fn load(path: &Path) -> Result<Vec<Spec>, String> {
+pub fn load(path: &Path) -> Result<Vec<Spec>, Error> {
     use std::io::Read;
     let mut xml = String::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_FILE + 1).read_to_string(&mut xml))
-        .map_err(|e| format!("soft {}: <soft>: {e}", path.display()))?;
+        .context(format!("soft {}: <soft>", path.display()))?;
     if xml.len() as u64 > MAX_FILE {
-        return Err(format!("soft {}: <soft> exceeds {MAX_FILE} bytes", path.display()));
+        return Err(Error::damaged(format!("soft {}: <soft> exceeds {MAX_FILE} bytes", path.display())));
     }
-    parse(&xml).map_err(|e| format!("soft {}: {e}", path.display()))
+    parse(&xml).context(format!("soft {}", path.display()))
 }
 
-pub fn parse(xml: &str) -> Result<Vec<Spec>, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|e| format!("<soft>: {e}"))?;
+pub fn parse(xml: &str) -> Result<Vec<Spec>, Error> {
+    let doc = roxmltree::Document::parse(xml).context("<soft>")?;
     let root = doc.root_element();
     if !root.has_tag_name("soft") || !root.attributes().is_empty() {
-        return Err("expected <soft>".into());
+        return Err(Error::damaged("expected <soft>"));
     }
     let mut bodies: Vec<Spec> = Vec::new();
     let mut total = 0;
     for n in root.children().filter(|n| n.is_element()) {
         let kind = n.tag_name().name();
         let label = format!("<{kind}> #{}", bodies.len() + 1);
-        let spec = parse_body(n).map_err(|e| format!("{label}: {e}"))?;
+        let spec = parse_body(n).context(&label)?;
         total += if spec.kind() == 1 { SACK_FACES } else { BOX_FACES };
         if total > MAX_TRIANGLES {
-            return Err(format!("{label}: <soft> exceeds {MAX_TRIANGLES} surface triangles"));
+            return Err(Error::damaged(format!("{label}: <soft> exceeds {MAX_TRIANGLES} surface triangles")));
         }
         for (i, other) in bodies.iter().enumerate() {
             if spec.penetrates(&other.pose, other) {
-                return Err(format!("{label} overlaps <{}> #{}", other.element(), i + 1));
+                return Err(Error::damaged(format!("{label} overlaps <{}> #{}", other.element(), i + 1)));
             }
         }
         bodies.push(spec);
     }
     if bodies.is_empty() {
-        return Err("<soft> requires at least one body".into());
+        return Err(Error::damaged("<soft> requires at least one body"));
     }
     Ok(bodies)
 }
 
-fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, String> {
+fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, Error> {
     let sack = match n.tag_name().name() {
         "sack" => true,
         "upholstery" => false,
-        _ => return Err("unknown soft body".into()),
+        _ => return Err(Error::damaged("unknown soft body")),
     };
     for a in n.attributes() {
         match a.name() {
             "center" | "size" | "yaw" | "sink" | "recovery" | "damping" | "friction" => (),
             "mass" | "pull" | "rim_sink" | "retained" | "floor" if sack => (),
             "thickness" if !sack => (),
-            name => return Err(format!("unknown attribute {name}")),
+            name => return Err(Error::damaged(format!("unknown attribute {name}"))),
         }
     }
     if n.children().any(|c| c.is_element()) {
-        return Err("expected attributes only".into());
+        return Err(Error::damaged("expected attributes only"));
     }
     let bounded = |name: &str, text: &str, min: f64, max: f64| {
         text.parse::<f64>()
             .ok()
             .filter(|v| (min..=max).contains(v))
-            .ok_or_else(|| format!("{name} must be finite and in [{min}, {max}]"))
+            .ok_or_else(|| Error::damaged(format!("{name} must be finite and in [{min}, {max}]")))
     };
     let number = |name: &str, default: f64, min, max| {
         n.attribute(name)
             .map_or(Ok(default), |text| bounded(name, text, min, max))
     };
-    let triple = |name: &str, min, max| -> Result<Vector, String> {
+    let triple = |name: &str, min, max| -> Result<Vector, Error> {
         let mut words = n.attribute(name).unwrap_or("").split_whitespace();
-        let count = || format!("expected three numbers for {name}");
+        let count = || Error::damaged(format!("expected three numbers for {name}"));
         let mut result = Vector::ZERO;
         for i in 0..3 {
             result[i] = bounded(name, words.next().ok_or_else(count)?, min, max)?;
@@ -136,7 +137,7 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, String> {
     let material = if sack {
         let cut = number("floor", 0., -1000., 1000.)? - center.z;
         if cut < -half.z || half.z - cut < 0.01 {
-            return Err("floor must intersect the ellipsoid and leave at least 0.01 m below its top".into());
+            return Err(Error::damaged("floor must intersect the ellipsoid and leave at least 0.01 m below its top"));
         }
         Material::Sack {
             cut,
@@ -148,7 +149,7 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, String> {
     } else {
         let thickness = number("thickness", 0.022, 0.002, 0.2)?;
         if thickness >= half.min_element() || sink >= thickness {
-            return Err("require sink < thickness < smallest half size".into());
+            return Err(Error::damaged("require sink < thickness < smallest half size"));
         }
         Material::Foam { thickness }
     };
@@ -169,7 +170,7 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, String> {
 
 // Build both shapes while a failure can still identify the input element.
 // They remain in material coordinates as the body moves or the world resets.
-fn collision_shapes(h: Vector, material: Material) -> Result<(SharedShape, SharedShape, Vector), String> {
+fn collision_shapes(h: Vector, material: Material) -> Result<(SharedShape, SharedShape, Vector), Error> {
     match material {
         Material::Foam { thickness: t } => Ok((
             SharedShape::cuboid(h.x, h.y, h.z),
@@ -178,7 +179,7 @@ fn collision_shapes(h: Vector, material: Material) -> Result<(SharedShape, Share
         )),
         Material::Sack { cut, .. } => {
             let points: Vec<_> = mesh_for(h, material).0.iter().map(|n| n.rest).collect();
-            let envelope = SharedShape::convex_hull(&points).ok_or("size and floor give a degenerate sack envelope")?;
+            let envelope = SharedShape::convex_hull(&points).ok_or_else(|| Error::damaged("size and floor give a degenerate sack envelope"))?;
             // Unmeasured packed plug defaults: top at 55% of remaining height,
             // radius 52% of the foot with a 10% minimum reference for a ball.
             let top = h.z * 0.55 + cut * 0.45;
@@ -193,7 +194,7 @@ fn collision_shapes(h: Vector, material: Material) -> Result<(SharedShape, Share
                     plug.push(Vector::new(r * c, r * s, end));
                 }
             }
-            let core = SharedShape::convex_hull(&plug).ok_or("size and floor give a degenerate packed plug")?;
+            let core = SharedShape::convex_hull(&plug).ok_or_else(|| Error::damaged("size and floor give a degenerate packed plug"))?;
             Ok((envelope, core, Vector::Z * (bottom + z)))
         }
     }
@@ -249,17 +250,17 @@ impl Spec {
         rapier3d_f64::parry::query::details::intersection_test_support_map_support_map(&relative, &query, other)
     }
 
-    pub fn check_mesh(&self, scene: &crate::scene::mesh::MeshScene) -> Result<(), String> {
+    pub fn check_mesh(&self, scene: &crate::scene::mesh::MeshScene) -> Result<(), Error> {
         let bounds = Cuboid::new(self.half).compute_aabb(&self.pose);
         for (layer, shape) in scene.layers() {
-            let triangles = shape.as_trimesh().ok_or("expected a triangle layer")?;
+            let triangles = shape.as_trimesh().ok_or_else(|| Error::damaged("expected a triangle layer"))?;
             for (i, face) in triangles.triangles().enumerate() {
                 if bounds.intersects(&face.compute_local_aabb()) && self.penetrates(&Pose::IDENTITY, &face) {
-                    return Err(format!("overlaps mesh {layer:?} triangle {i}"));
+                    return Err(Error::damaged(format!("overlaps mesh {layer:?} triangle {i}")));
                 }
             }
             if inside_solid(triangles, self.pose * self.interior())? {
-                return Err(format!("overlaps a closed solid in mesh {layer:?}"));
+                return Err(Error::damaged(format!("overlaps a closed solid in mesh {layer:?}")));
             }
         }
         Ok(())
@@ -270,15 +271,15 @@ impl Spec {
 // closed components separately so an open wall in the same layer cannot
 // conceal one. An outside point sees zero net solid angle, an inside point
 // sees 4π. The mesh contract requires consistent outward winding.
-fn inside_solid(mesh: &TriMesh, point: Vector) -> Result<bool, String> {
+fn inside_solid(mesh: &TriMesh, point: Vector) -> Result<bool, Error> {
     if !mesh.compute_local_aabb().contains_local_point(point) {
         return Ok(false);
     }
     let mut grouped = mesh.clone();
     grouped
         .set_flags(mesh.flags() | TriMeshFlags::CONNECTED_COMPONENTS)
-        .map_err(|e| e.to_string())?;
-    let components = grouped.connected_components().ok_or("cannot group mesh triangles")?;
+        .map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
+    let components = grouped.connected_components().ok_or_else(|| Error::damaged("cannot group mesh triangles"))?;
     for range in components.ranges.windows(2) {
         let faces = &components.grouped_faces[range[0]..range[1]];
         let mut angle = 0.;

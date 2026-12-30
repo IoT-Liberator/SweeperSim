@@ -6,6 +6,7 @@
 
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
+use sweepersim_error::Error;
 
 /// Registers a loader and a machine need. `X(n)` is Xn on AArch64 and Rn
 /// (of the current mode) on AArch32.
@@ -52,24 +53,24 @@ pub trait Kick: Send + Sync {
 }
 
 /// Makes a [`Vcpu`] on the thread that calls it.
-pub type Sibling<V> = Box<dyn FnOnce() -> Result<V, String> + Send>;
+pub type Sibling<V> = Box<dyn FnOnce() -> Result<V, Error> + Send>;
 
 pub trait Vcpu {
     /// Give the guest `len` bytes of host memory at guest physical `guest`.
     ///
     /// # Safety
     /// The memory must stay valid, and unmoved, until the `Vcpu` is dropped.
-    unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), String>;
+    unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), Error>;
 
-    fn reg(&self, reg: Reg) -> Result<u64, String>;
-    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), String>;
+    fn reg(&self, reg: Reg) -> Result<u64, Error>;
+    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), Error>;
 
     /// Ticks of the guest counter per second.
     fn counter_hz(&self) -> u64;
     fn counter(&self) -> u64;
     fn set_counter(&mut self, value: u64);
     /// The compare value of the guest's virtual timer, if armed and unmasked.
-    fn timer(&self) -> Result<Option<u64>, String>;
+    fn timer(&self) -> Result<Option<u64>, Error>;
 
     /// Whether the caller has the timer's interrupt pending already, so that
     /// [`Vcpu::run`] must not report it again. A due timer it does not know
@@ -77,13 +78,13 @@ pub trait Vcpu {
     fn mask_timer(&mut self, _masked: bool) {}
 
     /// The level of the CPU's IRQ input.
-    fn set_irq(&mut self, level: bool) -> Result<(), String>;
+    fn set_irq(&mut self, level: bool) -> Result<(), Error>;
 
     /// Run until an exit, but no longer than until the counter reaches
     /// `deadline` (`u64::MAX`: none). The stop is late by the host's wake-up
     /// latency.
-    fn run(&mut self, deadline: u64) -> Result<Exit, String>;
-    fn complete_read(&mut self, value: u64) -> Result<(), String>;
+    fn run(&mut self, deadline: u64) -> Result<Exit, Error>;
+    fn complete_read(&mut self, value: u64) -> Result<(), Error>;
 
     fn kicker(&self) -> Arc<dyn Kick>;
 
@@ -91,10 +92,10 @@ pub trait Vcpu {
     /// their counter from `offset`, the host's counter less the guest's: one
     /// counter, which runs whatever the CPUs do and which [`Vcpu::set_counter`]
     /// moves for all. The new CPU must be dropped before this one.
-    fn sibling(&mut self, _index: u32, _offset: Arc<AtomicU64>) -> Result<Sibling<Self>, String>
+    fn sibling(&mut self, _index: u32, _offset: Arc<AtomicU64>) -> Result<Sibling<Self>, Error>
     where
         Self: Sized,
     {
-        Err("this hypervisor backend runs one CPU".into())
+        Err(Error::fault("this hypervisor backend runs one CPU"))
     }
 }

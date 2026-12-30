@@ -7,6 +7,7 @@
 //! writes; it never feeds anything back into the run. [`read`] parses a
 //! recording into typed records.
 
+use sweepersim_error::{Context, Error};
 use super::LDS_SLOTS;
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 use std::collections::{BTreeMap, VecDeque};
@@ -117,13 +118,13 @@ impl Dataset {
 // ── Packet codec (the wire layout of `linux::lds::encode_lds`) ──────────
 
 /// Decode a 22-byte packet's fields. Does not check the checksum.
-pub fn decode_packet(raw: &[u8; PACKET], tick: u64, sim: [i64; 4]) -> Result<LdsPacket, String> {
+pub fn decode_packet(raw: &[u8; PACKET], tick: u64, sim: [i64; 4]) -> Result<LdsPacket, Error> {
     if raw[0] != SYNC {
-        return Err(format!("packet starts with {:#04x}, not 0xfa", raw[0]));
+        return Err(Error::damaged(format!("packet starts with {:#04x}, not 0xfa", raw[0])));
     }
     let slot = raw[1].wrapping_sub(FIRST_SLOT);
     if slot >= LDS_SLOTS {
-        return Err(format!("packet index byte {:#04x} is outside 0xa0..=0xf9", raw[1]));
+        return Err(Error::damaged(format!("packet index byte {:#04x} is outside 0xa0..=0xf9", raw[1])));
     }
     let word = |at: usize| u16::from_le_bytes([raw[at], raw[at + 1]]);
     let samples = std::array::from_fn(|i| {
@@ -155,12 +156,12 @@ fn hex(bytes: &[u8]) -> String {
     s
 }
 
-fn unhex(text: &str) -> Result<Vec<u8>, String> {
+fn unhex(text: &str) -> Result<Vec<u8>, Error> {
     if text.len() % 2 != 0 || !text.is_ascii() {
-        return Err(format!("bad hex '{text}'"));
+        return Err(Error::damaged(format!("bad hex '{text}'")));
     }
     (0..text.len() / 2)
-        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| format!("bad hex '{text}'")))
+        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| Error::damaged(format!("bad hex '{text}'"))))
         .collect()
 }
 
@@ -182,21 +183,21 @@ fn escape(value: &str) -> String {
     s
 }
 
-fn unescape(value: &str) -> Result<String, String> {
+fn unescape(value: &str) -> Result<String, Error> {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            let h = value.get(i + 1..i + 3).ok_or("truncated %-escape")?;
-            out.push(u8::from_str_radix(h, 16).map_err(|_| "bad %-escape")?);
+            let h = value.get(i + 1..i + 3).ok_or_else(|| Error::damaged("truncated %-escape"))?;
+            out.push(u8::from_str_radix(h, 16).map_err(|_| Error::damaged("bad %-escape"))?);
             i += 3;
         } else {
             out.push(bytes[i]);
             i += 1;
         }
     }
-    String::from_utf8(out).map_err(|_| "escaped value is not UTF-8".into())
+    String::from_utf8(out).map_err(|_| Error::damaged("escaped value is not UTF-8"))
 }
 
 /// The `H` lines: each inner list is one line of `key=value` pairs.
@@ -291,8 +292,8 @@ pub struct Recorder<W: Write> {
 }
 
 impl<W: Write> Recorder<W> {
-    pub fn new(mut out: W, header: &[Vec<(String, String)>]) -> Result<Self, String> {
-        out.write_all(format_header(header).as_bytes()).map_err(|e| e.to_string())?;
+    pub fn new(mut out: W, header: &[Vec<(String, String)>]) -> Result<Self, Error> {
+        out.write_all(format_header(header).as_bytes()).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         Ok(Self {
             out,
             packet: Vec::with_capacity(PACKET),
@@ -402,7 +403,7 @@ impl<W: Write> Recorder<W> {
     }
 
     /// Write the footer and flush. Reports the first write error, if any.
-    pub fn finish(&mut self) -> Result<(), String> {
+    pub fn finish(&mut self) -> Result<(), Error> {
         let c = self.counts;
         let footer = format!(
             "# end L={} M={} E={} T={} pose_late={} pose_missing={}",
@@ -410,9 +411,9 @@ impl<W: Write> Recorder<W> {
         );
         self.line(&footer);
         if let Some(e) = self.error.take() {
-            return Err(format!("slam record: {e}"));
+            return Err(Error::damaged(format!("slam record: {e}")));
         }
-        self.out.flush().map_err(|e| format!("slam record: {e}"))
+        self.out.flush().context("slam record")
     }
 }
 
@@ -485,33 +486,33 @@ struct Fields<'a> {
 }
 
 impl<'a> Fields<'a> {
-    fn next(&mut self, what: &str) -> Result<&'a str, String> {
-        self.it.next().ok_or_else(|| format!("missing {what}"))
+    fn next(&mut self, what: &str) -> Result<&'a str, Error> {
+        self.it.next().ok_or_else(|| Error::damaged(format!("missing {what}")))
     }
-    fn num<T: std::str::FromStr>(&mut self, what: &str) -> Result<T, String> {
+    fn num<T: std::str::FromStr>(&mut self, what: &str) -> Result<T, Error> {
         let t = self.next(what)?;
-        t.parse().map_err(|_| format!("bad {what} '{t}'"))
+        t.parse().map_err(|_| Error::damaged(format!("bad {what} '{t}'")))
     }
-    fn word(&mut self, expect: &str) -> Result<(), String> {
+    fn word(&mut self, expect: &str) -> Result<(), Error> {
         let t = self.next(expect)?;
-        if t == expect { Ok(()) } else { Err(format!("expected '{expect}', found '{t}'")) }
+        if t == expect { Ok(()) } else { Err(Error::damaged(format!("expected '{expect}', found '{t}'"))) }
     }
-    fn array<T: std::str::FromStr + Copy + Default, const N: usize>(&mut self, what: &str) -> Result<[T; N], String> {
+    fn array<T: std::str::FromStr + Copy + Default, const N: usize>(&mut self, what: &str) -> Result<[T; N], Error> {
         let mut out = [T::default(); N];
         for v in &mut out {
             *v = self.num(what)?;
         }
         Ok(out)
     }
-    fn end(&mut self) -> Result<(), String> {
+    fn end(&mut self) -> Result<(), Error> {
         match self.it.next() {
             None => Ok(()),
-            Some(extra) => Err(format!("unexpected extra field '{extra}'")),
+            Some(extra) => Err(Error::damaged(format!("unexpected extra field '{extra}'"))),
         }
     }
 }
 
-fn parse_lds(f: &mut Fields) -> Result<LdsPacket, String> {
+fn parse_lds(f: &mut Fields) -> Result<LdsPacket, Error> {
     let tick = f.num("tick")?;
     f.word("slot")?;
     let slot: u8 = f.num("slot")?;
@@ -523,7 +524,7 @@ fn parse_lds(f: &mut Fields) -> Result<LdsPacket, String> {
         let strength = f.num("strength")?;
         let flags: u8 = f.num("flags")?;
         if distance_mm > 0x3fff || flags > 3 {
-            return Err("distance above 14 bits or flags above 3".into());
+            return Err(Error::damaged("distance above 14 bits or flags above 3"));
         }
         samples.push(LdsSample { distance_mm, strength, flags });
     }
@@ -534,15 +535,15 @@ fn parse_lds(f: &mut Fields) -> Result<LdsPacket, String> {
     f.word("raw")?;
     let raw = unhex(f.next("raw hex")?)?;
     f.end()?;
-    let raw: [u8; PACKET] = raw.try_into().map_err(|_| format!("raw is not {PACKET} bytes"))?;
+    let raw: [u8; PACKET] = raw.try_into().map_err(|_| Error::damaged(format!("raw is not {PACKET} bytes")))?;
     let packet = LdsPacket { tick, slot, speed_q6, samples: samples.try_into().unwrap(), checksum, sim_sample_ticks, raw };
     if encode_packet(&packet) != raw || slot >= LDS_SLOTS {
-        return Err("fields disagree with the raw bytes".into());
+        return Err(Error::damaged("fields disagree with the raw bytes"));
     }
     Ok(packet)
 }
 
-fn parse_motion(f: &mut Fields) -> Result<MotionReport, String> {
+fn parse_motion(f: &mut Fields) -> Result<MotionReport, Error> {
     let tick = f.num("tick")?;
     f.word("accel")?;
     let accel = f.array("accel")?;
@@ -559,18 +560,18 @@ fn parse_motion(f: &mut Fields) -> Result<MotionReport, String> {
     f.word("unk52")?;
     let unk = unhex(f.next("unk52")?)?;
     f.end()?;
-    let unknown_52: [u8; 4] = unk.try_into().map_err(|_| "unk52 is not 4 bytes".to_string())?;
+    let unknown_52: [u8; 4] = unk.try_into().map_err(|_| Error::damaged("unk52 is not 4 bytes"))?;
     Ok(MotionReport { tick, accel, gyro, quat_xyzw, wheels, filtered_mean_counts, mcu_ms, unknown_52 })
 }
 
 /// Parse a recording. Errors name the 1-based line.
-pub fn read(text: &str) -> Result<Dataset, String> {
+pub fn read(text: &str) -> Result<Dataset, Error> {
     let mut set = Dataset::default();
     for (i, line) in text.lines().enumerate() {
-        let at = |e: String| format!("line {}: {e}", i + 1);
+        let at = |e: Error| Error::damaged(format!("line {}: {e}", i + 1));
         if i == 0 {
             if line != MAGIC {
-                return Err(at(format!("expected '{MAGIC}'")));
+                return Err(at(Error::damaged(format!("expected '{MAGIC}'"))));
             }
             continue;
         }
@@ -579,13 +580,13 @@ pub fn read(text: &str) -> Result<Dataset, String> {
         }
         let mut f = Fields { it: line.split_whitespace() };
         let kind = f.next("record type").map_err(at)?;
-        let result: Result<(), String> = (|| {
+        let result: Result<(), Error> = (|| {
             match kind {
                 "H" => {
                     for pair in f.it.by_ref() {
-                        let (k, v) = pair.split_once('=').ok_or_else(|| format!("'{pair}' is not key=value"))?;
+                        let (k, v) = pair.split_once('=').ok_or_else(|| Error::damaged(format!("'{pair}' is not key=value")))?;
                         if set.header.insert(k.to_string(), unescape(v)?).is_some() {
-                            return Err(format!("duplicate header key '{k}'"));
+                            return Err(Error::damaged(format!("duplicate header key '{k}'")));
                         }
                     }
                 }
@@ -604,14 +605,14 @@ pub fn read(text: &str) -> Result<Dataset, String> {
                     f.end()?;
                     set.records.push(Record::Truth(Truth { tick, x_m, y_m, yaw_rad }));
                 }
-                other => return Err(format!("unknown record type '{other}'")),
+                other => return Err(Error::damaged(format!("unknown record type '{other}'"))),
             }
             Ok(())
         })();
         result.map_err(at)?;
     }
     if text.is_empty() {
-        return Err("line 1: empty file".into());
+        return Err(Error::damaged("line 1: empty file"));
     }
     Ok(set)
 }

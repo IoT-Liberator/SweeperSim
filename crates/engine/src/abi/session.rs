@@ -2,6 +2,7 @@
 //! Open, command, read and close: a session as an app drives it through C,
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
+use sweepersim_error::Error;
 use super::{
     asked::{self, Command},
     WriteFn, FAILED, OK, PANIC,
@@ -44,34 +45,34 @@ const PANICKED: &str = "the engine panicked";
 
 /// # Safety
 /// `text` is null or a NUL-terminated string.
-unsafe fn parse(text: *const c_char) -> Result<Value, String> {
+unsafe fn parse(text: *const c_char) -> Result<Value, Error> {
     if text.is_null() {
-        return Err("nothing was asked".into());
+        return Err(Error::refused("nothing was asked"));
     }
     // SAFETY: not null, and NUL-terminated by the caller's promise.
-    let text = unsafe { CStr::from_ptr(text) }.to_str().map_err(|e| e.to_string())?;
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    let text = unsafe { CStr::from_ptr(text) }.to_str().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+    serde_json::from_str(text).map_err(|e| Error::refused(e.to_string()).caused_by(e))
 }
 
 /// The caller's file of `descriptor`, where one is given.
-fn file(descriptor: Option<i32>) -> Result<Option<File>, String> {
+fn file(descriptor: Option<i32>) -> Result<Option<File>, Error> {
     let Some(descriptor) = descriptor else { return Ok(None) };
     #[cfg(unix)]
     {
         use std::os::fd::BorrowedFd;
         // SAFETY: the caller lends an open descriptor for this call.
-        let file = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned().map_err(|e| e.to_string())?;
+        let file = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
         Ok(Some(file.into()))
     }
     #[cfg(not(unix))]
     {
         let _ = descriptor;
-        Err("this system takes no descriptor to record into".into())
+        Err(Error::refused("this system takes no descriptor to record into"))
     }
 }
 
 /// The telemetry file, where one is given.
-fn recording(record_power: bool, descriptor: Option<i32>, board: bool) -> Result<Option<Recording>, String> {
+fn recording(record_power: bool, descriptor: Option<i32>, board: bool) -> Result<Option<Recording>, Error> {
     // Power is recorded from an emulated board when asked for: by `record_power`,
     // the way in for a program that writes the configuration, or by the variable,
     // for whoever starts the macOS app from a shell (docs/telemetry.md).
@@ -79,7 +80,7 @@ fn recording(record_power: bool, descriptor: Option<i32>, board: bool) -> Result
     Ok(file(descriptor)?.map(|file| Recording { file, power }))
 }
 
-fn open(config: &Value) -> Result<AppSession, String> {
+fn open(config: &Value) -> Result<AppSession, Error> {
     let asked = asked::session(config)?;
     let events = file(asked.events_descriptor)?;
     let mut session = AppSession::config(&asked.robot, asked.scene, asked.slots)?;
@@ -117,7 +118,7 @@ fn reply(session: &AppSession, state: &RunState) -> Value {
         "commands": super::catalog::commands(session.commands()), "mcu_console": session.mcu_console()})
 }
 
-fn command(session: &AppSession, command: &Value) -> Result<Value, String> {
+fn command(session: &AppSession, command: &Value) -> Result<Value, Error> {
     // The reply of the stop that ended the run answers every later command.
     if let Some(ended) = session.ended() {
         return Ok(reply(session, &ended));
@@ -143,10 +144,10 @@ fn command(session: &AppSession, command: &Value) -> Result<Value, String> {
 ///
 /// # Safety
 /// `write` is callable with `user`.
-unsafe fn answer(write: Option<WriteFn>, user: *mut c_void, run: impl FnOnce() -> Result<String, String>) -> c_int {
+unsafe fn answer(write: Option<WriteFn>, user: *mut c_void, run: impl FnOnce() -> Result<String, Error>) -> c_int {
     let (status, text) = match catch_unwind(AssertUnwindSafe(run)) {
         Ok(Ok(text)) => (OK, text),
-        Ok(Err(why)) => (FAILED, why),
+        Ok(Err(why)) => (FAILED, why.to_string()),
         Err(_) => (PANIC, PANICKED.into()),
     };
     if let Some(write) = write {
@@ -170,7 +171,7 @@ pub unsafe extern "C" fn sweepersim_open_v1(
 ) -> c_int {
     let run = || {
         if session.is_null() {
-            return Err("nowhere to put the session".into());
+            return Err(Error::refused("nowhere to put the session"));
         }
         // SAFETY: the caller's promises.
         unsafe { session.write(ptr::null_mut()) };
@@ -198,7 +199,7 @@ pub unsafe extern "C" fn sweepersim_command_v1(
 ) -> c_int {
     let run = || {
         // SAFETY: a live session, by the caller's promise.
-        let open = unsafe { session.cast::<AppSession>().as_ref() }.ok_or("no session")?;
+        let open = unsafe { session.cast::<AppSession>().as_ref() }.ok_or_else(|| Error::refused("no session"))?;
         // SAFETY: `command_json` is null or NUL-terminated, by the caller's promise.
         Ok(command(open, &unsafe { parse(command_json) }?)?.to_string())
     };

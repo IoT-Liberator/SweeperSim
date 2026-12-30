@@ -21,7 +21,7 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
     std::fs::write(&file, synthetic).unwrap();
     assert_eq!(kernel(&config).unwrap(), synthetic);
     std::fs::write(&file, &synthetic[..3]).unwrap();
-    assert!(kernel(&config).unwrap_err().contains("length"));
+    assert!(kernel(&config).unwrap_err().to_string().contains("length"));
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -61,7 +61,7 @@ fn a_device_tree_gets_the_initramfs_range_and_nothing_else_changes() {
     ];
     assert_eq!(blob, tree(&filled));
     let mut missing = tree(&[("linux,initrd-start", &[0; 4])]);
-    assert!(set_initrd_range(&mut missing, 0x4800_0000, 1).unwrap_err().contains("initrd-end"));
+    assert!(set_initrd_range(&mut missing, 0x4800_0000, 1).unwrap_err().to_string().contains("initrd-end"));
     assert!(set_initrd_range(&mut blob[..50], 0x4800_0000, 1).is_err());
 }
 
@@ -89,10 +89,10 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     std::fs::write(root.join("Image"), &original).unwrap();
     let loaded = kernel(&config).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
-    assert!(refused.contains("diagnostic stub"));
+    assert!(refused.to_string().contains("diagnostic stub"));
     assert_eq!(loaded, original);
     assert_ne!(image_sha256(&loaded), image_sha256(&diagnostic));
-    assert!(check_stock_image(&loaded[..at]).unwrap_err().contains("too short"));
+    assert!(check_stock_image(&loaded[..at]).unwrap_err().to_string().contains("too short"));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn the_board_refuses_a_scanner_that_is_not_360_bins() {
     assert_eq!(check_scanner(&sensor(360), "m"), Ok(()));
     assert_eq!(
         check_scanner(&sensor(400), "switchbot_k10_plus").unwrap_err(),
-        "the R16 board's LDS wire format addresses 360 samples per turn; model switchbot_k10_plus has 400"
+        Error::refused("the R16 board's LDS wire format addresses 360 samples per turn; model switchbot_k10_plus has 400")
     );
 }
 
@@ -492,7 +492,7 @@ fn map_saving_is_seeded_right_after_the_data_partition_is_made() {
         "#!/bin/sh\nmount -t tmpfs tmpfs /run\nmount -t tmpfs tmpfs /mnt/data\n\
          mkdir -p /mnt/data/rockrobo\nprintf '1\\n' >/mnt/data/rockrobo/lab.cfg\nstart-services\n"
     );
-    assert!(seed_map_saving(b"#!/bin/sh\nexit 0\n").unwrap_err().contains("app/start"));
+    assert!(seed_map_saving(b"#!/bin/sh\nexit 0\n").unwrap_err().to_string().contains("app/start"));
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! Which robot: built-in ids, and what `--robot` and `SWEEPERSIM_ROBOT` name.
 //! The programs read their arguments and environment; the engine never does.
 
+use sweepersim_error::{Context, Error};
 use super::*;
 
 impl Robot {
@@ -77,28 +78,28 @@ pub(super) fn key(id: &str) -> String {
     id.to_ascii_lowercase().replace('-', "_")
 }
 
-pub(super) fn built_in(value: &str) -> Option<Result<Selected, String>> {
+pub(super) fn built_in(value: &str) -> Option<Result<Selected, Error>> {
     let (id, text) = BUILT_INS.iter().find(|(id, _)| key(id) == key(value))?;
     Some(Robot::parse(text).map(|robot| Selected { robot, source: format!("builtin:{id}"), text: (*text).into() }))
 }
 
-pub(super) fn from_file(value: &str) -> Option<Result<Selected, String>> {
+pub(super) fn from_file(value: &str) -> Option<Result<Selected, Error>> {
     let path = Path::new(value);
     if !path.is_file() {
         return None;
     }
     Some(
         std::fs::read_to_string(path)
-            .map_err(|e| e.to_string())
+            .map_err(|e| Error::io(e.to_string(), e))
             .and_then(|text| Robot::parse(&text).map(|robot| Selected { robot, source: value.into(), text }))
-            .map_err(|e| format!("robot model {value}: {e}")),
+            .context(format!("robot model {value}")),
     )
 }
 
 /// Resolve one `--robot` value. A value with a path separator or ending in
 /// `.sdf` is a file first, then an id; any other value is an id first, then
 /// a file. An existing file that fails to parse is an error, not a fallback.
-pub fn resolve_value(value: &str) -> Result<Selected, String> {
+pub fn resolve_value(value: &str) -> Result<Selected, Error> {
     let pathlike = value.contains(['/', std::path::MAIN_SEPARATOR]) || value.ends_with(".sdf");
     let found = if pathlike {
         from_file(value).or_else(|| built_in(value))
@@ -106,19 +107,19 @@ pub fn resolve_value(value: &str) -> Result<Selected, String> {
         built_in(value).or_else(|| from_file(value))
     };
     found.unwrap_or_else(|| {
-        Err(format!("robot model {value}: not a built-in model ({}) and not an existing file", builtin_model_ids().join(", ")))
+        Err(Error::damaged(format!("robot model {value}: not a built-in model ({}) and not an existing file", builtin_model_ids().join(", "))))
     })
 }
 
 /// The model a program selects: `--robot VALUE` in `args` (the first one),
 /// else `env` (`SWEEPERSIM_ROBOT`, empty counts as unset), else the Roborock S50.
-pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, String> {
+pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, Error> {
     let value = match args.iter().position(|a| a == "--robot") {
-        Some(i) => Some(args.get(i + 1).ok_or("--robot needs a value (ID or FILE)")?.as_os_str()),
+        Some(i) => Some(args.get(i + 1).ok_or_else(|| Error::damaged("--robot needs a value (ID or FILE)"))?.as_os_str()),
         None => env.filter(|v| !v.is_empty()),
     };
     match value {
-        Some(v) => resolve_value(v.to_str().ok_or("robot model: the value is not valid UTF-8")?),
+        Some(v) => resolve_value(v.to_str().ok_or_else(|| Error::damaged("robot model: the value is not valid UTF-8"))?),
         None => resolve_value(default_id()),
     }
 }

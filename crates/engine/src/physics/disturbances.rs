@@ -3,6 +3,7 @@
 //! interface: one description used by native and board sessions. Times are
 //! virtual; nothing here reads a clock or draws an unseeded value.
 
+use sweepersim_error::Error;
 use crate::session::{FaultSpec, FaultTarget, FaultValue, Removable};
 use crate::library_runner::link::{LinkFaultKind, DEFAULT_DELAY_MS};
 
@@ -98,14 +99,14 @@ pub(crate) fn targets<'a>(kind: &str, listed: &[&'a str], slots: &'a [String], f
 
 impl Disturbance {
     /// `active` false ends what the same kind and target began.
-    pub(crate) fn new(kind: &str, target: &str, active: bool, values: &[(&str, f64)], slots: &[String], floors: &[String]) -> Result<Self, String> {
+    pub(crate) fn new(kind: &str, target: &str, active: bool, values: &[(&str, f64)], slots: &[String], floors: &[String]) -> Result<Self, Error> {
         let (_, listed, names) = KINDS.iter().find(|k| k.0 == kind).ok_or_else(|| {
-            format!("unknown fault kind {kind}; kinds: {}", KINDS.map_names())
+            Error::refused(format!("unknown fault kind {kind}; kinds: {}", KINDS.map_names()))
         })?;
         let targets = self::targets(kind, listed, slots, floors);
-        let index = targets.iter().position(|t| *t == target).ok_or_else(|| format!("{kind} takes one of: {}", targets.join(", ")))?;
+        let index = targets.iter().position(|t| *t == target).ok_or_else(|| Error::refused(format!("{kind} takes one of: {}", targets.join(", "))))?;
         if let Some((name, _)) = values.iter().find(|(n, v)| !names.contains(n) || !v.is_finite()) {
-            return Err(format!("{kind} does not take the value {name}; it takes: {}", names.join(", ")));
+            return Err(Error::fault(format!("{kind} does not take the value {name}; it takes: {}", names.join(", "))));
         }
         let get = |name: &str| values.iter().find(|v| v.0 == name).map(|v| v.1);
         let or0 = |name| get(name).unwrap_or(0.0);
@@ -118,7 +119,7 @@ impl Disturbance {
             let probability = get("probability").unwrap_or(1.0);
             let delay_ms = get("delay_ms").unwrap_or(DEFAULT_DELAY_MS);
             if !(0.0..=1.0).contains(&probability) || !(0.0..=60_000.0).contains(&delay_ms) {
-                return Err("a link fault needs probability 0..1 and delay_ms 0..60000".into());
+                return Err(Error::fault("a link fault needs probability 0..1 and delay_ms 0..60000"));
             }
             return Ok(Self::Link { direction: index, kind: fault, on: active.then_some((probability, delay_ms)) });
         }
@@ -153,14 +154,14 @@ impl Disturbance {
             "imu_noise" => {
                 let k = f64::from(u8::from(active));
                 if or0("gyro_rms") < 0.0 || or0("accel_rms") < 0.0 {
-                    return Err("noise RMS must not be negative".into());
+                    return Err(Error::fault("noise RMS must not be negative"));
                 }
                 Self::ImuNoise { gyro_rms: or0("gyro_rms") * k, accel_rms: or0("accel_rms") * k, seed: or0("seed") as u64 }
             }
             "lift" => Self::Lift(active),
             "place" => {
                 let (Some(x), Some(y), Some(yaw)) = (get("x"), get("y"), get("yaw")) else {
-                    return Err("place needs x, y and yaw".into());
+                    return Err(Error::fault("place needs x, y and yaw"));
                 };
                 Self::Place([x, y, yaw])
             }
@@ -168,7 +169,7 @@ impl Disturbance {
                 let k = f64::from(u8::from(active));
                 let force = [or0("force_x") * k, or0("force_y") * k];
                 if force[0].hypot(force[1]) > 100.0 {
-                    return Err("push at most 100 N".into());
+                    return Err(Error::fault("push at most 100 N"));
                 }
                 Self::Push(force)
             }
@@ -178,9 +179,9 @@ impl Disturbance {
 
     /// The session contract's form: a model part as the target, numbers and
     /// an optional boolean `active` as parameters. `ending` reverses it.
-    pub(crate) fn from_spec(spec: &FaultSpec, ending: bool, slots: &[String], floors: &[String]) -> Result<Self, String> {
+    pub(crate) fn from_spec(spec: &FaultSpec, ending: bool, slots: &[String], floors: &[String]) -> Result<Self, Error> {
         let FaultTarget::ModelPart(target) = &spec.target else {
-            return Err("a fault targets a model part".into());
+            return Err(Error::fault("a fault targets a model part"));
         };
         let mut active = !ending;
         let mut values = Vec::new();
@@ -188,11 +189,11 @@ impl Disturbance {
             match value {
                 FaultValue::Boolean(on) if name == "active" => active &= *on,
                 FaultValue::Number(n) => values.push((name.as_str(), *n)),
-                _ => return Err(format!("fault parameter {name} has the wrong type")),
+                _ => return Err(Error::fault(format!("fault parameter {name} has the wrong type"))),
             }
         }
         if spec.duration.is_some() && !Self::ends(&spec.kind) {
-            return Err(format!("{} has no duration", spec.kind));
+            return Err(Error::fault(format!("{} has no duration", spec.kind)));
         }
         Self::new(&spec.kind, target, active, &values, slots, floors)
     }

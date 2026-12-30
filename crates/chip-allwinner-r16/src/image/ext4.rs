@@ -2,6 +2,7 @@
 //! Reading one file of an ext2, ext3 or ext4 file system, without its
 //! journal and without writing anything.
 
+use sweepersim_error::Error;
 use crate::disk::{Disk, SECTOR};
 
 const ROOT: u32 = 2;
@@ -36,13 +37,17 @@ fn le32(b: &[u8], at: usize) -> u32 {
 
 const DAMAGED: &str = "damaged file system";
 
+fn damaged() -> Error {
+    Error::damaged(DAMAGED)
+}
+
 impl<'a> Ext4<'a> {
     /// `start` is the first sector of the partition.
-    pub fn open(disk: &'a mut Disk, start: u64) -> Result<Self, String> {
+    pub fn open(disk: &'a mut Disk, start: u64) -> Result<Self, Error> {
         let mut sb = vec![0; 1024];
-        disk.read(start + 2, &mut sb).map_err(|e| e.to_string())?;
+        disk.read(start + 2, &mut sb).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         if le16(&sb, 56) != 0xef53 {
-            return Err("no ext2, ext3 or ext4 file system".into());
+            return Err(Error::damaged("no ext2, ext3 or ext4 file system"));
         }
         let log = le32(&sb, 24);
         let per_group = le32(&sb, 40);
@@ -50,28 +55,28 @@ impl<'a> Ext4<'a> {
         let wide = le32(&sb, 96) & 0x80 != 0;
         let descriptor_size = if wide { u64::from(le16(&sb, 254)) } else { 32 };
         if log > 6 || per_group == 0 || !(128..=4096).contains(&inode_size) || !(32..=1024).contains(&descriptor_size) {
-            return Err(DAMAGED.into());
+            return Err(damaged());
         }
         let first_block = u64::from(le32(&sb, 20));
         Ok(Self { disk, start, block: 1024 << log, per_group, inode_size, descriptor_size, first_block })
     }
 
-    fn bytes(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, String> {
+    fn bytes(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, Error> {
         let skip = (offset % SECTOR as u64) as usize;
         let mut buffer = vec![0; (skip + length).div_ceil(SECTOR) * SECTOR];
-        self.disk.read(self.start + offset / SECTOR as u64, &mut buffer).map_err(|e| e.to_string())?;
+        self.disk.read(self.start + offset / SECTOR as u64, &mut buffer).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         buffer.drain(..skip);
         buffer.truncate(length);
         Ok(buffer)
     }
 
-    fn blocks(&mut self, number: u64) -> Result<Vec<u8>, String> {
-        let offset = number.checked_mul(self.block).ok_or(DAMAGED)?;
+    fn blocks(&mut self, number: u64) -> Result<Vec<u8>, Error> {
+        let offset = number.checked_mul(self.block).ok_or_else(damaged)?;
         self.bytes(offset, self.block as usize)
     }
 
-    fn inode(&mut self, number: u32) -> Result<Inode, String> {
-        let index = number.checked_sub(1).ok_or(DAMAGED)?;
+    fn inode(&mut self, number: u32) -> Result<Inode, Error> {
+        let index = number.checked_sub(1).ok_or_else(damaged)?;
         let group = u64::from(index / self.per_group);
         let table = (self.first_block + 1) * self.block + group * self.descriptor_size;
         let descriptor = self.bytes(table, self.descriptor_size as usize)?;
@@ -80,7 +85,7 @@ impl<'a> Ext4<'a> {
             first |= u64::from(le32(&descriptor, 0x28)) << 32;
         }
         let within = u64::from(index % self.per_group) * self.inode_size;
-        let at = first.checked_mul(self.block).and_then(|at| at.checked_add(within)).ok_or(DAMAGED)?;
+        let at = first.checked_mul(self.block).and_then(|at| at.checked_add(within)).ok_or_else(damaged)?;
         let raw = self.bytes(at, 128)?;
         Ok(Inode {
             mode: le16(&raw, 0),
@@ -92,13 +97,13 @@ impl<'a> Ext4<'a> {
 
     /// Copy the blocks an extent tree node maps into `out`, which starts zeroed.
     /// Each node must be exactly one level below its parent.
-    fn extents(&mut self, node: &[u8], out: &mut [u8], expected: Option<u16>) -> Result<(), String> {
+    fn extents(&mut self, node: &[u8], out: &mut [u8], expected: Option<u16>) -> Result<(), Error> {
         if node.len() < 12 || le16(node, 0) != 0xf30a {
-            return Err(DAMAGED.into());
+            return Err(damaged());
         }
         let (entries, depth) = (usize::from(le16(node, 2)), le16(node, 6));
         if depth > 5 || expected.is_some_and(|expected| depth != expected) || 12 + 12 * entries > node.len() {
-            return Err(DAMAGED.into());
+            return Err(damaged());
         }
         for entry in node[12..12 + 12 * entries].chunks(12) {
             if depth > 0 {
@@ -119,7 +124,7 @@ impl<'a> Ext4<'a> {
         Ok(())
     }
 
-    fn place(&mut self, physical: u64, logical: u64, out: &mut [u8]) -> Result<(), String> {
+    fn place(&mut self, physical: u64, logical: u64, out: &mut [u8]) -> Result<(), Error> {
         let at = logical.saturating_mul(self.block);
         if at >= out.len() as u64 || physical == 0 {
             return Ok(());
@@ -132,7 +137,7 @@ impl<'a> Ext4<'a> {
     }
 
     /// The ext2 block map: twelve direct blocks, then one to three levels.
-    fn indirect(&mut self, block: u32, level: u8, logical: &mut u64, out: &mut [u8]) -> Result<(), String> {
+    fn indirect(&mut self, block: u32, level: u8, logical: &mut u64, out: &mut [u8]) -> Result<(), Error> {
         let per_block = self.block / 4;
         if block == 0 || *logical * self.block >= out.len() as u64 {
             *logical += per_block.pow(level.into());
@@ -150,12 +155,12 @@ impl<'a> Ext4<'a> {
         Ok(())
     }
 
-    fn data(&mut self, inode: &Inode, limit: u64) -> Result<Vec<u8>, String> {
+    fn data(&mut self, inode: &Inode, limit: u64) -> Result<Vec<u8>, Error> {
         if inode.size > limit {
-            return Err(format!("{} bytes, more than the {limit} allowed", inode.size));
+            return Err(Error::damaged(format!("{} bytes, more than the {limit} allowed", inode.size)));
         }
         if inode.flags & INLINE_DATA != 0 {
-            return Err("inline data is not supported".into());
+            return Err(Error::damaged("inline data is not supported"));
         }
         let mut out = vec![0; inode.size as usize];
         if inode.flags & EXTENTS != 0 {
@@ -171,13 +176,13 @@ impl<'a> Ext4<'a> {
         Ok(out)
     }
 
-    fn entry(&mut self, directory: &Inode, name: &str) -> Result<Option<u32>, String> {
+    fn entry(&mut self, directory: &Inode, name: &str) -> Result<Option<u32>, Error> {
         let data = self.data(directory, DIRECTORY_LIMIT)?;
         let mut at = 0;
         while at + 8 <= data.len() {
             let (inode, length, name_len) = (le32(&data, at), usize::from(le16(&data, at + 4)), usize::from(data[at + 6]));
             if length < 8 || at + length > data.len() || 8 + name_len > length {
-                return Err(DAMAGED.into());
+                return Err(damaged());
             }
             if inode != 0 && &data[at + 8..at + 8 + name_len] == name.as_bytes() {
                 return Ok(Some(inode));
@@ -188,16 +193,16 @@ impl<'a> Ext4<'a> {
     }
 
     /// The content of the regular file at `path`, following symbolic links.
-    pub fn read_file(&mut self, path: &str, limit: u64) -> Result<Vec<u8>, String> {
+    pub fn read_file(&mut self, path: &str, limit: u64) -> Result<Vec<u8>, Error> {
         let mut parts: Vec<String> = path.split('/').rev().filter(|p| !p.is_empty()).map(String::from).collect();
         let mut at = ROOT;
         let mut links = 0;
         while let Some(part) = parts.pop() {
             let directory = self.inode(at)?;
             if directory.mode & 0xf000 != 0x4000 {
-                return Err("not a directory on the way".into());
+                return Err(Error::damaged("not a directory on the way"));
             }
-            let found = self.entry(&directory, &part)?.ok_or("no such file")?;
+            let found = self.entry(&directory, &part)?.ok_or_else(|| Error::damaged("no such file"))?;
             let inode = self.inode(found)?;
             if inode.mode & 0xf000 != 0xa000 {
                 at = found;
@@ -205,7 +210,7 @@ impl<'a> Ext4<'a> {
             }
             links += 1;
             if links > 8 {
-                return Err("too many symbolic links".into());
+                return Err(Error::damaged("too many symbolic links"));
             }
             // A short target lives in the block map itself.
             let target = if inode.size < 60 {
@@ -213,7 +218,7 @@ impl<'a> Ext4<'a> {
             } else {
                 self.data(&inode, 4096)?
             };
-            let target = String::from_utf8(target).map_err(|_| DAMAGED)?;
+            let target = String::from_utf8(target).map_err(|_| damaged())?;
             if target.starts_with('/') {
                 at = ROOT;
             }
@@ -221,7 +226,7 @@ impl<'a> Ext4<'a> {
         }
         let inode = self.inode(at)?;
         if inode.mode & 0xf000 != 0x8000 {
-            return Err("not a regular file".into());
+            return Err(Error::damaged("not a regular file"));
         }
         self.data(&inode, limit)
     }

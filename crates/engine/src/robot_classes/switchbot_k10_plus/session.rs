@@ -3,6 +3,7 @@
 //! flash image, and what the body does told as events. The processor runs on
 //! the host's own cores, so two runs of one input differ.
 
+use sweepersim_error::Error;
 use super::{map, SwitchbotK10Plus, Told, Truth};
 use crate::{
     physics::{disturbances::Disturbance, SPAN},
@@ -31,14 +32,14 @@ const CONSOLE: &str = "console";
 
 /// Added to the kernel's command line: its messages from the start on the port
 /// wired as the service console, which is the console the session shows.
-pub(super) fn bootargs(robot: &Robot, slot: &str) -> Result<String, String> {
+pub(super) fn bootargs(robot: &Robot, slot: &str) -> Result<String, Error> {
     let port = robot
         .wires
         .get("service_console")
         .and_then(|wire| wire.at.strip_prefix(slot)?.strip_prefix(':'))
         .and_then(|place| chip::point(place)?.checked_sub(chip::SERIAL_POINTS))
         .filter(|&port| port < chip::SERIAL_PORTS)
-        .ok_or("sim:wires: service_console: expected a serial port of the processor")?;
+        .ok_or_else(|| Error::fault("sim:wires: service_console: expected a serial port of the processor"))?;
     Ok(format!("earlycon=uart8250,mmio32,{:#x}", chip::uart_address(port)))
 }
 
@@ -60,15 +61,15 @@ pub(super) struct Running {
 }
 
 impl Running {
-    pub(super) fn open(setup: Setup) -> Result<Self, String> {
+    pub(super) fn open(setup: Setup) -> Result<Self, Error> {
         let Processors::Images { robot, images, seed } = &setup.processors else {
-            return Err("this class runs its processor's image".into());
+            return Err(Error::fault("this class runs its processor's image"));
         };
-        let slot = robot.slot(Role::Both).ok_or("the robot has no processor that does both")?.to_string();
+        let slot = robot.slot(Role::Both).ok_or_else(|| Error::fault("the robot has no processor that does both"))?.to_string();
         let (kernel, initrd, flash) = match images.get(&slot).and_then(SlotImage::artifacts) {
             Some(ImageArtifacts::FlashImage(flash)) => (None, None, Some(flash.clone())),
             Some(ImageArtifacts::Kernel { image, tree, initrd }) => (Some((image.clone(), tree.clone())), initrd.clone(), None),
-            _ => return Err(format!("slot {slot} boots from a flash image, or from a kernel and its device tree")),
+            _ => return Err(Error::fault(format!("slot {slot} boots from a flash image, or from a kernel and its device tree"))),
         };
         let radio_console = flash.as_ref().and_then(|_| (super::CLASS.link)(robot)).map(|link| link.console);
         let image = flash.as_deref().map(ImageLock::take).transpose()?;
@@ -192,14 +193,14 @@ impl RunningRobot for Running {
         tick::PER_MS
     }
 
-    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, Error> {
         let from = self.machine.now();
         let stop = ((from / tick::PER_MS + 1) * tick::PER_MS).min(until);
         let before = self.machine.sensed();
         while self.machine.now() < stop {
             let ran = self.machine.run(stop, &mut self.told);
             if let Some(why) = self.tell(out) {
-                return Err(why);
+                return Err(Error::fault(why));
             }
             ran?;
         }
@@ -230,16 +231,16 @@ impl RunningRobot for Running {
 
     fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
         // Nothing an input does here fails the robot: it is taken or refused.
-        let mut take = || -> Result<Option<u64>, String> {
+        let mut take = || -> Result<Option<u64>, Error> {
             match input {
                 Input::Button { id, hold } if !ending => {
-                    let key = IMAGE_BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;
+                    let key = IMAGE_BUTTONS.iter().position(|b| b == id).ok_or_else(|| Error::fault("unknown button"))?;
                     let ms = tick::from_ns(hold.0).div_ceil(tick::PER_MS).max(1);
                     self.machine.press(key, ms);
                     Ok(Some(self.machine.now() + ms * tick::PER_MS))
                 }
                 Input::Command { id } if !ending => {
-                    let channel = self.radio_console.clone().ok_or("this run takes no commands")?;
+                    let channel = self.radio_console.clone().ok_or_else(|| Error::fault("this run takes no commands"))?;
                     let line = self.machine.command(id)?;
                     let at = VirtualTime(tick::ns(self.machine.now()));
                     let sent = Event::ConsoleLine { channel: ChannelId(channel), bytes: line.into_bytes() };
@@ -253,10 +254,10 @@ impl RunningRobot for Running {
                     let lasts = spec.duration.filter(|_| !ending);
                     Ok(lasts.map(|d| self.machine.now() + tick::from_ns(d.0).next_multiple_of(tick::PER_MS)))
                 }
-                _ => Err("only buttons, commands and faults".into()),
+                _ => Err(Error::fault("only buttons, commands and faults")),
             }
         };
-        take().map_err(InputError::refused)
+        take().map_err(|e| InputError::refused(e.to_string()))
     }
 
     /// Nothing here is produced only on request.
@@ -284,7 +285,7 @@ impl RunningRobot for Running {
         }
     }
 
-    fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+    fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, Error> {
         let chip = self.machine.chip();
         Ok(match what {
             Inspect::Registers => {
@@ -294,7 +295,7 @@ impl RunningRobot for Running {
         })
     }
 
-    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), Error> {
         if let Some(line) = self.machine.unfinished_line() {
             let at = VirtualTime(tick::ns(self.machine.now()));
             let line = Event::ConsoleLine { channel: self.console(), bytes: line };

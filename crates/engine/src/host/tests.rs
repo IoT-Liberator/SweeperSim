@@ -2,6 +2,7 @@
 //! State machine, admission and configuration checks against a fake backend
 //! owner that advances virtual time in 1 ms ticks.
 
+use sweepersim_error::Error;
 use super::handle::{stop_report, Handle, HandleParts};
 use super::session_loop::{RobotPlan, Scheduled};
 use super::*;
@@ -27,7 +28,7 @@ impl RunningRobot for FakeRobot {
         crate::tick::PER_MS
     }
 
-    fn advance(&mut self, _until: u64, _out: &mut Vec<Happening>) -> Result<Advanced, String> {
+    fn advance(&mut self, _until: u64, _out: &mut Vec<Happening>) -> Result<Advanced, Error> {
         assert!(self.fault != FakeFault::Panics, "backend bug");
         self.ms += 1;
         std::thread::sleep(Duration::from_micros(200));
@@ -36,7 +37,7 @@ impl RunningRobot for FakeRobot {
 
     fn input(&mut self, _input: &Input, _ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
         match self.fault {
-            FakeFault::Input => Err(InputError::Failed("the board stopped".into())),
+            FakeFault::Input => Err(InputError::Failed(sweepersim_error::Error::fault("the board stopped"))),
             _ => Ok(None),
         }
     }
@@ -49,13 +50,13 @@ impl RunningRobot for FakeRobot {
         Observed { observation, signals: Vec::new(), counters: Vec::new() }
     }
 
-    fn inspect(&mut self, _slot: &SlotId, _what: Inspect) -> Result<Inspected, String> {
-        Err("nothing to read".into())
+    fn inspect(&mut self, _slot: &SlotId, _what: Inspect) -> Result<Inspected, Error> {
+        Err(Error::fault("nothing to read"))
     }
 
-    fn finish(&mut self, _out: &mut Vec<Happening>) -> Result<(), String> {
+    fn finish(&mut self, _out: &mut Vec<Happening>) -> Result<(), Error> {
         match self.fault {
-            FakeFault::Closing => Err("the recording could not be written".into()),
+            FakeFault::Closing => Err(Error::fault("the recording could not be written")),
             _ => Ok(()),
         }
     }
@@ -70,15 +71,15 @@ enum FakeFault {
     Closing,
 }
 
-fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn RunningRobot>, String> {
+fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn RunningRobot>, Error> {
     Ok(Box::new(FakeRobot { ms: 0, fault, scene: setup.scene_state }))
 }
 
-const fn class(open: fn(Setup) -> Result<Box<dyn RunningRobot>, String>) -> Class {
+const fn class(open: fn(Setup) -> Result<Box<dyn RunningRobot>, Error>) -> Class {
     Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open, link: |_| None, pin_channels: |_| Vec::new(), pair: None }
 }
 const RUNS: Class = class(|setup| fake(setup, FakeFault::Nothing));
-const FAILS_TO_LOAD: Class = class(|_| Err("cannot load".into()));
+const FAILS_TO_LOAD: Class = class(|_| Err(Error::fault("cannot load")));
 const PANICS: Class = class(|setup| fake(setup, FakeFault::Panics));
 const FAILS_ON_INPUT: Class = class(|setup| fake(setup, FakeFault::Input));
 const FAILS_TO_CLOSE: Class = class(|setup| fake(setup, FakeFault::Closing));
@@ -570,7 +571,7 @@ fn a_registered_scene_is_checked_for_geometry_only() {
     // Which surfaces a robot knows is its session's question.
     assert_eq!(check("0 0 1 0 1 1 0 1"), Ok(()));
     let refused = check("0 0 0.2 0 0.2 0.2 0 0.2").unwrap_err();
-    assert!(refused.contains("holds no floor triangle"), "{refused}");
+    assert!(refused.to_string().contains("holds no floor triangle"), "{refused}");
 }
 
 /// What a session says of its stamps is what its events do.

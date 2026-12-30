@@ -8,6 +8,7 @@
 
 use crate::nand::{Nand, DATA};
 use std::collections::BTreeMap;
+use sweepersim_cpu::GuestRam;
 
 const CONTROL: u32 = 0x00;
 const TRANSFER: u32 = 0x08;
@@ -32,11 +33,6 @@ pub struct Nandc {
     /// On chip select 0; the others are empty.
     chip: Option<Nand>,
     pending: bool,
-}
-
-fn range(base: u64, ram: &mut [u8], address: u64, length: usize) -> Option<&mut [u8]> {
-    let at = usize::try_from(address.checked_sub(base)?).ok()?;
-    ram.get_mut(at..at.checked_add(length)?)
 }
 
 impl Nandc {
@@ -88,7 +84,7 @@ impl Nandc {
     }
 
     /// Move the data of a started transfer.
-    pub fn transfer(&mut self, base: u64, ram: &mut [u8]) {
+    pub fn transfer(&mut self, ram: &mut GuestRam) {
         if !std::mem::take(&mut self.pending) {
             return;
         }
@@ -103,21 +99,17 @@ impl Nandc {
             };
             let at = chunk as u64;
             let (within, meta) = (chunk * KIB, META + chunk * 4);
-            let Some(bytes) = range(base, ram, data + at * KIB as u64, KIB) else {
-                break;
+            let copy = |ram: &mut GuestRam, address, bytes: &mut [u8]| {
+                if control & TO_FLASH != 0 {
+                    ram.read(address, bytes)
+                } else {
+                    ram.write(address, bytes)
+                }
             };
-            if control & TO_FLASH != 0 {
-                page[within..within + KIB].copy_from_slice(bytes);
-            } else {
-                bytes.copy_from_slice(&page[within..within + KIB]);
-            }
-            let Some(bytes) = range(base, ram, spare + at * STRIDE, 4) else {
+            if !copy(ram, data + at * KIB as u64, &mut page[within..within + KIB])
+                || !copy(ram, spare + at * STRIDE, &mut page[meta..meta + 4])
+            {
                 break;
-            };
-            if control & TO_FLASH != 0 {
-                page[meta..meta + 4].copy_from_slice(bytes);
-            } else {
-                bytes.copy_from_slice(&page[meta..meta + 4]);
             }
             moved += 1;
         }

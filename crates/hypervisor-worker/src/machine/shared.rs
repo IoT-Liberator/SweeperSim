@@ -7,7 +7,8 @@ use crate::pl011::Pl011;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use sweepersim_cpu::vcpu::{Access, Kick, Reg, Vcpu};
-use sweepersim_cpu::Bus;
+use sweepersim_cpu::{Bus, GuestRam};
+use sweepersim_error::Error;
 use sweepersim_gic::Gic;
 
 pub(super) const SPURIOUS: usize = 1023;
@@ -43,7 +44,7 @@ pub(super) struct Devices {
     pub(super) cpus: Vec<CpuState>,
     pub(super) stats: Stats,
     /// Why the guest ended this run.
-    pub(super) end: Option<Result<Stop, String>>,
+    pub(super) end: Option<Result<Stop, Error>>,
 }
 
 // SAFETY: the RAM the pointer names lives as long as the machine, whose CPU
@@ -70,10 +71,10 @@ impl Devices {
     pub(super) fn transfer(&mut self) {
         if let Some(bus) = self.extra.as_mut() {
             let (host, len) = self.ram;
-            // SAFETY: the machine's RAM. CPUs may be writing it, as they may
-            // under a real bus master.
-            let ram = unsafe { std::slice::from_raw_parts_mut(host, len) };
-            bus.transfer(self.map.ram, ram);
+            // SAFETY: the machine's RAM, which outlives this call; a bus master
+            // only copies in and out of it, as the CPUs may write it meanwhile.
+            let mut ram = unsafe { GuestRam::from_raw(host, len, self.map.ram) };
+            bus.transfer(&mut ram);
         }
     }
 
@@ -125,7 +126,7 @@ impl Devices {
     }
 
     /// End the run for every CPU.
-    pub(super) fn finish(&mut self, end: Result<Stop, String>, wake: &Condvar) {
+    pub(super) fn finish(&mut self, end: Result<Stop, Error>, wake: &Condvar) {
         self.end.get_or_insert(end);
         for cpu in &self.cpus {
             if cpu.in_guest {
@@ -146,7 +147,7 @@ impl Devices {
         size: u8,
         access: Access,
         pc: u64,
-    ) -> Result<(u64, bool), String> {
+    ) -> Result<(u64, bool), Error> {
         let within = |base: u64, size: u64| (base..base + size).contains(&address);
         let now = self.now;
         let value = if within(self.map.gic, GIC_SIZE) {
@@ -167,8 +168,11 @@ impl Devices {
                 }
             }
         } else {
-            let unmapped =
-                || format!("unmapped access at {address:#x}, size {size}, next pc {pc:#x}");
+            let unmapped = || {
+                Error::fault(format!(
+                    "unmapped access at {address:#x}, size {size}, next pc {pc:#x}"
+                ))
+            };
             let bus = self.extra.as_mut().ok_or_else(unmapped)?;
             match access {
                 Access::Read => bus.read(address, size, now).ok_or_else(unmapped)?,
@@ -190,7 +194,7 @@ impl Devices {
     }
 
     /// PSCI, the subset Linux uses to start its CPUs and to end.
-    pub(super) fn call<V: Vcpu>(&mut self, cpu: &mut V, wake: &Condvar) -> Result<(), String> {
+    pub(super) fn call<V: Vcpu>(&mut self, cpu: &mut V, wake: &Condvar) -> Result<(), Error> {
         const NOT_SUPPORTED: i64 = -1;
         const INVALID_PARAMETERS: i64 = -2;
         const ALREADY_ON: i64 = -4;

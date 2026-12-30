@@ -3,6 +3,7 @@
 //! `sim:wires` and `sim:circuits` of the description, resolved to the chip's
 //! points, and the figures the description gives for what stands there.
 
+use sweepersim_error::{Context, Error};
 use crate::{
     processor::{Level, Point, PointKind, Processor},
     description::{Robot, Wire},
@@ -66,7 +67,7 @@ pub(crate) struct Wiring {
 }
 
 impl Wiring {
-    pub(crate) fn resolve(robot: &Robot, chip: &dyn Processor, processor: &str) -> Result<Self, String> {
+    pub(crate) fn resolve(robot: &Robot, chip: &dyn Processor, processor: &str) -> Result<Self, Error> {
         let mut wires = Wires { robot, chip, processor, used: Vec::new() };
         let pin = |w: &mut Wires, name| w.point(name, PointKind::Pin);
         let level = |w: &mut Wires, name| w.level(name);
@@ -75,18 +76,18 @@ impl Wiring {
         let circuits: BTreeMap<&str, _> =
             robot.circuits.iter().filter(|(slot, _)| slot == processor).map(|(_, c)| (c.name.as_str(), c)).collect();
         let part = |name: &str| {
-            circuits.get(name).copied().ok_or_else(|| format!("sim:circuits: no part called {name}"))
+            circuits.get(name).copied().ok_or_else(|| Error::fault(format!("sim:circuits: no part called {name}")))
         };
         let number = |name: &str, key: &str| {
-            part(name)?.number::<f64>(key).map_err(|e| format!("sim:circuits: {e}"))
+            part(name)?.number::<f64>(key).context("sim:circuits")
         };
         let mut floor = Vec::new();
         for sensor in robot.floor_sensors() {
             let name = sensor.name.as_str();
             floor.push((circuit(&mut wires, name)?, number(name, "floor")?, number(name, "dark")?));
         }
-        let point_of = |name: &str| chip.point(name, PointKind::Circuit).map_err(|e| format!("sim:circuits: {e}"));
-        let charge = robot.charging.as_ref().and_then(|side| side.power.charger).ok_or("sim:charger: missing")?;
+        let point_of = |name: &str| chip.point(name, PointKind::Circuit).context("sim:circuits");
+        let charge = robot.charging.as_ref().and_then(|side| side.power.charger).ok_or_else(|| Error::fault("sim:charger: missing"))?;
         let resting = ["unidentified_input"];
         Ok(Self {
             encoders: [pin(&mut wires, "encoder_left")?, pin(&mut wires, "encoder_right")?],
@@ -116,7 +117,7 @@ impl Wiring {
             bumpers: [level(&mut wires, "bumper_left")?, level(&mut wires, "bumper_right")?],
             keys: [level(&mut wires, "key_start")?, level(&mut wires, "key_home")?],
             wheel_drop: [level(&mut wires, "wheel_drop_left")?, level(&mut wires, "wheel_drop_right")?],
-            parts: robot.removable_parts().map(|part| Ok((part, level(&mut wires, part.signal())?))).collect::<Result<_, String>>()?,
+            parts: robot.removable_parts().map(|part| Ok((part, level(&mut wires, part.signal())?))).collect::<Result<_, Error>>()?,
             dock_receivers: [
                 level(&mut wires, "dock_receiver_left")?,
                 level(&mut wires, "dock_receiver_right_side")?,
@@ -154,42 +155,42 @@ struct Wires<'a> {
 }
 
 impl<'a> Wires<'a> {
-    fn wire(&mut self, signal: &str) -> Result<(&'a str, &'a Wire), String> {
+    fn wire(&mut self, signal: &str) -> Result<(&'a str, &'a Wire), Error> {
         let (name, wire) = self
             .robot
             .wires
             .get_key_value(signal)
-            .ok_or_else(|| format!("sim:wires: no wire for {signal}"))?;
+            .ok_or_else(|| Error::fault(format!("sim:wires: no wire for {signal}")))?;
         self.used.push(name);
         let place = wire
             .at
             .strip_prefix(self.processor)
             .and_then(|at| at.strip_prefix(':'))
-            .ok_or_else(|| format!("sim:wires: {signal}: expected {}:PLACE, not {:?}", self.processor, wire.at))?;
+            .ok_or_else(|| Error::fault(format!("sim:wires: {signal}: expected {}:PLACE, not {:?}", self.processor, wire.at)))?;
         Ok((place, wire))
     }
 
-    fn resolve(&self, signal: &str, place: &str, kind: PointKind) -> Result<Point, String> {
-        self.chip.point(place, kind).map_err(|e| format!("sim:wires: {signal}: {e}"))
+    fn resolve(&self, signal: &str, place: &str, kind: PointKind) -> Result<Point, Error> {
+        self.chip.point(place, kind).context(format!("sim:wires: {signal}"))
     }
 
-    fn point(&mut self, signal: &str, kind: PointKind) -> Result<Point, String> {
+    fn point(&mut self, signal: &str, kind: PointKind) -> Result<Point, Error> {
         let (place, wire) = self.wire(signal)?;
         if wire.active_high.is_some() {
-            return Err(format!("sim:wires: {signal}: active means nothing here"));
+            return Err(Error::fault(format!("sim:wires: {signal}: active means nothing here")));
         }
         self.resolve(signal, place, kind)
     }
 
-    fn level(&mut self, signal: &str) -> Result<Level, String> {
+    fn level(&mut self, signal: &str) -> Result<Level, Error> {
         let (place, wire) = self.wire(signal)?;
-        let active_high = wire.active_high.ok_or_else(|| format!("sim:wires: {signal}: expected active high or low"))?;
+        let active_high = wire.active_high.ok_or_else(|| Error::fault(format!("sim:wires: {signal}: expected active high or low")))?;
         Ok(Level { point: self.resolve(signal, place, PointKind::Pin)?, active_high })
     }
 
-    fn all_used(&self) -> Result<(), String> {
+    fn all_used(&self) -> Result<(), Error> {
         match self.robot.wires.keys().find(|signal| !self.used.contains(&signal.as_str())) {
-            Some(signal) => Err(format!("sim:wires: {signal}: the board has no such signal")),
+            Some(signal) => Err(Error::fault(format!("sim:wires: {signal}: the board has no such signal"))),
             None => Ok(()),
         }
     }

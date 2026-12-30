@@ -2,6 +2,7 @@
 //! Battery, charge sensing and thermistor. The physical pack survives scene
 //! changes. The board's firmware estimates the charge by itself.
 
+use sweepersim_error::Error;
 use roxmltree::Node;
 
 /// What the charger allows.
@@ -44,7 +45,7 @@ pub(crate) fn child<'a, 'b>(n: Node<'a, 'b>, name: &str) -> Option<Node<'a, 'b>>
 }
 
 impl Config {
-    pub(crate) fn parse(model: Node<'_, '_>) -> Result<Option<Self>, String> {
+    pub(crate) fn parse(model: Node<'_, '_>) -> Result<Option<Self>, Error> {
         let Some(pack) = child(model, "power_and_battery") else {
             return Ok(None);
         };
@@ -56,13 +57,13 @@ impl Config {
                 .and_then(|v| v.text())
                 .and_then(|s| s.trim().parse::<f64>().ok())
                 .filter(|v| v.is_finite())
-                .ok_or_else(|| format!("power_and_battery/{name}: missing or invalid"))
+                .ok_or_else(|| Error::damaged(format!("power_and_battery/{name}: missing or invalid")))
         };
         let num = |name| read(e, name);
         let load = child(pack, "power_consumption_watts")
-            .ok_or("power_and_battery: missing power_consumption_watts")?;
+            .ok_or_else(|| Error::damaged("power_and_battery: missing power_consumption_watts"))?;
         let charger = child(pack, "charger")
-            .map(|c| Ok::<_, String>(ChargeLimits {
+            .map(|c| Ok::<_, Error>(ChargeLimits {
                 charge_a: read(c, "current_a")?,
                 voltage_v: read(c, "voltage_v")?,
                 input_a: None,
@@ -114,7 +115,7 @@ impl Config {
             .iter()
             .any(|&v| v <= 0.0)
         {
-            return Err("power_and_battery: invalid pack curve, load or conversion scale".into());
+            return Err(Error::damaged("power_and_battery: invalid pack curve, load or conversion scale"));
         }
         Ok(Some(cfg))
     }

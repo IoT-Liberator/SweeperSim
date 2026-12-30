@@ -5,9 +5,12 @@
 //! virtualised. [`vcpu::Vcpu`] is the lower level a hypervisor offers.
 //! [`select`] decides which of the two serves a guest on this host.
 
+use sweepersim_error::Error;
+pub mod ram;
 pub mod select;
 pub mod vcpu;
 
+pub use ram::GuestRam;
 pub use select::{probe_host, select, Choice, Guest, Host, Selected};
 
 /// How far one `run` goes. An emulator counts the code it translates; a
@@ -39,9 +42,9 @@ pub trait Bus {
     }
     /// The guest's counter has reached `now`: do what fell due.
     fn advance(&mut self, _now: u64) {}
-    /// Let the devices that master the bus move what they were told to: `ram`
-    /// is the guest's memory at `base`. Called after writes and `advance`.
-    fn transfer(&mut self, _base: u64, _ram: &mut [u8]) {}
+    /// Let the devices that master the bus move what they were told to in the
+    /// guest's memory. Called after writes and `advance`.
+    fn transfer(&mut self, _ram: &mut GuestRam) {}
     /// The counter value at which a device next changes something by itself.
     fn next_event(&self) -> Option<u64> {
         None
@@ -61,8 +64,8 @@ pub trait CpuBackend {
     /// The architecture's register names.
     type Reg: Copy;
 
-    fn reg(&self, reg: Self::Reg) -> Result<u64, String>;
-    fn set_reg(&mut self, reg: Self::Reg, value: u64) -> Result<(), String>;
+    fn reg(&self, reg: Self::Reg) -> Result<u64, Error>;
+    fn set_reg(&mut self, reg: Self::Reg, value: u64) -> Result<(), Error>;
 
     /// The counter the board's timers compare against.
     fn ticks(&self) -> u64;
@@ -71,7 +74,7 @@ pub trait CpuBackend {
 
     /// Execute from where the CPU stands until the limit, or until something
     /// the board must see.
-    fn run(&mut self, limit: Limit) -> Result<(), String>;
+    fn run(&mut self, limit: Limit) -> Result<(), Error>;
     /// Code budget the last [`Limit::CodeBytes`] run left unused; 0 where no
     /// code is counted.
     fn code_left(&self) -> i64;
@@ -79,5 +82,5 @@ pub trait CpuBackend {
     /// The board's interrupt controller has something for the CPU. `true`
     /// when the CPU took it, or will by itself once it unmasks; `false` when
     /// the board must offer it again because the guest has it masked.
-    fn interrupt(&mut self) -> Result<bool, String>;
+    fn interrupt(&mut self) -> Result<bool, Error>;
 }

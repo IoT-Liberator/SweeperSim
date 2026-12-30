@@ -142,9 +142,9 @@ fn refused(xml: &str, expected: &[&str]) {
     let error = load(&path).err();
     std::fs::remove_file(&path).unwrap();
     let error = error.unwrap_or_else(|| panic!("accepted {xml}"));
-    assert!(error.contains(&*path.display().to_string()), "{error}");
+    assert!(error.to_string().contains(&*path.display().to_string()), "{error}");
     for word in expected {
-        assert!(error.contains(word), "{error} lacks {word}");
+        assert!(error.to_string().contains(word), "{error} lacks {word}");
     }
 }
 
@@ -153,7 +153,7 @@ fn a_named_soft_file_must_exist_and_declare_a_body() {
     let path = std::env::temp_dir().join(format!("absent-soft-{}.xml", std::process::id()));
     let error = load(&path).err().unwrap();
     assert!(
-        error.contains(&*path.display().to_string()) && error.contains("<soft>"),
+        error.to_string().contains(&*path.display().to_string()) && error.to_string().contains("<soft>"),
         "{error}"
     );
     refused("<soft/>", &["<soft>"]);

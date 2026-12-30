@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What a robot's description says, as a test bench and the catalog are told
 //! it: its parts, its processors and the names of its firmware interface.
+use sweepersim_error::Error;
 use super::*;
 
 /// The one-line rule for a `--robot` value, for help texts.
@@ -49,12 +50,12 @@ pub struct RobotFacts {
 impl RobotFacts {
     /// Where the robot starts in a scene that stands a station at `at`: seated
     /// on its own station, if it has one.
-    pub fn seated_start(&self, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, String> {
+    pub fn seated_start(&self, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, Error> {
         seated_start(self.station, self.contacts_ahead_m, at)
     }
 }
 
-fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, String> {
+fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, Error> {
     let berth = station.zip(ahead).zip(at).map(|((station, ahead), at)| Berth::new(station, at, ahead));
     Ok(berth.transpose()?.map(|berth| berth.seated))
 }
@@ -64,13 +65,13 @@ fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>)
 pub(crate) fn seat(spec: &mut crate::scene::command::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
     let at = spec.ground.dock.as_ref().filter(|_| matches!(start, StartPose::Dock)).map(|dock| dock.at);
     let seated = seated_start(robot.station, robot.contacts_ahead_m, at)
-        .map_err(|detail| SessionError::InvalidArgument { detail })?;
+        .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
     spec.start = seated.unwrap_or(spec.start);
     Ok(())
 }
 
 /// What the description `value` names says, for a test bench.
-pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
+pub fn robot_facts(value: &str) -> Result<RobotFacts, Error> {
     let choice = crate::description::resolve_value(value)?;
     let robot = &choice.robot;
     Ok(RobotFacts {
@@ -101,7 +102,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
 
 /// The names of the firmware interface that the robot `value` names has: its
 /// figures, then each processor's inputs and outputs.
-pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
+pub fn firmware_names(value: Option<&str>) -> Result<String, Error> {
     use crate::library_runner::names;
     let selected = chosen(value)?;
     let robot = &selected.robot;
@@ -128,13 +129,13 @@ pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
 }
 
 /// The robot `value` names, else the first of the registry.
-pub(super) fn chosen(value: Option<&str>) -> Result<crate::description::Selected, String> {
-    crate::description::resolve_value(value.unwrap_or(crate::description::default_id()))
+pub(super) fn chosen(value: Option<&str>) -> Result<crate::description::Selected, Error> {
+    Ok(crate::description::resolve_value(value.unwrap_or(crate::description::default_id()))?)
 }
 
 /// The model a session configuration carries for a `--robot` value: its id
 /// and the source, kept even when the file is byte-identical to a built-in.
-pub fn robot_model(value: Option<&str>) -> Result<RobotModel, String> {
+pub fn robot_model(value: Option<&str>) -> Result<RobotModel, Error> {
     chosen(value).map(|selected| model_of(&selected))
 }
 

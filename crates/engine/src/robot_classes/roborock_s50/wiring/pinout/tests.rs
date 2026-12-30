@@ -23,7 +23,7 @@ fn swapped_encoder_pins_swap_the_wheels() {
 fn refusal(from: &str, to: &str) -> String {
     let wrong = S50.replacen(from, to, 1);
     assert_ne!(wrong, S50, "{from} is not in the file");
-    Robot::parse(&wrong).expect_err(to)
+    Robot::parse(&wrong).expect_err(to).to_string()
 }
 
 #[test]

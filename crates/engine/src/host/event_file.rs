@@ -3,6 +3,7 @@
 //! of its events, and one for how it ended. The command line and an app's run
 //! write the same file.
 
+use sweepersim_error::{Context, Error};
 use super::json;
 use crate::session::*;
 use std::{
@@ -93,7 +94,7 @@ impl<W: Write> EventFile<W> {
         session: &dyn Session,
         key: SessionKey,
         mut seen: impl FnMut(&EventEntry),
-    ) -> Result<(), String> {
+    ) -> Result<(), Error> {
         loop {
             let query = EventQuery {
                 since: self.cursor,
@@ -103,7 +104,7 @@ impl<W: Write> EventFile<W> {
                 limit: NonZeroUsize::new(4096).expect("not zero"),
                 max_bytes: NonZeroUsize::new(64 << 20).expect("not zero"),
             };
-            let page = session.events(key, query).map_err(|e| format!("reading events: {e}"))?;
+            let page = session.events(key, query).context("reading events")?;
             self.skipped += page.skipped;
             for entry in &page.items {
                 seen(entry);
@@ -112,7 +113,7 @@ impl<W: Write> EventFile<W> {
                     continue;
                 }
                 let line = json::event(entry, entry.cursor.next - self.left_out);
-                writeln!(self.out, "{line}").map_err(|e| format!("writing events: {e}"))?;
+                writeln!(self.out, "{line}").context("writing events")?;
                 self.written += 1;
             }
             self.cursor = Some(page.next);

@@ -3,6 +3,7 @@
 //! elements the format has. An element the list does not hold is read by
 //! nothing, which is said rather than refused.
 
+use sweepersim_error::Error;
 use crate::messages::Message;
 use roxmltree::Node;
 
@@ -20,20 +21,20 @@ pub(crate) enum Described {
 
 /// Refuses a `model` whose `sim:version` is newer than this program. One
 /// without it is the first version.
-pub(crate) fn check_version(model: Node<'_, '_>, kind: Described) -> Result<(), String> {
+pub(crate) fn check_version(model: Node<'_, '_>, kind: Described) -> Result<(), Error> {
     let mut found = model.children().filter(|n| n.has_tag_name((SIM, "version")));
     let Some(first) = found.next() else { return Ok(()) };
     if found.next().is_some() {
-        return Err("sim:version: given twice".into());
+        return Err(Error::damaged("sim:version: given twice"));
     }
     match first.text().and_then(|t| t.trim().parse::<u64>().ok()) {
         Some(VERSION) => Ok(()),
-        Some(version) if version > VERSION => Err(match kind {
+        Some(version) if version > VERSION => Err(Error::newer(match kind {
             Described::Robot => Message::FormatRobotNewer { version },
             Described::Station => Message::FormatStationNewer { version },
         }
-        .text()),
-        _ => Err("sim:version: expected a whole number from 1".into()),
+        .text())),
+        _ => Err(Error::damaged("sim:version: expected a whole number from 1")),
     }
 }
 

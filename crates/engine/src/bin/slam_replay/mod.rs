@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Replay a recorded sensor stream through the simulator's SLAM algorithm.
+use sweepersim_error::Error;
 use sweepersim_engine::{
     encoding::base64,
     slam::{self, Config, Estimate, GridView, Input, Matcher, Motion, AP_HZ, SIZE},
@@ -51,17 +52,17 @@ fn options() -> Result<Option<(PathBuf, Options)>, Box<dyn std::error::Error>> {
                 let ms: f64 = args
                     .next()
                     .and_then(|v| v.into_string().ok())
-                    .ok_or("missing latency")?
+                    .ok_or_else(|| Error::refused("missing latency"))?
                     .parse()?;
                 if !ms.is_finite() || !(0.0..=500.0).contains(&ms) {
-                    return Err("invalid latency".into());
+                    return Err(Error::refused("invalid latency").into());
                 }
                 opts.config.latency_ticks = (ms * slam::MS as f64).round_ties_even() as u64;
                 continue;
             }
-            _ => return Err(format!("unknown option {}", arg.to_string_lossy()).into()),
+            _ => return Err(Error::refused(format!("unknown option {}", arg.to_string_lossy())).into()),
         };
-        *target = Some(PathBuf::from(args.next().ok_or("option requires a path")?));
+        *target = Some(PathBuf::from(args.next().ok_or_else(|| Error::refused("option requires a path"))?));
     }
     Ok(Some((path, opts)))
 }
@@ -362,7 +363,7 @@ fn mm(m: f64) -> i64 {
     (m * 1000.0).round_ties_even() as i64
 }
 
-fn read(text: &str) -> Result<slam_record::Dataset, String> {
+fn read(text: &str) -> Result<slam_record::Dataset, Error> {
     // The v1 reader reconstructs the slot byte before checking its range.
     // Validate the wire index first so malformed indexes cannot overflow
     // that reconstruction in builds with overflow checks enabled.
@@ -371,10 +372,10 @@ fn read(text: &str) -> Result<slam_record::Dataset, String> {
         if fields.next() == Some("L") && fields.nth(1) == Some("slot") {
             if let Some(slot) = fields.next().and_then(|s| s.parse::<u8>().ok()) {
                 if slot >= slam::LDS_SLOTS {
-                    return Err(format!(
+                    return Err(Error::refused(format!(
                         "line {}: LDS slot {slot} outside packet profile",
                         i + 1
-                    ));
+                    )));
                 }
             }
         }
@@ -531,7 +532,7 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
         dropped.wire, dropped.fields, dropped.speed, dropped.phase, dropped.motion
     );
     if truncated {
-        return Err("recording counts did not meet the footer".into());
+        return Err(Error::refused("recording counts did not meet the footer").into());
     }
     Ok(())
 }

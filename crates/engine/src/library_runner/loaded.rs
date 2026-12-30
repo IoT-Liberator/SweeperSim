@@ -5,6 +5,7 @@
 //! the library: it is loaded at the start that uses it, on the thread that
 //! calls it.
 
+use sweepersim_error::{Context, Error};
 use super::dynamic_library::Library;
 use crate::messages::Message;
 use std::ffi::c_char;
@@ -32,7 +33,7 @@ const LOCK: &str = ".lock";
 struct PrivateCopy(PathBuf);
 
 impl PrivateCopy {
-    fn of(library: &[u8], shown: &Path) -> Result<Self, String> {
+    fn of(library: &[u8], shown: &Path) -> Result<Self, Error> {
         let directory = std::env::temp_dir();
         let process = std::process::id();
         // Held while the process lives, which keeps its copies from the others.
@@ -49,7 +50,7 @@ impl PrivateCopy {
             std::env::consts::DLL_SUFFIX
         );
         let copy = Self(directory.join(name));
-        std::fs::write(&copy.0, library).map_err(|e| format!("{}: {e}", shown.display()))?;
+        std::fs::write(&copy.0, library).context(shown.display())?;
         Ok(copy)
     }
 }
@@ -175,8 +176,8 @@ pub(crate) struct Loaded {
     _copy: Option<PrivateCopy>,
 }
 
-fn read_file(path: &Path) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+fn read_file(path: &Path) -> Result<Vec<u8>, Error> {
+    std::fs::read(path).context(path.display())
 }
 
 #[cfg(test)]
@@ -188,12 +189,12 @@ pub(crate) static COLD: AtomicU64 = AtomicU64::new(0);
 
 impl Loaded {
     /// Load the file at `path` now.
-    pub(crate) fn open(path: &Path) -> Result<Self, String> {
+    pub(crate) fn open(path: &Path) -> Result<Self, Error> {
         Self::load(PrivateCopy::of(&read_file(path)?, path)?, path)
     }
 
     /// Load `copy`, one of the file at `path`.
-    fn load(copy: PrivateCopy, path: &Path) -> Result<Self, String> {
+    fn load(copy: PrivateCopy, path: &Path) -> Result<Self, Error> {
         #[cfg(test)]
         LOADS.with(|n| n.set(n.get() + 1));
         let file = path.display();
@@ -202,14 +203,14 @@ impl Loaded {
             let file = &file.to_string();
             let has = |name: &[u8]| library.symbol(name).is_ok();
             if has(b"sweepersim_register_library_v1_supports\0") {
-                Message::LibraryIsRegisters { file }.text()
+                Error::damaged(Message::LibraryIsRegisters { file }.text())
             } else if crate::library_runner::outdated::FIRMWARE
                 .iter()
                 .any(|name| has(name))
             {
-                Message::LibraryOutdated { file }.text()
+                Error::newer(Message::LibraryOutdated { file }.text())
             } else {
-                Message::LibraryUnknown { file }.text()
+                Error::damaged(Message::LibraryUnknown { file }.text())
             }
         })?;
         // SAFETY: the symbol has the type the interface gives it; the first two
@@ -218,7 +219,7 @@ impl Loaded {
             let export: unsafe extern "C" fn() -> *const c::Firmware = std::mem::transmute(export);
             let table = export();
             if table.is_null() {
-                return Err(format!("{file}: sweepersim_firmware returned nothing."));
+                return Err(Error::fault(format!("{file}: sweepersim_firmware returned nothing.")));
             }
             let size = table.cast::<u32>().read() as usize;
             let version = table.cast::<u32>().add(1).read();
@@ -228,10 +229,10 @@ impl Loaded {
                     version: version.into(),
                     own: c::VERSION.into(),
                 };
-                return Err(message.text());
+                return Err(Error::fault(message.text()));
             }
             if size < std::mem::size_of::<c::Firmware>() {
-                return Err(format!("{file}: its description of itself is cut short."));
+                return Err(Error::fault(format!("{file}: its description of itself is cut short.")));
             }
             table.read()
         };
@@ -263,7 +264,7 @@ pub(super) unsafe fn read(text: *const c_char) -> Option<String> {
     })
 }
 
-fn open_library(path: &Path, shown: &Path) -> Result<Library, String> {
+fn open_library(path: &Path, shown: &Path) -> Result<Library, Error> {
     Library::open(path, shown, |why| {
         let shown = shown.display().to_string();
         // The loader names the path with its links resolved.
@@ -320,7 +321,7 @@ impl Ahead {
     }
 
     /// The file at `path`, loaded from a copy of its own and never started.
-    fn take(&'static self, path: &Path) -> Result<Loaded, String> {
+    fn take(&'static self, path: &Path) -> Result<Loaded, Error> {
         let bytes = read_file(path)?;
         let ready = used(&mut self.held(), path, &bytes).and_then(|entry| entry.copies.pop());
         // The system may have cleared its temporary files meanwhile.
@@ -395,7 +396,7 @@ impl Ahead {
 }
 
 /// The file at `path`, loaded from a copy of its own and never started.
-pub(crate) fn take(path: &Path) -> Result<Loaded, String> {
+pub(crate) fn take(path: &Path) -> Result<Loaded, Error> {
     AHEAD.take(path)
 }
 

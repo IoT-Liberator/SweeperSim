@@ -199,7 +199,7 @@ fn a_library_run_keeps_its_parts_in_the_world() {
     engine.disturb(Part { part: Removable::DustBin, fitted: false }).unwrap();
     assert!(!engine.world.switches.fitted(Removable::DustBin) && engine.world.charging.is_some());
     let refused = engine.disturb(Part { part: Removable::MopCloth, fitted: true }).unwrap_err();
-    assert_eq!(refused, "this robot has no switch for a mop cloth");
+    assert_eq!(refused.to_string(), "this robot has no switch for a mop cloth");
 }
 
 /// A press of 200 ms from 200 ms is read for exactly those steps.

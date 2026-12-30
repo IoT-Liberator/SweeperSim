@@ -4,6 +4,7 @@
 //! that has none.
 //! Parts are told apart by the names descriptions give their links and shapes.
 
+use sweepersim_error::{Context, Error};
 use super::{rotate, rotation, Collision, Link, Model, Shape};
 use serde_json::{json, Value};
 use std::f64::consts::{PI, TAU};
@@ -185,11 +186,11 @@ impl Builder {
 
 /// The manifest and the data of a mesh of the station that `description` (its
 /// SDF) describes, made from its collision boxes in the description's frame.
-pub(crate) fn station(description: &str, profile: u32) -> Result<(Value, Vec<u8>), String> {
-    let document = roxmltree::Document::parse(description).map_err(|e| format!("dock: {e}"))?;
+pub(crate) fn station(description: &str, profile: u32) -> Result<(Value, Vec<u8>), Error> {
+    let document = roxmltree::Document::parse(description).context("dock")?;
     let mut mesh = Builder::default();
     for collision in document.descendants().filter(|n| n.has_tag_name("collision")) {
-        let shape = collision.descendants().find(|n| n.has_tag_name("box")).ok_or("expected dock box")?;
+        let shape = collision.descendants().find(|n| n.has_tag_name("box")).ok_or_else(|| Error::damaged("expected dock box"))?;
         let pose = crate::dock::numbers(collision, "pose")?;
         let size = crate::dock::numbers(shape, "size")?;
         // The floor the robot drives onto is darker than what it meets.

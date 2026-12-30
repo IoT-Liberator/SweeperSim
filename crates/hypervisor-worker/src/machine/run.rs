@@ -11,6 +11,7 @@ use std::sync::{Arc, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Sibling, Vcpu};
+use sweepersim_error::{Context, Error};
 
 /// Run CPU `index` until the counter reaches `deadline` or the run ends. A
 /// failure, a panic included, ends it for every CPU.
@@ -24,13 +25,16 @@ pub(super) fn drive<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadlin
                 .downcast_ref::<&str>()
                 .copied()
                 .or_else(|| panic.downcast_ref::<String>().map(String::as_str));
-            format!("CPU {index} panicked: {}", text.unwrap_or("unknown"))
+            Error::fault(format!(
+                "CPU {index} panicked: {}",
+                text.unwrap_or("unknown")
+            ))
         }
     };
     shared.lock().finish(Err(why), &shared.wake);
 }
 
-fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> Result<(), String> {
+fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> Result<(), Error> {
     let hz = cpu.counter_hz();
     let mut devices = shared.lock();
     loop {
@@ -79,7 +83,9 @@ fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> 
                     .fold(until, u64::min)
                     .max(now);
                 if next == u64::MAX {
-                    return Err("the guest waits for an interrupt that nothing will raise".into());
+                    return Err(Error::fault(
+                        "the guest waits for an interrupt that nothing will raise",
+                    ));
                 }
                 devices.stats.idle_ticks += next - now;
                 cpu.set_counter(next);
@@ -148,7 +154,7 @@ fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> 
                 devices.call(cpu, &shared.wake)?;
             }
             Exit::Interrupted => devices.stats.interrupted += 1,
-            Exit::Fault(why) => return Err(why),
+            Exit::Fault(why) => return Err(Error::fault(why)),
         }
     }
 }
@@ -181,7 +187,7 @@ impl Thread {
         shared: Arc<Shared>,
         index: usize,
         make: Sibling<V>,
-    ) -> Result<(Self, Arc<dyn Kick>), String> {
+    ) -> Result<(Self, Arc<dyn Kick>), Error> {
         let (runs, orders) = channel::<u64>();
         let (ready, made) = channel();
         let (finished, done) = channel();
@@ -201,8 +207,10 @@ impl Thread {
                     let _ = finished.send(());
                 }
             })
-            .map_err(|e| format!("start the thread of CPU {index}: {e}"))?;
-        let kick = made.recv().map_err(|e| e.to_string())??;
+            .context(format!("start the thread of CPU {index}"))?;
+        let kick = made
+            .recv()
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))??;
         let this = Self {
             runs: Some(runs),
             done,

@@ -3,6 +3,7 @@
 //! libraries in their places: the halves are turned one slice at a time and what
 //! they report is told as events and, for the apps, posted as readouts.
 
+use sweepersim_error::Error;
 use super::{capabilities::{board_slots, on_slots}, events::Reader, halves::Halves, link::Mcu, mcu::thread::McuThread, BUTTONS};
 use crate::{
     observe::readouts::Readouts,
@@ -38,7 +39,7 @@ struct Told {
 }
 
 impl Told {
-    fn report(&mut self, ap_ticks: u64, report: &Report, out: &mut Vec<Happening>) -> Result<(), String> {
+    fn report(&mut self, ap_ticks: u64, report: &Report, out: &mut Vec<Happening>) -> Result<(), Error> {
         let outcome = self.reader.read(ap_ticks, report);
         self.post(report);
         for happening in &outcome.events {
@@ -126,12 +127,12 @@ struct Motion {
 }
 
 /// The two halves as `setup`'s processors and options describe them.
-fn config(setup: &Setup) -> Result<(Config, Motion), String> {
+fn config(setup: &Setup) -> Result<(Config, Motion), Error> {
     let Processors::Images { robot, images, .. } = &setup.processors else {
-        return Err("this class runs its processors' images".into());
+        return Err(Error::fault("this class runs its processors' images"));
     };
     let [ap, mcu] = board_slots(robot);
-    let filled = |slot: &str| images.get(slot).ok_or_else(|| format!("slot {slot} has no image"));
+    let filled = |slot: &str| images.get(slot).ok_or_else(|| Error::fault(format!("slot {slot} has no image")));
     let library = |slot: &str| match filled(slot) {
         Ok(SlotImage::RegisterLibrary { path }) => Some(path.clone()),
         _ => None,
@@ -144,7 +145,7 @@ fn config(setup: &Setup) -> Result<(Config, Motion), String> {
         match filled(&ap)?.artifacts() {
             Some(ImageArtifacts::BootDirectory { root, kernel }) => (BootSource::Directory(root.clone()), kernel.clone()),
             Some(ImageArtifacts::FlashImage(image)) => (BootSource::Flash(image.clone()), None),
-            _ => return Err("the emulated AP boots from a boot directory or a flash image".into()),
+            _ => return Err(Error::fault("the emulated AP boots from a boot directory or a flash image")),
         }
     };
     let firmware = if mcu_library.is_some() {
@@ -152,7 +153,7 @@ fn config(setup: &Setup) -> Result<(Config, Motion), String> {
     } else {
         match filled(&mcu)?.artifacts() {
             Some(ImageArtifacts::Raw(firmware)) => firmware.clone(),
-            _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
+            _ => return Err(Error::unsupported(crate::robot_classes::RAW_MCU_IMAGE_ONLY)),
         }
     };
     let options = options(setup)?;
@@ -183,15 +184,15 @@ fn config(setup: &Setup) -> Result<(Config, Motion), String> {
 }
 
 /// How this robot's chips are to be run.
-fn options(setup: &Setup) -> Result<&BoardRun, String> {
+fn options(setup: &Setup) -> Result<&BoardRun, Error> {
     match &setup.options {
         ClassOptions::EmulatedPair(options) => Ok(options),
-        ClassOptions::None => Err("the S50's chips run only as a session or a command line says".into()),
+        ClassOptions::None => Err(Error::fault("the S50's chips run only as a session or a command line says")),
     }
 }
 
 impl Running {
-    pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
+    pub(super) fn open(mut setup: Setup) -> Result<Self, Error> {
         let (config, motion) = config(&setup)?;
         let slots = board_slots(&config.robot);
         let image = match &config.boot {
@@ -254,7 +255,7 @@ impl Running {
             if motion.library.is_some() {
                 listener(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?;
             }
-            Ok::<_, String>(())
+            Ok::<_, Error>(())
         })?;
         running.opening = opening;
         Ok(running)
@@ -268,7 +269,7 @@ impl Running {
     }
 
     /// One slice of the Linux half; where it is the last one, the run's closing too.
-    fn slice(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
+    fn slice(&mut self, out: &mut Vec<Happening>) -> Result<(), Error> {
         let (halves, told) = (&mut self.halves, &mut self.told);
         let mut listener = |ap_ticks, report: Report| told.report(ap_ticks, &report, out);
         let mut more = halves.turn(&mut listener)?;
@@ -285,7 +286,7 @@ impl Running {
 
     /// The last interval of the MCU, the run's totals and, at its end, how it
     /// came out.
-    fn close(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
+    fn close(&mut self, out: &mut Vec<Happening>) -> Result<(), Error> {
         if std::mem::replace(&mut self.closed, true) {
             return Ok(());
         }
@@ -328,7 +329,7 @@ impl RunningRobot for Running {
     }
 
     /// One slice, which the guest may make long by sleeping.
-    fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+    fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, Error> {
         if let Some(period) = self.map_request.take() {
             self.halves.linux.map_every(period);
         }
@@ -357,7 +358,7 @@ impl RunningRobot for Running {
                 Ok(None)
             }
             Input::Fault(spec) => {
-                self.halves.linux.check_fault(spec, ending).map_err(InputError::refused)?;
+                self.halves.linux.check_fault(spec, ending).map_err(|e| InputError::refused(e.to_string()))?;
                 self.drive(out, |halves, listener| halves.disturb(spec, ending, listener)).map_err(InputError::Failed)?;
                 let lasts = spec.duration.filter(|_| !ending);
                 Ok(lasts.map(|d| self.halves.linux.now() + AP_CLOCK.tick(AP_CLOCK.cycles(tick::at_ns(d.0)).max(1))))
@@ -370,7 +371,7 @@ impl RunningRobot for Running {
         out.append(&mut self.opening);
         if !self.closed {
             if let Err(error) = self.drive(out, |halves, listener| halves.linux.stand_still(listener)) {
-                out.push(Happening::at(self.told.reader.now(), Event::Log(error)));
+                out.push(Happening::at(self.told.reader.now(), Event::Log(error.to_string())));
             }
         }
     }
@@ -409,14 +410,14 @@ impl RunningRobot for Running {
     }
 
     /// The motion processor only: no other is read.
-    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, Error> {
         if slot.0 != self.told.slots[1] {
-            return Err(format!("the processor in slot {} cannot be inspected", slot.0));
+            return Err(Error::fault(format!("the processor in slot {} cannot be inspected", slot.0)));
         }
         self.halves.inspect(what)
     }
 
-    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), Error> {
         self.halves.linux.asked_to_quit();
         self.close(out)
     }

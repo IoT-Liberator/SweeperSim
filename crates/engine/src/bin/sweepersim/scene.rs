@@ -2,6 +2,7 @@
 //! A scene as a run is scored in it: its floor plan, start and station mark.
 //! `mcp` builds its own scenes and the ones a client registers on top.
 
+use sweepersim_error::Error;
 use serde_json::Value;
 use sweepersim_engine::derived::FloorPlan;
 
@@ -72,21 +73,21 @@ pub(crate) fn pose(value: &Value) -> Option<[f64; 3]> {
 
 impl Scene {
     /// The floor plan and start of a scene file, to evaluate a run in it.
-    pub fn from_file(path: &std::path::Path) -> Result<Scene, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let doc: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    pub fn from_file(path: &std::path::Path) -> Result<Scene, Error> {
+        let text = std::fs::read_to_string(path).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+        let doc: Value = serde_json::from_str(&text).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
         Self::from_json("file", "", "client", &doc)
     }
 
-    pub(crate) fn from_json(id: &str, description: &str, class: &'static str, doc: &Value) -> Result<Scene, String> {
-        let size = |k: &str| doc[k].as_u64().filter(|v| (1..=2000).contains(v)).ok_or_else(|| format!("scene {k} must be 1..2000"));
+    pub(crate) fn from_json(id: &str, description: &str, class: &'static str, doc: &Value) -> Result<Scene, Error> {
+        let size = |k: &str| doc[k].as_u64().filter(|v| (1..=2000).contains(v)).ok_or_else(|| Error::refused(format!("scene {k} must be 1..2000")));
         let (width, height) = (size("width")? as usize, size("height")? as usize);
-        let cell = doc["cell"].as_f64().filter(|c| (0.01..=0.5).contains(c)).ok_or("scene cell must be 0.01..0.5 metres")?;
+        let cell = doc["cell"].as_f64().filter(|c| (0.01..=0.5).contains(c)).ok_or_else(|| Error::refused("scene cell must be 0.01..0.5 metres"))?;
         let grid = doc["grid"].as_str().unwrap_or("").as_bytes().to_vec();
         if grid.len() != width * height || !grid.iter().all(|c| matches!(c, b'#' | b'?' | b'.' | b'A'..=b'J')) {
-            return Err("scene grid must hold width*height characters out of # ? . A-J, rows bottom-up".into());
+            return Err(Error::refused("scene grid must hold width*height characters out of # ? . A-J, rows bottom-up"));
         }
-        let start = pose(&doc["dockApproach"]).ok_or("scene needs a start pose [x,y,yaw]")?;
+        let start = pose(&doc["dockApproach"]).ok_or_else(|| Error::refused("scene needs a start pose [x,y,yaw]"))?;
         // A scene may mark the station's place without standing a dock there.
         let dock = pose(&doc["dock"]);
         Ok(Scene { id: id.into(), description: description.into(), class, width, height, cell, grid, start, dock, files: Vec::new(),

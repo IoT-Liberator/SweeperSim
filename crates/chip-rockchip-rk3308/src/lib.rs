@@ -48,6 +48,7 @@ use saradc::Saradc;
 pub use saradc::REFERENCE_MV as ADC_REFERENCE_MV;
 use sdmmc::Sdmmc;
 use spi::Spi;
+use sweepersim_cpu::GuestRam;
 use timer::Timer;
 use tsadc::Tsadc;
 use uart::Uart;
@@ -238,21 +239,13 @@ fn masked(old: u32, value: u32) -> u32 {
 /// lines of the peripherals wired to it (`rk3308.dtsi`, `dmas`): 0..4 are SPI0
 /// and SPI1 transmit and receive, 4..12 UART0-3, and the second controller's,
 /// from 16, SPI2 and UART4.
-struct Master<'a> {
+struct Master<'a, 'r> {
     chip: &'a mut Rk3308,
-    base: u64,
-    ram: &'a mut [u8],
+    ram: &'a mut GuestRam<'r>,
     second: bool,
 }
 
-impl Master<'_> {
-    fn ram(&mut self, address: u32, length: usize) -> Option<&mut [u8]> {
-        let at = usize::try_from(u64::from(address).checked_sub(self.base)?).ok()?;
-        self.ram.get_mut(at..at.checked_add(length)?)
-    }
-}
-
-impl dma::Port for Master<'_> {
+impl dma::Port for Master<'_, '_> {
     fn ready(&mut self, request: u8, bytes: usize) -> bool {
         // What the second controller numbers below 16 are the audio interfaces.
         if self.second != (request >= 16) {
@@ -270,8 +263,7 @@ impl dma::Port for Master<'_> {
     }
 
     fn read(&mut self, address: u32, into: &mut [u8]) -> bool {
-        if let Some(bytes) = self.ram(address, into.len()) {
-            into.copy_from_slice(bytes);
+        if self.ram.read(address.into(), into) {
             return true;
         }
         let value = self.chip.read(address.into(), into.len().min(4) as u8);
@@ -281,8 +273,7 @@ impl dma::Port for Master<'_> {
     }
 
     fn write(&mut self, address: u32, from: &[u8]) -> bool {
-        if let Some(bytes) = self.ram(address, from.len()) {
-            bytes.copy_from_slice(from);
+        if self.ram.write(address.into(), from) {
             return true;
         }
         let mut word = [0; 4];
@@ -503,11 +494,10 @@ impl Rk3308 {
         self.nandc.attach(chip);
     }
 
-    /// Do the transfers the chip's bus masters were told to: `ram` is the
-    /// guest's memory at `base`. To be called after a write and after
-    /// [`Rk3308::advance`].
-    pub fn transfer(&mut self, base: u64, ram: &mut [u8]) {
-        self.nandc.transfer(base, ram);
+    /// Do the transfers the chip's bus masters were told to in the guest's
+    /// memory. To be called after a write and after [`Rk3308::advance`].
+    pub fn transfer(&mut self, ram: &mut GuestRam) {
+        self.nandc.transfer(ram);
         // What one channel moves may be what another waits for. A program that
         // never ends would keep this going, so the rounds are counted.
         for _ in 0..ROUNDS {
@@ -516,7 +506,6 @@ impl Rk3308 {
                 let mut dmac = std::mem::take(&mut self.dmac[n]);
                 moved |= dmac.run(&mut Master {
                     chip: self,
-                    base,
                     ram,
                     second: n == 1,
                 });

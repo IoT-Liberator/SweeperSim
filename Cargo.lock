@@ -740,6 +740,7 @@ dependencies = [
 name = "sweepersim-chip-allwinner-r16"
 version = "0.1.0"
 dependencies = [
+ "sweepersim-error",
  "sweepersim-gic",
  "sweepersim-mutated-input",
  "sweepersim-parts",
@@ -750,6 +751,8 @@ dependencies = [
 name = "sweepersim-chip-rockchip-rk3308"
 version = "0.1.0"
 dependencies = [
+ "sweepersim-cpu",
+ "sweepersim-error",
  "sweepersim-mutated-input",
 ]
 
@@ -760,6 +763,9 @@ version = "0.1.0"
 [[package]]
 name = "sweepersim-cpu"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-error",
+]
 
 [[package]]
 name = "sweepersim-engine"
@@ -779,6 +785,7 @@ dependencies = [
  "sweepersim-chip-allwinner-r16",
  "sweepersim-chip-rockchip-rk3308",
  "sweepersim-cpu",
+ "sweepersim-error",
  "sweepersim-firmware",
  "sweepersim-hypervisor-worker",
  "sweepersim-mutated-input",
@@ -788,6 +795,10 @@ dependencies = [
  "sweepersim-strings",
  "sweepersim-worker-link",
 ]
+
+[[package]]
+name = "sweepersim-error"
+version = "0.1.0"
 
 [[package]]
 name = "sweepersim-firmware"
@@ -821,6 +832,7 @@ version = "0.1.0"
 dependencies = [
  "sweepersim-chip-rockchip-rk3308",
  "sweepersim-cpu",
+ "sweepersim-error",
  "sweepersim-gic",
  "sweepersim-parts",
  "sweepersim-rockchip-nand",
@@ -848,6 +860,9 @@ version = "0.1.0"
 [[package]]
 name = "sweepersim-parts"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-error",
+]
 
 [[package]]
 name = "sweepersim-reference-firmware"
@@ -889,6 +904,7 @@ dependencies = [
  "libloading",
  "sweepersim-chip-allwinner-r16",
  "sweepersim-cpu",
+ "sweepersim-error",
  "sweepersim-worker-link",
  "windows-sys",
 ]
@@ -897,6 +913,7 @@ dependencies = [
 name = "sweepersim-worker-link"
 version = "0.1.0"
 dependencies = [
+ "sweepersim-error",
  "windows-sys",
 ]
 

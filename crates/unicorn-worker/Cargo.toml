@@ -11,6 +11,7 @@ name = "sweepersim-unicorn-worker"
 path = "src/main.rs"
 
 [dependencies]
+sweepersim-error = { path = "../error" }
 sweepersim-cpu = { path = "../cpu" }
 sweepersim-worker-link = { path = "../worker-link" }
 sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }

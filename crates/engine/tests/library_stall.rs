@@ -65,7 +65,7 @@ fn a_library_that_stops_answering_is_named_once_and_stop_ends_the_run_without_it
     assert_eq!(console(&session).matches("has not answered").count(), 1);
     // A pause cannot be had, and says why instead of waiting.
     let why = session.pause().unwrap_err();
-    assert!(why.contains("stalls") && why.contains("Stop ends the run"), "{why}");
+    assert!(why.to_string().contains("stalls") && why.to_string().contains("Stop ends the run"), "{why}");
     let begun = Instant::now();
     let ended = session.stop().unwrap();
     assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());

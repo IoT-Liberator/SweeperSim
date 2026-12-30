@@ -3,6 +3,7 @@
 //! the MCU's report of an interval the other, and what the Linux half asks of
 //! whatever stands in the MCU's place.
 
+use sweepersim_error::Error;
 use crate::{
     library_runner::names::Published,
     physics::disturbances::Disturbance,
@@ -17,21 +18,21 @@ pub(crate) use crate::sensors::lidar::Ray as RaySample;
 pub(crate) trait Mcu {
     /// Run `ticks` of the simulator's clock with `rx` on the wires and the
     /// scanner turning as `table` says.
-    fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<FromMcu, String>;
+    fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<FromMcu, Error>;
     /// Start such an interval and return at once; [`Mcu::finish`] must collect
     /// its report before the next request.
-    fn begin(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<(), String>;
-    fn finish(&mut self) -> Result<FromMcu, String>;
+    fn begin(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<(), Error>;
+    fn finish(&mut self) -> Result<FromMcu, Error>;
     /// Press panel key `A`, `B` or `C` for `ms`.
-    fn button(&mut self, key: char, ms: u32) -> Result<FromMcu, String>;
+    fn button(&mut self, key: char, ms: u32) -> Result<FromMcu, Error>;
     /// Record a compass read the AP completed. It advances nothing and has no
     /// reply.
-    fn compass(&mut self, at: u64, bus: u8, address: u8, record: Vec<u8>) -> Result<(), String>;
+    fn compass(&mut self, at: u64, bus: u8, address: u8, record: Vec<u8>) -> Result<(), Error>;
     /// Change the world or a part, in order with the intervals.
-    fn disturb(&mut self, change: Disturbance) -> Result<(), String>;
-    fn configure(&mut self, battery_soc: Option<f64>, sense: bool) -> Result<(), String>;
+    fn disturb(&mut self, change: Disturbance) -> Result<(), Error>;
+    fn configure(&mut self, battery_soc: Option<f64>, sense: bool) -> Result<(), Error>;
     /// Read the MCU without changing it; the answer is the report's `inspected`.
-    fn inspect(&mut self, query: Inspect) -> Result<FromMcu, String>;
+    fn inspect(&mut self, query: Inspect) -> Result<FromMcu, Error>;
 }
 
 #[derive(Debug, Default)]
@@ -60,7 +61,7 @@ pub(crate) struct FromMcu {
     pub last_key: Option<&'static str>,
     /// The board view, when the run publishes it and it is due.
     pub sense: Option<Vec<Published>>,
-    pub inspected: Option<Result<Inspected, String>>,
+    pub inspected: Option<Result<Inspected, Error>>,
     /// Host time the worker spent on the request. Diagnostic only: nothing
     /// the guest can observe may depend on it.
     pub host_ns: u64,

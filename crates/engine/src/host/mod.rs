@@ -162,7 +162,7 @@ impl EngineHost {
         // A session's model belongs to it: read it once.
         let source = config.robot.sdf.to_string_lossy();
         let choice = crate::description::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
-            .map_err(|detail| SessionError::InvalidArgument { detail })?;
+            .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
         if choice.id() != config.robot.id {
             return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
         }
@@ -185,7 +185,7 @@ impl EngineHost {
         existing(&config.scene.asset, "scene")?;
         let command = scene_command(&config.scene.asset, &config.scene.start)?;
         let mut spec = crate::scene::command::SceneSpec::parse(&command)
-            .map_err(|detail| SessionError::InvalidArgument { detail })?;
+            .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
         seat(&mut spec, robot, &config.scene.start)?;
         let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
         let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone() });
@@ -216,9 +216,9 @@ impl EngineHost {
                 let capabilities = native_for(&selected);
                 let libraries = config.slots.keys().map(|slot| Ok((slot.0.clone(), library(&slot.0)?))).collect::<SessionResult<Vec<_>>>()?;
                 let mut library_set = crate::library_runner::engine::LibrarySet::of(selected, &libraries)
-                    .map_err(|detail| SessionError::InvalidArgument { detail })?;
+                    .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
                 if let Some(link) = &config.libraries.link {
-                    link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
+                    link.check().map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
                     if let Err(detail) = library_set.join(link.clone()) {
                         return unsupported("create", detail);
                     }
@@ -427,7 +427,7 @@ impl EngineHost {
             };
             let worker = match crate::processor::allwinner_r16::locate(self.settings.unicorn_worker.as_deref()) {
                 Ok(worker) => worker,
-                Err(error) => return invalid(error),
+                Err(error) => return invalid(error.to_string()),
             };
             (unicorn.clone(), shim.clone(), Some(worker))
         };
@@ -496,7 +496,7 @@ impl EngineHost {
         attach: Attach,
     ) -> SessionResult<Arc<Handle>> {
         crate::library_runner::stuck_library::check()
-            .map_err(|detail| SessionError::BackendFailure { backend: "robot".into(), detail })?;
+            .map_err(|e| SessionError::BackendFailure { backend: "robot".into(), detail: e.to_string() })?;
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -560,7 +560,7 @@ fn check_set(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> SessionResult
 /// Whether the robot `value` names may run with `filled`, a kind for each
 /// filled slot.
 pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<()> {
-    let robot = chosen(Some(value)).map_err(|detail| SessionError::InvalidArgument { detail })?.robot;
+    let robot = chosen(Some(value)).map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?.robot;
     check_set(&robot, filled)
 }
 
@@ -570,7 +570,7 @@ impl SessionHost for EngineHost {
         crate::description::builtin_model_ids().iter().map(|id| (*id).into()).chain(extra).map(|value| {
             match crate::description::resolve_value(&value) {
                 Ok(found) => Ok(describe(model_of(&found), &found.robot)),
-                Err(message) => invalid(message),
+                Err(message) => invalid(message.to_string()),
             }
         }).collect()
     }

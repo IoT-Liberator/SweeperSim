@@ -2,6 +2,7 @@
 //! The STM32F103 behind [`Processor`]: the emulated core running a flash
 //! image, or library firmware that drives the same peripherals.
 
+use sweepersim_error::Error;
 mod circuits;
 mod outputs;
 mod place;
@@ -126,7 +127,7 @@ impl F103 {
 }
 
 impl Processor for F103 {
-    fn point(&self, name: &str, kind: PointKind) -> Result<Point, String> {
+    fn point(&self, name: &str, kind: PointKind) -> Result<Point, Error> {
         match kind {
             PointKind::Circuit => self.circuit_point(name),
             _ => point(name, kind),
@@ -137,13 +138,13 @@ impl Processor for F103 {
         self.now
     }
 
-    fn begin(&mut self, until: u64) -> Result<u64, String> {
+    fn begin(&mut self, until: u64) -> Result<u64, Error> {
         self.until = until;
         self.advance_circuits();
         Ok(self.now)
     }
 
-    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String> {
+    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
         if self.until <= self.now {
             return Ok(self.now);
         }
@@ -210,21 +211,21 @@ impl Processor for F103 {
         if self.runs_image() {
             let fault = self.mcu.rustcpu_fault();
             if !fault.is_empty() {
-                return Err(format!("CPU fault {fault:x?}"));
+                return Err(Error::fault(format!("CPU fault {fault:x?}")));
             }
         }
         if let Some(error) = failed {
             return Err(error);
         }
         if done == 0 && !reset {
-            return Err("CPU stopped".into());
+            return Err(Error::fault("CPU stopped"));
         }
         Ok(self.now)
     }
 
     /// The reset the firmware or a watchdog asked for: flash, SRAM, the
     /// backup domain and the chip's time stay.
-    fn reset(&mut self, cause: ResetCause) -> Result<(), String> {
+    fn reset(&mut self, cause: ResetCause) -> Result<(), Error> {
         let flags = self.mcu.periph_read(0x4002_1024, 4)
             | (1 << 26)
             | match cause {
@@ -293,15 +294,15 @@ impl Processor for F103 {
         }
     }
 
-    fn send(&mut self, port: Point, byte: u8) -> Result<bool, String> {
-        let Place::Serial(number) = Place::of(port) else { return Err("not a serial port".into()) };
+    fn send(&mut self, port: Point, byte: u8) -> Result<bool, Error> {
+        let Place::Serial(number) = Place::of(port) else { return Err(Error::fault("not a serial port")) };
         let base = serial_base(number);
         // APB runs in ordinary sleep, not in STOP.
         let receiving = self.mcu.pwr_mode() < 2
             && clocked(&self.mcu, number)
             && peek(&self.mcu, base + 12) & 0x2004 == 0x2004;
         if receiving && !self.mcu.uart_rx_byte(base, byte) {
-            return Err(format!("USART{number} RX unavailable"));
+            return Err(Error::fault(format!("USART{number} RX unavailable")));
         }
         Ok(receiving)
     }
@@ -330,27 +331,27 @@ impl Processor for F103 {
         NAMES.into_iter().zip(self.mcu.live_regs().into_iter().map(u64::from)).collect()
     }
 
-    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String> {
+    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, Error> {
         let end = from.saturating_add(bytes as u64);
         let inside = |low: u64, size: u64| from >= low && end <= low + size;
         let memory = inside(FLASH.into(), FLASH_SIZE.into()) || inside(RAM.into(), 64 << 10);
         let registers = inside(0x4000_0000, 0x2_0000) || inside(0x4002_1000, 0x400);
         if bytes == 0 || bytes > 4096 || !(memory || registers) {
-            return Err("readable: up to 4096 bytes of flash, SRAM or peripheral registers".into());
+            return Err(Error::fault("readable: up to 4096 bytes of flash, SRAM or peripheral registers"));
         }
         let (from, bytes) = (from as u32, bytes as u32);
         if memory && !self.runs_image() {
-            return Err("no memory without an emulated processor".into());
+            return Err(Error::fault("no memory without an emulated processor"));
         }
         if memory {
             return Ok(self.mcu.rustcpu_mem_read(from, bytes).into());
         }
         (from..from + bytes)
             .map(|a| {
-                let word = self.mcu.periph_peek(a & !3).ok_or_else(|| format!("no readable register at {a:#010x}"))?;
+                let word = self.mcu.periph_peek(a & !3).ok_or_else(|| Error::fault(format!("no readable register at {a:#010x}")))?;
                 Ok((word >> (8 * (a & 3))) as u8)
             })
-            .collect::<Result<Vec<u8>, String>>()
+            .collect::<Result<Vec<u8>, Error>>()
             .map(Cow::Owned)
     }
 }

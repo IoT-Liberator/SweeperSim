@@ -8,6 +8,7 @@
 //! host's hardware runs may stop a little later; what was due in between is
 //! then applied at once.
 
+use sweepersim_error::Error;
 mod map;
 mod pose;
 mod radio;
@@ -58,9 +59,9 @@ fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption]
     &[SessionOption::Seed, SessionOption::SampleInterval]
 }
 
-fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
+fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, Error> {
     if !matches!(setup.options, ClassOptions::None) {
-        return Err(format!("{} takes no option of a board with two processors", setup.robot().title()));
+        return Err(Error::fault(format!("{} takes no option of a board with two processors", setup.robot().title())));
     }
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
@@ -219,13 +220,13 @@ impl SwitchbotK10Plus {
     pub(crate) fn open(
         robot: Arc<Robot>, mut chip: Box<dyn Processor>, processor: &str, room: &Room, charge: Option<f64>,
         readouts: Arc<Readouts>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let wiring = Wiring::resolve(&robot, chip.as_ref(), processor)?;
         let mut world = World::new(robot.clone());
         world.publish_to(readouts.clone());
         let surveyed = world.survey(0, room)?;
         if !surveyed.has_place_for(&robot) {
-            return Err("scene start overlaps obstacle or boundary".into());
+            return Err(Error::fault("scene start overlaps obstacle or boundary"));
         }
         let pose = robot.model.sensors.iter().find_map(|s| s.imu.is_some().then_some(s.pose)).unwrap_or_default();
         let scanner = robot.scanner();
@@ -329,7 +330,7 @@ impl SwitchbotK10Plus {
 
     /// Run one slice, to `until` at most, and tell what the chip said, also
     /// when the slice failed. Where it stopped.
-    pub(crate) fn run(&mut self, until: u64, out: &mut Vec<Told>) -> Result<u64, String> {
+    pub(crate) fn run(&mut self, until: u64, out: &mut Vec<Told>) -> Result<u64, Error> {
         self.body_to(self.chip.now());
         let mark = until.min(self.world.next_event()).min(self.next_scan);
         let mark = mark.max(self.chip.now() + 1).min(until);
@@ -351,9 +352,9 @@ impl SwitchbotK10Plus {
     /// Send the program a command of the phone app, as the radio processor
     /// would; the line that tells of it. A program that does not listen yet
     /// loses it.
-    pub(crate) fn command(&mut self, id: &str) -> Result<String, String> {
-        let port = self.radio.as_ref().ok_or("this robot takes no commands")?.port;
-        let payload = radio::payload(id).ok_or_else(|| format!("no command named {id}"))?;
+    pub(crate) fn command(&mut self, id: &str) -> Result<String, Error> {
+        let port = self.radio.as_ref().ok_or_else(|| Error::fault("this robot takes no commands"))?.port;
+        let payload = radio::payload(id).ok_or_else(|| Error::fault(format!("no command named {id}")))?;
         for byte in radio::frame(&payload) {
             self.chip.send(port, byte)?;
         }
@@ -361,19 +362,19 @@ impl SwitchbotK10Plus {
     }
 
     /// Something physical: a fault or a hand.
-    pub(crate) fn disturb(&mut self, disturbance: Disturbance) -> Result<(), String> {
+    pub(crate) fn disturb(&mut self, disturbance: Disturbance) -> Result<(), Error> {
         match disturbance {
             Disturbance::Part { part, fitted } => {
                 if self.wiring.part(part).is_none() {
-                    return Err(part.absent());
+                    return Err(Error::fault(part.absent()));
                 }
                 let driven = Driven { chip: self.chip.as_ref(), wiring: &self.wiring };
                 let changes = self.world.fit(self.chip.now(), part, fitted, &driven);
                 self.show(changes);
             }
-            Disturbance::Cap { .. } => return Err("this robot has no switch under the scanner's cap".into()),
+            Disturbance::Cap { .. } => return Err(Error::fault("this robot has no switch under the scanner's cap")),
             Disturbance::Link { .. } | Disturbance::Halt { .. } => {
-                return Err("this robot has one processor, and it cannot be halted".into())
+                return Err(Error::fault("this robot has one processor, and it cannot be halted"))
             }
             other => self.world.disturb(other),
         }

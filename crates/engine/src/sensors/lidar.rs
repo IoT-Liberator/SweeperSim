@@ -6,6 +6,7 @@
 //! that axis on the rotating head (on the axis when the model has no such
 //! offset).
 
+use sweepersim_error::{Context, Error};
 use crate::scene::geometry_files::{Ground, GroundSpec};
 mod beam;
 mod casting;
@@ -158,18 +159,18 @@ impl Lidar {
         start: [f64; 3],
         tick: u64,
         pose: [f64; 3],
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         if width == 0 || height == 0 || width.checked_mul(height) != Some(grid.len()) {
-            return Err("LiDAR grid dimensions do not match its cell count".into());
+            return Err(Error::fault("LiDAR grid dimensions do not match its cell count"));
         }
         if !grid
             .bytes()
             .all(|c| matches!(c, b'#' | b'?' | b'.' | b'A'..=b'J'))
         {
-            return Err("Unknown LiDAR grid symbol".into());
+            return Err(Error::fault("Unknown LiDAR grid symbol"));
         }
         if cell <= 0.0 || !cell.is_finite() || !start.into_iter().chain(pose).all(f64::is_finite) {
-            return Err("Invalid LiDAR resolution or pose".into());
+            return Err(Error::fault("Invalid LiDAR resolution or pose"));
         }
         let at = Placement::level(pose, Sensor::REFERENCE.forward);
         Ok(Self {
@@ -206,11 +207,11 @@ impl Lidar {
     /// highest floor of its floor layer under the axle where the robot
     /// stands now. A spec that names nothing leaves the grid scene as it is.
     #[cfg(test)]
-    pub fn with_ground(self, spec: &GroundSpec) -> Result<Self, String> {
+    pub fn with_ground(self, spec: &GroundSpec) -> Result<Self, Error> {
         self.with_ground_for(spec, crate::description::s50())
     }
 
-    pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::description::Robot) -> Result<Self, String> {
+    pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::description::Robot) -> Result<Self, Error> {
         self.cap.clone_from(&robot.cap);
         if spec.is_empty() {
             return Ok(self);
@@ -220,26 +221,26 @@ impl Lidar {
         scan.dock = crate::dock::Dock::load_for(spec, scan.world_in_map(), robot)?;
         if let Some(path) = &spec.soft {
             scan.furnishings = crate::physics::soft::load(path)?;
-            scan.check_furnishings().map_err(|e| format!("soft {}: {e}", path.display()))?;
+            scan.check_furnishings().context(format!("soft {}", path.display()))?;
             scan.skins = scan.furnishings.iter().map(crate::physics::soft::Skin::rest).collect();
         }
         Ok(scan)
     }
 
     /// [`Self::with_ground`] with the geometry already loaded.
-    pub(crate) fn attach_ground(mut self, ground: Option<Arc<Ground>>) -> Result<Self, String> {
+    pub(crate) fn attach_ground(mut self, ground: Option<Arc<Ground>>) -> Result<Self, Error> {
         if let Some(mesh) = ground.as_ref().and_then(|g| g.mesh.as_ref()) {
             let [x, y, _] = self.pose;
             self.ground_z = mesh
                 .floor_height(x, y)
-                .ok_or_else(|| format!("the mesh has no floor under the robot at x {x:.3} y {y:.3}"))?;
+                .ok_or_else(|| Error::fault(format!("the mesh has no floor under the robot at x {x:.3} y {y:.3}")))?;
         }
         self.ground = ground;
         Ok(self)
     }
 
-    fn grid_text(&self) -> Result<String, String> {
-        String::from_utf8(self.grid.to_vec()).map_err(|_| "LiDAR grid is not text".to_string())
+    fn grid_text(&self) -> Result<String, Error> {
+        String::from_utf8(self.grid.to_vec()).map_err(|_| Error::fault("LiDAR grid is not text"))
     }
 
     /// The relief the scene names, if any.

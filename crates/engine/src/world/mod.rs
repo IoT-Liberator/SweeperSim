@@ -8,6 +8,7 @@
 //! the electronics drive ([`Outputs`]) and puts each [`Change`] at its chip.
 //! All times are the simulator's ticks.
 
+use sweepersim_error::Error;
 mod body;
 mod stepped;
 #[cfg(test)]
@@ -297,7 +298,7 @@ impl World {
 
     /// Look at a room before moving into it: the scene's `at` is where the
     /// robot stands now, also when it has already driven on the bare floor.
-    pub(crate) fn survey(&mut self, now: u64, room: &Room) -> Result<Surveyed, String> {
+    pub(crate) fn survey(&mut self, now: u64, room: &Room) -> Result<Surveyed, Error> {
         let pose = match &self.physics {
             Some(physics) => match physics.send(Request::LidarFlushSnapshot(now)) {
                 Reply::Snapshot(snap) => snap.pose,
@@ -320,7 +321,7 @@ impl World {
         if (scan.dock.is_some() || scan.mesh_frame().is_some() || !scan.furnishings.is_empty())
             && !scan.can_place_for(robot.shell(pose), robot.radius, &robot.model)
         {
-            return Err("scene start overlaps obstacle or boundary".into());
+            return Err(Error::fault("scene start overlaps obstacle or boundary"));
         }
         Ok(Surveyed { scan, edge: room.edge })
     }

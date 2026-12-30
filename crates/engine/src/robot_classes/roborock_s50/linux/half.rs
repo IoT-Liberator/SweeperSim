@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Linux half: its state, and how it is opened.
 
+use sweepersim_error::Error;
 use crate::session::Removable;
 use super::*;
 use crate::processor::PointKind::{self, Circuit, Serial};
@@ -9,14 +10,14 @@ use crate::processor::PointKind::{self, Circuit, Serial};
 /// slots of four, see `encode_lds`). A scanner with another count would fold
 /// onto the same slots, so such a model is refused before it starts.
 /// A model without a scanner has the reference 360 bins and passes.
-pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str) -> Result<(), String> {
+pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str) -> Result<(), Error> {
     if sensor.bins == 360 {
         return Ok(());
     }
-    Err(format!(
+    Err(Error::refused(format!(
         "the R16 board's LDS wire format addresses 360 samples per turn; model {model} has {}",
         sensor.bins
-    ))
+    )))
 }
 
 pub(super) type Slam = Recorder<std::io::BufWriter<std::fs::File>>;
@@ -31,15 +32,15 @@ pub(super) struct BootImage {
     pub(super) r2: u32,
 }
 
-fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, String> {
+fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, Error> {
     let image = kernel(config)?;
     let mut params = asset(root, "params")?;
     if !(52..0x7f00).contains(&params.len()) {
-        return Err("invalid boot parameter block".into());
+        return Err(Error::fault("invalid boot parameter block"));
     }
     let fex = asset(root, "fex.bin")?;
     if fex.len() > 0x0800_0000 - 0x0300_0000 {
-        return Err("invalid FEX length".into());
+        return Err(Error::fault("invalid FEX length"));
     }
     let mut script = asset(root, "app/start")?;
     if config.map_saving {
@@ -47,7 +48,7 @@ fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, String> 
     }
     let initrd = initramfs(&asset(root, "flat.cpio")?, &script)?;
     if initrd.len() > RAM_SIZE - 0x0800_0000 {
-        return Err("initramfs does not fit in RAM".into());
+        return Err(Error::fault("initramfs does not fit in RAM"));
     }
     if params.starts_with(&DTB_MAGIC) {
         set_initrd_range(&mut params, RAM + 0x0800_0000, initrd.len() as u32)?;
@@ -85,7 +86,7 @@ pub(super) struct Points {
 }
 
 impl Points {
-    fn of(chip: &dyn Processor, compasses: &compass::Compass) -> Result<Self, String> {
+    fn of(chip: &dyn Processor, compasses: &compass::Compass) -> Result<Self, Error> {
         Ok(Self {
             console: chip.point("UART0", Serial)?,
             scanner: chip.point("UART1", Serial)?,
@@ -194,14 +195,14 @@ pub(crate) struct LinuxHalf {
 impl LinuxHalf {
     /// The half switched on at time zero, and the telemetry back for whoever
     /// records the body.
-    pub(crate) fn open(config: &Config, mut recorder: Option<Telemetry>) -> Result<(Self, Option<Telemetry>), String> {
+    pub(crate) fn open(config: &Config, mut recorder: Option<Telemetry>) -> Result<(Self, Option<Telemetry>), Error> {
         check_scanner(&config.robot.scanner(), &config.robot.name)?;
         let target = config.end;
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
         let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
         let (chip, compass, image_sha256) = if let Some(path) = config.library.as_deref() {
-            if config.press_at.is_some() { return Err("a local AP has no OEM service schedule".into()); }
+            if config.press_at.is_some() { return Err(Error::fault("a local AP has no OEM service schedule")); }
             let compass = compass::Compass::new(&config.robot, world)?;
             if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
             (R16::library(path, &ap_circuits(&compass), options)?, compass, String::new())
@@ -215,16 +216,16 @@ impl LinuxHalf {
     pub(super) fn open_linux(
         config: &Config, recorder: &mut Option<Telemetry>,
         world: compass::WorldField, options: ChipOptions,
-    ) -> Result<(R16, compass::Compass, String), String> {
+    ) -> Result<(R16, compass::Compass, String), Error> {
         // Identity stays beside what boots, as the worker reads it.
         let (boot, beside, flash) = match &config.boot {
             BootSource::Directory(root) => (prepare_directory(config, root)?, root.clone(), None),
             BootSource::Flash(image) => {
                 if config.kernel.is_some() {
-                    return Err("another kernel goes with a boot directory, not with a flash image".into());
+                    return Err(Error::fault("another kernel goes with a boot directory, not with a flash image"));
                 }
                 if config.map_saving {
-                    return Err("Map saving goes with a boot directory, not with a flash image".into());
+                    return Err(Error::fault("Map saving goes with a boot directory, not with a flash image"));
                 }
                 let beside = image.parent().map(Path::to_path_buf).unwrap_or_default();
                 (boot_flash::prepare(image)?, beside, Some(image.clone()))
@@ -262,7 +263,7 @@ impl LinuxHalf {
 
     /// A half with a program in the R16's place, for tests.
     #[cfg(test)]
-    pub(crate) fn scripted(config: &Config, program: Box<dyn crate::processor::allwinner_r16::Program>) -> Result<Self, String> {
+    pub(crate) fn scripted(config: &Config, program: Box<dyn crate::processor::allwinner_r16::Program>) -> Result<Self, Error> {
         let compass = compass::Compass::new(&config.robot, compass::WorldField::resolve(&config.scene, None)?)?;
         let options = ChipOptions { beside: config.parallel, ..ChipOptions::default() };
         let chip = R16::running(program, &ap_circuits(&compass), options)?;
@@ -272,7 +273,7 @@ impl LinuxHalf {
     pub(super) fn with_chip(
         config: &Config, chip: Box<dyn Processor>, compass: compass::Compass,
         image_sha256: String, target: Option<u64>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let now = Instant::now();
         let points = Points::of(chip.as_ref(), &compass)?;
         Ok(Self {

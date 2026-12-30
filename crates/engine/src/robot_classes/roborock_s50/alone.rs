@@ -2,6 +2,7 @@
 //! The S50's MCU alone: the chip, the body and, where the Linux processor would
 //! be, a stand-in on the serial link. A session drives it by time.
 
+use sweepersim_error::Error;
 use super::{
     capabilities::board_slots,
     events::Reader,
@@ -88,16 +89,16 @@ fn post_reports(posted: &crate::host::Posted, half: &McuHalf, processor: u32) {
 }
 
 impl Alone {
-    pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
+    pub(super) fn open(mut setup: Setup) -> Result<Self, Error> {
         let Processors::Images { robot, images, .. } = &setup.processors else {
-            return Err("this class runs its processors' images".into());
+            return Err(Error::fault("this class runs its processors' images"));
         };
         let robot = robot.clone();
         let [_, slot] = board_slots(&robot);
         let processor = processor_number(&crate::description::lanes(&robot.processors), &slot);
         let image = match images.get(&slot).and_then(SlotImage::artifacts) {
             Some(ImageArtifacts::Raw(path)) => path.clone(),
-            _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
+            _ => return Err(Error::unsupported(crate::robot_classes::RAW_MCU_IMAGE_ONLY)),
         };
         let options = match std::mem::take(&mut setup.options) {
             ClassOptions::EmulatedPair(options) => options,
@@ -121,7 +122,7 @@ impl Alone {
         match (placed, &mut bench) {
             (Ok(()), _) => {}
             // An app is told why and keeps the chip, without a scene.
-            (Err(refused), Some(bench)) => bench.refused = Some(refused),
+            (Err(refused), Some(bench)) => bench.refused = Some(refused.to_string()),
             (Err(refused), None) => return Err(refused),
         }
         // A look takes the rays; an app's first look keeps them.
@@ -234,7 +235,7 @@ impl Alone {
             Input::Bus { bytes, .. } => {
                 let half = &mut self.half;
                 let port = half.pinout.service_console;
-                half.service.enqueue(&half.chip, port, half.ticks, bytes.clone()).map_err(InputError::refused)?;
+                half.service.enqueue(&half.chip, port, half.ticks, bytes.clone()).map_err(|e| InputError::refused(e.to_string()))?;
             }
             _ => return Err(InputError::refused("the MCU alone takes no such input")),
         }
@@ -300,7 +301,7 @@ impl Alone {
     fn place(&mut self, at: [f64; 3]) -> Result<(), InputError> {
         let room = &self.room;
         let size = (room.width, room.height, room.cell);
-        self.half.attach_scene(size, &room.grid, at, room.edge, &room.ground).map_err(InputError::refused)?;
+        self.half.attach_scene(size, &room.grid, at, room.edge, &room.ground).map_err(|e| InputError::refused(e.to_string()))?;
         let [x, y, yaw] = at;
         self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
         Ok(())
@@ -391,7 +392,7 @@ impl RunningRobot for Alone {
         }
     }
 
-    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, Error> {
         let end = until.min((self.half.ticks / tick::PER_MS + 1) * tick::PER_MS);
         while self.halted.is_none() && self.half.ticks < end {
             if let Err(error) = self.half.advance_batch(&self.opts, end) {
@@ -400,7 +401,7 @@ impl RunningRobot for Alone {
                     self.report(out);
                     return Err(error);
                 }
-                self.halted = Some(error);
+                self.halted = Some(error.to_string());
                 self.look();
             }
         }
@@ -481,9 +482,9 @@ impl RunningRobot for Alone {
         }
     }
 
-    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, Error> {
         if slot.0 != self.slot {
-            return Err(format!("the processor in slot {} cannot be inspected", slot.0));
+            return Err(Error::fault(format!("the processor in slot {} cannot be inspected", slot.0)));
         }
         let registers = matches!(what, Inspect::Registers);
         let mut seen = mcu::thread::inspect(&self.half.chip, what)?;
@@ -495,7 +496,7 @@ impl RunningRobot for Alone {
         Ok(seen)
     }
 
-    fn finish(&mut self, _out: &mut Vec<Happening>) -> Result<(), String> {
+    fn finish(&mut self, _out: &mut Vec<Happening>) -> Result<(), Error> {
         Ok(())
     }
 }

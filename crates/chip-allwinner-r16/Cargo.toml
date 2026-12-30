@@ -7,6 +7,7 @@ license = "MIT OR Apache-2.0"
 description = "Models of the Allwinner R16 outside its cores: peripherals, timers, eMMC, ARISC and boot image reading"
 
 [dependencies]
+sweepersim-error = { path = "../error" }
 sweepersim-gic = { path = "../gic" }
 sweepersim-parts = { path = "../parts" }
 sweepersim-worker-link = { path = "../worker-link" }

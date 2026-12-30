@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use sweepersim_error::{Context, Error};
 
 /// The thread sleeps until this long before the deadline and spins the rest:
 /// a timed sleep alone may be coalesced far past it.
@@ -97,11 +98,11 @@ pub struct Watchdog {
 impl Watchdog {
     /// `fire` must make the vCPU leave `run`, or its next `run` if it is not
     /// inside one.
-    pub fn new(fire: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+    pub fn new(fire: impl Fn() + Send + Sync + 'static) -> Result<Self, Error> {
         Self::spinning(SPIN_NS, fire)
     }
 
-    fn spinning(spin_ns: u64, fire: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+    fn spinning(spin_ns: u64, fire: impl Fn() + Send + Sync + 'static) -> Result<Self, Error> {
         let shared = Arc::new(Shared {
             epoch: Instant::now(),
             at: AtomicU64::new(NEVER),
@@ -118,7 +119,7 @@ impl Watchdog {
         let thread = std::thread::Builder::new()
             .name("vcpu-deadline".into())
             .spawn(move || served.serve())
-            .map_err(|e| format!("start the deadline thread: {e}"))?;
+            .context("start the deadline thread")?;
         Ok(Self {
             shared,
             thread: Some(thread),

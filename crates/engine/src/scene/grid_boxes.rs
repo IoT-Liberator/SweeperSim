@@ -12,6 +12,7 @@
 //! LiDAR reads. New roles (carpet, threshold, other friction) are added as
 //! further `Kind` variants without touching the cover or the stair cut.
 
+use sweepersim_error::Error;
 use std::f64::consts::TAU;
 
 /// Uniform field in scene axes (+Z up), in microtesla. Keep full precision
@@ -20,18 +21,18 @@ use std::f64::consts::TAU;
 pub struct MagneticField(pub(crate) [f64; 3]);
 
 impl std::str::FromStr for MagneticField {
-    type Err = String;
+    type Err = Error;
 
-    fn from_str(text: &str) -> Result<Self, String> {
+    fn from_str(text: &str) -> Result<Self, Error> {
         let bad = "magneticFieldUt expects three finite components X,Y,Z in microtesla";
         let mut parts = text.split(',');
         let mut xyz = [0.0; 3];
         for component in &mut xyz {
             *component = parts.next().and_then(|v| v.trim().parse::<f64>().ok())
-                .filter(|v| v.is_finite()).ok_or(bad)?;
+                .filter(|v| v.is_finite()).ok_or_else(|| Error::damaged(bad))?;
         }
         if parts.next().is_some() {
-            return Err(bad.into());
+            return Err(Error::damaged(bad));
         }
         Ok(Self(xyz))
     }
@@ -115,11 +116,11 @@ type Rect = [f64; 4];
 /// boxes is jolted, so this floor has seams only on the far side of the
 /// pit and beyond its ends, where the robot does not drive. The floor
 /// slabs are zone 0.
-pub fn open_floor(edge: [f64; 4], options: Options) -> Result<Vec<Slab>, String> {
+pub fn open_floor(edge: [f64; 4], options: Options) -> Result<Vec<Slab>, Error> {
     let [ax, ay, bx, by] = edge;
     let length = (bx - ax).hypot(by - ay);
     if !edge.iter().all(|c| c.is_finite()) || !(length > 1e-9) {
-        return Err("Degenerate stair edge".into());
+        return Err(Error::damaged("Degenerate stair edge"));
     }
     // Along the edge and toward the pit, as `contact::unsupported` has it.
     let (u, n) = (
@@ -160,25 +161,25 @@ pub fn build(
     grid: &[u8],
     edge: Option<[f64; 4]>,
     options: Options,
-) -> Result<Scene, String> {
+) -> Result<Scene, Error> {
     if width == 0 || height == 0 || width.checked_mul(height) != Some(grid.len()) {
-        return Err("Scene grid dimensions do not match its cell count".into());
+        return Err(Error::damaged("Scene grid dimensions do not match its cell count"));
     }
     if !grid
         .iter()
         .all(|c| matches!(c, b'#' | b'?' | b'.' | b'A'..=b'J'))
     {
-        return Err("Unknown scene grid symbol".into());
+        return Err(Error::damaged("Unknown scene grid symbol"));
     }
     if cell <= 0.0 || !cell.is_finite() {
-        return Err("Invalid scene resolution".into());
+        return Err(Error::damaged("Invalid scene resolution"));
     }
     let positive = |v: f64| v > 0.0 && v.is_finite();
     if !(positive(options.wall_height)
         && positive(options.pit_depth)
         && positive(options.floor_thickness))
     {
-        return Err("Invalid scene options".into());
+        return Err(Error::damaged("Invalid scene options"));
     }
     let strip = match edge {
         Some(e) => Some(Strip::new(e, [width as f64 * cell, height as f64 * cell])?),
@@ -308,12 +309,12 @@ enum Strip {
 impl Strip {
     /// `floor` is the floor's extent along X and Y from the origin: a slanted
     /// strip is made of columns, and none is made where there is no floor.
-    fn new(edge: [f64; 4], floor: [f64; 2]) -> Result<Self, String> {
+    fn new(edge: [f64; 4], floor: [f64; 2]) -> Result<Self, Error> {
         let [ax, ay, bx, by] = edge;
         let (u, v) = (bx - ax, by - ay);
         let length = u.hypot(v);
         if !edge.iter().all(|c| c.is_finite()) || !(length > 1e-9) {
-            return Err("Degenerate stair edge".into());
+            return Err(Error::damaged("Degenerate stair edge"));
         }
         if v.abs() <= AXIS_TOLERANCE {
             // Along X: down = -(y - ay) * u, so the strip lies below the edge

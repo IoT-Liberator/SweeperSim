@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The serial link between the two processors, as the AP side holds it.
 
+use sweepersim_error::Error;
 use crate::tick;
 use super::*;
 
@@ -63,7 +64,7 @@ impl Link {
     }
 
     /// Bookkeeping common to every MCU reply.
-    pub(super) fn note(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn note(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), Error> {
         self.mcu_ticks = frame.ticks;
         self.inactive = frame.rx_inactive;
         for (tick, source) in &frame.resets {
@@ -79,7 +80,7 @@ impl Link {
         Ok(())
     }
 
-    pub(super) fn relay(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn relay(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), Error> {
         for event in frame.events.iter().filter(|event| event[1] == 1) {
             if let Some(text) = self.console.push(event[2] as u8) {
                 let at = self.moment(event[0]);
@@ -90,7 +91,7 @@ impl Link {
     }
 
     /// Show the MCU console and queue its UART2 bytes for the AP.
-    pub(super) fn receive(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn receive(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), Error> {
         self.relay(frame, now, out)?;
         for event in frame.events.iter().filter(|event| event[1] == 2) {
             let due = if let Some(free) = &mut self.wire {

@@ -42,7 +42,8 @@ fn it_cleans_returns_and_charges_and_the_recording_replays() {
     // SAFETY: the table is a static of this program.
     let table = unsafe { &*sweep_s50::sweepersim_firmware() };
     let libraries = vec![Some(table); recording.processors().len()];
-    let replay = recording.replay(&libraries).unwrap();
+    // SAFETY: as above.
+    let replay = unsafe { recording.replay(&libraries) }.unwrap();
     assert_eq!(replay.difference, None);
     assert!(replay.compared > 9000, "{}", replay.compared);
 }

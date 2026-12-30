@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! All lengths are metres. The dock faces +X into the room. Its origin
 //! is at floor level in the middle of the back edge, not the robot pose.
+use sweepersim_error::{Context, Error};
 pub(crate) mod ir_paths;
 
 use crate::{scene::geometry_files::GroundSpec, physics::Body, sensors::battery, description};
@@ -66,21 +67,21 @@ struct Pilot {
 }
 
 impl Pilot {
-    fn parse(model: Node<'_, '_>, rated_v: f64) -> Result<Option<Self>, String> {
+    fn parse(model: Node<'_, '_>, rated_v: f64) -> Result<Option<Self>, Error> {
         if !model.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "pilot"))) {
             return Ok(None);
         }
         let [volts, ms] = numbers(model, "pilot")?;
         if volts <= 0. || volts >= rated_v || ms <= 0. || ms.fract() != 0. {
-            return Err("invalid dock pilot voltage or startup time".into());
+            return Err(Error::damaged("invalid dock pilot voltage or startup time"));
         }
-        let ticks = (ms as u64).checked_mul(crate::tick::PER_MS).ok_or("dock startup time overflow")?;
+        let ticks = (ms as u64).checked_mul(crate::tick::PER_MS).ok_or_else(|| Error::damaged("dock startup time overflow"))?;
         Ok(Some(Self { volts, ticks }))
     }
 }
 
-pub(crate) fn numbers<const N: usize>(node: Node<'_, '_>, name: &str) -> Result<[f64; N], String> {
-    let bad = || format!("dock {name}: expected {N} finite numbers");
+pub(crate) fn numbers<const N: usize>(node: Node<'_, '_>, name: &str) -> Result<[f64; N], Error> {
+    let bad = || Error::damaged(format!("dock {name}: expected {N} finite numbers"));
     let child = node
         .children()
         .find(|c| c.is_element() && c.tag_name().name() == name)
@@ -118,7 +119,7 @@ pub(crate) fn chassis(body: &Body, shell_x: f64) -> Pose {
 
 impl Dock {
     #[cfg(test)]
-    pub fn load(spec: &GroundSpec, world_in_map: Pose) -> Result<Option<Self>, String> {
+    pub fn load(spec: &GroundSpec, world_in_map: Pose) -> Result<Option<Self>, Error> {
         Self::load_for(spec, world_in_map, description::s50())
     }
 
@@ -126,7 +127,7 @@ impl Dock {
         spec: &GroundSpec,
         world_in_map: Pose,
         robot: &description::Robot,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<Option<Self>, Error> {
         let Some(placement) = &spec.dock else {
             return Ok(None);
         };
@@ -134,14 +135,14 @@ impl Dock {
         let text = match robot.station {
             Some(station) => station.into(),
             None => std::fs::read_to_string(&placement.file)
-                .map_err(|e| format!("dock {}: {e}", placement.file.display()))?,
+                .map_err(|e| Error::io(format!("dock {}: {e}", placement.file.display()), e))?,
         };
-        let doc = roxmltree::Document::parse(&text).map_err(|e| format!("dock: {e}"))?;
+        let doc = roxmltree::Document::parse(&text).context("dock")?;
         let root = doc
             .root_element()
             .children()
             .find(|n| n.has_tag_name("model"))
-            .ok_or("dock model missing")?;
+            .ok_or_else(|| Error::damaged("dock model missing"))?;
         description::format::check_version(root, description::format::Described::Station)?;
         let [x, y, yaw] = placement.at;
         // A two-dimensional scene pose puts the dock on the attachment floor.
@@ -149,16 +150,16 @@ impl Dock {
         let collisions = || root.descendants().filter(|n| n.has_tag_name("collision"));
         let named = |name| {
             let found = collisions().find(|n| n.attribute("name") == Some(name));
-            found.ok_or_else(|| format!("missing dock {name}"))
+            found.ok_or_else(|| Error::damaged(format!("missing dock {name}")))
         };
-        let block = |item: Node<'_, '_>| -> Result<Block, String> {
+        let block = |item: Node<'_, '_>| -> Result<Block, Error> {
             let shape = item
                 .descendants()
                 .find(|n| n.has_tag_name("box"))
-                .ok_or("expected dock box")?;
+                .ok_or_else(|| Error::damaged("expected dock box"))?;
             let size = numbers(shape, "size")?;
             if size.iter().any(|&v| v <= 0.) {
-                return Err("invalid dock box size".into());
+                return Err(Error::damaged("invalid dock box size"));
             }
             Ok(Block {
                 pose: base * pose(numbers(item, "pose")?),
@@ -201,7 +202,7 @@ impl Dock {
             || station.min_compression > station.travel
             || station.min_overlap_m2 > station.size[0] * station.size[1]
         {
-            return Err("invalid dock contact or supply".into());
+            return Err(Error::damaged("invalid dock contact or supply"));
         }
         Ok(Some(station))
     }
@@ -209,16 +210,16 @@ impl Dock {
 }
 
 /// The `contacts` of a station's model.
-fn contacts<'a, 'd>(model: roxmltree::Node<'a, 'd>) -> Result<roxmltree::Node<'a, 'd>, String> {
-    Ok(model.children().find(|n| n.tag_name().name() == "contacts").ok_or("missing dock contacts")?)
+fn contacts<'a, 'd>(model: roxmltree::Node<'a, 'd>) -> Result<roxmltree::Node<'a, 'd>, Error> {
+    Ok(model.children().find(|n| n.tag_name().name() == "contacts").ok_or_else(|| Error::damaged("missing dock contacts"))?)
 }
 
 /// Where the two sprung contacts are, from the station's origin.
-fn springs(contacts: roxmltree::Node) -> Result<[Contact; 2], String> {
+fn springs(contacts: roxmltree::Node) -> Result<[Contact; 2], Error> {
     let spring = |name| {
         let child = contacts.children().find(|c| c.is_element() && c.tag_name().name() == name);
         let parsed = child.and_then(|c| Contact::parse(c.text().unwrap_or_default()));
-        parsed.ok_or_else(|| format!("dock {name}: expected x y z, and a yaw for an upright contact"))
+        parsed.ok_or_else(|| Error::damaged(format!("dock {name}: expected x y z, and a yaw for an upright contact")))
     };
     Ok([spring("left")?, spring("right")?])
 }
@@ -226,9 +227,9 @@ fn springs(contacts: roxmltree::Node) -> Result<[Contact; 2], String> {
 /// How far out from the station's origin a seated robot's two contacts are,
 /// from its SDF: at the face of flat springs, and with upright springs pressed
 /// half their stroke.
-pub(crate) fn contacts_out(description: &str) -> Result<f64, String> {
-    let document = roxmltree::Document::parse(description).map_err(|e| format!("dock: {e}"))?;
-    let model = document.root_element().children().find(|n| n.has_tag_name("model")).ok_or("dock model missing")?;
+pub(crate) fn contacts_out(description: &str) -> Result<f64, Error> {
+    let document = roxmltree::Document::parse(description).context("dock")?;
+    let model = document.root_element().children().find(|n| n.has_tag_name("model")).ok_or_else(|| Error::damaged("dock model missing"))?;
     let contacts = contacts(model)?;
     let depth = numbers::<1>(contacts, "travel")?[0] / 2.0;
     let [left, right] = springs(contacts)?;

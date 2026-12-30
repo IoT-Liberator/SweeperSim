@@ -4,6 +4,7 @@
 //! serial transmission time, latency, seeded jitter and injected faults, all
 //! in simulator ticks. Nothing here reads a clock or draws an unseeded
 //! value.
+use sweepersim_error::Error;
 use std::collections::VecDeque;
 use crate::tick;
 
@@ -75,19 +76,19 @@ impl Default for LinkConfig {
 }
 
 impl LinkConfig {
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), Error> {
         if !(1_200..=10_000_000).contains(&self.baud) {
-            return Err("link baud must be 1200..10000000".into());
+            return Err(Error::fault("link baud must be 1200..10000000"));
         }
         if self.latency_us > 1_000_000 || self.jitter_us > 1_000_000 {
-            return Err("link latency and jitter are at most 1 s".into());
+            return Err(Error::fault("link latency and jitter are at most 1 s"));
         }
         if self.faults.len() > 64 {
-            return Err("a link takes at most 64 fault rules".into());
+            return Err(Error::fault("a link takes at most 64 fault rules"));
         }
         for f in &self.faults {
             if !(0.0..=1.0).contains(&f.probability) || !(0.0..=60_000.0).contains(&f.delay_ms) {
-                return Err("a link fault needs probability 0..1 and delay_ms 0..60000".into());
+                return Err(Error::fault("a link fault needs probability 0..1 and delay_ms 0..60000"));
             }
         }
         Ok(())
@@ -328,7 +329,7 @@ impl Link {
             lane.bursts,
             payload.len(),
             tick::ns(tick),
-            arrival.map_or_else(|| "null".into(), |a| tick::ns(a).to_string()),
+            arrival.map_or_else(|| Error::fault("null"), |a| Error::fault(tick::ns(a).to_string())),
         ));
     }
 

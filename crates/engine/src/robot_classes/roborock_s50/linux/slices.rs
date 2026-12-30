@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The application processor's part of a scheduling slice.
 
+use sweepersim_error::Error;
 use super::*;
 
 impl LinuxHalf {
@@ -36,7 +37,7 @@ impl LinuxHalf {
 
     /// Start the AP on the slice that ends where the half's clock stands.
     /// `true`: it runs that far on its own, so the MCU may run beside it.
-    pub(crate) fn begin_slice(&mut self) -> Result<bool, String> {
+    pub(crate) fn begin_slice(&mut self) -> Result<bool, Error> {
         for (point, field) in self.points.compasses.iter().zip(self.compass.fields) {
             self.chip.set(*point, Value::Numbers(field.to_vec()));
         }
@@ -48,9 +49,9 @@ impl LinuxHalf {
     /// completed. `Some`: the AP slept, and skipped that many ticks.
     pub(crate) fn finish_slice(
         &mut self,
-        compass: &mut dyn FnMut(u64, u8, u8, Vec<u8>) -> Result<(), String>,
+        compass: &mut dyn FnMut(u64, u8, u8, Vec<u8>) -> Result<(), Error>,
         out: &mut Listener,
-    ) -> Result<Option<u64>, String> {
+    ) -> Result<Option<u64>, Error> {
         let mut happened = std::mem::take(&mut self.happened);
         let finished = self.chip.finish(&mut happened);
         // A parallel launch already committed the peer to the next boundary.
@@ -99,7 +100,7 @@ impl LinuxHalf {
     }
 
     /// What is due before a slice; `false` when the run is over.
-    pub(crate) fn begin_turn(&mut self, next_progress: &mut Instant, out: &mut Listener) -> Result<bool, String> {
+    pub(crate) fn begin_turn(&mut self, next_progress: &mut Instant, out: &mut Listener) -> Result<bool, Error> {
         if self.quit || self.stop.is_some() {
             return Ok(false);
         }
@@ -146,7 +147,7 @@ impl LinuxHalf {
 
     /// Hand the guest what the MCU sent, while its receive queue has room, in
     /// the slice of `step` ticks that is about to run.
-    pub(crate) fn receive_from_mcu(&mut self, step: u64) -> Result<(), String> {
+    pub(crate) fn receive_from_mcu(&mut self, step: u64) -> Result<(), Error> {
         if self.chip.get(self.points.mcu) == Value::Level(true) {
             while self.chip.waiting(self.points.mcu) < 32 {
                 let Some(byte) = self.link.next_byte() else { break };
@@ -162,7 +163,7 @@ impl LinuxHalf {
     /// The same for the scanner's frames. They exist only while the turntable
     /// turns, so the port needs no gate of its own beyond the guest's receive
     /// interrupt.
-    pub(crate) fn receive_from_scanner(&mut self, step: u64) -> Result<(), String> {
+    pub(crate) fn receive_from_scanner(&mut self, step: u64) -> Result<(), Error> {
         if self.chip.get(self.points.scanner) == Value::Level(true) {
             while self.chip.waiting(self.points.scanner) < 16 {
                 let Some(byte) = self.scene.frames.pop_front() else { break };
@@ -183,9 +184,9 @@ impl LinuxHalf {
 
     /// After the last slice, once `landed` says how the MCU's last interval
     /// went: the totals and, after an automatic press, how the run came out.
-    pub(crate) fn land(&mut self, landed: Result<(), String>, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn land(&mut self, landed: Result<(), Error>, out: &mut Listener) -> Result<(), Error> {
         if let Some(stop) = self.stop.take() {
-            return Err(format!("{stop} PC={:08x}", self.pc()));
+            return Err(Error::fault(format!("{stop} PC={:08x}", self.pc())));
         }
         landed?;
         let Some(press_at) = self.press_at.filter(|_| !self.quit) else {
@@ -198,7 +199,7 @@ impl LinuxHalf {
         self.totals(out)?;
         self.progress(out)?;
         if self.target.is_some_and(|target| target >= press_at) && self.clean.is_none() {
-            return Err(format!("the Start/Clean press at {} s was never sent", press_at as f64 / HZ as f64));
+            return Err(Error::fault(format!("the Start/Clean press at {} s was never sent", press_at as f64 / HZ as f64)));
         }
         if self.clean != Some(true) {
             let error = self.clean_error.clone();
@@ -206,7 +207,7 @@ impl LinuxHalf {
         }
         let missing = (0..MILESTONES.len()).find(|i| self.milestones & (1 << i) == 0);
         if let Some(missing) = missing.filter(|_| self.scripted) {
-            return Err(format!("Missing milestone {}", MILESTONES[missing]));
+            return Err(Error::fault(format!("Missing milestone {}", MILESTONES[missing])));
         }
         self.tell(out, Report::ExploreOk)
     }
@@ -227,7 +228,7 @@ impl LinuxHalf {
     }
 
     /// Close what the run writes besides its reports.
-    pub(crate) fn finish_recording(&mut self) -> Result<(), String> {
+    pub(crate) fn finish_recording(&mut self) -> Result<(), Error> {
         let recorded = self.slam.as_mut().map_or(Ok(()), |slam| slam.finish());
         let cost = &self.robot_map_cost;
         if cost.count > 0 {

@@ -3,6 +3,7 @@
 //! accesses of `drivers/dma/pl330.c`.
 
 use sweepersim_chip_rockchip_rk3308::Rk3308;
+use sweepersim_cpu::GuestRam;
 
 const DMAC0: u64 = 0xff2c_0000;
 const UART1: u64 = 0xff0b_0000;
@@ -36,7 +37,7 @@ impl Bench {
     }
 
     fn run(&mut self) {
-        self.chip.transfer(RAM, &mut self.ram);
+        self.chip.transfer(&mut GuestRam::new(&mut self.ram, RAM));
     }
 
     /// `_execute_DBGINSN`.
@@ -302,7 +303,7 @@ fn a_loop_back_past_address_zero_faults() {
     assert!(b.chip.write(DMAC0 + 0xd08, 4, 0xa2 << 16));
     assert!(b.chip.write(DMAC0 + 0xd0c, 4, 0));
     assert!(b.chip.write(DMAC0 + 0xd04, 4, 0));
-    b.chip.transfer(0, &mut b.ram);
+    b.chip.transfer(&mut GuestRam::new(&mut b.ram, 0));
     assert_eq!(b.get(DMAC0 + 0x100) & 0xf, 0xf);
 }
 

@@ -4,6 +4,7 @@
 //! range are refused by the key's name, so that no run differs from what its
 //! caller thinks was asked for. A member that is null is as if it were not there.
 
+use sweepersim_error::Error;
 use crate::session::*;
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, num::NonZeroU64, path::PathBuf};
@@ -20,12 +21,12 @@ struct Object<'a> {
 
 impl<'a> Object<'a> {
     /// `value` as the object at `at`, which holds no key but those of `known`.
-    fn new(value: &'a Value, at: &str, known: &[&str]) -> Result<Self, String> {
+    fn new(value: &'a Value, at: &str, known: &[&str]) -> Result<Self, Error> {
         let name = if at.is_empty() { "the request" } else { at };
-        let members = value.as_object().ok_or_else(|| format!("{name} must be an object"))?;
+        let members = value.as_object().ok_or_else(|| Error::refused(format!("{name} must be an object")))?;
         let at = if at.is_empty() { String::new() } else { format!("{at}.") };
         match members.keys().find(|key| !known.contains(&key.as_str())) {
-            Some(key) => Err(format!("{at}{key}: no such key")),
+            Some(key) => Err(Error::refused(format!("{at}{key}: no such key"))),
             None => Ok(Self { members, at }),
         }
     }
@@ -38,40 +39,40 @@ impl<'a> Object<'a> {
         self.members.get(key).filter(|value| !value.is_null())
     }
 
-    fn need(&self, key: &str) -> Result<&'a Value, String> {
-        self.get(key).ok_or_else(|| format!("{} is missing", self.name(key)))
+    fn need(&self, key: &str) -> Result<&'a Value, Error> {
+        self.get(key).ok_or_else(|| Error::refused(format!("{} is missing", self.name(key))))
     }
 
     /// The member `key` as `read` takes it, where it is there.
-    fn read<T>(&self, key: &str, wanted: &str, read: impl FnOnce(&'a Value) -> Option<T>) -> Result<Option<T>, String> {
-        let taken = |value| read(value).ok_or_else(|| format!("{} must be {wanted}", self.name(key)));
+    fn read<T>(&self, key: &str, wanted: &str, read: impl FnOnce(&'a Value) -> Option<T>) -> Result<Option<T>, Error> {
+        let taken = |value| read(value).ok_or_else(|| Error::refused(format!("{} must be {wanted}", self.name(key))));
         self.get(key).map(taken).transpose()
     }
 
-    fn text(&self, key: &str) -> Result<Option<&'a str>, String> {
+    fn text(&self, key: &str) -> Result<Option<&'a str>, Error> {
         self.read(key, "text", |v| v.as_str().filter(|text| !text.is_empty()))
     }
 
-    fn needed_text(&self, key: &str) -> Result<&'a str, String> {
+    fn needed_text(&self, key: &str) -> Result<&'a str, Error> {
         self.need(key)?;
         Ok(self.text(key)?.unwrap_or_default())
     }
 
-    fn path(&self, key: &str) -> Result<Option<PathBuf>, String> {
+    fn path(&self, key: &str) -> Result<Option<PathBuf>, Error> {
         Ok(self.text(key)?.map(PathBuf::from))
     }
 
-    fn flag(&self, key: &str) -> Result<Option<bool>, String> {
+    fn flag(&self, key: &str) -> Result<Option<bool>, Error> {
         self.read(key, "true or false", Value::as_bool)
     }
 
-    fn whole(&self, key: &str, least: u64, most: u64) -> Result<Option<u64>, String> {
+    fn whole(&self, key: &str, least: u64, most: u64) -> Result<Option<u64>, Error> {
         let wanted = format!("a whole number from {least} to {most}");
         self.read(key, &wanted, |v| v.as_u64().filter(|n| (least..=most).contains(n)))
     }
 
     /// A time in milliseconds, as the engine counts it.
-    fn milliseconds(&self, key: &str, most: u64) -> Result<Option<VirtualDuration>, String> {
+    fn milliseconds(&self, key: &str, most: u64) -> Result<Option<VirtualDuration>, Error> {
         Ok(self.whole(key, 1, most)?.and_then(|ms| ms.checked_mul(1_000_000)).map(VirtualDuration))
     }
 }
@@ -93,17 +94,17 @@ pub(super) struct Asked {
     pub events_descriptor: Option<i32>,
 }
 
-pub(super) fn session(config: &Value) -> Result<Asked, String> {
+pub(super) fn session(config: &Value) -> Result<Asked, Error> {
     const KEYS: [&str; 11] = [
         "robot", "scene", "slots", "host", "pace", "map_saving", "end_ns", "signal_interval_ms", "record_power",
         "record_descriptor", "events_descriptor",
     ];
     let config = Object::new(config, "", &KEYS)?;
-    let filled = config.need("slots")?.as_object().ok_or("slots must be an object")?;
+    let filled = config.need("slots")?.as_object().ok_or_else(|| Error::refused("slots must be an object"))?;
     let slots = filled
         .iter()
         .map(|(slot, filled)| Ok((SlotId(slot.clone()), image(slot, filled)?)))
-        .collect::<Result<_, String>>()?;
+        .collect::<Result<_, Error>>()?;
     let empty = Value::Object(Map::new());
     let host = Object::new(config.get("host").unwrap_or(&empty), "host", &["unicorn_library", "shim_dir", "unicorn_worker"])?;
     let descriptor = |key| {
@@ -128,7 +129,7 @@ pub(super) fn session(config: &Value) -> Result<Asked, String> {
 }
 
 /// What fills `slot`: one file of one kind.
-fn image(slot: &str, filled: &Value) -> Result<SlotImage, String> {
+fn image(slot: &str, filled: &Value) -> Result<SlotImage, Error> {
     const KINDS: [&str; 6] =
         ["image", "vendor_image", "boot_directory", "flash_image", "register_library", "firmware_library"];
     let at = format!("slots.{slot}");
@@ -137,10 +138,10 @@ fn image(slot: &str, filled: &Value) -> Result<SlotImage, String> {
     let filled = Object::new(filled, &at, &known)?;
     let mut given = KINDS.into_iter().filter(|kind| filled.get(kind).is_some());
     let (Some(kind), None) = (given.next(), given.next()) else {
-        return Err(format!("{at} takes one of {}", KINDS.join(", ")));
+        return Err(Error::refused(format!("{at} takes one of {}", KINDS.join(", "))));
     };
     if kind != "boot_directory" && filled.get("kernel").is_some() {
-        return Err(format!("{at}.kernel goes with boot_directory"));
+        return Err(Error::refused(format!("{at}.kernel goes with boot_directory")));
     }
     let file = PathBuf::from(filled.needed_text(kind)?);
     let vendor = |artifacts| SlotImage::Vendor { artifacts };
@@ -154,8 +155,8 @@ fn image(slot: &str, filled: &Value) -> Result<SlotImage, String> {
     })
 }
 
-fn pace(value: &Value) -> Result<Pace, String> {
-    let refused = || "pace must be \"real_time\", \"maximum\" or a factor from 0.001 to 1e12".to_string();
+fn pace(value: &Value) -> Result<Pace, Error> {
+    let refused = || Error::refused("pace must be \"real_time\", \"maximum\" or a factor from 0.001 to 1e12");
     match (value.as_str(), value.as_f64()) {
         (Some("real_time"), _) => Ok(Pace::RealTime),
         (Some("maximum"), _) => Ok(Pace::Maximum),
@@ -185,22 +186,22 @@ pub(super) enum Command {
 }
 
 /// The one member of an object with one, or the text of a bare name.
-fn one<'a>(value: &'a Value, what: &str) -> Result<(&'a str, &'a Value), String> {
+fn one<'a>(value: &'a Value, what: &str) -> Result<(&'a str, &'a Value), Error> {
     match value {
         Value::String(name) => Ok((name, &Value::Null)),
         Value::Object(map) if map.len() == 1 => {
             let (name, value) = map.iter().next().expect("one");
             Ok((name, value))
         }
-        _ => Err(format!("{what} is one name, alone or with its value")),
+        _ => Err(Error::refused(format!("{what} is one name, alone or with its value"))),
     }
 }
 
-pub(super) fn command(command: &Value) -> Result<Command, String> {
+pub(super) fn command(command: &Value) -> Result<Command, Error> {
     let (name, value) = one(command, "a command")?;
     let bare = |command| match value {
         Value::Null => Ok(command),
-        _ => Err(format!("{name} takes no value")),
+        _ => Err(Error::refused(format!("{name} takes no value"))),
     };
     Ok(match name {
         "info" => bare(Command::Info)?,
@@ -211,21 +212,21 @@ pub(super) fn command(command: &Value) -> Result<Command, String> {
         "run_until" => Command::RunUntil(match value.as_str() {
             Some("mcu_reply") => Milestone::McuReply,
             Some("imu_read") => Milestone::ImuRead,
-            _ => return Err("run_until waits for mcu_reply or imu_read".into()),
+            _ => return Err(Error::refused("run_until waits for mcu_reply or imu_read")),
         }),
-        "step" => Command::Step(VirtualDuration(value.as_u64().ok_or("step lasts a whole number of nanoseconds")?)),
+        "step" => Command::Step(VirtualDuration(value.as_u64().ok_or_else(|| Error::refused("step lasts a whole number of nanoseconds"))?)),
         "pace" => Command::Pace(pace(value)?),
-        "trace" => Command::Trace(value.as_bool().ok_or("trace must be true or false")?),
+        "trace" => Command::Trace(value.as_bool().ok_or_else(|| Error::refused("trace must be true or false"))?),
         "robot_map" => Command::RobotMap(match value {
             Value::Null => None,
-            _ => Some(value.as_f64().filter(|s| *s > 0.0).ok_or("robot_map must be seconds above 0, or null")?),
+            _ => Some(value.as_f64().filter(|s| *s > 0.0).ok_or_else(|| Error::refused("robot_map must be seconds above 0, or null"))?),
         }),
         "input" => input(value)?,
-        _ => return Err(format!("no such command: {name}")),
+        _ => return Err(Error::refused(format!("no such command: {name}"))),
     })
 }
 
-fn input(value: &Value) -> Result<Command, String> {
+fn input(value: &Value) -> Result<Command, Error> {
     let (kind, value) = one(value, "input")?;
     let at = format!("input.{kind}");
     let numbers = |wanted: usize| -> Option<Vec<f64>> {
@@ -243,34 +244,34 @@ fn input(value: &Value) -> Result<Command, String> {
             let command = Object::new(value, &at, &["id", "values"])?;
             let id: String = command.needed_text("id")?.into();
             if command.get("values").is_some_and(|values| values.as_object().is_none_or(|v| !v.is_empty())) {
-                return Err(format!("the command {id} takes no values"));
+                return Err(Error::refused(format!("the command {id} takes no values")));
             }
             Input::Command { id }
         }
         "drive" => match numbers(2).as_deref() {
             Some(&[forward_m_s, yaw_rad_s]) => Input::Drive { forward_m_s, yaw_rad_s },
-            _ => return Err(format!("{at} must be [m_per_s, rad_per_s]")),
+            _ => return Err(Error::refused(format!("{at} must be [m_per_s, rad_per_s]"))),
         },
         "place" => match numbers(3).as_deref() {
             Some(&[x, y, yaw]) => Input::place(x, y, yaw),
-            _ => return Err(format!("{at} must be [x_m, y_m, yaw_rad]")),
+            _ => return Err(Error::refused(format!("{at} must be [x_m, y_m, yaw_rad]"))),
         },
         "part" => {
             let part = Object::new(value, &at, &["id", "fitted"])?;
             let id = part.needed_text("id")?;
             let id = Removable::ALL.into_iter().find(|part| part.id() == id);
-            let id = id.ok_or_else(|| format!("{at}.id: no such part"))?;
+            let id = id.ok_or_else(|| Error::refused(format!("{at}.id: no such part")))?;
             part.need("fitted")?;
             Input::fit(id, part.flag("fitted")?.unwrap_or_default())
         }
         "console" => {
-            let wrong = || format!("{at} must be pairs of hexadecimal digits");
+            let wrong = || Error::refused(format!("{at} must be pairs of hexadecimal digits"));
             let hex = value.as_str().filter(|hex| hex.len() % 2 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
             let hex = hex.ok_or_else(wrong)?;
             let bytes = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16));
             return Ok(Command::Console(bytes.collect::<Result<_, _>>().map_err(|_| wrong())?));
         }
-        _ => return Err(format!("{at}: no such input")),
+        _ => return Err(Error::refused(format!("{at}: no such input"))),
     }))
 }
 

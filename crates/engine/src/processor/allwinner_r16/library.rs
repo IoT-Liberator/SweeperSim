@@ -2,6 +2,7 @@
 //! A firmware library in the R16's place: it sees the chip's mapped
 //! peripherals and nothing else, no guest memory, operating system or emulator.
 
+use sweepersim_error::Error;
 use super::{Core, IpcStats, HZ};
 use crate::library_runner::register_library::{RegisterLibrary, PeripheralBus, AP, S50};
 use std::path::Path;
@@ -12,16 +13,16 @@ use sweepersim_worker_link::Event;
 
 /// What runs in the chip's place: one bounded step at a time.
 pub(crate) trait Program {
-    fn step(&mut self, bus: &mut Port, ticks: u64, budget: u32) -> Result<(), String>;
-    fn reset(&mut self) -> Result<(), String>;
+    fn step(&mut self, bus: &mut Port, ticks: u64, budget: u32) -> Result<(), Error>;
+    fn reset(&mut self) -> Result<(), Error>;
 }
 
 impl Program for RegisterLibrary {
-    fn step(&mut self, bus: &mut Port, ticks: u64, budget: u32) -> Result<(), String> {
+    fn step(&mut self, bus: &mut Port, ticks: u64, budget: u32) -> Result<(), Error> {
         RegisterLibrary::step(self, bus, HZ as u32, ticks, budget).map(|_| ())
     }
 
-    fn reset(&mut self) -> Result<(), String> {
+    fn reset(&mut self) -> Result<(), Error> {
         RegisterLibrary::reset(self)
     }
 }
@@ -70,7 +71,7 @@ impl Port {
 
 impl Port {
     /// The chip's peripherals as they are at power on.
-    fn wired(circuits: &[Circuit]) -> Result<Self, String> {
+    fn wired(circuits: &[Circuit]) -> Result<Self, Error> {
         let mut io = DeviceIo::new();
         for circuit in circuits {
             io.wire(circuit)?;
@@ -109,13 +110,13 @@ impl PeripheralBus for Port {
 impl Library {
     /// # Safety
     /// As [`RegisterLibrary::load`]: the library at `path` is trusted native code.
-    pub(super) unsafe fn load(path: &Path, circuits: &[Circuit]) -> Result<Self, String> {
+    pub(super) unsafe fn load(path: &Path, circuits: &[Circuit]) -> Result<Self, Error> {
         // SAFETY: the trust in `path` is this function's caller's.
         let library = unsafe { RegisterLibrary::load(path, S50, AP)? };
         Self::running(Box::new(library), circuits)
     }
 
-    pub(super) fn running(program: Box<dyn Program>, circuits: &[Circuit]) -> Result<Self, String> {
+    pub(super) fn running(program: Box<dyn Program>, circuits: &[Circuit]) -> Result<Self, Error> {
         let port = Port::wired(circuits)?;
         Ok(Self { program, circuits: circuits.to_vec(), status: BoardStatus::default(), port, reply: None })
     }
@@ -146,7 +147,7 @@ impl Core for Library {
         self.port.io.queues[port].push_back(byte);
     }
 
-    fn begin(&mut self, request: &QuantumRequest) -> Result<(), String> {
+    fn begin(&mut self, request: &QuantumRequest) -> Result<(), Error> {
         let start = self.status.ticks;
         // As the emulated chip does: the counter advances first, and what the
         // slice does happens at its end.
@@ -172,15 +173,15 @@ impl Core for Library {
         Ok(())
     }
 
-    fn decision(&mut self) -> Result<Option<u32>, String> {
+    fn decision(&mut self) -> Result<Option<u32>, Error> {
         Ok(Some(path::SLICE))
     }
 
-    fn finish(&mut self) -> Result<QuantumReply, String> {
-        self.reply.take().ok_or_else(|| "no pending processor step".into())
+    fn finish(&mut self) -> Result<QuantumReply, Error> {
+        self.reply.take().ok_or_else(|| Error::fault("no pending processor step"))
     }
 
-    fn restart(&mut self) -> Result<(), String> {
+    fn restart(&mut self) -> Result<(), Error> {
         self.port = Port::wired(&self.circuits)?;
         self.status = BoardStatus::default();
         self.reply = None;
@@ -208,11 +209,11 @@ mod tests {
     struct Echo;
 
     impl Program for Echo {
-        fn step(&mut self, bus: &mut Port, ticks: u64, _budget: u32) -> Result<(), String> {
+        fn step(&mut self, bus: &mut Port, ticks: u64, _budget: u32) -> Result<(), Error> {
             const UART2: u32 = 0x01c2_8800;
             const PG_CFG1: u32 = 0x01c2_08dc;
             const PG_DATA: u32 = 0x01c2_08e8;
-            let failed = |e| format!("peripheral error {e}");
+            let failed = |e| Error::fault(format!("peripheral error {e}"));
             if ticks == 0 {
                 bus.write(PG_DATA, 4, 0).map_err(failed)?;
                 bus.write(PG_CFG1, 4, 1 << 20).map_err(failed)?;
@@ -227,7 +228,7 @@ mod tests {
             Ok(())
         }
 
-        fn reset(&mut self) -> Result<(), String> {
+        fn reset(&mut self) -> Result<(), Error> {
             Ok(())
         }
     }
@@ -269,15 +270,15 @@ mod tests {
     struct FullDrive;
 
     impl Program for FullDrive {
-        fn step(&mut self, bus: &mut Port, _ticks: u64, _budget: u32) -> Result<(), String> {
+        fn step(&mut self, bus: &mut Port, _ticks: u64, _budget: u32) -> Result<(), Error> {
             const PH_CFG0: u32 = 0x01c2_08fc;
             const PH_DATA: u32 = 0x01c2_090c;
-            let failed = |e| format!("peripheral error {e}");
+            let failed = |e| Error::fault(format!("peripheral error {e}"));
             bus.write(PH_DATA, 4, 1).map_err(failed)?;
             bus.write(PH_CFG0, 4, 1).map_err(failed)
         }
 
-        fn reset(&mut self) -> Result<(), String> {
+        fn reset(&mut self) -> Result<(), Error> {
             Ok(())
         }
     }

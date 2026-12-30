@@ -2,6 +2,7 @@
 //! What the Linux half takes from a report of the motion half, and what it has
 //! to say to that half for the next one.
 
+use sweepersim_error::Error;
 use super::*;
 
 impl LinuxHalf {
@@ -47,12 +48,12 @@ impl LinuxHalf {
     }
 
     /// Bookkeeping common to every report of the MCU.
-    pub(crate) fn note(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn note(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), Error> {
         self.link.note(frame, self.ticks, out)
     }
 
     /// Show the MCU console and queue its bytes for the AP.
-    pub(crate) fn receive(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn receive(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), Error> {
         self.link.receive(frame, self.ticks, out)
     }
 
@@ -63,14 +64,14 @@ impl LinuxHalf {
 
     /// The link opens at AP tick `now`, after the MCU ran its own start and
     /// reported `boot`. What it sent meanwhile reaches nobody.
-    pub(crate) fn link_opened(&mut self, now: u64, boot: &FromMcu, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn link_opened(&mut self, now: u64, boot: &FromMcu, out: &mut Listener) -> Result<(), Error> {
         // Known before the boot's lines are relayed, so that they carry their
         // own moments; the link is open only once `last` is set.
         (self.link.ap_epoch, self.link.mcu_epoch) = (now, boot.ticks);
         self.link.relay(boot, self.ticks, out)?;
         self.trace(boot, out)?;
         if !boot.ready || boot.events.iter().any(|event| event[1] == 3) {
-            return Err("the MCU was not ready when the link opened".into());
+            return Err(Error::fault("the MCU was not ready when the link opened"));
         }
         self.link.startup = boot.events.iter().filter(|event| event[1] == 2).count() as u64;
         self.link.last = Some(now);
@@ -78,7 +79,7 @@ impl LinuxHalf {
     }
 
     /// Take in what the MCU sent and reported over a finished interval.
-    pub(crate) fn trace(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn trace(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), Error> {
         self.tap.epochs = self.link.epochs();
         if let Some(events) = self.tap.take(frame) {
             self.tell(out, events)?;
@@ -87,7 +88,7 @@ impl LinuxHalf {
     }
 
     /// Send the Linux serial events that are due (all of them when `force`).
-    pub(super) fn trace_linux(&mut self, force: bool, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn trace_linux(&mut self, force: bool, out: &mut Listener) -> Result<(), Error> {
         let clock = self.link.last.map(|_| (self.link.ap_epoch, self.link.mcu_epoch));
         for rows in self.linux_tap.batches(clock, self.ticks(), force) {
             self.tell(out, Report::LinuxEvents(rows))?;
@@ -96,7 +97,7 @@ impl LinuxHalf {
     }
 
     /// The bytes and the state the report of an interval ends with.
-    pub(crate) fn absorb(&mut self, state: &FromMcu, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn absorb(&mut self, state: &FromMcu, out: &mut Listener) -> Result<(), Error> {
         self.receive(state, out)?;
         self.trace(state, out)?;
         self.link.replies = state.replies;
@@ -119,7 +120,7 @@ impl LinuxHalf {
 
     /// What the report says of the body and the world: the scanner, the
     /// compass, the sensors and the pose.
-    pub(crate) fn observe(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn observe(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), Error> {
         let now = self.ticks();
         let drive = match self.chip.get(self.points.scanner_motor) {
             Value::Share(share) => Some(share),

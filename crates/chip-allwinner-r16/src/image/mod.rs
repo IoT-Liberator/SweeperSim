@@ -14,6 +14,7 @@
 //! No Boot ROM and no U-Boot code runs.
 
 /// Makes synthetic images for the tests.
+use sweepersim_error::{Context, Error};
 #[cfg(test)]
 mod build;
 pub mod ext4;
@@ -62,17 +63,17 @@ fn le32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"))
 }
 
-fn read(disk: &mut Disk, sector: u64, bytes: usize) -> Result<Vec<u8>, String> {
+fn read(disk: &mut Disk, sector: u64, bytes: usize) -> Result<Vec<u8>, Error> {
     let mut buffer = vec![0; bytes.div_ceil(SECTOR) * SECTOR];
-    disk.read(sector, &mut buffer).map_err(|e| format!("flash image: {e}"))?;
+    disk.read(sector, &mut buffer).context("flash image")?;
     buffer.truncate(bytes);
     Ok(buffer)
 }
 
-pub fn partitions(disk: &mut Disk) -> Result<Vec<Partition>, String> {
+pub fn partitions(disk: &mut Disk) -> Result<Vec<Partition>, Error> {
     let table = read(disk, 0, SECTOR)?;
     if table[510..] != [0x55, 0xaa] {
-        return Err("flash image: no partition table in the first sector (a whole-disk image is needed, not one partition)".into());
+        return Err(Error::damaged("flash image: no partition table in the first sector (a whole-disk image is needed, not one partition)"));
     }
     let entry = |sector: &[u8], i: usize| {
         let at = 446 + 16 * i;
@@ -111,7 +112,7 @@ pub fn partitions(disk: &mut Disk) -> Result<Vec<Partition>, String> {
 }
 
 /// `(name, first sector)` of each entry of the Allwinner table, if there is one.
-fn sunxi_table(disk: &mut Disk) -> Result<Vec<(String, u64)>, String> {
+fn sunxi_table(disk: &mut Disk) -> Result<Vec<(String, u64)>, Error> {
     if disk.sectors() < SUNXI_TABLE_SECTOR + 32 {
         return Ok(Vec::new());
     }
@@ -154,13 +155,13 @@ fn environment_at(disk: &mut Disk, sector: u64) -> Option<Environment> {
     })
 }
 
-fn environment(disk: &mut Disk, partitions: &[Partition], table: &[(String, u64)]) -> Result<Environment, String> {
+fn environment(disk: &mut Disk, partitions: &[Partition], table: &[(String, u64)]) -> Result<Environment, Error> {
     let named = table.iter().find(|(name, _)| name == "env").map(|&(_, start)| start);
     named
         .into_iter()
         .chain(partitions.iter().map(|p| p.start))
         .find_map(|start| environment_at(disk, start))
-        .ok_or_else(|| "flash image: no partition holds a U-Boot environment with a valid checksum".into())
+        .ok_or_else(|| Error::damaged("flash image: no partition holds a U-Boot environment with a valid checksum"))
 }
 
 /// `${name}` replaced by its value, or by nothing.
@@ -188,13 +189,13 @@ struct Script {
     commands: u32,
 }
 
-fn hex(word: &str) -> Result<u32, String> {
-    u32::from_str_radix(word.trim_start_matches("0x"), 16).map_err(|_| format!("flash image: bootcmd has no hexadecimal address at \"{word}\""))
+fn hex(word: &str) -> Result<u32, Error> {
+    u32::from_str_radix(word.trim_start_matches("0x"), 16).map_err(|_| Error::damaged(format!("flash image: bootcmd has no hexadecimal address at \"{word}\"")))
 }
 
-fn run(commands: &str, environment: &mut Environment, script: &mut Script, depth: u8) -> Result<(), String> {
+fn run(commands: &str, environment: &mut Environment, script: &mut Script, depth: u8) -> Result<(), Error> {
     if depth > 8 {
-        return Err("flash image: bootcmd runs itself".into());
+        return Err(Error::damaged("flash image: bootcmd runs itself"));
     }
     for command in commands.split(';') {
         if script.boot.is_some() {
@@ -202,7 +203,7 @@ fn run(commands: &str, environment: &mut Environment, script: &mut Script, depth
         }
         script.commands += 1;
         if script.commands > COMMAND_LIMIT {
-            return Err("flash image: bootcmd runs too many commands".into());
+            return Err(Error::damaged("flash image: bootcmd runs too many commands"));
         }
         let command = expand(command, environment);
         let words: Vec<&str> = command.split_whitespace().collect();
@@ -211,7 +212,7 @@ fn run(commands: &str, environment: &mut Environment, script: &mut Script, depth
             ["run", names @ ..] => {
                 for name in names {
                     let value = environment.get(*name).cloned()
-                        .ok_or_else(|| format!("flash image: bootcmd runs the missing variable {name}"))?;
+                        .ok_or_else(|| Error::damaged(format!("flash image: bootcmd runs the missing variable {name}")))?;
                     run(&value, environment, script, depth + 1)?;
                 }
             }
@@ -223,7 +224,7 @@ fn run(commands: &str, environment: &mut Environment, script: &mut Script, depth
             }
             ["ext4load" | "load", "mmc", device, address, path] => {
                 let partition = device.split_once(':').and_then(|(_, p)| p.parse().ok())
-                    .ok_or("flash image: ext4load names no partition as device:partition")?;
+                    .ok_or_else(|| Error::damaged("flash image: ext4load names no partition as device:partition"))?;
                 script.loads.push((partition, hex(address)?, (*path).to_string()));
             }
             ["bootz", kernel, rest @ ..] => {
@@ -233,7 +234,7 @@ fn run(commands: &str, environment: &mut Environment, script: &mut Script, depth
                 };
                 script.boot = Some((hex(kernel)?, tree));
             }
-            [other, ..] => return Err(format!("flash image: the loader does not know the U-Boot command \"{other}\"")),
+            [other, ..] => return Err(Error::damaged(format!("flash image: the loader does not know the U-Boot command \"{other}\""))),
         }
     }
     Ok(())
@@ -241,7 +242,7 @@ fn run(commands: &str, environment: &mut Environment, script: &mut Script, depth
 
 /// The board script appended to U-Boot: its header gives a section count
 /// and its own length, and U-Boot's header where it starts.
-fn board_script(disk: &mut Disk) -> Result<Vec<u8>, String> {
+fn board_script(disk: &mut Disk) -> Result<Vec<u8>, Error> {
     for sector in UBOOT_SECTORS {
         if sector + 1 > disk.sectors() {
             continue;
@@ -260,13 +261,13 @@ fn board_script(disk: &mut Disk) -> Result<Vec<u8>, String> {
             return read(disk, start, length as usize);
         }
     }
-    Err("flash image: the boot command gives no device tree and there is no U-Boot with a board script in the boot area".into())
+    Err(Error::damaged("flash image: the boot command gives no device tree and there is no U-Boot with a board script in the boot area"))
 }
 
 /// Put `command_line` into `/chosen/bootargs` of a device tree, as U-Boot does.
-pub fn set_command_line(blob: &[u8], command_line: &str) -> Result<Vec<u8>, String> {
-    let bad = || "flash image: invalid device tree".to_string();
-    let word = |at: usize| -> Result<usize, String> {
+pub fn set_command_line(blob: &[u8], command_line: &str) -> Result<Vec<u8>, Error> {
+    let bad = || Error::damaged("flash image: invalid device tree");
+    let word = |at: usize| -> Result<usize, Error> {
         let bytes = blob.get(at..at + 4).ok_or_else(bad)?;
         Ok(u32::from_be_bytes(bytes.try_into().expect("four bytes")) as usize)
     };
@@ -329,7 +330,7 @@ pub fn set_command_line(blob: &[u8], command_line: &str) -> Result<Vec<u8>, Stri
         at += size;
     }
     if !placed {
-        return Err("flash image: the device tree has no /chosen node".into());
+        return Err(Error::damaged("flash image: the device tree has no /chosen node"));
     }
     // Header, memory reservations, structure, strings.
     let mut tree = blob.get(..structure).ok_or_else(bad)?.to_vec();
@@ -343,7 +344,7 @@ pub fn set_command_line(blob: &[u8], command_line: &str) -> Result<Vec<u8>, Stri
     Ok(tree)
 }
 
-pub fn load(disk: &mut Disk) -> Result<Boot, String> {
+pub fn load(disk: &mut Disk) -> Result<Boot, Error> {
     let partitions = partitions(disk)?;
     let table = sunxi_table(disk)?;
     let mut environment = environment(disk, &partitions, &table)?;
@@ -360,21 +361,21 @@ pub fn load(disk: &mut Disk) -> Result<Boot, String> {
             environment.insert("partitions".into(), names.join(":"));
         }
     }
-    let command = environment.get("bootcmd").cloned().ok_or("flash image: the environment has no bootcmd")?;
+    let command = environment.get("bootcmd").cloned().ok_or_else(|| Error::damaged("flash image: the environment has no bootcmd"))?;
     let mut script = Script::default();
     run(&command, &mut environment, &mut script, 0)?;
-    let (kernel_address, tree_address) = script.boot.ok_or("flash image: bootcmd reaches no bootz")?;
+    let (kernel_address, tree_address) = script.boot.ok_or_else(|| Error::damaged("flash image: bootcmd reaches no bootz"))?;
     if kernel_address != KERNEL_ADDRESS {
-        return Err(format!("flash image: bootz must name the kernel at {KERNEL_ADDRESS:#x}, not {kernel_address:#x}"));
+        return Err(Error::damaged(format!("flash image: bootz must name the kernel at {KERNEL_ADDRESS:#x}, not {kernel_address:#x}")));
     }
-    let loaded = |disk: &mut Disk, address: u32| -> Result<Vec<u8>, String> {
+    let loaded = |disk: &mut Disk, address: u32| -> Result<Vec<u8>, Error> {
         let (number, _, path) = script.loads.iter().rev().find(|(_, at, _)| *at == address)
-            .ok_or_else(|| format!("flash image: bootcmd boots {address:#x} but loads no file there"))?;
+            .ok_or_else(|| Error::damaged(format!("flash image: bootcmd boots {address:#x} but loads no file there")))?;
         let partition = *partitions.iter().find(|p| p.number == *number)
-            .ok_or_else(|| format!("flash image: no partition {number}"))?;
+            .ok_or_else(|| Error::damaged(format!("flash image: no partition {number}")))?;
         let mut fs = ext4::Ext4::open(disk, partition.start)
-            .map_err(|e| format!("flash image, partition {number}: {e}"))?;
-        fs.read_file(path, FILE_LIMIT).map_err(|e| format!("flash image, partition {number}, {path}: {e}"))
+            .context(format!("flash image, partition {number}"))?;
+        fs.read_file(path, FILE_LIMIT).context(format!("flash image, partition {number}, {path}"))
     };
     let kernel = loaded(disk, kernel_address)?;
     let command_line = environment.get("bootargs").cloned().unwrap_or_default();

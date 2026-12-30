@@ -29,6 +29,7 @@ use sweepersim_chip_rockchip_rk3308::{
     self as chip, Pin, Rk3308, ADC_INPUTS, ADC_POINTS, ADC_REFERENCE_MV, CIRCUIT_POINTS,
     CIRCUIT_STRIDE, PWM_CHANNELS, PWM_POINTS, SERIAL_POINTS, SERIAL_PORTS, WAITING_POINTS,
 };
+use sweepersim_error::{Context, Error};
 use sweepersim_parts::{
     quantities, CamsenseX2, Hym8563, Icm43600, Pulses, Reflective, Sgm48752, Vl6180,
 };
@@ -81,11 +82,11 @@ pub struct Wiring {
 
 impl Wiring {
     /// Put the part one line describes on `chip`.
-    pub fn add(&mut self, chip: &mut Rk3308, line: &str) -> Result<(), String> {
+    pub fn add(&mut self, chip: &mut Rk3308, line: &str) -> Result<(), Error> {
         let circuit: Circuit = line.parse()?;
         let (name, kind) = (circuit.name.as_str(), circuit.part.as_str());
         if self.parts.iter().any(|(n, ..)| n == name) {
-            return Err(format!("two parts called {name}"));
+            return Err(Error::fault(format!("two parts called {name}")));
         }
         let option = |key: &str| circuit.option(key);
         let place = |n: usize| circuit.place(n);
@@ -115,7 +116,7 @@ impl Wiring {
             "hym8563" => {
                 let (bus, address) = self.i2c(place(0)?, place(1)?)?;
                 let interrupt = self.pad(option("int")?)?;
-                let clock = Hym8563::new(option("set")?).map_err(|e| format!("{name}: {e}"))?;
+                let clock = Hym8563::new(option("set")?).context(name)?;
                 let part = Wired::new(clock);
                 chip.attach_i2c(bus, address, Box::new(part.clone()));
                 chip.connect(interrupt, Box::new(part));
@@ -124,7 +125,7 @@ impl Wiring {
                 let outputs = [self.input(place(0)?)?, self.input(place(1)?)?];
                 let (low, high) = option("select")?
                     .split_once(',')
-                    .ok_or(format!("{name}: select= takes two pads"))?;
+                    .ok_or_else(|| Error::damaged(format!("{name}: select= takes two pads")))?;
                 let select = [parse_pad(low)?, parse_pad(high)?];
                 let part = Wired::new(Sgm48752::default());
                 for (output, channel) in outputs.into_iter().enumerate() {
@@ -145,10 +146,12 @@ impl Wiring {
                 let lit = match option("active") {
                     Ok("low") => false,
                     Ok("high") | Err(_) => true,
-                    Ok(other) => return Err(format!("{name}: active={other}")),
+                    Ok(other) => return Err(Error::fault(format!("{name}: active={other}"))),
                 };
                 let dark = option("dark")?;
-                let dark = dark.parse().map_err(|_| format!("{name}: dark={dark}"))?;
+                let dark = dark
+                    .parse()
+                    .map_err(|_| Error::fault(format!("{name}: dark={dark}")))?;
                 let part = Wired::new(Reflective::new(dark));
                 let source = FloorSensor {
                     part: part.clone(),
@@ -178,47 +181,51 @@ impl Wiring {
                 targets.push(Target::Rate(self.pulses.len()));
                 self.pulses.push(part);
             }
-            _ => return Err(format!("{name}: there is no part called {kind}")),
+            _ => {
+                return Err(Error::fault(format!(
+                    "{name}: there is no part called {kind}"
+                )))
+            }
         }
         debug_assert_eq!(targets.len(), quantities(kind).len());
         self.parts.push((name.to_owned(), kind.to_owned(), targets));
         Ok(())
     }
 
-    fn take(&mut self, place: &str) -> Result<(), String> {
+    fn take(&mut self, place: &str) -> Result<(), Error> {
         if self.taken.insert(place.to_owned()) {
             Ok(())
         } else {
-            Err(format!("two parts on {place}"))
+            Err(Error::fault(format!("two parts on {place}")))
         }
     }
 
-    fn pad(&mut self, name: &str) -> Result<Pin, String> {
+    fn pad(&mut self, name: &str) -> Result<Pin, Error> {
         let pin = parse_pad(name)?;
         self.take(name)?;
         Ok(pin)
     }
 
-    fn input(&mut self, name: &str) -> Result<usize, String> {
+    fn input(&mut self, name: &str) -> Result<usize, Error> {
         let channel = number(name, "SARADC_IN", ADC_INPUTS as usize)?;
         self.take(name)?;
         Ok(channel)
     }
 
-    fn i2c(&mut self, bus: &str, address: &str) -> Result<(usize, u8), String> {
+    fn i2c(&mut self, bus: &str, address: &str) -> Result<(usize, u8), Error> {
         let n = number(bus, "I2C", 4)?;
         let at = address
             .strip_prefix("0x")
             .and_then(|hex| u8::from_str_radix(hex, 16).ok())
             .filter(|&at| at < 0x80)
-            .ok_or(format!("{address}: not a 7-bit address"))?;
+            .ok_or_else(|| Error::damaged(format!("{address}: not a 7-bit address")))?;
         self.take(&format!("{bus} {at:#x}"))?;
         Ok((n, at))
     }
 
     /// The number of the point of that name: the chip's own, or `NAME.quantity`
     /// of a part.
-    pub fn point(&self, name: &str) -> Result<u32, String> {
+    pub fn point(&self, name: &str) -> Result<u32, Error> {
         let part = name.split_once('.').and_then(|(part, quantity)| {
             let at = self.parts.iter().position(|(n, ..)| n == part)?;
             let (_, kind, _) = &self.parts[at];
@@ -226,10 +233,10 @@ impl Wiring {
             Some(CIRCUIT_POINTS + at as u32 * CIRCUIT_STRIDE + nth as u32)
         });
         part.or_else(|| chip::point(name))
-            .ok_or_else(|| format!("no point called {name}"))
+            .ok_or_else(|| Error::fault(format!("no point called {name}")))
     }
 
-    fn target(&self, point: u32) -> Result<Target, String> {
+    fn target(&self, point: u32) -> Result<Target, Error> {
         let within = |base: u32, count: u32| {
             point
                 .checked_sub(base)
@@ -245,13 +252,13 @@ impl Wiring {
             .or_else(|| within(ADC_POINTS, ADC_INPUTS).map(Target::Adc))
             .or_else(|| within(SERIAL_POINTS, SERIAL_PORTS).map(Target::Serial))
             .or_else(|| within(WAITING_POINTS, SERIAL_PORTS).map(Target::Waiting))
-            .ok_or_else(|| format!("no point number {point}"))
+            .ok_or_else(|| Error::fault(format!("no point number {point}")))
     }
 
     /// Put `value` on a point.
-    pub fn set(&mut self, chip: &mut Rk3308, point: u32, value: &Value) -> Result<(), String> {
+    pub fn set(&mut self, chip: &mut Rk3308, point: u32, value: &Value) -> Result<(), Error> {
         let target = self.target(point)?;
-        let refused = || format!("point {point:#x} does not take {value:?}");
+        let refused = || Error::damaged(format!("point {point:#x} does not take {value:?}"));
         let numbers = |count: usize| match value {
             Value::Numbers(n) if n.len() == count && n.iter().all(|v| v.is_finite()) => Ok(n),
             _ => Err(refused()),
@@ -307,7 +314,7 @@ impl Wiring {
 
     /// What stands on a point, changing nothing. A part's own points are inputs
     /// and read open.
-    pub fn get(&self, chip: &Rk3308, point: u32) -> Result<Value, String> {
+    pub fn get(&self, chip: &Rk3308, point: u32) -> Result<Value, Error> {
         Ok(match self.target(point)? {
             Target::Pad(pin) => chip.pin(pin).map_or(Value::Open, Value::Level),
             Target::Pwm(channel) => {
@@ -344,14 +351,17 @@ impl Wiring {
     }
 }
 
-fn parse_pad(name: &str) -> Result<Pin, String> {
-    Pin::named(name).ok_or(format!("{name}: not a pad"))
+fn parse_pad(name: &str) -> Result<Pin, Error> {
+    Pin::named(name).ok_or(Error::fault(format!("{name}: not a pad")))
 }
 
 /// The number after `prefix`, below `count`.
-fn number(name: &str, prefix: &str, count: usize) -> Result<usize, String> {
+fn number(name: &str, prefix: &str, count: usize) -> Result<usize, Error> {
     name.strip_prefix(prefix)
         .and_then(|n| n.parse().ok())
         .filter(|&n| n < count)
-        .ok_or(format!("{name}: not a {prefix}0 to {prefix}{}", count - 1))
+        .ok_or(Error::fault(format!(
+            "{name}: not a {prefix}0 to {prefix}{}",
+            count - 1
+        )))
 }

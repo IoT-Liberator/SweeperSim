@@ -189,7 +189,7 @@ pub fn run_of_drawn(camera: Camera, run: Option<&crate::Session>) -> Option<&cra
 
 impl Model {
     pub fn load(value: &str, station: Option<&Path>) -> Result<Self> {
-        let found = robot_model(&description(value), station)?;
+        let found = robot_model(&description(value), station).map_err(|e| e.to_string())?;
         let figures = Figures {
             rpm: found.rpm,
             radius: found.radius as f32,

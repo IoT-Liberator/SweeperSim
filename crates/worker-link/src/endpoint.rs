@@ -7,6 +7,7 @@
 //! its wake-up channel and (for the host) its child process, so any number
 //! can coexist in one process.
 
+use sweepersim_error::Error;
 use crate::layout::{state, HeaderInit, Layout, LayoutError, Profile, Region, ABI_MAJOR, ABI_MINOR};
 use crate::proto::{caps, op, status, Envelope, Payload};
 use crate::ring::{Consumer, Drainer, Event, Producer, Pusher};
@@ -54,6 +55,17 @@ impl fmt::Display for IpcError {
 }
 
 impl std::error::Error for IpcError {}
+
+impl From<IpcError> for sweepersim_error::Error {
+    fn from(e: IpcError) -> Self {
+        use sweepersim_error::Kind;
+        let kind = match e {
+            IpcError::WorkerExited(_) | IpcError::HostGone | IpcError::Timeout(_) => Kind::Gone,
+            _ => Kind::Fault,
+        };
+        Self::new(kind, e.to_string()).caused_by(e)
+    }
+}
 
 impl From<LayoutError> for IpcError {
     fn from(e: LayoutError) -> Self {
@@ -745,30 +757,30 @@ pub struct WorkerArgs {
 }
 
 impl WorkerArgs {
-    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, Error> {
         let mut args = args.into_iter();
         let (mut shm, mut session, mut wake, mut spin) = (None, None, WakeKind::Pipe, Duration::from_micros(20));
         let mut rest = Vec::new();
         while let Some(arg) = args.next() {
             match arg.as_str() {
-                "--shm" => shm = Some(args.next().ok_or("--shm NAME")?),
+                "--shm" => shm = Some(args.next().ok_or_else(|| Error::fault("--shm NAME"))?),
                 "--session" => {
-                    let text = args.next().ok_or("--session HEX")?;
-                    session = Some(u64::from_str_radix(&text, 16).map_err(|_| "--session HEX")?);
+                    let text = args.next().ok_or_else(|| Error::fault("--session HEX"))?;
+                    session = Some(u64::from_str_radix(&text, 16).map_err(|_| Error::fault("--session HEX"))?);
                 }
                 "--wake" => {
-                    wake = args.next().as_deref().and_then(WakeKind::parse).ok_or("--wake address|pipe")?;
+                    wake = args.next().as_deref().and_then(WakeKind::parse).ok_or_else(|| Error::fault("--wake address|pipe"))?;
                 }
                 "--spin-us" => {
-                    let micros = args.next().and_then(|v| v.parse().ok()).ok_or("--spin-us N")?;
+                    let micros = args.next().and_then(|v| v.parse().ok()).ok_or_else(|| Error::fault("--spin-us N"))?;
                     spin = Duration::from_micros(micros);
                 }
                 _ => rest.push(arg),
             }
         }
         Ok(Self {
-            shm: shm.ok_or("--shm NAME required")?,
-            session: session.ok_or("--session HEX required")?,
+            shm: shm.ok_or_else(|| Error::fault("--shm NAME required"))?,
+            session: session.ok_or_else(|| Error::fault("--session HEX required"))?,
             wake,
             spin,
             rest,
@@ -799,7 +811,7 @@ impl Worker {
     pub fn attach(
         args: &WorkerArgs,
         caps: u64,
-        accept: impl FnOnce(&crate::layout::Profile) -> Result<(), String>,
+        accept: impl FnOnce(&crate::layout::Profile) -> Result<(), Error>,
     ) -> Result<Self, IpcError> {
         let name = CString::new(args.shm.clone()).map_err(|e| IpcError::Io(e.to_string()))?;
         let map = Mapping::open(&name).map_err(|e| IpcError::Io(format!("shm_open {}: {e}", args.shm)))?;

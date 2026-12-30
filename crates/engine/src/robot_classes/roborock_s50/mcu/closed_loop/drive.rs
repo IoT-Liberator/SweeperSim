@@ -2,6 +2,7 @@
 //! The bench's side of the loop: run the world, put what it shows at the pins,
 //! and play the application processor's part where nothing else does.
 
+use sweepersim_error::Error;
 use super::*;
 use crate::processor::{Processor, Value};
 use crate::{robot_classes::roborock_s50::wiring::outputs::Driven, world::{Change, Readings, Room}};
@@ -37,7 +38,7 @@ impl McuHalf {
         at: [f64; 3],
         edge: Option<[f64; 4]>,
         ground: &crate::scene::geometry_files::GroundSpec,
-    ) -> Result<(), String> {
+    ) -> Result<(), Error> {
         let room = self.world.survey(self.ticks, &Room { width, height, cell, at, grid, edge, ground })?;
         if self.motion.is_none() {
             self.drive(0.0, 0.0);

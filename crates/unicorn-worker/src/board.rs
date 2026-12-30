@@ -4,6 +4,7 @@
 //! steps and their order are those of the in-process loop the OEM image was
 //! validated against.
 
+use sweepersim_error::Error;
 use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
 use sweepersim_cpu::{CpuBackend, Limit};
 use sweepersim_chip_allwinner_r16::{arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo, SUPPLY_POINTS};
@@ -356,14 +357,14 @@ impl Board {
         ram: Ram,
         mmio: (u64, u64),
         boot: &Boot,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let slice_bytes = match boot.slice_budget {
             0 => SLICE_BYTES,
             budget @ 1..=MAX_SLICE_BYTES => budget as i64,
-            budget => return Err(format!("slice budget {budget} bytes is above {MAX_SLICE_BYTES}")),
+            budget => return Err(Error::fault(format!("slice budget {budget} bytes is above {MAX_SLICE_BYTES}"))),
         };
-        let offset = usize::try_from(boot.kernel_offset).map_err(|_| "kernel offset")?;
-        let len = usize::try_from(boot.kernel_len).map_err(|_| "kernel length")?;
+        let offset = usize::try_from(boot.kernel_offset).map_err(|_| Error::fault("kernel offset"))?;
+        let len = usize::try_from(boot.kernel_len).map_err(|_| Error::fault("kernel length"))?;
         let generic = usize::try_from(u64::from(boot.r2).wrapping_sub(ram.base)).is_ok_and(|at| {
             at <= ram.size.saturating_sub(4)
                 // SAFETY: `at + 4` is inside RAM, which is far larger than four bytes and valid as
@@ -477,16 +478,16 @@ impl Board {
     }
 
     /// Append the host's receive bytes to the FIFOs, in ring order.
-    pub fn deliver(&mut self, rx: &mut Drainer) -> Result<(), String> {
+    pub fn deliver(&mut self, rx: &mut Drainer) -> Result<(), Error> {
         let io = &mut self.hooks.get_mut().io;
         let mut stray = None;
         rx.drain(|event| match (event.kind, usize::from(event.port)) {
             (UART_RX, port @ 0..=2) => io.queues[port].push_back(event.value as u8),
             _ => stray = Some(event),
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         match stray {
-            Some(event) => Err(format!("unexpected event in the receive ring: {event:?}")),
+            Some(event) => Err(Error::fault(format!("unexpected event in the receive ring: {event:?}"))),
             None => Ok(()),
         }
     }
@@ -494,7 +495,7 @@ impl Board {
     /// Move transmitted bytes into the ring; what does not fit waits here,
     /// in order, for `DRAIN`. Returns how many still wait, or why the ring
     /// cannot be trusted.
-    pub fn flush(&mut self, tx: &mut Pusher) -> Result<u64, String> {
+    pub fn flush(&mut self, tx: &mut Pusher) -> Result<u64, Error> {
         let sent = &mut self.hooks.get_mut().sent;
         self.overflow.extend(sent.drain(..));
         while let Some(&event) = self.overflow.front() {
@@ -503,7 +504,7 @@ impl Board {
                     self.overflow.pop_front();
                 }
                 Err(PushError::Full(_)) => break,
-                Err(error) => return Err(format!("worker-to-host ring: {error}")),
+                Err(error) => return Err(Error::fault(format!("worker-to-host ring: {error}"))),
             }
         }
         Ok(self.overflow.len() as u64)
@@ -518,7 +519,7 @@ impl Board {
         rx: &mut Drainer,
         tx: &mut Pusher,
         decide: Option<&dyn Decide>,
-    ) -> Result<QuantumReply, String> {
+    ) -> Result<QuantumReply, Error> {
         let mut reply = QuantumReply::zeroed();
         let ticks = self.engine.ticks() + request.step;
         self.engine.set_ticks(ticks);
@@ -600,7 +601,7 @@ impl Board {
     }
 
     /// Offer the pending interrupt to the CPU; `false` while it is masked.
-    fn enter_irq(&mut self) -> Result<bool, String> {
+    fn enter_irq(&mut self) -> Result<bool, Error> {
         let taken = self.engine.interrupt()?;
         self.irq += u64::from(taken);
         Ok(taken)
@@ -611,7 +612,7 @@ impl Board {
     /// it unmasks them: looking only between slices would miss every window
     /// that closes again within one, and a guest whose idle loop disables IRQs
     /// before WFI would never be interrupted. Returns what is left of the slice.
-    fn run_to_unmask(&mut self, budget: i64, reply: &mut QuantumReply) -> Result<i64, String> {
+    fn run_to_unmask(&mut self, budget: i64, reply: &mut QuantumReply) -> Result<i64, Error> {
         let mut used = 0i64;
         for _ in 0..MASKED_STEPS {
             if used >= budget {
@@ -655,7 +656,7 @@ impl Board {
         self.executed += consumed;
         let fault = self.hooks.get_mut().fault.take();
         if let Err(error) = &run {
-            reply.set_run_error(error);
+            reply.set_run_error(&error.to_string());
         }
         if let Some(fault) = &fault {
             reply.set_fault(fault);
@@ -673,7 +674,7 @@ impl Board {
         };
     }
 
-    pub fn regs(&self) -> Result<Regs, String> {
+    pub fn regs(&self) -> Result<Regs, Error> {
         let mut regs = Regs::default();
         for (i, slot) in regs.r.iter_mut().enumerate() {
             *slot = self.engine.reg(R0 + i as c_int)?;

@@ -529,6 +529,42 @@ pub struct Replay {
     pub truncated: bool,
 }
 
+/// Why a replay could not be done.
+#[derive(Debug)]
+pub enum ReplayError {
+    /// The recording could not be read, or a part of it is not what it should be.
+    Read(io::Error),
+    /// The recording is cut off or does not add up.
+    Damaged(String),
+    /// It cannot be played into these libraries: a processor or a function is
+    /// missing, or a start was refused.
+    Library(String),
+}
+
+impl std::fmt::Display for ReplayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read(e) => write!(f, "the recording: {e}"),
+            Self::Damaged(sentence) | Self::Library(sentence) => f.write_str(sentence),
+        }
+    }
+}
+
+impl std::error::Error for ReplayError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Read(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for ReplayError {
+    fn from(e: io::Error) -> Self {
+        Self::Read(e)
+    }
+}
+
 /// A recording being read.
 pub struct Recording<R: Read> {
     input: R,
@@ -611,24 +647,35 @@ impl<R: Read> Recording<R> {
     }
 
     /// Replays one processor's steps into a firmware of this program.
-    pub fn replay_into<F: Firmware>(self, processor: &str) -> Result<Replay, String> {
+    pub fn replay_into<F: Firmware>(self, processor: &str) -> Result<Replay, ReplayError> {
         let table = crate::table::<F>(c"replayed", None, c"");
         let processors = self.processors();
         if !processors.contains(&processor) {
-            return Err(format!("the recording has no processor {processor}"));
+            return Err(ReplayError::Library(format!(
+                "the recording has no processor {processor}"
+            )));
         }
         let tables: Vec<_> = processors
             .iter()
             .map(|&p| (p == processor).then_some(&table))
             .collect();
-        self.replay(&tables)
+        // SAFETY: `table` is this program's own, made from `F`.
+        unsafe { self.replay(&tables) }
     }
 
     /// Gives each library what was recorded for its processor, in the recorded
     /// order, and finds the first answer that differs. The world does not react
     /// to what a changed library drives. `Err`: the replay could not be done,
     /// also because the file is damaged or has no end.
-    pub fn replay(mut self, libraries: &[Option<&c::Firmware>]) -> Result<Replay, String> {
+    ///
+    /// # Safety
+    /// Each table holds the functions of a firmware library of this interface,
+    /// as `sweepersim_firmware` gives them, and its library stays loaded for
+    /// the whole call.
+    pub unsafe fn replay(
+        mut self,
+        libraries: &[Option<&c::Firmware>],
+    ) -> Result<Replay, ReplayError> {
         let mut replay = Replay {
             steps: 0,
             compared: 0,
@@ -645,34 +692,33 @@ impl<R: Read> Recording<R> {
             self.robots.iter().map(|_| Default::default()).collect();
         let mut answered: Vec<Vec<u8>> = vec![Vec::new(); self.robots.len()];
         let (mut step, mut last) = (0, None);
-        let shown = |e: io::Error| format!("the recording: {e}");
         loop {
-            match self.byte().map_err(shown)? {
+            match self.byte()? {
                 None => {
-                    return Err(format!(
+                    return Err(ReplayError::Damaged(format!(
                         "the recording is cut off: it has no end after {steps_seen} steps"
-                    ))
+                    )))
                 }
                 Some(0) => {
-                    let steps = self.number().map_err(shown)?;
-                    let truncated = self.byte().map_err(shown)?;
+                    let steps = self.number()?;
+                    let truncated = self.byte()?;
                     if steps != steps_seen
                         || !matches!(truncated, Some(0 | 1))
-                        || self.byte().map_err(shown)?.is_some()
+                        || self.byte()?.is_some()
                     {
-                        return Err(format!(
+                        return Err(ReplayError::Damaged(format!(
                             "the recording is damaged: it ends after {steps} steps and holds {steps_seen}"
-                        ));
+                        )));
                     }
                     replay.truncated = truncated == Some(1);
                     return Ok(replay);
                 }
                 Some(1) => {
-                    step = self.number().map_err(shown)?;
+                    step = self.number()?;
                     steps_seen += 1;
                 }
                 Some(2) => {
-                    let (index, kind) = self.block(&mut previous).map_err(shown)?;
+                    let (index, kind) = self.block(&mut previous)?;
                     let Some(Some(table)) = libraries.get(index) else {
                         continue;
                     };
@@ -693,9 +739,15 @@ impl<R: Read> Recording<R> {
                                 robot.storage();
                                 running[index] = Some(start(table, robot)?);
                             }
-                            let library = running[index].as_mut().ok_or("not started")?;
-                            answered[index] = step_with(library, robot, block)
-                                .ok_or_else(|| format!("the recording: a damaged step {step}"))?;
+                            let library = running[index]
+                                .as_mut()
+                                .ok_or_else(|| ReplayError::Library("not started".into()))?;
+                            answered[index] =
+                                step_with(library, robot, block).ok_or_else(|| {
+                                    ReplayError::Damaged(format!(
+                                        "the recording: a damaged step {step}"
+                                    ))
+                                })?;
                         }
                         _ => {
                             replay.compared += 1;
@@ -716,7 +768,11 @@ impl<R: Read> Recording<R> {
                         }
                     }
                 }
-                Some(_) => return Err("the recording: an unknown record".into()),
+                Some(_) => {
+                    return Err(ReplayError::Damaged(
+                        "the recording: an unknown record".into(),
+                    ))
+                }
             }
         }
     }
@@ -789,11 +845,11 @@ fn number(input: &mut impl Read) -> io::Result<u64> {
     Err(bad("a number too long"))
 }
 
-fn start<'a>(table: &'a c::Firmware, robot: &Robot) -> Result<Running<'a>, String> {
+fn start<'a>(table: &'a c::Firmware, robot: &Robot) -> Result<Running<'a>, ReplayError> {
     let begin = table
         .start
         .filter(|_| table.step.is_some() && table.stop.is_some())
-        .ok_or("a library lacks a function")?;
+        .ok_or_else(|| ReplayError::Library("a library lacks a function".into()))?;
     let mut error = [0; c::ERROR_BYTES];
     // SAFETY: the robot and what it points to outlive the replay.
     let state = unsafe { begin(&robot.robot, &mut error) };
@@ -808,11 +864,11 @@ fn start<'a>(table: &'a c::Firmware, robot: &Robot) -> Result<Running<'a>, Strin
             // A failed start has no state, so `stop` must not be called.
             std::mem::forget(running);
         }
-        return Err(format!(
+        return Err(ReplayError::Library(format!(
             "{}: {}",
             robot.processor,
             String::from_utf8_lossy(said)
-        ));
+        )));
     }
     Ok(running)
 }

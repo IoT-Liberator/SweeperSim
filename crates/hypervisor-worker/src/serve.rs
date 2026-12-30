@@ -32,6 +32,7 @@ mod worker {
     use std::collections::VecDeque;
     use sweepersim_chip_rockchip_rk3308::{boot, Nand};
     use sweepersim_cpu::vcpu::{Reg, Vcpu};
+    use sweepersim_error::{Context, Error};
     use sweepersim_rockchip_nand::Geometry;
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
@@ -77,7 +78,7 @@ mod worker {
             scale(value, self.machine.hz(), TICK_HZ)
         }
 
-        fn status(&mut self) -> Result<BoardStatus, String> {
+        fn status(&mut self) -> Result<BoardStatus, Error> {
             let mut s = BoardStatus {
                 ticks: self.ticks(self.machine.now()),
                 ..Default::default()
@@ -111,7 +112,7 @@ mod worker {
             }
         }
 
-        fn flush(&mut self, worker: &mut Worker) -> Result<u64, String> {
+        fn flush(&mut self, worker: &mut Worker) -> Result<u64, Error> {
             self.collect();
             while let Some(&event) = self.waiting.front() {
                 match worker.tx().push(event) {
@@ -119,13 +120,15 @@ mod worker {
                         self.waiting.pop_front();
                     }
                     Err(PushError::Full(_)) => break,
-                    Err(error) => return Err(format!("worker-to-host ring: {error}")),
+                    Err(error) => {
+                        return Err(Error::fault(format!("worker-to-host ring: {error}")))
+                    }
                 }
             }
             Ok(self.waiting.len() as u64)
         }
 
-        fn deliver(&mut self, worker: &mut Worker) -> Result<(), String> {
+        fn deliver(&mut self, worker: &mut Worker) -> Result<(), Error> {
             let rx = &mut self.machine.uart.rx;
             let mut chip = self.board.as_ref().map(|board| board.chip());
             let mut stray = None;
@@ -140,15 +143,17 @@ mod worker {
                         _ => stray = Some(event),
                     },
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
             match stray {
-                Some(event) => Err(format!("unexpected event in the receive ring: {event:?}")),
+                Some(event) => Err(Error::fault(format!(
+                    "unexpected event in the receive ring: {event:?}"
+                ))),
                 None => Ok(()),
             }
         }
 
         /// Run to `deadline`. A board's parts are served every millisecond.
-        fn run(&mut self, deadline: u64) -> Result<Stop, String> {
+        fn run(&mut self, deadline: u64) -> Result<Stop, Error> {
             let Some(board) = &mut self.board else {
                 return self.machine.run_until(deadline);
             };
@@ -173,15 +178,21 @@ mod worker {
             self.board.as_ref().and_then(read).unwrap_or(Value::Open)
         }
 
-        fn set(&mut self, point: u32, value: &Value) -> Result<(), String> {
-            let board = self.board.as_mut().ok_or("this board has no points")?;
+        fn set(&mut self, point: u32, value: &Value) -> Result<(), Error> {
+            let board = self
+                .board
+                .as_mut()
+                .ok_or_else(|| Error::fault("this board has no points"))?;
             let mut chip = board.chip.lock().unwrap_or_else(|e| e.into_inner());
             board.wiring.set(&mut chip, point, value)
         }
 
         /// Look a point up, put a value on it or read it.
-        fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
-            let board = self.board.as_ref().ok_or("this board has no points")?;
+        fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, Error> {
+            let board = self
+                .board
+                .as_ref()
+                .ok_or_else(|| Error::fault("this board has no points"))?;
             if opcode == op::POINT {
                 let name = command.get::<Text>().as_string();
                 return Ok(PointValue::new(board.wiring.point(&name)?, &Value::Open));
@@ -191,7 +202,9 @@ mod worker {
                 let value = board.wiring.get(&board.chip(), request.point)?;
                 return Ok(PointValue::new(request.point, &value));
             }
-            let value = request.value().ok_or("a value of an unknown kind")?;
+            let value = request
+                .value()
+                .ok_or_else(|| Error::fault("a value of an unknown kind"))?;
             self.set(request.point, &value)?;
             Ok(PointValue::new(request.point, &value))
         }
@@ -200,12 +213,16 @@ mod worker {
             &mut self,
             request: &QuantumRequest,
             worker: &mut Worker,
-        ) -> Result<QuantumReply, String> {
+        ) -> Result<QuantumReply, Error> {
             let mut reply = QuantumReply::zeroed();
             reply.path = path::SLICE;
             self.deliver(worker)?;
             for set in request.sets() {
-                self.set(set.point, &set.value().ok_or("a value of an unknown kind")?)?;
+                self.set(
+                    set.point,
+                    &set.value()
+                        .ok_or_else(|| Error::fault("a value of an unknown kind"))?,
+                )?;
             }
             if request.flags & NOTIFY_DECISION != 0 {
                 worker.decide(path::SLICE);
@@ -238,7 +255,7 @@ mod worker {
                     }
                     Err(fault) => {
                         reply.stop = stop::FAULT;
-                        reply.set_fault(&fault);
+                        reply.set_fault(&fault.to_string());
                     }
                 }
                 reply.idle_jump = self.ticks(self.machine.stats.idle_ticks - idle);
@@ -252,7 +269,7 @@ mod worker {
             Ok(reply)
         }
 
-        fn regs(&self) -> Result<Regs, String> {
+        fn regs(&self) -> Result<Regs, Error> {
             // Regs holds a 32-bit CPU; the low words of X0..X12 are given.
             let mut regs = Regs::default();
             for (n, slot) in regs.r.iter_mut().enumerate() {
@@ -266,11 +283,13 @@ mod worker {
         }
     }
 
-    fn accept(profile: &Profile) -> Result<(), String> {
+    fn accept(profile: &Profile) -> Result<(), Error> {
         match profile.id {
             PROFILE_A64_VIRT if profile.ram_base == RAM_BASE => Ok(()),
             PROFILE_RK3308 if profile.ram_base == rk3308::RAM_BASE => Ok(()),
-            _ => Err("this worker runs the virtualised ARM64 and RK3308 profiles".into()),
+            _ => Err(Error::fault(
+                "this worker runs the virtualised ARM64 and RK3308 profiles",
+            )),
         }
     }
 
@@ -282,13 +301,13 @@ mod worker {
         )
     }
 
-    fn open(worker: &Worker, text: &str) -> Result<Guest, String> {
+    fn open(worker: &Worker, text: &str) -> Result<Guest, Error> {
         let words: Vec<&str> = text.split_whitespace().collect();
         let ["entry", pc, tree] = words[..] else {
-            return Err("expected the line entry PC TREE".into());
+            return Err(Error::fault("expected the line entry PC TREE"));
         };
         let (Some(pc), Some(tree)) = (number(pc), number(tree)) else {
-            return Err(format!("unreadable {text:?}"));
+            return Err(Error::fault(format!("unreadable {text:?}")));
         };
         let (host, len) = worker.ram();
         // SAFETY: the shared region outlives the machine, which is dropped
@@ -303,7 +322,7 @@ mod worker {
         })
     }
 
-    fn open_rk3308(worker: &Worker, text: &str) -> Result<Guest, String> {
+    fn open_rk3308(worker: &Worker, text: &str) -> Result<Guest, Error> {
         let (host, len) = worker.ram();
         // SAFETY: as in `open`.
         let mut machine = unsafe { Machine::over_map(Native::new()?, host, len, rk3308::MAP)? };
@@ -319,7 +338,11 @@ mod worker {
                 "initrd" => initrd = Some(rest),
                 "flash" => flash = Some(rest),
                 "bootargs" => bootargs = rest,
-                "cpus" => cpus = rest.parse().map_err(|_| format!("cpus {rest}"))?,
+                "cpus" => {
+                    cpus = rest
+                        .parse()
+                        .map_err(|_| Error::fault(format!("cpus {rest}")))?
+                }
                 _ => parts.push(line),
             }
         }
@@ -333,16 +356,17 @@ mod worker {
                     .read(true)
                     .write(true)
                     .open(path)
-                    .map_err(|e| format!("{path}: {e}"))?;
-                chip.attach_nand(Nand::new(file).map_err(|e| format!("{path}: {e}"))?);
+                    .context(path)?;
+                chip.attach_nand(Nand::new(file).context(path)?);
             }
             for line in parts {
                 wiring.add(&mut chip, line)?;
             }
         }
         let read = |what: &str, path: Option<&str>| {
-            let path = path.ok_or(format!("the board needs a {what} line"))?;
-            std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+            let path =
+                path.ok_or_else(|| Error::fault(format!("the board needs a {what} line")))?;
+            std::fs::read(path).context(path)
         };
         let (kernel, tree) = match (kernel, tree, flash) {
             // As the boot loader does: from the flash chip's own boot partition.
@@ -374,8 +398,11 @@ mod worker {
         })
     }
 
-    fn boot_partition(flash: &str, memory: usize) -> Result<(Vec<u8>, Vec<u8>), String> {
-        let failed = |e: std::io::Error| format!("{flash}: {e}");
+    fn boot_partition(flash: &str, memory: usize) -> Result<(Vec<u8>, Vec<u8>), Error> {
+        let failed = |e: std::io::Error| {
+            let sentence = format!("{flash}: {e}");
+            Error::io(sentence, e)
+        };
         let raw = std::io::BufReader::new(std::fs::File::open(flash).map_err(failed)?);
         let mut disk = Vec::new();
         sweepersim_rockchip_nand::read(Geometry::RK3308_256MIB, raw, &mut disk).map_err(failed)?;
@@ -402,24 +429,24 @@ mod worker {
             &mut self,
             request: &QuantumRequest,
             worker: &mut Worker,
-        ) -> Result<QuantumReply, String> {
+        ) -> Result<QuantumReply, Error> {
             self.quantum(request, worker)
         }
 
-        fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, String> {
+        fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, Error> {
             self.deliver(worker)?;
             self.status()
         }
 
-        fn drain(&mut self, worker: &mut Worker) -> Result<u64, String> {
+        fn drain(&mut self, worker: &mut Worker) -> Result<u64, Error> {
             self.flush(worker)
         }
 
-        fn regs(&self) -> Result<Regs, String> {
+        fn regs(&self) -> Result<Regs, Error> {
             self.regs()
         }
 
-        fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
+        fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, Error> {
             self.point(opcode, command)
         }
     }

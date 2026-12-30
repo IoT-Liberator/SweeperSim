@@ -13,6 +13,7 @@
 //! lie in a 2 MiB or 1 GiB block; a record in one is not found, as the search
 //! climbs from a record's page through tables of pages only.
 
+use sweepersim_error::{Context, Error};
 use super::pose;
 use crate::{
     host::{MapGrid, MapRead, MAP_EMPTY, MAP_NONE, MAP_OK, MAP_UNPLACED},
@@ -359,7 +360,7 @@ pub(super) struct Reading {
 impl Reading {
     pub(super) fn start(
         ram: impl Deref<Target = Ram> + Send + 'static, request: MapRequest, readouts: Arc<Readouts>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let (due, reads) = sync_channel(1);
         // Another run's map and fit are not this one's.
         readouts.posted.map(&MapRead { restarted: true, ..MapRead::state(0, MAP_NONE, MAP_UNPLACED) });
@@ -372,7 +373,7 @@ impl Reading {
                 }
             }
         });
-        spawned.map_err(|e| format!("the map's reader: {e}"))?;
+        spawned.context("the map's reader")?;
         Ok(Self { request, every: None, next: 0, next_pose: 0, due })
     }
 

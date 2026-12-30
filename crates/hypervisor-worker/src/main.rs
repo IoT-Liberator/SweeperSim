@@ -8,16 +8,16 @@
 //! `sweepersim-hypervisor-worker --shm NAME --session HEX ...` serves the simulator.
 
 use std::process::ExitCode;
+use sweepersim_error::Error;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let run = match args.first().map(String::as_str) {
         Some("boot") => boot(&args[1..]),
         Some("--shm") => serve(args),
-        _ => Err(
-            "usage: sweepersim-hypervisor-worker boot --kernel Image [--init FILE] | sweepersim-hypervisor-worker --shm NAME ..."
-                .into(),
-        ),
+        _ => Err(Error::refused(
+            "usage: sweepersim-hypervisor-worker boot --kernel Image [--init FILE] | sweepersim-hypervisor-worker --shm NAME ...",
+        )),
     };
     match run {
         Ok(()) => ExitCode::SUCCESS,
@@ -32,16 +32,17 @@ fn main() -> ExitCode {
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", target_arch = "aarch64")
 ))]
-fn serve(args: Vec<String>) -> Result<(), String> {
+fn serve(args: Vec<String>) -> Result<(), Error> {
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::IpcError;
-    let args = WorkerArgs::parse(args.into_iter()).map_err(|e| e.to_string())?;
+    let args = WorkerArgs::parse(args.into_iter())
+        .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
     if let Err(e) = sweepersim_worker_link::lifetime::exit_when_stdin_closes(args.wake) {
         eprintln!("sweepersim-hypervisor-worker: no stdin watcher ({e})");
     }
     match sweepersim_hypervisor_worker::serve::serve(&args) {
         Ok(()) | Err(IpcError::HostGone) => Ok(()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -49,9 +50,10 @@ fn serve(args: Vec<String>) -> Result<(), String> {
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", target_arch = "aarch64")
 ))]
-fn boot(args: &[String]) -> Result<(), String> {
+fn boot(args: &[String]) -> Result<(), Error> {
     use std::io::{Read, Write};
     use sweepersim_cpu::{select, Choice, Guest, Selected};
+    use sweepersim_error::Context;
     use sweepersim_hypervisor_worker::machine::{Machine, Stop};
     use sweepersim_hypervisor_worker::{linux, Native};
 
@@ -60,24 +62,31 @@ fn boot(args: &[String]) -> Result<(), String> {
     let mut bootargs = String::from("console=ttyAMA0 rdinit=/init");
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        let mut value = || rest.next().ok_or(format!("{arg} needs a value"));
-        let read = |path: &String| std::fs::read(path).map_err(|e| format!("{path}: {e}"));
+        let mut value = || {
+            rest.next()
+                .ok_or_else(|| Error::refused(format!("{arg} needs a value")))
+        };
+        let read = |path: &String| std::fs::read(path).context(path);
         match arg.as_str() {
             "--kernel" => kernel = Some(read(value()?)?),
             "--initrd" => initrd = Some(read(value()?)?),
             "--init" => init = Some(read(value()?)?),
-            "--ram-mib" => ram_mib = value()?.parse().map_err(|e| format!("--ram-mib: {e}"))?,
-            "--seconds" => seconds = value()?.parse().map_err(|e| format!("--seconds: {e}"))?,
+            "--ram-mib" => ram_mib = value()?.parse().context("--ram-mib")?,
+            "--seconds" => seconds = value()?.parse().context("--seconds")?,
             "--bootargs" => bootargs = value()?.clone(),
             "--cpu" => choice = value()?.parse()?,
-            _ => return Err(format!("unknown option {arg}")),
+            _ => return Err(Error::refused(format!("unknown option {arg}"))),
         }
     }
     match select(choice, Guest::Aarch64, sweepersim_hypervisor_worker::host())? {
-        Selected::Emulation => return Err("sweepersim-hypervisor-worker does not emulate".into()),
+        Selected::Emulation => {
+            return Err(Error::fault(
+                "sweepersim-hypervisor-worker does not emulate",
+            ))
+        }
         Selected::Hvf | Selected::Kvm => {}
     }
-    let kernel = kernel.ok_or("--kernel Image required")?;
+    let kernel = kernel.ok_or_else(|| Error::fault("--kernel Image required"))?;
     let initrd = initrd.or_else(|| init.map(|init: Vec<u8>| linux::initramfs(&init, &[])));
     let mut machine = Machine::new(Native::new()?, ram_mib << 20)?;
     linux::load(&mut machine, &kernel, initrd.as_deref(), &bootargs)?;
@@ -101,7 +110,7 @@ fn boot(args: &[String]) -> Result<(), String> {
         let bytes: Vec<u8> = machine.uart.tx.drain(..).map(|(_, b)| b).collect();
         out.write_all(&bytes)
             .and_then(|()| out.flush())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         if matches!(stop, Stop::PowerOff | Stop::Reset) || machine.now() >= end {
             eprintln!(
                 "sweepersim-hypervisor-worker: {stop:?} at {:.3} s of guest time",
@@ -121,7 +130,7 @@ fn boot(args: &[String]) -> Result<(), String> {
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", target_arch = "aarch64")
 )))]
-fn serve(args: Vec<String>) -> Result<(), String> {
+fn serve(args: Vec<String>) -> Result<(), Error> {
     boot(&args)
 }
 
@@ -129,7 +138,7 @@ fn serve(args: Vec<String>) -> Result<(), String> {
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", target_arch = "aarch64")
 )))]
-fn boot(_: &[String]) -> Result<(), String> {
+fn boot(_: &[String]) -> Result<(), Error> {
     use sweepersim_cpu::{select, Choice, Guest};
     Err(select(
         Choice::Virtualize,
@@ -137,5 +146,5 @@ fn boot(_: &[String]) -> Result<(), String> {
         sweepersim_hypervisor_worker::host(),
     )
     .err()
-    .unwrap_or_default())
+    .unwrap_or_else(|| Error::unsupported("")))
 }

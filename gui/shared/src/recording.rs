@@ -162,7 +162,9 @@ impl Capture {
     /// Ask the engine to write the run's events; before the start.
     pub(crate) fn record_events(&mut self, run: &AppSession) -> Result<()> {
         match self.events.take() {
-            Some(file) => run.record_events(Box::new(BufWriter::new(file))),
+            Some(file) => run
+                .record_events(Box::new(BufWriter::new(file)))
+                .map_err(|e| e.to_string()),
             None => Ok(()),
         }
     }

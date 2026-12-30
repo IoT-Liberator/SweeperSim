@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use sweepersim_chip_rockchip_rk3308::{Nand, Rk3308};
+use sweepersim_cpu::GuestRam;
 
 const NANDC: u64 = 0xff4b_0000;
 const DATA: u64 = NANDC + 0x800;
@@ -74,7 +75,7 @@ fn dma(c: &mut Rk3308, ram: &mut [u8], to_flash: u32, chunks: u32) {
     let control = to_flash << 1 | 1 << 3 | 1 << 5 | 1 << 10 | chunks << 22 | 1 << 29;
     set(c, NANDC + 0x08, control);
     set(c, NANDC + 0x08, control | 1 << 2);
-    c.transfer(RAM, ram);
+    c.transfer(&mut GuestRam::new(ram, RAM));
     assert_ne!(get(c, NANDC + 0x08) & 1 << 20, 0, "transfer ready");
     assert_eq!(get(c, NANDC + 0x1c) >> 16 & 0x1f, chunks);
     assert_eq!(get(c, NANDC + 0x20), 0, "no ECC error");

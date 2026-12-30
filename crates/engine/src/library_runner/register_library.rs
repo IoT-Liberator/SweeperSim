@@ -2,6 +2,7 @@
 //! Register libraries take the place of one processor's firmware on an
 //! emulated board and work on that processor's registers. They never see the
 //! world's body state, motor integration, map, or the other CPU's registers.
+use sweepersim_error::Error;
 use crate::messages::{Message, Term};
 use crate::library_runner::dynamic_library::Library;
 pub use sweepersim_firmware::registers::{PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION};
@@ -105,19 +106,19 @@ impl RegisterLibrary {
     /// # Safety
     /// The caller trusts this in-process library to implement the declared
     /// function signatures and respect all pointer lifetimes.
-    pub unsafe fn load(path: &Path, profile: u32, role: u32) -> Result<Self, String> {
+    pub unsafe fn load(path: &Path, profile: u32, role: u32) -> Result<Self, Error> {
         let library = Library::open(path, path, |why| why)?;
         // SAFETY: the caller trusts the library to export these functions with the
         // types of sweepersim_registers.h; `library` outlives every use of them.
         unsafe {
             let Ok(supports) = library.symbol(b"sweepersim_register_library_v1_supports\0") else {
-                return Err(other_kind(&library, path));
+                return Err(Error::fault(other_kind(&library, path)));
             };
             let supports: Supports = std::mem::transmute(supports);
             if supports(profile, role) != 1 {
                 let processor = if role == AP { Term::LinuxCpu } else { Term::Mcu }.text();
                 let file = &path.display().to_string();
-                return Err(Message::LibraryRegistersOther { file, processor }.text());
+                return Err(Error::fault(Message::LibraryRegistersOther { file, processor }.text()));
             }
             let create: Create = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_create\0")?);
             let step: Step = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_step\0")?);
@@ -129,7 +130,7 @@ impl RegisterLibrary {
             let ctx = create(profile, role);
             drop(waiting);
             if ctx.is_null() {
-                return Err(format!("processor {role} creation failed"));
+                return Err(Error::fault(format!("processor {role} creation failed")));
             }
             Ok(Self {
                 _library: library,
@@ -144,13 +145,13 @@ impl RegisterLibrary {
         }
     }
 
-    pub(crate) fn reset(&mut self) -> Result<(), String> {
+    pub(crate) fn reset(&mut self) -> Result<(), Error> {
         // SAFETY: both functions are the loaded library's, on the thread that owns this
         // value; `ctx` is destroyed once, after its successor exists.
         unsafe {
             let ctx = (self.create)(self.profile, self.role);
             if ctx.is_null() {
-                return Err(format!("processor {} reset failed", self.role));
+                return Err(Error::fault(format!("processor {} reset failed", self.role)));
             }
             (self.destroy)(self.ctx);
             self.ctx = ctx;
@@ -164,7 +165,7 @@ impl RegisterLibrary {
         hz: u32,
         ticks: u64,
         budget: u32,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Error> {
         let mut access = Access { bus, error: None };
         let local = RegisterBus {
             version: VERSION,
@@ -184,15 +185,15 @@ impl RegisterLibrary {
         let result = unsafe { (self.step)(self.ctx, &local) };
         drop(waiting);
         if let Some((addr, e)) = access.error {
-            return Err(format!(
+            return Err(Error::fault(format!(
                 "processor {} peripheral {addr:#010x} failed ({e})",
                 self.role
-            ));
+            )));
         }
         match result {
             0 => Ok(false),
             READY => Ok(true),
-            status => Err(format!("processor {} returned status {status}", self.role)),
+            status => Err(Error::fault(format!("processor {} returned status {status}", self.role))),
         }
     }
 }

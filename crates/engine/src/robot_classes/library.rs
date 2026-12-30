@@ -4,6 +4,7 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
+use sweepersim_error::Error;
 use super::{library_map::ToldMap, no_link, Advanced, Class, Happening, InputError, Observed, Processors, RunningRobot, SessionOption, Setup};
 use crate::{
     library_runner::engine::{Drawing, Engine, TickReport, CAP_KEY, POSE_MS, SCAN_MS},
@@ -39,7 +40,7 @@ pub(super) const fn class(board: &'static str) -> Class {
     Class { board, emulated: false, register_libraries: false, takes: |_, _| &[], open, link: no_link, pin_channels, pair: None }
 }
 
-fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
+fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, Error> {
     Ok(Box::new(LibraryRobot::open(setup)?))
 }
 
@@ -104,9 +105,9 @@ pub(super) struct LibraryRobot {
 }
 
 impl LibraryRobot {
-    pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
+    pub(super) fn open(mut setup: Setup) -> Result<Self, Error> {
         let Processors::Libraries(library_set) = &setup.processors else {
-            return Err("this board's chips run no firmware libraries here".into());
+            return Err(Error::fault("this board's chips run no firmware libraries here"));
         };
         let engine = Engine::open(library_set, &setup.scene, setup.telemetry.take(), setup.battery_soc, setup.readouts.clone())?;
         Ok(Self {
@@ -169,10 +170,10 @@ impl LibraryRobot {
     }
 
     /// A button from now for `ticks`; the tick at which it is let go.
-    fn press(&mut self, button: &str, ticks: u64) -> Result<u64, String> {
+    fn press(&mut self, button: &str, ticks: u64) -> Result<u64, Error> {
         let index = match button {
             "cap" => CAP_KEY,
-            name => BUTTONS.iter().position(|b| *b == name).ok_or("unknown button")?,
+            name => BUTTONS.iter().position(|b| *b == name).ok_or_else(|| Error::fault("unknown button"))?,
         };
         let hold_ms = ticks.div_ceil(tick::PER_MS).max(1);
         self.engine.press(index, hold_ms)?;
@@ -247,7 +248,7 @@ impl RunningRobot for LibraryRobot {
     }
 
     /// One control tick, which is all a library run ever does at once.
-    fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+    fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, Error> {
         let report = self.engine.tick()?;
         self.duty = report.duty;
         let traced = self.trace && self.readouts.posted.traced_events();
@@ -264,7 +265,7 @@ impl RunningRobot for LibraryRobot {
 
     fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
         // Nothing an input does here fails the robot: it is taken or refused.
-        let mut take = || -> Result<Option<u64>, String> {
+        let mut take = || -> Result<Option<u64>, Error> {
             match input {
                 Input::Button { id, hold } if !ending => self.press(id, tick::from_ns(hold.0)).map(Some),
                 Input::Fault(spec) => {
@@ -275,10 +276,10 @@ impl RunningRobot for LibraryRobot {
                     let step = tick::PER_MS;
                     Ok(lasts.map(|d| self.engine.ms() * step + tick::from_ns(d.0).next_multiple_of(step).max(step)))
                 }
-                _ => Err("only buttons and faults".into()),
+                _ => Err(Error::fault("only buttons and faults")),
             }
         };
-        take().map_err(InputError::refused)
+        take().map_err(|e| InputError::refused(e.to_string()))
     }
 
     fn observe(&self) -> Observed {
@@ -315,11 +316,11 @@ impl RunningRobot for LibraryRobot {
         self.trace = on;
     }
 
-    fn inspect(&mut self, _slot: &SlotId, _what: Inspect) -> Result<Inspected, String> {
-        Err("no processor is emulated".into())
+    fn inspect(&mut self, _slot: &SlotId, _what: Inspect) -> Result<Inspected, Error> {
+        Err(Error::fault("no processor is emulated"))
     }
 
-    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), Error> {
         let at = VirtualTime(self.engine.ms() * MS);
         self.console(at, true, out);
         Ok(())

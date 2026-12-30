@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What is put into guest memory before boot: kernel, device tree, initramfs.
 
+use sweepersim_error::{Context, Error};
 use super::*;
 
-pub(super) fn asset(root: &Path, name: &str) -> Result<Vec<u8>, String> {
-    std::fs::read(root.join(name)).map_err(|e| format!("cannot read {name}: {e}"))
+pub(super) fn asset(root: &Path, name: &str) -> Result<Vec<u8>, Error> {
+    std::fs::read(root.join(name)).context(format!("cannot read {name}"))
 }
 
 // The old host's own two-instruction diagnostic stub, which skips the power
@@ -13,12 +14,12 @@ pub(super) const PROBE: usize = 0xc076_c614 - 0xc000_8000;
 
 pub(super) const DIAGNOSTIC_STUB: [u8; 8] = 0xe12f_ff1e_e3e0_0012u64.to_le_bytes();
 
-pub(super) fn check_stock_image(image: &[u8]) -> Result<(), String> {
+pub(super) fn check_stock_image(image: &[u8]) -> Result<(), Error> {
     let Some(slot) = image.get(PROBE..PROBE + DIAGNOSTIC_STUB.len()) else {
-        return Err("kernel Image is too short to be the sun8i build".into());
+        return Err(Error::fault("kernel Image is too short to be the sun8i build"));
     };
     if slot == DIAGNOSTIC_STUB {
-        return Err("kernel Image contains the ARISC diagnostic stub; supply the original Image".into());
+        return Err(Error::fault("kernel Image contains the ARISC diagnostic stub; supply the original Image"));
     }
     Ok(())
 }
@@ -84,12 +85,12 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     digest
 }
 
-pub(super) fn kernel(config: &Config) -> Result<Vec<u8>, String> {
+pub(super) fn kernel(config: &Config) -> Result<Vec<u8>, Error> {
     let BootSource::Directory(root) = &config.boot else {
-        return Err("the kernel of an flash image is read from it".into());
+        return Err(Error::fault("the kernel of an flash image is read from it"));
     };
     let image = match &config.kernel {
-        Some(path) => std::fs::read(path).map_err(|e| format!("cannot read the Linux image: {e}"))?,
+        Some(path) => std::fs::read(path).context("cannot read the Linux image")?,
         None => {
             let image = asset(root, "Image")?;
             check_stock_image(&image)?;
@@ -97,7 +98,7 @@ pub(super) fn kernel(config: &Config) -> Result<Vec<u8>, String> {
         }
     };
     if image.len() < 4 || image.len() > 0x0300_0000 - 0x8000 {
-        return Err("invalid ARM Image length".into());
+        return Err(Error::fault("invalid ARM Image length"));
     }
     Ok(image)
 }
@@ -109,13 +110,13 @@ pub(super) const DTB_MAGIC: [u8; 4] = [0xd0, 0x0d, 0xfe, 0xed];
 /// `linux,initrd-start` and `linux,initrd-end` properties, one or two cells
 /// each, are overwritten. Only the runner knows the length once `/init` has
 /// been replaced.
-pub(super) fn set_initrd_range(dtb: &mut [u8], start: u32, len: u32) -> Result<(), String> {
+pub(super) fn set_initrd_range(dtb: &mut [u8], start: u32, len: u32) -> Result<(), Error> {
     const BEGIN_NODE: u32 = 1;
     const END_NODE: u32 = 2;
     const PROP: u32 = 3;
     const NOP: u32 = 4;
-    let bad = || "invalid device tree".to_string();
-    let word = |d: &[u8], at: usize| -> Result<u32, String> {
+    let bad = || Error::fault("invalid device tree");
+    let word = |d: &[u8], at: usize| -> Result<u32, Error> {
         let bytes = d.get(at..at + 4).ok_or_else(bad)?;
         Ok(u32::from_be_bytes(bytes.try_into().expect("four bytes")))
     };
@@ -158,23 +159,23 @@ pub(super) fn set_initrd_range(dtb: &mut [u8], start: u32, len: u32) -> Result<(
         }
     }
     if written != 2 {
-        return Err("the device tree needs linux,initrd-start and linux,initrd-end in /chosen (any value)".into());
+        return Err(Error::fault("the device tree needs linux,initrd-start and linux,initrd-end in /chosen (any value)"));
     }
     Ok(())
 }
 
 /// Replace `/init` in an uncompressed newc archive, leaving every other
 /// member where it was.
-pub(super) fn initramfs(archive: &[u8], script: &[u8]) -> Result<Vec<u8>, String> {
+pub(super) fn initramfs(archive: &[u8], script: &[u8]) -> Result<Vec<u8>, Error> {
     if script.is_empty() || script.len() > u32::MAX as usize {
-        return Err("invalid init script length".into());
+        return Err(Error::fault("invalid init script length"));
     }
-    let field = |at: usize| -> Result<usize, String> {
+    let field = |at: usize| -> Result<usize, Error> {
         archive
             .get(at..at + 8)
             .and_then(|digits| std::str::from_utf8(digits).ok())
             .and_then(|digits| usize::from_str_radix(digits, 16).ok())
-            .ok_or_else(|| "invalid newc header".to_string())
+            .ok_or_else(|| Error::fault("invalid newc header"))
     };
     let mut offset = 0usize;
     while archive.get(offset..offset + 6) == Some(b"070701".as_slice()) {
@@ -183,11 +184,11 @@ pub(super) fn initramfs(archive: &[u8], script: &[u8]) -> Result<Vec<u8>, String
         let name = name_end
             .checked_sub(1)
             .and_then(|end| archive.get(names..end))
-            .ok_or("truncated newc name")?;
+            .ok_or_else(|| Error::fault("truncated newc name"))?;
         let data = (name_end + 3) & !3;
         let end = (data + field(offset + 54)? + 3) & !3;
         if name == b"init" || name == b"./init" {
-            let rest = archive.get(end..).ok_or("truncated newc member")?;
+            let rest = archive.get(end..).ok_or_else(|| Error::fault("truncated newc member"))?;
             let mut result = Vec::with_capacity(data + script.len() + 3 + rest.len());
             result.extend_from_slice(&archive[..data]);
             result[offset + 54..offset + 62]
@@ -202,7 +203,7 @@ pub(super) fn initramfs(archive: &[u8], script: &[u8]) -> Result<Vec<u8>, String
         }
         offset = end;
     }
-    Err("missing /init in the local newc archive".into())
+    Err(Error::fault("missing /init in the local newc archive"))
 }
 
 /// The boot script's line that makes the emulated data partition, and what
@@ -214,7 +215,7 @@ pub(super) const DATA_MOUNT: &str = "mount -t tmpfs tmpfs /mnt/data";
 pub(super) const MAP_SAVING_SEED: &str = "mkdir -p /mnt/data/rockrobo\nprintf '1\\n' >/mnt/data/rockrobo/lab.cfg\n";
 
 /// The boot script with "Map saving" placed on the fresh data partition.
-pub(super) fn seed_map_saving(script: &[u8]) -> Result<Vec<u8>, String> {
+pub(super) fn seed_map_saving(script: &[u8]) -> Result<Vec<u8>, Error> {
     let text = String::from_utf8_lossy(script);
     let mut at = 0;
     for line in text.split_inclusive('\n') {
@@ -226,5 +227,5 @@ pub(super) fn seed_map_saving(script: &[u8]) -> Result<Vec<u8>, String> {
             return Ok(seeded);
         }
     }
-    Err(format!("Map saving: the boot script app/start has no line \"{DATA_MOUNT}\""))
+    Err(Error::fault(format!("Map saving: the boot script app/start has no line \"{DATA_MOUNT}\"")))
 }

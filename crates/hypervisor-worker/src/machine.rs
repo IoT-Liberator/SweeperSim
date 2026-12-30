@@ -9,6 +9,7 @@
 //! runs while the machine does, and what they ask of the devices is served one
 //! access at a time.
 
+use sweepersim_error::{Context, Error};
 mod run;
 mod shared;
 
@@ -112,13 +113,13 @@ pub struct Machine<V: Vcpu> {
 
 impl<V: Vcpu> Machine<V> {
     /// The simulator's own board, with RAM of its own.
-    pub fn new(cpu: V, ram_size: usize) -> Result<Self, String> {
+    pub fn new(cpu: V, ram_size: usize) -> Result<Self, Error> {
         Self::with_map(cpu, ram_size, VIRT)
     }
 
     /// A board laid out as `layout`, with RAM of its own.
-    pub fn with_map(cpu: V, ram_size: usize, layout: Map) -> Result<Self, String> {
-        let map = Mapping::anonymous(ram_size).map_err(|e| format!("allocate guest RAM: {e}"))?;
+    pub fn with_map(cpu: V, ram_size: usize, layout: Map) -> Result<Self, Error> {
+        let map = Mapping::anonymous(ram_size).context("allocate guest RAM")?;
         let (host, len) = (map.as_ptr(), map.len());
         // SAFETY: the mapping lives in the machine, after the vCPU.
         unsafe { Self::build(cpu, layout, Ram::Own(map), host, len) }
@@ -129,7 +130,7 @@ impl<V: Vcpu> Machine<V> {
     /// # Safety
     /// `host` must stay valid for `len` bytes until the machine is dropped,
     /// and be written by others only while the machine is not running.
-    pub unsafe fn over(cpu: V, host: *mut u8, len: usize) -> Result<Self, String> {
+    pub unsafe fn over(cpu: V, host: *mut u8, len: usize) -> Result<Self, Error> {
         // SAFETY: the caller's promises are those `build` asks for.
         unsafe { Self::over_map(cpu, host, len, VIRT) }
     }
@@ -138,7 +139,7 @@ impl<V: Vcpu> Machine<V> {
     ///
     /// # Safety
     /// As for [`Machine::over`].
-    pub unsafe fn over_map(cpu: V, host: *mut u8, len: usize, layout: Map) -> Result<Self, String> {
+    pub unsafe fn over_map(cpu: V, host: *mut u8, len: usize, layout: Map) -> Result<Self, Error> {
         // SAFETY: the caller's promises are those `build` asks for.
         unsafe { Self::build(cpu, layout, Ram::Shared(host, len), host, len) }
     }
@@ -151,7 +152,7 @@ impl<V: Vcpu> Machine<V> {
         ram: Ram,
         host: *mut u8,
         len: usize,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         // SAFETY: the memory outlives the vCPU: the machine drops `cpu` before `ram`, or its caller
         // keeps it.
         unsafe { cpu.map(map.ram, host, len)? };
@@ -189,12 +190,14 @@ impl<V: Vcpu> Machine<V> {
 
     /// Give the guest `count` CPUs, 1 to 8, before it first runs. All but the
     /// first wait to be started through PSCI.
-    pub fn set_cpus(&mut self, count: usize) -> Result<(), String>
+    pub fn set_cpus(&mut self, count: usize) -> Result<(), Error>
     where
         V: 'static,
     {
         if !(1..=8).contains(&count) || !self.others.is_empty() {
-            return Err(format!("a machine is given 1 to 8 CPUs once, not {count}"));
+            return Err(Error::fault(format!(
+                "a machine is given 1 to 8 CPUs once, not {count}"
+            )));
         }
         if count == 1 {
             return Ok(());
@@ -234,7 +237,7 @@ impl<V: Vcpu> Machine<V> {
     }
 
     /// Copy into guest physical memory.
-    pub fn load(&mut self, address: u64, bytes: &[u8]) -> Result<(), String> {
+    pub fn load(&mut self, address: u64, bytes: &[u8]) -> Result<(), Error> {
         let base = self.map.ram;
         let ram = self.ram();
         let at = address
@@ -245,10 +248,10 @@ impl<V: Vcpu> Machine<V> {
                 room.copy_from_slice(bytes);
                 Ok(())
             }
-            None => Err(format!(
+            None => Err(Error::fault(format!(
                 "{} bytes at {address:#x} do not fit in RAM",
                 bytes.len()
-            )),
+            ))),
         }
     }
 
@@ -269,7 +272,7 @@ impl<V: Vcpu> Machine<V> {
 
     /// Run until the guest counter reaches `deadline`, the guest ends, or a
     /// [`Stopper`] is used. `Err` is a guest the machine cannot carry on.
-    pub fn run_until(&mut self, deadline: u64) -> Result<Stop, String> {
+    pub fn run_until(&mut self, deadline: u64) -> Result<Stop, Error> {
         if let Some(at) = self.paused {
             self.cpu.set_counter(at);
         }
@@ -293,7 +296,7 @@ impl<V: Vcpu> Machine<V> {
         std::mem::swap(&mut devices.uart, &mut self.uart);
         self.stats = devices.stats;
         if lost {
-            return Err("a CPU's thread ended".into());
+            return Err(Error::fault("a CPU's thread ended"));
         }
         if let Some(end) = devices.end.take() {
             return end;
@@ -306,7 +309,7 @@ impl<V: Vcpu> Machine<V> {
         })
     }
 
-    pub fn run_for(&mut self, ticks: u64) -> Result<Stop, String> {
+    pub fn run_for(&mut self, ticks: u64) -> Result<Stop, Error> {
         self.run_until(self.now().saturating_add(ticks))
     }
 }
@@ -314,11 +317,11 @@ impl<V: Vcpu> Machine<V> {
 impl<V: Vcpu> CpuBackend for Machine<V> {
     type Reg = Reg;
 
-    fn reg(&self, reg: Reg) -> Result<u64, String> {
+    fn reg(&self, reg: Reg) -> Result<u64, Error> {
         self.cpu.reg(reg)
     }
 
-    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), String> {
+    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), Error> {
         self.cpu.set_reg(reg, value)
     }
 
@@ -331,12 +334,12 @@ impl<V: Vcpu> CpuBackend for Machine<V> {
         self.paused = self.paused.map(|_| ticks);
     }
 
-    fn run(&mut self, limit: Limit) -> Result<(), String> {
+    fn run(&mut self, limit: Limit) -> Result<(), Error> {
         match limit {
             Limit::Deadline(at) => self.run_until(at).map(drop),
-            Limit::CodeBytes(_) => {
-                Err("a virtualised CPU counts no code: give it a deadline".into())
-            }
+            Limit::CodeBytes(_) => Err(Error::fault(
+                "a virtualised CPU counts no code: give it a deadline",
+            )),
         }
     }
 
@@ -345,7 +348,7 @@ impl<V: Vcpu> CpuBackend for Machine<V> {
     }
 
     /// The machine's controller drives the CPU's IRQ input by itself.
-    fn interrupt(&mut self) -> Result<bool, String> {
+    fn interrupt(&mut self) -> Result<bool, Error> {
         Ok(true)
     }
 }

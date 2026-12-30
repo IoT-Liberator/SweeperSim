@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What each kind of session of a robot implements: its operations, channels,
 //! signals and buttons, and the faults its parts can have.
+use sweepersim_error::Error;
 use super::*;
 use crate::robot_classes::{emulated_pair, CommandLink};
 
@@ -64,7 +65,7 @@ pub(crate) fn slots(execution: Execution, names: &[String; 2]) -> BTreeMap<SlotI
 }
 
 /// What the native adapter implements for the robot `value` names.
-pub fn native_capabilities(value: Option<&str>) -> Result<Capabilities, String> {
+pub fn native_capabilities(value: Option<&str>) -> Result<Capabilities, Error> {
     Ok(native_for(&chosen(value)?.robot))
 }
 
@@ -116,15 +117,15 @@ pub(super) fn native_for(robot: &Robot) -> Capabilities {
 /// emulated processor.
 pub fn emulated_capabilities(
     value: Option<&str>, start_press_at: Option<VirtualTime>,
-) -> Result<Result<Capabilities, String>, String> {
+) -> Result<Result<Capabilities, Error>, Error> {
     let robot = chosen(value)?.robot;
     if let Some(why) = crate::description::libraries_only(&robot) {
-        return Ok(Err(why));
+        return Ok(Err(Error::unsupported(why)));
     }
     Ok(match robot.topology() {
         Topology::Distributed => emulated_pair(&robot)
             .map(|pair| (pair.capabilities)(&robot, start_press_at))
-            .ok_or_else(crate::description::board_refusal),
+            .ok_or_else(|| Error::unsupported(crate::description::board_refusal())),
         // Its one processor boots its flash image.
         Topology::Direct => {
             let slot = SlotCapabilities { execution: Execution::Emulated, operations: BTreeSet::new() };

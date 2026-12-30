@@ -3,6 +3,7 @@
 //! I²C bus, or between a pin of its converter and the pins that select.
 //! The chip keeps them and connects them at every power-up.
 
+use sweepersim_error::Error;
 use super::{
     code,
     place::{Pin, Place},
@@ -104,24 +105,24 @@ struct Fitted {
 #[derive(Default)]
 pub(super) struct Circuits(Vec<Fitted>);
 
-fn pin(circuit: &Circuit, name: &str) -> Result<Pin, String> {
+fn pin(circuit: &Circuit, name: &str) -> Result<Pin, Error> {
     match Place::parse(name) {
         Some(Place::Pin(at)) => Ok(at),
-        _ => Err(format!("{}: {name:?} is not a pin of the STM32F103", circuit.name)),
+        _ => Err(Error::fault(format!("{}: {name:?} is not a pin of the STM32F103", circuit.name))),
     }
 }
 
-fn bus(circuit: &Circuit, kind: &str, buses: u32) -> Result<u32, String> {
+fn bus(circuit: &Circuit, kind: &str, buses: u32) -> Result<u32, Error> {
     let name = circuit.place(0)?;
     name.strip_prefix(kind)
         .and_then(|n| n.parse().ok())
         .filter(|n| (1..=buses).contains(n))
-        .ok_or_else(|| format!("{}: the STM32F103 has no {name} for it", circuit.name))
+        .ok_or_else(|| Error::fault(format!("{}: the STM32F103 has no {name} for it", circuit.name)))
 }
 
 impl Hung {
-    fn new(circuit: &Circuit) -> Result<Self, String> {
-        let refuse = |why: String| format!("{}: {why}", circuit.name);
+    fn new(circuit: &Circuit) -> Result<Self, Error> {
+        let refuse = |why: String| Error::damaged(format!("{}: {why}", circuit.name));
         Ok(match circuit.part.as_str() {
             "bmi160" => Self::Spi {
                 part: Rc::new(OnSpi(RefCell::new(Bmi160::new(tick::PER_SECOND)))),
@@ -189,13 +190,13 @@ impl Hung {
 impl F103 {
     /// Put a circuit beside the chip, at any time and once: it stays, and is
     /// connected again at every power-up.
-    pub(crate) fn attach(&mut self, circuit: &Circuit) -> Result<(), String> {
+    pub(crate) fn attach(&mut self, circuit: &Circuit) -> Result<(), Error> {
         if let Some(there) = self.circuits.0.iter().find(|f| f.circuit.name == circuit.name) {
-            return if there.circuit == *circuit { Ok(()) } else { Err(format!("two parts called {}", circuit.name)) };
+            return if there.circuit == *circuit { Ok(()) } else { Err(Error::fault(format!("two parts called {}", circuit.name))) };
         }
         let hung = Hung::new(circuit)?;
         if let Some(why) = self.circuits.0.iter().find_map(|f| hung.clash(&f.hung)) {
-            return Err(format!("{}: {why}", circuit.name));
+            return Err(Error::fault(format!("{}: {why}", circuit.name)));
         }
         self.circuits.0.push(Fitted { circuit: circuit.clone(), hung });
         self.connect(self.circuits.0.len() - 1);
@@ -294,14 +295,14 @@ impl F103 {
     }
 
     /// `NAME.quantity`, when the chip has the circuit and it has that.
-    pub(super) fn circuit_point(&self, name: &str) -> Result<Point, String> {
+    pub(super) fn circuit_point(&self, name: &str) -> Result<Point, Error> {
         name.split_once('.')
             .and_then(|(name, quantity)| {
                 let index = self.circuits.0.iter().position(|f| f.circuit.name == name)?;
                 let at = self.circuits.0[index].hung.quantities().iter().position(|q| *q == quantity)?;
                 Some(Place::Circuit(index as u8, at as u8).point())
             })
-            .ok_or_else(|| format!("no point called {name}"))
+            .ok_or_else(|| Error::fault(format!("no point called {name}")))
     }
 
     pub(super) fn set_circuit(&mut self, index: u8, quantity: u8, value: Value) {
