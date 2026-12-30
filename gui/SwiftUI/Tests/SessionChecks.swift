@@ -30,7 +30,6 @@ struct SessionChecks {
       try checkRobotsReadOnce()
       try await checkBrushes(runtime: viewLibrary)
       try checkRobotOverFloor(runtime: viewLibrary)
-      checkTrailShape()
     }
     checkShownConsole()
     await checkCSVWrite()

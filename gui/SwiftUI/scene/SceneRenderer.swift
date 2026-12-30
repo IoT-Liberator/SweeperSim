@@ -58,35 +58,13 @@ enum DrawLayer: CaseIterable {
   }
 }
 
-/// World-space presentation only. The run's trail is already thinned by shape
-/// (at most `SWEEPERSIM_TRAIL_POINTS` points), so it is drawn as it is:
-/// resampling it by index would join points metres apart with straight
-/// diagonals. A longer source (the bench's own history) keeps a full-resolution
-/// recent part and samples the older part at a stable, chunk-aligned boundary.
-/// At most `segmentLimit` segments in `segmentLimit / chunkSize` meshes; the
-/// per-frame work is bounded by that, not by the length of the run.
+/// The stored trail in the scene. The run has thinned it by shape already, so
+/// its points are drawn as they are, `chunkSize` segments to a mesh.
 enum TrailPresentation {
   static let chunkSize = 256
-  static let segmentLimit = Int(SWEEPERSIM_TRAIL_POINTS)
-  static let recentSegments = 2048
-  static let olderSegments = segmentLimit - recentSegments - chunkSize
 
   /// The trail's width in the scene, for `scale` metres a point.
   static func width(scale: Double) -> Double { max(0.017, scale * 2.7) }
-
-  static func points(_ source: [CGPoint]) -> [CGPoint] {
-    guard source.count > segmentLimit + 1 else { return source }
-    let boundary = (source.count - 1 - recentSegments) / chunkSize * chunkSize
-    var result = [CGPoint]()
-    result.reserveCapacity(segmentLimit + 1)
-    // Keep the first point and let the full-resolution suffix supply the
-    // boundary and final points. Never walk the entire historical prefix.
-    for i in 0..<olderSegments {
-      result.append(source[i * boundary / olderSegments])
-    }
-    result.append(contentsOf: source[boundary...])
-    return result
-  }
 }
 
 /// Places what moves with the robot, once per rendered frame: the chassis,
@@ -427,8 +405,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     dropTrail()
   }
 
-  private func updateTrail(_ source: [CGPoint], scale: Double) {
-    let points = TrailPresentation.points(source)
+  private func updateTrail(_ points: [CGPoint], scale: Double) {
     let size = TrailPresentation.chunkSize
     let segments = max(0, points.count - 1)
     let count = (segments + size - 1) / size
