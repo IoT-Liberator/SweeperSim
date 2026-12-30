@@ -66,10 +66,5 @@ pub fn by_name(name: &str) -> Option<&'static Entry> {
     ROBOTS.iter().find(|r| r.name == name)
 }
 
-/// The title of an id, also of one that no robot here has.
-pub fn title(id: u32) -> &'static str {
-    by_id(id).map_or("Reserved", |r| r.title)
-}
-
 #[cfg(test)]
 mod facts;
