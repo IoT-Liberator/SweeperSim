@@ -549,6 +549,25 @@ fn what_is_replaced_is_drawn_again_though_its_length_and_end_are_as_before() {
 }
 
 #[test]
+fn another_thread_has_the_true_place_without_a_poll() {
+    let mut s = Session::start(libraries()).unwrap();
+    let watch = s.watch();
+    let asked = thread::spawn(move || {
+        let begun = Instant::now();
+        loop {
+            if let Some(truth) = watch.truth() {
+                return truth;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(60), "no true place");
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let truth = asked.join().unwrap();
+    assert!(truth.pose.iter().all(|v| v.is_finite()));
+    end(&mut s);
+}
+
+#[test]
 fn the_time_follows_every_step() {
     let mut s = Session::start(libraries()).unwrap();
     wait(&mut s, |s| s.live.sequence > 0);

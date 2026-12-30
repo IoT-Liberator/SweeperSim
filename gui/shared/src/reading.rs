@@ -134,6 +134,22 @@ fn append<T>(held: &mut Vec<T>, mut rows: Vec<T>, most: usize) -> u64 {
     gone as u64
 }
 
+/// The newest true place the run has told, for a thread that draws by itself
+/// and does not take the rows. It is held only while one row is copied.
+#[derive(Clone, Default)]
+pub struct Watch(Arc<Mutex<Option<TruthRow>>>);
+
+impl Watch {
+    /// None until the run has told one.
+    pub fn truth(&self) -> Option<TruthRow> {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set(&self, truth: TruthRow) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(truth);
+    }
+}
+
 /// What has been read and not yet taken.
 #[derive(Default)]
 struct Held {
@@ -157,9 +173,13 @@ impl Drop for End<'_> {
 /// The place the reading thread adds to and the drawing thread empties. The
 /// reader goes when this does.
 #[derive(Default)]
-pub(crate) struct Inbox(Arc<Mutex<Held>>);
+pub(crate) struct Inbox(Arc<Mutex<Held>>, Watch);
 
 impl Inbox {
+    pub(crate) fn watch(&self) -> Watch {
+        self.1.clone()
+    }
+
     /// All that has come since the last call, and whether nothing follows.
     /// Never waits for the run.
     pub(crate) fn take(&self) -> (News, bool) {
@@ -182,9 +202,10 @@ fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
 pub(crate) fn start(run: Arc<AppSession>, soft: bool) -> std::io::Result<Inbox> {
     let inbox = Inbox::default();
     let held = Arc::downgrade(&inbox.0);
+    let watch = inbox.watch();
     thread::Builder::new()
         .name("sweepersim-read".into())
-        .spawn(move || Reader::new(soft).follow(&run, &held))?;
+        .spawn(move || Reader::new(soft).follow(&run, &held, &watch))?;
     Ok(inbox)
 }
 
@@ -299,13 +320,16 @@ impl Reader {
         }
     }
 
-    fn follow(mut self, run: &AppSession, held: &Weak<Mutex<Held>>) {
+    fn follow(mut self, run: &AppSession, held: &Weak<Mutex<Held>>, watch: &Watch) {
         let _end = End(held);
         let mut seen = 0;
         loop {
             let now = run.wait(seen);
             let began = Instant::now();
             let news = self.read(run);
+            if let Some(&truth) = news.truth.last() {
+                watch.set(truth);
+            }
             // An app that let the run go takes nothing more.
             let Some(held) = held.upgrade() else { return };
             {

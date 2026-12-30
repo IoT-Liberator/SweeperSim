@@ -17,7 +17,7 @@ use crate::{
     mcu_live,
     motion::Motion,
     parts::{Item, PanelKey, Parts, Removable},
-    reading::{self, Inbox, News},
+    reading::{self, Inbox, News, Watch},
     recording::Capture,
     reference::Reference,
     scene::Scene,
@@ -274,6 +274,11 @@ impl Session {
             speed,
             controls,
         })
+    }
+
+    /// The run's newest true place, for another thread to ask for.
+    pub fn watch(&self) -> Watch {
+        self.news.watch()
     }
 
     /// The scanner has given samples, not only the preview of a turn.

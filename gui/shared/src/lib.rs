@@ -58,6 +58,7 @@ pub use paths::{
     check_output, example, library, output, root, set_places, viewer, Keep, Places, Recordings,
 };
 pub(crate) use paths::{libraries, places};
+pub use reading::Watch;
 pub use session::Session;
 pub use session_host::SessionHost;
 pub use settings::{scenes, Settings};
