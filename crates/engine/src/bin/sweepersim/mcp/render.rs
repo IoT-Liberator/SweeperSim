@@ -2,7 +2,7 @@
 //! Pictures of a run without a GUI: a small raster with a PNG encoder, and
 //! the same views as SVG.
 
-use crate::record::Record;
+use crate::record::{Record, Sample};
 use sweepersim_engine::derived::to_scene;
 use std::fmt::Write as _;
 
@@ -42,10 +42,7 @@ struct Picture {
 }
 
 fn robot(record: &Record, dots: &mut Vec<Dot>, strokes: &mut Vec<Stroke>) {
-    let (x, y, yaw) = record
-        .samples
-        .last()
-        .map_or((record.start[0], record.start[1], record.start[2]), |s| (s[1], s[2], s[3]));
+    let [x, y, yaw] = record.samples.last().map_or(record.start, Sample::pose);
     let r = record.radius;
     dots.push(Dot { colour: 6, at: [x, y], radius: r });
     strokes.push(Stroke { colour: 1, points: vec![[x, y], [x + r * yaw.cos(), y + r * yaw.sin()]] });
@@ -65,10 +62,7 @@ fn picture(record: &Record, view: &str) -> Picture {
     };
     if view == "scan" {
         // Around the robot: the latest range of each bearing.
-        let (x, y, yaw) = record
-            .samples
-            .last()
-            .map_or((record.start[0], record.start[1], record.start[2]), |s| (s[1], s[2], s[3]));
+        let [x, y, yaw] = record.samples.last().map_or(record.start, Sample::pose);
         let reach = 6.5;
         p.min = [x - reach, y - reach];
         p.size = [2.0 * reach; 2];
@@ -125,9 +119,10 @@ fn picture(record: &Record, view: &str) -> Picture {
     p.dots.push(Dot { colour: 5, at: [record.start[0], record.start[1]], radius: 0.07 });
     for e in record.events.iter().filter(|e| e["kind"] == "bumper" && e["active"] == true) {
         let t = e["t_ns"].as_f64().unwrap_or(0.0) / 1e6;
-        let i = record.samples.partition_point(|s| s[0] <= t);
+        let i = record.samples.partition_point(|s| s.t_ms() <= t);
         if let Some(s) = record.samples.get(i.saturating_sub(1)) {
-            p.dots.push(Dot { colour: 4, at: [s[1], s[2]], radius: 0.05 });
+            let [x, y, _] = s.pose();
+            p.dots.push(Dot { colour: 4, at: [x, y], radius: 0.05 });
         }
     }
     robot(record, &mut p.dots, &mut p.strokes);

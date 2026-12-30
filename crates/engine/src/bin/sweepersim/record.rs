@@ -16,6 +16,32 @@ pub const COLUMNS: [&str; 15] = [
     "wheel.left.pulses", "wheel.right.pulses",
     "bumper", "cliff", "imu.gyro.z", "imu.accel.x", "imu.accel.y",
 ];
+
+/// One row of [`COLUMNS`]: at least the time and the pose.
+#[derive(Clone)]
+pub struct Sample(Vec<f64>);
+
+impl Sample {
+    pub fn t_ms(&self) -> f64 {
+        self.0[0]
+    }
+
+    /// The true pose: x, y and yaw.
+    pub fn pose(&self) -> [f64; 3] {
+        [self.0[1], self.0[2], self.0[3]]
+    }
+
+    /// What the firmware commanded the wheels; a board session records none.
+    pub fn duty(&self) -> Option<[f64; 2]> {
+        (self.0.len() > 5).then(|| [self.0[4], self.0[5]])
+    }
+
+    /// The row's values in the order of [`COLUMNS`], as far as it goes.
+    pub fn values(&self) -> &[f64] {
+        &self.0
+    }
+}
+
 const MAX_EVENTS: usize = 100_000;
 const MAX_LINES: usize = 20_000;
 const MAX_LINE_BYTES: usize = 1 << 20;
@@ -24,7 +50,7 @@ const MAX_REPORTS: usize = 20_000;
 pub struct Record {
     pub scene: Arc<Scene>,
     pub start: [f64; 3],
-    pub samples: Vec<Vec<f64>>,
+    pub samples: Vec<Sample>,
     pub events: Vec<Value>,
     pub events_dropped: u64,
     /// (virtual ms at the end of the chunk that printed it, line).
@@ -118,9 +144,10 @@ impl Record {
 
     /// A row of [`COLUMNS`], at least the time and pose.
     fn sample(&mut self, row: Vec<f64>) {
+        let row = Sample(row);
         // Closing publishes the final instant again.
         match self.samples.last_mut() {
-            Some(last) if last[0] == row[0] => *last = row,
+            Some(last) if last.t_ms() == row.t_ms() => *last = row,
             _ => self.samples.push(row),
         }
     }
@@ -192,16 +219,16 @@ impl Record {
 
     /// The true pose at or just before a time.
     fn truth_at(&self, t_ms: f64) -> [f64; 3] {
-        let i = self.samples.partition_point(|s| s[0] <= t_ms + 1e-9);
-        match i.checked_sub(1) {
-            Some(i) => [self.samples[i][1], self.samples[i][2], self.samples[i][3]],
-            None => self.start,
-        }
+        let i = self.samples.partition_point(|s| s.t_ms() <= t_ms + 1e-9);
+        i.checked_sub(1).map_or(self.start, |i| self.samples[i].pose())
     }
 
     /// Positions the robot has been at, starting pose first.
     pub fn path(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
-        std::iter::once((0.0, self.start[0], self.start[1])).chain(self.samples.iter().map(|s| (s[0], s[1], s[2])))
+        std::iter::once((0.0, self.start[0], self.start[1])).chain(self.samples.iter().map(|s| {
+            let [x, y, _] = s.pose();
+            (s.t_ms(), x, y)
+        }))
     }
 
     /// Cells of the floor within `radius` of the path, and when each was
@@ -261,7 +288,8 @@ impl Record {
         let area = scene.cell * scene.cell;
         let mut travel = Travel::from(self.start);
         for s in &self.samples {
-            travel.to(s[0], s[1], s[2], (s.len() > 5).then(|| [s[4], s[5]]));
+            let [x, y, _] = s.pose();
+            travel.to(s.t_ms(), x, y, s.duty());
         }
         let rising = |kind: &str, which: &str| {
             self.events.iter().filter(|e| e["kind"] == kind && e["active"] == true && (which.is_empty() || e["which"] == which)).count()
@@ -273,11 +301,12 @@ impl Record {
             let to = self.phases.get(i + 1).map_or(self.t_ns as f64 / 1e6, |p| p.0);
             let mut length = 0.0;
             let mut last: Option<(f64, f64)> = None;
-            for s in self.samples.iter().filter(|s| s[0] >= *from && s[0] <= to) {
+            for s in self.samples.iter().filter(|s| s.t_ms() >= *from && s.t_ms() <= to) {
+                let [at_x, at_y, _] = s.pose();
                 if let Some((x, y)) = last {
-                    length += (s[1] - x).hypot(s[2] - y);
+                    length += (at_x - x).hypot(at_y - y);
                 }
-                last = Some((s[1], s[2]));
+                last = Some((at_x, at_y));
             }
             let gained = reachable
                 .iter()

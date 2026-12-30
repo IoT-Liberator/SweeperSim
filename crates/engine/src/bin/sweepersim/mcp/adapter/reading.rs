@@ -216,7 +216,7 @@ impl Adapter {
             .ok_or_else(|| invalid("Unknown field.").hint(format!("Fields: {}.", COLUMNS.join(", "))))?;
         let from = args["from_ms"].as_f64().unwrap_or(0.0);
         let to = args["to_ms"].as_f64().unwrap_or(f64::MAX);
-        let selected: Vec<&Vec<f64>> = record.samples.iter().filter(|s| s[0] >= from && s[0] <= to).collect();
+        let selected: Vec<&Sample> = record.samples.iter().filter(|s| s.t_ms() >= from && s.t_ms() <= to).collect();
         let max = args["max_points"].as_u64().unwrap_or(100) as usize;
         let stride = selected.len().div_ceil(max).max(1);
         let rows: Vec<Value> = selected
@@ -225,8 +225,8 @@ impl Adapter {
             // Keep the last sample so that the end state is always visible.
             .filter(|(i, _)| i % stride == 0 || i + 1 == selected.len())
             .map(|(_, s)| {
-                let mut row = vec![json!(s[0])];
-                row.extend(columns.iter().filter(|c| **c != 0).map(|c| s.get(*c).map_or(Value::Null, |v| json!(record::round(*v)))));
+                let mut row = vec![json!(s.t_ms())];
+                row.extend(columns.iter().filter(|c| **c != 0).map(|c| s.values().get(*c).map_or(Value::Null, |v| json!(record::round(*v)))));
                 Value::Array(row)
             })
             .collect();
@@ -305,10 +305,11 @@ impl Adapter {
         let (a, b) = (pick("a")?, pick("b")?);
         let (mut diverged, mut apart) = (None, 0.0f64);
         for (x, y) in a.samples.iter().zip(&b.samples) {
-            let d = (x[1] - y[1]).hypot(x[2] - y[2]);
+            let ([ax, ay, _], [bx, by, _]) = (x.pose(), y.pose());
+            let d = (ax - bx).hypot(ay - by);
             apart = apart.max(d);
-            if diverged.is_none() && (d > 0.001 || x[0] != y[0]) {
-                diverged = Some(x[0]);
+            if diverged.is_none() && (d > 0.001 || x.t_ms() != y.t_ms()) {
+                diverged = Some(x.t_ms());
             }
         }
         let (ma, mb) = (a.evaluate(a.radius), b.evaluate(b.radius));
@@ -337,7 +338,7 @@ impl Adapter {
         line(json!({"record":"run","scene":record.scene.id,"start_pose":record.start,"artifacts":record.artifacts,
             "t_ns":record.t_ns,"columns":COLUMNS}));
         for s in &record.samples {
-            line(json!({"record":"sample","v":s}));
+            line(json!({"record":"sample","v":s.values()}));
         }
         for e in &record.events {
             line(json!({"record":"event","v":e}));

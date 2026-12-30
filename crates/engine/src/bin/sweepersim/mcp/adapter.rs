@@ -12,7 +12,7 @@ use super::resources::{RESOURCES, TEMPLATE};
 use super::workspace::{TempDir, Workspace};
 use super::process::{path_text, Process, Scrub};
 use super::assert::{self, EVENT_KINDS};
-use crate::record::{self, Record, COLUMNS};
+use crate::record::{self, Record, Sample, COLUMNS};
 use crate::scene::Scene;
 use super::render;
 use super::worker::CHUNK_MS;
@@ -508,7 +508,7 @@ fn stamp(reply: &mut Value, spent_ms: u64, virtual_ms: u64) {
 fn digest_of(record: &Record) -> String {
     let mut text = String::new();
     for s in &record.samples {
-        for v in s {
+        for v in s.values() {
             text.push_str(&v.to_bits().to_string());
             text.push(',');
         }

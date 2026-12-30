@@ -3,7 +3,7 @@
 //! each result says what was seen.
 
 use super::fail::{invalid, Answer};
-use crate::record::{round, Record};
+use crate::record::{round, Record, Sample};
 use serde_json::{json, Map, Value};
 use sweepersim_engine::derived::wrap;
 
@@ -116,7 +116,7 @@ fn window(a: &Value, t_ms: f64) -> bool {
 
 fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String, Value>) -> Answer<(bool, String)> {
     let end = record.t_ns as f64 / 1e6;
-    let pose = record.samples.last().map_or(record.start, |s| [s[1], s[2], s[3]]);
+    let pose = record.samples.last().map_or(record.start, Sample::pose);
     Ok(match kind(a)? {
         "metric" => {
             let metric = a["metric"].as_str().unwrap_or("");
@@ -179,17 +179,18 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
         "still_after_ms" => {
             let from = a["still_after_ms"].as_f64().unwrap_or(0.0);
             let tolerance = a["tolerance_m"].as_f64().unwrap_or(STILL_M);
-            let later: Vec<&Vec<f64>> = record.samples.iter().filter(|s| s[0] >= from).collect();
+            let later: Vec<&Sample> = record.samples.iter().filter(|s| s.t_ms() >= from).collect();
             match later.first() {
                 Some(first) if end > from => {
                     let (mut moved, mut turned, mut when) = (0.0f64, 0.0f64, None);
                     for s in &later {
-                        let d = (s[1] - first[1]).hypot(s[2] - first[2]);
-                        let t = wrap(s[3] - first[3]).abs();
+                        let ([x, y, yaw], [x0, y0, yaw0]) = (s.pose(), first.pose());
+                        let d = (x - x0).hypot(y - y0);
+                        let t = wrap(yaw - yaw0).abs();
                         moved = moved.max(d);
                         turned = turned.max(t);
                         if when.is_none() && (d > tolerance || t > STILL_RAD) {
-                            when = Some(s[0]);
+                            when = Some(s.t_ms());
                         }
                     }
                     result.insert("actual".into(), json!(round(moved)));
