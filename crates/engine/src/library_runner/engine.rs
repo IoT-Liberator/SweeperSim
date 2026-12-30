@@ -20,6 +20,9 @@ use std::{
 pub(crate) const SCAN_MS: u64 = 40;
 pub(crate) const POSE_MS: u64 = 200;
 
+/// The index of the turret cap switch among the keys, after the panel's three.
+pub(crate) const CAP_KEY: usize = 3;
+
 pub use crate::pins::Sensors;
 use crate::pins;
 use crate::description::Role;
@@ -403,7 +406,7 @@ pub(crate) struct Engine {
     recorder: Option<crate::observe::telemetry::Recorder>,
     sensors: Sensors,
     seen: Sensors,
-    releases: [u64; 4],
+    releases: [u64; CAP_KEY + 1],
     ms: u64,
     rays: Vec<lidar::Ray>,
     /// The same rays as firmware is given them.
@@ -487,7 +490,7 @@ impl Engine {
             halted: [false; 2],
             robot: robot.clone(),
             spindle: lidar::Spindle::new(),
-            releases: [0; 4],
+            releases: [0; CAP_KEY + 1],
             ms: 0,
             rays: Vec::new(),
             beams: Vec::new(),
@@ -587,7 +590,7 @@ impl Engine {
             Part { part, fitted } => {
                 self.world.switches.fit(part, fitted);
             }
-            Cap { pressed } => self.releases[3] = if pressed { u64::MAX } else { 0 },
+            Cap { pressed } => self.releases[CAP_KEY] = if pressed { u64::MAX } else { 0 },
             other => self.world.disturb(other),
         }
         Ok(())
@@ -643,7 +646,7 @@ impl Engine {
         self.z_roll_pitch
     }
 
-    /// Hold panel key `index` (0..3 = A, B, C; 3 = LDS bumper) from the
+    /// Hold panel key `index` (0, 1, 2 = A, B, C; [`CAP_KEY`] = the turret cap switch) from the
     /// start of the next tick for `duration_ms`, replacing any hold.
     pub(crate) fn press(&mut self, index: usize, duration_ms: u64) -> Result<(), String> {
         let tick = self.ms * tick::PER_MS;
@@ -671,14 +674,14 @@ impl Engine {
         let end = tick + tick::PER_MS;
         let sensors = &mut self.sensors;
         sensors.tick = tick;
-        sensors.keys = (0..3).fold(0, |mask, i| mask | (((self.releases[i] > tick) as u32) << i));
-        sensors.lds_bumper = (self.releases[3] > tick) as u32;
+        sensors.keys = (0..CAP_KEY).fold(0, |mask, i| mask | (((self.releases[i] > tick) as u32) << i));
+        sensors.cap = (self.releases[CAP_KEY] > tick) as u32;
         if let Some(record) = &mut self.recorder {
             record.digital(tick, sensors.keys | (sensors.bumper << 3)
-                | (sensors.lds_bumper << 9) | (sensors.cliff << 12));
+                | (sensors.cap << 9) | (sensors.cliff << 12));
         }
         let began = Instant::now();
-        let view = self.board.sample(&self.world, sensors.cliff as u8, sensors.lds_bumper != 0);
+        let view = self.board.sample(&self.world, sensors.cliff as u8, sensors.cap != 0);
         if let Some(tape) = &mut self.tape {
             tape.begin(ms)?;
         }

@@ -6,7 +6,7 @@
 
 use super::{library_map::ToldMap, no_link, Advanced, Class, Happening, InputError, Observed, Processors, RunningRobot, SessionOption, Setup};
 use crate::{
-    library_runner::engine::{Drawing, Engine, TickReport, POSE_MS, SCAN_MS},
+    library_runner::engine::{Drawing, Engine, TickReport, CAP_KEY, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
     processor::{Inspect, Inspected},
     description::{ProcessorSpec, Role},
@@ -158,7 +158,7 @@ impl LibraryRobot {
     /// A button from now for `ticks`; the tick at which it is let go.
     fn press(&mut self, button: &str, ticks: u64) -> Result<u64, String> {
         let index = match button {
-            "cap" => 3,
+            "cap" => CAP_KEY,
             name => BUTTONS.iter().position(|b| *b == name).ok_or("unknown button")?,
         };
         let hold_ms = ticks.div_ceil(tick::PER_MS).max(1);

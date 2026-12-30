@@ -436,7 +436,7 @@ pub(crate) fn value(robot: &Robot, source: Source, sensors: &Sensors, view: &Boa
         Bumper(side) => bit(sensors.bumper, side),
         FloorDrop(i) => bit(sensors.cliff, i),
         Key(key) => bit(sensors.keys, key),
-        Cap => bit(sensors.lds_bumper, 0).max(at_pin(robot, source, view).map_or(0.0, |(value, _)| value)),
+        Cap => bit(sensors.cap, 0).max(at_pin(robot, source, view).map_or(0.0, |(value, _)| value)),
         _ => at_pin(robot, source, view).map_or(0.0, |(value, _)| value),
     }
 }

@@ -68,7 +68,7 @@ fn each_input_takes_its_own_field() {
         bumper: 0b10,
         cliff: 0b0101,
         keys: 0b010,
-        lds_bumper: 0,
+        cap: 0,
         ..Sensors::default()
     };
     let view = Board {
