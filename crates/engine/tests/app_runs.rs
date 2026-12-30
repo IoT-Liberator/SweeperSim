@@ -388,3 +388,56 @@ fn an_mcu_alone_tells_what_moves_and_previews_its_scan() {
     let count = session.take(13, 0, &mut rays).unwrap().0;
     assert!(count > 0 && rays[..count].iter().all(|ray| ray.preview == 1), "{count}");
 }
+
+/// What the engine does not know, cannot use or cannot hold is refused by its
+/// name: nothing is left out of a run in silence.
+#[test]
+fn a_session_and_its_commands_refuse_what_they_would_not_read() {
+    let refused = |key: &str, value: Value| {
+        let mut config = libraries("maximum");
+        config[key] = value;
+        Session::open(&config).map(|_| ()).expect_err(key)
+    };
+    for (key, value, named) in [
+        ("paice", json!(1), "paice"),
+        ("end_ns", json!("2"), "end_ns"),
+        ("end_ns", json!(0), "end_ns"),
+        ("end_ns", json!(-1), "end_ns"),
+        ("signal_interval_ms", json!(u64::MAX), "signal_interval_ms"),
+        ("signal_interval_ms", json!(1.5), "signal_interval_ms"),
+        ("pace", json!(1e300), "pace"),
+        ("map_saving", json!("yes"), "map_saving"),
+        ("record_power", json!(1), "record_power"),
+        ("record_descriptor", json!("3"), "record_descriptor"),
+        ("host", json!({"shim": "x"}), "host.shim"),
+        ("host", json!({"shim_dir": 1}), "host.shim_dir"),
+        ("slots", json!({"all": {"firmware_library": "x", "extra": 1}}), "slots.all.extra"),
+        ("slots", json!({"all": {"firmware_library": "x", "image": "y"}}), "slots.all"),
+        ("slots", json!({"all": {"kernel": "y"}}), "slots.all"),
+    ] {
+        let why = refused(key, value.clone());
+        assert!(why.contains(named), "{key}={value}: {why}");
+    }
+    let mut session = Session::open(&libraries("maximum")).unwrap();
+    session.command(&json!("start")).unwrap();
+    for (command, named) in [
+        (json!({"stop": 1}), "stop"),
+        (json!({"halt": 1}), "halt"),
+        (json!({"trace": 1}), "trace"),
+        (json!({"step": "1"}), "step"),
+        (json!({"robot_map": "1"}), "robot_map"),
+        (json!({"robot_map": -1}), "robot_map"),
+        (json!({"input": {"button": {"id": "start", "hold_ms": u64::MAX}}}), "input.button.hold_ms"),
+        (json!({"input": {"button": {"id": "start", "hold": 3}}}), "input.button.hold"),
+        (json!({"input": {"command": {"id": "clean", "value": 3}}}), "input.command.value"),
+        (json!({"input": {"drive": [1]}}), "input.drive"),
+        (json!({"input": {"place": [1, 2, "3"]}}), "input.place"),
+        (json!({"input": {"drive": [0, 0], "trace": true}}), "input"),
+        (json!({"input": {"part": {"id": "bin", "fitted": 1}}}), "input.part.fitted"),
+        (json!({"input": {"wave": 1}}), "input.wave"),
+    ] {
+        let why = session.command(&command).expect_err(named);
+        assert!(why.contains(named), "{command}: {why}");
+    }
+    assert_eq!(session.command(&json!("info")).unwrap()["state"], "paused");
+}

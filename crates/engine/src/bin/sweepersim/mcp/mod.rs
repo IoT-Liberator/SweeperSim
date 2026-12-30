@@ -213,7 +213,11 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
                 }
                 None if schema["additionalProperties"] == false => {
                     let known: Vec<&str> = schema["properties"].as_object().map_or(Vec::new(), |p| p.keys().map(String::as_str).collect());
-                    return Err(format!("{what} has an unknown member; allowed: {}", known.join(", ")));
+                    // Named where it reads as a name, so that nothing else
+                    // of the client's is said back.
+                    let plain = name.len() <= 40 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                    let named = if plain { format!(" {name}") } else { String::new() };
+                    return Err(format!("{what} has an unknown member{named}; allowed: {}", known.join(", ")));
                 }
                 None => {}
             }

@@ -79,6 +79,9 @@ int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,
 /* Make a session from config_json and validate it, without starting it. On
    success *session is the new session and `refusal` is called with no bytes;
    otherwise *session is NULL.
+   A key that is not listed here or for a command, a value of another type and
+   one out of range are refused, and `refusal` names the key; a member that is
+   null counts as not there.
    {
      "robot": "a name of the catalog, or a description file",
      "scene": "scene file; the robot starts on its dock",
@@ -94,8 +97,8 @@ int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,
      "pace": "real_time" (default), "maximum" or a factor of real time (1 is
              "real_time"),
      "map_saving": false,
-     "end_ns": virtual time at which the run ends (optional),
-     "signal_interval_ms": interval of samples (optional),
+     "end_ns": virtual time at which the run ends, above 0 (optional),
+     "signal_interval_ms": interval of samples, at least 1 (optional),
      "record_power": true records the electrical channels of an emulated
                      board too (optional),
      "record_descriptor": writable file descriptor for telemetry, duplicated
@@ -114,6 +117,7 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
      {"step": ns}               run that long and return when paused
      {"pace": "real_time" | "maximum" | factor}   a factor of 1 is real time
      {"input": {"button": {"id": "start"|"dock"|"spot"|"cap", "hold_ms": n}}}
+                                hold_ms from 1 to 3600000, 250 if not given
      {"input": {"command": {"id": "clean", "values": {}}}}
                                 a command of the robot's phone app, one of the
                                 reply's "commands"; none takes a value yet

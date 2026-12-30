@@ -144,7 +144,7 @@ fn check_times(spec: &RunSpec) -> Result<(), Exit> {
     let commands = spec.commands.iter().map(|command| ("--command-at", command.at));
     for (option, at) in sends.chain(press).chain(commands) {
         // An input lands at the next whole millisecond.
-        if at.0.div_ceil(1_000_000) * 1_000_000 >= end.0 {
+        if at.0.div_ceil(1_000_000).saturating_mul(1_000_000) >= end.0 {
             return Err(config_error(format!("{option} at {:.3} s is not before the end of --for", at.0 as f64 / 1e9)));
         }
     }
@@ -477,6 +477,14 @@ mod tests {
         let file = session_config(&spec(Some(S50_FILE))).map_err(|e| e.message).unwrap();
         assert_eq!(file.robot.sdf.to_str(), Some(S50_FILE));
         assert_eq!(robot_model(None).unwrap().id, "roborock_s50");
+    }
+
+    #[test]
+    fn a_time_at_the_end_of_the_clock_is_refused_as_past_the_end() {
+        let mut late = spec(None);
+        late.duration = Some(VirtualDuration(1_000_000_000));
+        late.press_start_at = Some(VirtualTime(u64::MAX));
+        assert!(check_times(&late).unwrap_err().message.contains("--press-start-at"));
     }
 
     #[test]
