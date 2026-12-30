@@ -7,7 +7,7 @@ use super::session_loop::{RobotPlan, Scheduled};
 use super::*;
 use crate::{
     processor::{Inspect, Inspected},
-    robot_classes::{Advanced, Class, Happening, InputError, Observed, Processors, Robot, Setup},
+    robot_classes::{Advanced, Class, Happening, InputError, Observed, Processors, RunningRobot, Setup},
 };
 use std::{
     num::{NonZeroU32, NonZeroU64},
@@ -22,7 +22,7 @@ struct FakeRobot {
     scene: Arc<SceneState>,
 }
 
-impl Robot for FakeRobot {
+impl RunningRobot for FakeRobot {
     fn step(&self) -> u64 {
         crate::tick::PER_MS
     }
@@ -70,11 +70,11 @@ enum FakeFault {
     Closing,
 }
 
-fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn Robot>, String> {
+fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn RunningRobot>, String> {
     Ok(Box::new(FakeRobot { ms: 0, fault, scene: setup.scene_state }))
 }
 
-const fn class(open: fn(Setup) -> Result<Box<dyn Robot>, String>) -> Class {
+const fn class(open: fn(Setup) -> Result<Box<dyn RunningRobot>, String>) -> Class {
     Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open, link: |_| None }
 }
 const RUNS: Class = class(|setup| fake(setup, FakeFault::Nothing));
@@ -89,10 +89,10 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
         let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
         Setup {
             processors: Processors::Images { robot, images: BTreeMap::new(), seed: 0 },
-            scene: crate::library_runner::engine::SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap(),
+            scene: crate::scene::command::SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap(),
             end: None,
             sample_ms: 1,
-            scene_state: Arc::new(SceneState { revision: 0, config, objects: Vec::new() }),
+            scene_state: Arc::new(SceneState { revision: 0, config }),
             readouts,
             battery_soc: None,
             trace: false,
@@ -141,7 +141,7 @@ fn handle_planned(capabilities: Capabilities, end: Option<u64>, plan: RobotPlan)
     Handle::new(HandleParts {
         id: SessionId::from_serial(7).unwrap(),
         role: SessionRole::Independent,
-        mode: RunMode::Native,
+        mode: RunMode::FirmwareLibraries,
         config: config(end),
         capabilities,
         plan,
@@ -364,7 +364,7 @@ fn configuration_is_validated_before_anything_loads() {
     let host = EngineHost::new(HostSettings::default());
     let session = host.create(SessionRole::Independent, native_config(&scene, &library)).unwrap();
     let info = session.info().unwrap();
-    assert_eq!((info.mode, info.state), (RunMode::Native, SessionState::Created));
+    assert_eq!((info.mode, info.state), (RunMode::FirmwareLibraries, SessionState::Created));
     assert_eq!(info.capabilities.deadlines, DeadlineSupport::Any { resolution: VirtualDuration(MS) });
 
     let mut wrong_robot = native_config(&scene, &library);
@@ -411,7 +411,7 @@ fn configuration_is_validated_before_anything_loads() {
         unicorn_worker: Some(library.clone()),
     });
     let session = equipped.create(SessionRole::Independent, emulated.clone()).unwrap();
-    assert_eq!(session.info().unwrap().mode, RunMode::VendorEmulated);
+    assert_eq!(session.info().unwrap().mode, RunMode::VendorImages);
     // The AP speed is for an emulated AP; a native session refuses it.
     assert!(ApSpeed::parse("4").unwrap().is_default() && ApSpeed::default().to_string() == "4");
     let slower = |mut config: SessionConfig| {
@@ -433,7 +433,7 @@ fn configuration_is_validated_before_anything_loads() {
         let provider = if local_ap { &host } else { &equipped };
         let created = provider.create(SessionRole::Independent, graph).unwrap();
         let info = created.info().unwrap();
-        assert_eq!(info.mode, RunMode::ProcessorGraph);
+        assert_eq!(info.mode, RunMode::RegisterLibraries);
         assert_eq!(info.state, SessionState::Created);
         for (name, local) in [("ap", local_ap), ("mcu", local_mcu)] {
             let slot = &info.capabilities.slots[&SlotId(name.into())];
@@ -857,7 +857,7 @@ fn a_robot_is_offered_only_the_parts_it_can_lose() {
 #[test]
 fn a_robot_with_a_station_of_its_own_starts_seated_unless_it_is_placed() {
     let scene = |ground: &str| {
-        let mut spec = crate::library_runner::engine::SceneSpec::parse("lidar 1 1 1 0.5 0.5 0 .").unwrap();
+        let mut spec = crate::scene::command::SceneSpec::parse("lidar 1 1 1 0.5 0.5 0 .").unwrap();
         if ground == "station" {
             spec.ground.dock = crate::dock::fixture([1., 2., 0.]).dock;
         }
@@ -884,7 +884,7 @@ fn the_k10_has_room_seated_in_the_default_house() {
     let house = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
     let robot = std::sync::Arc::new(crate::description::resolve_value("switchbot_k10_plus").unwrap().robot);
     let command = crate::scene::json::scene_file(&house).unwrap();
-    let mut spec = crate::library_runner::engine::SceneSpec::parse(&command).unwrap();
+    let mut spec = crate::scene::command::SceneSpec::parse(&command).unwrap();
     seat(&mut spec, &robot, &StartPose::Dock).unwrap();
     let surveyed = crate::world::World::new(robot.clone()).survey(0, &spec.room()).unwrap();
     assert!(surveyed.has_place_for(&robot));

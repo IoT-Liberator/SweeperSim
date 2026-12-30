@@ -54,9 +54,7 @@ impl Inputs {
             _ => return,
         };
         let [a, b] = payload else { return };
-        if self.reported[index] != Some([*a, *b]) {
-            self.reported[index] = Some([*a, *b]);
-        }
+        self.reported[index] = Some([*a, *b]);
     }
 }
 #[cfg(test)]

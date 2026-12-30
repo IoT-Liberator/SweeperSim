@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Odometry from the wheels' counts and the gyro, with slip, standstill and
+//! gyro bias.
+
 use super::{Geometry, Motion, Pose, AP_HZ, MS};
 use std::collections::VecDeque;
 

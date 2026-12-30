@@ -112,7 +112,7 @@ mod hangup {
     const EINTR: i32 = 4;
 
     /// Linux reports POLLHUP on a pipe whose writers are gone, with no
-    /// events requested, so no byte is consumed. Not exercised here (macOS).
+    /// events requested, so no byte is consumed.
     pub fn watch() -> io::Result<()> {
         std::thread::Builder::new().name("stdin-hangup".into()).spawn(|| loop {
             let mut fd = PollFd { fd: 0, events: 0, revents: 0 };

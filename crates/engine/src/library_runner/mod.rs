@@ -7,6 +7,7 @@
 //! pace and read its typed results, and the apps, which are also posted the
 //! latest scanner rays every 40 ms.
 
+pub(crate) mod dynamic_library;
 pub(crate) mod engine;
 pub(crate) mod io_board;
 pub(crate) mod firmware;

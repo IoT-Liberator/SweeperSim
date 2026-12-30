@@ -6,12 +6,13 @@
 use super::super::options::duration_ns;
 use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
 use sweepersim_engine::session::Removable;
-use super::library::{
-    invalid, valid_id, Answer, Artifact, Fail, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
-};
+use super::artifact::{self, valid_id, Artifact, KINDS};
+use super::fail::{invalid, Answer, Fail};
+use super::resources::{RESOURCES, TEMPLATE};
+use super::workspace::{TempDir, Workspace};
 use super::process::{path_text, Process, Scrub};
-use super::assert;
-use crate::record::{self, Record, COLUMNS};
+use super::assert::{self, EVENT_KINDS};
+use crate::record::{self, Record, Sample, COLUMNS};
 use crate::scene::Scene;
 use super::render;
 use super::worker::CHUNK_MS;
@@ -493,6 +494,10 @@ fn dead(error: Option<&Value>) -> Fail {
     fail
 }
 
+fn wall_ms(began: std::time::Instant) -> u64 {
+    u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
 /// Host time and virtual seconds per host second.
 fn stamp(reply: &mut Value, spent_ms: u64, virtual_ms: u64) {
     reply["wall_ms"] = json!(spent_ms);
@@ -503,7 +508,7 @@ fn stamp(reply: &mut Value, spent_ms: u64, virtual_ms: u64) {
 fn digest_of(record: &Record) -> String {
     let mut text = String::new();
     for s in &record.samples {
-        for v in s {
+        for v in s.values() {
             text.push_str(&v.to_bits().to_string());
             text.push(',');
         }
@@ -521,7 +526,7 @@ fn digest_of(record: &Record) -> String {
         text.push_str(line);
         text.push('\n');
     }
-    super::library::digest(text.as_bytes())
+    artifact::digest(text.as_bytes())
 }
 
 #[cfg(test)]

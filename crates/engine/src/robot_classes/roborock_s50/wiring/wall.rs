@@ -16,12 +16,6 @@ pub struct Wall {
     pub(crate) dirty: bool,
 }
 
-impl Default for Wall {
-    fn default() -> Self {
-        Self::new(None)
-    }
-}
-
 impl Wall {
     pub(crate) fn for_robot(robot: &description::Robot) -> Self {
         Self::new(robot.model.sensors.iter().find_map(|s| s.wall.clone()))

@@ -3,7 +3,7 @@
 //! what it knows of each CPU, and the calls a guest makes to the firmware.
 
 use super::{Map, Stats, Stop, FIRST_SHARED, GIC_SIZE, TIMER_IRQ, UART_IRQ};
-use crate::devices::Pl011;
+use crate::pl011::Pl011;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use sweepersim_chip_allwinner_r16::Gic;

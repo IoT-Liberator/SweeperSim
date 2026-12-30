@@ -26,8 +26,8 @@ pub use time::*;
 
 use std::{num::NonZeroU32, sync::Arc};
 
-/// Current identity and last published state. Re-query by ID after reset or
-/// restore; older timeline keys must not mutate the replacement generation.
+/// Current identity and last published state. Re-query by ID after reset;
+/// older timeline keys must not mutate the replacement generation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionInfo {
     pub key: SessionKey,

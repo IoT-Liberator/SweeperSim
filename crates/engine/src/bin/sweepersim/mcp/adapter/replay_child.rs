@@ -36,7 +36,3 @@ pub(super) fn replay_child(mut command: std::process::Command, dir: &std::path::
     let code = if status.code() == Some(3) { "firmware_error" } else { "firmware_crashed" };
     Err(Fail::new(code, "The replay could not be carried out.").details(json!({"console":scrub.known(&tail)})))
 }
-
-pub(super) fn wall_ms(began: std::time::Instant) -> u64 {
-    u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX)
-}

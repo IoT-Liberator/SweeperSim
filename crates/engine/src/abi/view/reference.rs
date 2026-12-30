@@ -13,7 +13,7 @@ type Point = [f64; 3];
 type Face = [Point; 3];
 
 #[repr(C)]
-pub struct Scan {
+pub struct Reference {
     abi: u32,
     size: u32,
     width: u32,
@@ -201,13 +201,13 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
     cell: f64,
     grid: *const c_char,
     scanner: f64,
-    info: *mut Scan,
+    info: *mut Reference,
     out: *mut u8,
     cap: u32,
 ) -> i32 {
     std::panic::catch_unwind(|| {
         if info.is_null()
-            || unsafe { (*info).size } != size_of::<Scan>() as u32
+            || unsafe { (*info).size } != size_of::<Reference>() as u32
             || !scanner.is_finite()
             || !cell.is_finite()
             || cell <= 0.
@@ -216,9 +216,9 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
         }
         let Some((w, h)) = dimensions(width, height, cell) else { return -1 };
         let n = w as u64 * h as u64;
-        let spec = Scan {
+        let spec = Reference {
             abi: 1,
-            size: size_of::<Scan>() as u32,
+            size: size_of::<Reference>() as u32,
             width: w,
             height: h,
             cell: STEP,

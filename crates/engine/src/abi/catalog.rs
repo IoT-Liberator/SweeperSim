@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robots as JSON, for the apps.
 
+use super::{WriteFn, FAILED, OK, PANIC};
 use crate::host::{EngineHost, HostSettings};
 use crate::description::ImageKind;
 use crate::session::{Geometry, RangerKind, RobotCommand, RobotDescriptor, SessionHost};
@@ -10,12 +11,6 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
 };
-
-const OK: c_int = 0;
-const ERROR: c_int = 1;
-const PANIC: c_int = -1;
-
-type OutputFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 /// Every built-in robot, then those of the description files in `extra_json`
 /// (a JSON array of paths or `--robot` values; null for none), passed to `out`
@@ -31,11 +26,11 @@ type OutputFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 pub unsafe extern "C" fn sweepersim_catalog_v1(
     extra_json: *const c_char,
     examples_json: *const c_char,
-    out: Option<OutputFn>,
+    out: Option<WriteFn>,
     user: *mut c_void,
 ) -> c_int {
     catch_unwind(AssertUnwindSafe(|| {
-        let Some(out) = out else { return ERROR };
+        let Some(out) = out else { return FAILED };
         let paths = |json: *const c_char| -> Result<Vec<PathBuf>, String> {
             if json.is_null() {
                 return Ok(Vec::new());
@@ -55,10 +50,10 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
                         let robots: Vec<Value> = robots.iter().map(|r| robot(r, &examples)).collect();
                         (OK, json!({"version": 1, "robots": robots}).to_string())
                     }
-                    Err(message) => (ERROR, message),
+                    Err(message) => (FAILED, message),
                 }
             }
-            Err(message) => (ERROR, message),
+            Err(message) => (FAILED, message),
         };
         unsafe { out(user, text.as_ptr(), text.len()) };
         status

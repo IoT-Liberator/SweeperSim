@@ -7,14 +7,10 @@ impl LinuxHalf {
     /// The OEM application's shared map `name` (`GridMap`, `SharedMapInfo`,
     /// ...) as it is in guest RAM now, found through the guest kernel's page
     /// cache or, failing that, through the table of the guest helper if the
-    /// image runs one. `None` before the application has made the file. Only
-    /// called between engine runs; reads RAM only.
-    pub(super) fn guest_map(&mut self, name: &str) -> Option<Vec<u8>> {
-        self.guest_map_or_miss(name).ok()
-    }
-
-    /// [`Self::guest_map`], or why the page cache had no copy when the
-    /// helper's table had none either.
+    /// image runs one; neither has it before the application has made the file.
+    /// Only called between engine runs; reads RAM only.
+    /// The error says why the page cache had no copy when the helper's table had
+    /// none either.
     pub(super) fn guest_map_or_miss(&mut self, name: &str) -> Result<Vec<u8>, Miss> {
         let ram = &self.chip.read(RAM.into(), RAM_SIZE).unwrap_or_default();
         let miss = match self.page_cache.read(ram, name) {
@@ -68,7 +64,7 @@ impl LinuxHalf {
         let started = Instant::now();
         let mut files = Vec::new();
         for name in NAMES {
-            let bytes = self.guest_map(name);
+            let bytes = self.guest_map_or_miss(name).ok();
             let ram = &self.chip.read(RAM.into(), RAM_SIZE).unwrap_or_default();
             let walked = self.page_cache.walk(ram, name);
             let region = GuestMaps::refresh(&mut self.maps, ram).and_then(|maps| maps.region(name));

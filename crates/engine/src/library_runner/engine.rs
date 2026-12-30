@@ -10,9 +10,7 @@ use crate::{
     world::{Timed, World},
 };
 use std::{
-    ffi::c_void,
-    path::{Path, PathBuf},
-    sync::mpsc::{self, RecvTimeoutError},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -20,11 +18,13 @@ use std::{
 pub(crate) const SCAN_MS: u64 = 40;
 pub(crate) const POSE_MS: u64 = 200;
 
-pub use crate::pins::Sensors;
-use crate::pins;
+/// The index of the turret cap switch among the keys, after the panel's three.
+pub(crate) const CAP_KEY: usize = 3;
+
+use crate::scene::command::SceneSpec;
+use crate::pins::{self, Sensors};
 use crate::description::Role;
 use crate::library_runner::link::{Link, LinkConfig};
-use crate::library_runner::stuck_library;
 use crate::library_runner::recording::Tape;
 use std::sync::Arc;
 use crate::observe::readouts::Readouts;
@@ -32,7 +32,7 @@ use crate::observe::readouts::Readouts;
 /// Immutable wiring for one robot in one world. Each launch or reset
 /// loads every library afresh.
 #[derive(Clone)]
-pub(crate) struct Graph {
+pub(crate) struct LibrarySet {
     pub robot: Arc<crate::description::Robot>,
     /// Each processor that runs a library, the navigating one first: its
     /// name (or `all`), its role and the file.
@@ -49,7 +49,7 @@ pub(crate) struct Graph {
     pub seed: u64,
 }
 
-impl Graph {
+impl LibrarySet {
     /// A library in each processor's slot, or one in the slot `all`, as
     /// the engine's rules take them.
     pub(crate) fn of(robot: Arc<crate::description::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, String> {
@@ -79,202 +79,34 @@ impl Graph {
     }
 }
 
-#[cfg(unix)]
-use std::{ffi::{c_char, CStr, CString}, os::unix::ffi::OsStrExt};
-
-#[cfg(unix)]
-#[cfg_attr(target_os = "linux", link(name = "dl"))]
-extern "C" {
-    fn dlopen(path: *const c_char, flags: i32) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlclose(handle: *mut c_void) -> i32;
-    fn dlerror() -> *const c_char;
-}
-
-#[cfg(unix)]
-fn loader_error() -> String {
-    unsafe {
-        let p = dlerror();
-        if p.is_null() {
-            "dynamic loader failure".into()
-        } else {
-            CStr::from_ptr(p).to_string_lossy().into_owned()
-        }
-    }
-}
-
-impl Library {
-    /// Load the file at `path`, which the user knows as `shown`; `refused` words
-    /// why the loader would not. A load that does not end within the limit of
-    /// [`stuck_library`] is left to its thread.
-    pub(crate) fn open(path: &Path, shown: &Path, refused: impl FnOnce(String) -> String) -> Result<Self, String> {
-        stuck_library::check()?;
-        // The wait below has a limit only on a thread that is ready.
-        stuck_library::ready_for_a_load();
-        let (done, loaded) = mpsc::channel();
-        let path = path.to_owned();
-        #[cfg(test)]
-        stuck_library::order::note("load");
-        std::thread::Builder::new()
-            .name("sweepersim-loader".into())
-            .spawn(move || done.send(Self::load(&path)))
-            .map_err(|e| e.to_string())?;
-        match loaded.recv_timeout(stuck_library::limit()) {
-            Ok(loaded) => loaded.map_err(refused),
-            Err(RecvTimeoutError::Timeout) => Err(stuck_library::declare_stuck_library(shown).to_owned()),
-            Err(RecvTimeoutError::Disconnected) => Err(refused("the loader thread ended".into())),
-        }
-    }
-}
-
-#[cfg(unix)]
-pub(crate) struct Library(*mut c_void);
-
-// SAFETY: a handle of the loader is good on any thread.
-#[cfg(unix)]
-unsafe impl Send for Library {}
-
-#[cfg(unix)]
-impl Library {
-    fn load(path: &Path) -> Result<Self, String> {
-        let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let name = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-        let handle = unsafe { dlopen(name.as_ptr(), 2) }; // RTLD_NOW | RTLD_LOCAL
-        if handle.is_null() {
-            Err(format!("{}: {}", path.display(), loader_error()))
-        } else {
-            Ok(Self(handle))
-        }
-    }
-
-    pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, String> {
-        unsafe {
-            dlerror();
-            let symbol = dlsym(self.0, name.as_ptr().cast());
-            if symbol.is_null() { Err(loader_error()) } else { Ok(symbol) }
-        }
-    }
-}
-
-#[cfg(windows)]
-pub(crate) struct Library(std::mem::ManuallyDrop<libloading::Library>);
-
-#[cfg(windows)]
-impl Library {
-    fn load(path: &Path) -> Result<Self, String> {
-        let path = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
-        // Only the libraries the user chose are loaded here.
-        unsafe { libloading::Library::new(&path) }.map(|library| Self(std::mem::ManuallyDrop::new(library)))
-            .map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, String> {
-        unsafe { self.0.get::<*mut c_void>(name) }.map(|s| *s)
-            .map_err(|e| format!("{}: {e}", String::from_utf8_lossy(name)))
-    }
-}
-
-impl Drop for Library {
-    fn drop(&mut self) {
-        if stuck_library::stuck_library().is_some() {
-            return;
-        }
-        #[cfg(unix)]
-        // SAFETY: the handle that load made, closed once.
-        unsafe {
-            dlclose(self.0);
-        }
-        #[cfg(windows)]
-        // SAFETY: dropped once, here.
-        unsafe {
-            std::mem::ManuallyDrop::drop(&mut self.0);
-        }
-    }
-}
-
 use crate::library_runner::{firmware::{self, Firmware, PORT_BYTES}, names::Sink};
-
-fn number<T: std::str::FromStr>(s: Option<&str>) -> Result<T, String> {
-    s.and_then(|s| s.parse().ok()).ok_or_else(|| "missing or invalid command argument".into())
-}
-
-fn finite(s: Option<&str>) -> Result<f64, String> {
-    let n: f64 = number(s)?;
-    if n.is_finite() { Ok(n) } else { Err("non-finite number".into()) }
-}
-
-/// The `lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH]
-/// [surface=PATH]` scene command.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SceneSpec {
-    pub width: usize,
-    pub height: usize,
-    pub cell: f64,
-    /// Start pose of the axle in scene metres and radians.
-    pub start: [f64; 3],
-    pub grid: String,
-    /// Step edge: floor to the right of A->B, within the tread, is missing.
-    pub edge: Option<[f64; 4]>,
-    /// Geometry beside the grid (see `ground`).
-    pub ground: crate::scene::geometry_files::GroundSpec,
-}
-
-impl SceneSpec {
-    pub(crate) fn room(&self) -> crate::world::Room<'_> {
-        crate::world::Room {
-            width: self.width,
-            height: self.height,
-            cell: self.cell,
-            at: self.start,
-            grid: &self.grid,
-            edge: self.edge,
-            ground: &self.ground,
-        }
-    }
-
-    pub(crate) fn parse(scene: &str) -> Result<Self, String> {
-        let (scene, ground) = crate::scene::geometry_files::GroundSpec::split(scene)?;
-        let mut words = scene.split_ascii_whitespace();
-        if words.next() != Some("lidar") { return Err("first stdin line must attach lidar".into()); }
-        let width: usize = number(words.next())?;
-        let height: usize = number(words.next())?;
-        let cell = finite(words.next())?;
-        let start = [finite(words.next())?, finite(words.next())?, finite(words.next())?];
-        let grid = words.next().ok_or("missing lidar grid")?.to_owned();
-        let edge = if let Some(ax) = words.next() {
-            Some([finite(Some(ax))?, finite(words.next())?, finite(words.next())?, finite(words.next())?])
-        } else { None };
-        if words.next().is_some() { return Err("extra lidar arguments".into()); }
-        Ok(Self { width, height, cell, start, grid, edge, ground })
-    }
-}
 
 /// The header of a recording: what a replay must know and what identifies
 /// the run.
-fn header(graph: &Graph, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, String> {
-    let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::fnv1a64(bytes));
-    let link = graph.link.as_ref().map_or_else(|| "off".into(), |l| {
+fn header(library_set: &LibrarySet, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, String> {
+    let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
+    let link = library_set.link.as_ref().map_or_else(|| "off".into(), |l| {
         format!("baud={},latency_us={},jitter_us={},seed={}", l.baud, l.latency_us, l.jitter_us, l.seed)
     });
-    let slots: Vec<&str> = graph.libraries.iter().map(|l| l.0.as_str()).collect();
+    let slots: Vec<&str> = library_set.libraries.iter().map(|l| l.0.as_str()).collect();
     let fixed = [
         ("engine", crate::VERSION.to_string()),
         ("step_ns", "1000000".into()),
-        ("robot", graph.robot.name.clone()),
-        ("robot_id", graph.robot.model.profile.to_string()),
+        ("robot", library_set.robot.name.clone()),
+        ("robot_id", library_set.robot.model.profile.to_string()),
         ("slots", slots.join(",")),
         ("link", link),
         ("from_step", spec.from_ms.to_string()),
     ];
     let mut header: Vec<(String, String)> = fixed.into_iter().map(|(key, value)| (key.into(), value)).collect();
-    for (name, _, path) in &graph.libraries {
+    for (name, _, path) in &library_set.libraries {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         header.push((format!("library.{name}"), hash(&bytes)));
     }
     if let Some(soc) = soc {
         header.push(("battery_soc".into(), soc.to_string()));
     }
-    header.extend(graph.identity.iter().map(|(key, value)| (key.to_string(), value.clone())));
+    header.extend(library_set.identity.iter().map(|(key, value)| (key.to_string(), value.clone())));
     Ok(header)
 }
 
@@ -384,7 +216,7 @@ struct Wires<'a> {
 
 pub(crate) mod replay;
 
-/// The native robot: its controller graph and the shared physics, advanced one
+/// The native robot: its firmware libraries and the shared physics, advanced one
 /// 1 ms control tick at a time by its owning thread. Virtual time is the
 /// tick count; nothing here reads the wall clock except the profile.
 pub(crate) struct Engine {
@@ -403,7 +235,7 @@ pub(crate) struct Engine {
     recorder: Option<crate::observe::telemetry::Recorder>,
     sensors: Sensors,
     seen: Sensors,
-    releases: [u64; 4],
+    releases: [u64; CAP_KEY + 1],
     ms: u64,
     rays: Vec<lidar::Ray>,
     /// The same rays as firmware is given them.
@@ -414,58 +246,58 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    /// Load the graph's libraries into a world, which records telemetry into
+    /// Load the set's libraries into a world, which records telemetry into
     /// `recorder`. `soc` is the pack's charge at time zero for the board model;
     /// `readouts` is where its physics publishes.
     pub(crate) fn open(
-        graph: &Graph,
+        library_set: &LibrarySet,
         scene: &SceneSpec,
         recorder: Option<crate::observe::telemetry::Recorder>,
         soc: Option<f64>,
         readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         // Two processors are wired to each other; one has nobody to talk to.
-        let link = match graph.libraries.len() {
-            2 => Some(graph.link.clone().unwrap_or_default()),
-            _ if graph.link.is_some() => return Err("one processor has no processor link".into()),
+        let link = match library_set.libraries.len() {
+            2 => Some(library_set.link.clone().unwrap_or_default()),
+            _ if library_set.link.is_some() => return Err("one processor has no processor link".into()),
             _ => None,
         };
         let mut processors = Vec::new();
-        for (slot, (processor, role, file)) in graph.libraries.iter().enumerate() {
-            let kept = graph.storage.as_ref().map(|dir| dir.join(format!("{processor}.bin")));
+        for (slot, (processor, role, file)) in library_set.libraries.iter().enumerate() {
+            let kept = library_set.storage.as_ref().map(|dir| dir.join(format!("{processor}.bin")));
             let initial = match &kept {
                 Some(kept) if kept.is_file() => std::fs::read(kept).map_err(|e| format!("persistent storage: {e}"))?,
                 _ => Vec::new(),
             };
             let seat = firmware::Seat {
-                robot: &graph.robot,
+                robot: &library_set.robot,
                 processor,
                 role: *role,
-                seed: graph.seed,
+                seed: library_set.seed,
                 step_ns: 1_000_000,
                 storage: &initial,
-                peer: link.as_ref().map(|link| (graph.libraries[1 - slot].0.as_str(), link.baud)),
+                peer: link.as_ref().map(|link| (library_set.libraries[1 - slot].0.as_str(), link.baud)),
             };
             processors.push(Firmware::start(file, &seat, kept)?);
         }
         let mut tape = None;
-        if let Some(spec) = &graph.record {
+        if let Some(spec) = &library_set.record {
             let robots: Vec<_> = processors.iter().map(Firmware::told).collect();
-            let written = tape.insert(Tape::open(spec, &header(graph, spec, soc)?, &robots)?);
+            let written = tape.insert(Tape::open(spec, &header(library_set, spec, soc)?, &robots)?);
             for (slot, firmware) in processors.iter().enumerate() {
                 written.storage(slot as u8, firmware.storage())?;
             }
         }
-        let mut engine = Self::world(&graph.robot, scene, recorder, processors, soc, readouts)?;
+        let mut engine = Self::assemble(&library_set.robot, scene, recorder, processors, soc, readouts)?;
         engine.tape = tape;
         engine.link = link.map(Link::new);
-        if graph.seed != 0 {
-            engine.world.reseed(graph.seed);
+        if library_set.seed != 0 {
+            engine.world.reseed(library_set.seed);
         }
         Ok(engine)
     }
 
-    fn world(
+    fn assemble(
         robot: &Arc<crate::description::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
         processors: Vec<Firmware>, soc: Option<f64>, readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
@@ -487,7 +319,7 @@ impl Engine {
             halted: [false; 2],
             robot: robot.clone(),
             spindle: lidar::Spindle::new(),
-            releases: [0; 4],
+            releases: [0; CAP_KEY + 1],
             ms: 0,
             rays: Vec::new(),
             beams: Vec::new(),
@@ -553,11 +385,12 @@ impl Engine {
         self.z_roll_pitch = [reply.z, reply.roll, reply.pitch];
     }
 
-    /// The robot's processor slots, the navigating one first.
+    /// The floor sensors' names, in the order of the cliff bits.
     pub(crate) fn floors(&self) -> Vec<String> {
         self.robot.floor_names()
     }
 
+    /// The robot's processor slots, the navigating one first.
     pub(crate) fn lanes(&self) -> Vec<String> {
         crate::description::lanes(&self.robot.processors)
     }
@@ -586,7 +419,7 @@ impl Engine {
             Part { part, fitted } => {
                 self.world.switches.fit(part, fitted);
             }
-            Cap { pressed } => self.releases[3] = if pressed { u64::MAX } else { 0 },
+            Cap { pressed } => self.releases[CAP_KEY] = if pressed { u64::MAX } else { 0 },
             other => self.world.disturb(other),
         }
         Ok(())
@@ -604,7 +437,7 @@ impl Engine {
             .collect()
     }
 
-    /// Frames sent since the last call, as JSON lines.
+    /// Bursts sent since the last call, as JSON lines.
     pub(crate) fn take_link_log(&mut self) -> Vec<String> {
         self.link.as_mut().map_or_else(Vec::new, Link::take_log)
     }
@@ -642,7 +475,7 @@ impl Engine {
         self.z_roll_pitch
     }
 
-    /// Hold panel key `index` (0..3 = A, B, C; 3 = LDS bumper) from the
+    /// Hold panel key `index` (0, 1, 2 = A, B, C; [`CAP_KEY`] = the turret cap switch) from the
     /// start of the next tick for `duration_ms`, replacing any hold.
     pub(crate) fn press(&mut self, index: usize, duration_ms: u64) -> Result<(), String> {
         let tick = self.ms * tick::PER_MS;
@@ -670,19 +503,21 @@ impl Engine {
         let end = tick + tick::PER_MS;
         let sensors = &mut self.sensors;
         sensors.tick = tick;
-        sensors.keys = (0..3).fold(0, |mask, i| mask | (((self.releases[i] > tick) as u32) << i));
-        sensors.lds_bumper = (self.releases[3] > tick) as u32;
+        sensors.keys = (0..CAP_KEY).fold(0, |mask, i| mask | (((self.releases[i] > tick) as u32) << i));
+        sensors.cap = (self.releases[CAP_KEY] > tick) as u32;
         if let Some(record) = &mut self.recorder {
             record.digital(tick, sensors.keys | (sensors.bumper << 3)
-                | (sensors.lds_bumper << 9) | (sensors.cliff << 12));
+                | (sensors.cap << 9) | (sensors.cliff << 12));
         }
         let began = Instant::now();
-        let view = self.board.sample(&self.world, sensors.cliff as u8, sensors.lds_bumper != 0);
+        let view = self.board.sample(&self.world, sensors.cliff as u8, sensors.cap != 0);
         if let Some(tape) = &mut self.tape {
             tape.begin(ms)?;
         }
+        let converting = Instant::now();
         self.beams.clear();
         beams(&self.rays, self.scanner, self.spindle.rpm, &mut self.beams)?;
+        let converted = converting.elapsed();
         let mut wires = Wires {
             link: self.link.as_mut(), tape: self.tape.as_mut(), tick, halted: self.halted,
             robot: &self.robot,
@@ -714,12 +549,11 @@ impl Engine {
         self.world.until(end, &self.board, &mut changes);
         self.board.note(&self.world, changes);
         let moved = Instant::now();
-        let observed = Instant::now();
         let profile = &mut self.profile;
         profile.ticks += 1;
         profile.physics += moved - decided;
-        profile.libraries += decided - began;
-        profile.lidar += observed - moved;
+        profile.libraries += decided - began - converted;
+        profile.lidar += converted;
         profile.rays += self.beams.len() as u64;
         self.ms = ms + 1;
         Ok(TickReport {
@@ -749,7 +583,7 @@ fn beams(
             return Err("invalid lidar measurement".into());
         }
         out.push(sweepersim_firmware::c::Ray {
-            time_ns: crate::library_runner::link::ns(ray.tick),
+            time_ns: tick::ns(ray.tick),
             bin: ray.bin as u32,
             scanner: 0,
             metres: ray.distance,

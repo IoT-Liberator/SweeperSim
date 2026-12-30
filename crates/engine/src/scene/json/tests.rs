@@ -57,7 +57,7 @@ fn magnetic_command_round_trips_with_all_geometry() {
     assert_eq!(ground.mesh, Some(dir.join("m")));
     assert_eq!(ground.surface, Some(dir.join("s")));
     assert_eq!(ground.soft, Some(dir.join("b")));
-    assert_eq!(crate::library_runner::engine::SceneSpec::parse(&command).unwrap().ground, *ground);
+    assert_eq!(crate::scene::command::SceneSpec::parse(&command).unwrap().ground, *ground);
     std::fs::remove_file(&file).unwrap();
 }
 

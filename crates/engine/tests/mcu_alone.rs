@@ -33,7 +33,7 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
     fs::write(&image, firmware).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let config = SessionConfig {
-        robot: RobotModel { id: "roborock_s50".into(), sdf: "builtin:roborock_s50".into(), model_config: None },
+        robot: RobotModel { id: "roborock_s50".into(), sdf: "builtin:roborock_s50".into() },
         scene: SceneConfig { asset: root.join("crates/engine/tests/fixtures/room.json"), start: StartPose::Dock },
         slots: [(SlotId("mcu".into()), SlotImage::Custom { artifacts: ImageArtifacts::Raw(image) })].into(),
         seed: 0,

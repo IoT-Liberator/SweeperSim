@@ -130,6 +130,19 @@ pub(crate) fn spawn_beside_load<T: Send + 'static>(
     Ok(handle)
 }
 
+/// Wait until `thread` has done its work; `None` if its result cannot be had.
+/// With a stuck library a thread that ends may never get through the loader, so
+/// only its work is waited for and not its end.
+pub(crate) fn join<T>(thread: JoinHandle<T>) -> Option<thread::Result<T>> {
+    if stuck_library().is_none() {
+        return Some(thread.join());
+    }
+    while !thread.is_finished() {
+        thread::sleep(Duration::from_millis(1));
+    }
+    None
+}
+
 /// What the threads of a test do about a load, in order. A thread started by one
 /// that is followed is followed too, and is late.
 #[cfg(test)]
@@ -169,16 +182,3 @@ pub(crate) mod order {
 
 #[cfg(test)]
 mod tests;
-
-/// Wait until `thread` has done its work; `None` if its result cannot be had.
-/// With a stuck library a thread that ends may never get through the loader, so
-/// only its work is waited for and not its end.
-pub(crate) fn join<T>(thread: JoinHandle<T>) -> Option<thread::Result<T>> {
-    if stuck_library().is_none() {
-        return Some(thread.join());
-    }
-    while !thread.is_finished() {
-        thread::sleep(Duration::from_millis(1));
-    }
-    None
-}

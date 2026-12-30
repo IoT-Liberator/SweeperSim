@@ -770,6 +770,7 @@ fn start<'a>(table: &'a c::Firmware, robot: &Robot) -> Result<Running<'a>, Strin
     };
     if state.is_null() || !said.is_empty() {
         if state.is_null() {
+            // A failed start has no state, so `stop` must not be called.
             std::mem::forget(running);
         }
         return Err(format!(

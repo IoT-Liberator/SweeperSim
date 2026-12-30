@@ -55,7 +55,7 @@ pub(super) const LINUX_TAP_HOLD: usize = 1 << 21;
 
 /// The Linux side's peripheral events, for an observer, in the shape of the
 /// MCU's events: `LINUX_EVENTS [[tick,channel,a,b],...]`, with `tick` in the
-/// MCU's 72 MHz clock (the MCU events' own, see [`LinuxTap::lines`]) and the
+/// MCU's 72 MHz clock (the MCU events' own, see [`LinuxTap::batches`]) and the
 /// channel numbers continuing those of [`Tap`]:
 /// 10 UART0 TX byte, the console as the guest wrote it (`a` the byte, `b` 0);
 /// 11 UART0 RX byte, what was typed for the guest

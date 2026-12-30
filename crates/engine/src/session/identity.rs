@@ -25,8 +25,8 @@ pub enum SessionRole {
     Independent,
 }
 
-/// A timeline revision. At creation this is zero; reset and restore increment
-/// it. Guest-initiated resets are events within the current generation.
+/// A timeline revision. At creation this is zero; reset increments it.
+/// Guest-initiated resets are events within the current generation.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Generation(pub u64);
 

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 license = "MIT OR Apache-2.0"
-description = "Models of the Allwinner R16 internal peripherals the OEM image uses: GIC, UARTs, PWM0 and register storage"
+description = "Models of the Allwinner R16 outside its cores: peripherals, timers, eMMC, ARISC and boot image reading"
 
 [dependencies]
 sweepersim-parts = { path = "../parts" }

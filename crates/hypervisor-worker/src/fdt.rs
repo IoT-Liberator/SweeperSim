@@ -356,11 +356,6 @@ mod tests {
         assert_eq!(word(12) + word(32), blob.len());
         assert_eq!(word(word(8) + word(36) - 4), END as usize);
     }
-}
-
-#[cfg(test)]
-mod tree_tests {
-    use super::*;
 
     #[test]
     fn a_tree_reads_back_what_it_wrote() {

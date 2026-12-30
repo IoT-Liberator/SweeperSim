@@ -18,7 +18,7 @@ pub use rooms::{room_labels, RoomLabel};
 pub use track::{Slip, Travel};
 pub use walls::Walls;
 
-/// An angle in (-π, π].
+/// An angle in [-π, π).
 pub fn wrap(angle: f64) -> f64 {
     let turn = std::f64::consts::TAU;
     (angle + turn / 2.0).rem_euclid(turn) - turn / 2.0

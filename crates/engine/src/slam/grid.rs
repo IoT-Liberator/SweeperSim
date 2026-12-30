@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+//! The occupancy grid the rays are drawn into, and the likelihood field made
+//! from its walls.
+
 use super::{Pose, Ray};
 
 pub const SIZE: usize = 1024;

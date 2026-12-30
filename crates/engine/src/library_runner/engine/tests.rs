@@ -8,18 +8,6 @@ fn room() -> String {
 }
 
 #[test]
-fn scene_command_round_trip() {
-    let scene = SceneSpec::parse("lidar 2 1 0.5 0.25 0.25 1.5 .. 0 1 2 1").unwrap();
-    assert_eq!((scene.width, scene.height, scene.cell), (2, 1, 0.5));
-    assert_eq!(scene.start, [0.25, 0.25, 1.5]);
-    assert_eq!(scene.edge, Some([0.0, 1.0, 2.0, 1.0]));
-    assert_eq!(SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap().edge, None);
-    for bad in ["", "step 123", "scene 1 1 1 0 0 0 .", "lidar 1 1 1 0 0 0", "lidar 1 1 1 0 0 0 . 1", "lidar 1 1 1 0 0 0 . 1 2 3 NaN", "lidar 1 1 1 0 0 0 . 1 2 3 4 5"] {
-        assert!(SceneSpec::parse(bad).is_err(), "{bad}");
-    }
-}
-
-#[test]
 fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
     for (id, count, missing) in [("roborock_s50", 360, 21)] {
         let robot = crate::description::resolve_value(id).unwrap().robot;
@@ -37,7 +25,7 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
             super::beams(batch, scanner, 0.0, &mut given).unwrap();
             assert_eq!(given.len(), batch.len());
             for (src, delivered) in batch.iter().zip(&given) {
-                assert_eq!(crate::library_runner::link::ns(src.tick), delivered.time_ns);
+                assert_eq!(crate::tick::ns(src.tick), delivered.time_ns);
                 if delivered.metres == 0. { misses += 1; }
                 assert_eq!(src.blocked, delivered.metres == 0.);
             }
@@ -68,8 +56,8 @@ fn firmware_engine(name: &str) -> (Engine, Arc<crate::description::Robot>) {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let spec = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0.3 {grid}")).unwrap();
-    let graph = Graph::of(robot.clone(), &[("all".to_string(), library.clone())]).unwrap();
-    let engine = Engine::open(&graph, &spec, None, None, Default::default()).unwrap();
+    let library_set = LibrarySet::of(robot.clone(), &[("all".to_string(), library.clone())]).unwrap();
+    let engine = Engine::open(&library_set, &spec, None, None, Default::default()).unwrap();
     std::fs::remove_file(library).unwrap();
     (engine, robot)
 }
@@ -80,9 +68,9 @@ fn the_live_row_has_the_boards_codes() {
     let robot = crate::description::s50().clone();
     let library = crate::library_runner::firmware::test_library("set_once");
     let spec = SceneSpec::parse(&room()).unwrap();
-    let graph = Graph::of(robot, &[("all".to_string(), library.clone())]).unwrap();
+    let library_set = LibrarySet::of(robot, &[("all".to_string(), library.clone())]).unwrap();
     let readouts: Arc<Readouts> = Default::default();
-    let mut engine = Engine::open(&graph, &spec, None, None, readouts.clone()).unwrap();
+    let mut engine = Engine::open(&library_set, &spec, None, None, readouts.clone()).unwrap();
     std::fs::remove_file(library).unwrap();
     for _ in 0..50 {
         engine.tick().unwrap();
@@ -140,9 +128,9 @@ fn a_halted_processor_drives_nothing_then_goes_on() {
 }
 
 /// The S50 with `library` in the slot of each processor.
-fn pair(library: &std::path::Path) -> Graph {
+fn pair(library: &std::path::Path) -> LibrarySet {
     let slots = ["ap", "mcu"].map(|slot| (slot.to_string(), library.to_path_buf()));
-    Graph::of(crate::description::s50().clone(), &slots).unwrap()
+    LibrarySet::of(crate::description::s50().clone(), &slots).unwrap()
 }
 
 /// One file in both slots: the navigating one prints what the motion one sends,
@@ -150,8 +138,8 @@ fn pair(library: &std::path::Path) -> Graph {
 #[test]
 fn two_libraries_talk_through_their_ports() {
     let library = crate::library_runner::firmware::test_library("talk");
-    let graph = pair(&library);
-    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None, None, Default::default()).unwrap();
+    let library_set = pair(&library);
+    let mut engine = Engine::open(&library_set, &SceneSpec::parse(&room()).unwrap(), None, None, Default::default()).unwrap();
     std::fs::remove_file(library).unwrap();
     let mut printed = Vec::new();
     for ms in 0..60 {
@@ -167,10 +155,10 @@ fn two_libraries_talk_through_their_ports() {
 fn a_recording_of_firmware_replays() {
     let library = crate::library_runner::firmware::test_library("talk");
     let file = library.with_extension("rec");
-    let mut graph = pair(&library);
-    graph.record =
+    let mut library_set = pair(&library);
+    library_set.record =
         Some(crate::host::RecordInputs { path: file.clone(), from_ms: 0, to_ms: None, max_bytes: 1 << 20, slot: None });
-    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None, None, Default::default()).unwrap();
+    let mut engine = Engine::open(&library_set, &SceneSpec::parse(&room()).unwrap(), None, None, Default::default()).unwrap();
     for _ in 0..60 {
         engine.tick().unwrap();
     }

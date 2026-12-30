@@ -2,6 +2,7 @@
 //! What the apps draw a robot from: the mesh files beside its description,
 //! else a mesh made from the description's collision shapes. The apps read no
 //! mesh files themselves.
+use crate::abi::WriteFn;
 use crate::messages::Message;
 use crate::description::{self, mesh_from_shapes};
 use crate::session::Removable;
@@ -109,8 +110,6 @@ pub fn scene_drawing(path: &Path) -> Result<Mesh, String> {
     Mesh::read(folder, 0, &[])
 }
 
-type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
-
 /// Hands over a model: first a JSON text with `profile`, `radius`, `height`,
 /// `rpm`, `fitted` (the ids of the removable parts on as a run starts),
 /// `fault` (text or null) and `meshes`, the robot's and then, where
@@ -126,7 +125,7 @@ type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 pub unsafe extern "C" fn sweepersim_native_view_model_v1(
     description: *const c_char,
     station: *const c_char,
-    output: Option<Output>,
+    output: Option<WriteFn>,
     user: *mut c_void,
 ) -> i32 {
     let Some(output) = output else { return 1 };
@@ -190,7 +189,7 @@ fn give_files(mesh: &Mesh, give: &impl Fn(&[u8])) {
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_drawing_v1(
     path: *const c_char,
-    output: Option<Output>,
+    output: Option<WriteFn>,
     user: *mut c_void,
 ) -> i32 {
     let Some(output) = output else { return 1 };

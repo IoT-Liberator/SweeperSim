@@ -592,7 +592,7 @@ impl AppSession {
             }
             // Libraries take an input at their next tick.
             let state = self.info()?.state;
-            let waits = state == SessionState::Running || (state == SessionState::Paused && info.mode != RunMode::Native);
+            let waits = state == SessionState::Running || (state == SessionState::Paused && info.mode != RunMode::FirmwareLibraries);
             if !waits || begun.elapsed() > ANSWER {
                 return Ok(());
             }

@@ -339,7 +339,7 @@ impl Lidar {
         let (spin, next) = (self.spin(), (bin + 1) % bins);
         let first = self.sensor.beam_angle_at(0.0, bin, spin);
         let step = self.sensor.beam_angle_at(0.0, next, spin) - first;
-        let step = (step + std::f64::consts::PI).rem_euclid(TAU) - std::f64::consts::PI;
+        let step = crate::derived::wrap(step);
         Some(Head { angle: first + (at - bin as f64) * step, rpm: spin * 60.0 / TAU, spinning: spin > 0.0, bin: at, bins })
     }
 
@@ -383,7 +383,7 @@ impl Lidar {
     pub(crate) fn ahead(&self) -> Ray {
         let off = |bin: u64| {
             let a = self.sensor.beam_angle_at(0.0, bin, self.spin());
-            (a + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0
+            crate::derived::wrap(a)
         };
         let bin = (0..self.sensor.bins).min_by(|&a, &b| off(a).abs().total_cmp(&off(b).abs())).unwrap_or(0);
         self.sample(self.tick, bin, self.scanner, &self.placed)

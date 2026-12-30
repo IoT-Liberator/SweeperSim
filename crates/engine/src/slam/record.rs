@@ -7,7 +7,7 @@
 //! writes; it never feeds anything back into the run. [`read`] parses a
 //! recording into typed records.
 
-
+use super::LDS_SLOTS;
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 use std::collections::{BTreeMap, VecDeque};
 use crate::processor::allwinner_r16::AP_CLOCK;
@@ -19,7 +19,6 @@ pub const MAGIC: &str = "# slam-record v1";
 pub const PACKET: usize = 22;
 const SYNC: u8 = 0xfa;
 const FIRST_SLOT: u8 = 0xa0;
-const SLOTS: u8 = 90;
 /// MCU ticks per AP tick (72 MHz against 24 MHz).
 const RATIO: i128 = AP_CLOCK.tick(1) as i128;
 /// Pose samples kept for interpolation.
@@ -115,7 +114,7 @@ impl Dataset {
     }
 }
 
-// ── Packet codec (the wire layout of `linux::encode_lds`) ──────────
+// ── Packet codec (the wire layout of `linux::lds::encode_lds`) ──────────
 
 /// Decode a 22-byte packet's fields. Does not check the checksum.
 pub fn decode_packet(raw: &[u8; PACKET], tick: u64, sim: [i64; 4]) -> Result<LdsPacket, String> {
@@ -123,7 +122,7 @@ pub fn decode_packet(raw: &[u8; PACKET], tick: u64, sim: [i64; 4]) -> Result<Lds
         return Err(format!("packet starts with {:#04x}, not 0xfa", raw[0]));
     }
     let slot = raw[1].wrapping_sub(FIRST_SLOT);
-    if slot >= SLOTS {
+    if slot >= LDS_SLOTS {
         return Err(format!("packet index byte {:#04x} is outside 0xa0..=0xf9", raw[1]));
     }
     let word = |at: usize| u16::from_le_bytes([raw[at], raw[at + 1]]);
@@ -342,7 +341,7 @@ impl<W: Write> Recorder<W> {
         let (ta, pa) = self.poses[at - 1];
         let (tb, pb) = self.poses[at];
         let f = (mcu_tick - i128::from(ta)) as f64 / (i128::from(tb) - i128::from(ta)) as f64;
-        let turn = (pb[2] - pa[2] + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        let turn = crate::derived::wrap(pb[2] - pa[2]);
         Some(([pa[0] + f * (pb[0] - pa[0]), pa[1] + f * (pb[1] - pa[1]), pa[2] + f * turn], false))
     }
 
@@ -537,7 +536,7 @@ fn parse_lds(f: &mut Fields) -> Result<LdsPacket, String> {
     f.end()?;
     let raw: [u8; PACKET] = raw.try_into().map_err(|_| format!("raw is not {PACKET} bytes"))?;
     let packet = LdsPacket { tick, slot, speed_q6, samples: samples.try_into().unwrap(), checksum, sim_sample_ticks, raw };
-    if encode_packet(&packet) != raw || slot >= SLOTS {
+    if encode_packet(&packet) != raw || slot >= LDS_SLOTS {
         return Err("fields disagree with the raw bytes".into());
     }
     Ok(packet)

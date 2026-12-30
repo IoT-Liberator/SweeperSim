@@ -61,7 +61,7 @@ fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>)
 
 /// A robot with a station of its own starts a session seated on the scene's,
 /// unless the caller places it.
-pub(crate) fn seat(spec: &mut crate::library_runner::engine::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
+pub(crate) fn seat(spec: &mut crate::scene::command::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
     let at = spec.ground.dock.as_ref().filter(|_| matches!(start, StartPose::Dock)).map(|dock| dock.at);
     let seated = seated_start(robot.station, robot.contacts_ahead_m, at)
         .map_err(|detail| SessionError::InvalidArgument { detail })?;
@@ -82,11 +82,11 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
         floor_sensors: robot.floor_names(),
-        wall_follow: crate::library_runner::names::wall_sensor(robot),
-        imu: crate::library_runner::names::imu(robot),
+        wall_follow: crate::library_runner::names::has_wall_sensor(robot),
+        imu: crate::library_runner::names::has_imu(robot),
         battery: robot.charging.is_some(),
-        charging: crate::library_runner::names::contacts(robot),
-        dock_ir: crate::library_runner::names::receivers(robot),
+        charging: crate::library_runner::names::has_contacts(robot),
+        dock_ir: crate::library_runner::names::has_receivers(robot),
         removable_parts: robot.removable_parts().collect(),
         cap_switch: robot.model.lds_cap_trigger.is_some(),
         wheel_currents: robot.model.wheel_motor.is_some(),
@@ -139,7 +139,7 @@ pub fn robot_model(value: Option<&str>) -> Result<RobotModel, String> {
 }
 
 pub(super) fn model_of(selected: &crate::description::Selected) -> RobotModel {
-    RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source), model_config: None }
+    RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source) }
 }
 
 fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {

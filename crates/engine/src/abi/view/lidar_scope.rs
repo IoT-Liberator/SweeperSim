@@ -40,7 +40,7 @@ pub struct Bench {
     position: Option<(f64, f64)>,
 }
 #[repr(C)]
-pub struct Scan {
+pub struct Scope {
     abi: u32,
     size: u32,
     count: u32,
@@ -70,13 +70,13 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     y: f64,
     rays: *const Ray,
     count: u32,
-    out: *mut Scan,
+    out: *mut Scope,
 ) -> i32 {
     let Some(b) = handle.as_mut() else {
         return -1;
     };
     if out.is_null()
-        || (*out).size < size_of::<Scan>() as u32
+        || (*out).size < size_of::<Scope>() as u32
         || mode > 2
         || (mode != 2 && !(x.is_finite() && y.is_finite()))
         || (count != 0 && rays.is_null())
@@ -132,9 +132,9 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     } else if !b.rays.is_empty() {
         flags |= LAST;
     }
-    out.write(Scan {
+    out.write(Scope {
         abi: 1,
-        size: size_of::<Scan>() as u32,
+        size: size_of::<Scope>() as u32,
         count: b.rays.len() as u32,
         hits,
         last: last as u32,

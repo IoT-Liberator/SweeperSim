@@ -126,7 +126,7 @@ impl Finder {
 }
 
 fn turn(from: f64, to: f64) -> f64 {
-    (to - from + PI).rem_euclid(2.0 * PI) - PI
+    crate::derived::wrap(to - from)
 }
 
 fn way(from: Pose, to: Pose) -> f64 {

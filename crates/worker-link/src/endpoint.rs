@@ -8,7 +8,6 @@
 //! can coexist in one process.
 
 use crate::layout::{state, HeaderInit, Layout, LayoutError, Profile, Region, ABI_MAJOR, ABI_MINOR};
-// `Region` is a view with no lifetime of its own; it never leaves this module.
 use crate::proto::{caps, op, status, Envelope, Payload};
 use crate::ring::{Consumer, Drainer, Event, Producer, Pusher};
 use crate::shm::{self, Mapping};
@@ -198,6 +197,7 @@ pub struct Host {
     tx: Consumer<'static>,
     rx: Producer<'static>,
     channel: Channel,
+    /// A view with no lifetime of its own; it never leaves this module.
     region: Region,
     stdin: Option<ChildStdin>,
     _stdout: Option<ChildStdout>,
@@ -221,8 +221,8 @@ pub struct Host {
     map: Arc<Mapping>,
 }
 
-// Preserve the two existing CLI spellings. WaitOnAddress cannot cross
-// process boundaries and the stdin pipe is reserved for host liveness.
+// Every `--wake` value means events here: WaitOnAddress cannot cross process
+// boundaries, and the stdin pipe is reserved for host liveness.
 #[cfg(windows)]
 fn windows_channel(session: u64, host: bool) -> Result<Channel, IpcError> {
     crate::wake::windows_events::Events::pair(session, host)

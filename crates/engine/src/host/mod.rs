@@ -165,7 +165,7 @@ impl EngineHost {
         let filled = config.slots.iter().map(|(slot, image)| (slot.0.as_str(), kind_of(image))).collect();
         check_set(&choice.robot, &filled)?;
         let Some(mode) = config.mode() else { return invalid("no processor slot is filled") };
-        if mode != RunMode::Native && config.libraries != LibraryOptions::default()
+        if mode != RunMode::FirmwareLibraries && config.libraries != LibraryOptions::default()
         {
             return unsupported("create", "link, storage and recordings belong to sessions of firmware libraries");
         }
@@ -180,14 +180,14 @@ impl EngineHost {
         }
         existing(&config.scene.asset, "scene")?;
         let command = scene_command(&config.scene.asset, &config.scene.start)?;
-        let mut spec = crate::library_runner::engine::SceneSpec::parse(&command)
+        let mut spec = crate::scene::command::SceneSpec::parse(&command)
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
         seat(&mut spec, robot, &config.scene.start)?;
         let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
-        let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone(), objects: Vec::new() });
+        let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone() });
         let slot = |name: &str| &config.slots[&SlotId(name.into())];
         match mode {
-            RunMode::Native => {
+            RunMode::FirmwareLibraries => {
                 let library = |name: &str| -> SessionResult<PathBuf> {
                     let SlotImage::FirmwareLibrary { path } = slot(name) else { unreachable!() };
                     existing(path, &format!("{name} library"))?;
@@ -199,7 +199,7 @@ impl EngineHost {
                     Some(_) => return invalid("native samples are whole milliseconds"),
                 };
                 options::check(&choice.robot, config)?;
-                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::fnv1a64(bytes));
+                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
                     .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
                 let identity = vec![
@@ -211,23 +211,23 @@ impl EngineHost {
                 let selected = Arc::new(choice.robot);
                 let capabilities = native_for(&selected);
                 let libraries = config.slots.keys().map(|slot| Ok((slot.0.clone(), library(&slot.0)?))).collect::<SessionResult<Vec<_>>>()?;
-                let mut graph = crate::library_runner::engine::Graph::of(selected, &libraries)
+                let mut library_set = crate::library_runner::engine::LibrarySet::of(selected, &libraries)
                     .map_err(|detail| SessionError::InvalidArgument { detail })?;
                 if let Some(link) = &config.libraries.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
-                    if let Err(detail) = graph.join(link.clone()) {
+                    if let Err(detail) = library_set.join(link.clone()) {
                         return unsupported("create", detail);
                     }
                 }
-                graph.storage = config.libraries.storage.clone();
-                graph.seed = config.seed;
-                graph.record = config.libraries.record.clone();
-                graph.identity = identity;
+                library_set.storage = config.libraries.storage.clone();
+                library_set.seed = config.seed;
+                library_set.record = config.libraries.record.clone();
+                library_set.identity = identity;
                 let battery_soc = config.battery_soc;
                 let initial = crate::robot_classes::library_clock(0, &processors);
-                let class = class_of(graph.robot.board.as_deref());
+                let class = class_of(library_set.robot.board.as_deref());
                 let setup = move |readouts| crate::robot_classes::Setup {
-                    processors: crate::robot_classes::Processors::Libraries(graph.clone()),
+                    processors: crate::robot_classes::Processors::Libraries(library_set.clone()),
                     scene: spec.clone(),
                     end: None,
                     sample_ms,
@@ -261,7 +261,7 @@ impl EngineHost {
                 let robot = Arc::new(choice.robot);
                 self.build_images(config, robot, mode, spec, scene_state, start, attach.robot_map.clone())
             }
-            RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
+            RunMode::VendorImages | RunMode::OwnImages | RunMode::RegisterLibraries => {
                 let map = attach.robot_map.clone();
                 self.build_emulated(config, Arc::new(choice.robot), mode, spec, command, start, scene_state, processors, map)
             }
@@ -274,7 +274,7 @@ impl EngineHost {
         config: &SessionConfig,
         robot: Arc<Robot>,
         mode: RunMode,
-        spec: crate::library_runner::engine::SceneSpec,
+        spec: crate::scene::command::SceneSpec,
         scene_state: Arc<SceneState>,
         start: Pose,
         robot_map: MapRequest,
@@ -357,7 +357,7 @@ impl EngineHost {
         config: &SessionConfig,
         robot: Arc<Robot>,
         mode: RunMode,
-        spec: crate::library_runner::engine::SceneSpec,
+        spec: crate::scene::command::SceneSpec,
         scene: String,
         start: Pose,
         scene_state: Arc<SceneState>,
@@ -504,7 +504,7 @@ impl EngineHost {
             detail: "session identifiers exhausted".into(),
         })?;
         let initial = match built.mode {
-            RunMode::Native => crate::robot_classes::library_clock(0, &built.processors),
+            RunMode::FirmwareLibraries => crate::robot_classes::library_clock(0, &built.processors),
             _ => at_time_zero(),
         };
         let handle = Arc::new(Handle::new(HandleParts {

@@ -12,8 +12,8 @@ use crate::{
     host::{McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_MOVES, MCU_READY, MCU_VERSION},
     observe::readouts::Readouts,
     processor::{Inspect, Inspected, Processor},
-    robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
-    library_runner::{engine::SceneSpec, names::changed},
+    robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, RunningRobot, Setup},
+    library_runner::names::changed, scene::command::SceneSpec,
     physics::disturbances::Disturbance,
     robot_classes::roborock_s50::linux::{McuLines, Report},
     processor::allwinner_r16::AP_CLOCK,
@@ -377,7 +377,7 @@ impl Alone {
     }
 }
 
-impl Robot for Alone {
+impl RunningRobot for Alone {
     /// An app's bench counts in ticks, a session in milliseconds.
     fn step(&self) -> u64 {
         match self.bench.is_some() {

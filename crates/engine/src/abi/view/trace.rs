@@ -2,6 +2,7 @@
 //! Shared capture policy for native trace viewers. Each viewer keeps one
 //! display cache, with stable absolute IDs assigned here. No second 2M-row
 //! copy or platform-dependent wire layout is needed. See view-trace.h.
+use crate::tick;
 use std::{ffi::c_void, fmt::Write, mem::size_of, ptr, slice, str};
 
 type Event = [u64; 4];
@@ -111,6 +112,8 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_push_v1(
     n as i32
 }
 
+/// The analyzer's names in its CSV, at the number a pin row has for its
+/// channel: the order of the S50 class's pin channels, counted from 1.
 const CHANNELS: [&str; 15] = [
     "",
     "USART1 TX",
@@ -153,7 +156,7 @@ const EVENTS_HEADER: &str = "tick,time_ms,channel,data,secondary\n";
 /// that was not recorded from `tick` on, `value` the tick at which recording
 /// began again, 0 while it has not.
 fn event_row(text: &mut String, format: u32, [tick, ch, a, b]: Event) -> bool {
-    if ch > 14 {
+    if ch >= CHANNELS.len() as u64 {
         return false;
     }
     let name = match (format, ch) {
@@ -161,7 +164,7 @@ fn event_row(text: &mut String, format: u32, [tick, ch, a, b]: Event) -> bool {
         (0, 4) => "SPI2",
         _ => CHANNELS[ch as usize],
     };
-    let _ = write!(text, "{tick},{:.6},{name},", tick as f64 / 72000.);
+    let _ = write!(text, "{tick},{:.6},{name},", tick as f64 / tick::PER_MS as f64);
     if ch == 0 {
         if a > 0 {
             let _ = write!(text, "{a}");

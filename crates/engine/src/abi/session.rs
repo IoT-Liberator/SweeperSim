@@ -2,6 +2,7 @@
 //! Open, command, read and close: a session as an app drives it through C,
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
+use super::{WriteFn, FAILED, OK, PANIC};
 use crate::{
     host::{AppSession, HostSettings, Recording, RunState, Taken},
     session::*,
@@ -18,9 +19,6 @@ use std::{
     ptr,
 };
 
-const OK: c_int = 0;
-const FAILED: c_int = 1;
-const PANIC: c_int = -1;
 const READ_POSES: u32 = 2;
 const READ_TRAIL: u32 = 3;
 const READ_SIGNALS: u32 = 4;
@@ -43,8 +41,6 @@ const READ_REPORTS: u32 = 20;
 const READ_DERIVED: u32 = 21;
 const READ_CLOUD: u32 = 22;
 const PANICKED: &str = "the engine panicked";
-
-type WriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 /// # Safety
 /// `text` is null or a NUL-terminated string.
@@ -146,7 +142,7 @@ fn open(config: &Value) -> Result<AppSession, String> {
         shim_dir: optional("shim_dir"),
         unicorn_worker: optional("unicorn_worker"),
     };
-    let record = recording(config, session.mode() != Some(RunMode::Native))?;
+    let record = recording(config, session.mode() != Some(RunMode::FirmwareLibraries))?;
     let events = descriptor(config, "events_descriptor")?;
     let session = AppSession::open(session, host, record)?;
     if let Some(file) = events {

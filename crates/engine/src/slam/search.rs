@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+//! The search for the offset at which a turn's rays fit the field best, and the
+//! tests that refuse it.
+
 use super::{
     grid::{Field, CELL},
     Pose, Ray,

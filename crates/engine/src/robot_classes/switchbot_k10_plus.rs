@@ -16,7 +16,7 @@ mod session;
 mod tests;
 mod wiring;
 
-use super::{library::LibraryRobot, Class, ClassOptions, CommandLink, Processors, Robot as Session, SessionOption, Setup};
+use super::{library::LibraryRobot, Class, ClassOptions, CommandLink, Processors, RunningRobot, SessionOption, Setup};
 use crate::{
     session::{SlotId, SlotImage},
     observe::{latest_io, readouts::Readouts},
@@ -50,7 +50,7 @@ fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption]
     &[SessionOption::Seed, SessionOption::SampleInterval]
 }
 
-fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
+fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
     if !matches!(setup.options, ClassOptions::None) {
         return Err("this robot takes no option of the S50's board".into());
     }
@@ -113,6 +113,7 @@ pub(crate) struct Power {
     pub charging: bool,
 }
 
+/// The K10+'s processor, wired into its body in a room.
 pub(crate) struct SwitchbotK10Plus {
     chip: Box<dyn Processor>,
     wiring: Wiring,
@@ -260,7 +261,7 @@ impl SwitchbotK10Plus {
         changes.extend(class.world.start(0, &driven));
         changes.extend(class.world.enter(0, surveyed, &driven));
         class.show(changes);
-        class.pack();
+        class.show_pack_voltage();
         Ok(class)
     }
 
@@ -511,7 +512,7 @@ impl SwitchbotK10Plus {
                     level(chip, w.dock_supply, contact);
                     let station_v = self.world.charging.as_ref().map_or(0.0, |c| c.battery.input_v);
                     chip.set(w.dock_voltage, Value::Numbers(vec![station_v / w.dock_divider]));
-                    self.pack();
+                    self.show_pack_voltage();
                 }
                 Change::Span => {
                     if let Some((_, accel, gyro)) = self.world.imu() {
@@ -533,7 +534,7 @@ impl SwitchbotK10Plus {
     }
 
     /// The pack's voltage behind its divider.
-    fn pack(&mut self) {
+    fn show_pack_voltage(&mut self) {
         if let Some(volts) = self.world.charging.as_ref().map(|c| c.battery.terminal_v) {
             self.chip.set(self.wiring.pack_voltage, Value::Numbers(vec![volts / self.wiring.pack_divider]));
         }

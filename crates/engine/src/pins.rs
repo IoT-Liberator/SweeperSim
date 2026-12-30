@@ -16,7 +16,8 @@ pub struct Sensors {
     pub bumper: u32,
     pub cliff: u32,
     pub keys: u32,
-    pub lds_bumper: u32,
+    /// The turret cap switch, 1 while pressed.
+    pub cap: u32,
 }
 
 /// `Board::flags`.

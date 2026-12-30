@@ -9,7 +9,7 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
-use crate::{library_runner::engine::SceneSpec, physics, world::{Outputs, World}};
+use crate::{scene::command::SceneSpec, physics, world::{Outputs, World}};
 use std::fmt::Write as _;
 
 /// The pose as a trace prints it: x and y to the micrometre, yaw to

@@ -5,7 +5,7 @@
 use crate::messages::Message;
 use crate::library_runner::loaded::Loaded;
 use std::path::{Path, PathBuf};
-use sweepersim_firmware::recording::{Recording};
+use sweepersim_firmware::recording::Recording;
 
 /// The first output that is not what was recorded.
 #[derive(Clone, Debug, PartialEq)]

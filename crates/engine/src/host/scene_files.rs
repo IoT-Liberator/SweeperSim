@@ -56,7 +56,7 @@ pub(super) fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<St
 pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> {
     let invalid_scene = |detail: String| SessionError::InvalidArgument { detail };
     let command = scene_command(asset, &StartPose::Dock)?;
-    let spec = crate::library_runner::engine::SceneSpec::parse(&command).map_err(invalid_scene)?;
+    let spec = crate::scene::command::SceneSpec::parse(&command).map_err(invalid_scene)?;
     let read = |placed: crate::dock::Placement| {
         let text = std::fs::read_to_string(&placed.file);
         text.map(|text| (text, placed.at)).map_err(|e| invalid_scene(format!("dock {}: {e}", placed.file.display())))

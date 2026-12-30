@@ -6,7 +6,7 @@
 use super::{scene_berth, scene_command, rows::DerivedRow};
 use crate::{
     derived::{Berth, FloorPlan, Slip, Travel},
-    library_runner::engine::SceneSpec,
+    scene::command::SceneSpec,
     session::SessionConfig,
 };
 

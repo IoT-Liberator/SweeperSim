@@ -382,7 +382,6 @@ impl Handle {
         let scene = Arc::new(SceneState {
             revision: 0,
             config: parts.config.scene.clone(),
-            objects: Vec::new(),
         });
         let (clock, pace) = (parts.initial.clone(), parts.config.pace);
         let shared = Arc::new(Shared::new(key, clock, scene.clone(), parts.start, pace, &parts.processors, limit));

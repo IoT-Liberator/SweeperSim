@@ -5,7 +5,7 @@
 //! the library: it is loaded at the start that uses it, on the thread that
 //! calls it.
 
-use super::engine::Library;
+use super::dynamic_library::Library;
 use crate::messages::Message;
 use std::ffi::c_char;
 use std::path::{Path, PathBuf};

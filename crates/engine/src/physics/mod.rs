@@ -43,6 +43,7 @@ use std::thread::{self, JoinHandle};
 mod protocol;
 mod readings;
 mod worker;
+mod step_events;
 mod room;
 mod spare;
 #[cfg(test)]

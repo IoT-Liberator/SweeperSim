@@ -25,14 +25,14 @@ const NS: u128 = 1_000_000_000;
 pub type Chip = Arc<Mutex<Rk3308>>;
 
 /// The chip on the machine's bus, in the machine's counter ticks.
-struct Board {
+struct ChipBus {
     chip: Chip,
     hz: u64,
     /// The last access was to a pad and changed nothing else.
     quiet: bool,
 }
 
-impl Board {
+impl ChipBus {
     fn chip(&self) -> MutexGuard<'_, Rk3308> {
         self.chip.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -61,7 +61,7 @@ impl Board {
     }
 }
 
-impl Bus for Board {
+impl Bus for ChipBus {
     fn read(&mut self, address: u64, size: u8, now: u64) -> Option<u64> {
         self.access(address, now, |chip| chip.read(address, size).map(u64::from))
     }
@@ -115,7 +115,7 @@ pub fn attach<V: Vcpu>(machine: &mut Machine<V>) -> Chip {
     let chip = Chip::default();
     boot_loader(&mut chip.lock().unwrap_or_else(|e| e.into_inner()));
     let hz = machine.hz();
-    machine.attach(Box::new(Board {
+    machine.attach(Box::new(ChipBus {
         chip: chip.clone(),
         hz,
         quiet: false,
