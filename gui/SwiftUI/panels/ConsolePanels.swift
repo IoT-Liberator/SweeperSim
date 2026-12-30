@@ -2,37 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// The two consoles of the bottom dock: Linux UART0 with its command field,
-/// and STM32 USART1, which is read-only. Both take the window's light or dark
-/// appearance; the line colours are the dark variants in light mode.
-private enum LineColors {
-  static let warning = adaptive(0xB45309, 0xFFB568)
-  static let good = adaptive(0x0E7A35, 0x6FE8B8)
-  static let bus = adaptive(0x0E6F8A, 0x5FD8FF)
-  static let info = adaptive(0x1B5FB8, 0x8CD9FF)
-  static let led = adaptive(0x7A5B00, 0xE6D980)
-
-  static func linux(_ line: String) -> Color {
-    if line.localizedCaseInsensitiveContains("fail") || line.contains("R16_ERROR")
-      || line.hasPrefix("MCU_RESET")
-    { return warning }
-    if line.hasPrefix("R16_OK") || line.hasPrefix("MCU_VERSION_OK")
-      || line.contains("RoboController started")
-    { return good }
-    if line.hasPrefix("UART2") || line.hasPrefix("LDS_") { return bus }
-    return .primary
-  }
-
-  static func mcu(_ line: String) -> Color {
-    if line.localizedCaseInsensitiveContains("error") || line.localizedCaseInsensitiveContains("fail") {
-      return warning
-    }
-    if line.hasPrefix("OK") || line.hasPrefix("VERSION") { return good }
-    if line.hasPrefix("LED_PWM") { return led }
-    return info
-  }
-}
-
 /// A scrolling, selectable log that follows the newest line until the user
 /// scrolls up, and follows again when they scroll back to the end.
 struct ConsoleLog: View {
@@ -40,7 +9,6 @@ struct ConsoleLog: View {
   /// The number of lines ever received; the first shown line is `revision - lines.count`.
   let revision: Int
   let placeholder: String
-  let color: (String) -> Color
 
   @State private var position = ScrollPosition(edge: .bottom)
   @State private var follow = true
@@ -55,7 +23,7 @@ struct ConsoleLog: View {
         let first = revision - lines.count
         ForEach(first..<revision, id: \.self) { index in
           let line = lines[index - first]
-          Text(verbatim: line).foregroundStyle(color(line)).id(index)
+          Text(verbatim: line).id(index)
         }
       }
       .textSelection(.enabled)
@@ -131,7 +99,7 @@ struct LinuxConsolePanel: View {
       .padding(.horizontal, 10).frame(height: 30)
       ConsoleLog(
         lines: run.log, revision: run.logRevision,
-        placeholder: placeholder, color: LineColors.linux)
+        placeholder: placeholder)
       // A console that takes nothing has no field to type into.
       if run.consoleTakesInput || run.isBench {
         HStack(spacing: 8) {
@@ -159,7 +127,7 @@ struct McuConsolePanel: View {
       .padding(.horizontal, 10).frame(height: 30)
       ConsoleLog(
         lines: run.mcuLog, revision: run.mcuLogRevision,
-        placeholder: run.hasBoard ? (run.running ? L.consoleWaiting : L.consoleEmpty) : L.sensorValueNoSignal, color: LineColors.mcu)
+        placeholder: run.hasBoard ? (run.running ? L.consoleWaiting : L.consoleEmpty) : L.sensorValueNoSignal)
       // The MCU's port, which only its console has.
       if run.motorController {
         HStack(spacing: 6) {
