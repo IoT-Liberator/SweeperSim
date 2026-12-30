@@ -55,6 +55,7 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on
 | `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
 | `crates/firmware` | The firmware interface: the C headers, their types, a safe Rust layer, the recording format and the register library's types. The engine and firmware are both built against it. |
 | `crates/cortexsim-core` | Vendored Cortex-M interpreter and peripheral models for the STM32F103. See [upstream and local changes](../crates/cortexsim-core/UPSTREAM.md). |
+| `crates/gic` | The GICv2 interrupt controller that both application processors have. |
 | `crates/chip-allwinner-r16` | The application processor's peripherals. |
 | `crates/chip-rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
 | `crates/rockchip-nand` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |

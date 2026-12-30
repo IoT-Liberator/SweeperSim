@@ -8,6 +8,7 @@ members = [
     "crates/cpu",
     "crates/engine",
     "crates/firmware",
+    "crates/gic",
     "crates/hypervisor-worker",
     "crates/licences",
     "crates/parts",

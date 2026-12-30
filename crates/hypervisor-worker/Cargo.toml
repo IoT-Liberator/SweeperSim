@@ -8,7 +8,7 @@ description = "Runs an ARM guest on the host's hypervisor (Hypervisor.framework,
 
 [dependencies]
 sweepersim-cpu = { path = "../cpu" }
-sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
+sweepersim-gic = { path = "../gic" }
 sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
 sweepersim-worker-link = { path = "../worker-link" }
 sweepersim-parts = { path = "../parts" }

@@ -1177,6 +1177,7 @@ dependencies = [
 name = "sweepersim-chip-allwinner-r16"
 version = "0.1.0"
 dependencies = [
+ "sweepersim-gic",
  "sweepersim-parts",
  "sweepersim-worker-link",
 ]
@@ -1214,6 +1215,10 @@ dependencies = [
 
 [[package]]
 name = "sweepersim-firmware"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-gic"
 version = "0.1.0"
 
 [[package]]

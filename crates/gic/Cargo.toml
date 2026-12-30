@@ -1,0 +1,9 @@
+[package]
+name = "sweepersim-gic"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "A model of the Arm GICv2 interrupt controller, for the processors that have one"
+
+[dependencies]

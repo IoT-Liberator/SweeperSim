@@ -17,7 +17,7 @@ use run::{drive, Thread};
 use shared::{CpuState, Devices, Shared};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex};
-use sweepersim_chip_allwinner_r16::Gic;
+use sweepersim_gic::Gic;
 use sweepersim_cpu::vcpu::{Kick, Reg, Vcpu};
 use sweepersim_cpu::{Bus, CpuBackend, Limit};
 use sweepersim_worker_link::shm::Mapping;
