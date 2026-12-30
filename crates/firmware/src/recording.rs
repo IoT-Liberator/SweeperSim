@@ -378,10 +378,10 @@ struct Robot {
     // What `robot` points to.
     _strings: Vec<CString>,
     _figures: Vec<c::Figure>,
-    _signals: Vec<Box<c::Signal>>,
+    signals: Vec<Box<c::Signal>>,
     _inputs: Vec<*const c::Signal>,
     _outputs: Vec<*const c::Signal>,
-    _ports: Vec<*const c_char>,
+    ports: Vec<*const c_char>,
     storage: Box<[u8]>,
 }
 
@@ -476,10 +476,10 @@ impl Robot {
             processor: processor.into(),
             _strings: strings,
             _figures: figures,
-            _signals: signals,
+            signals,
             _inputs: inputs,
             _outputs: outputs,
-            _ports: ports,
+            ports,
             storage: Box::default(),
         })
     }
@@ -493,14 +493,18 @@ impl Robot {
         &mut self.storage
     }
 
-    /// The name of output, or of the port, at `index`.
-    fn name(&self, names: &str, index: usize) -> String {
-        // SAFETY: every name here points into `_strings`, which lives with `self`.
-        let text = |s: *const c_char| unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
-        match names {
-            "output" => text(self._signals[self.counts.inputs + index].name),
-            _ => format!("port {}", text(self._ports[index])),
-        }
+    fn output_name(&self, index: usize) -> String {
+        self.text(self.signals[self.counts.inputs + index].name)
+    }
+
+    fn port_name(&self, index: usize) -> String {
+        format!("port {}", self.text(self.ports[index]))
+    }
+
+    /// One of the names of `signals` and `ports`.
+    fn text(&self, name: *const c_char) -> String {
+        // SAFETY: every name there points into `_strings`, which lives with `self`.
+        unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
     }
 }
 
@@ -972,7 +976,7 @@ fn differ(robot: &Robot, recorded: &[u8], replayed: &[u8]) -> Option<(String, St
         )];
         for i in 0..robot.counts.outputs {
             parts.push((
-                robot.name("output", i),
+                robot.output_name(i),
                 format!("{:?}", f64::from_le_bytes(take(block)?)),
             ));
         }
@@ -981,7 +985,7 @@ fn differ(robot: &Robot, recorded: &[u8], replayed: &[u8]) -> Option<(String, St
             let (bytes, rest) = block.split_at_checked(count)?;
             *block = rest;
             let part = if i < robot.counts.ports {
-                (robot.name("port", i), format!("{bytes:02x?}"))
+                (robot.port_name(i), format!("{bytes:02x?}"))
             } else {
                 ("result".into(), String::from_utf8_lossy(bytes).into_owned())
             };
