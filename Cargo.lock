@@ -830,6 +830,7 @@ version = "0.1.0"
 name = "sweepersim-mac"
 version = "0.1.0"
 dependencies = [
+ "minimal-universal",
  "serde",
  "serde_json",
  "sweepersim-engine",

@@ -34,6 +34,8 @@ swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-head
 if [ "$compile_only" = 1 ]; then exit 0; fi
 # The session the app shares with the other apps.
 cargo test --release --locked --manifest-path gui/shared/Cargo.toml
+# The handle the app has on it, and its header.
+cargo test --release --locked -p sweepersim-mac
 # The command line, whose recording of a run the app's must equal.
 cargo build --release --locked -p sweepersim-engine --bin sweepersim
 export SWEEPERSIM_CLI="${CARGO_TARGET_DIR:-$PWD/target}/release/sweepersim"

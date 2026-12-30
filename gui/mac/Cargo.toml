@@ -16,3 +16,7 @@ serde = "1"
 serde_json = "1"
 sweepersim-engine = { path = "../../crates/engine" }
 sweepersim-gui-shared = { path = "../shared" }
+
+# Built beside the tests, which run it.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+minimal-universal = { path = "../../examples/minimal-universal" }
