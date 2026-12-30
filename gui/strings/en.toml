@@ -152,8 +152,8 @@ in_sync = "in sync"
 out_of_sync = "out of sync"
 lagging = "out of sync"
 simulation_out_of_sync = "Simulation out of sync"
-help = "Synchronisation of the simulated parts. The engine reports one offset for the MCU and the Linux CPU; Rapier has no signal yet."
-summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}, Rapier no signal" }
+help = "Whether the simulated parts keep in step. The MCU and the Linux CPU are compared with each other; the physics engine is not compared yet."
+summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}" }
 not_running = "not running"
 
 [telemetry]
@@ -725,7 +725,7 @@ export_scan = "LiDAR Scan…"
 
 [fault]
 no_recording = "No recording"
-missing_recording_header_or_index = "Missing recording header or index"
+missing_recording_header_or_index = "The recording is incomplete or is not a recording."
 incomplete_session = "Incomplete session"
 unknown_synthetic_probe = "Unknown synthetic probe"
 missing_profile_folder = "Missing profile folder"
@@ -738,7 +738,7 @@ reference_scan_interrupted = "Reference scan interrupted"
 cannot_slice_this_mesh = "Cannot slice this mesh"
 incomplete_power_stream = "Incomplete power stream"
 missing_electrical_channels = "Missing electrical channels"
-invalid_tlm2_stream = "Invalid TLM2 stream"
+invalid_tlm2_stream = "The power measurements of this run cannot be read."
 missing_house_mesh = "Missing house mesh"
 invalid_floor_geometry = "Invalid floor geometry"
 
