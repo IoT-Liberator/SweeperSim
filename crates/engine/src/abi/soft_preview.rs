@@ -15,15 +15,15 @@ const MAX_PATH: usize = 4096;
 /// `p` is null or a NUL-terminated string that stays unchanged for `'a`.
 unsafe fn file<'a>(p: *const c_char) -> Result<&'a str, Error> {
     if p.is_null() {
-        return Err(Error::refused("missing soft"));
+        return Err(Error::refused("no soft file is named"));
     }
     // SAFETY: not null, and NUL-terminated and unchanged for 'a by the caller's
     // promise.
     let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
     if bytes.is_empty() || bytes.len() > MAX_PATH {
-        return Err(Error::refused(format!("invalid soft length (expected 1..={MAX_PATH} bytes)")));
+        return Err(Error::refused(format!("invalid soft path length (expected 1..={MAX_PATH} bytes)")));
     }
-    std::str::from_utf8(bytes).map_err(|_| Error::refused("soft is not UTF-8"))
+    std::str::from_utf8(bytes).map_err(|_| Error::refused("the soft path is not UTF-8"))
 }
 
 /// Undeformed geometry of a soft XML file. Returns the triangle count (0 for
