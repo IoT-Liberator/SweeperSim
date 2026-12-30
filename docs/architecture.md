@@ -81,9 +81,10 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Runs sessions on their own threads, behind the contract of `session/`; `session_loop.rs` drives a robot class. |
-| `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `Robot`; `custom.rs` is the one for a board no class knows; a class that needs the wiring of its board has it in a folder of its own (`roborock_s50/wiring/`). |
+| `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `RunningRobot`; `custom.rs` is the one for a board no class knows; a class that needs the wiring of its board has it in a folder of its own (`roborock_s50/wiring/`). |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
+| `encoding.rs` | Base64 and FNV-1a 64, for the engine and its programs. |
 | `pins.rs` | Step measurements and the S50 board values that the firmware library runner reads and drives. |
 | `world/` | The robot's body in its room and the parts no chip holds (switches, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |
 | `description/` | Robot descriptions read from SDF, and which one is selected. |
