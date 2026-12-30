@@ -18,7 +18,7 @@ impl Detached {
                 s::status_window(&s::analyzer_window_title()),
                 820.,
                 534.,
-                include_str!("scope.xaml"),
+                include_str!("analyzer.xaml"),
             )
         } else {
             (

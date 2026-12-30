@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Native WinUI 3 host. All session and device state belongs to sweepersim-gui-shared.
-mod detached;
 mod dock;
 mod gpu;
 mod input;
@@ -16,6 +15,7 @@ mod self_test;
 mod setup;
 mod simulation_page;
 mod stage;
+mod tool_windows;
 mod window;
 use crate::panels::{MODEL, PHYSICS};
 use crate::window::{build, density, filled, set_icon};
@@ -68,8 +68,8 @@ pub(crate) fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
 }
 pub(crate) struct Screen {
     pub(crate) ui: Ui,
-    pub(crate) inspector: Option<detached::Detached>,
-    pub(crate) analyzer: Option<detached::Detached>,
+    pub(crate) inspector: Option<tool_windows::Detached>,
+    pub(crate) analyzer: Option<tool_windows::Detached>,
     pub(crate) win: Window,
     pub(crate) root: Grid,
     pub(crate) canvas: Canvas,
