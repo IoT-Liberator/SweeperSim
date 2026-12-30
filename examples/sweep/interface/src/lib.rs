@@ -256,9 +256,11 @@ impl Motor {
 }
 
 impl Navigator {
-    /// For a robot that stands backed onto its station.
-    pub fn leave_forward(&mut self) {
-        self.ap.leaves_forward = true;
+    /// For a robot that stands backed onto its station. `narrowest_m` is the
+    /// station's: how far in front of the seat the strip that both inner beams
+    /// light is about as wide as the front receivers are apart.
+    pub fn leave_forward(&mut self, narrowest_m: f32) {
+        self.ap.leaves_forward = Some(narrowest_m);
     }
 
     pub fn new(robot: &Robot, pack: Pack) -> Result<Self, Refusal> {

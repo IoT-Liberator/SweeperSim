@@ -17,6 +17,11 @@ const WHEEL: Wheel = Wheel { full_duty_m_s: 0.34, open_a: 0.02 };
 /// inner left and right, outer left and right (the station's description).
 const STATION_CODES: [u8; 4] = [4, 2, 16, 8];
 
+/// How far in front of the seat the strip that both inner beams of the station
+/// light is about as wide as the front receivers are apart, m. Found by driving
+/// up to the K10+'s station in the simulator.
+const NARROWEST_M: f32 = 0.55;
+
 struct K10Plus {
     motor: Motor,
     navigator: Navigator,
@@ -28,7 +33,7 @@ impl Firmware for K10Plus {
     fn start(robot: &Robot) -> Result<Self, Refusal> {
         let mut navigator = Navigator::new(robot, PACK)?;
         // The K10+ starts on its station with its rear to it.
-        navigator.leave_forward();
+        navigator.leave_forward(NARROWEST_M);
         let mut motor = Motor::new(robot, WHEEL, PACK)?;
         motor.station_codes(STATION_CODES);
         Ok(Self { motor, navigator, status: None })

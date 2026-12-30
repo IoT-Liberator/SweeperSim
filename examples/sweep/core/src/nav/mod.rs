@@ -139,8 +139,10 @@ pub struct Ap {
     resume: State,
     pub body: Body,
     pack: Pack,
-    /// The robot stands backed onto its station and leaves it forwards.
-    pub leaves_forward: bool,
+    /// Set for a robot that stands backed onto its station and leaves it
+    /// forwards: how far in front of the seat, m, the strip that both inner
+    /// beams light is about as wide as the front receivers are apart.
+    pub leaves_forward: Option<f32>,
     /// Docking, it has turned its rear to the station; and coming up to it,
     /// it has heard the station's inner beams.
     backing: bool,
@@ -553,7 +555,7 @@ impl Ap {
 
     fn undock(&mut self) {
         self.go(State::Undock);
-        if self.leaves_forward {
+        if self.leaves_forward.is_some() {
             self.push(Step::Ahead, 0.3);
         } else {
             self.push(Step::Back, 0.3);
