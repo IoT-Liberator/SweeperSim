@@ -130,14 +130,14 @@ fn a_region_takes_the_floor_triangles_wholly_inside_its_outline() {
     assert_eq!(regions[0].triangles, slab.collect::<Vec<_>>());
     // The high floor and its riser, on the outline's edge.
     assert_eq!(regions[1].triangles, vec![2, 3, 4, 5]);
-    let ground = Ground { mesh: None, relief: None, regions, glass: Vec::new() };
+    let ground = Ground { mesh: None, relief: None, regions, glass: Vec::new(), finishes: Vec::new() };
     assert_eq!(ground.region_friction()[0], (6, 0.88));
     assert_eq!(ground.region_friction().last(), Some(&(5, 0.8)));
     // A triangle in two regions takes the later one.
     let both = relief(r#"<region surface="dry_tile" x="0.9" y="0.9" width="1.2" height="1.2"/><region surface="low_pile_carpet" x="1" y="1" width="1" height="1"/>"#)
         .unwrap();
     let regions = Ground::resolve_regions(&mesh, &both.regions, &table()).unwrap();
-    let friction: std::collections::HashMap<u32, f64> = Ground { mesh: None, relief: None, regions, glass: Vec::new() }.region_friction().into_iter().collect();
+    let friction: std::collections::HashMap<u32, f64> = Ground { mesh: None, relief: None, regions, glass: Vec::new(), finishes: Vec::new() }.region_friction().into_iter().collect();
     assert_eq!(friction[&6], 0.88);
 }
 

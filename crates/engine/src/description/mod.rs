@@ -56,6 +56,8 @@ pub struct Robot {
     pub lidar: Option<lidar::Sensor>,
     /// Opaque supports fixed to the chassis, independent of scanner spin.
     pub(crate) cap: lidar::Cover,
+    /// What the scanner makes of each finish of a scene it has figures for.
+    pub(crate) finishes: Vec<lidar::Answer>,
     /// Current sense and fan tachometer, only on boards that specify them.
     pub motor_feedback: Option<MotorFeedback>,
     /// Board contacts for the two suspension joints, scanner cap and bin.

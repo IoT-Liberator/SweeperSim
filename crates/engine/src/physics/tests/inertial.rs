@@ -77,7 +77,7 @@ fn standing_still_the_imu_words_hold_on_the_default_and_a_mesh_floor() {
             let start = [2.0, 3.0, 0.0];
             let scan = lidar::Lidar::new(w, h, cell, &".".repeat(w * h), start, 0, [0.0; 3]).unwrap();
             let floor = MeshScene::new(patch(&crate::scene::mesh::tests::square(10.0, 0.0)), None, None);
-            let ground = Ground { mesh: Some(Arc::new(floor)), relief: None, regions: Vec::new(), glass: Vec::new() };
+            let ground = Ground { mesh: Some(Arc::new(floor)), relief: None, regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() };
             r.w.handle(Request::LoadLidar(Box::new(scan.attach_ground(Some(Arc::new(ground))).unwrap())));
         }
         r.run_duty(1.0, [0.0; 2]);

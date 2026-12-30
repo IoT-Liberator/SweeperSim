@@ -155,6 +155,36 @@ impl Pane {
     pub const EXTINCTION: f64 = 65.0;
 }
 
+/// The finishes a scene can name. What one does to a ray is the scanner's to
+/// say, in its robot's description.
+pub const FINISHES: [&str; 3] = ["black_gloss", "black_matt", "black_window"];
+
+/// The name of [`FINISHES`] that `name` is.
+pub(crate) fn finish_name(name: &str) -> Result<&'static str, Error> {
+    FINISHES.into_iter().find(|&f| f == name).ok_or_else(|| {
+        Error::damaged(format!("unknown finish {name:?} (the finishes are {})", FINISHES.join(", ")))
+    })
+}
+
+/// A place in the scene whose surfaces have a finish.
+#[derive(Clone, Copy, Debug)]
+pub struct Finish {
+    pub name: &'static str,
+    pub block: crate::physics::dynamics::Block,
+}
+
+impl Finish {
+    /// Whether the point `[x, y, z]` of the world lies in the block.
+    pub fn holds(&self, [x, y, z]: [f64; 3]) -> bool {
+        let b = &self.block;
+        let (sin, cos) = b.yaw.sin_cos();
+        let (dx, dy) = (x - b.center[0], y - b.center[1]);
+        (cos * dx + sin * dy).abs() <= b.half[0]
+            && (cos * dy - sin * dx).abs() <= b.half[1]
+            && (z - b.center[2]).abs() <= b.half[2]
+    }
+}
+
 pub struct Surface {
     platforms: Vec<Platform>,
     start: [f64; 3],
@@ -174,6 +204,9 @@ pub struct Surface {
     /// Panes of glass, standing on the finished floor. Neither relief nor
     /// walls: `ground` takes them out, for the scanner and the contacts.
     pub glass: Vec<Pane>,
+    /// Finishes, seated as the panes are. They are no solids: `ground` takes
+    /// them out, for the scanner.
+    pub finishes: Vec<Finish>,
     /// Floor regions with a surface of their own, in file order. They are
     /// not relief: `ground` takes them out of the surface.
     pub regions: Vec<Region>,
@@ -288,6 +321,7 @@ impl Surface {
             thresholds: vec![],
             fixtures: vec![],
             glass: vec![],
+            finishes: vec![],
             regions: vec![],
         };
         for n in root.children().filter(|n| n.is_element()) {
@@ -312,7 +346,7 @@ impl Surface {
                     max: [origin[0] + pos("width")?, origin[1] + pos("height")?],
                     rise: pos("rise")?,
                 }),
-                "skirting" | "threshold" | "glass" => {
+                "skirting" | "threshold" | "glass" | "finish" => {
                     // Solid strips, specified by their centreline endpoints.
                     // Keep the scanner grid unchanged at the LDS plane.
                     let dx = a("x2")? - origin[0];
@@ -325,7 +359,11 @@ impl Surface {
                     let x = origin[0] + dx / 2. - start[0];
                     let y = origin[1] + dy / 2. - start[1];
                     let pane = n.has_tag_name("glass");
-                    let bottom = if pane { a("bottom")? } else { 0. };
+                    let finish = n
+                        .has_tag_name("finish")
+                        .then(|| finish_name(n.attribute("name").ok_or_else(|| Error::damaged("missing name"))?))
+                        .transpose()?;
+                    let bottom = if pane || finish.is_some() { a("bottom")? } else { 0. };
                     if bottom < 0. {
                         return Err(Error::damaged("negative bottom"));
                     }
@@ -333,9 +371,11 @@ impl Surface {
                         center: [cos * x + sin * y, cos * y - sin * x, bottom + height / 2.],
                         half: [len / 2., pos("width")? / 2., height / 2.],
                         yaw: dy.atan2(dx) - start[2],
-                        friction: if pane { crate::physics::WALL_FRICTION } else { pos("friction")? },
+                        friction: if pane || finish.is_some() { crate::physics::WALL_FRICTION } else { pos("friction")? },
                     };
-                    if pane {
+                    if let Some(name) = finish {
+                        s.finishes.push(Finish { name, block: strip });
+                    } else if pane {
                         let extinction = match n.attribute("extinction") {
                             Some(_) => a("extinction")?,
                             None => Pane::EXTINCTION,
@@ -414,16 +454,18 @@ impl Surface {
                 _ => return Err(Error::damaged("unknown surface element")),
             }
         }
-        // Seat the trim and the panes on their own finished floor, independent
+        // Seat the trim, the panes and the finishes on their own finished floor, independent
         // of XML order.
         let mut fixtures = std::mem::take(&mut s.fixtures);
         let mut glass = std::mem::take(&mut s.glass);
-        for strip in fixtures.iter_mut().chain(glass.iter_mut().map(|p| &mut p.block)) {
+        let mut finishes = std::mem::take(&mut s.finishes);
+        let panes = glass.iter_mut().map(|p| &mut p.block);
+        for strip in fixtures.iter_mut().chain(panes).chain(finishes.iter_mut().map(|f| &mut f.block)) {
             let [u, v, _] = strip.center;
             let (x, y) = s.map(u, v);
             strip.center[2] += s.level(x, y, 0.);
         }
-        (s.fixtures, s.glass) = (fixtures, glass);
+        (s.fixtures, s.glass, s.finishes) = (fixtures, glass, finishes);
         Ok(s)
     }
 

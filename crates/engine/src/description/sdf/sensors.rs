@@ -5,8 +5,10 @@ use super::*;
 use crate::host::SCAN_RAYS;
 
 /// The scanner `lds`, `forward` of the drive axle. Its blind bins and posts and
-/// its cap go into `cap`.
-pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lidar::Sensor, Error> {
+/// its cap go into `cap`, what it makes of finishes into `finishes`.
+pub(super) fn scanner(
+    sensor: &Element, forward: f64, cap: &mut lidar::Cover, finishes: &mut Vec<lidar::Answer>,
+) -> Result<lidar::Sensor, Error> {
     let bins = sensor.num("lidar/scan/horizontal/samples")?;
     let hz = sensor.num("update_rate")?;
     if !(hz > 0.0) || bins < 1.0 || bins.fract() != 0.0 || bins > SCAN_RAYS as f64 {
@@ -26,6 +28,13 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
                 cap.posts.push((centre.to_radians(), 0.5 * width.to_radians()));
             }
             "cap_radius" => cap.radius = e.number()?,
+            "finish" => {
+                let answer = finish(&e)?;
+                if finishes.iter().any(|a| a.name == answer.name) {
+                    return Err(Error::damaged(format!("{}: {} is given twice", e.path, answer.name)));
+                }
+                finishes.push(answer);
+            }
             "receiver_xy" => cap.receiver = Some(e.numbers()?),
             _ => {}
         }
@@ -117,6 +126,48 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
         beam,
         noise,
     })
+}
+
+/// One `sim:finish`: the table of the share of rays lost, and the offset.
+fn finish(element: &Element) -> Result<lidar::Answer, Error> {
+    let name = crate::scene::floor_relief::finish_name(element.name())
+        .map_err(|e| Error::damaged(format!("{}: {e}", element.path)).caused_by(e))?;
+    let damaged = |e: &Element, what: &str| Error::damaged(format!("{}: expected {what}", e.path));
+    let mut incidences = Vec::new();
+    let mut lost: Vec<(f64, Vec<f64>)> = Vec::new();
+    let mut offset = 0.0;
+    for e in element.elements().filter(|e| e.node.tag_name().namespace() == Some(SIM)) {
+        match e.node.tag_name().name() {
+            "incidence_deg" => {
+                incidences = e.list()?;
+                if !incidences.windows(2).all(|w| w[0] < w[1]) || incidences.iter().any(|a| !(0.0..=90.0).contains(a)) {
+                    return Err(damaged(&e, "rising angles from 0 to 90 degrees"));
+                }
+            }
+            "lost_pct" => {
+                let row = e.list()?;
+                let fits = row.len() == incidences.len() + 1
+                    && row[0] > lost.last().map_or(0.0, |r| r.0)
+                    && row[1..].iter().all(|p| (0.0..=100.0).contains(p));
+                if incidences.is_empty() || !fits {
+                    let what = "after sim:incidence_deg a distance in metres beyond the row before, \
+                                then a share from 0 to 100 for each angle";
+                    return Err(damaged(&e, what));
+                }
+                lost.push((row[0], row[1..].iter().map(|p| p / 100.0).collect()));
+            }
+            "range_offset_mm" => {
+                let millimetres = e.number()?;
+                if !(-100.0..=100.0).contains(&millimetres) {
+                    return Err(damaged(&e, "an offset from -100 to 100 mm"));
+                }
+                offset = millimetres / 1000.0;
+            }
+            _ => {}
+        }
+    }
+    let incidences = incidences.into_iter().map(f64::to_radians).collect();
+    Ok(lidar::Answer { name, incidences, lost, offset })
 }
 
 /// The `sim:position` of every `sim:docking_ir_system` receiver; none without

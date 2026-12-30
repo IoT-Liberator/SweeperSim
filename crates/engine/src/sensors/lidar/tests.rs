@@ -540,7 +540,7 @@ fn walled(mesh: bool) -> Lidar {
     }
     let floor = patch(&crate::scene::mesh::tests::square(5., 0.));
     let wall = patch(&[[4., 0., 0., 4., 5., 0., 4., 5., 1.], [4., 0., 0., 4., 5., 1., 4., 0., 1.]]);
-    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, Some(wall), None))), relief: None, regions: Vec::new(), glass: Vec::new() };
+    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, Some(wall), None))), relief: None, regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() };
     map.attach_ground(Some(Arc::new(ground))).unwrap()
 }
 
@@ -760,7 +760,7 @@ fn placement_in_a_mesh_scene_needs_floor_and_room_for_the_body() {
     // A 2 cm bar across x = 2 m, under the shell's 15 mm clearance plus
     // a few millimetres.
     let bar = patch(&[[2., 0., 0.02, 2.02, 0., 0.02, 2.02, 5., 0.02], [2., 0., 0.02, 2.02, 5., 0.02, 2., 5., 0.02]]);
-    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, None, Some(bar)))), relief: None, regions: Vec::new(), glass: Vec::new() };
+    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, None, Some(bar)))), relief: None, regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() };
     let map = Lidar::new(20, 20, 0.25, &".".repeat(400), [1.0, 2.5, 0.0], 0, [0.0; 3])
         .unwrap()
         .attach_ground(Some(Arc::new(ground)))
@@ -779,6 +779,7 @@ fn placement_in_a_mesh_scene_needs_floor_and_room_for_the_body() {
         relief: None,
         regions: Vec::new(),
         glass: Vec::new(),
+        finishes: Vec::new(),
     };
     assert!(away.attach_ground(Some(Arc::new(ground))).err().unwrap().to_string().contains("no floor under the robot"));
 }
@@ -795,7 +796,7 @@ fn skirting_changes_placement_but_not_the_laser_return() {
           <skirting x="2.994" y="1" x2="2.994" y2="3" height=".06" width=".012" friction=".4"/>
         </surface>"#;
     let relief = crate::scene::floor_relief::Surface::parse(xml, 4, 4, 1., &grid, start).unwrap();
-    let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new(), glass: Vec::new() }))).unwrap();
+    let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() }))).unwrap();
     assert_eq!(scan.cast([1., 2.], [1., 0.]), ray);
     assert!(!scan.ir_clear(0, [0., 0., 0.05], [0., -1.995, 0.05]));
     assert!(scan.ir_clear(0, [0., 0., 0.08], [0., -1.995, 0.08]));
@@ -900,6 +901,7 @@ fn a_k10_plus_meets_a_water_station_up_close_and_looks_over_it_from_afar() {
         relief: None,
         regions: Vec::new(),
         glass: Vec::new(),
+        finishes: Vec::new(),
     };
     let scan = Lidar::new(20, 20, 0.25, &".".repeat(400), [1.0, 2.5, 0.0], 0, [0.0; 3])
         .unwrap()

@@ -47,7 +47,7 @@ const ELEMENTS: &[(&str, &str)] = &[
     ("imu", "noise_enabled"),
     ("joint", "angular_coverage_rad encoder left_switch_angle_range right_switch_angle_range rotor_inertia \
                trigger_directions trigger_displacement wheel_drop_switch_trigger"),
-    ("sensor", "adc_response beam beam_elevation_deg blind_bins blind_sector_deg cap_radius fov_rad lens_offset noise_seed phase_deg \
+    ("sensor", "adc_response beam beam_elevation_deg blind_bins blind_sector_deg cap_radius finish fov_rad lens_offset noise_seed phase_deg \
                 qmc range_noise receiver_xy sector_time threshold_trigger vibration"),
     ("sim:actuators_and_dynamics", "max_angular_velocity max_climbable_step max_linear_velocity_firmware \
                                     nominal_voltage"),
@@ -67,6 +67,7 @@ const ELEMENTS: &[(&str, &str)] = &[
     ("sim:docking_ir_system", "electrical_channels max_detection_range receivers top_omnidirectional_beacon"),
     ("sim:electrical_channels", "front_left front_right right_side top"),
     ("sim:encoder", "sample_rate_hz ticks_per_wheel_revolution type"),
+    ("sim:finish", "incidence_deg lost_pct range_offset_mm"),
     ("sim:front_center", "fov_rad position yaw_rad"),
     ("sim:front_left", "fov_rad position range vertical_fov_rad yaw_rad"),
     ("sim:front_right", "fov_rad position range vertical_fov_rad yaw_rad"),

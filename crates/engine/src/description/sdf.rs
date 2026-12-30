@@ -66,12 +66,13 @@ impl Robot {
         let mut cliff = Vec::new();
         let mut lidar = None;
         let mut cap = lidar::Cover::default();
+        let mut finishes = Vec::new();
         for sensor in chassis.all("sensor") {
             let [x, y, ..] = sensor.pose()?;
             if sensor.name().starts_with("cliff_") {
                 cliff.push([x - axle, y]);
             } else if sensor.name() == "lds" {
-                lidar = Some(scanner(&sensor, x - axle, &mut cap)?);
+                lidar = Some(scanner(&sensor, x - axle, &mut cap, &mut finishes)?);
             }
         }
 
@@ -119,6 +120,7 @@ impl Robot {
             cliff,
             lidar,
             cap,
+            finishes,
             motor_feedback: model.sim("motor_feedback").ok()
                 .map(|e| MotorFeedback::parse(e, mechanical.wheel_motor, &model)).transpose()?,
             switches: model.sim("sensors").and_then(|s| s.sim("switches")).ok()
