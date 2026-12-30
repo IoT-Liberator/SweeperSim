@@ -9,10 +9,10 @@ mod fail;
 mod process;
 mod render;
 mod resources;
+mod scene_features;
 mod scenes;
 pub mod worker;
 mod workspace;
-mod world;
 
 use super::{exit, Exit};
 use adapter::Adapter;

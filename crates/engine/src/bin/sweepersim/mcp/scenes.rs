@@ -2,7 +2,7 @@
 //! The scenes the server offers and those a client registers.
 
 use super::fail::{invalid, Answer};
-use super::world::{self, Chassis, Packaged, Plan};
+use super::scene_features::{self, Chassis, Packaged, Plan};
 use crate::scene::{pose, Scene, DOCK};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ impl Scene {
         let mut scene = Self::from_json(id, description, class, &doc).unwrap_or_else(|_| panic!("packaged scene {id}"));
         let [mesh, surfaces, soft] = beside.map(|file| file.map(|(_, text)| text));
         let packaged = Packaged { doc: &doc, mesh, surfaces, soft };
-        let (form, marks) = world::describe(scene.plan(), &scene.grid, scene.start, scene.dock, &packaged);
+        let (form, marks) = scene_features::describe(scene.plan(), &scene.grid, scene.start, scene.dock, &packaged);
         scene.form = form;
         scene.marks = marks;
         let mut files: Vec<_> = beside.into_iter().flatten().map(|(name, text)| (name, text.to_owned())).collect();
@@ -77,7 +77,7 @@ impl Scene {
         } else {
             &["width_m", "height_m", "cell_m", "walls", "start_pose", "drop", "dock"]
         };
-        let allowed: Vec<&str> = own.iter().chain(world::FEATURES.iter()).copied().collect();
+        let allowed: Vec<&str> = own.iter().chain(scene_features::FEATURES.iter()).copied().collect();
         if object.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("The scene has a member the engine has no use for.")
                 .hint(format!("This form takes: {}.", allowed.join(", "))));
@@ -129,7 +129,7 @@ impl Scene {
                 return Err(invalid("scene dock must be [x,y,yaw]"));
             }
             clean.insert("dockFile".into(), json!("dock.sdf"));
-            files.push(world::dock_file());
+            files.push(scene_features::dock_file());
         }
         let mut doc_out = Value::Object(clean);
         let mut scene = Self::from_json(id, "Registered by the client.", "client", &doc_out).map_err(invalid)?;
@@ -139,7 +139,7 @@ impl Scene {
             let Some(value) = doc.get(key) else { continue };
             let items = value.as_array().ok_or_else(|| invalid(format!("scene {key} is a list of [x0,y0,x1,y1]")))?;
             for item in items {
-                let r = world::rect(plan, Some(item), key)?;
+                let r = scene_features::rect(plan, Some(item), key)?;
                 let index = |v: f64, n: usize| ((v / plan.cell).floor().max(0.0) as usize).min(n - 1);
                 for y in index(r[1], plan.height)..=index(r[3], plan.height) {
                     for x in index(r[0], plan.width)..=index(r[2], plan.width) {
@@ -152,7 +152,7 @@ impl Scene {
                 }
             }
         }
-        let built = world::build(plan, &scene.grid, doc, scene.start, scene.dock, robot)?;
+        let built = scene_features::build(plan, &scene.grid, doc, scene.start, scene.dock, robot)?;
         scene.grid = built.grid;
         scene.no_go = built.no_go;
         scene.marks = built.marks;
@@ -188,7 +188,7 @@ impl Scene {
         } else {
             "A description in the form scene_register takes. The built-in scene's mesh is more detailed: legs, overhangs and strips are bounding shapes of its parts, outlines are to the grid's cells and parts inside a soft body are left out, so registering this gives an approximation."
         };
-        json!({"id":self.id,"legend":world::LEGEND,"note":note,"scene":self.form}).to_string()
+        json!({"id":self.id,"legend":scene_features::LEGEND,"note":note,"scene":self.form}).to_string()
     }
 
     /// Write the scene under `dir` and return the file the engine opens.
@@ -213,7 +213,7 @@ impl Scene {
             self.id, self.description, k as f64 * self.cell
         );
         if !self.marks.is_empty() {
-            out.push_str(&format!("{}. Details: resource sweepersim://scene/{}.json\n", world::MARKS, self.id));
+            out.push_str(&format!("{}. Details: resource sweepersim://scene/{}.json\n", scene_features::MARKS, self.id));
         }
         let mark = |x0: usize, y0: usize, p: [f64; 3]| {
             let (i, j) = ((p[0] / self.cell) as usize, (p[1] / self.cell) as usize);
