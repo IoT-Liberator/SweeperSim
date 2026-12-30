@@ -75,7 +75,7 @@ fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn RunningRobot>, String>
 }
 
 const fn class(open: fn(Setup) -> Result<Box<dyn RunningRobot>, String>) -> Class {
-    Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open, link: |_| None }
+    Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open, link: |_| None, pin_channels: |_| Vec::new(), pair: None }
 }
 const RUNS: Class = class(|setup| fake(setup, FakeFault::Nothing));
 const FAILS_TO_LOAD: Class = class(|_| Err("cannot load".into()));
@@ -576,7 +576,7 @@ fn a_registered_scene_is_checked_for_geometry_only() {
 /// What a session says of its stamps is what its events do.
 #[test]
 fn an_emulated_session_stamps_exact_times() {
-    let capabilities = super::emulated_for(&["ap".into(), "mcu".into()], None);
+    let capabilities = crate::robot_classes::roborock_s50::capabilities::emulated_for(&["ap".into(), "mcu".into()], None);
     assert_eq!(capabilities.event_timing, StampTiming::Exact);
 }
 
@@ -897,9 +897,9 @@ fn each_kind_of_session_says_which_controls_it_has() {
     let slots = ["ap".to_string(), "mcu".to_string()];
     let both = Controls { pace: true, step: true };
     assert_eq!(super::native_for(&k10()).controls(), both);
-    assert_eq!(super::emulated_for(&slots, None).controls(), Controls::default());
+    assert_eq!(crate::robot_classes::roborock_s50::capabilities::emulated_for(&slots, None).controls(), Controls::default());
     let image = SlotImage::Vendor { artifacts: ImageArtifacts::Raw("mcu".into()) };
-    assert_eq!(super::alone_for(&slots, &image, true).controls(), both);
+    assert_eq!(crate::robot_classes::roborock_s50::capabilities::alone_for(&slots, &image, true).controls(), both);
     let mut run = config(None);
     let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
     run.slots = [(SlotId("linux".into()), flash)].into();

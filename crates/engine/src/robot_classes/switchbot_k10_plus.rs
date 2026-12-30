@@ -16,7 +16,7 @@ mod session;
 mod tests;
 mod wiring;
 
-use super::{library::LibraryRobot, Class, ClassOptions, CommandLink, Processors, RunningRobot, SessionOption, Setup};
+use super::{library::{self, LibraryRobot}, Class, ClassOptions, CommandLink, Processors, RunningRobot, SessionOption, Setup};
 use crate::{
     session::{SlotId, SlotImage},
     observe::{latest_io, readouts::Readouts},
@@ -35,8 +35,16 @@ use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_chip_rockchip_rk3308 as chip;
 use wiring::Wiring;
 
-pub(super) const CLASS: Class =
-    Class { board: "k10_plus_mainboard", emulated: true, register_libraries: false, takes, open, link };
+pub(super) const CLASS: Class = Class {
+    board: "k10_plus_mainboard",
+    emulated: true,
+    register_libraries: false,
+    takes,
+    open,
+    link,
+    pin_channels: library::pin_channels,
+    pair: None,
+};
 
 /// The radio processor's link to Linux, where the description wires it.
 fn link(robot: &Robot) -> Option<CommandLink> {

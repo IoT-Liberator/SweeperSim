@@ -3,14 +3,13 @@
 //! libraries in their places: the halves are turned one slice at a time and what
 //! they report is told as events and, for the apps, posted as readouts.
 
-use super::{events::Reader, halves::Halves, link::Mcu, mcu::thread::McuThread, BUTTONS};
+use super::{capabilities::{board_slots, on_slots}, events::Reader, halves::Halves, link::Mcu, mcu::thread::McuThread, BUTTONS};
 use crate::{
     observe::readouts::Readouts,
     processor::{allwinner_r16::AP_CLOCK, Inspect, Inspected},
     robot_classes::{
         image_lock::ImageLock,
-        roborock_s50::Options,
-        Advanced, ClassOptions, Happening, InputError, MapRequest, Observed, Processors, RunningRobot, Setup,
+        Advanced, BoardRun, ClassOptions, Happening, InputError, MapRequest, Observed, Processors, RunningRobot, Setup,
     },
     robot_classes::roborock_s50::linux::{self, BootSource, Config, Listener, Publish, Report},
     session::*,
@@ -131,7 +130,7 @@ fn config(setup: &Setup) -> Result<(Config, Motion), String> {
     let Processors::Images { robot, images, .. } = &setup.processors else {
         return Err("this class runs its processors' images".into());
     };
-    let [ap, mcu] = crate::host::board_slots(robot);
+    let [ap, mcu] = board_slots(robot);
     let filled = |slot: &str| images.get(slot).ok_or_else(|| format!("slot {slot} has no image"));
     let library = |slot: &str| match filled(slot) {
         Ok(SlotImage::RegisterLibrary { path }) => Some(path.clone()),
@@ -184,9 +183,9 @@ fn config(setup: &Setup) -> Result<(Config, Motion), String> {
 }
 
 /// How this robot's chips are to be run.
-fn options(setup: &Setup) -> Result<&Options, String> {
+fn options(setup: &Setup) -> Result<&BoardRun, String> {
     match &setup.options {
-        ClassOptions::RoborockS50(options) => Ok(options),
+        ClassOptions::EmulatedPair(options) => Ok(options),
         ClassOptions::None => Err("the S50's chips run only as a session or a command line says".into()),
     }
 }
@@ -194,12 +193,12 @@ fn options(setup: &Setup) -> Result<&Options, String> {
 impl Running {
     pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
         let (config, motion) = config(&setup)?;
-        let slots = crate::host::board_slots(&config.robot);
+        let slots = board_slots(&config.robot);
         let image = match &config.boot {
             BootSource::Flash(image) => Some(ImageLock::take(image)?),
             BootSource::Directory(_) => None,
         };
-        let ClassOptions::RoborockS50(mut options) = std::mem::take(&mut setup.options) else {
+        let ClassOptions::EmulatedPair(mut options) = std::mem::take(&mut setup.options) else {
             unreachable!("config read them")
         };
         let publish = Publish {
@@ -392,7 +391,7 @@ impl RunningRobot for Running {
                 actuators: told
                     .led
                     .map(|pct| ActuatorState {
-                        channel: ChannelId(crate::host::on_slots("mcu.tim2.ch3", &told.slots)),
+                        channel: ChannelId(on_slots("mcu.tim2.ch3", &told.slots)),
                         duty: pct / 100.0,
                     })
                     .into_iter()

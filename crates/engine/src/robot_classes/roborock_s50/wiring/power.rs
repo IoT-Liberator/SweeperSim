@@ -4,6 +4,7 @@
 
 use crate::{
     dock,
+    observe::telemetry::Supply,
     processor::{stm32f103::F103, Point, Processor, Reading, Value},
     robot_classes::roborock_s50::wiring::{circuits::ChargerPoints, code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
@@ -239,6 +240,10 @@ impl PowerSection {
 
     pub(crate) fn supply_on(&self, chip: &dyn Processor) -> bool {
         chip.get(self.supply_switch).high()
+    }
+
+    pub(crate) fn supply(&self, chip: &dyn Processor) -> Supply {
+        Supply { rated: self.contact(chip), gate: self.supply_on(chip) }
     }
 
     /// The pack's sense lines as they stand: voltage, current, temperature.

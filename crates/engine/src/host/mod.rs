@@ -32,7 +32,6 @@ mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
 pub use capabilities::{emulated_capabilities, fault_kinds, fault_targets, native_capabilities};
-pub(crate) use capabilities::{board_slots, on_slots};
 pub use facts::{firmware_names, robot_facts, robot_model, RobotFacts, ROBOT_RULE};
 pub(crate) use facts::seat;
 pub use offers::{offered_firmware, read_firmware, ExampleFirmware};
@@ -51,8 +50,9 @@ pub use crate::description::ImageKind;
 use crate::derived::Berth;
 use crate::session::*;
 use crate::description::{ProcessorSpec, Role, Robot, Topology};
-use crate::robot_classes::{class_of, roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
-use capabilities::{alone_for, emulated_for, images_for, native_for};
+use crate::robot_classes::{class_of, emulated_pair, BoardRun, ClassOptions, RAW_MCU_IMAGE_ONLY};
+use capabilities::{images_for, native_for};
+pub(crate) use capabilities::{all_faults, buttons, channel, signal, slots};
 use facts::{chosen, describe, model_of};
 use handle::{Handle, HandleParts};
 use scene_files::scene_command;
@@ -256,7 +256,7 @@ impl EngineHost {
             // on the board.
             _ if topology == Topology::Direct
                 || (topology == Topology::Distributed
-                    && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
+                    && !config.slots.contains_key(&SlotId(crate::description::lanes(&choice.robot.processors)[0].clone()))) =>
             {
                 let robot = Arc::new(choice.robot);
                 self.build_images(config, robot, mode, spec, scene_state, start, attach.robot_map.clone())
@@ -279,7 +279,7 @@ impl EngineHost {
         start: Pose,
         robot_map: MapRequest,
     ) -> SessionResult<Built> {
-        let names = board_slots(&robot);
+        let names = crate::description::lanes(&robot.processors);
         // The board's MCU without its Linux processor.
         let alone = robot.topology() == Topology::Distributed;
         options::check(&robot, config)?;
@@ -306,7 +306,8 @@ impl EngineHost {
         let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
         let (board_view, without_stand_in) = (config.board.board_access, config.board.without_stand_in);
         let (capabilities, backend) = if alone {
-            (alone_for(&names, &config.slots[&SlotId(names[1].clone())], !without_stand_in), "emulated")
+            let image = &config.slots[&SlotId(names[1].clone())];
+            ((emulated_pair(&robot).motion_alone)(&robot, image, !without_stand_in), "emulated")
         } else {
             (images_for(config, &robot), "robot")
         };
@@ -332,7 +333,7 @@ impl EngineHost {
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: if alone {
-                ClassOptions::RoborockS50(roborock_s50::Options {
+                ClassOptions::EmulatedPair(BoardRun {
                     board_view,
                     without_stand_in,
                     ..Default::default()
@@ -364,11 +365,11 @@ impl EngineHost {
         processors: Vec<ProcessorSpec>,
         robot_map: MapRequest,
     ) -> SessionResult<Built> {
-        let names = board_slots(&robot);
+        let names = crate::description::lanes(&robot.processors);
         let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
         options::check(&robot, config)?;
-        let mut capabilities = emulated_for(&names, config.board.start_press_at);
+        let mut capabilities = (emulated_pair(&robot).capabilities)(&robot, config.board.start_press_at);
         if config.board.board_access {
             capabilities.deadlines = DeadlineSupport::Any { resolution: VirtualDuration(500_000) };
         }
@@ -451,7 +452,7 @@ impl EngineHost {
                 map_request: robot_map.clone(),
                 pace: Pace::Maximum,
                 scheduled: Vec::new(),
-                options: ClassOptions::RoborockS50(roborock_s50::Options {
+                options: ClassOptions::EmulatedPair(BoardRun {
                     scene: scene.clone(),
                     unicorn: unicorn.clone(),
                     shim: shim.clone(),

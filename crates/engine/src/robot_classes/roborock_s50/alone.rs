@@ -3,6 +3,7 @@
 //! be, a stand-in on the serial link. A session drives it by time.
 
 use super::{
+    capabilities::board_slots,
     events::Reader,
     mcu::{self, McuHalf},
     peripheral_words::peripheral_words,
@@ -90,13 +91,13 @@ impl Alone {
             return Err("this class runs its processors' images".into());
         };
         let robot = robot.clone();
-        let [_, slot] = crate::host::board_slots(&robot);
+        let [_, slot] = board_slots(&robot);
         let image = match images.get(&slot).and_then(SlotImage::artifacts) {
             Some(ImageArtifacts::Raw(path)) => path.clone(),
             _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
         };
         let options = match std::mem::take(&mut setup.options) {
-            ClassOptions::RoborockS50(options) => options,
+            ClassOptions::EmulatedPair(options) => options,
             ClassOptions::None => Default::default(),
         };
         let board_view = options.board_view;
@@ -141,7 +142,7 @@ impl Alone {
             opts,
             bench,
             halted: None,
-            reader: Reader::new(None, crate::host::board_slots(setup.robot()), None),
+            reader: Reader::new(None, board_slots(setup.robot()), None),
             slot,
             scene: setup.scene_state.clone(),
             room: scene.clone(),

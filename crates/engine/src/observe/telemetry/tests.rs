@@ -118,7 +118,7 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     let (tx, rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
     r.reset(3);
-    r.power(3, duty, &feedback, None, &chip);
+    r.power(3, duty, &feedback, feedback.sense.map(crate::robot_classes::roborock_s50::wiring::code), None);
     r.digital(3, 0);
     drop(r);
     let mut data = Vec::new();
@@ -149,7 +149,8 @@ fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
         let tick = ms * crate::tick::PER_MS;
         b.sample_power(tick, 0.);
         let pos = r.bytes.len();
-        r.power(tick, [0.; 2], &feedback, b.power.as_ref().zip(b.world.charging.as_ref()), &b.chip);
+        let board = b.power.as_ref().zip(b.world.charging.as_ref()).map(|(power, charging)| (power.supply(&b.chip), charging));
+        r.power(tick, [0.; 2], &feedback, feedback.sense.map(crate::robot_classes::roborock_s50::wiring::code), board);
         power_row(&r.bytes[pos..])
     };
     let (flags, v) = at(&mut b, 149);

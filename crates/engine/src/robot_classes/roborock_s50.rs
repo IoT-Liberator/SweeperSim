@@ -4,19 +4,18 @@
 //! beside each other, with register libraries on their buses: [`linux`] around the R16, [`mcu`] around the STM32F103.
 
 mod alone;
+pub(crate) mod capabilities;
 mod events;
 mod halves;
 pub(crate) mod linux;
 pub(crate) mod link;
 pub(crate) mod mcu;
-mod options;
 mod session;
 pub(crate) mod wiring;
 mod peripheral_words;
 
-pub(crate) use options::Options;
-
-use super::{library::LibraryRobot, no_link, Class, Processors, RunningRobot, SessionOption, Setup};
+use super::{library::{self, LibraryRobot}, no_link, Class, EmulatedPair, Processors, RunningRobot, SessionOption, Setup};
+use capabilities::{alone_for, board_slots, emulated_for, on_slots};
 use crate::{
     description::Robot,
     session::{SlotId, SlotImage},
@@ -27,7 +26,7 @@ use std::collections::BTreeMap;
 /// samples at an interval a session may choose.
 fn takes(robot: &Robot, images: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption] {
     use SessionOption::*;
-    let [linux, _] = crate::host::board_slots(robot);
+    let [linux, _] = board_slots(robot);
     match images.get(&SlotId(linux)) {
         None => &[SampleInterval, BoardAccess, StandIn],
         Some(SlotImage::RegisterLibrary { .. }) => &[SerialCoupling, BoardAccess],
@@ -40,18 +39,37 @@ const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')
 
 /// What the board's transfers and edges are on, in the order the two halves
 /// number them from 1; `ap.` and `mcu.` stand for the processors' slots.
-pub(crate) const PIN_CHANNELS: [&str; 14] = [
+const PIN_CHANNELS: [&str; 14] = [
     "mcu.usart1.tx", "mcu.usart2.tx", "mcu.usart2.rx", "mcu.spi2", "mcu.imu.drdy", "mcu.encoder.left",
-    "mcu.encoder.right", "panel.keys", "bumpers", "ap.uart0.tx", "ap.uart0.rx", "ap.scanner", "ap.two_wire",
+    "mcu.encoder.right", library::KEYS, library::BUMPERS, "ap.uart0.tx", "ap.uart0.rx", "ap.scanner", "ap.two_wire",
     "ap.supply",
 ];
 
-pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, takes, open, link: no_link };
+pub(crate) const CLASS: Class = Class {
+    board: "s50_mainboard",
+    emulated: true,
+    register_libraries: true,
+    takes,
+    open,
+    link: no_link,
+    pin_channels,
+    pair: Some(&PAIR),
+};
+
+pub(super) const PAIR: EmulatedPair = EmulatedPair {
+    capabilities: |robot, start_press_at| emulated_for(&board_slots(robot), start_press_at),
+    motion_alone: |robot, image, stand_in| alone_for(&board_slots(robot), image, stand_in),
+};
+
+fn pin_channels(robot: &Robot) -> Vec<String> {
+    let slots = board_slots(robot);
+    PIN_CHANNELS.iter().map(|id| on_slots(id, &slots)).collect()
+}
 
 fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
-        Processors::Images { robot, images, .. } if !images.contains_key(&crate::host::board_slots(robot)[0]) => {
+        Processors::Images { robot, images, .. } if !images.contains_key(&board_slots(robot)[0]) => {
             Box::new(alone::Alone::open(setup)?)
         }
         Processors::Images { .. } => Box::new(session::Running::open(setup)?),

@@ -4,6 +4,7 @@
 //! happened: what the MCU did, with the moment of its own tick, which can lie
 //! before events already published.
 
+use super::capabilities::on_slots;
 use crate::{
     robot_classes::roborock_s50::linux::{report_line, moment, Maps, Report, Scanner},
     processor::allwinner_r16::AP_CLOCK,
@@ -72,7 +73,7 @@ impl Reader {
     }
 
     fn channel(&self, id: &str) -> ChannelId {
-        ChannelId(crate::host::on_slots(id, &self.slots))
+        ChannelId(on_slots(id, &self.slots))
     }
 
     fn mcu_local(&self, ticks: u64) -> Option<LocalTicks> {
@@ -97,11 +98,11 @@ impl Reader {
     }
 
     fn signal(&self, id: &str, value: f64) -> Happening {
-        self.event(Event::Signal { id: SignalId(crate::host::on_slots(id, &self.slots)), value })
+        self.event(Event::Signal { id: SignalId(on_slots(id, &self.slots)), value })
     }
 
     fn counter(&self, name: &str, value: u64) -> (String, u64) {
-        (crate::host::on_slots(name, &self.slots), value)
+        (on_slots(name, &self.slots), value)
     }
 
     /// Take in a report that the half made at AP tick `ap_ticks`.
