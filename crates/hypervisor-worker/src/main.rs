@@ -8,7 +8,7 @@
 //! `sweepersim-hypervisor-worker --shm NAME --session HEX ...` serves the simulator.
 
 use std::process::ExitCode;
-use sweepersim_error::{Context, Error};
+use sweepersim_error::Error;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -53,6 +53,7 @@ fn serve(args: Vec<String>) -> Result<(), Error> {
 fn boot(args: &[String]) -> Result<(), Error> {
     use std::io::{Read, Write};
     use sweepersim_cpu::{select, Choice, Guest, Selected};
+    use sweepersim_error::Context;
     use sweepersim_hypervisor_worker::machine::{Machine, Stop};
     use sweepersim_hypervisor_worker::{linux, Native};
 
@@ -145,5 +146,5 @@ fn boot(_: &[String]) -> Result<(), Error> {
         sweepersim_hypervisor_worker::host(),
     )
     .err()
-    .unwrap_or_default())
+    .unwrap_or_else(|| Error::unsupported("")))
 }

@@ -147,8 +147,9 @@ fn core_reg(reg: Reg) -> Result<u64, Error> {
     Ok(REG_ARM64 | REG_SIZE_U64 | REG_CORE | words)
 }
 
-fn os(what: &str) -> String {
-    format!("{what}: {}", std::io::Error::last_os_error())
+fn os(what: &str) -> Error {
+    let e = std::io::Error::last_os_error();
+    Error::io(format!("{what}: {e}"), e)
 }
 
 fn check(what: &str, result: c_int) -> Result<c_int, Error> {
