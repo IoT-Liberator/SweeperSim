@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 struct Controls {
     speeds: Vec<f64>,
+    speed_labels: Vec<String>,
     inspector_pages: Vec<String>,
     run_step_ns: u64,
     analyzer_spans_ms: Vec<u64>,
@@ -140,13 +141,9 @@ pub fn lidar_scope_range_index() -> usize {
     let at = lidar_scope_ranges().iter().position(|&m| m == chosen);
     at.expect("data/controls.json: scope_range_m")
 }
+/// How each speed is written, in every app.
 pub fn speed_labels() -> Vec<String> {
-    let label = |&v: &f64| match v {
-        0.25 => "¼×".into(),
-        0.5 => "½×".into(),
-        _ => format!("{v}×"),
-    };
-    speeds().iter().map(label).collect()
+    controls().speed_labels.clone()
 }
 pub fn span_labels() -> Vec<String> {
     let label = |&ms: &u64| match ms {
@@ -176,6 +173,7 @@ mod tests {
     #[test]
     fn the_lists_and_colours_of_data_read() {
         assert_eq!(speed_labels(), ["¼×", "½×", "1×", "2×", "4×"]);
+        assert_eq!(speed_labels().len(), speeds().len());
         assert_eq!(
             span_labels(),
             ["1 ms", "5 ms", "20 ms", "100 ms", "1 s", "10 s"]
