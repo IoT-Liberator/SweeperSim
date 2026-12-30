@@ -23,7 +23,7 @@ use crate::{
     observe::{latest_io, readouts::Readouts},
     physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
-    description::{Robot},
+    description::Robot,
     sensors::{
         battery::ChargeLimits,
         imu, lidar,
