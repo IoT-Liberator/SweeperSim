@@ -187,7 +187,7 @@ impl App {
         if catch_unwind(AssertUnwindSafe(|| take(self))).is_err() {
             // Nothing of a run that was half taken can be trusted.
             let _ = catch_unwind(AssertUnwindSafe(|| self.drop_run()));
-            self.host.problem = "The app could not follow the run.".into();
+            self.host.problem = strings::error_run_not_followed();
         }
         let _ = catch_unwind(AssertUnwindSafe(|| {
             self.note();
