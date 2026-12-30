@@ -15,6 +15,10 @@ Copy-Item -LiteralPath "$from\sweepersim-winui.exe" -Destination "$Destination\S
 $libraries = Get-Content -LiteralPath "$root\examples\packaged-libraries.txt" | Where-Object { $_ -and $_ -notmatch '^#' }
 foreach($library in $libraries){ Copy-Item -LiteralPath "$root\target\release\$library.dll" -Destination $Destination -Force }
 Copy-Item -LiteralPath "$root\target\release\sweepersim-unicorn-worker.exe" -Destination $Destination -Force
+# The command line and MCP server, beside the worker and the libraries it looks for.
+Copy-Item -LiteralPath "$root\target\release\sweepersim.exe" -Destination "$Destination\sweepersim-cli.exe" -Force
+$null=New-Item -ItemType Directory -Force -Path "$Destination\cli"
+Copy-Item -LiteralPath "$PSScriptRoot\sweepersim.cmd" -Destination "$Destination\cli" -Force
 Copy-Item -LiteralPath "$root\.work\unicorn\win-x64\unicorn.dll","$root\.work\unicorn\win-x64\timer.dll" -Destination "$Destination\worker" -Force
 if($IncludeAssets){
     $null=New-Item -ItemType Directory -Force -Path "$Destination\robots","$Destination\scenes","$Destination\Viewer"

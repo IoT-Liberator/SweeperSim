@@ -13,7 +13,7 @@
 | S50 Linux from your prepared directory or flash image | yes | yes | yes |
 | K10+ original programs from your flash image | Apple silicon | no | no |
 
-No firmware is included. The packages hold the desktop app; build the command line and the MCP server from [source](https://github.com/IoT-Liberator/SweeperSim/tree/v@VERSION@#quick-start).
+No firmware is included. The packages hold the desktop app and `sweepersim`, the [command line and MCP server](https://github.com/IoT-Liberator/SweeperSim/blob/v@VERSION@/docs/user-guide.md#the-command-line-in-the-packages).
 
 ## Known limits
 

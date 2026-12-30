@@ -12,6 +12,45 @@ Over MCP this page is resource `sweepersim://guide`.
 
 ## Start the server (the owner's part)
 
+The server is `sweepersim mcp`, which every package holds; [the user guide](user-guide.md#the-command-line-in-the-packages) says where. An MCP client starts it itself. In the usual form of a client's configuration, with the paths made your own:
+
+macOS:
+
+```json
+{"mcpServers": {"sweepersim": {
+  "command": "/Applications/SweeperSim.app/Contents/Resources/bin/sweepersim",
+  "args": ["mcp", "--robot", "roborock_s50", "--workspace", "/Users/you/firmware", "--allow-code"]}}}
+```
+
+Windows (name the program: many clients cannot start a `.cmd`):
+
+```json
+{"mcpServers": {"sweepersim": {
+  "command": "C:\\Users\\you\\AppData\\Local\\Programs\\SweeperSim\\sweepersim-cli.exe",
+  "args": ["mcp", "--robot", "roborock_s50", "--workspace", "C:\\Users\\you\\firmware", "--allow-code"]}}}
+```
+
+Linux, Flatpak:
+
+```json
+{"mcpServers": {"sweepersim": {
+  "command": "flatpak",
+  "args": ["run", "--filesystem=/home/you/firmware", "--command=sweepersim", "org.iot_liberator.SweeperSim",
+           "mcp", "--robot", "roborock_s50", "--workspace", "/home/you/firmware", "--allow-code"]}}}
+```
+
+The sandbox shows the server only the folders `--filesystem` names, so the workspace, your libraries, images and robot files must lie in them. It has no compiler: the client builds outside and registers the result. A library that needs a newer C library than GNOME Platform 51 has does not load.
+
+Linux, AppImage, with the link named `sweepersim`:
+
+```json
+{"mcpServers": {"sweepersim": {
+  "command": "/home/you/.local/bin/sweepersim",
+  "args": ["mcp", "--robot", "roborock_s50", "--workspace", "/home/you/firmware", "--allow-code"]}}}
+```
+
+### From source
+
 ```sh
 cargo build --locked --release -p sweepersim-engine --bin sweepersim
 cargo build --locked --release --manifest-path examples/sweep/Cargo.toml --target-dir target -p sweep-s50 -p sweep-k10plus

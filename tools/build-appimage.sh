@@ -40,7 +40,7 @@ bundle_libraries() {
   done
 }
 bin=$usr/lib/sweepersim
-bundle_libraries "$bin/sweepersim-gtk" "$bin/sweepersim-unicorn-worker" "$bin"/*.so "$bin"/worker/*.so "$usr"/lib/pixbuf-loaders/*.so
+bundle_libraries "$bin/sweepersim-gtk" "$bin/sweepersim" "$bin/sweepersim-unicorn-worker" "$bin"/*.so "$bin"/worker/*.so "$usr"/lib/pixbuf-loaders/*.so
 
 mkdir -p "$usr/share/glib-2.0/schemas" "$usr/share/icons"
 cp -a /usr/share/glib-2.0/schemas/org.gtk.gtk4.*.xml /usr/share/glib-2.0/schemas/org.gnome.desktop.*.xml \
@@ -51,6 +51,10 @@ cp -a /usr/share/icons/Adwaita "$usr/share/icons/"
 cat >"$root/AppRun" <<'RUN'
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
+# Called by a link named sweepersim, the image is the command line.
+case ${ARGV0##*/} in
+  sweepersim) exec "$here/usr/lib/sweepersim/sweepersim" "$@" ;;
+esac
 export LD_LIBRARY_PATH="$here/usr/lib:$here/usr/lib/sweepersim${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export XDG_DATA_DIRS="$here/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export GSETTINGS_SCHEMA_DIR="$here/usr/share/glib-2.0/schemas"

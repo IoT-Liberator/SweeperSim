@@ -13,7 +13,7 @@ To build them: macOS in the [README](../README.md), [Windows](build-windows.md),
 | Linux x86_64 with GNOME Platform 51 | `.flatpak` |
 | Linux x86_64 with a glibc as new as Fedora 45's | `.AppImage` |
 
-Take the package of your system from the [latest release](https://github.com/IoT-Liberator/SweeperSim/releases/latest). The packages hold the desktop app; the command line and the MCP server are [built from source](../README.md#quick-start).
+Take the package of your system from the [latest release](https://github.com/IoT-Liberator/SweeperSim/releases/latest). Each holds the desktop app and `sweepersim`, the [command line](#the-command-line-in-the-packages) with the MCP server.
 
 ### Check the download
 
@@ -34,6 +34,48 @@ No package is signed with a developer certificate, and the macOS app is not nota
 - **Windows:** SmartScreen reports an unknown publisher. Choose **More info**, then **Run anyway**. The app installs for the current user.
 - **Linux, Flatpak:** `flatpak install --user ./SweeperSim-X.Y.Z-linux-x86_64.flatpak`, then `flatpak run org.iot_liberator.SweeperSim`.
 - **Linux, AppImage:** `chmod +x SweeperSim-X.Y.Z-linux-x86_64.AppImage`, then run it.
+
+### The command line in the packages
+
+`sweepersim` runs sessions without a window and is, as `sweepersim mcp`, the [MCP server](mcp.md). It comes with the demo libraries and the scenes of its package.
+
+**macOS.** It is `/Applications/SweeperSim.app/Contents/Resources/bin/sweepersim`. To call it by name, link it from a folder of your `PATH`:
+
+```sh
+sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/SweeperSim.app/Contents/Resources/bin/sweepersim /usr/local/bin/sweepersim
+```
+
+The demo libraries are `Contents/Frameworks/lib*.dylib` in the app and the scenes are in `Contents/Resources/scenes`.
+
+**Windows.** The installer adds `sweepersim` to your user's `PATH`; open a new terminal after installing. It is `%LOCALAPPDATA%\Programs\SweeperSim\cli\sweepersim.cmd`, which starts `sweepersim-cli.exe` in the folder above. The demo libraries (`*.dll`) and `scenes` are in that folder.
+
+**Linux, Flatpak.**
+
+```sh
+flatpak run --command=sweepersim org.iot_liberator.SweeperSim --version
+```
+
+It runs inside the sandbox: the demo libraries are `/app/lib/sweepersim/lib*.so`, the scenes `/app/lib/sweepersim/scenes`. It cannot see your files unless you name their folder, as `flatpak run --filesystem="$PWD" --command=sweepersim …`, and give paths below it. Without that, redirect the events (`> run.ndjson`) instead of using `--output`. A library built outside is loaded against the C library of GNOME Platform 51, so one that needs a newer one does not load. There is no network, which the command line and the MCP server do not use.
+
+**Linux, AppImage.** A link named `sweepersim` to the image is the command line:
+
+```sh
+ln -s "$PWD/SweeperSim-X.Y.Z-linux-x86_64.AppImage" ~/.local/bin/sweepersim
+```
+
+`sweepersim mcp` finds its demo libraries by itself. `sweepersim run` takes paths, so copy the files you name out of the image, into `./squashfs-root/usr/lib/sweepersim`:
+
+```sh
+./SweeperSim-X.Y.Z-linux-x86_64.AppImage --appimage-extract 'usr/lib/sweepersim/*'
+```
+
+A first run, with `LIBRARY` and `SCENE` as above (`libminimal_universal` and `default/house.json`):
+
+```sh
+sweepersim run --scene SCENE --processor all=library:LIBRARY --for 20s --press-start-at 200ms --pace max > run.ndjson
+```
+
+Emulated Linux also needs `--unicorn-library` and `--shim-dir`, which a package holds as `libunicorn.2.dylib` in `Contents/Frameworks` (macOS), `worker\unicorn.dll` in `worker` (Windows) and `libunicorn.so.2` in `/app/lib/sweepersim/worker` or `usr/lib/sweepersim/worker` (Linux).
 
 ## First run
 
@@ -168,7 +210,7 @@ Logs and recordings can contain data from your firmware and your home. Keep them
 
 ## Command-line options
 
-The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [firmware interface](firmware-interface.md). Beside the panel keys, a K10+ run from its flash image takes the commands of its phone app. In the apps they are in the **Commands** drop-down under the physical buttons; a run that takes none shows no drop-down. From a terminal:
+The headless tools are separate ([how to call them](#the-command-line-in-the-packages)): `sweepersim --help`, [MCP](mcp.md) and the [firmware interface](firmware-interface.md). Beside the panel keys, a K10+ run from its flash image takes the commands of its phone app. In the apps they are in the **Commands** drop-down under the physical buttons; a run that takes none shows no drop-down. From a terminal:
 
 | `sweepersim run` | |
 | --- | --- |

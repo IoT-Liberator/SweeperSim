@@ -67,6 +67,8 @@ for library in $(grep -v '^#' examples/packaged-libraries.txt); do examples+=("l
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker -p sweepersim-hypervisor-worker
+# The command line and MCP server.
+cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim
 # The app's texts: its accessors, compiled with it, and the catalog of the bundle.
 cargo run "${cargo_args[@]}" -p sweepersim-strings -- gui/strings "$PWD/.work/strings"
 bash tools/swift-data.sh .work/strings/SharedData.swift
@@ -135,6 +137,18 @@ codesign --force --sign - "$app/Contents/MacOS/sweepersim-unicorn-worker"
 install -m 755 "$CARGO_TARGET_DIR/release/sweepersim-hypervisor-worker" "$app/Contents/MacOS/sweepersim-hypervisor-worker"
 codesign --force --sign - --entitlements crates/hypervisor-worker/entitlements.plist \
   "$app/Contents/MacOS/sweepersim-hypervisor-worker"
+
+# The command line. Its name may not be `sweepersim` beside the app's
+# `SweeperSim`: macOS takes the two for one file. It looks for the workers and
+# the example libraries beside itself, so the libraries have a link there, and
+# people call it by the script, which a link from their PATH can point at.
+install -m 755 "$CARGO_TARGET_DIR/release/sweepersim" "$app/Contents/MacOS/sweepersim-cli"
+codesign --force --sign - "$app/Contents/MacOS/sweepersim-cli"
+for library in "${examples[@]}"; do
+  ln -sfn "../Frameworks/$library.dylib" "$app/Contents/MacOS/$library.dylib"
+done
+mkdir -p "$app/Contents/Resources/bin"
+install -m 755 tools/package/macos/sweepersim "$app/Contents/Resources/bin/sweepersim"
 
 # Finder launches do not inherit the checkout's environment, so the locations
 # of the user's own images are recorded at build time.

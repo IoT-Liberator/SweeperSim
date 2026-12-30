@@ -25,6 +25,38 @@ function Invoke-Installer([string]$Action, [string]$Path, [string]$Step, [int]$E
     if ($p.ExitCode -ne $Expected) { throw "Unexpected Windows Installer result. See $logs\$Step.log" }
 }
 Test-EmptyProfile
+# The small test of the command line: its version, 20 s of a run with an example
+# library, and an MCP client's first two requests, from an empty folder.
+function Test-CommandLine {
+    $command = "$appDir\cli\sweepersim.cmd"
+    $version = (Get-Content -LiteralPath "$PSScriptRoot\..\..\..\VERSION" -Raw).Trim()
+    Push-Location $logs
+    try {
+        $said = & $command --version
+        if ($LASTEXITCODE -or $said -ne "sweepersim $version") { throw "sweepersim --version said $said" }
+        & $command run --scene "$appDir\scenes\default\house.json" --processor "all=library:$appDir\minimal_universal.dll" `
+            --for '20s' --press-start-at '200ms' --pace max --output "$logs\run.ndjson"
+        $summary = Get-Content "$logs\run.ndjson" -Tail 1 | ConvertFrom-Json
+        if ($LASTEXITCODE -or $summary.record -ne 'summary' -or $summary.virtual_s -ne 20 -or $summary.exit_code -ne 0) {
+            throw 'Incomplete run of the installed command line'
+        }
+        $replies = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test-msi","version":"1"}}}'
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sim_catalog","arguments":{}}}'
+        ) | & $command mcp --robot roborock_s50
+        if ($LASTEXITCODE) { throw "The installed MCP server ended with $LASTEXITCODE" }
+        foreach ($part in 'serverInfo','session_create','minimal_universal','sweep_s50') {
+            if (!("$replies".Contains($part))) { throw "The MCP server's replies lack $part" }
+        }
+    } finally { Pop-Location }
+    Write-Host 'Installed command line passed'
+}
+function Test-OnPath {
+    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+    [bool](($path -split ';') -contains "$appDir\cli")
+}
 if (Get-Process -Name SweeperSim,sweepersim-unicorn-worker -ErrorAction SilentlyContinue) { throw 'Close SweeperSim and the worker before testing.' }
 $Msi = Get-TestPackage $Msi
 if ($PreviousMsi) { $PreviousMsi = Get-TestPackage $PreviousMsi }
@@ -51,6 +83,8 @@ try {
         'worker\timer.dll','naui-winappsdk.manifest','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Viewer\telemetry-view.js') + @($libraries) + @($sceneFiles)) {
         if (!(Test-Path -LiteralPath "$appDir\$file")) { throw "Missing $file" }
     }
+    if (!(Test-OnPath)) { throw 'The command line is not on the PATH of the user.' }
+    Test-CommandLine
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     if ($link.TargetPath -ne "$appDir\SweeperSim.exe") { throw 'Incorrect Start menu shortcut.' }
     foreach ($probe in '--self-test','--bench-test','--echo-test') {
@@ -66,4 +100,5 @@ try {
     if ($installed) { Invoke-Installer x $installed 'uninstall' }
 }
 Test-EmptyProfile
+if (Test-OnPath) { throw 'Uninstalling left the command line on the PATH.' }
 Write-Host 'Installer tests passed. No installation left on this account.'
