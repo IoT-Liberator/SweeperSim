@@ -131,6 +131,7 @@ impl App {
 /// `app` is NULL or a handle of `sweepersim_app_open_v1` that is not freed, and
 /// no other call with it is in progress.
 unsafe fn handle<'a>(app: *mut App) -> Option<&'a mut App> {
+    // SAFETY: the caller's promise, above: a live handle that nothing else uses.
     unsafe { app.as_mut() }
 }
 
@@ -145,6 +146,7 @@ pub unsafe extern "C" fn sweepersim_app_open_v1(
 ) -> i32 {
     // SAFETY: app.h: a NUL-terminated text, and room for one pointer.
     let config = unsafe { text(config_json) };
+    // SAFETY: as above; NULL is refused here.
     let Some(app) = (unsafe { app.as_mut() }) else {
         return 1;
     };

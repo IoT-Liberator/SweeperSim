@@ -71,10 +71,46 @@ pub fn standing(loading: bool, failure: Option<(bool, &str)>) -> Option<Standing
     })
 }
 
+/// A moment of a start, for a test to act at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Moment {
+    /// Nothing is opened yet.
+    Opening,
+    /// The run is open and a Stop reaches it.
+    Reachable,
+    /// The run is about to load.
+    Loading,
+    /// The run has started and is not yet handed over.
+    Started,
+}
+
+#[cfg(test)]
+pub(crate) type Hook = Arc<dyn Fn(Moment, Option<&AppSession>) + Send + Sync>;
+
+#[cfg(test)]
+thread_local! {
+    /// What the starts asked for on this thread call at each [`Moment`].
+    pub(crate) static HOOK: std::cell::RefCell<Option<Hook>> = Default::default();
+}
+
 /// The run whose start is under way, for a Stop to reach beside it: a library
 /// or a worker may never answer the start.
-#[derive(Clone, Default)]
-pub(crate) struct Starting(Arc<Mutex<Beside>>);
+#[derive(Clone)]
+pub(crate) struct Starting {
+    beside: Arc<Mutex<Beside>>,
+    #[cfg(test)]
+    hook: Option<Hook>,
+}
+
+impl Default for Starting {
+    fn default() -> Self {
+        Self {
+            beside: Default::default(),
+            #[cfg(test)]
+            hook: HOOK.with(|hook| hook.borrow().clone()),
+        }
+    }
+}
 
 #[derive(Default)]
 struct Beside {
@@ -84,9 +120,19 @@ struct Beside {
 
 impl Starting {
     fn lock(&self) -> MutexGuard<'_, Beside> {
-        self.0
+        self.beside
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The start has come to `moment`.
+    pub(crate) fn reached(&self, moment: Moment, run: Option<&AppSession>) {
+        #[cfg(test)]
+        if let Some(hook) = &self.hook {
+            hook(moment, run);
+        }
+        #[cfg(not(test))]
+        let _ = (moment, run);
     }
 
     /// Stop the run that is starting, now or as soon as it starts.
@@ -103,8 +149,9 @@ impl Starting {
             if beside.asked {
                 stop_aside(&run);
             }
-            beside.run = Some(run);
+            beside.run = Some(run.clone());
         }
+        self.reached(Moment::Reachable, Some(&run));
         let done = start();
         self.lock().run = None;
         done
@@ -148,6 +195,7 @@ impl Opening {
         let starting = Starting::default();
         let beside = starting.clone();
         let work = Pending::run(move || {
+            beside.reached(Moment::Opening, None);
             let opened = catalog::read(cfg.robot_value()).and_then(|()| {
                 cfg.fill_offered();
                 let session = Session::start_beside(cfg.clone(), speed, &beside)?;

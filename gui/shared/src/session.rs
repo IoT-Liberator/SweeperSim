@@ -17,7 +17,7 @@ use crate::{
     mcu_live,
     mcu_readouts::KEY_HOLD,
     motion::Motion,
-    opening::Starting,
+    opening::{Moment, Starting},
     parts::{Item, PanelKey, Parts, Removable},
     reading::{self, Inbox, News, Watch},
     recording::Capture,
@@ -194,6 +194,8 @@ impl Session {
         };
         let chosen = choices::speeds().get(speed).copied();
         let speed = chosen.filter(|_| controls.pace).unwrap_or(1.);
+        // Before a Stop can reach the run, which a stopped one would not be.
+        capture.record_events(&run)?;
         let beside = run.clone();
         let engine = starting.during(beside, || {
             EngineRun::start(run, |run| {
@@ -206,7 +208,7 @@ impl Session {
                         run.tell_robot_map(Some(2.));
                     }
                 }
-                capture.record_events(run)?;
+                starting.reached(Moment::Loading, Some(run));
                 run.start().map_err(|e| e.to_string())?;
                 // The bench waits at reset.
                 if !bench {
@@ -215,6 +217,7 @@ impl Session {
                 Ok(())
             })
         })?;
+        starting.reached(Moment::Started, None);
         capture.run_started();
         let of_the_robot = Parts::of(&robot, &config);
         let parts = Parts {

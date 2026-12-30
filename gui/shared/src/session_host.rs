@@ -205,7 +205,13 @@ impl SessionHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{path::PathBuf, thread, time::Duration};
+    use crate::opening::{Hook, Moment, HOOK};
+    use std::{
+        path::PathBuf,
+        sync::{mpsc::channel, Arc, Mutex},
+        thread,
+        time::{Duration, Instant},
+    };
 
     fn without_a_scene(name: &str) -> Settings {
         Settings {
@@ -259,6 +265,91 @@ mod tests {
         assert!(!host.can_stop(None) && !host.keeps_awake(None));
         assert!(opened(&mut host).is_err());
         assert!(!host.can_stop(None) && !host.keeps_awake(None));
+    }
+
+    /// Start a recorded run of libraries at the speed at `speed`, close the
+    /// window when the start comes to `moment`, and look at the files as soon as
+    /// the host says it is closed.
+    fn close_at(moment: Moment, speed: usize) {
+        let folder =
+            std::env::temp_dir().join(format!("close-{}-{moment:?}-{speed}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let telemetry = folder.join("run.tlm");
+        let (tell, reached) = channel();
+        let (release, released) = channel::<()>();
+        let released = Mutex::new(released);
+        let hook: Hook = Arc::new(move |at, run| {
+            if at != moment {
+                return;
+            }
+            tell.send(()).unwrap();
+            released.lock().unwrap().recv().unwrap();
+            // The Stop beside the start has had its way before the start goes on.
+            if let Some(run) = run {
+                let begun = Instant::now();
+                while run.ended().is_none() {
+                    assert!(begun.elapsed() < Duration::from_secs(60), "not stopped");
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+        });
+        HOOK.set(Some(hook));
+        let mut host = SessionHost::new(Settings::default());
+        host.set_speed(speed, None);
+        let room = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/engine/tests/fixtures/room.json");
+        let settings = Settings {
+            scene: room,
+            whole: crate::test_libraries::built("minimal_universal"),
+            record: telemetry.clone(),
+            ..Settings::default()
+        };
+        host.restart(settings, None);
+        assert!(host.start_pending(None).is_some());
+        HOOK.set(None);
+        reached
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the start did not come there");
+        host.close(None);
+        release.send(()).unwrap();
+
+        let mut run: Option<Session> = None;
+        let begun = Instant::now();
+        while !host.closed(run.as_ref()) {
+            assert!(begun.elapsed() < Duration::from_secs(60), "not closed");
+            if let Some(run) = &mut run {
+                run.poll();
+            }
+            match host.take_opened() {
+                Some(Ok(opened)) => run = Some(opened.session),
+                Some(Err(why)) => panic!("{moment:?} {speed}: a Stop is no fault: {why}"),
+                None => thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        let events = std::fs::read_to_string(telemetry.with_extension("jsonl")).unwrap();
+        let last = events.lines().last().unwrap_or_default();
+        assert!(
+            last.contains("\"exit_code\""),
+            "{moment:?} {speed}: no summary: {last:.200}"
+        );
+        let rows = std::fs::read(&telemetry).unwrap();
+        assert!(rows.ends_with(b"RSimIDX1"), "{moment:?} {speed}: no index");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn closed_says_the_files_of_the_run_are_whole() {
+        for moment in [
+            Moment::Opening,
+            Moment::Reachable,
+            Moment::Loading,
+            Moment::Started,
+        ] {
+            // 1× asks the run for no speed; another one does.
+            for speed in [choices::real_time(), 0] {
+                close_at(moment, speed);
+            }
+        }
     }
 
     #[test]
