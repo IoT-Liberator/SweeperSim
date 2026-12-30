@@ -90,6 +90,34 @@ fn the_form_chooses_what_runs_and_what_was_chosen_is_offered_again() {
 }
 
 #[test]
+fn libraries_of_each_processor_come_back_beside_no_example_for_the_robot() {
+    let kept = recordings().join("libraries");
+    let _ = std::fs::remove_dir_all(&kept);
+    std::fs::create_dir_all(&kept).unwrap();
+    let scene = repository().join("crates/engine/tests/fixtures/room.json");
+    let own = kept.join("own.dylib");
+
+    let mut app = Handle::open_keeping(Some(&kept), "");
+    app.act(json!({"form": "open"}));
+    app.act(json!({"form": {"whole_robot": false}}));
+    for name in ["mcu_library", "navigation_library"] {
+        app.act(json!({"form": {"file": [name, own]}}));
+    }
+    app.act(json!({"form": "apply"}));
+    app.act(json!({"run": scene}));
+    app.close();
+
+    let mut again = Handle::open_keeping(Some(&kept), "");
+    again.act(json!({"form": "open"}));
+    let form = again.read(json!("form"));
+    for name in ["mcu_library", "navigation_library"] {
+        assert_eq!(field(&form, name)["path"], json!(own), "{form}");
+    }
+    drop(again);
+    std::fs::remove_dir_all(kept).unwrap();
+}
+
+#[test]
 fn board_paths_are_saved_loaded_and_removed_as_jobs() {
     let kept = recordings().join("board");
     let _ = std::fs::remove_dir_all(&kept);

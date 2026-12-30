@@ -86,14 +86,18 @@ fn first(config: &Config, kept: Option<&Preferences>) -> Settings {
     };
     let chosen = kept.map(|kept| &kept.chosen);
     let mut cfg = chosen.map_or_else(|| base.clone(), |chosen| chosen.form(&base));
-    let remembered = base.robot.is_empty() && chosen.is_some_and(|chosen| chosen.remembers());
-    let images = !config.flash.as_os_str().is_empty() && !config.boot.as_os_str().is_empty();
-    if images && !remembered {
-        cfg.flash = config.flash.clone();
-        cfg.boot = config.boot.clone();
+    // What is offered again is shown as it was: nothing is filled in beside it.
+    let remembered = base.robot.is_empty()
+        && cfg.gone_robot.is_none()
+        && chosen.is_some_and(|chosen| chosen.remembers());
+    if !remembered {
+        if !config.flash.as_os_str().is_empty() && !config.boot.as_os_str().is_empty() {
+            cfg.flash = config.flash.clone();
+            cfg.boot = config.boot.clone();
+        }
+        cfg.offer = true;
+        cfg.fill_offered();
     }
-    cfg.offer = true;
-    cfg.fill_offered();
     cfg
 }
 

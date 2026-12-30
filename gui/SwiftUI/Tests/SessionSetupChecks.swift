@@ -162,6 +162,9 @@ extension SessionChecks {
     try changed.setUp { try $0.pickRobot(2) }
     precondition(changed.field("navigation_library")?.path != own.path)
     try changed.setUp { try $0.pickRobot(1) }
+    // Without a library of the reader's on screen, one for the whole robot is
+    // offered again, as on Linux and Windows; the file is still there.
+    try changed.setUp { try $0.changeForm(["whole_robot": false]) }
     precondition(changed.field("navigation_library")?.path == own.path)
     try changed.setUp { try $0.pickRobot(0) }
     precondition(changed.hasBoard && changed.hasLinux && changed.field("mcu_image")?.path == flash.path)
