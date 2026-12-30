@@ -118,17 +118,16 @@ impl Watch {
     }
 
     /// Stop waiting for what is overdue: a worker is ended, and the run's error
-    /// is the sentence returned.
-    pub(crate) fn give_up(&self) -> String {
+    /// is the sentence returned. `None` where nothing is overdue any more.
+    pub(crate) fn give_up(&self) -> Option<String> {
         let calls = self.calls();
         let overdue: Vec<_> = calls.iter().filter(|call| call.overdue()).collect();
-        let what = overdue.first().map_or_else(String::new, |call| call.what.clone());
-        let why = Message::WaitGivenUp { what: &what }.text();
+        let why = Message::WaitGivenUp { what: &overdue.first()?.what }.text();
         *lock(&self.given_up) = Some(why.clone());
         for call in overdue {
             call.give_up.store(true, Ordering::Relaxed);
         }
-        why
+        Some(why)
     }
 
     pub(crate) fn given_up(&self) -> Option<String> {

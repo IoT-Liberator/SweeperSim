@@ -603,10 +603,11 @@ impl Handle {
 
     /// Stop waiting for the call that is overdue. A worker is ended and its
     /// run fails on its own thread; a call into a library cannot be ended, so
-    /// its thread is left to it and the run ends here. Whether the owner
-    /// thread has finished and can be joined.
+    /// its thread is left to it and the run ends here. False once it is left:
+    /// otherwise the owner thread ends by itself and can be joined.
     fn give_up(&self, control: &mut Control) -> bool {
-        let why = self.shared.watch.give_up();
+        // It has answered after all: it is waited for like any other.
+        let Some(why) = self.shared.watch.give_up() else { return true };
         let until = Instant::now() + LET_GO;
         let mut status = self.shared.status();
         while !status.finished {
@@ -772,14 +773,17 @@ impl Session for Handle {
                 drop(status);
                 let _ = self.send(&control, Command::Stop);
                 let over = |s: &Status| matches!(s.state, SessionState::Stopped | SessionState::Failed);
-                let mut status = self.wait(self.shared.status(), |s| over(s) || self.shared.watch.overdue().is_some());
-                if !over(&status) && !status.finished {
+                let status = loop {
+                    let status = self.wait(self.shared.status(), |s| over(s) || self.shared.watch.overdue().is_some());
+                    if over(&status) || status.finished {
+                        break status;
+                    }
                     drop(status);
                     if !self.give_up(&mut control) {
                         control.owner = None;
+                        break self.shared.status();
                     }
-                    status = self.shared.status();
-                }
+                };
                 status.last_stop.clone().ok_or(SessionError::InvalidState {
                     state: Some(status.state),
                     detail: "stopped without a report".into(),
