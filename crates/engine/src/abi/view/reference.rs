@@ -210,6 +210,7 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
 ) -> i32 {
     std::panic::catch_unwind(|| {
         if info.is_null()
+            // SAFETY: `info` is not null, and the caller set its size.
             || unsafe { (*info).size } != size_of::<Reference>() as u32
             || !scanner.is_finite()
             || !cell.is_finite()
@@ -228,21 +229,26 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
             scanner,
         };
         if out.is_null() && cap == 0 {
+            // SAFETY: `info` is not null and writable for one `Reference`.
             unsafe { info.write(spec) }
             return n as i32;
         }
         if path.is_null() || grid.is_null() || out.is_null() || (cap as u64) < n {
             return -1;
         }
+        // SAFETY: not null, and NUL-terminated by the caller's promise.
         let Ok(path) = unsafe { CStr::from_ptr(path) }.to_str() else {
             return -1;
         };
+        // SAFETY: not null, and NUL-terminated by the caller's promise.
         let Ok(grid) = unsafe { CStr::from_ptr(grid) }.to_str() else {
             return -1;
         };
         let Some((.., cells)) = reference_slice(Path::new(path), width, height, cell, grid, scanner) else {
             return -1;
         };
+        // SAFETY: `cells` is one byte for each of the `n` cells of `dimensions`, `out`
+        // holds `cap >= n` and is another buffer; `info` was checked above.
         unsafe {
             std::ptr::copy_nonoverlapping(cells.as_ptr(), out, cells.len());
             info.write(spec)

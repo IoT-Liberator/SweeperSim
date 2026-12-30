@@ -10,3 +10,6 @@ description = "Raw NAND images with Rockchip's flash translation layer, as the R
 
 [dev-dependencies]
 sweepersim-mutated-input = { path = "../mutated-input" }
+
+[lints]
+workspace = true

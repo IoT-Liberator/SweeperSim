@@ -71,6 +71,7 @@ impl Screen {
             }
             Act::Play => {
                 if test == Test::Echo
+                    // SAFETY: the module name is a NUL-terminated literal.
                     && unsafe {
                         windows::Win32::System::LibraryLoader::GetModuleHandleW(windows_core::w!(
                             "unicorn.dll"

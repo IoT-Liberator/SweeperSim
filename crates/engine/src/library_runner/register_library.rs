@@ -38,17 +38,26 @@ impl<B: PeripheralBus> Access<'_, B> {
             }
         }
     }
+    /// # Safety
+    /// `ctx` is the bus's context during its step, `out` null or writable.
     unsafe extern "C" fn read(ctx: *mut c_void, addr: u32, width: u32, out: *mut u32) -> i32 {
+        // SAFETY: `ctx` is the `Access` that `step` lends for the running step, and
+        // the library calls the bus from one thread at a time.
         let access = unsafe { &mut *ctx.cast::<Self>() };
         access.transaction(addr, |bus| {
             if out.is_null() || !matches!(width, 1 | 2 | 4) {
                 return Err(-1);
             }
+            // SAFETY: `out` is not null, and by sweepersim_registers.h a place for the
+            // value.
             unsafe { out.write(bus.read(addr, width)?) };
             Ok(())
         })
     }
+    /// # Safety
+    /// `ctx` is the bus's context during its step.
     unsafe extern "C" fn write(ctx: *mut c_void, addr: u32, width: u32, value: u32) -> i32 {
+        // SAFETY: as in `read`.
         let access = unsafe { &mut *ctx.cast::<Self>() };
         access.transaction(addr, |bus| {
             if !matches!(width, 1 | 2 | 4) {
@@ -98,6 +107,8 @@ impl RegisterLibrary {
     /// function signatures and respect all pointer lifetimes.
     pub unsafe fn load(path: &Path, profile: u32, role: u32) -> Result<Self, String> {
         let library = Library::open(path, path, |why| why)?;
+        // SAFETY: the caller trusts the library to export these functions with the
+        // types of sweepersim_registers.h; `library` outlives every use of them.
         unsafe {
             let Ok(supports) = library.symbol(b"sweepersim_register_library_v1_supports\0") else {
                 return Err(other_kind(&library, path));
@@ -134,6 +145,8 @@ impl RegisterLibrary {
     }
 
     pub(crate) fn reset(&mut self) -> Result<(), String> {
+        // SAFETY: both functions are the loaded library's, on the thread that owns this
+        // value; `ctx` is destroyed once, after its successor exists.
         unsafe {
             let ctx = (self.create)(self.profile, self.role);
             if ctx.is_null() {
@@ -166,6 +179,8 @@ impl RegisterLibrary {
             write: Access::<B>::write,
         };
         let waiting = self.call.enter();
+        // SAFETY: `ctx` is live and `local`, with the `access` it points to, outlives
+        // the call.
         let result = unsafe { (self.step)(self.ctx, &local) };
         drop(waiting);
         if let Some((addr, e)) = access.error {
@@ -184,6 +199,7 @@ impl RegisterLibrary {
 impl Drop for RegisterLibrary {
     fn drop(&mut self) {
         let _waiting = self.call.enter();
+        // SAFETY: `ctx` is live and this is its last use; the library is still loaded.
         unsafe { (self.destroy)(self.ctx) }
     }
 }

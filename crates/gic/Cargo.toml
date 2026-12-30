@@ -7,3 +7,6 @@ license = "MIT OR Apache-2.0"
 description = "A model of the Arm GICv2 interrupt controller, for the processors that have one"
 
 [dependencies]
+
+[lints]
+workspace = true

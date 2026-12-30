@@ -256,6 +256,7 @@ impl Loaded {
 /// `text` is null or ends in a zero byte.
 pub(super) unsafe fn read(text: *const c_char) -> Option<String> {
     (!text.is_null()).then(|| {
+        // SAFETY: not null, so NUL-terminated by the caller's promise.
         unsafe { std::ffi::CStr::from_ptr(text) }
             .to_string_lossy()
             .into_owned()

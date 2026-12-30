@@ -133,10 +133,10 @@ impl Client {
 
     fn load_and_init(&mut self) -> Result<(), String> {
         for (offset, bytes) in &self.loads {
-            let ram = self.host.ram_mut();
-            let end = offset.checked_add(bytes.len()).filter(|&end| end <= ram.len());
-            let end = end.ok_or_else(|| format!("RAM load out of bounds at {offset:#x}"))?;
-            ram[*offset..end].copy_from_slice(bytes);
+            // Not through a slice: the K10+'s map is read from this memory meanwhile.
+            if !self.host.load(*offset, bytes) {
+                return Err(format!("RAM load out of bounds at {offset:#x}"));
+            }
         }
         self.host.set_generation(self.host.generation() + 1);
         let waiting = self.call.enter();

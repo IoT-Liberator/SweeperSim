@@ -39,8 +39,10 @@ impl<'a> Bus<'a> {
     /// `None` for a null pointer or another version of the bus.
     ///
     /// # Safety
-    /// `bus` is null or what the running step was given.
+    /// `bus` is null or what the running step was given, and the `Bus` is not
+    /// kept after that step.
     pub unsafe fn of(bus: *const RegisterBus) -> Option<Self> {
+        // SAFETY: null, or the running step's bus by the caller's promise.
         let bus = unsafe { bus.as_ref() }?;
         (bus.version == VERSION && bus.size as usize >= size_of::<RegisterBus>())
             .then_some(Self(bus))

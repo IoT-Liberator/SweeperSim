@@ -54,6 +54,12 @@ jobs:
       # The workspace builds minimal-universal for the MCP integration tests.
       - name: Rust workspace
         run: cargo test --release --locked --workspace --no-fail-fast
+      # The lints of Cargo.toml, above all that every `unsafe` says why it is
+      # sound; Clippy's own groups are off. Each system compiles its own code.
+      - name: Unsafe code is documented
+        run: |
+          cargo clippy --release --locked --workspace --all-targets -- -A clippy::all
+          cargo clippy --release --locked --manifest-path gui/shared/Cargo.toml --all-targets -- -A clippy::all
       # A change records what origin/main records on the reference runs, unless
       # a commit of it says `Recordings-change: ROWS (why)` (CONTRIBUTING.md).
       - name: Same recordings as main

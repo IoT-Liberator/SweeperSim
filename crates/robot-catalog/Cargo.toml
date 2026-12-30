@@ -16,3 +16,6 @@ roxmltree = "0.14"
 
 [dev-dependencies]
 roxmltree = "0.14"
+
+[lints]
+workspace = true

@@ -130,6 +130,7 @@ impl<V: Vcpu> Machine<V> {
     /// `host` must stay valid for `len` bytes until the machine is dropped,
     /// and be written by others only while the machine is not running.
     pub unsafe fn over(cpu: V, host: *mut u8, len: usize) -> Result<Self, String> {
+        // SAFETY: the caller's promises are those `build` asks for.
         unsafe { Self::over_map(cpu, host, len, VIRT) }
     }
 
@@ -138,9 +139,12 @@ impl<V: Vcpu> Machine<V> {
     /// # Safety
     /// As for [`Machine::over`].
     pub unsafe fn over_map(cpu: V, host: *mut u8, len: usize, layout: Map) -> Result<Self, String> {
+        // SAFETY: the caller's promises are those `build` asks for.
         unsafe { Self::build(cpu, layout, Ram::Shared(host, len), host, len) }
     }
 
+    /// # Safety
+    /// `host` is `len` bytes, the memory of `ram`, valid until the machine is dropped.
     unsafe fn build(
         mut cpu: V,
         map: Map,
@@ -148,6 +152,8 @@ impl<V: Vcpu> Machine<V> {
         host: *mut u8,
         len: usize,
     ) -> Result<Self, String> {
+        // SAFETY: the memory outlives the vCPU: the machine drops `cpu` before `ram`, or its caller
+        // keeps it.
         unsafe { cpu.map(map.ram, host, len)? };
         let first = CpuState {
             on: true,

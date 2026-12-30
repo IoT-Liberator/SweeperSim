@@ -12,3 +12,6 @@ description = "Shared-memory layout, rings, wake-up and protocol between the sim
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation", "Win32_Security", "Win32_System_Memory", "Win32_System_Threading"
 ] }
+
+[lints]
+workspace = true

@@ -174,10 +174,13 @@ pub unsafe extern "C" fn sweepersim_open_v1(
         }
         // SAFETY: the caller's promises.
         unsafe { session.write(ptr::null_mut()) };
+        // SAFETY: `session` is not null, and writable by the caller's promise.
         let opened = open(&unsafe { parse(config_json) }?)?;
+        // SAFETY: `config_json` is null or NUL-terminated, by the caller's promise.
         unsafe { session.write(Box::into_raw(Box::new(opened)).cast()) };
         Ok(String::new())
     };
+    // SAFETY: `refusal` is callable with `user`, by the caller's promise.
     unsafe { answer(refusal, user, run) }
 }
 
@@ -196,15 +199,18 @@ pub unsafe extern "C" fn sweepersim_command_v1(
     let run = || {
         // SAFETY: a live session, by the caller's promise.
         let open = unsafe { session.cast::<AppSession>().as_ref() }.ok_or("no session")?;
+        // SAFETY: `command_json` is null or NUL-terminated, by the caller's promise.
         Ok(command(open, &unsafe { parse(command_json) }?)?.to_string())
     };
+    // SAFETY: `reply` is callable with `user`, by the caller's promise.
     unsafe { answer(reply, user, run) }
 }
 
 /// Rows of a kind, into the caller's buffer.
 ///
 /// # Safety
-/// `rows` holds `capacity` rows of `T`.
+/// `rows` holds `capacity` rows of `T`, aligned for it and used by no one else
+/// during the call. `T` is plain numbers, and `read` only writes them.
 unsafe fn typed<T>(
     rows: *mut c_void,
     capacity: u32,
@@ -235,32 +241,36 @@ pub unsafe extern "C" fn sweepersim_read_v1(
         if rows.is_null() || next.is_null() || capacity == 0 || capacity > i32::MAX as u32 {
             return -1;
         }
-        // SAFETY (each): `capacity` rows of `kind`, by the caller's promise.
-        let read = match kind {
-            READ_POSES => unsafe { typed(rows, capacity, |out| open.poses(after, out)) },
-            READ_TRAIL => unsafe { typed(rows, capacity, |out| open.trail(after, out)) },
-            READ_SIGNALS => unsafe { typed(rows, capacity, |out| open.signals(after, out)) },
-            READ_MARKS => unsafe { typed(rows, capacity, |out| open.marks(after, out)) },
-            READ_PINS => unsafe { typed(rows, capacity, |out| open.pins(after, out)) },
-            READ_CONSOLE => unsafe { typed(rows, capacity, |out| open.console(after, out)) },
-            READ_NAMES => unsafe { typed(rows, capacity, |out| open.names(after, out)) },
-            READ_TRUTH => unsafe { typed(rows, capacity, |out| open.truth(after, out)) },
-            READ_LIVE => unsafe { typed(rows, capacity, |out| open.live(after, out)) },
-            READ_PHYSICS => unsafe { typed(rows, capacity, |out| open.physics(after, out)) },
-            READ_SOFT_SKIN => unsafe { typed(rows, capacity, |out| open.soft_skin(after, out)) },
-            READ_SCAN => unsafe { typed(rows, capacity, |out| open.scan(after, out)) },
-            READ_ROBOT_MAP => unsafe { typed(rows, capacity, |out| open.robot_map(after, out)) },
-            READ_ROBOT_PATH => unsafe { typed(rows, capacity, |out| open.robot_path(after, out)) },
-            READ_PROGRESS => unsafe { typed(rows, capacity, |out| open.progress(after, out)) },
-            READ_COUNTERS => unsafe { typed(rows, capacity, |out| open.counters(after, out)) },
-            READ_MCU => unsafe { typed(rows, capacity, |out| open.mcu(after, out)) },
-            READ_REGISTERS => unsafe { typed(rows, capacity, |out| open.registers(after, out)) },
-            READ_REPORTS => unsafe { typed(rows, capacity, |out| open.reports(after, out)) },
-            READ_DERIVED => unsafe { typed(rows, capacity, |out| open.derived(after, out)) },
-            READ_CLOUD => unsafe { typed(rows, capacity, |out| open.cloud(after, out)) },
-            _ => None,
+        // SAFETY: every arm makes rows of the type of its `kind`, of which the
+        // caller promised `capacity` at `rows`.
+        let read = unsafe {
+            match kind {
+                READ_POSES => typed(rows, capacity, |out| open.poses(after, out)),
+                READ_TRAIL => typed(rows, capacity, |out| open.trail(after, out)),
+                READ_SIGNALS => typed(rows, capacity, |out| open.signals(after, out)),
+                READ_MARKS => typed(rows, capacity, |out| open.marks(after, out)),
+                READ_PINS => typed(rows, capacity, |out| open.pins(after, out)),
+                READ_CONSOLE => typed(rows, capacity, |out| open.console(after, out)),
+                READ_NAMES => typed(rows, capacity, |out| open.names(after, out)),
+                READ_TRUTH => typed(rows, capacity, |out| open.truth(after, out)),
+                READ_LIVE => typed(rows, capacity, |out| open.live(after, out)),
+                READ_PHYSICS => typed(rows, capacity, |out| open.physics(after, out)),
+                READ_SOFT_SKIN => typed(rows, capacity, |out| open.soft_skin(after, out)),
+                READ_SCAN => typed(rows, capacity, |out| open.scan(after, out)),
+                READ_ROBOT_MAP => typed(rows, capacity, |out| open.robot_map(after, out)),
+                READ_ROBOT_PATH => typed(rows, capacity, |out| open.robot_path(after, out)),
+                READ_PROGRESS => typed(rows, capacity, |out| open.progress(after, out)),
+                READ_COUNTERS => typed(rows, capacity, |out| open.counters(after, out)),
+                READ_MCU => typed(rows, capacity, |out| open.mcu(after, out)),
+                READ_REGISTERS => typed(rows, capacity, |out| open.registers(after, out)),
+                READ_REPORTS => typed(rows, capacity, |out| open.reports(after, out)),
+                READ_DERIVED => typed(rows, capacity, |out| open.derived(after, out)),
+                READ_CLOUD => typed(rows, capacity, |out| open.cloud(after, out)),
+                _ => None,
+            }
         };
         let Some((count, after)) = read else { return -1 };
+        // SAFETY: `next` is not null, and writable by the caller's promise.
         unsafe { next.write(after) };
         count as c_int
     }))

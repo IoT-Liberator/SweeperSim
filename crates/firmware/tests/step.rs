@@ -132,6 +132,7 @@ fn the_table_says_what_the_library_is() {
     // SAFETY: as above, and its strings end in a zero byte.
     let table = unsafe { &*sweepersim_firmware() };
     let text =
+        // SAFETY: the table's strings are static and end in a zero byte.
         |p: *const std::ffi::c_char| unsafe { std::ffi::CStr::from_ptr(p) }.to_str().unwrap();
     assert_eq!(
         (table.size as usize, table.version),

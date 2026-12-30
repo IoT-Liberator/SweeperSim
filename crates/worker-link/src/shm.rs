@@ -12,24 +12,28 @@ pub struct Mapping {
     len: usize,
 }
 
-// The mapping is plain memory owned by this value; access is synchronised by
-// the protocol built on top of it.
+// SAFETY: the value owns its mapping; bytes are reached only through raw pointers, so each user
+// synchronises its own reads and writes.
 unsafe impl Send for Mapping {}
+// SAFETY: as for `Send`: `&Mapping` gives only the pointer and the length.
 unsafe impl Sync for Mapping {}
 
 impl Mapping {
     /// Create, size and map a new object. Fails if the name already exists.
     pub fn create(name: &CStr, len: usize) -> io::Result<Self> {
+        // SAFETY: `name` is NUL-terminated; the variadic mode is passed as an integer.
         let fd = unsafe { sys::shm_open(name.as_ptr(), sys::O_RDWR | sys::O_CREAT | sys::O_EXCL, 0o600 as u32) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
         let result = (|| {
+            // SAFETY: `fd` is the descriptor opened above and still open.
             if unsafe { sys::ftruncate(fd, len as i64) } != 0 {
                 return Err(io::Error::last_os_error());
             }
             Self::map(fd, len)
         })();
+        // SAFETY: `fd` is ours and not used again; a mapping does not need it.
         unsafe { sys::close(fd) };
         if result.is_err() {
             let _ = unlink(name);
@@ -39,11 +43,13 @@ impl Mapping {
 
     /// Map an existing object at its full size.
     pub fn open(name: &CStr) -> io::Result<Self> {
+        // SAFETY: `name` is NUL-terminated; mode 0 is not used without O_CREAT.
         let fd = unsafe { sys::shm_open(name.as_ptr(), sys::O_RDWR, 0) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
         let result = sys::object_size(fd).and_then(|len| Self::map(fd, len));
+        // SAFETY: `fd` is ours and not used again; a mapping does not need it.
         unsafe { sys::close(fd) };
         result
     }
@@ -58,6 +64,7 @@ impl Mapping {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty shared mapping"));
         }
         let flags = if fd < 0 { sys::MAP_SHARED | sys::MAP_ANON } else { sys::MAP_SHARED };
+        // SAFETY: a new mapping where the system chooses, so it replaces no memory in use.
         let p = unsafe { sys::mmap(ptr::null_mut(), len, sys::PROT_READ | sys::PROT_WRITE, flags, fd, 0) };
         if p as isize == -1 {
             return Err(io::Error::last_os_error());
@@ -80,12 +87,14 @@ impl Mapping {
 
 impl Drop for Mapping {
     fn drop(&mut self) {
+        // SAFETY: `ptr` and `len` are of the mapping `map` made, unmapped only here.
         unsafe { sys::munmap(self.ptr.cast(), self.len) };
     }
 }
 
 /// Remove the name. Existing mappings stay valid.
 pub fn unlink(name: &CStr) -> io::Result<()> {
+    // SAFETY: `name` is NUL-terminated.
     if unsafe { sys::shm_unlink(name.as_ptr()) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -134,6 +143,7 @@ mod sys {
             fn fstat(fd: c_int, buf: *mut u64) -> c_int;
         }
         let mut buf = [0u64; 18];
+        // SAFETY: `buf` has the 144 bytes Darwin's 64-bit-inode `fstat` writes.
         if unsafe { fstat(fd, buf.as_mut_ptr()) } != 0 {
             return Err(io::Error::last_os_error());
         }
@@ -146,6 +156,7 @@ mod sys {
         unsafe extern "C" {
             fn lseek(fd: c_int, off: i64, whence: c_int) -> i64;
         }
+        // SAFETY: `lseek` touches no memory of ours.
         let end = unsafe { lseek(fd, 0, 2) };
         usize::try_from(end).map_err(|_| io::Error::last_os_error())
     }
@@ -167,6 +178,7 @@ mod tests {
         assert!(second.len() >= 3 * 4096 && second.len() % 4096 == 0, "{}", second.len());
         unlink(&name).unwrap();
         assert!(Mapping::open(&name).is_err());
+        // SAFETY: both mappings are at least 3 pages, and no other thread has them.
         unsafe {
             first.as_ptr().add(5000).write(0x5a);
             assert_eq!(second.as_ptr().add(5000).read(), 0x5a);

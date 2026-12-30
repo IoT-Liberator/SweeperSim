@@ -45,6 +45,16 @@ CI checks the formatting of the examples, the app crates and several workspace c
 Where tests go in `sweepersim-engine`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
 Firmware benches are `<module>/firmware_tests*`, never in a product file.
 
+## Unsafe code
+
+Every `unsafe` block and impl says in a `// SAFETY:` comment why it is sound, and an `unsafe fn` says under `# Safety` what its caller owes. CI checks the blocks and impls with Clippy:
+
+```sh
+cargo clippy --release --locked --workspace --all-targets -- -A clippy::all
+```
+
+The GUI crates have their own manifests (`--manifest-path gui/shared/Cargo.toml` and so on).
+
 ## Readers of a user's files
 
 Every reader of a file that a user hands to the program has a test that changes small made-up inputs in many ways from a fixed seed (cut, flipped bits, huge numbers, doubled pieces) and asserts that the reader returns, does not panic and holds no more memory than its limit. They run with the other tests, for a few seconds. A new reader gets one: see [`crates/mutated-input`](crates/mutated-input/src/lib.rs); those of the telemetry tools are in their own tests.

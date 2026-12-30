@@ -377,6 +377,7 @@ pub(crate) fn work_area() -> Option<windows::Win32::Foundation::RECT> {
         SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     };
     let mut area = windows::Win32::Foundation::RECT::default();
+    // SAFETY: `SPI_GETWORKAREA` writes one `RECT`, which `area` is.
     let read = unsafe {
         SystemParametersInfoW(
             SPI_GETWORKAREA,
@@ -391,6 +392,7 @@ pub(crate) fn work_area() -> Option<windows::Win32::Foundation::RECT> {
 /// The work area of the main screen in layout units, less a title bar.
 fn screen_room() -> (f64, f64) {
     use windows::Win32::UI::HiDpi::GetDpiForSystem;
+    // SAFETY: no arguments.
     let scale = f64::from(unsafe { GetDpiForSystem() }.max(96)) / 96.;
     work_area().map_or((f64::INFINITY, f64::INFINITY), |area| {
         (

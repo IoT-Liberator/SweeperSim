@@ -334,6 +334,7 @@ pub extern "C" fn sweepersim_native_view_create_v1() -> *mut View {
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_free_v1(v: *mut View) {
     if !v.is_null() {
+        // SAFETY: not null, so a live handle of create, freed this once.
         unsafe { drop(Box::from_raw(v)) }
     }
 }
@@ -348,6 +349,7 @@ macro_rules! api {
         pub unsafe extern "C" fn $name($v:*mut View,$($arg:$ty),*)->i32 {
             if $v.is_null(){return -1}
             catch_unwind(AssertUnwindSafe(|| {
+                // SAFETY: not null, so a live handle that the caller lends to this call alone.
                 let $v=unsafe{&mut *$v};
                 $body
             })).unwrap_or(-2)
@@ -358,6 +360,7 @@ api!(sweepersim_native_view_reset_v1(v){let revision=v.revision.wrapping_add(1);
 api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
     if count==0{return 0}
     if rows.is_null() || count as usize>LIMIT{return -1}
+    // SAFETY: `rows` is not null and holds `count` rows, at most LIMIT.
     let rows=unsafe{std::slice::from_raw_parts(rows,count as usize)};
     if rows.iter().any(|p|p.abi!=1||p.size!=SIZE||p.sequence==0){return -1}
     for &p in rows{v.push(p)}
@@ -365,34 +368,43 @@ api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u6
     0
 });
 api!(sweepersim_native_view_history_v1(v,start:u64,end:u64,out:*mut PhysicsV1,capacity:u32){
+    // SAFETY: `out` is not null, and the caller set its first element's size.
     if out.is_null() || capacity==0 || unsafe{(*out).size}!=SIZE || start>end{return -1}
     let mut n=0;
     for row in v.sampled(start,end,capacity as usize) {
+        // SAFETY: `sampled` gives at most `capacity` rows, which `out` holds.
         unsafe{out.add(n).write(row)}
         n+=1;
     }
     n as i32
 });
 api!(sweepersim_native_view_cursor_v1(v,tick:u64,out:*mut PhysicsV1){
+    // SAFETY: `out` is not null, and the caller set its size.
     if out.is_null() || unsafe{(*out).size}!=SIZE{return -1}
     let Some(row)=v.at(tick) else{return 0};
+    // SAFETY: `out` is not null and writable for one row.
     unsafe{out.write(row)}
     1
 });
 api!(sweepersim_native_view_stats_v1(v,out:*mut Stats){
     let size=size_of::<Stats>() as u32;
+    // SAFETY: `out` is not null, and the caller set its size.
     if out.is_null() || unsafe{(*out).size}!=size{return -1}
+    // SAFETY: `out` is not null and writable for one `Stats`.
     unsafe{out.write(v.stats())}
     0
 });
 api!(sweepersim_native_view_telemetry_v1(v,bytes:*const u8,len:u32){
     if bytes.is_null() || len==0{return 0}
+    // SAFETY: `bytes` is not null and the caller lends `len` of them.
     if !v.feed_telemetry(unsafe{std::slice::from_raw_parts(bytes,len as usize)}){return -1}
     0
 });
 api!(sweepersim_native_view_electrical_v1(v,out:*mut Electrical){
     let size=size_of::<Electrical>() as u32;
+    // SAFETY: `out` is not null, and the caller set its size.
     if out.is_null() || unsafe{(*out).size}!=size{return -1}
+    // SAFETY: `out` is not null and writable for one `Electrical`.
     unsafe{out.write(v.electrical())}
     0
 });
@@ -400,6 +412,7 @@ api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut [f64;2]){
     if out.is_null(){return -1}
     if v.rows.is_empty(){return 0}
     let n=v.rows.partition_point(|p|p.ticks<=tick);
+    // SAFETY: `out` is not null and writable for two numbers.
     unsafe{out.write(v.times[n.saturating_sub(1)])}
     1
 });
@@ -409,14 +422,20 @@ api!(sweepersim_native_view_observe_3d_v1(v,t:f64,x:f64,y:f64,yaw:f64,z:f64,roll
     0
 });
 api!(sweepersim_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sweep,cap:u32,info:*mut Range){
+    // SAFETY: `info` is not null, and the caller set its size.
     if side>1||info.is_null()||unsafe{(*info).size}!=size_of::<Range>() as u32||
+        // SAFETY: `cap` is not 0 and `out` not null, so it has a first element
+        // whose size the caller set.
         (cap!=0&&(out.is_null()||unsafe{(*out).size}!=size_of::<Sweep>() as u32)){return -1}
     let (range,start)=v.span(tick,side,offset);
     let end=(range.end-range.first) as usize;
+    // SAFETY: `info` is not null and writable for one `Range`.
     unsafe{info.write(range)}
     let n=(end-start).min(cap as usize);
     for (i,(_,a,b)) in v.sweeps.range(start..start+n).enumerate(){
         let row=if side==0{*a}else if let Some(q)=b{*q}else{return -1};
+        // SAFETY: `i` is below `n`, at most `cap`, which `out` holds; `cap` 0 gives
+        // no turn of this loop.
         unsafe{out.add(i).write(row)}
     }
     n as i32

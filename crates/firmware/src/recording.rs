@@ -95,6 +95,7 @@ impl<W: Write> Writer<W> {
         }
         let mut counts = Vec::new();
         for (processor, robot) in robots.iter().enumerate() {
+            // SAFETY: each robot is what this function's caller promised.
             unsafe { describe(&mut text, processor, robot) };
             counts.push(Counts {
                 inputs: robot.input_count as usize,
@@ -146,6 +147,8 @@ impl<W: Write> Writer<W> {
         let counts = self.counts[processor];
         let block = &mut self.block;
         block.clear();
+        // SAFETY: the arrays have the robot's lengths and `input`'s counts, by the
+        // caller's promise, as have the received bytes.
         unsafe {
             block.extend_from_slice(&input.time_ns.to_le_bytes());
             for value in list(input.values, counts.inputs) {
@@ -190,6 +193,7 @@ impl<W: Write> Writer<W> {
     ) -> io::Result<()> {
         let counts = self.counts[processor];
         self.block.clear();
+        // SAFETY: what `answer` needs is what this function's caller promised.
         unsafe { answer(&mut self.block, counts, output, code, error) };
         self.put(processor, OUTPUT)
     }
@@ -263,6 +267,8 @@ unsafe fn answer(
     error: &[u8],
 ) {
     block.extend_from_slice(&code.to_le_bytes());
+    // SAFETY: the caller's promise: the robot's lengths, and each port's bytes
+    // within its capacity.
     unsafe {
         for value in list(output.values, counts.outputs) {
             block.extend_from_slice(&value.to_le_bytes());
@@ -283,6 +289,7 @@ unsafe fn list<'a, T>(items: *const T, count: usize) -> &'a [T] {
     if count == 0 {
         &[]
     } else {
+        // SAFETY: not empty, so `count` items by the caller's promise.
         unsafe { std::slice::from_raw_parts(items, count) }
     }
 }
@@ -309,6 +316,7 @@ fn put_bytes(block: &mut Vec<u8>, bytes: &[u8]) {
 /// What the robot points to is valid.
 unsafe fn describe(text: &mut String, processor: usize, robot: &c::Robot) {
     let string = |s: *const c_char| {
+        // SAFETY: `describe`'s caller promises the robot's strings.
         unsafe { CStr::from_ptr(s) }
             .to_string_lossy()
             .replace(['\t', '\n', '\r'], " ")
@@ -322,6 +330,8 @@ unsafe fn describe(text: &mut String, processor: usize, robot: &c::Robot) {
     line("step_ns", robot.step_ns.to_string());
     line("seed", robot.seed.to_string());
     line("storage_bytes", robot.storage_bytes.to_string());
+    // SAFETY: the lists have the robot's counts, and their entries are valid, by
+    // the caller's promise.
     unsafe {
         for figure in list(robot.figures, robot.figure_count as usize) {
             line(
@@ -485,6 +495,7 @@ impl Robot {
 
     /// The name of output, or of the port, at `index`.
     fn name(&self, names: &str, index: usize) -> String {
+        // SAFETY: every name here points into `_strings`, which lives with `self`.
         let text = |s: *const c_char| unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
         match names {
             "output" => text(self._signals[self.counts.inputs + index].name),

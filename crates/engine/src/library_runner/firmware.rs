@@ -121,10 +121,6 @@ pub(crate) struct Firmware {
     library: Loaded,
 }
 
-// SAFETY: created, stepped and stopped by the one thread that owns the engine at
-// a time; the interface promises serial calls, not a fixed thread.
-unsafe impl Send for Firmware {}
-
 /// The sentence in an error buffer.
 fn sentence(error: &[u8; c::ERROR_BYTES]) -> String {
     let end = error.iter().position(|&b| b == 0).unwrap_or(error.len());

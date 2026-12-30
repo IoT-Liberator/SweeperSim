@@ -8,3 +8,6 @@ description = "Compares two builds of the simulator on the reference runs"
 
 # No dependency on the engine: it loads each build's own.
 [dependencies]
+
+[lints]
+workspace = true

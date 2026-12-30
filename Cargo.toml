@@ -30,6 +30,11 @@ members = [
 # A workspace of its own; gui/mac takes it as a dependency.
 exclude = ["gui/shared"]
 resolver = "2"
+# Every `unsafe` block and impl says why it is sound; CI runs Clippy for this.
+# crates/cortexsim-core, a copy of another repository, takes no lints from here.
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
 [profile.release]
 debug = 1
 [profile.dev.package.cortexsim-core]

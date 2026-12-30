@@ -29,8 +29,12 @@ extern "C" {
     fn sweepersim_close_v1(session: *mut c_void);
 }
 
+/// # Safety
+/// `user` is a `Vec<u8>` used by no one else, `bytes` holds `len` bytes.
 unsafe extern "C" fn collect(user: *mut c_void, bytes: *const u8, len: usize) {
+    // SAFETY: `user` is the vector given with this callback, used by no one else.
     let out = unsafe { &mut *user.cast::<Vec<u8>>() };
+    // SAFETY: the engine lends `len` bytes for this call.
     out.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, len) });
 }
 
@@ -45,6 +49,7 @@ impl Session {
     fn open(config: &Value) -> Self {
         let (mut session, mut why) = (std::ptr::null_mut(), Vec::<u8>::new());
         let user = (&mut why as *mut Vec<u8>).cast();
+        // SAFETY: the text is a CString, `session` is writable, `collect` gets `why`.
         let status = unsafe { sweepersim_open_v1(c(config).as_ptr(), &mut session, collect, user) };
         assert_eq!(status, 0, "{}", String::from_utf8_lossy(&why));
         Self(session)
@@ -53,6 +58,7 @@ impl Session {
     fn command(self, command: Value) -> Value {
         let mut reply = Vec::<u8>::new();
         let user = (&mut reply as *mut Vec<u8>).cast();
+        // SAFETY: an open session, a CString, and `collect` gets `reply`.
         let status = unsafe { sweepersim_command_v1(self.0, c(&command).as_ptr(), collect, user) };
         assert_eq!(status, 0, "{command}: {}", String::from_utf8_lossy(&reply));
         serde_json::from_slice(&reply).expect("a reply")
@@ -68,12 +74,15 @@ impl Session {
             let mut marks = [[0_u64; 3]; 64];
             let (mut next, capacity) = (0, marks.len() as u32);
             let count =
+                // SAFETY: an open session; `marks` holds `capacity` rows of 24 aligned bytes,
+                // the size of a mark row.
                 unsafe { sweepersim_read_v1(self.0, 5, 0, marks.as_mut_ptr().cast(), capacity, &mut next) };
             assert!(count >= 0, "reading the marks");
             if marks.iter().take(count as usize).any(|mark| mark[1] as u32 == 5) {
                 return;
             }
             let mut now = after;
+            // SAFETY: an open session and a writable `now`.
             assert_eq!(unsafe { sweepersim_wait_v1(self.0, after, &mut now) }, 1, "the run ended");
             after = now;
         }
@@ -84,6 +93,7 @@ impl Session {
         let mut after = 0;
         loop {
             let mut now = after;
+            // SAFETY: an open session and a writable `now`.
             match unsafe { sweepersim_wait_v1(self.0, after, &mut now) } {
                 0 => return,
                 1 => after = now,
@@ -99,6 +109,8 @@ impl Session {
         let capacity = (rows.len() * 8 / bytes) as u32;
         let mut next = 0;
         let count =
+            // SAFETY: an open session; `rows` is aligned to 8 and holds `capacity` rows of
+            // `bytes`, which the callers take from the row type of `kind`.
             unsafe { sweepersim_read_v1(self.0, kind, 0, rows.as_mut_ptr().cast(), capacity, &mut next) };
         assert!(count >= 0, "reading rows of kind {kind}");
         let all: Vec<u8> = rows.iter().flat_map(|word| word.to_le_bytes()).collect();
@@ -198,6 +210,7 @@ fn main() {
         session.finished();
     }
     let ended = session.command(json!("stop"));
+    // SAFETY: the session of open, closed once and not used after.
     unsafe { sweepersim_close_v1(session.0) };
     std::io::stdout().flush().expect("stdout");
     if let Some(why) = ended["error"].as_str() {

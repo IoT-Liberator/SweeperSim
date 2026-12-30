@@ -10,3 +10,6 @@ description = "Models of the Rockchip RK3308 peripherals: clocks, pins, GPIO, UA
 
 [dev-dependencies]
 sweepersim-mutated-input = { path = "../mutated-input" }
+
+[lints]
+workspace = true

@@ -16,3 +16,6 @@ serde = "1"
 serde_json = "1"
 sweepersim-engine = { path = "../../crates/engine" }
 sweepersim-gui-shared = { path = "../shared" }
+
+[lints]
+workspace = true

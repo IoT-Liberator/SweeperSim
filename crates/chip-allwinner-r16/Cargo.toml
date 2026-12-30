@@ -13,3 +13,6 @@ sweepersim-worker-link = { path = "../worker-link" }
 
 [dev-dependencies]
 sweepersim-mutated-input = { path = "../mutated-input" }
+
+[lints]
+workspace = true

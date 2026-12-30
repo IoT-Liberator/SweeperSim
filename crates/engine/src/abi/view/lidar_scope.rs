@@ -55,6 +55,8 @@ pub struct Scope {
 pub extern "C" fn sweepersim_native_view_bench_create_v1() -> *mut Bench {
     Box::into_raw(Box::new(Bench::default()))
 }
+/// # Safety
+/// `handle` is null or a handle of create that is not used again.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_bench_free_v1(handle: *mut Bench) {
     if !handle.is_null() {
@@ -62,6 +64,10 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_free_v1(handle: *mut Bench
     }
 }
 
+/// # Safety
+/// `handle` is null or a live handle used by no other call; `rays` is null or
+/// `count` rays that are not the `beams` this handle lent; `out` is null or a
+/// writable `Scope` with its size set.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     handle: *mut Bench,
@@ -146,6 +152,9 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     0
 }
 
+/// # Safety
+/// `handle` is null or a live handle that no other call changes, and `write`
+/// takes `ctx`.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_bench_csv_v1(
     handle: *const Bench,

@@ -115,10 +115,12 @@ fn output<T>(init: impl FnOnce(*mut Option<T>) -> Result<()>) -> Result<T> {
 fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
     const SOURCE: &[u8] = include_bytes!("stage.hlsl");
     // The blob owns its range. Copy it before releasing the COM reference.
+    // SAFETY: the blob owns `GetBufferSize` bytes there, and is alive while they are copied.
     let bytes = |blob: ID3DBlob| unsafe {
         std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize()).to_vec()
     };
     let mut said = None;
+    // SAFETY: `SOURCE` is given with its length, and the outputs are live locals.
     let code = output(|out| unsafe {
         D3DCompile(
             SOURCE.as_ptr().cast(),
@@ -141,6 +143,7 @@ fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
 }
 fn device(driver: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let mut context = None;
+    // SAFETY: the outputs are live locals; no other pointer is given.
     let device = output(|out| unsafe {
         D3D11CreateDevice(
             None,
@@ -183,6 +186,7 @@ pub(crate) fn buffer(
         pSysMem: d.as_ptr().cast(),
         ..Default::default()
     });
+    // SAFETY: `initial` points at `data`, which holds `ByteWidth` bytes (checked above).
     output(|out| unsafe {
         device.CreateBuffer(&desc, initial.as_ref().map(std::ptr::from_ref), Some(out))
     })
@@ -193,6 +197,7 @@ impl Renderer {
         let (device, context) =
             device(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| device(D3D_DRIVER_TYPE_WARP))?;
         let samples = if [COLOR, DEPTH].iter().all(|&format| {
+            // SAFETY: a query on a live device.
             unsafe { device.CheckMultisampleQualityLevels(format, 4) }.unwrap_or(0) > 0
         }) {
             4
@@ -305,6 +310,7 @@ impl Renderer {
             BlendOpAlpha: D3D11_BLEND_OP_ADD,
             RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
         };
+        // SAFETY: the descriptions and compiled shaders are live for each call, on a live device.
         unsafe {
             Ok(Self {
                 vertex: output(|p| device.CreateVertexShader(&vs, None, Some(p)))?,
@@ -351,6 +357,7 @@ impl Renderer {
         if w == 0 || h == 0 || w > 8192 || h > 8192 || image.pixels.len() != (w * h * 4) as usize {
             return Err(E_INVALIDARG.into());
         }
+        // SAFETY: `pixels` holds `h` rows of `w * 4` bytes (checked above), the texture's size.
         unsafe {
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: w,
@@ -483,6 +490,7 @@ impl Renderer {
         if self.target.as_ref().is_some_and(|t| t.w == w && t.h == h) {
             return Ok(());
         }
+        // SAFETY: views and textures of this device; the descriptions are live for each call.
         unsafe {
             self.context.OMSetRenderTargets(None, None);
             self.target = None;
@@ -614,6 +622,8 @@ impl Renderer {
             .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
         let robot = robot.zip(self.robot.as_ref());
         let c = &self.context;
+        // SAFETY: all objects are this device's; the copy reads `h` rows of `stride` bytes of the
+        // mapped target.
         unsafe {
             self.write(&self.scene_constants, scene);
             c.OMSetRenderTargets(Some(&[Some(target.view.clone())]), &target.depth);
@@ -717,6 +727,7 @@ impl Renderer {
             ..Default::default()
         };
         let data = overlay.as_ptr().cast();
+        // SAFETY: `overlay` is the box's length, and the buffer has room for it.
         unsafe {
             self.context
                 .UpdateSubresource(made, 0, Some(&part), data, 0, 0)
@@ -802,6 +813,9 @@ impl Renderer {
     }
 
     /// Back to the meshes' layout and shaders.
+    ///
+    /// # Safety
+    /// The pipeline state of `render` must be bound.
     unsafe fn lit(&self) {
         let c = &self.context;
         c.IASetInputLayout(&self.layout);

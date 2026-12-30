@@ -13,7 +13,10 @@ struct Fixture {
     fail: bool,
 }
 
+/// # Safety
+/// `ctx` is a `Fixture` used by no one else and `value` is writable.
 unsafe extern "C" fn read(ctx: *mut c_void, addr: u32, width: u32, value: *mut u32) -> i32 {
+    // SAFETY: `ctx` is the fixture that made the bus, used by no one else now.
     let f = unsafe { &mut *ctx.cast::<Fixture>() };
     if f.fail || width != 4 {
         return -1;
@@ -23,11 +26,15 @@ unsafe extern "C" fn read(ctx: *mut c_void, addr: u32, width: u32, value: *mut u
         a if a == USART2 + 4 => f.rx.pop_front().unwrap_or_default() as u32,
         _ => *f.regs.get(&addr).unwrap_or(&0),
     };
+    // SAFETY: the caller of `read` gives a writable `value`.
     unsafe { value.write(v) };
     0
 }
 
+/// # Safety
+/// `ctx` is a `Fixture` used by no one else.
 unsafe extern "C" fn write(ctx: *mut c_void, addr: u32, width: u32, value: u32) -> i32 {
+    // SAFETY: `ctx` is the fixture that made the bus, used by no one else now.
     let f = unsafe { &mut *ctx.cast::<Fixture>() };
     if f.fail || width != 4 {
         return -1;
@@ -60,6 +67,7 @@ impl Fixture {
         let mut bus = self.bus();
         for _ in 0..bytes.len() + 8 {
             assert_eq!(
+                // SAFETY: `node` is from create and `bus` points to `self`, both live.
                 unsafe { sweepersim_register_library_v1_step(node, &bus) },
                 READY
             );
@@ -88,6 +96,8 @@ fn rejects_other_profiles_and_bus_errors() {
     let node = sweepersim_register_library_v1_create(S50, MCU);
     let mut f = Fixture::default();
     let mut bus = f.bus();
+    // SAFETY: `node` is from create and destroyed last; the other pointers are
+    // null, which both functions accept, or live locals.
     unsafe {
         assert_eq!(
             sweepersim_register_library_v1_step(node, std::ptr::null()),
@@ -125,6 +135,7 @@ fn separate_decoders_and_synthetic_uart_reply() {
     assert_eq!(a.regs[&(USART2 + 12)], 0x200c);
     assert_eq!(a.regs[&(TIM3 + 0x20)], 0x1100);
     assert_eq!(a.pwm(), (0, 0));
+    // SAFETY: both are from create, each destroyed once.
     unsafe {
         sweepersim_register_library_v1_destroy(x);
         sweepersim_register_library_v1_destroy(y)
@@ -161,6 +172,7 @@ fn signed_outputs_bad_crc_and_idle_interlock() {
     assert_eq!(f.pwm(), (360, 360));
     f.send(node, &request(f32::NAN, 0.));
     assert_eq!(f.pwm(), (0, 0));
+    // SAFETY: from create, destroyed once.
     unsafe { sweepersim_register_library_v1_destroy(node) }
 }
 
@@ -190,5 +202,6 @@ fn start_and_bumpers_are_reported_once_per_change() {
         panel(&mut f, (1 << 7) | (1 << 8)),
         encode(&[link::PANEL, 2, 0, 1])
     );
+    // SAFETY: from create, destroyed once.
     unsafe { sweepersim_register_library_v1_destroy(node) }
 }

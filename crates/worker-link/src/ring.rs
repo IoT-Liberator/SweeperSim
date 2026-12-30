@@ -170,6 +170,8 @@ impl RingPtr {
             return Err(RingError::Shape);
         }
         let header = base.cast::<RingHeader>();
+        // SAFETY: `base` is aligned, holds `ring_bytes(capacity)` bytes and is unused (checked, and
+        // the caller's promise).
         unsafe {
             header.write(RingHeader {
                 head: AtomicU64::new(0),
@@ -196,21 +198,25 @@ impl RingPtr {
             return Err(RingError::Shape);
         }
         let header = base.cast::<RingHeader>().cast_const();
+        // SAFETY: `bytes` covers a header at the aligned `base`; `capacity` is atomic.
         if unsafe { (*header).capacity.load(Acquire) } != u64::from(capacity) {
             return Err(RingError::Shape);
         }
         Ok(Self {
             header,
+            // SAFETY: the slots follow the header, inside `bytes` (checked above).
             slots: unsafe { base.add(HEADER_BYTES) }.cast::<UnsafeCell<Event>>().cast_const(),
             capacity: capacity.into(),
         })
     }
 
     fn header(&self) -> &RingHeader {
+        // SAFETY: whoever made this `RingPtr` promised the memory stays mapped while it is used.
         unsafe { &*self.header }
     }
 
     fn slot(&self, index: u64) -> *mut Event {
+        // SAFETY: the masked index is below `capacity`, the number of slots.
         unsafe { UnsafeCell::raw_get(self.slots.add((index & (self.capacity - 1)) as usize)) }
     }
 
@@ -273,8 +279,8 @@ pub struct Producer<'a> {
     _life: PhantomData<&'a RingHeader>,
 }
 
-// The endpoint is the only writer of its counter; moving it to another thread
-// moves that role with it.
+// SAFETY: the endpoint is the only writer of its counter; moving it to another
+// thread moves that role with it.
 unsafe impl Send for Producer<'_> {}
 
 impl Producer<'_> {
@@ -293,6 +299,7 @@ impl Producer<'_> {
                 return Err(PushError::Full(event));
             }
         }
+        // SAFETY: the slot at `head` is free: the consumer does not read it before the store below.
         unsafe { self.ring.slot(self.head).write(event) };
         self.head = self.head.wrapping_add(1);
         self.ring.header().head.store(self.head, Release);
@@ -325,6 +332,7 @@ pub struct Consumer<'a> {
     _life: PhantomData<&'a RingHeader>,
 }
 
+// SAFETY: the claim in the header makes this the only consumer, and moving it moves that role.
 unsafe impl Send for Consumer<'_> {}
 
 impl Consumer<'_> {
@@ -342,6 +350,8 @@ impl Consumer<'_> {
                 return Ok(None);
             }
         }
+        // SAFETY: `head` (Acquire) published the slot, and the producer leaves it until `tail`
+        // passes; any bits are an `Event`.
         let event = unsafe { self.ring.slot(self.tail).read() };
         self.tail = self.tail.wrapping_add(1);
         self.ring.header().tail.store(self.tail, Release);
@@ -400,11 +410,13 @@ impl OwnedRing {
     pub fn new(capacity: u32) -> Result<Self, RingError> {
         let bytes = ring_bytes(capacity);
         let map = crate::shm::Mapping::anonymous(bytes).map_err(|_| RingError::Shape)?;
+        // SAFETY: a new mapping, page aligned, of the size asked, and nobody else has it.
         let ring = unsafe { RingPtr::format(map.as_ptr(), map.len(), capacity)? };
         Ok(Self { _map: map, ring })
     }
 
     pub fn split(&self) -> Result<(Producer<'_>, Consumer<'_>), RingError> {
+        // SAFETY: `_map` keeps the memory mapped, and the ends borrow `self`.
         unsafe { Ok((self.ring.producer()?, self.ring.consumer()?)) }
     }
 
@@ -485,7 +497,9 @@ mod tests {
     fn each_end_is_claimed_once_and_released_on_drop() {
         let ring = OwnedRing::new(4).unwrap();
         let (tx, rx) = ring.split().unwrap();
+        // SAFETY: `ring` owns the memory and outlives the result.
         assert!(matches!(unsafe { ring.ptr().producer() }, Err(RingError::Claimed)));
+        // SAFETY: `ring` owns the memory and outlives the result.
         assert!(matches!(unsafe { ring.ptr().consumer() }, Err(RingError::Claimed)));
         drop((tx, rx));
         let (mut tx, mut rx) = ring.split().unwrap();
@@ -521,8 +535,11 @@ mod tests {
         assert!(OwnedRing::new(3).is_err());
         let ring = OwnedRing::new(4).unwrap();
         let base = ring._map.as_ptr();
+        // SAFETY: `ring` keeps its mapping alive; `attach` checks the shape before it reads.
         assert!(unsafe { RingPtr::attach(base, ring_bytes(4), 8) }.is_err());
+        // SAFETY: `ring` keeps its mapping alive; `attach` checks the shape before it reads.
         assert!(unsafe { RingPtr::attach(base, ring_bytes(4) - 1, 4) }.is_err());
+        // SAFETY: `ring` keeps its mapping alive; `attach` checks the shape before it reads.
         assert!(unsafe { RingPtr::attach(base, ring_bytes(4), 4) }.is_ok());
     }
 

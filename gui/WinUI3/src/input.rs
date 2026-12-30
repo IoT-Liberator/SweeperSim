@@ -37,6 +37,7 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_MENU, VK_SHIFT,
         };
+        // SAFETY: reads the state of a key; no pointer.
         let held = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0 as i32) } < 0;
         let vk = key.Key()?.0 as u16;
         if vk == VK_ESCAPE.0 && !key.Handled()? && !key.KeyStatus()?.WasKeyDown {

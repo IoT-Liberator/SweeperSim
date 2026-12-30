@@ -164,6 +164,7 @@ fn open() -> Result<File, String> {
         .write(true)
         .open("/dev/kvm")
         .map_err(|e| format!("/dev/kvm: {e}"))?;
+    // SAFETY: the request takes no pointer.
     let version = check("KVM_GET_API_VERSION", unsafe {
         ioctl(kvm.as_raw_fd(), GET_API_VERSION, 0u64)
     })?;
@@ -174,6 +175,7 @@ fn open() -> Result<File, String> {
 }
 
 fn extension(fd: c_int, capability: c_ulong) -> bool {
+    // SAFETY: the request takes a number, no pointer.
     unsafe { ioctl(fd, CHECK_EXTENSION, capability) > 0 }
 }
 
@@ -236,15 +238,18 @@ impl Kvm {
         if aarch32 && !extension(fd, CAP_ARM_EL1_32BIT) {
             return Err("this host's cores have no AArch32 at EL1".into());
         }
+        // SAFETY: the request takes a number and returns a new descriptor.
         let vm = check("KVM_CREATE_VM", unsafe { ioctl(fd, CREATE_VM, 0u64) })?;
         // SAFETY: a new descriptor that is ours.
         let vm = unsafe { OwnedFd::from_raw_fd(vm) };
+        // SAFETY: the request takes a number and returns a new descriptor.
         let vcpu = check("KVM_CREATE_VCPU", unsafe {
             ioctl(vm.as_raw_fd(), CREATE_VCPU, 0u64)
         })?;
         // SAFETY: as above.
         let vcpu = unsafe { OwnedFd::from_raw_fd(vcpu) };
         let mut init = VcpuInit::default();
+        // SAFETY: `init` is the `kvm_vcpu_init` the request reads or writes, live for the call.
         check("KVM_ARM_PREFERRED_TARGET", unsafe {
             ioctl(vm.as_raw_fd(), ARM_PREFERRED_TARGET, &mut init)
         })?;
@@ -252,20 +257,25 @@ impl Kvm {
         if aarch32 {
             init.features[0] |= 1 << FEATURE_EL1_32BIT;
         }
+        // SAFETY: `init` is the `kvm_vcpu_init` the request reads or writes, live for the call.
         check("KVM_ARM_VCPU_INIT", unsafe {
             ioctl(vcpu.as_raw_fd(), ARM_VCPU_INIT, &init)
         })?;
+        // SAFETY: the request takes a number.
         let size = check("KVM_GET_VCPU_MMAP_SIZE", unsafe {
             ioctl(fd, GET_VCPU_MMAP_SIZE, 0u64)
         })?;
         let run_len = size as usize;
         // PROT_READ | PROT_WRITE, MAP_SHARED.
+        // SAFETY: a new mapping where the kernel chooses; the result is checked.
         let run = unsafe { mmap(std::ptr::null_mut(), run_len, 3, 1, vcpu.as_raw_fd(), 0) };
         if run as isize == -1 {
             return Err(os("map the vCPU's run structure"));
         }
         let run = run.cast::<u8>();
+        // SAFETY: the handler does nothing, so it is async-signal-safe.
         unsafe { signal(SIGUSR1, nothing) };
+        // SAFETY: no arguments.
         let thread = unsafe { pthread_self() };
         let flag = run as usize + RUN_IMMEDIATE_EXIT;
         let watchdog = Watchdog::new(move || {
@@ -280,6 +290,7 @@ impl Kvm {
         let watchdog = match watchdog {
             Ok(watchdog) => watchdog,
             Err(e) => {
+                // SAFETY: the mapping made above, which nothing else holds.
                 unsafe { munmap(run.cast(), run_len) };
                 return Err(e);
             }
@@ -305,6 +316,7 @@ impl Kvm {
             id,
             addr: std::ptr::addr_of_mut!(value) as u64,
         };
+        // SAFETY: `reg` points at `value`, which has the 8 bytes its 64-bit id names.
         check("KVM_GET_ONE_REG", unsafe {
             ioctl(self.vcpu.as_raw_fd(), GET_ONE_REG, &reg)
         })?;
@@ -316,6 +328,7 @@ impl Kvm {
             id,
             addr: std::ptr::addr_of!(value) as u64,
         };
+        // SAFETY: `reg` points at `value`, 8 readable bytes, live for the call.
         check("KVM_SET_ONE_REG", unsafe {
             ioctl(self.vcpu.as_raw_fd(), SET_ONE_REG, &reg)
         })?;
@@ -325,6 +338,8 @@ impl Kvm {
     /// Read a field of `struct kvm_run`, which the kernel writes.
     fn field<T: Copy>(&self, offset: usize) -> T {
         assert!(offset + std::mem::size_of::<T>() <= self.run_len);
+        // SAFETY: inside the mapping (asserted); the offsets used are aligned and `T` is only
+        // integers.
         unsafe { self.run.add(offset).cast::<T>().read_volatile() }
     }
 
@@ -369,6 +384,8 @@ impl Kvm {
 }
 
 impl Vcpu for Kvm {
+    /// # Safety
+    /// As [`Vcpu::map`]: the memory stays valid and unmoved while the VM runs guests.
     unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), String> {
         let region = MemoryRegion {
             slot: self.slots,
@@ -377,6 +394,7 @@ impl Vcpu for Kvm {
             memory_size: len as u64,
             userspace_addr: host as u64,
         };
+        // SAFETY: `region` is live for the call; the caller keeps the memory it names valid.
         check("KVM_SET_USER_MEMORY_REGION", unsafe {
             ioctl(self.vm.as_raw_fd(), SET_USER_MEMORY_REGION, &region)
         })?;
@@ -418,6 +436,7 @@ impl Vcpu for Kvm {
                 irq: 0,
                 level: level.into(),
             };
+            // SAFETY: `line` is the `kvm_irq_level` the request reads.
             check("KVM_IRQ_LINE", unsafe {
                 ioctl(self.vm.as_raw_fd(), IRQ_LINE, &line)
             })?;
@@ -438,6 +457,7 @@ impl Vcpu for Kvm {
                 watchdog.arm(ns.min(u128::from(u64::MAX)) as u64);
             }
         }
+        // SAFETY: `KVM_RUN` takes no argument; the guest reaches only what `map` was given.
         let ran = unsafe { ioctl(self.vcpu.as_raw_fd(), RUN, 0u64) };
         let error = (ran < 0).then(std::io::Error::last_os_error);
         watchdog.disarm();
@@ -478,6 +498,7 @@ impl Drop for Kvm {
         // The watchdog writes into the mapping: it ends first. A kick that
         // comes later does nothing.
         drop(self.watchdog.take());
+        // SAFETY: the mapping made in `create`; the watchdog that wrote to it has ended.
         unsafe { munmap(self.run.cast(), self.run_len) };
     }
 }

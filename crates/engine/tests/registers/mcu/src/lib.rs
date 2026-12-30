@@ -188,6 +188,7 @@ pub unsafe extern "C" fn sweepersim_register_library_v1_step(
         return -1;
     }
     match catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `ctx` is not null, so what create returned, lent to this step.
         unsafe { &mut *ctx.cast::<F103>() }.step(&bus)
     })) {
         Ok(Ok(())) => READY,
@@ -201,6 +202,7 @@ pub unsafe extern "C" fn sweepersim_register_library_v1_step(
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_register_library_v1_destroy(ctx: *mut c_void) {
     if !ctx.is_null() {
+        // SAFETY: not null, so from create's Box, destroyed once.
         unsafe { drop(Box::from_raw(ctx.cast::<F103>())) };
     }
 }

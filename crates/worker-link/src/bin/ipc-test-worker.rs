@@ -34,6 +34,7 @@ struct Words {
     b: u64,
 }
 
+// SAFETY: `repr(C)`, two `u64`: no padding, any bits are valid.
 unsafe impl Payload for Words {
     const VERSION: u16 = 1;
 }
@@ -61,6 +62,7 @@ fn main() {
     }
     let raw = Mapping::open(&std::ffi::CString::new(args.shm.clone()).unwrap())
         .ok()
+        // SAFETY: `map` is returned beside the region, so it stays mapped while the region is used.
         .and_then(|map| unsafe { Region::open(map.as_ptr(), map.len()) }.ok().map(|region| (map, region)));
     let refuse = args.rest.iter().any(|a| a == "--refuse");
     let mut worker = match Worker::attach(&args, 1, |profile| {
@@ -157,9 +159,11 @@ fn handle(worker: &mut Worker, state: &mut State, command: &Envelope) -> Result<
         CORRUPT_TAIL => {
             // Play a host whose consumer published one event more than was
             // ever produced into the worker-to-host ring.
-            let (_, region) = state.raw.as_ref().expect("raw view");
+            let (map, region) = state.raw.as_ref().expect("raw view");
             let base = region.layout().tx_ring.offset as usize;
-            let header = region.header() as *const _ as *mut u8;
+            // The mapping's own pointer: a `&Header` does not reach the ring.
+            let header = map.as_ptr();
+            // SAFETY: both counters are aligned atomics of the ring, inside `map`.
             unsafe {
                 let head = header.add(base + sweepersim_worker_link::ring::HEAD_OFFSET).cast::<std::sync::atomic::AtomicU64>();
                 let tail = header.add(base + sweepersim_worker_link::ring::TAIL_OFFSET).cast::<std::sync::atomic::AtomicU64>();
@@ -187,6 +191,8 @@ fn handle(worker: &mut Worker, state: &mut State, command: &Envelope) -> Result<
         RAM_PATTERN => {
             let words: Words = command.get();
             let (ram, len) = worker.ram();
+            // SAFETY: a command is being handled, so the RAM is the worker's, and no other
+            // reference to it exists here.
             let ram = unsafe { std::slice::from_raw_parts_mut(ram, len) };
             // Report the host's byte at a, then write b there.
             let before = ram[words.a as usize];
@@ -219,6 +225,7 @@ fn handle(worker: &mut Worker, state: &mut State, command: &Envelope) -> Result<
             let mut env = Envelope::new(0x0bad);
             env.seq = command.seq;
             env.generation = command.generation;
+            // SAFETY: the slot is in the mapping; the host reads it after the store below.
             unsafe { env.write_shared(region.reply()) };
             region.mailbox().reply_seq.store(command.seq, std::sync::atomic::Ordering::Release);
             region.mailbox().host_bell.bump(&Channel::Address);

@@ -29,3 +29,6 @@ opt-level = 3
 
 [profile.release.package.gtk4]
 opt-level = 0
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

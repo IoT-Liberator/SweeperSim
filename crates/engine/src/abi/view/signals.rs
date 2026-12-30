@@ -116,12 +116,14 @@ pub unsafe extern "C" fn sweepersim_native_view_signals_v1(
 ) -> i32 {
     if row.is_null()
         || out.is_null()
+        // SAFETY: both are not null, and aligned and readable by the caller's promise.
         || unsafe {
             (*row).abi != 1 || (*row).size != SIZE || (*out).size != size_of::<Signals>() as u32
         }
     {
         return -1;
     }
+    // SAFETY: as above; both sizes are right, and the two do not overlap.
     unsafe { out.write(Signals::from(&*row)) };
     0
 }

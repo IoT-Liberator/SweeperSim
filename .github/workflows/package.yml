@@ -87,6 +87,8 @@ jobs:
         run: |
           ./tools/build-windows.ps1 -Package
           "version=$(Get-Content -LiteralPath VERSION)" >> $env:GITHUB_OUTPUT
+      - name: Unsafe code is documented
+        run: cargo clippy --release --locked --manifest-path gui/WinUI3/Cargo.toml --all-targets -- -A clippy::all
       # Installs the MSI quietly, runs the installed app's own tests, each with
       # a time limit, and uninstalls it.
       - name: Start the installed app
@@ -115,7 +117,7 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          dnf -y install git gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel pkgconf-pkg-config \
+          dnf -y install git clippy gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel pkgconf-pkg-config \
             mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts adwaita-mono-fonts rust cargo gcc gcc-c++ \
             make patch ninja-build cmake tar gzip curl flatpak binutils file glib2-devel gdk-pixbuf2 \
             gettext glibc-langpack-en appstream appstream-compose desktop-file-utils \
@@ -136,6 +138,11 @@ jobs:
           restore-keys: package-linux-
       - name: Build the GTK4 app
         run: bash tools/build-linux.sh
+      # As ci.yml does for the engine and the shared code.
+      - name: Unsafe code is documented
+        run: |
+          LIBRARY_PATH="$PWD/target/release" \
+            cargo clippy --release --locked --manifest-path gui/GTK4/Cargo.toml --all-targets -- -A clippy::all
       - name: Run the image-free checks
         run: |
           cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check

@@ -157,6 +157,7 @@ pub unsafe extern "C" fn sweepersim_native_view_rig_v1(
     }
     let main = main_seconds * main_rpm * PI / 30.;
     let side = side_seconds * side_rpm * PI / 30.;
+    // SAFETY: `pivots` is not null and holds 54 floats; read unaligned.
     let p = unsafe { pivots.cast::<Pivots>().read_unaligned() };
     if !main.is_finite() || !side.is_finite() || p.iter().flatten().any(|v| !v.is_finite()) {
         return -1;
@@ -164,13 +165,16 @@ pub unsafe extern "C" fn sweepersim_native_view_rig_v1(
     let mut f = None;
     if !frame.is_null() {
         // Check the header before accessing the complete row.
+        // SAFETY: `frame` is not null and holds at least a row's first two words.
         let header = unsafe { frame.cast::<[u32; 2]>().read_unaligned() };
         if header != [1, SIZE] {
             return -1;
         }
+        // SAFETY: the header says a row of this version and size, all numbers.
         f = Some(unsafe { frame.read_unaligned() });
     }
     let Some((matrices, light)) = posed(model, f.as_ref(), live == 1, &p, main, side) else { return -1 };
+    // SAFETY: `out` is not null and holds `capacity >= COUNT` matrices.
     unsafe { out.cast::<Output>().write_unaligned(matrices) };
     i32::from(light)
 }

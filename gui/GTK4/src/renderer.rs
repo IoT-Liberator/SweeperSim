@@ -59,6 +59,8 @@ pub struct Renderer {
     loose_vbo: u32,
     pub frames: u64,
 }
+/// # Safety
+/// A GL context is current, its functions loaded.
 unsafe fn shader(kind: u32, src: &str) -> Result<u32> {
     let s = gl::CreateShader(kind);
     let data = CString::new(src).unwrap();
@@ -75,6 +77,9 @@ unsafe fn shader(kind: u32, src: &str) -> Result<u32> {
     Ok(s)
 }
 /// A program of the two shaders, each behind `prefix`.
+///
+/// # Safety
+/// A GL context is current, its functions loaded.
 pub(crate) unsafe fn link(prefix: &str, vertex: &str, fragment: &str) -> Result<u32> {
     let program = gl::CreateProgram();
     for (kind, text) in [(gl::VERTEX_SHADER, vertex), (gl::FRAGMENT_SHADER, fragment)] {
@@ -93,6 +98,8 @@ pub(crate) unsafe fn link(prefix: &str, vertex: &str, fragment: &str) -> Result<
 }
 impl Renderer {
     pub fn new(area: &gtk::GLArea, scene: bool) -> Result<Self> {
+        // SAFETY: called from the area's render signal, so its context is current; pointers are to
+        // live data.
         unsafe {
             gl::load_with(|s| glXGetProcAddress(CString::new(s).unwrap().as_ptr().cast()));
             let prefix = if area.api() == gtk::gdk::GLAPI::GLES {
@@ -146,6 +153,8 @@ impl Renderer {
         }
     }
     pub fn release(&mut self) {
+        // SAFETY: the area's context, which made these names, was made current before `release`
+        // (`gl_area`).
         unsafe {
             for (_, id) in self.images.drain() {
                 gl::DeleteTextures(1, &id);
@@ -164,10 +173,14 @@ impl Renderer {
             gl::DeleteProgram(self.program);
         }
     }
+    /// # Safety
+    /// A GL context is current, its functions loaded.
     unsafe fn bind(&self) {
         gl::UseProgram(self.program);
         gl::BindVertexArray(self.vao);
     }
+    /// # Safety
+    /// A GL context is current, its functions loaded.
     unsafe fn begin(&self) {
         self.bind();
         gl::Enable(gl::DEPTH_TEST);
@@ -181,6 +194,8 @@ impl Renderer {
         }
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT | gl::STENCIL_BUFFER_BIT);
     }
+    /// # Safety
+    /// A GL context is current, its functions loaded.
     unsafe fn end(&mut self) {
         gl::BindTexture(gl::TEXTURE_2D, 0);
         gl::Disable(gl::BLEND);
@@ -188,6 +203,8 @@ impl Renderer {
         gl::UseProgram(0);
         self.frames += 1;
     }
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn matrix(&self, name: &'static str, m: Mat4) {
         gl::UniformMatrix4fv(
             self.locations[name],
@@ -197,6 +214,9 @@ impl Renderer {
         );
     }
     /// Position, normal and `last` numbers more: a colour, or a texture's place.
+    ///
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn attributes(&self, last: i32) {
         for (i, d) in [3, 3, last].iter().enumerate() {
             gl::EnableVertexAttribArray(i as u32);
@@ -228,6 +248,8 @@ impl Renderer {
         let projection = Projection::new(run, view, w, h);
         let camera = projection.deep();
         let dark = adw::StyleManager::default().is_dark();
+        // SAFETY: drawn from the render signal, context current; the engine checked the mesh's
+        // indices and images.
         unsafe {
             self.begin();
             self.matrix("vp", camera);
@@ -292,6 +314,9 @@ impl Renderer {
         }
     }
     /// Uploads what lies over the mesh and draws it.
+    ///
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn draw_loose(&self) {
         gl::BindVertexArray(self.loose_vao);
         gl::BindBuffer(gl::ARRAY_BUFFER, self.loose_vbo);
@@ -322,6 +347,7 @@ impl Renderer {
         time: [f64; 2],
         run: Option<&Session>,
     ) -> Result<bool> {
+        // SAFETY: drawn from the render signal, with the context that made these buffers current.
         unsafe {
             self.begin();
             let read = self.load(robot, None)?;
@@ -338,6 +364,9 @@ impl Renderer {
     }
     /// Puts the robot of `--robot value` in this renderer's buffers, which must be bound, once
     /// its model is read.
+    ///
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn load(&mut self, value: &str, station: Option<&Path>) -> Result<bool> {
         let Some(model) = robot_model::shared(value, station) else {
             return Ok(self.model.is_some() && self.loaded == value);
@@ -349,6 +378,9 @@ impl Renderer {
     /// Draws a scene's drawing: its solid parts, or those seen through, which
     /// come last and leave the depth buffer as it is. Faces turned away are not
     /// drawn, so that a wall with one face does not hide the room behind it.
+    ///
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn drawing(&mut self, model: &Arc<Model>, camera: Mat4, eye: Vec3, see_through: bool) {
         self.bind();
         self.put(model.clone());
@@ -361,6 +393,9 @@ impl Renderer {
         gl::Disable(gl::CULL_FACE);
     }
     /// Lets go of the model it holds, if it holds one.
+    ///
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn forget(&mut self) {
         if self.model.take().is_none() {
             return;
@@ -375,6 +410,9 @@ impl Renderer {
         gl::BufferData(gl::ELEMENT_ARRAY_BUFFER, 0, ptr::null(), gl::STATIC_DRAW);
     }
     /// Puts `model` in this renderer's buffers, which must be bound.
+    ///
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn put(&mut self, model: Arc<Model>) {
         if self
             .model
@@ -427,6 +465,9 @@ impl Renderer {
     }
     /// Draws the loaded model's parts that `shown` names where `links` puts its
     /// joints.
+    ///
+    /// # Safety
+    /// The GL context of `new` is current, and this renderer's buffers are its.
     unsafe fn draw(
         &self,
         camera: Mat4,

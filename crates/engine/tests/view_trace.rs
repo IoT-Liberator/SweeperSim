@@ -28,6 +28,8 @@ impl Span {
             bytes: 0,
         }
     }
+    /// # Safety
+    /// `console` is what a push gave, and no push on that trace came since.
     unsafe fn text(&self) -> &[u8] {
         if self.bytes == 0 {
             &[]
@@ -58,6 +60,8 @@ extern "C" {
 }
 #[test]
 fn batch_larger_than_retention_same_tick_console_and_two_sessions() {
+    // SAFETY: `a` and `b` are live until freed at the end; every row count is the
+    // array's own, and `text` is read before the next push on its trace.
     unsafe {
         let a = sweepersim_native_view_trace_create_v1();
         let b = sweepersim_native_view_trace_create_v1();
@@ -111,6 +115,8 @@ fn batch_larger_than_retention_same_tick_console_and_two_sessions() {
 }
 #[test]
 fn both_existing_csv_dialects() {
+    /// # Safety
+    /// `ctx` is a `Vec<u8>` used by no one else, `p` holds `n` bytes.
     unsafe extern "C" fn collect(ctx: Handle, p: *const u8, n: u32) {
         (*ctx.cast::<Vec<u8>>()).extend_from_slice(slice::from_raw_parts(p, n as usize))
     }
@@ -121,6 +127,7 @@ fn both_existing_csv_dialects() {
     ];
     let render = |format| {
         let mut out = Vec::<u8>::new();
+        // SAFETY: `rows` holds the 3 rows, and `collect` gets the vector it expects.
         unsafe {
             assert_eq!(
                 sweepersim_native_view_trace_csv_v1(
@@ -141,6 +148,7 @@ fn both_existing_csv_dialects() {
     for format in [0, 1] {
         let text = sweepersim_engine::view::events_csv(spans.into_iter()).unwrap();
         let mut out = Vec::<u8>::new();
+        // SAFETY: `spans` holds the 3 rows, and `collect` gets the vector at `write`.
         unsafe {
             let write = ptr::addr_of_mut!(out).cast();
             assert_eq!(sweepersim_native_view_trace_csv_v1(format, spans.as_ptr().cast(), 3, collect, write), 0);

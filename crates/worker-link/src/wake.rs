@@ -195,6 +195,7 @@ mod address {
         let addr = word.as_ptr().cast::<c_void>();
         // EINTR, ETIMEDOUT and EFAULT all mean "look at the word again"; the
         // caller does, and keeps its own deadline.
+        // SAFETY: `addr` is a live, aligned 4-byte word, the size passed.
         unsafe {
             match timeout {
                 None => os_sync_wait_on_address(addr, u64::from(expected), 4, WAIT_SHARED),
@@ -215,6 +216,7 @@ mod address {
 
     pub fn wake_all(word: &AtomicU32) {
         // ENOENT (nobody parked any more) is not an error here.
+        // SAFETY: the address of a live 4-byte word, the size passed; it is only a key to wake on.
         unsafe { os_sync_wake_by_address_all(word.as_ptr().cast(), 4, WAKE_SHARED) };
     }
 }
@@ -290,12 +292,17 @@ pub mod pipe {
         /// application that does not ignore it).
         pub fn new(wait_fd: c_int, wake_fd: c_int) -> io::Result<Self> {
             for fd in [wait_fd, wake_fd] {
+                // SAFETY: these `fcntl` commands take no pointer; a bad descriptor is only an
+                // error.
                 let flags = unsafe { fcntl(fd, F_GETFL) };
+                // SAFETY: these `fcntl` commands take no pointer; a bad descriptor is only an
+                // error.
                 if flags < 0 || unsafe { fcntl(fd, F_SETFL, flags | O_NONBLOCK) } < 0 {
                     return Err(io::Error::last_os_error());
                 }
             }
             #[cfg(target_os = "macos")]
+            // SAFETY: these `fcntl` commands take no pointer; a bad descriptor is only an error.
             if unsafe { fcntl(wake_fd, F_SETNOSIGPIPE, 1 as c_int) } < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -308,6 +315,7 @@ pub mod pipe {
                 Some(limit) => c_int::try_from(limit.as_millis().max(1)).unwrap_or(c_int::MAX),
             };
             let mut fd = PollFd { fd: self.wait_fd, events: POLLIN, revents: 0 };
+            // SAFETY: one `PollFd`, live for the call, and a count of 1.
             let ready = unsafe { poll(&mut fd, 1, ms) };
             if ready <= 0 {
                 return Ok(());
@@ -316,6 +324,7 @@ pub mod pipe {
             // raced with our spin are harmless. End of file: the peer is gone.
             let mut buf = [0u8; 64];
             loop {
+                // SAFETY: `buf` is writable for the `len` given.
                 let n = unsafe { read(self.wait_fd, buf.as_mut_ptr().cast(), buf.len()) };
                 match n {
                     0 => return Err(()),
@@ -331,6 +340,7 @@ pub mod pipe {
             // EAGAIN (pipe full of unread wake-ups) needs no further byte;
             // EPIPE (peer gone) is reported by the peer's own end of file.
             let byte = 1u8;
+            // SAFETY: one readable byte, and a length of 1.
             unsafe { write(self.wake_fd, (&byte as *const u8).cast(), 1) };
         }
     }
@@ -344,6 +354,8 @@ mod tests {
 
     fn bell(map: &Mapping, index: usize) -> &Bell {
         assert!((index + 1) * std::mem::size_of::<Bell>() <= map.len());
+        // SAFETY: in bounds (asserted), aligned by the page; zeroed bytes are a valid `Bell` of
+        // atomics.
         unsafe { &*map.as_ptr().cast::<Bell>().add(index) }
     }
 
@@ -425,7 +437,9 @@ mod tests {
             fn pipe(fds: *mut i32) -> i32;
         }
         let (mut a, mut b) = ([0; 2], [0; 2]);
+        // SAFETY: `pipe` writes the two descriptors of a two-element array.
         assert_eq!(unsafe { pipe(a.as_mut_ptr()) }, 0);
+        // SAFETY: `pipe` writes the two descriptors of a two-element array.
         assert_eq!(unsafe { pipe(b.as_mut_ptr()) }, 0);
         (a, b)
     }
@@ -453,6 +467,8 @@ mod tests {
         let map = Mapping::anonymous(4096).unwrap();
         let bell = bell(&map, 0);
         let mine = Channel::Pipe(pipe::Pipe::new(b[0], a[1]).unwrap());
+        // SAFETY: descriptors this test opened and nothing else owns; `mine` only uses the other
+        // two.
         unsafe {
             close(b[1]);
             close(a[0]);

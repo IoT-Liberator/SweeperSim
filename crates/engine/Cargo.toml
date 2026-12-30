@@ -52,3 +52,6 @@ s50-mcu-registers = { path = "tests/registers/mcu" }
 [[bin]]
 name = "sweepersim-slam-replay"
 path = "src/bin/sweepersim-slam-replay.rs"
+
+[lints]
+workspace = true

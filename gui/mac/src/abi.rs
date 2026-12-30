@@ -17,6 +17,7 @@ pub unsafe fn text<'a>(text: *const c_char) -> &'a str {
     if text.is_null() {
         return "";
     }
+    // SAFETY: not NULL, so NUL-terminated and alive for `'a`, as the caller promised.
     unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("")
 }
 
@@ -35,6 +36,7 @@ pub unsafe fn answer(
         Err(_) => (-1, "the app's words panicked".into()),
     };
     if let Some(out) = out {
+        // SAFETY: the caller's `out` takes `user` and these bytes.
         unsafe { out(user, said.as_ptr(), said.len()) };
     }
     status

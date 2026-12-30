@@ -85,6 +85,7 @@ unsafe extern "C" {
 
 /// QOS_CLASS_USER_INTERACTIVE for the deadline thread.
 pub(crate) fn watchdog_priority() {
+    // SAFETY: changes only the calling thread's scheduling class.
     unsafe { pthread_set_qos_class_self_np(0x21, 0) };
 }
 
@@ -158,6 +159,7 @@ impl Hvf {
         }
         let one = VM.lock().unwrap_or_else(|e| e.into_inner());
         let mut timebase = Timebase { numer: 0, denom: 0 };
+        // SAFETY: `timebase` is a writable `mach_timebase_info` record.
         unsafe { mach_timebase_info(&mut timebase) };
         if timebase.numer == 0 {
             return Err("mach_timebase_info failed".into());
@@ -175,6 +177,7 @@ impl Hvf {
                 Ok(cpu)
             }
             Err(e) => {
+                // SAFETY: the VM made above, which has no vCPU: `create` failed.
                 unsafe { hv_vm_destroy() };
                 Err(e)
             }
@@ -185,9 +188,11 @@ impl Hvf {
     fn create(index: u32, hz: u64) -> Result<Self, String> {
         let mut vcpu = 0;
         let mut exit = std::ptr::null();
+        // SAFETY: `vcpu` and `exit` are writable, and a null configuration is the default.
         check("hv_vcpu_create", unsafe {
             hv_vcpu_create(&mut vcpu, &mut exit, std::ptr::null_mut())
         })?;
+        // SAFETY: `vcpu` was just created on this thread.
         let watchdog = check("set MPIDR_EL1", unsafe {
             hv_vcpu_set_sys_reg(vcpu, SYS_MPIDR_EL1, 0x8000_0000 | u64::from(index))
         })
@@ -201,11 +206,13 @@ impl Hvf {
         let watchdog = match watchdog {
             Ok(watchdog) => watchdog,
             Err(e) => {
+                // SAFETY: this thread made the vCPU, and nothing else holds it.
                 unsafe { hv_vcpu_destroy(vcpu) };
                 return Err(e);
             }
         };
         // QOS_CLASS_USER_INITIATED for the vCPU thread.
+        // SAFETY: changes only the calling thread's scheduling class.
         unsafe { pthread_set_qos_class_self_np(0x19, 0) };
         Ok(Self {
             vcpu,
@@ -226,6 +233,7 @@ impl Hvf {
     /// CPU time the vCPU has executed.
     pub fn exec_time_ns(&self) -> Result<u64, String> {
         let mut ticks = 0;
+        // SAFETY: `self.vcpu` is live and of this thread; the result is writable.
         check("hv_vcpu_get_exec_time", unsafe {
             hv_vcpu_get_exec_time(self.vcpu, &mut ticks)
         })?;
@@ -234,6 +242,7 @@ impl Hvf {
 
     fn sys(&self, reg: u16) -> Result<u64, String> {
         let mut value = 0;
+        // SAFETY: `self.vcpu` is live and of this thread; the result is writable.
         check("hv_vcpu_get_sys_reg", unsafe {
             hv_vcpu_get_sys_reg(self.vcpu, reg, &mut value)
         })?;
@@ -350,7 +359,10 @@ impl Hvf {
 }
 
 impl Vcpu for Hvf {
+    /// # Safety
+    /// As [`Vcpu::map`]: the memory stays valid and unmoved while the VM runs guests.
     unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), String> {
+        // SAFETY: the caller keeps `len` bytes at `host` valid while the guest can reach them.
         check("hv_vm_map", unsafe {
             hv_vm_map(host.cast(), guest, len, MEMORY_RWX)
         })
@@ -359,6 +371,7 @@ impl Vcpu for Hvf {
     fn reg(&self, reg: Reg) -> Result<u64, String> {
         let mut value = 0;
         let id = hv_reg(reg)?;
+        // SAFETY: `self.vcpu` is live and of this thread; `value` is writable.
         check("hv_vcpu_get_reg", unsafe {
             hv_vcpu_get_reg(self.vcpu, id, &mut value)
         })?;
@@ -367,6 +380,7 @@ impl Vcpu for Hvf {
 
     fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), String> {
         let id = hv_reg(reg)?;
+        // SAFETY: `self.vcpu` is live and of this thread.
         check("hv_vcpu_set_reg", unsafe {
             hv_vcpu_set_reg(self.vcpu, id, value)
         })
@@ -378,6 +392,7 @@ impl Vcpu for Hvf {
 
     fn counter(&self) -> u64 {
         match &self.offset {
+            // SAFETY: no arguments.
             Some(offset) => unsafe { mach_absolute_time() }.wrapping_sub(offset.load(SeqCst)),
             None => self.counter,
         }
@@ -386,6 +401,7 @@ impl Vcpu for Hvf {
     fn set_counter(&mut self, value: u64) {
         match &self.offset {
             Some(offset) => {
+                // SAFETY: no arguments.
                 let now = unsafe { mach_absolute_time() };
                 offset.store(now.wrapping_sub(value), SeqCst);
             }
@@ -414,10 +430,12 @@ impl Vcpu for Hvf {
         // Not judged by the counter now: a timer that fell due since the
         // machine looked would be masked without anyone having seen it.
         let counter = self.counter();
+        // SAFETY: `self.vcpu` is live and of this thread; the argument is a value.
         check("hv_vcpu_set_vtimer_mask", unsafe {
             hv_vcpu_set_vtimer_mask(self.vcpu, self.timer_masked)
         })?;
         // Pending interrupts are cleared by every return from run.
+        // SAFETY: `self.vcpu` is live and of this thread; the argument is a value.
         check("hv_vcpu_set_pending_interrupt", unsafe {
             hv_vcpu_set_pending_interrupt(self.vcpu, INTERRUPT_IRQ, self.irq)
         })?;
@@ -425,8 +443,10 @@ impl Vcpu for Hvf {
         // or where the CPUs' shared counter is.
         let offset = match &self.offset {
             Some(offset) => offset.load(SeqCst),
+            // SAFETY: no arguments.
             None => unsafe { mach_absolute_time() }.wrapping_sub(self.counter),
         };
+        // SAFETY: `self.vcpu` is live and of this thread; the argument is a value.
         check("hv_vcpu_set_vtimer_offset", unsafe {
             hv_vcpu_set_vtimer_offset(self.vcpu, offset)
         })?;
@@ -435,10 +455,14 @@ impl Vcpu for Hvf {
             u64::MAX => watchdog.disarm(),
             at => watchdog.arm(ticks_to_ns(at.saturating_sub(counter), self.hz)),
         }
+        // SAFETY: `self.vcpu` is live and of this thread; the guest reaches only what `map` was
+        // given.
         let ran = unsafe { hv_vcpu_run(self.vcpu) };
+        // SAFETY: no arguments.
         self.counter = unsafe { mach_absolute_time() }.wrapping_sub(offset);
         watchdog.disarm();
         check("hv_vcpu_run", ran)?;
+        // SAFETY: the exit record of this vCPU, written before `hv_vcpu_run` returned.
         match unsafe { (*self.exit).reason } {
             REASON_CANCELED => Ok(Exit::Interrupted),
             REASON_VTIMER => Ok(Exit::Timer),
@@ -496,10 +520,13 @@ fn hv_reg(reg: Reg) -> Result<u32, String> {
 impl Drop for Hvf {
     fn drop(&mut self) {
         drop(self.watchdog.take());
+        // SAFETY: the watchdog, the only other user of the vCPU, is gone; this is the thread that
+        // made it.
         unsafe {
             hv_vcpu_destroy(self.vcpu);
         }
         if self.one.is_some() {
+            // SAFETY: this CPU made the VM; the machine dropped the other CPUs before it.
             unsafe { hv_vm_destroy() };
             HOLDS_VM.set(false);
         }
