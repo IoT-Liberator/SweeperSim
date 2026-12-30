@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the Linux and Windows apps remember for the person: the appearance and
-//! the scenes opened from files. Reading and writing the file is not for the
-//! window's thread.
-use crate::{err, settings::scenes, Result};
+//! What the Linux and Windows apps remember for the person: the appearance,
+//! the window's size, the last scene and the scenes opened from files. Reading
+//! and writing the file is not for the window's thread.
+use crate::{err, root, settings::scenes, Result};
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{mpsc, Arc, Mutex},
+    thread,
 };
 
 /// Opened scenes kept in the list, newest first.
@@ -32,6 +34,37 @@ pub struct Opened {
     pub name: String,
 }
 
+/// The window as it is to open again: its size when it is not maximised.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Frame {
+    pub width: f64,
+    pub height: f64,
+    pub maximized: bool,
+}
+
+impl Frame {
+    /// The frame for `screens`: a size that fits on one of them is kept, else it
+    /// is cut to the largest. None without a screen or a size.
+    pub fn within(self, screens: &[(f64, f64)]) -> Option<Self> {
+        let sized = self.width >= 1. && self.height >= 1.;
+        let fits = screens
+            .iter()
+            .any(|&(w, h)| self.width <= w && self.height <= h);
+        let largest = screens
+            .iter()
+            .max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)))?;
+        Some(match fits {
+            true => self,
+            false => Self {
+                width: self.width.min(largest.0),
+                height: self.height.min(largest.1),
+                ..self
+            },
+        })
+        .filter(|_| sized)
+    }
+}
+
 /// A line of the scene list.
 #[derive(PartialEq, Debug)]
 pub struct Listed {
@@ -45,6 +78,11 @@ pub struct Listed {
 #[serde(default)]
 pub struct Preferences {
     pub appearance: Appearance,
+    /// None until a window has been closed.
+    pub window: Option<Frame>,
+    /// A packaged scene's file relative to the scenes' folder, which an
+    /// installation may move, else the whole path.
+    last_scene: Option<PathBuf>,
     opened: Vec<Opened>,
 }
 
@@ -60,14 +98,37 @@ impl Preferences {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
+    /// The file is replaced whole, so that an app ended while it writes leaves
+    /// the one before.
     pub fn save(&self, file: &Path) -> Result<()> {
         if let Some(folder) = file.parent() {
             fs::create_dir_all(folder).map_err(err)?;
         }
-        fs::write(file, serde_json::to_vec(self).map_err(err)?).map_err(err)
+        let new = file.with_extension("new");
+        fs::write(&new, serde_json::to_vec(self).map_err(err)?).map_err(err)?;
+        fs::rename(new, file).map_err(err)
+    }
+    /// The scene of the last session, if its file is still there. Looks at the
+    /// disk: not for the window's thread.
+    pub fn start_scene(&self) -> Option<PathBuf> {
+        self.last().filter(|path| path.is_file())
+    }
+    /// Where the last scene's file is to be.
+    fn last(&self) -> Option<PathBuf> {
+        let kept = self.last_scene.as_ref()?;
+        // Joined part by part, as the list of packaged scenes writes them.
+        Some(match kept.is_relative() {
+            true => kept
+                .iter()
+                .fold(root().join("scenes"), |path, part| path.join(part)),
+            false => kept.clone(),
+        })
     }
     /// Note a scene that has just opened; the packaged ones are always listed.
     pub fn remember(&mut self, path: &Path, name: Option<&str>) {
+        let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        let packaged = whole.strip_prefix(root().join("scenes"));
+        self.last_scene = Some(packaged.map_or(whole.clone(), Path::to_path_buf));
         if scenes().iter().any(|scene| scene.1 == path) {
             return;
         }
@@ -78,13 +139,18 @@ impl Preferences {
                 .to_string_lossy()
                 .into_owned()
         });
-        self.forget(path);
+        self.opened.retain(|scene| scene.path != path);
         let path = path.to_owned();
         self.opened.insert(0, Opened { path, name });
         self.opened.truncate(OPENED_LIMIT);
     }
+    /// Take a scene off the list; it does not open next time either.
     pub fn forget(&mut self, path: &Path) {
         self.opened.retain(|scene| scene.path != path);
+        let whole = std::path::absolute(path).ok();
+        if self.last_scene == whole {
+            self.last_scene = None;
+        }
     }
     /// The packaged scenes, then those opened before.
     pub fn scenes(&self) -> Vec<Listed> {
@@ -99,6 +165,58 @@ impl Preferences {
             removable: true,
         });
         packaged.chain(opened).collect()
+    }
+}
+
+/// Writes what is remembered on a thread of its own, in the order it was
+/// given. Dropping it waits until the newest is written.
+pub struct Saver {
+    send: Mutex<Option<mpsc::Sender<Preferences>>>,
+    writing: Mutex<Option<thread::JoinHandle<()>>>,
+    failed: Arc<Mutex<Option<String>>>,
+}
+
+impl Saver {
+    pub fn new(file: PathBuf) -> Self {
+        let (send, receive) = mpsc::channel::<Preferences>();
+        let failed = Arc::new(Mutex::new(None));
+        let said = failed.clone();
+        let writing = thread::spawn(move || {
+            while let Ok(mut kept) = receive.recv() {
+                kept = receive.try_iter().last().unwrap_or(kept);
+                if let Err(why) = kept.save(&file) {
+                    eprintln!("{why}");
+                    *said.lock().unwrap() = Some(why);
+                }
+            }
+        });
+        Self {
+            send: Mutex::new(Some(send)),
+            writing: Mutex::new(Some(writing)),
+            failed,
+        }
+    }
+    pub fn save(&self, kept: &Preferences) {
+        if let Some(send) = &*self.send.lock().unwrap() {
+            let _ = send.send(kept.clone());
+        }
+    }
+    /// Why a write failed; once.
+    pub fn failure(&self) -> Option<String> {
+        self.failed.lock().unwrap().take()
+    }
+    /// Wait until all is written; nothing is saved afterwards.
+    pub fn finish(&self) {
+        self.send.lock().unwrap().take();
+        if let Some(writing) = self.writing.lock().unwrap().take() {
+            let _ = writing.join();
+        }
+    }
+}
+
+impl Drop for Saver {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 
@@ -132,6 +250,65 @@ mod tests {
         kept.remember(&scenes()[0].1, None);
         assert_eq!(listed(&kept), Vec::<String>::new());
         assert_eq!(kept.scenes().len(), scenes().len());
+    }
+
+    #[test]
+    fn a_window_never_comes_back_larger_than_the_screen() {
+        let frame = |width, height| Frame {
+            width,
+            height,
+            maximized: true,
+        };
+        let screens = [(1920., 1080.), (2560., 1440.)];
+        assert_eq!(
+            frame(2000., 1200.).within(&screens),
+            Some(frame(2000., 1200.))
+        );
+        assert_eq!(
+            frame(3000., 1200.).within(&screens),
+            Some(frame(2560., 1200.))
+        );
+        assert_eq!(
+            frame(1440., 900.).within(&[(1280., 720.)]),
+            Some(frame(1280., 720.))
+        );
+        assert_eq!(frame(1440., 900.).within(&[]), None);
+        assert_eq!(frame(0., 900.).within(&screens), None);
+    }
+
+    #[test]
+    fn the_last_scene_opens_again_while_its_file_is_there() {
+        let mut kept = Preferences::default();
+        assert_eq!(kept.start_scene(), None);
+        // A packaged one is kept without where the program is.
+        let packaged = scenes()[0].1.clone();
+        kept.remember(&packaged, None);
+        assert!(kept.last_scene.as_ref().unwrap().is_relative());
+        assert_eq!(kept.last(), Some(packaged));
+
+        let file = std::env::temp_dir().join(format!("scene-{}.json", std::process::id()));
+        fs::write(&file, "{}").unwrap();
+        kept.remember(&file, None);
+        assert_eq!(kept.start_scene(), Some(file.clone()));
+        fs::remove_file(&file).unwrap();
+        assert_eq!(kept.start_scene(), None);
+        kept.forget(&file);
+        assert_eq!(kept.last_scene, None);
+    }
+
+    #[test]
+    fn the_saver_has_written_the_newest_when_it_is_done() {
+        let folder = std::env::temp_dir().join(format!("saver-{}", std::process::id()));
+        let file = Preferences::file_in(&folder);
+        let saver = Saver::new(file.clone());
+        let mut kept = Preferences::default();
+        saver.save(&kept);
+        kept.appearance = Appearance::Light;
+        saver.save(&kept);
+        saver.finish();
+        assert_eq!(Preferences::load(&file), kept);
+        assert_eq!(saver.failure(), None);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

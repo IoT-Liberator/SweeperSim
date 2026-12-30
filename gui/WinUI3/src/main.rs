@@ -8,6 +8,7 @@ mod input;
 mod map_windows;
 mod mcu_page;
 mod model_page;
+mod outside;
 mod panels;
 mod physics_page;
 mod remembered;
@@ -117,9 +118,10 @@ pub(crate) struct Screen {
     pub(crate) script: Option<sweepersim_gui_shared::self_test::Script>,
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
     pub(crate) last: Instant,
-    /// The appearance and the scenes opened, and whether they have been read.
+    /// The appearance, the window and the scenes opened.
     pub(crate) kept: sweepersim_gui_shared::preferences::Preferences,
-    pub(crate) loaded_preferences: bool,
+    /// None in a self-test, which leaves them as they are.
+    pub(crate) saver: Option<sweepersim_gui_shared::preferences::Saver>,
     pub(crate) followed: [dock::Followed; 2],
     pub(crate) compare: [Canvas; 3],
     pub(crate) compare_legend: Canvas,
@@ -196,6 +198,8 @@ impl Screen {
             "OpenScene" => self.click("Sim")?,
             "OpenFile" => self.open_chooser()?,
             "Viewer" => self.open_viewer(),
+            "Guide" => self.open_guide(),
+            "Notices" => self.open_notices(),
             "StandingOpen" => self.open_chooser()?,
             "StandingRobot" => self.click("Settings")?,
             "KeyStart" => self.sim.key(PanelKey::Start),
@@ -267,6 +271,9 @@ impl Screen {
         }
         self.finish_jobs()?;
         self.start_pending()?;
+        if let Some(why) = self.saver.as_ref().and_then(|saver| saver.failure()) {
+            self.host.problem = why;
+        }
         self.awake.hold(self.host.keeps_awake(Some(&self.sim)));
         if Stands::of(&self.sim) != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
             self.show_changes()?;

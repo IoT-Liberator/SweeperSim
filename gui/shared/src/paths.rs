@@ -42,6 +42,26 @@ pub fn viewer() -> PathBuf {
     };
     folder.join("telemetry-view.html")
 }
+/// The third-party notices of the program.
+pub fn notices() -> PathBuf {
+    notices_of(&root())
+}
+/// Where the packages put them, seen from the folder of the program's files:
+/// the Windows installer in `Licenses`, the Linux packages in the prefix's
+/// `share`; a build tree has them at the top.
+fn notices_of(root: &Path) -> PathBuf {
+    const FILE: &str = "THIRD-PARTY-NOTICES.txt";
+    let shared = root
+        .ancestors()
+        .nth(2)
+        .map(|prefix| prefix.join("share/licenses/org.iot_liberator.SweeperSim"));
+    [Some(root.join("Licenses")), shared]
+        .into_iter()
+        .flatten()
+        .map(|folder| folder.join(FILE))
+        .find(|file| file.is_file())
+        .unwrap_or_else(|| root.join(FILE))
+}
 pub fn output() -> PathBuf {
     std::env::current_exe()
         .unwrap()
@@ -96,4 +116,29 @@ pub(crate) fn beside(folder: &Path, name: &str) -> PathBuf {
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_notices_are_found_where_each_package_puts_them() {
+        let top = std::env::temp_dir().join(format!("notices-{}", std::process::id()));
+        for (program, notices) in [
+            ("windows", "windows/Licenses"),
+            (
+                "linux/lib/sweepersim",
+                "linux/share/licenses/org.iot_liberator.SweeperSim",
+            ),
+            ("tree", "tree"),
+        ] {
+            let file = top.join(notices).join("THIRD-PARTY-NOTICES.txt");
+            std::fs::create_dir_all(top.join(program)).unwrap();
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "").unwrap();
+            assert_eq!(notices_of(&top.join(program)), file);
+        }
+        std::fs::remove_dir_all(top).unwrap();
+    }
 }

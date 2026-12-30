@@ -22,6 +22,7 @@ license = "Licensed under the Apache License 2.0. The separate sweepersim-unicor
 family_short = "Part of the IoT-Liberator family"
 robots = "Robots"
 repository = "SweeperSim on GitHub"
+notices = { text = "Third-party notices", title = "Third-Party Notices", comment = "Opens the file of the licences of what the program is built from" }
 
 [screen]
 simulation = "Simulation"
@@ -52,6 +53,7 @@ open_scene = { text = "Open scene…", title = "Open Scene…" }
 scene = "Scene"
 remove_from_list = { text = "Remove from list", title = "Remove from List" }
 viewer = { text = "Recording viewer…", title = "Recording Viewer…" }
+guide = { text = "Getting started", title = "Getting Started", comment = "The Help entry that opens the guide in a browser" }
 export_lidar = { text = "Export LiDAR CSV…", title = "Export LiDAR CSV…" }
 export_transfers = { text = "Export transfers CSV…", title = "Export Transfers CSV…" }
 inspector_window = { text = "Robot inspector…", title = "Robot Inspector…" }

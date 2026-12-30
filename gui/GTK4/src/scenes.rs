@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main menu's scene list and what is remembered of the person's choices.
-use crate::widgets::off_thread;
-use crate::{config_folder, Shared};
+use crate::Shared;
 use adw::prelude::*;
 use gtk::{gio, glib};
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
-use sweepersim_gui_shared::preferences::{Appearance, Preferences};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+use sweepersim_gui_shared::preferences::{Appearance, Frame, Preferences, Saver};
 use sweepersim_gui_shared::strings as s;
-
-fn file() -> PathBuf {
-    Preferences::file_in(&config_folder())
-}
 
 /// The name of an appearance in the menu's action.
 fn id(appearance: Appearance) -> &'static str {
@@ -32,6 +27,8 @@ fn apply(appearance: Appearance) {
 #[derive(Clone)]
 pub(crate) struct Scenes {
     kept: Rc<RefCell<Preferences>>,
+    /// None where nothing is to be remembered.
+    saver: Option<Arc<Saver>>,
     /// The submenu of scenes, and the section that takes the current one off.
     pub(crate) list: gio::Menu,
     pub(crate) removal: gio::Menu,
@@ -41,17 +38,24 @@ pub(crate) struct Scenes {
 }
 
 impl Scenes {
-    pub(crate) fn new(win: &adw::ApplicationWindow, state: &Shared) -> Self {
+    pub(crate) fn new(
+        win: &adw::ApplicationWindow,
+        state: &Shared,
+        kept: Preferences,
+        saver: Option<Arc<Saver>>,
+    ) -> Self {
         let string = Some(glib::VariantTy::STRING);
         let scene = gio::SimpleAction::new_stateful("scene", string, &"".to_variant());
-        let appearance =
-            gio::SimpleAction::new_stateful("appearance", string, &"system".to_variant());
+        apply(kept.appearance);
+        let chosen = id(kept.appearance).to_variant();
+        let appearance = gio::SimpleAction::new_stateful("appearance", string, &chosen);
         let forget = gio::SimpleAction::new("forget-scene", None);
         for action in [&scene, &appearance, &forget] {
             win.add_action(action);
         }
         let this = Self {
-            kept: Default::default(),
+            kept: Rc::new(RefCell::new(kept)),
+            saver,
             list: gio::Menu::new(),
             removal: gio::Menu::new(),
             scene,
@@ -87,18 +91,7 @@ impl Scenes {
             scenes.save();
             scenes.show();
         });
-        let scenes = this.clone();
-        off_thread(
-            || Preferences::load(&file()),
-            move |kept| {
-                apply(kept.appearance);
-                scenes
-                    .appearance
-                    .set_state(&id(kept.appearance).to_variant());
-                *scenes.kept.borrow_mut() = kept;
-                scenes.opened();
-            },
-        );
+        this.opened();
         this
     }
 
@@ -119,16 +112,22 @@ impl Scenes {
         self.show();
     }
 
+    /// Note the window as it is closed.
+    pub(crate) fn remember_window(&self, win: &adw::ApplicationWindow) {
+        // GTK keeps the size the window has while it is not maximised.
+        let frame = Frame {
+            width: win.default_width().into(),
+            height: win.default_height().into(),
+            maximized: win.is_maximized(),
+        };
+        self.kept.borrow_mut().window = Some(frame);
+        self.save();
+    }
+
     fn save(&self) {
-        let kept = self.kept.borrow().clone();
-        off_thread(
-            move || kept.save(&file()),
-            |saved| {
-                if let Err(why) = saved {
-                    eprintln!("{why}");
-                }
-            },
-        );
+        if let Some(saver) = &self.saver {
+            saver.save(&self.kept.borrow());
+        }
     }
 
     /// List the scenes, the one in use checked.

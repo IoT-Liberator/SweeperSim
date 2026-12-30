@@ -193,6 +193,8 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "TurnRight",
         "OpenScene",
         "Viewer",
+        "Guide",
+        "Notices",
         "StandingOpen",
         "StandingRobot",
         "BackWhole",

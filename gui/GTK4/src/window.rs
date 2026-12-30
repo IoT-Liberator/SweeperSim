@@ -23,17 +23,40 @@ use gtk::{gio, glib};
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::fixed_speed;
 use sweepersim_gui_shared::parts::{command_title, Parts};
+use sweepersim_gui_shared::preferences::{Preferences, Saver};
 use sweepersim_gui_shared::refresh::{Due, Pace, Shown};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Settings;
 
-pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String>) {
+/// The monitors' sizes, in the units of a window's.
+fn screens() -> Vec<(f64, f64)> {
+    let Some(display) = gtk::gdk::Display::default() else {
+        return Vec::new();
+    };
+    let monitors = display.monitors();
+    (0..monitors.n_items())
+        .filter_map(|i| monitors.item(i).and_downcast::<gtk::gdk::Monitor>())
+        .map(|monitor| {
+            let area = monitor.geometry();
+            (area.width().into(), area.height().into())
+        })
+        .collect()
+}
+
+pub(super) fn build(
+    app: &adw::Application,
+    opts: Settings,
+    check: Option<String>,
+    kept: Preferences,
+    saver: Option<Arc<Saver>>,
+) {
     let state = Rc::new(RefCell::new(State::new(opts)));
     let win = adw::ApplicationWindow::builder()
         .application(app)
@@ -41,6 +64,12 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
         .default_width(1440)
         .default_height(900)
         .build();
+    if let Some(frame) = kept.window.and_then(|frame| frame.within(&screens())) {
+        win.set_default_size(frame.width as i32, frame.height as i32);
+        if frame.maximized {
+            win.maximize();
+        }
+    }
     if check.as_deref() == Some("native") && std::env::var_os("SWEEPERSIM_TEST_DARK").is_some() {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark)
     }
@@ -83,7 +112,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
     breakpoint.add_setter(&shell.mobile, "reveal", Some(&true.to_value()));
     breakpoint.add_setter(&shell.switcher, "visible", Some(&false.to_value()));
     win.add_breakpoint(breakpoint);
-    let scenes = Scenes::new(&win, &state);
+    let scenes = Scenes::new(&win, &state, kept, saver);
     let (menu, parts_menu) = menu(app, &win, &state, pages, &sidebar, &scenes, &analyzer);
     let stop_action = win
         .lookup_action("stop")
@@ -91,8 +120,10 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
         .expect("the menu's Stop");
     shell.header.pack_end(&menu);
     shell.header.pack_end(&shell.sync);
-    let st = state.clone();
-    win.connect_close_request(move |_| {
+    let (st, kept) = (state.clone(), scenes.clone());
+    win.connect_close_request(move |win| {
+        let win = win.downcast_ref().expect("the main window");
+        kept.remember_window(win);
         let mut s = st.borrow_mut();
         if s.busy() {
             s.close();

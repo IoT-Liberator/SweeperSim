@@ -26,6 +26,7 @@
 <AppBarToggleButton x:Name="SidebarToggle" Icon="DockRight" Label="$(shortcut.robot_sidebar)" IsChecked="True" AccessKey="B" ToolTipService.ToolTip="$(shortcut.robot_sidebar) (%SIDEBAR%)"><AppBarToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="%SIDEBAR.key%" Modifiers="%SIDEBAR.modifiers%"/></AppBarToggleButton.KeyboardAccelerators></AppBarToggleButton>
    <CommandBar.SecondaryCommands>
     <AppBarButton x:Name="Viewer" Label="$(menu.viewer)"/>
+    <AppBarButton x:Name="Guide" Label="$(menu.guide)"/>
     <AppBarToggleButton x:Name="PartBin" Label="$(removable.bin)"/>
     <AppBarToggleButton x:Name="PartCloth" Label="$(removable.cloth)"/>
     <AppBarToggleButton x:Name="PartTank" Label="$(removable.tank)"/>
@@ -387,6 +388,7 @@
           <TextBlock Text="$(about.family_short)"/>
           <TextBlock x:Name="AboutRobots" MaxWidth="560" TextWrapping="Wrap"/>
           <HyperlinkButton Padding="0" Content="$(about.repository)" NavigateUri="https://github.com/IoT-Liberator/SweeperSim"/>
+          <HyperlinkButton x:Name="Notices" Padding="0" Content="$(about.notices)"/>
          </StackPanel>
         </StackPanel>
        </Expander>
