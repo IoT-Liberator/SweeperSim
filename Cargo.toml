@@ -19,11 +19,14 @@ members = [
     "crates/worker-link",
 
     "examples/linux-s50/driver",
+    "gui/mac",
     "examples/minimal-universal",
 
     "crates/engine/tests/registers/ap",
     "crates/engine/tests/registers/mcu",
 ]
+# A workspace of its own; gui/mac takes it as a dependency.
+exclude = ["gui/shared"]
 resolver = "2"
 [profile.release]
 debug = 1

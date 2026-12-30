@@ -27,21 +27,6 @@ extension BrushTruth {
   }
 }
 
-extension RobotLiveV1 {
-  init(_ row: sweepersim_live_v1, run: UInt32) {
-    self.init(
-      abi: 1, run: run, sequence: row.sequence, ticks: mcuTicks(ns: row.ns),
-      forward: row.velocity.0, yawRate: row.velocity.1, rimL: row.rim.0, rimR: row.rim.1,
-      dutyL: row.duty.0, dutyR: row.duty.1, pulsesL: row.pulses.0, pulsesR: row.pulses.1,
-      travelMM: row.travel_mm, x: row.pose.0, y: row.pose.1, yaw: row.pose.2, rpm: row.rpm,
-      flags: row.flags, bumper: row.bumper, cliff: row.cliff, wall: row.wall,
-      cliffFL: row.cliff_adc.0, cliffFR: row.cliff_adc.1, cliffSL: row.cliff_adc.2, cliffSR: row.cliff_adc.3,
-      rawGX: row.raw_gyro.0, rawGY: row.raw_gyro.1, rawGZ: row.raw_gyro.2,
-      rawAX: row.raw_accel.0, rawAY: row.raw_accel.1, rawAZ: row.raw_accel.2,
-      imuHz: row.imu_hz, rays: row.rays)
-  }
-}
-
 extension PhysicsV1 {
   init(_ row: sweepersim_physics_v1, run: UInt32, epoch: UInt32) {
     self.init(

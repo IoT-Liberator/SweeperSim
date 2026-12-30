@@ -23,16 +23,17 @@ func checkDrawnSensorsAreWhereTheSDFPutsThem(_ callouts: [TwinCallout], sdf: URL
   var seen = 0
   for callout in callouts {
     let allowed: [CGPoint]
-    switch callout.kind {
-    case .cliff: allowed = cliffs
+    switch callout.part.prefix { !$0.isNumber } {
+    case "cliff": allowed = cliffs
       seen += 1
-    case .wheel: allowed = wheels
-    case .dock: allowed = receivers
-    case .imu: allowed = try points("\(sensor)[@name='imu']/pose")
-    case .lidar: allowed = try points("\(sensor)[@name='lds']/pose")
-    case .wall: allowed = try points("\(sensor)[@name='wall_follow']/pose")
-    case .proximity: allowed = try points("\(sensor)[starts-with(@name,'proximity_')]/pose")
-    case .bumper:
+    case "wheel": allowed = wheels
+    case "dock": allowed = receivers
+    case "imu": allowed = try points("\(sensor)[@name='imu']/pose")
+    case "lidar": allowed = try points("\(sensor)[@name='lds']/pose")
+    case "wall": allowed = try points("\(sensor)[@name='wall_follow']/pose")
+    case "proximity": allowed = try points("\(sensor)[starts-with(@name,'proximity_')]/pose")
+    default:
+      precondition(callout.part == "bumper", callout.part)
       precondition(abs(Double(hypot(callout.target.x, callout.target.y)) - (radius ?? .nan)) < 1e-9,
         "\(sdf.path): \(callout.name) is not on the shell of the SDF")
       continue
@@ -52,7 +53,7 @@ func checkDrawnSensors(runtime: URL) throws {
   for (robot, line) in zip(robots, registry) {
     let directory = line.split(separator: "\t")[1]
     try checkDrawnSensorsAreWhereTheSDFPutsThem(
-      robot.geometry.callouts(), sdf: URL(fileURLWithPath: "robots/\(directory)/robot.sdf"))
+      robot.geometry.callouts ?? [], sdf: URL(fileURLWithPath: "robots/\(directory)/robot.sdf"))
   }
   print("DRAWN_SENSORS_OK drawn_sensors_are_where_the_sdf_puts_them, \(robots.count) robots")
 }

@@ -23,7 +23,7 @@ The session picks the class by the board that the description names (`sim:board`
 
 Time inside the engine counts 1/72,000,000 s, the clock of the S50's microcontroller. Other chips convert at their own border; everything outside sees nanoseconds.
 
-The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h). The GTK and WinUI apps use the same session from Rust. The MCP server keeps one process for each session, to contain a crash. What is derived from a run is worked out once, in `derived/`.
+The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h). The Mac app loads one library, `gui/mac`, which exports them and, in [`words.h`](../gui/mac/words.h), the values `gui/shared` words for the window. The GTK and WinUI apps use the same session from Rust. The MCP server keeps one process for each session, to contain a crash. What is derived from a run is worked out once, in `derived/`.
 
 ## Threads
 
@@ -69,7 +69,7 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on
 | `crates/licences` | Writes a package's licence folder, with the worker's sources. |
 | `crates/compare-runs` | Compares what two builds record on the reference runs ([CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)). |
 
-Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips) and `gui/` (the desktop apps): `SwiftUI/`, `GTK4/` and `WinUI3/` are the apps (the Mac one has [its folders listed](../gui/SwiftUI/README.md)); `shared/` is the Rust that the GTK and WinUI apps share, and its `data/` also feeds the Mac app; `strings/` holds the text of all three apps and of the engine, which the program in `crates/strings` turns into each one's form.
+Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips) and `gui/` (the desktop apps): `SwiftUI/`, `GTK4/` and `WinUI3/` are the apps (the Mac one has [its folders listed](../gui/SwiftUI/README.md)); `shared/` is the Rust that the GTK and WinUI apps share, whose values and texts also reach the Mac app through `mac/`, the Mac app's library; `strings/` holds the text of all three apps and of the engine, which the program in `crates/strings` turns into each one's form.
 
 ## Folders of `crates/engine/src`
 

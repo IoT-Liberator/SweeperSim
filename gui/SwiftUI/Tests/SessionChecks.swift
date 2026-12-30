@@ -10,8 +10,8 @@ struct SessionChecks {
     RobotCatalog.library = viewLibrary
     if let viewLibrary {
       guard let trace = TraceLibrary.load(viewLibrary) else { throw CocoaError(.executableLink) }
-      checkRobotLive(api: trace)
-      try checkSensorReadings(api: trace, runtime: viewLibrary)
+      checkRobotLive()
+      try checkFinishedRows(runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
       try await checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)

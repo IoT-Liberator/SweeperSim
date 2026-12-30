@@ -85,7 +85,7 @@ struct SceneFile: Sendable {
   /// Members the app does not use (`surface`, `origin`, …) are left to the
   /// engine.
   static func read(
-    from url: URL, runtime: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks/libsweepersim_engine.dylib")
+    from url: URL, runtime: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks/libsweepersim_mac.dylib")
   ) throws -> Self {
     let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
     guard file.width > 0, file.height > 0, file.width * file.height == file.grid.utf8.count, file.cell > 0

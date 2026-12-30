@@ -82,10 +82,10 @@ private struct CpuColumn: View {
     case "flash": return (L.mcuFlash, emulated ? "256 KiB" : nil)
     case "ram": return (L.mcuRam, emulated ? "64 KiB" : nil)
     case "firmware": return (L.mcuFirmware, run.mcuFile)
-    case "imu_rate": return (L.mcuReportImuRate, sample.flatMap { $0.imuHz > 0 ? "\($0.imuHz) Hz" : nil })
+    case "imu_rate": return (L.mcuReportImuRate, sample.flatMap { $0.imu_hz > 0 ? "\($0.imu_hz) Hz" : nil })
     case "rays": return (L.sensorLidar, sample.map { L.telemetryRays(n: Int($0.rays)) })
-    case "encoder_left": return (run.board.encoder(left: true), sample.map { String($0.pulsesL) })
-    case "encoder_right": return (run.board.encoder(left: false), sample.map { String($0.pulsesR) })
+    case "encoder_left": return (run.board.encoder(left: true), sample.map { String($0.pulses.0) })
+    case "encoder_right": return (run.board.encoder(left: false), sample.map { String($0.pulses.1) })
     default: preconditionFailure("data/channels.json names no CPU row: \(id)")
     }
   }
@@ -531,7 +531,7 @@ private struct PeripheralInspector: View {
       case .spi2:
         KeyValueRow(key: L.mcuReportTransfers, value: volumes.text(.spi))
         KeyValueRow(key: "DRDY", value: volumes.text(.drdy))
-        KeyValueRow(key: L.mcuReportImuRate, value: live.latest.flatMap { $0.imuHz > 0 ? "\($0.imuHz) Hz" : nil })
+        KeyValueRow(key: L.mcuReportImuRate, value: live.latest.flatMap { $0.imu_hz > 0 ? "\($0.imu_hz) Hz" : nil })
         KeyValueRow(key: L.mcuReportImuBytes, value: state.map { "\($0.dataBytes) B" })
         status("spi2.sr")
       case .timers:

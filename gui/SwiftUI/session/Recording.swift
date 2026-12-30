@@ -60,7 +60,6 @@ final class TraceLibrary: @unchecked Sendable {
   let benchFree: @convention(c) (OpaquePointer) -> Void
   let benchScan: @convention(c) (OpaquePointer, UInt32, Double, Double, UnsafeRawPointer?, UInt32, UnsafeMutableRawPointer) -> Int32
   private let benchCSV: @convention(c) (OpaquePointer, Write, UnsafeMutableRawPointer) -> Int32
-  let signalsCall: @convention(c) (UnsafeRawPointer, UnsafeMutableRawPointer) -> Int32
   let create: @convention(c) () -> OpaquePointer
   let free: @convention(c) (OpaquePointer) -> Void
   let push: @convention(c) (
@@ -84,7 +83,6 @@ final class TraceLibrary: @unchecked Sendable {
       benchFree = try symbol("bench_free")
       benchScan = try symbol("bench_scan")
       benchCSV = try symbol("bench_csv")
-      signalsCall = try symbol("signals")
       create = try symbol("trace_create")
       free = try symbol("trace_free")
       push = try symbol("trace_push")

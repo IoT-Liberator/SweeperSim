@@ -3,9 +3,24 @@
 //! catalog gives it: metres and radians, +X forward, +Y left, origin at the
 //! centre of the shell at floor level.
 use crate::strings as s;
+use crate::units;
 use crate::Result;
-use std::f64::consts::FRAC_PI_4;
+use std::path::PathBuf;
+use sweepersim_engine::host::{EngineHost, HostSettings};
+use sweepersim_engine::session::SessionHost;
 pub use sweepersim_engine::session::{Geometry, Lidar, Ranger, RangerKind, Wheel};
+
+/// Every robot the engine lists, the descriptions at `extra` after its own,
+/// with its geometry. No firmware library is loaded for it.
+pub fn all(extra: &[PathBuf]) -> Result<Vec<(String, Geometry)>> {
+    let listed = EngineHost::new(HostSettings::default())
+        .catalog(extra)
+        .map_err(|e| e.to_string())?;
+    Ok(listed
+        .into_iter()
+        .map(|r| (r.model.id, r.geometry))
+        .collect())
+}
 
 /// The sensor channels are bound by the order of the description: floor
 /// sensors left front, right front, left side, right side; wheels left, right.
@@ -21,12 +36,39 @@ pub enum Part {
     Lidar,
 }
 
+impl Part {
+    /// Every part a robot may have, by the name the apps and the samples use.
+    pub const NAMED: [(&'static str, Part); 12] = [
+        ("cliff0", Part::Cliff(0)),
+        ("cliff1", Part::Cliff(1)),
+        ("cliff2", Part::Cliff(2)),
+        ("cliff3", Part::Cliff(3)),
+        ("dock", Part::Dock),
+        ("wall", Part::Wall),
+        ("bumper", Part::Bumper),
+        ("imu", Part::Imu),
+        ("wheel0", Part::Wheel(0)),
+        ("wheel1", Part::Wheel(1)),
+        ("proximity", Part::Proximity),
+        ("lidar", Part::Lidar),
+    ];
+
+    /// The part's name in [`Part::NAMED`].
+    pub fn name(self) -> &'static str {
+        // A fifth floor sensor reads as no other does: not modelled.
+        let found = Self::NAMED.iter().find(|n| n.1 == self);
+        found.map_or("", |n| n.0)
+    }
+}
+
 /// One label of the sensor drawing with the point its line ends at.
 pub struct Callout {
     pub name: String,
     pub part: Part,
     pub at: (f64, f64),
     pub left: bool,
+    /// The description's name and figure, for hovering.
+    pub detail: String,
 }
 
 /// The geometry of the robot that `--robot value` selects.
@@ -52,13 +94,14 @@ impl Drawn for Geometry {
     fn callouts(&self) -> Vec<Callout> {
         let mut all = Vec::new();
         // A part on the centre line goes left, the scanner right.
-        let mut add = |name: String, part: Part, at: [f64; 2]| {
+        let mut add = |name: String, part: Part, at: [f64; 2], detail: String| {
             let left = at[1] > 0. || (at[1] == 0. && part != Part::Lidar);
             all.push(Callout {
                 name,
                 part,
                 at: (at[0], at[1]),
                 left,
+                detail,
             });
         };
         let mut floors = 0;
@@ -83,7 +126,11 @@ impl Drawn for Geometry {
                 }
                 RangerKind::Proximity => Part::Proximity,
             };
-            add(name, part, [sensor.position[0], sensor.position[1]]);
+            let detail = sensor.trigger.map_or_else(
+                || sensor.name.clone(),
+                |m| s::sensor_detail_trigger(&sensor.name, &units::figure(m * 1000.)),
+            );
+            add(name, part, [sensor.position[0], sensor.position[1]], detail);
         }
         // One label stands for all the receivers: its line goes to the leftmost.
         if let Some(r) = self
@@ -91,16 +138,27 @@ impl Drawn for Geometry {
             .iter()
             .max_by(|a, b| a[1].total_cmp(&b[1]))
         {
+            let n = self.dock_receivers.len() as u64;
             add(
-                s::sensor_dock_ir(self.dock_receivers.len() as u64),
+                s::sensor_dock_ir(n),
                 Part::Dock,
                 [r[0], r[1]],
+                s::sensor_detail_receivers(n),
             );
         }
-        let shell = self.radius * FRAC_PI_4.cos();
-        add(s::sensor_bumper(), Part::Bumper, [shell, shell]);
+        // The middle of the left switch's half of the arc that moves.
+        let (side, ahead) = (self.bumper_coverage / 4.).sin_cos();
+        add(
+            s::sensor_bumper(),
+            Part::Bumper,
+            [self.radius * ahead, self.radius * side],
+            s::sensor_detail_bumper(
+                &units::fixed(self.bumper_coverage.to_degrees(), 0),
+                &units::figure(self.bumper_trigger * 1000.),
+            ),
+        );
         if let Some(imu) = self.imu {
-            add("IMU".into(), Part::Imu, [imu[0], imu[1]]);
+            add(s::sensor_imu(), Part::Imu, [imu[0], imu[1]], "imu".into());
         }
         for (i, wheel) in self.wheels.iter().enumerate() {
             let name = if i == 0 {
@@ -112,6 +170,7 @@ impl Drawn for Geometry {
                 name.into(),
                 Part::Wheel(i),
                 [wheel.position[0], wheel.position[1]],
+                s::sensor_detail_pulses_per_turn(wheel.ticks_per_rev.round() as u64),
             );
         }
         if let Some(lidar) = &self.lidar {
@@ -119,6 +178,7 @@ impl Drawn for Geometry {
                 s::sensor_lidar(),
                 Part::Lidar,
                 [lidar.position[0], lidar.position[1]],
+                "lds".into(),
             );
         }
         all.sort_by(|a, b| b.left.cmp(&a.left).then(b.at.0.total_cmp(&a.at.0)));

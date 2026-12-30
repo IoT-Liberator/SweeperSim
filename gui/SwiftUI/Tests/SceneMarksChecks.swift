@@ -30,8 +30,8 @@ extension SessionChecks {
     precondition(shown == [true, false, true, false, false], "\(shown)")
 
     // The mark of a bump holds the time of the sample while it is pressed.
-    var row = RobotLiveV1()
-    row.ticks = 72_000_000 * 3
+    var row = sweepersim_live_v1()
+    row.ns = 3_000_000_000
     precondition(BumpMark.seconds(row) == nil && BumpMark.seconds(nil) == nil)
     row.bumper = 2
     precondition(BumpMark.seconds(row) == 3)

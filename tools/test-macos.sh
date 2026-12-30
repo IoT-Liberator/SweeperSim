@@ -24,8 +24,8 @@ out="$PWD/target/checks"
 mkdir -p .work/swift "$out"
 cargo run --release --locked -p sweepersim-strings -- gui/strings "$PWD/.work/strings"
 bash tools/swift-data.sh .work/strings/SharedData.swift
-swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-header crates/engine/src/abi/session.h \
-  gui/SwiftUI/session/{BenchState,BoardNames,EngineSession,Recording,ChannelList,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,RobotRun,RobotRun+Robot,RobotRun+Readouts,RobotRun+Commands,RobotRun+Bench,RobotRun+Session,RobotRun+Updates,Consoles,TraceGaps,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,SensorReadings,Joints,DetailsPages,PhysicsHistory,RobotScreen,Units,PowerFollower}.swift \
+swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-header gui/mac/words.h \
+  gui/SwiftUI/session/{BenchState,BoardNames,EngineSession,Recording,ChannelList,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,RobotRun,RobotRun+Robot,RobotRun+Readouts,RobotRun+Commands,RobotRun+Bench,RobotRun+Session,RobotRun+Updates,Consoles,TraceGaps,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,SensorReadings,Joints,FinishedRows,PhysicsHistory,RobotScreen,Units,PowerFollower}.swift \
   gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,PointCloud,CloudLayer,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,SceneRobot,ReferenceScan,SceneCamera,SceneMarks,BrushControls,SceneLayers,BrushSamples,BrushFloor,BrushLayer,ScenePose,FrameLayout,SceneBackdrop}.swift \
   gui/SwiftUI/panels/{PhysicsPanelData,Chrome,RobotTwin,TileGrid}.swift \
   gui/SwiftUI/mechanics/*.swift \
@@ -37,7 +37,7 @@ cargo build --release --locked -p sweepersim-engine --bin sweepersim
 export SWEEPERSIM_CLI="${CARGO_TARGET_DIR:-$PWD/target}/release/sweepersim"
 set -o pipefail
 contents="$app/Contents"
-runtime="$contents/Frameworks/libsweepersim_engine.dylib"
+runtime="$contents/Frameworks/libsweepersim_mac.dylib"
 [ -f "$runtime" ] || { echo "Build the app first: tools/build-macos.sh (missing $runtime)" >&2; exit 1; }
 # The name macOS shows in its menus and dialogs.
 bundle_name=$(plutil -extract CFBundleName raw "$contents/Info.plist")

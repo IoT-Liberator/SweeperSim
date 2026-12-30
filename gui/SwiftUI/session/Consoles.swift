@@ -58,8 +58,9 @@ struct ShownConsole {
 
 /// The MCU's service terminal as an MCU alone sends it, byte by byte.
 struct ByteTerminal {
-  /// The bytes after which a line is taken as ended.
-  private static let longest = 4096
+  /// The characters after which the line goes on in the next one, as in
+  /// `gui/shared/src/consoles.rs`.
+  private static let longest = 200
   private var bytes = [UInt8]()
 
   /// The line that has not ended.
@@ -70,8 +71,14 @@ struct ByteTerminal {
   }
 
   mutating func take(_ byte: UInt8, into ended: inout ConsoleWindow) {
+    // Neither a line's end nor the rest of a character starts a line.
+    let starts = byte != 10 && byte != 13 && byte & 0xC0 != 0x80
+    if starts && bytes.count >= Self.longest {
+      ended.append(waiting)
+      bytes = []
+    }
     bytes.append(byte)
-    if byte == 10 || bytes.count >= Self.longest {
+    if byte == 10 {
       ended.append(waiting)
       bytes = []
     }

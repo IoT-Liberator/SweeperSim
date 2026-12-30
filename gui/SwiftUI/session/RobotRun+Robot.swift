@@ -9,6 +9,8 @@ extension RobotRun {
   /// console, clock and diagram, whatever runs it. A view of something the robot
   /// does not have is not shown.
   var motorController: Bool { robot.motion != nil }
+  /// Its board names the pin of the IMU's data-ready edges.
+  var dataReadyNamed: Bool { motorController && board["ready"] != nil }
   /// There is an MCU console: that processor's, or what goes over the link to
   /// one that the run stands in for.
   var hasMcuConsole: Bool { motorController || mcuChannel != nil }

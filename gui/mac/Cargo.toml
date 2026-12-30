@@ -1,0 +1,18 @@
+[package]
+name = "sweepersim-mac"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2021"
+publish = false
+description = "The one library of the macOS app: the engine's C interface and the finished rows of gui/shared"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+# Elsewhere the crate is empty: the app is macOS only.
+[target.'cfg(target_os = "macos")'.dependencies]
+serde = "1"
+serde_json = "1"
+sweepersim-engine = { path = "../../crates/engine" }
+sweepersim-gui-shared = { path = "../shared" }

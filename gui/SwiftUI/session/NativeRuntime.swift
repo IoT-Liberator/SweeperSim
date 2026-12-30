@@ -39,7 +39,7 @@ enum AppLibrary {
   }
 }
 
-/// The engine's library, loaded: the symbols a session and a soft scene take.
+/// The app's library, loaded: the symbols a session and a soft scene take.
 final class NativeRuntime: @unchecked Sendable {
   private struct RuntimeError: LocalizedError {
     let message: String
@@ -77,7 +77,7 @@ final class NativeRuntime: @unchecked Sendable {
     self.library = library
   }
 
-  /// Pass the app bundle's `Frameworks/libsweepersim_engine.dylib`.
+  /// Pass the app bundle's `Frameworks/libsweepersim_mac.dylib`.
   static func open(library: URL) throws -> NativeRuntime {
     guard library.isFileURL else {
       throw RuntimeError(message: L.errorLibraryPath)

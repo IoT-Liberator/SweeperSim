@@ -12,7 +12,7 @@ use sweepersim_engine::{
 /// The floor sensors an MCU alone tells of.
 const FLOOR_SENSORS: u32 = 0b1111;
 
-pub(crate) fn live_row(row: &McuRow, sensed: Option<&LiveRow>) -> LiveRow {
+pub fn live_row(row: &McuRow, sensed: Option<&LiveRow>) -> LiveRow {
     if let Some(sensed) = sensed {
         return LiveRow {
             ns: sensed.ns.max(row.ns),

@@ -83,7 +83,7 @@ extension SessionChecks {
   @MainActor static func checkRobotsReadOnce() throws {
     _ = RobotChoice.all
     let engine = RobotCatalog.library
-    RobotCatalog.library = URL(fileURLWithPath: "/nowhere/libsweepersim_engine.dylib")
+    RobotCatalog.library = URL(fileURLWithPath: "/nowhere/libsweepersim_mac.dylib")
     defer { RobotCatalog.library = engine }
     let robots = RobotChoice.all
     precondition(robots.allSatisfy { $0.engine != nil }, "The engine was asked for the robots again")
@@ -257,9 +257,9 @@ extension SessionChecks {
     precondition(run.mcuLog == ["ab", "msh >x"] && run.mcuLogRevision == 2, "\(run.mcuLog)")
     tell("\nmsh >")
     precondition(run.mcuLog == ["ab", "msh >x", "msh >"] && run.mcuLogRevision == 3, "\(run.mcuLog)")
-    // A line is taken as ended at 4096 bytes, the waiting prompt's included.
-    tell(String(repeating: "y", count: 4096) + "\n")
-    precondition(run.mcuLog.count == 4 && run.mcuLog[2].utf8.count == 4096 && run.mcuLog[3] == "yyyyy", "\(run.mcuLog.count)")
+    // A full line goes on in the next one, the waiting prompt's included.
+    tell(String(repeating: "y", count: 200) + "\n")
+    precondition(run.mcuLog.count == 4 && run.mcuLog[2].utf8.count == 200 && run.mcuLog[3] == "yyyyy", "\(run.mcuLog.count)")
 
     var board = RunTranslation(run: 2, mcuConsole: "mcu.usart1.tx")
     board.take(names: [name("mcu.usart1.tx")][...])

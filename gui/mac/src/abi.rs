@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+//! How a function of `words.h` takes its arguments and answers.
+use serde_json::Value;
+use std::{
+    ffi::{c_char, c_void, CStr},
+    panic::{catch_unwind, AssertUnwindSafe},
+};
+
+/// `sweepersim_write` of session.h.
+pub type Write = unsafe extern "C" fn(*mut c_void, *const u8, usize);
+
+/// The text at `text`, empty for NULL.
+///
+/// # Safety
+/// `text` is NULL or a NUL-terminated string that outlives the answer.
+pub unsafe fn text<'a>(text: *const c_char) -> &'a str {
+    if text.is_null() {
+        return "";
+    }
+    unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("")
+}
+
+/// Hands what `answer` gives to `out`.
+///
+/// # Safety
+/// `out` takes `user` and a run of bytes, and does not unwind.
+pub unsafe fn answer(
+    out: Option<Write>,
+    user: *mut c_void,
+    answer: impl FnOnce() -> Result<Value, String>,
+) -> i32 {
+    let (status, said) = match catch_unwind(AssertUnwindSafe(answer)) {
+        Ok(Ok(value)) => (0, value.to_string()),
+        Ok(Err(refused)) => (1, refused),
+        Err(_) => (-1, "the app's words panicked".into()),
+    };
+    if let Some(out) = out {
+        unsafe { out(user, said.as_ptr(), said.len()) };
+    }
+    status
+}

@@ -72,15 +72,33 @@ struct McuOutputs: Equatable {
   var bumper: UInt32?
 
   init() {}
-  init(bench: BenchState?, sample: RobotLiveV1?) {
+  init(bench: BenchState?, sample: sweepersim_live_v1?) {
     if let bench {
       ticks = bench.ticks
       if bench.moves { (duty, bumper) = (bench.duty, bench.bumper) }
     } else if let sample {
-      (ticks, duty, bumper) = (sample.ticks, [sample.dutyL, sample.dutyR], sample.bumper)
+      (ticks, duty, bumper) = (mcuTicks(ns: sample.ns), [sample.duty.0, sample.duty.1], sample.bumper)
     }
   }
 }
 
 /// What "run until" waits for on the bench.
 enum BenchGoal: Sendable { case reply, imu }
+
+/// The details window's page of an MCU alone: its registers and what it has
+/// counted.
+func registerPage(_ state: BenchState?) -> String {
+  func padded(_ text: String) -> String { text + String(repeating: " ", count: max(0, 12 - text.count)) }
+  let registers = state?.registers ?? [:]
+  func hex(_ name: String) -> String { registers[name].map { String(format: "0x%08X", $0) } ?? "—" }
+  var lines = coreRegisters.map { padded(registerTitle($0)) + "  " + hex($0) }
+  if registers["vtor"] != nil { lines.append(padded("VTOR") + "  " + hex("vtor")) }
+  if let state, !registers.isEmpty {
+    for (label, value) in [
+      (L.mcuReportReplies, state.replies), (L.mcuReportImuBytes, state.dataBytes), ("DRDY", state.edges),
+    ] {
+      lines.append(padded(label) + "  \(value)")
+    }
+  }
+  return lines.joined(separator: "\n")
+}

@@ -7,6 +7,7 @@ Rules the three apps follow. What a user sees is described in the [user guide](u
 - macOS: `gui/SwiftUI`.
 - Windows: `gui/WinUI3`. Fedora: `gui/GTK4`.
 - Windows and Fedora share `gui/shared`: session, commands, derived texts and most 2D drawing. Put behaviour there, and keep widgets, gestures and windows in the front end.
+- The Mac app takes the worded values of the robot column and the details window from `gui/shared` through `gui/mac`. Word a value there, not in Swift.
 - Use each platform's own controls, navigation, materials and dialogs.
 
 ## Screens and layout

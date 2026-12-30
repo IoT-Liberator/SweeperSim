@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+/// The electrical record of a recording, as the view library gives it:
+/// SweeperSimViewElectricalV1 of view.h.
+struct Electrical {
+  static let size = 168
+  var bytes = [UInt64](repeating: 0, count: Electrical.size / 8)
+  /// Bit 3: the recording has ended and all of it is in.
+  var available: UInt32 { bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) } }
+}
+
 /// One non-simulation view per session. The main actor owns both the handle
 /// and all of its buffers. The archive and live readers keep their own cursors.
 @MainActor final class NativeView {
@@ -95,12 +104,11 @@ import Foundation
 
   func electrical() -> Electrical? {
     guard let electricalRead else { return nil }
-    var bytes = [UInt64](repeating: 0, count: Electrical.size / 8)
-    return bytes.withUnsafeMutableBytes { raw in
+    var record = Electrical()
+    return record.bytes.withUnsafeMutableBytes { raw in
       raw.storeBytes(of: UInt32(Electrical.size), toByteOffset: 4, as: UInt32.self)
-      guard electricalRead(view, raw.baseAddress!) == 0 else { return nil }
-      return Electrical(UnsafeRawBufferPointer(raw))
-    }
+      return electricalRead(view, raw.baseAddress!) == 0
+    } ? record : nil
   }
 
   deinit {

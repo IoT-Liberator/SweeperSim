@@ -16,10 +16,9 @@ struct RobotColumn: View {
 
   var body: some View {
     let readings = RobotReadings(
-      running: run.running, sample: live.latest, pose: live.latest == nil || run.isBench ? run.livePose : nil,
-      scanner: run.scanner,
-      rays: run.scanBeamCount, drdy: run.imuReads,
-      bench: run.isBench ? run.bench : nil, imuBus: run.board["imu"], lidar: run.hasLidar)
+      running: run.running, sample: live.latest, bench: run.isBench ? run.bench : nil, drdy: run.imuReads,
+      recordWhole: run.traceGaps.isEmpty, imuBus: run.board["imu"], dataReady: run.dataReadyNamed,
+      lidar: run.hasLidar)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
         RobotTwinSection(title: "\(run.robot.title)  ·  \(run.phase)", robot: ui.geometry, readings: readings)

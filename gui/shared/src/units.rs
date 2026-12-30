@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The decimals a measured value is shown with, one function for each unit the
-//! apps show it in. `gui/SwiftUI/session/Units.swift` has the same ones.
+//! apps show it in. `gui/SwiftUI/session/Units.swift` has the ones the Mac app
+//! still formats itself.
 use std::f64::consts::PI;
 
+/// A figure of a description: six significant digits, no trailing zeros.
+pub fn figure(value: f64) -> String {
+    let scale = 10f64.powi(5 - value.abs().max(1e-9).log10().floor() as i32);
+    ((value * scale).round() / scale).to_string()
+}
 pub fn metres(m: f64) -> String {
     format!("{m:.2}")
 }
@@ -52,6 +58,8 @@ mod tests {
 
     #[test]
     fn angles_stay_within_a_turn_and_zero_has_no_minus() {
+        assert_eq!(figure(0.035 * 1000.), "35");
+        assert_eq!(figure(1.25), "1.25");
         assert_eq!(degrees(3. * PI / 2.), "-90.0");
         assert_eq!(degrees(-PI), "180.0");
         assert_eq!(degrees(4. * PI + PI / 6.), "30.0");

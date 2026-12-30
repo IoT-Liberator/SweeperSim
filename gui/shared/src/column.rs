@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the robot's column reads as: the values beside the drawing, the
-//! telemetry tiles and the joints. The Mac app has the same rules in Swift
-//! (`session/SensorReadings.swift`, `session/Joints.swift`), and
-//! `data/column-sample.json` holds both to the same answers.
+//! telemetry tiles and the joints. `data/column-sample.json` holds the answers.
 use crate::{geometry::Part, strings as s, units};
 use sweepersim_engine::{
     host::{LiveRow, PhysicsRow},
@@ -474,24 +472,12 @@ pub(crate) mod tests {
     }
 
     fn part(id: &str) -> Part {
-        match id {
-            "cliff0" => Part::Cliff(0),
-            "cliff1" => Part::Cliff(1),
-            "cliff2" => Part::Cliff(2),
-            "cliff3" => Part::Cliff(3),
-            "dock" => Part::Dock,
-            "wall" => Part::Wall,
-            "bumper" => Part::Bumper,
-            "imu" => Part::Imu,
-            "wheel0" => Part::Wheel(0),
-            "wheel1" => Part::Wheel(1),
-            "lidar" => Part::Lidar,
-            other => panic!("no part {other}"),
-        }
+        let found = Part::NAMED.iter().find(|n| n.0 == id);
+        found.unwrap_or_else(|| panic!("no part {id}")).1
     }
 
     #[test]
-    fn the_sample_rows_read_as_the_mac_app_reads_them() {
+    fn the_sample_rows_read_as_written() {
         for case in sample()["rows"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
             let row = live(&case["live"]);
@@ -516,7 +502,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sample_heads_the_keys_as_the_mac_app_does() {
+    fn the_sample_heads_the_keys() {
         for (robot, want) in sample()["keys_titles"].as_object().unwrap() {
             let config = crate::settings::Settings {
                 robot: robot.into(),
@@ -528,7 +514,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sample_joints_read_as_the_mac_app_reads_them() {
+    fn the_sample_joints_read_as_written() {
         for case in sample()["joints"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
             let v = &case["physics"];
@@ -558,6 +544,76 @@ pub(crate) mod tests {
             let want: Vec<Vec<String>> = serde_json::from_value(case["rows"].clone()).unwrap();
             assert_eq!(got, want, "{name}");
         }
+    }
+
+    /// A row with every sensor the S50 has.
+    fn fitted() -> LiveRow {
+        LiveRow {
+            sequence: 1,
+            flags: 0xf00 | 1 | 2 | 4 | 8 | 16 | 32 | 64,
+            cliff: 0b1010,
+            raw_gyro: [i16::MIN; 3],
+            raw_accel: [-2048, 1024, 16384],
+            duty: [-1.; 2],
+            pulses: [1_234_567, 7_654_321],
+            ..LiveRow::default()
+        }
+    }
+
+    #[test]
+    fn the_station_is_told_by_its_receivers_and_its_contacts() {
+        let dock = |flags| {
+            let row = LiveRow { flags, ..fitted() };
+            reading(row, Part::Dock)
+        };
+        assert_eq!(dock(0).state, State::NotModelled);
+        let aligned = dock(0x0231_1000);
+        assert_eq!(aligned.text, "L 1 · T 3 · R 2");
+        assert!(aligned.detail.contains("Top inner left, inner right"));
+        assert!(aligned.detail.contains("Pad contact: unknown"));
+        assert!(dock(0x1000).detail.contains("dark"));
+        assert_eq!(dock(0x0fa4_1000).text, "L 4 · T A · R F");
+        assert!(dock(0x0231_f000)
+            .detail
+            .contains("Pad contact: yes. Pilot: yes."));
+        assert!(dock(0x1000_7000)
+            .detail
+            .contains("Rated voltage: yes. Battery charging: no."));
+        assert!(dock(0x3000_7000).detail.contains("Battery charging: yes."));
+    }
+
+    #[test]
+    fn what_a_robot_lacks_is_not_modelled_and_a_library_tells_bits() {
+        let row = LiveRow {
+            flags: 0xf00 | 4 | 64,
+            ..fitted()
+        };
+        assert_eq!(reading(row, Part::Lidar).state, State::NotModelled);
+        assert_eq!(reading(row, Part::Imu).state, State::NoSignal);
+        assert_eq!(reading(row, Part::Wall).state, State::NoSignal);
+        let scan = tiles(row, true, None, 0, true).remove(5);
+        assert_eq!(scan.shown(), s::sensor_value_not_modelled());
+        let library = LiveRow {
+            flags: 0xb00 | 128,
+            ..fitted()
+        };
+        assert_eq!(reading(library, Part::Cliff(1)).text, "drop · bit 1");
+        assert_eq!(reading(library, Part::Cliff(0)).text, "floor · bit 0");
+        assert_eq!(reading(library, Part::Cliff(2)).state, State::NotModelled);
+        assert_eq!(reading(library, Part::Wall).state, State::NotModelled);
+    }
+
+    #[test]
+    fn the_longest_values_fit_the_narrowest_column() {
+        // 18 characters fit a callout's line and 15 a tile.
+        for (_, part) in Part::NAMED {
+            let text = reading(fitted(), part).text;
+            assert!(text.lines().all(|l| l.chars().count() <= 18), "{text}");
+        }
+        let all = tiles(fitted(), true, None, 0, true);
+        assert_eq!(all[2].shown(), "-100.0 / -100.0");
+        assert_eq!(all[3].shown(), "1234567/7654321");
+        assert!(all.iter().all(|t| t.shown().chars().count() <= 15));
     }
 
     #[test]

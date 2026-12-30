@@ -57,7 +57,8 @@ if [ -n "$work" ]; then
 else
   unicorn="$PWD/.work/unicorn/macos"
 fi
-cargo build "${cargo_args[@]}" -p sweepersim-engine --lib
+# The one library of the app: the engine's C interface and the finished rows.
+cargo build "${cargo_args[@]}" -p sweepersim-mac
 # The demo firmware: the S50's, and the one for any other robot.
 cargo build "${cargo_args[@]}" --manifest-path examples/sweep/Cargo.toml -p sweep-s50 -p sweep-k10plus
 cargo build "${cargo_args[@]}" -p minimal-universal
@@ -113,7 +114,9 @@ cargo run "${cargo_args[@]}" -p sweepersim-licences -- "$app/Contents/Resources/
   --unicorn-archive "${work:-$PWD}/.work/unicorn/unicorn-$UNICORN_VERSION.tar.gz"
 # The Linux board runs inside the app. Unicorn and its three shims travel in
 # the bundle and resolve each other there, not through the checkout.
-install -m 755 "$CARGO_TARGET_DIR/release/libsweepersim_engine.dylib" "$frameworks/libsweepersim_engine.dylib"
+# A reused bundle is emptied of the library it had before.
+rm -f "$frameworks/libsweepersim_engine.dylib"
+install -m 755 "$CARGO_TARGET_DIR/release/libsweepersim_mac.dylib" "$frameworks/libsweepersim_mac.dylib"
 for library in "${examples[@]}"; do
   install -m 755 "$CARGO_TARGET_DIR/release/$library.dylib" "$frameworks/$library.dylib"
 done
@@ -165,7 +168,7 @@ if [ -z "$linux_root" ] && [ -n "$SWEEPERSIM_FIRMWARE" ]; then
 fi
 if [ -n "$linux_root" ]; then put AllwinnerR16LinuxRoot "$linux_root"; fi
 
-for library in libunicorn.2 quantum dispatch timer libsweepersim_engine "${examples[@]}"; do
+for library in libunicorn.2 quantum dispatch timer libsweepersim_mac "${examples[@]}"; do
   # The build directory does not belong in a shipped library's own name.
   install_name_tool -id "@rpath/$library.dylib" "$frameworks/$library.dylib" 2>/dev/null
   codesign --force --sign - "$frameworks/$library.dylib"

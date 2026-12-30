@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Rust accessors: over gettext on Linux, over built-in tables on Windows, and
-//! the typed messages of the engine.
+//! Rust accessors: over gettext on Linux, over built-in tables on Windows and
+//! macOS, and the typed messages of the engine.
 use crate::{Entry, Kind, Platform, Table};
 
 fn name(key: &str) -> String {
@@ -172,7 +172,18 @@ impl Table {
         out
     }
 
+    /// The accessors over built-in tables, with the Windows words.
     pub fn windows_rs(&self) -> String {
+        self.tables_rs(Platform::Windows)
+    }
+
+    /// The same for the library of the macOS app, with the Mac's words and no
+    /// markup to fill.
+    pub fn mac_rs(&self) -> String {
+        self.tables_rs(Platform::Mac)
+    }
+
+    fn tables_rs(&self, platform: Platform) -> String {
         let mut out = String::from(
             "// Generated from gui/strings. Do not edit.\nuse std::sync::atomic::{AtomicUsize, Ordering::Relaxed};\n\n\
              static LANGUAGE: AtomicUsize = AtomicUsize::new(0);\n\n\
@@ -187,7 +198,7 @@ impl Table {
         for (key, entry) in &self.entries {
             let mut arms = String::new();
             for (index, (language, _)) in self.languages.iter().enumerate() {
-                let texts = entry.on(index, Platform::Windows);
+                let texts = entry.on(index, platform);
                 let text = match &entry.plural {
                     None => format!("{:?}", texts[0]),
                     Some(n) => format!("{{ let n = {n}; [{}][{}] }}", texts.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join(", "), rule(language).0),
@@ -196,17 +207,19 @@ impl Table {
                 arms += &format!("        {arm} => {text},\n");
             }
             let text = if self.languages.len() == 1 && entry.plural.is_none() {
-                format!("{:?}", entry.on(0, Platform::Windows)[0])
+                format!("{:?}", entry.on(0, platform)[0])
             } else {
                 format!("match LANGUAGE.load(Relaxed) {{\n{arms}    }}")
             };
             out += &format!("pub fn {}({}) -> String {{\n    {}\n}}\n", name(key), parameters(entry), filled(entry, &text));
         }
-        out += "\n/// Fills every `$(key)` of XAML markup.\npub fn xaml(markup: &str) -> String {\n    let mut parts = markup.split(\"$(\");\n    let mut out = parts.next().unwrap_or_default().to_string();\n    for part in parts {\n        let (key, rest) = part.split_once(')').unwrap_or((part, \"\"));\n        let text = match key {\n";
-        for (key, _) in self.entries.iter().filter(|(_, e)| e.args.is_empty()) {
-            out += &format!("            {key:?} => {}(),\n", name(key));
+        if platform == Platform::Windows {
+            out += "\n/// Fills every `$(key)` of XAML markup.\npub fn xaml(markup: &str) -> String {\n    let mut parts = markup.split(\"$(\");\n    let mut out = parts.next().unwrap_or_default().to_string();\n    for part in parts {\n        let (key, rest) = part.split_once(')').unwrap_or((part, \"\"));\n        let text = match key {\n";
+            for (key, _) in self.entries.iter().filter(|(_, e)| e.args.is_empty()) {
+                out += &format!("            {key:?} => {}(),\n", name(key));
+            }
+            out += "            _ => format!(\"$({key})\"),\n        };\n        for c in text.chars() {\n            match c {\n                '&' => out += \"&amp;\",\n                '<' => out += \"&lt;\",\n                '\"' => out += \"&quot;\",\n                _ => out.push(c),\n            }\n        }\n        out += rest;\n    }\n    out\n}\n";
         }
-        out += "            _ => format!(\"$({key})\"),\n        };\n        for c in text.chars() {\n            match c {\n                '&' => out += \"&amp;\",\n                '<' => out += \"&lt;\",\n                '\"' => out += \"&quot;\",\n                _ => out.push(c),\n            }\n        }\n        out += rest;\n    }\n    out\n}\n";
         out + &self.engine_lookup()
     }
 
