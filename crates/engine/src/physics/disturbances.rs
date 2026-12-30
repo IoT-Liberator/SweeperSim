@@ -220,7 +220,7 @@ impl Names for [(&str, &[&str], &[&str])] {
 pub(crate) struct Physical {
     pub encoder_cut: [bool; 2],
     pub bumper: [Option<bool>; 2],
-    pub cliff: [Sight; 8],
+    pub cliff: [Sight; crate::pins::CLIFF_MAX],
     pub wall: Sight,
     pub dock_ir_dark: [bool; 3],
     pub imu_bias: [[f64; 3]; 2],

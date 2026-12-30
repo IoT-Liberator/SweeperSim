@@ -50,13 +50,14 @@ impl Model {
             }
         }
 
-        // The physics reads each as a ray down to the floor, four of them.
+        // The physics reads each as a ray down to the floor.
         let floor = sensors.iter().filter(|s: &&Sensor| s.name.starts_with("cliff_"));
         if let Some(other) = floor.clone().find(|s| s.kind != "lidar") {
             return Err(Error::damaged(format!("{} is a {}: a floor sensor is a ray sensor (type lidar)", other.name, other.kind)));
         }
-        if floor.count() > 4 {
-            return Err(Error::damaged("a robot has at most four floor sensors (names starting cliff_)"));
+        let most = crate::pins::CLIFF_MAX;
+        if floor.count() > most {
+            return Err(Error::damaged(format!("a robot has at most {most} floor sensors (names starting cliff_)")));
         }
 
         // The parts the dynamics drives or reads by name.
