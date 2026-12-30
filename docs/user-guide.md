@@ -182,6 +182,7 @@ dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
 | `--mcu FILE`, `--nav FILE` | One library for each processor |
 | `--flash FILE` (`--firmware`) | STM32 image; alone it starts the MCU bench |
 | `--boot DIR` (`--linux-root`) | Linux directory; with `--flash`, the emulated board |
+| `--linux-flash FILE` | The whole flash image of the Linux processor, instead of the directory; the run writes to it |
 | `--kernel FILE` | Kernel instead of the directory's `Image` |
 | `--map-saving` | Turn the robot's Map saving on |
 | `--last-board` | Load the saved preset |

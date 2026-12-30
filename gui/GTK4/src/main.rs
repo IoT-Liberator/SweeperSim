@@ -246,6 +246,7 @@ fn parse() -> Result<(Settings, Option<String>), String> {
             "--nav" => cfg.nav = value()?.into(),
             "--boot" | "--linux-root" => cfg.boot = value()?.into(),
             "--flash" | "--firmware" => cfg.flash = value()?.into(),
+            "--linux-flash" => cfg.linux_image = value()?.into(),
             "--kernel" => cfg.kernel = value()?.into(),
             "--map-saving" => cfg.map_saving = true,
             "--power" => cfg.power = true,
