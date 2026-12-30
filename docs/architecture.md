@@ -46,7 +46,7 @@ The two halves of an emulated S50 exchange one report for each interval, and onl
 
 The [worker client](../crates/engine/src/processor/worker_client.rs) uses the [IPC endpoint](../crates/worker-link/src/endpoint.rs) to talk to the [Unicorn worker](../crates/unicorn-worker/src/main.rs) or the [hypervisor worker](../crates/hypervisor-worker/src/main.rs).
 
-The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapView.swift) on macOS and by the [shared renderer](../gui/shared/src/drawing/robot_map.rs) on Windows and Linux.
+The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on macOS and by the [shared renderer](../gui/shared/src/drawing/robot_map.rs) on Windows and Linux.
 
 ## Crates
 
@@ -69,7 +69,7 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapView.swift) on ma
 | `crates/licences` | Writes a package's licence folder, with the worker's sources. |
 | `crates/compare-runs` | Compares what two builds record on the reference runs ([CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)). |
 
-Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips) and `gui/` (the desktop apps): `SwiftUI/`, `GTK4/` and `WinUI3/` are the apps; `shared/` is the Rust that the GTK and WinUI apps share, and its `data/` also feeds the Mac app; `strings/` holds the text of all three apps and of the engine, which the program in `crates/strings` turns into each one's form.
+Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips) and `gui/` (the desktop apps): `SwiftUI/`, `GTK4/` and `WinUI3/` are the apps (the Mac one has [its folders listed](../gui/SwiftUI/README.md)); `shared/` is the Rust that the GTK and WinUI apps share, and its `data/` also feeds the Mac app; `strings/` holds the text of all three apps and of the engine, which the program in `crates/strings` turns into each one's form.
 
 ## Folders of `crates/engine/src`
 

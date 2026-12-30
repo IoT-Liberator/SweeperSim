@@ -82,7 +82,7 @@ extension SessionChecks {
     var cloud = PointCloud()
     // Seen from the south-east (quarter 0), what is just west of the wall is behind it.
     cloud.append(patch(0.6, 0.9) + patch(0.8, 1.2, mirrored: true) + patch(1.09, 0.5))
-    let renderer = MapRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: nil)
+    let renderer = SceneRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: nil)
     renderer.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     defer { renderer.show(onScreen: false) }
     let backdrop = SceneBackdrop(theme: .day, mesh: false)

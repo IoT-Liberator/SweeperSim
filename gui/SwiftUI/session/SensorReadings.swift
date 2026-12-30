@@ -31,76 +31,7 @@ struct TelemetryTile: Identifiable {
   var accessible: String { "\(value ?? unavailable), \(note)" }
 }
 
-/// What the views of the motion processor show of it: the bench's own state or,
-/// in a robot run, what the live sample carries.
-struct McuOutputs: Equatable {
-  var ticks: UInt64?
-  /// Left and right motor PWM, signed fractions.
-  var duty: [Double]?
-  /// Closed bumper switches, bit 0 left and bit 1 right.
-  var bumper: UInt32?
-
-  init() {}
-  init(bench: BenchState?, sample: RobotLiveV1?) {
-    if let bench {
-      ticks = bench.ticks
-      if bench.moves { (duty, bumper) = (bench.duty, bench.bumper) }
-    } else if let sample {
-      (ticks, duty, bumper) = (sample.ticks, [sample.dutyL, sample.dutyR], sample.bumper)
-    }
-  }
-}
-
-/// One line of the joints: a value, or a left and a right one.
-struct Joint: Equatable {
-  let label: String
-  let value: String
-  var right: String? = nil
-}
-
-/// The joints of one physics step, in the units of the plots, as
-/// `gui/shared/src/column.rs` has them for the other apps.
-struct Joints {
-  let single: [Joint]
-  let paired: [Joint]
-
-  /// A robot without a scanner has no lines for one.
-  init(_ s: PhysicsV1, lidar: Bool) {
-    func angle(_ radians: Double) -> String { Units.degrees(radians) }
-    func tilt(_ radians: Double) -> String { Units.fixed(radians * 180 / .pi, 2) }
-    // Inward is positive, as on the plots.
-    func travel(_ metres: Double) -> String { Units.fixed(-metres * 1000, 2) }
-    func one(_ label: String, _ unit: String, _ value: String?) -> Joint {
-      Joint(label: "\(label) \(unit)", value: value ?? L.sensorValueNotModelled)
-    }
-    func pair(_ label: String, _ unit: String, _ l: Double, _ r: Double, _ text: (Double) -> String) -> Joint {
-      Joint(label: "\(label) \(unit)", value: text(l), right: text(r))
-    }
-    var all = [
-      one(L.inspectorLabelPitch, "°", tilt(s.pitch)),
-      one(L.inspectorLabelRoll, "°", tilt(s.roll)),
-      one(L.inspectorLabelYawRate, "rad/s", Units.radiansPerSecond(s.yawRate)),
-      one(L.inspectorLabelBumper, "mm", travel(s.bumper)),
-      one(L.inspectorLabelCastor, "°", angle(s.swivel)),
-      one(L.inspectorLabelRoller, "°", s.hasRoller ? angle(s.roller) : nil),
-    ]
-    if lidar {
-      // It stands on the bumper's side of the list.
-      all.insert(one(L.inspectorLabelScannerCap, "mm", s.hasCap ? travel(s.cap) : nil), at: 4)
-      all.append(one(L.inspectorLabelLidar, "rpm", s.hasHead ? Units.rpm(s.rpm) : nil))
-      all.append(one(L.inspectorLabelBearing, "°", s.hasHead ? angle(s.head) : nil))
-    }
-    single = all
-    paired = [
-      pair(L.inspectorLabelAngle, "°", s.angleL, s.angleR, angle),
-      pair(L.inspectorLabelSpeed, "rpm", s.speedL, s.speedR) { Units.fixed($0 * 30 / .pi, 1) },
-      pair(L.inspectorLabelLoad, "N", s.loadL, s.loadR) { Units.fixed($0, 2) },
-      pair(L.inspectorLabelSprings, "mm", s.suspensionL, s.suspensionR) { Units.fixed($0 * 1000, 2) },
-    ]
-  }
-}
-
-/// Both parts of the inspector use one sample. Without one, the position and
+/// The robot column and the details window use one sample. Without one, the position and
 /// scanner lines come from the run's poses and signals. Its history can outlive
 /// the run, so only accept it while the run is active.
 struct RobotReadings {
@@ -271,8 +202,8 @@ struct RobotReadings {
   }
 
   /// Three axes in a line of the narrowest column: one decimal from ten on, and
-  /// no space after the symbol where all three are signed. At the minimum
-  /// inspector width there are 18 monospace characters; the full values are in
+  /// no space after the symbol where all three are signed. At the column's
+  /// minimum width there are 18 monospace characters; the full values are in
   /// the help and for VoiceOver.
   private static func axesLine(_ symbol: String, _ vector: [Double]) -> String {
     let xyz = vector.map { Units.fixed($0, abs($0) < 10 ? 2 : 1) }.joined(separator: " ")

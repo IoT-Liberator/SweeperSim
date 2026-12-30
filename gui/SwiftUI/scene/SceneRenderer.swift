@@ -4,7 +4,7 @@ import SceneKit
 import SwiftUI
 import simd
 
-/// What is drawn before what in the house. The floor's marks and the robot's
+/// What is drawn before what in the scene. The floor's marks and the robot's
 /// map come before the robot: from above they ignore the depth, and drawn
 /// after it they would lie on it.
 enum SceneOrder {
@@ -19,7 +19,7 @@ enum SceneOrder {
 
 /// What the lidar, the trail and the ring are drawn into: each with its place
 /// in the drawing order and its material.
-enum SceneLayer: CaseIterable {
+enum DrawLayer: CaseIterable {
   case rayOld, rayNear, rayNewest, echo, trail, fan, ring
   /// What a pane of glass turned: rays and echo points.
   case mirroredRay, mirroredEcho
@@ -51,7 +51,7 @@ enum SceneLayer: CaseIterable {
     }
     // The ring is drawn over everything. Rays hide nothing. The echo points read the depth
     // buffer in the oblique view (drawFrame switches that off from above) and
-    // write none; they were drawn over everything before.
+    // write none.
     if [.rayOld, .rayNear, .echo, .mirroredRay, .mirroredEcho, .ring].contains(self) { m.writesToDepthBuffer = false }
     if self == .ring { m.readsFromDepthBuffer = false }
     return m
@@ -70,6 +70,9 @@ enum TrailPresentation {
   static let segmentLimit = Int(SWEEPERSIM_TRAIL_POINTS)
   static let recentSegments = 2048
   static let olderSegments = segmentLimit - recentSegments - chunkSize
+
+  /// The trail's width in the scene, for `scale` metres a point.
+  static func width(scale: Double) -> Double { max(0.017, scale * 2.7) }
 
   static func points(_ source: [CGPoint]) -> [CGPoint] {
     guard source.count > segmentLimit + 1 else { return source }
@@ -237,7 +240,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   }
 }
 
-@MainActor final class MapRenderer: SCNView {
+@MainActor final class SceneRenderer: SCNView {
   private let lens = SCNNode(), chassis: SCNNode
   private let robotMap = RobotMapLayer()
   private let skins = SoftSkinLayer()
@@ -247,12 +250,12 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   private var changedParts = [String: Bool]()
   /// The view looks straight down: a station read meanwhile stays hidden.
   private var overhead = false
-  private let layers = Dictionary(uniqueKeysWithValues: SceneLayer.allCases.map { layer in
+  private let layers = Dictionary(uniqueKeysWithValues: DrawLayer.allCases.map { layer in
     let node = SCNNode()
     node.renderingOrder = layer.order
     return (layer, node)
   })
-  private var materials: [SceneLayer: SCNMaterial]
+  private var materials: [DrawLayer: SCNMaterial]
   private let cloud = CloudLayer()
   private var theme: SceneTheme
   private var sceneFile: SceneFile
@@ -265,9 +268,9 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   private let robot: (description: URL, library: URL)?
   private var stationShown: (@MainActor (Bool) -> Void)?
 
-  private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [SceneLayer: SCNMaterial] {
+  private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [DrawLayer: SCNMaterial] {
     let backdrop = SceneBackdrop(theme: t, mesh: mesh)
-    return Dictionary(uniqueKeysWithValues: SceneLayer.allCases.map { ($0, $0.material(t, backdrop)) })
+    return Dictionary(uniqueKeysWithValues: DrawLayer.allCases.map { ($0, $0.material(t, backdrop)) })
   }
   private struct TrailChunk {
     let node = SCNNode()
@@ -317,12 +320,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     sceneNode = makeSceneNode(sceneFile, theme)
     root.addChildNode(sceneNode)
     skins.show(sceneFile.softPreview, in: root)
-    // Add the dock marker if the scene places a dock.
-    if let dock = sceneFile.dock {
-      let marker = dockNode(dock)
-      root.addChildNode(marker)
-      dockMarker = marker
-    }
+    standDockMarker()
     bumper.renderingOrder = SceneOrder.ring
     chassis.addChildNode(bumper)
     root.addChildNode(chassis)
@@ -340,15 +338,30 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
       }
     }
     root.addChildNode(cloud.root)
-    for layer in SceneLayer.allCases { root.addChildNode(layers[layer]!) }
+    for layer in DrawLayer.allCases { root.addChildNode(layers[layer]!) }
     // The end of the trail and the live beam are drawn by the frame driver.
-    tail.renderingOrder = SceneLayer.trail.order
+    tail.renderingOrder = DrawLayer.trail.order
     layers[.trail]!.addChildNode(tail)
-    beam.renderingOrder = SceneLayer.rayNewest.order
+    beam.renderingOrder = DrawLayer.rayNewest.order
     layers[.rayNewest]!.addChildNode(beam)
     standStation()
   }
   required init?(coder: NSCoder) { fatalError("Use init(sceneFile:theme:geometry:)") }
+
+  /// The dock's mark on the floor, if the scene places a dock.
+  private func standDockMarker() {
+    guard let dock = sceneFile.dock else { return }
+    let marker = dockNode(dock)
+    scene!.rootNode.addChildNode(marker)
+    dockMarker = marker
+  }
+
+  /// The trail's pieces are built again from the next points.
+  private func dropTrail() {
+    for chunk in trailChunks { chunk.node.removeFromParentNode() }
+    trailChunks = []
+    trailWidth = nil
+  }
 
   /// Puts the station's model where the scene has its station, in place of the
   /// one before. A station of another description is read first.
@@ -397,15 +410,9 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     root.insertChildNode(sceneNode, at: 0)
     dockMarker?.removeFromParentNode()
     dockMarker = nil
-    if let dock = sceneFile.dock {
-      let marker = dockNode(dock)
-      root.addChildNode(marker)
-      dockMarker = marker
-    }
+    standDockMarker()
     standStation()
-    for chunk in trailChunks { chunk.node.removeFromParentNode() }
-    trailChunks = []
-    trailWidth = nil
+    dropTrail()
   }
 
   /// The window changed between light and dark: the scene, the layer
@@ -419,9 +426,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     sceneNode = makeSceneNode(sceneFile, new)
     root.insertChildNode(sceneNode, at: 0)
     materials = Self.layerMaterials(new, mesh: sceneFile.hasDisplay)
-    for chunk in trailChunks { chunk.node.removeFromParentNode() }
-    trailChunks = []
-    trailWidth = nil
+    dropTrail()
   }
 
   private func updateTrail(_ source: [CGPoint], scale: Double) {
@@ -429,7 +434,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     let size = TrailPresentation.chunkSize
     let segments = max(0, points.count - 1)
     let count = (segments + size - 1) / size
-    let width = max(0.017, scale * 2.7)
+    let width = TrailPresentation.width(scale: scale)
     let widthChanged = trailWidth != width
     trailWidth = width
 
@@ -440,7 +445,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     }
     while trailChunks.count < count {
       let chunk = TrailChunk()
-      chunk.node.renderingOrder = SceneLayer.trail.order
+      chunk.node.renderingOrder = DrawLayer.trail.order
       layers[.trail]!.addChildNode(chunk.node)
       trailChunks.append(chunk)
     }
@@ -561,7 +566,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     frame.camera = cam.matrix
     frame.follows = cam.follows && view.source != nil
     frame.sample = SIMD2(pose[0], pose[1])
-    frame.trailWidth = max(0.017, scale * 2.7)
+    frame.trailWidth = TrailPresentation.width(scale: scale)
     frame.tailMaterial = materials[.trail]
     if view.showTrail, shown?.live == true, let end = view.history.trail.last {
       frame.tailStart = SIMD2(Double(end.x), Double(end.y))
@@ -596,7 +601,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     cloud.update(view.cloud, depth: depth, backdrop: backdrop)
     brushes?.display(.init(dark: backdrop.isDark, overhead: depth.overhead),
                      main: view.showMainBrush, side: view.showSideBrush)
-    var lines = Dictionary(uniqueKeysWithValues: SceneLayer.allCases.map { ($0, Mesh()) })
+    var lines = Dictionary(uniqueKeysWithValues: DrawLayer.allCases.map { ($0, Mesh()) })
     let last = view.history.last?.bin
     let points = view.history.beams
     let bins = max(1, shown?.head?.bins ?? 360)
@@ -606,7 +611,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
         // Glass mirrors only a few of a turn's rays: they are all drawn, and do not fade.
         if age <= 20 || r.bin % 4 == 0 || !r.mirrored.isEmpty {
           // The newest sample's ray is white, unless the live beam is.
-          let level: SceneLayer = age == 0 && !live ? .rayNewest : age <= 20 ? .rayNear : .rayOld
+          let level: DrawLayer = age == 0 && !live ? .rayNewest : age <= 20 ? .rayNear : .rayOld
           let from = r.origin, end = r.straightEnd
           let d = simd_distance(from, end)
           if d > 0.15 {
@@ -654,7 +659,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     bumper.geometry = arc.geometry(red)
     updateTrail(view.showTrail ? view.history.trail : [], scale: scale)
     // The trail's layer owns persistent chunks, independent of LiDAR redraws.
-    for layer in SceneLayer.allCases where layer != .trail {
+    for layer in DrawLayer.allCases where layer != .trail {
       layers[layer]!.geometry = lines[layer]!.geometry(materials[layer])
     }
     SCNTransaction.commit()

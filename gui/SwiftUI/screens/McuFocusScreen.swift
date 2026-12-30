@@ -8,18 +8,6 @@ import SwiftUI
 /// signal". The MCU bench (the STM32 alone) delivers the registers as well;
 /// there, what belongs to Linux is "Not simulated". The USART1 log itself
 /// stays in the Simulation screen's dock.
-let registerNames =
-  (0...12).map { "R" + String($0) } + [
-    "SP", "LR", "PC", "xPSR", "PRIMASK", "CONTROL", "IPSR", "MSP", "PSP", "BASEPRI",
-  ]
-
-let peripheralNames = [
-  "USART1 · SR", "USART1 · BRR", "USART1 · CR1", "USART1 · CR2", "USART1 · CR3",
-  "USART2 · SR", "USART2 · BRR", "USART2 · CR1", "USART2 · CR2", "USART2 · CR3",
-  "SPI2 · SR", "SPI2 · CR1", "SPI2 · CR2",
-]
-
-
 private func bumperText(_ mask: UInt32?) -> String? {
   guard let mask else { return nil }
   switch mask & 3 {
@@ -80,9 +68,7 @@ private struct CpuColumn: View {
 
   private var registers: [(String, String?)]? {
     guard run.isBench, let state = run.bench else { return nil }
-    return ChannelList.shared.registers.map {
-      ($0 == "xpsr" ? "xPSR" : $0.uppercased(), state.register($0).map(hex32))
-    }
+    return ChannelList.shared.registers.map { (registerTitle($0), state.register($0).map(hex32)) }
   }
 
   /// A row of the CPU card, named in data/channels.json.
@@ -144,7 +130,7 @@ private struct CpuColumn: View {
             Text(L.mcuNoRegisters).font(.callout).foregroundStyle(.secondary)
           }
         }
-        OpenInspector(ui: ui, page: "processors", title: "\(L.inspectorFull)  ›")
+        OpenDetails(ui: ui, page: "processors", title: "\(L.inspectorFull)  ›")
         peripherals
         Menu(L.latestExport) { ExportButtons(run: run) }.fixedSize()
       }
@@ -220,8 +206,7 @@ private struct AllRegisters: View {
   let state: BenchState
 
   private var rows: [(String, String)] {
-    let named = Array(zip(registerNames, coreRegisters)) + Array(zip(peripheralNames, portRegisters))
-    return named.map { ($0, state.register($1).map(hex32) ?? "—") }
+    (coreRegisters + portRegisters).map { (registerTitle($0), state.register($0).map(hex32) ?? "—") }
   }
 
   var body: some View {
@@ -281,7 +266,7 @@ private struct McuBench: View {
     let console = board["console"]
     let consoleTitle = console.map { L.mcuNodeConsole(port: $0) } ?? L.panelMcuConsole
     var all = [
-      BenchNode(id: "allwinner-r16", side: .left, title: linuxChip,
+      BenchNode(id: "linux", side: .left, title: linuxChip,
         subtitle: run.isBench ? L.mcuBenchStandsIn
           : run.hasLinux ? board["linux_port"].map { L.mcuNodeLinuxCpu(port: $0) } ?? L.termLinuxCpu
           : board.fill("MMIO · {linux_port}") ?? "",
@@ -434,11 +419,16 @@ private struct McuBench: View {
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
-  private func chipValue(_ name: String) -> String? {
-    switch name {
-    case "PC": return run.bench?.register("pc").map(hex32)
-    case "SP": return run.bench?.register("sp").map(hex32)
-    default: return run.mcuOutputs(live.latest).ticks.map { String($0) }
+  /// The values written on the chip.
+  private enum ChipValue: String {
+    case pc = "PC", sp = "SP", tick = "Tick"
+  }
+
+  private func value(of shown: ChipValue) -> String? {
+    switch shown {
+    case .pc: run.bench?.register("pc").map(hex32)
+    case .sp: run.bench?.register("sp").map(hex32)
+    case .tick: run.mcuOutputs(live.latest).ticks.map { String($0) }
     }
   }
 
@@ -449,10 +439,10 @@ private struct McuBench: View {
         .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
       Divider().padding(.vertical, 4)
       VStack(spacing: 3) {
-        ForEach(run.isBench ? ["PC", "SP", "Tick"] : ["Tick"], id: \.self) { name in
+        ForEach(run.isBench ? [ChipValue.pc, .sp, .tick] : [.tick], id: \.self) { shown in
           HStack(spacing: 4) {
-            Text(name).foregroundStyle(.secondary)
-            if let value = chipValue(name) { Text(value).monospacedDigit() } else { NoSignal() }
+            Text(shown.rawValue).foregroundStyle(.secondary)
+            if let value = value(of: shown) { Text(value).monospacedDigit() } else { NoSignal() }
           }
           .font(.system(size: 11, design: .monospaced))
         }

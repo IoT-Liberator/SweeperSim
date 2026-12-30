@@ -33,9 +33,9 @@ struct Electrical {
   }
 }
 
-/// The text of the inspector's pages, as `gui/shared/src/inspector.rs` has them
+/// The text of the details window's pages, as `gui/shared/src/inspector.rs` has them
 /// for the other apps; `data/inspector-sample.json` holds both to the same pages.
-enum InspectorPages {
+enum DetailsPages {
   private static func padded(_ text: String, _ width: Int) -> String {
     text + String(repeating: " ", count: max(0, width - text.count))
   }
@@ -121,7 +121,7 @@ enum InspectorPages {
   static func registers(_ state: BenchState?) -> String {
     let registers = state?.registers ?? [:]
     func hex(_ name: String) -> String { registers[name].map { String(format: "0x%08X", $0) } ?? "—" }
-    var lines = coreRegisters.map { padded($0 == "xpsr" ? "xPSR" : $0.uppercased(), 12) + "  " + hex($0) }
+    var lines = coreRegisters.map { padded(registerTitle($0), 12) + "  " + hex($0) }
     if registers["vtor"] != nil { lines.append(padded("VTOR", 12) + "  " + hex("vtor")) }
     if let state, !registers.isEmpty {
       for (label, value) in [

@@ -3,8 +3,8 @@ import Foundation
 import simd
 
 /// One short queue per run. The render loop adds only the snapshot that
-/// placed the chassis. The UI collector takes the queue every 50 ms, adding
-/// its own last sample even if the scene was hidden. No engine lock.
+/// placed the chassis. The UI collector takes the queue every 50 ms. No engine
+/// lock.
 final class BrushSamples: @unchecked Sendable {
   private let lock = NSLock()
   private var frames = [BrushTruth]()

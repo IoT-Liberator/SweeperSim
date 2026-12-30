@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The Simulation screen: the scene with its overlays above, the resizable
-/// dock below. The right column is the window's inspector.
+/// dock below. The robot column beside it belongs to the window.
 struct SimulationScreen: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
@@ -329,112 +329,6 @@ private struct SceneOverlays: View {
   }
 }
 
-private struct LayerChips: View {
-  @ObservedObject var ui: RobotUI
-  let run: RobotRun
-
-  var body: some View {
-    let toggles = LayerToggles(ui: ui, run: run)
-    let groups = SceneLayerKind.groups.indices
-    GlassEffectContainer(spacing: 6) {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 6) {
-          ForEach(groups, id: \.self) { toggles.group($0) }
-        }
-        .toggleStyle(ChipToggleStyle()).fixedSize()
-        .padding(4).glassEffect(.regular, in: Capsule())
-        VStack(alignment: .leading, spacing: 6) {
-          ForEach(groups, id: \.self) { group in
-            HStack(spacing: 6) { toggles.group(group) }
-              .padding(4).glassEffect(.regular, in: Capsule())
-          }
-        }
-        .toggleStyle(ChipToggleStyle()).fixedSize()
-        Menu(L.layerGroup) { toggles }
-          .menuStyle(.borderlessButton).fixedSize()
-          .padding(.horizontal, 10).frame(minHeight: 32).glassEffect(.regular, in: Capsule())
-      }
-    }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel(Text(L.layerGroup))
-  }
-}
-
-/// The scene's layers, as the chips over the scene and the menus offer them.
-struct LayerToggles: View {
-  @ObservedObject var ui: RobotUI
-  let run: RobotRun
-
-  var body: some View {
-    ForEach(SceneLayerKind.groups.indices, id: \.self) { group($0) }
-  }
-
-  func group(_ index: Int) -> some View {
-    ForEach(SceneLayerKind.groups[index], id: \.self) { toggle($0) }
-  }
-
-  @ViewBuilder private func toggle(_ layer: SceneLayerKind) -> some View {
-    switch layer {
-    case .trail: Toggle(L.layerTrail, isOn: $ui.showTrail)
-    case .mainBrush:
-      let has = ui.brushControls?.main == true
-      brush(L.layerMainBrush, $ui.showMainBrush, has, has ? "\(L.brushBand)\n\(L.brushEstimated)" : L.brushNoMain)
-    case .sideBrush:
-      let has = ui.brushControls?.side == true
-      brush(L.layerSideBrush, $ui.showSideBrush, has, has ? "\(L.brushArcHelp)\n\(L.brushEstimated)" : L.brushNoSide)
-    // A robot without a scanner has nothing to show there.
-    case .lidar:
-      if run.hasLidar { Toggle(L.layerLidar, isOn: $ui.showLidar) }
-    case .cloud:
-      if run.hasLidar {
-        Toggle(L.layerCloud, isOn: $ui.showCloud)
-          .help(L.layerCloudHelp).accessibilityHint(Text(L.layerCloudHelp))
-      }
-    case .robotMap:
-      if run.tellsMap {
-        Toggle(L.mapTitle, isOn: $ui.showRobotMap)
-          .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain))
-          .disabled(run.isBench)
-          .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")
-      }
-    case .contacts: Toggle(L.layerContacts, isOn: $ui.showContacts)
-    case .zones:
-      Toggle(L.layerZones, isOn: $ui.showZones)
-        .disabled(ui.sceneFile?.segments.isEmpty != false)
-    }
-  }
-
-  private func brush(_ title: String, _ on: Binding<Bool>, _ has: Bool, _ tip: String) -> some View {
-    Toggle(title, isOn: on).disabled(!has).help(tip).accessibilityHint(Text(tip))
-  }
-}
-
-/// The map modes and the two windows, for the menu over the scene and the View
-/// menu.
-struct MapMenuItems: View {
-  @ObservedObject var ui: RobotUI
-  let run: RobotRun
-  @Environment(\.openWindow) private var openWindow
-
-  var body: some View {
-    if run.tellsMap {
-      Picker(L.mapFloor, selection: $ui.mapMode) {
-        ForEach(MapMode.allCases) { Text($0.title).tag($0) }
-      }
-      .pickerStyle(.inline)
-      .disabled(run.isBench)
-      Divider()
-      Button(L.mapWindow) { openWindow(id: MapWindowID.map) }
-        .disabled(run.isBench)
-    }
-    Button(L.mapScope) { openWindow(id: MapWindowID.scope) }
-  }
-}
-
-enum MapWindowID {
-  static let map = "map", scope = "scope"
-}
-
 private struct ZoomControls: View {
   let run: RobotRun
   @ObservedObject var lens: SceneCamera
@@ -497,74 +391,6 @@ private struct ZoomControls: View {
         .foregroundStyle(Color.primary)
     }
     .buttonStyle(.plain).help(title).accessibilityLabel(Text(title))
-  }
-}
-
-// MARK: - Robot map inset
-
-/// The map the robot's own application builds, in its own frame, with the
-/// state line under it. The button beside the title opens the comparison
-/// with the scene.
-struct RobotMapInset: View {
-  @ObservedObject var ui: RobotUI
-  let run: RobotRun
-  @State private var comparing = false
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 6) {
-        Text(L.mapTitle).font(.callout.weight(.semibold))
-        Text(L.mapSlam).font(.caption2.weight(.bold))
-          .padding(.horizontal, 5).padding(.vertical, 1)
-          .overlay(Capsule().strokeBorder(Color.secondary))
-        Spacer(minLength: 8)
-        Button {
-          comparing = true
-        } label: {
-          Image(systemName: "rectangle.split.3x1")
-            .frame(width: 20, height: 20).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(L.mapCompare)
-        .accessibilityLabel(Text(L.mapCompare))
-        .disabled(run.isBench)
-        Button {
-          ui.mapInsetExpanded.toggle()
-        } label: {
-          Image(systemName: ui.mapInsetExpanded ? "chevron.down" : "chevron.up")
-            .frame(width: 20, height: 20).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(ui.mapInsetExpanded ? L.mapHide : L.mapShow)
-        .accessibilityLabel(Text(ui.mapInsetExpanded ? L.mapHide : L.mapShow))
-      }
-      if ui.mapInsetExpanded {
-        let map = run.robotMap
-        if let state = run.isBench ? L.statusNotSimulated : RobotMapText.state(map, running: run.running) {
-          HStack(spacing: 6) {
-            Image(systemName: "map")
-            Text(state).fixedSize(horizontal: false, vertical: true)
-          }
-          .font(.callout).foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, minHeight: 64)
-        } else {
-          RobotMapPicture(map: map)
-            .frame(height: 150)
-            .accessibilityElement()
-            .accessibilityLabel(Text(RobotMapText.description(map, running: run.running)))
-            .accessibilityAddTraits(.isImage)
-          Text(RobotMapText.line(map, running: run.running))
-            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-        }
-      }
-    }
-    .padding(10).frame(width: 250)
-    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
-    .help(L.mapHelp)
-    .sheet(isPresented: $comparing) {
-      RobotMapComparison(run: run, sceneFile: ui.sceneFile).id(ui.sceneFile?.comparison.id)
-    }
   }
 }
 

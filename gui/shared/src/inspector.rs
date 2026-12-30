@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The text of the inspector's pages, in the order of data/controls.json. The
-//! Mac app has the same rules in Swift (`session/InspectorPages.swift`), and
+//! Mac app has the same rules in Swift (`session/DetailsPages.swift`), and
 //! `data/inspector-sample.json` holds both to the same pages.
 use crate::{
     choices,

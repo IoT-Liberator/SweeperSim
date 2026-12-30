@@ -2,6 +2,7 @@
 import AppKit
 import SceneKit
 
+/// A colour of the scene, from 0xRRGGBB.
 func paint(_ rgb: Int, _ alpha: Double = 1) -> NSColor {
   NSColor(
     srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
@@ -17,9 +18,8 @@ func surface(_ rgb: Int, _ alpha: Double = 1) -> SCNMaterial {
   return m
 }
 
-/// The colours of the scene and of what is drawn over it. The night set is
-/// the one the scene always had; the day set is its light counterpart, with
-/// the data colours dark enough to stand out from the floor (3:1 and more).
+/// The colours of the scene and of what is drawn over it. The night set and
+/// its light counterpart, the day set, with the data colours dark enough to stand out from the floor (3:1 and more).
 struct SceneTheme {
   var background, void, defaultRoom, grid, shade, rim, wallRight, wallLeft, wallCap: Int
   var gridAlpha, shadeAlpha: Double

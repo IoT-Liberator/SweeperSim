@@ -2,6 +2,8 @@
 import AppKit
 import SwiftUI
 
+// Short drawing calls and the adaptive colours for the canvases.
+
 typealias Pt = CGPoint
 typealias Box = CGRect
 func p(_ x: Double, _ y: Double) -> Pt { .init(x: x, y: y) }
@@ -32,9 +34,6 @@ extension GraphicsContext {
   }
   func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ col: Color, _ r: Double = 0) {
     fill(Path(roundedRect: box(x, y, w, h), cornerRadius: r), with: .color(col))
-  }
-  func oval(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double, _ col: Color) {
-    fill(Path(ellipseIn: box(x - rx, y - ry, rx * 2, ry * 2)), with: .color(col))
   }
   func label(
     _ text: String, _ x: Double, _ y: Double, _ size: Double, _ c: Color,

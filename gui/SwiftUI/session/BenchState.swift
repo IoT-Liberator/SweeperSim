@@ -17,6 +17,11 @@ let portRegisters = [
   "spi2.sr", "spi2.cr1", "spi2.cr2",
 ]
 
+/// A register as the views write it: `xpsr` as xPSR, `usart1.sr` as USART1 · SR.
+func registerTitle(_ name: String) -> String {
+  name == "xpsr" ? "xPSR" : name.uppercased().replacingOccurrences(of: ".", with: " · ")
+}
+
 /// The MCU alone as it last stood: its row and, while a view shows them, its
 /// registers.
 struct BenchState: Sendable {
@@ -55,6 +60,26 @@ struct BenchState: Sendable {
   /// The bumper and floor reports it last sent Linux.
   var reportedBumper: [Int16] { [row.reported.0, row.reported.1] }
   var reportedCliff: [Int16] { [row.reported.2, row.reported.3] }
+}
+
+/// What the views of the motion processor show of it: the bench's own state or,
+/// in a robot run, what the live sample carries.
+struct McuOutputs: Equatable {
+  var ticks: UInt64?
+  /// Left and right motor PWM, signed fractions.
+  var duty: [Double]?
+  /// Closed bumper switches, bit 0 left and bit 1 right.
+  var bumper: UInt32?
+
+  init() {}
+  init(bench: BenchState?, sample: RobotLiveV1?) {
+    if let bench {
+      ticks = bench.ticks
+      if bench.moves { (duty, bumper) = (bench.duty, bench.bumper) }
+    } else if let sample {
+      (ticks, duty, bumper) = (sample.ticks, [sample.dutyL, sample.dutyR], sample.bumper)
+    }
+  }
 }
 
 /// What "run until" waits for on the bench.

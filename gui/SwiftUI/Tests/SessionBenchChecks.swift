@@ -94,7 +94,7 @@ extension SessionChecks {
     run.driveBench(0, 0)
     try await until { commanded(run.bench, 0, 0) }
     precondition(run.paused)
-    // No live sample from a standalone bench: the inspector reads its reply.
+    // No live sample from a standalone bench: the readings come from its reply.
     let readings = RobotReadings(
       running: true, sample: nil, pose: run.livePose, scanner: run.scanner,
       rays: run.scanBeams.count, bench: run.bench, imuBus: "SPI2", lidar: true)
@@ -145,7 +145,7 @@ extension SessionChecks {
     precondition(!run.running && run.phase == L.phaseError && run.failure != nil)
     print(
       "BENCH_OK synthetic image: step, run, pause, drive, brake, place, reset, stop, "
-        + "\(events.count) transfers, \(scanRows - 1) scan rows, inspector readings")
+        + "\(events.count) transfers, \(scanRows - 1) scan rows, details readings")
   }
 
   /// The same, on the vendor's firmware from your own dump.

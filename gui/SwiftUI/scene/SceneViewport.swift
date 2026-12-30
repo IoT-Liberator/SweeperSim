@@ -2,6 +2,7 @@
 import SceneKit
 import SwiftUI
 
+/// The scene as a SwiftUI view: what a frame is drawn from.
 struct SceneViewport: NSViewRepresentable {
   let sceneFile: SceneFile
   let camera: SceneProjection
@@ -19,7 +20,7 @@ struct SceneViewport: NSViewRepresentable {
   /// The drawn figures of the robot. Its scanner height stands in for a run
   /// that has no measured one.
   var geometry: RobotGeometry?
-  /// The description of the robot, whose model stands in the house.
+  /// The description of the robot, whose model stands in the scene.
   var robot: URL?
   /// The removable parts a hand has put on that robot or taken off it.
   var changedParts: [String: Bool]
@@ -44,11 +45,11 @@ struct SceneViewport: NSViewRepresentable {
     colorScheme == .light ? .day : .night
   }
   func makeNSView(context: Context) -> SCNView {
-    MapRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry, robot: robot, meshFault: meshFault,
+    SceneRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry, robot: robot, meshFault: meshFault,
       stationShown: stationShown)
   }
   func updateNSView(_ nsView: SCNView, context: Context) {
-    guard let renderer = nsView as? MapRenderer else { return }
+    guard let renderer = nsView as? SceneRenderer else { return }
     renderer.show(onScreen: active)
     guard active else { return }
     renderer.show(sceneFile)

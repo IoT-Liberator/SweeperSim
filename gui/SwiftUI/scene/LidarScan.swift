@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+/// One measurement of the scanner, as the views draw it.
 struct Beam: Equatable, Sendable {
   let tick: UInt64
   let bin: Int

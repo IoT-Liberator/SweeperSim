@@ -3,6 +3,7 @@ import AppKit
 import SceneKit
 import simd
 
+/// Where the camera of the studio stands.
 struct OrbitCamera: Equatable {
   var yaw = -0.83, elevation = 0.59, zoom = 1.0
   var label = false
@@ -75,10 +76,7 @@ struct OrbitCamera: Equatable {
     let studio = robot.backdrop.map { $0.map(Self.rgb) } ?? [0x505c6e, 0x2d3949, 0x19212f]
     let colours = dark ? studio : [0xf3f6fa, 0xdce3ec, 0xbfcbd9]
     let background = NSImage(size: NSSize(width: 1024, height: 768), flipped: false) { rect in
-      let stops = colours.map { rgb in
-        NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
-          blue: CGFloat(rgb & 255) / 255, alpha: 1)
-      }
+      let stops = colours.map { paint($0) }
       NSGradient(colors: stops)?.draw(in: rect, relativeCenterPosition: NSPoint(x: -0.06, y: 0.22))
       return true
     }

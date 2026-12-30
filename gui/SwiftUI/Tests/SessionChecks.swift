@@ -11,7 +11,7 @@ struct SessionChecks {
     if let viewLibrary {
       guard let trace = TraceLibrary.load(viewLibrary) else { throw CocoaError(.executableLink) }
       checkRobotLive(api: trace)
-      try checkRobotLiveFormatting(api: trace, runtime: viewLibrary)
+      try checkSensorReadings(api: trace, runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
       try await checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)
@@ -25,6 +25,8 @@ struct SessionChecks {
       checkTrailShape()
     }
     await checkCSVWrite()
+    try checkRecordingChoice()
+    if let viewLibrary { try await checkBrokenTelemetry(runtime: viewLibrary) }
     checkRobotMap()
     checkSceneCamera()
     checkSceneMarks()

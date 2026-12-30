@@ -24,7 +24,7 @@ extension SessionChecks {
     precondition(history.beams.contains { !$0.mirrored.isEmpty })
     var frames = 0
     for first in [grid, packaged] {
-      let renderer = MapRenderer(sceneFile: first, theme: .day, geometry: nil, robot: nil)
+      let renderer = SceneRenderer(sceneFile: first, theme: .day, geometry: nil, robot: nil)
       defer { renderer.show(onScreen: false) }
       for scene in [first, first.hasDisplay ? grid : packaged] {
         for (theme, overhead) in [(SceneTheme.day, true), (.night, false), (.day, false)] {
@@ -62,7 +62,7 @@ extension SessionChecks {
            distance: 0.806, mirrored: bin == 4 ? [SIMD3(1.8, 1.08, 0.05), SIMD3(1.5, 1.4, 0.05)] : [])
     })
     let scene = madeUpScene()
-    let renderer = MapRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: nil)
+    let renderer = SceneRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: nil)
     renderer.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     defer { renderer.show(onScreen: false) }
     let snapshots = Snapshots(), source = PoseSource()
@@ -128,7 +128,7 @@ extension SessionChecks {
     let record = RobotRecord.all.first { $0.directory == "k10-plus" }!
     let mesh = try RobotMesh.read(record.description, library: runtime)
     let grid = madeUpScene()
-    let renderer = MapRenderer(sceneFile: grid, theme: .day, geometry: nil, robot: record.description,
+    let renderer = SceneRenderer(sceneFile: grid, theme: .day, geometry: nil, robot: record.description,
                                library: runtime)
     defer { renderer.show(onScreen: false) }
 
@@ -196,7 +196,7 @@ extension SessionChecks {
     let description = record.description
     var scene = madeUpScene(dock: [1, 0.5, Double.pi / 2])
     scene.stationFile = description.deletingLastPathComponent().appendingPathComponent("dock.sdf")
-    let renderer = MapRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: description, library: runtime)
+    let renderer = SceneRenderer(sceneFile: scene, theme: .day, geometry: nil, robot: description, library: runtime)
     defer { renderer.show(onScreen: false) }
     let root = renderer.scene!.rootNode
     func node(_ name: String) -> SCNNode? { root.childNode(withName: name, recursively: false) }

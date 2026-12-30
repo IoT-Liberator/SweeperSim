@@ -3,7 +3,7 @@ import Foundation
 
 /// Exercise the actual S50 description, including the different left and
 /// right label orders. A floor with a low ADC value is a valid dark phase.
-func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
+func checkSensorReadings(api: TraceLibrary, runtime: URL) throws {
   let callouts = try RobotCatalog.read(library: runtime)[0].geometry.callouts()
   precondition(callouts.count == 11)
   func values(_ readings: RobotReadings) -> [String: TwinReading] {
@@ -100,7 +100,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(older.tiles[0].value == "2.00 · 3.00 m" && older.tiles.last?.note == "stopped")
   precondition(values(older)["LiDAR"]?.text == "stopped")
 
-  // At minimum inspector width, 18 characters fit a callout line and
+  // At the robot column's minimum width, 18 characters fit a callout line and
   // 15 fit a tile. The full values remain in the accessibility text.
   s.rawGX = .min
   s.rawGY = .min
@@ -147,7 +147,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(outputs.ticks == 7_200 && outputs.duty == [-0.25, 0.5] && outputs.bumper == 2)
   precondition(McuOutputs(bench: nil, sample: nil) == McuOutputs())
   try checkColumnSample(api: api, callouts: callouts)
-  try checkInspectorSample(api: api)
+  try checkDetailsSample(api: api)
   print("ROBOT_LIVE_FORMATTING_OK 11 callouts, 6 tiles, signed wheels, ADC phases, SIL, missing models, stop")
 }
 

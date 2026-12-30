@@ -24,7 +24,7 @@ import simd
   let plate: SIMD3<Float>?
   var hasScanner: Bool { bones["Scanner"] != nil }
   private let body: RobotNodes
-  /// Poses the bones. The house's copy of the rig does it from the render thread.
+  /// Poses the bones. The scene's copy of the rig does it from the render thread.
   let presentation: RigPresentation
 
   init(mesh: RobotMesh, dark: Bool, library: URL, artwork: NSImage? = nil) throws {

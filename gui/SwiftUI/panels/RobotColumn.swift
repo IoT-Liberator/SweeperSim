@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The right column of every screen but MCU Focus: the robot twin, the physical
 /// buttons and the telemetry; beside 3D Model and Physics, the joint positions too.
-struct InspectorColumn: View {
+struct RobotColumn: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
   @ObservedObject private var live: RobotLive
@@ -31,7 +31,7 @@ struct InspectorColumn: View {
         }
         if !run.commands.isEmpty { PhoneCommandMenu(run: run) }
         Telemetry(tiles: readings.tiles)
-        OpenInspector(ui: ui, page: "motors", title: "\(L.inspectorFull)  ›")
+        OpenDetails(ui: ui, page: "motors", title: "\(L.inspectorFull)  ›")
         if ui.screen.showsJoints { JointPositions(history: run.physics, view: ui.physics, lidar: run.hasLidar) }
       }
       .padding(16)
@@ -39,8 +39,8 @@ struct InspectorColumn: View {
   }
 }
 
-/// A button that opens the inspector's window at a page.
-struct OpenInspector: View {
+/// A button that opens the details window at a page.
+struct OpenDetails: View {
   let ui: RobotUI
   let page: String
   let title: String
@@ -48,8 +48,8 @@ struct OpenInspector: View {
 
   var body: some View {
     Button(title) {
-      ui.inspectorPage = page
-      openWindow(id: InspectorWindow.id)
+      ui.detailsPage = page
+      openWindow(id: DetailsWindow.id)
     }
   }
 }

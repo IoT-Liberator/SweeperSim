@@ -10,8 +10,8 @@ import simd
 /// map and, without a turning head's own figure, the live beam sit at the
 /// height the scanner measures at: the engine's own figure for the sweep (the
 /// snapshot's `scannerZ`, the optical plane in the mesh's own vertical frame,
-/// tilt included), else the robot description's lens height, else the height
-/// the scene always drew them at. The display mesh compresses heights only
+/// tilt included), else the robot description's lens height, else an assumed
+/// one. The display mesh compresses heights only
 /// above its cut (true height 0.30 m), far over the scanner, so the figures
 /// need no correction.
 ///
@@ -19,7 +19,7 @@ import simd
 /// vertices along the view ray towards the camera. In an orthographic view
 /// that changes the depth and nothing else: the picture is the same.
 struct LidarDepth {
-  /// What the layers were drawn at before the height was known.
+  /// Used while the height is not known.
   static let assumedHeight = 0.085
   /// Metres towards the camera for rays, the fan and the live beam: enough
   /// for a ray that ends on a face not to flicker against it.
@@ -53,8 +53,8 @@ struct LidarDepth {
   func lift(_ bias: Double) -> SIMD3<Double> { toCamera * bias }
 
   /// A marker for an echo at `place`: a square facing the camera of the
-  /// given radius, lifted towards the camera. From straight above it is the
-  /// flat square it always was.
+  /// given radius, lifted towards the camera. From straight above it is a
+  /// flat square.
   func marker(at place: SIMD3<Double>, radius: Double, right: SIMD3<Double>, up: SIMD3<Double>)
     -> [SIMD3<Double>]
   {
@@ -66,7 +66,7 @@ struct LidarDepth {
 
   /// Echo points are tested against the scene in the oblique view. From
   /// straight above, every point on a wall's face lies under the wall's own
-  /// top, which would hide the very echoes the view is for: there they stay
-  /// drawn over everything, as they always were.
+  /// top, which would hide the very echoes the view is for: there they are
+  /// drawn over everything.
   var testsPoints: Bool { !overhead }
 }

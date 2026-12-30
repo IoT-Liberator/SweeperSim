@@ -105,8 +105,8 @@ window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 inspector.rs|XYZ          µT
 inspector.rs|IMU   Hz  
-InspectorPages.swift|IMU   Hz
-InspectorPages.swift|XYZ    µT
+DetailsPages.swift|IMU   Hz
+DetailsPages.swift|XYZ    µT
 ModelScreen.swift|    rpm
 JointPositions.swift|T+  s
 # Accelerators and key names as GTK and XAML write them.

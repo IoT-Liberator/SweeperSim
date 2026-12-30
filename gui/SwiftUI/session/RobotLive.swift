@@ -73,8 +73,8 @@ extension TraceLibrary {
   }
 }
 
-/// Only the inspector subscribes, and its numbers change ten times a second at
-/// most. Sampling does not wake the whole window.
+/// Only the views that show these numbers subscribe; the numbers change ten times a second at
+/// most, so sampling does not wake the whole window.
 @MainActor final class RobotLive: ObservableObject {
   @Published private(set) var latest: RobotLiveV1?
   private var timer: AnyCancellable?

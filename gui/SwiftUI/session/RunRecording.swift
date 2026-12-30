@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import AppKit
 import Darwin
-import Foundation
 
 struct RecordingExists: LocalizedError {
   let file: URL
@@ -63,6 +63,16 @@ struct RunRecording {
     close()
     try? FileManager.default.removeItem(at: events)
     try? FileManager.default.removeItem(at: telemetry)
+  }
+}
+
+/// Lets the save panel take no file that a new recording would not be made in.
+final class NewRecordingOnly: NSObject, NSOpenSavePanelDelegate {
+  func panel(_ sender: Any, validate url: URL) throws {
+    for file in [url, RunRecording.events(beside: url)]
+    where (try? FileManager.default.attributesOfItem(atPath: file.path)) != nil {
+      throw RecordingExists(file: file)
+    }
   }
 }
 

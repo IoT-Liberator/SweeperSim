@@ -16,7 +16,7 @@ func checkRaysOnPaleFloor() {
   guard let device = MTLCreateSystemDefaultDevice() else { return }
   let world = SCNScene()
   let backdrop = SceneBackdrop(theme: .day, mesh: true)
-  let ray = SceneLayer.rayNear
+  let ray = DrawLayer.rayNear
   for (material, order) in [(surface(0xe8e5da), 0), (ray.material(.day, backdrop), ray.order)] {
     let plane = SCNPlane(width: 2, height: 2)
     plane.materials = [material]

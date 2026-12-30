@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-// What the three-step session screen chooses (the house is `SceneLibrary`'s
+// What the three-step session screen chooses (the scene is `SceneLibrary`'s
 // choice; the robot and the two processors are here), and what the engine is
 // asked to run for it.
 
