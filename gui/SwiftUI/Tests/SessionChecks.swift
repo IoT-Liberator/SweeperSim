@@ -29,6 +29,7 @@ struct SessionChecks {
     checkSceneCamera()
     checkSceneMarks()
     checkSceneLayerList()
+    checkTileGrid()
     checkRaysOnPaleFloor()
     checkMapLayer()
     checkRooms()

@@ -26,7 +26,7 @@ jobs:
       - name: Build the app
         run: bash tools/build-macos.sh
       - name: Run the image-free checks
-        run: bash tools/test-macos.sh
+        run: bash tools/test-macos.sh --launch
       - name: Test the worker on the built Unicorn
         run: |
           SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/macos" \

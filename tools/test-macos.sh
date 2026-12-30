@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Compile and run the macOS app's checks (gui/SwiftUI/Tests) against a built bundle.
-#   tools/test-macos.sh [--app PATH.app] [--compile-only]
+#   tools/test-macos.sh [--app PATH.app] [--compile-only] [--launch]
+# --launch also opens the app's window for 20 s, with settings of its own.
 # Without SWEEPERSIM_FIRMWARE only the checks that need no vendor image run. With
 # SWEEPERSIM_FIRMWARE (your own dump) and the Linux images, the board checks run too.
 # Output goes to target/checks/.
@@ -10,10 +11,12 @@ cd "$(dirname "$0")/.."
 source ./env.sh
 app="$PWD/dist/SweeperSim.app"
 compile_only=0
+launch=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --app) app=$2; shift 2 ;;
     --compile-only) compile_only=1; shift ;;
+    --launch) launch=1; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -29,7 +32,7 @@ done
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-header crates/engine/src/abi/session.h \
   gui/SwiftUI/session/{BenchState,BoardNames,EngineSession,Recording,ChannelList,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,RobotRun,Consoles,TraceGaps,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,InspectorPages,PhysicsHistory,RobotScreen,Units}.swift \
   gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,PointCloud,CloudLayer,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,SceneRobot,ReferenceScan,SceneCamera,SceneMarks,BrushControls,SceneLayers,BrushSamples,BrushFloor,BrushLayer,ScenePose}.swift \
-  gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin}.swift \
+  gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin,TileGrid}.swift \
   "${drawings[@]}" \
   gui/SwiftUI/map/{RobotMapModel,RobotMapLayer,RobotMapView,RobotMapComparison,MapModes,LidarScope}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
   gui/SwiftUI/Tests/*.swift -o .work/session-checks
@@ -67,4 +70,12 @@ else
   .work/session-checks "$runtime" "$SWEEPERSIM_FIRMWARE" "$contents/Frameworks" \
     "${SWEEPERSIM_LINUX_DIR:-$(dirname "$(dirname "$SWEEPERSIM_FIRMWARE")")}" "$SWEEPERSIM_SCENE" "$out/recordings" \
     | tee "$out/session.log"
+fi
+if [ "$launch" = 1 ]; then
+  mkdir -p "$out/home"
+  HOME="$out/home" CFFIXED_USER_HOME="$out/home" "$contents/MacOS/SweeperSim" > "$out/launch.log" 2>&1 &
+  pid=$!
+  sleep 20
+  kill "$pid" 2>/dev/null || { tail -5 "$out/launch.log" >&2; echo "the app did not stay open for 20 s" >&2; exit 1; }
+  echo "LAUNCH_OK"
 fi
