@@ -553,11 +553,12 @@ impl Engine {
         self.z_roll_pitch = [reply.z, reply.roll, reply.pitch];
     }
 
-    /// The robot's processor slots, the navigating one first.
+    /// The floor sensors' names, in the order of the cliff bits.
     pub(crate) fn floors(&self) -> Vec<String> {
         self.robot.floor_names()
     }
 
+    /// The robot's processor slots, the navigating one first.
     pub(crate) fn lanes(&self) -> Vec<String> {
         crate::description::lanes(&self.robot.processors)
     }
@@ -681,8 +682,10 @@ impl Engine {
         if let Some(tape) = &mut self.tape {
             tape.begin(ms)?;
         }
+        let converting = Instant::now();
         self.beams.clear();
         beams(&self.rays, self.scanner, self.spindle.rpm, &mut self.beams)?;
+        let converted = converting.elapsed();
         let mut wires = Wires {
             link: self.link.as_mut(), tape: self.tape.as_mut(), tick, halted: self.halted,
             robot: &self.robot,
@@ -714,12 +717,11 @@ impl Engine {
         self.world.until(end, &self.board, &mut changes);
         self.board.note(&self.world, changes);
         let moved = Instant::now();
-        let observed = Instant::now();
         let profile = &mut self.profile;
         profile.ticks += 1;
         profile.physics += moved - decided;
-        profile.libraries += decided - began;
-        profile.lidar += observed - moved;
+        profile.libraries += decided - began - converted;
+        profile.lidar += converted;
         profile.rays += self.beams.len() as u64;
         self.ms = ms + 1;
         Ok(TickReport {

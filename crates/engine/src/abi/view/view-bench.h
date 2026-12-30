@@ -6,7 +6,8 @@
 extern "C" {
 #endif
 /* Independent bench display per reset. No engine state or telemetry file
-   access. Input is the typed JSON binding. All lengths count rows. */
+   access. Input is an array of
+   SweeperSimRayV1. All lengths count rows. */
 /* points: from x and y, to x and y, metres read. turns and path are those of
    sweepersim_ray_v1 in session.h; z are the heights of from, of to and then of
    each place of path. The CSV leaves turns, path and z out. */

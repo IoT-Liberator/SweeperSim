@@ -498,8 +498,7 @@ typedef struct {
    cursor `after`, and store the next cursor or the revision in *next, as
    above. Returns how many rows (bytes for the map), -1 for
    invalid arguments, an unknown kind, a cursor no read has given or a buffer
-   too small for a latest state, -2 if the engine panicked. 
-   for the run. */
+   too small for a latest state, -2 if the engine panicked. */
 int32_t sweepersim_read_v1(sweepersim_session *session, uint32_t kind, uint64_t after,
     void *rows, uint32_t capacity, uint64_t *next);
 

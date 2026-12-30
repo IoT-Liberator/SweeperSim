@@ -34,6 +34,8 @@ fn discovery_needs_no_repository() {
     assert_eq!(scenes.len(), sweepersim_engine::PACKAGED_SCENES.len() + 2);
     let room = scenes.iter().find(|s| s["id"] == catalog["scene"]).unwrap();
     assert_eq!(room["class"], catalog["class"]);
+    // One spelling for what a session does not provide.
+    assert!(catalog["not_modelled"].is_array() && catalog.get("not_modeled").is_none(), "{catalog}");
     let listed = c.rpc("resources/list", json!({}))["result"]["resources"].as_array().unwrap().clone();
     assert!(listed.len() >= 16);
     for resource in &listed {
@@ -50,7 +52,13 @@ fn discovery_needs_no_repository() {
     assert_eq!(prompts.len(), 3);
     for prompt in &prompts {
         let got = c.rpc("prompts/get", json!({"name":prompt["name"]}));
-        assert!(got["result"]["messages"][0]["content"]["text"].is_string());
+        let text = got["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+        // A scene a prompt asks for is one the catalog has.
+        if let Some((_, after)) = text.split_once("over scenes ") {
+            for name in after.split_once(" and your own").unwrap().0.split(", ") {
+                assert!(scenes.iter().any(|s| s["id"] == name), "{}: no scene {name}", prompt["name"]);
+            }
+        }
     }
     // Argument errors name the schema, never the client's values.
     let bad = c.call("sim_run", json!({"session":"x","generation":"0","for_ms":"CANNOT_ECHO"}));

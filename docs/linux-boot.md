@@ -61,7 +61,8 @@ kernel runs as it is, decompressing itself.
 
 A `sid16.bin` beside the image is used by `sweepersim`,
 not accepted from an MCP client. There is no network. Two runs must not use one
-image at the same time; nothing prevents it.
+image at the same time: the second is refused, unless the file system it lies on
+has no locks.
 
 The card is SD/MMC controller 2 (`0x01c11000`, SPI 62) with its DMA: eMMC
 identification, `EXT_CSD`, single and multiple block reads and writes, two

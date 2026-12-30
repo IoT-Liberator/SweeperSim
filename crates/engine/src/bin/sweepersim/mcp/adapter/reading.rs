@@ -61,6 +61,7 @@ impl Adapter {
             .map(|(id, a)| json!({"id":id,"kind":a.kind,"origin":a.origin}))
             .collect();
         let scenes: Vec<Value> = self.scenes.values().map(|s| s.summary()).collect();
+        // The scene to try first is a small one, quick to run, not the default house.
         let mut reply = json!({
             "model":chosen,"profile":"native","slots":self.default_slots(model),"scene":"bathroom","class":"synthetic",
             "buttons":BUTTONS,"step_ns":"1000000",
@@ -75,7 +76,7 @@ impl Adapter {
                 let targets = sweepersim_engine::host::fault_targets(kind, targets, &model.facts);
                 (!targets.is_empty()).then(|| json!({"fault":kind,"targets":targets,"values":values}))
             }).collect::<Vec<_>>(),
-            "not_modeled":["magnetometer for firmware libraries","breakpoints","dust collection","communication faults between emulated processors on a board"],
+            "not_modelled":["magnetometer for firmware libraries","breakpoints","dust collection","communication faults between emulated processors on a board"],
             "link":{"modes":["between two processors with a firmware library each: bytes at the port's speed, with faults"]},
             "scenes":scenes,"artifacts":artifacts,
             "permissions":{"workspace":self.workspace.enabled(),"client_code":self.workspace.enabled() && self.options.allow_code,
@@ -84,7 +85,7 @@ impl Adapter {
         });
         if model.facts.direct {
             reply["slot_roles"] = roles(&model.facts.slots, ["the one processor: everything is wired to it", ""]);
-            reply["not_modeled"] = json!(not_modelled(&model.facts));
+            reply["not_modelled"] = json!(not_modelled(&model.facts));
             reply["link"] = json!({"modes":[]});
             let own = sweepersim_robot_catalog::ROBOTS.iter().filter_map(|r| r.station).find(|s| Some(s.sdf) == model.facts.station);
             reply["docks"] = json!(own.map(|s| s.resource_uri).into_iter().collect::<Vec<_>>());

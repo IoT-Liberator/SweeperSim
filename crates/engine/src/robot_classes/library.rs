@@ -170,61 +170,61 @@ impl LibraryRobot {
 impl Told {
     /// The events of one tick.
     fn after(&mut self, report: &TickReport, floors: &[String], sample_ms: u64, trace: bool, out: &mut Vec<Happening>) {
-    let mut events = |at, event| out.push(Happening::at(at, event));
-    let start = VirtualTime(report.ms * MS);
-    let end_ms = report.ms + 1;
-    let end = VirtualTime(end_ms * MS);
-    // Panel keys as the libraries saw them during this tick.
-    let keys = report.seen.keys;
-    for (i, name) in BUTTONS.iter().enumerate() {
-        if bit(keys ^ self.keys, i) {
-            events(start, Event::Channel {
-                id: ChannelId(format!("panel.key.{name}")),
-                value: ChannelValue::Digital(bit(keys, i)),
+        let mut events = |at, event| out.push(Happening::at(at, event));
+        let start = VirtualTime(report.ms * MS);
+        let end_ms = report.ms + 1;
+        let end = VirtualTime(end_ms * MS);
+        // Panel keys as the libraries saw them during this tick.
+        let keys = report.seen.keys;
+        for (i, name) in BUTTONS.iter().enumerate() {
+            if bit(keys ^ self.keys, i) {
+                events(start, Event::Channel {
+                    id: ChannelId(format!("panel.key.{name}")),
+                    value: ChannelValue::Digital(bit(keys, i)),
+                });
+            }
+        }
+        self.keys = keys;
+        // Contacts measured during the tick, delivered with the next one.
+        let s = report.sensors;
+        for (i, side) in ["left", "right"].iter().enumerate() {
+            if bit(s.bumper ^ self.bumper, i) {
+                let value = sensor(&format!("bumper.{side}"), end, SensorValue::Bumper(bit(s.bumper, i)));
+                events(end, Event::Sensor(value));
+            }
+        }
+        for (i, name) in floors.iter().enumerate() {
+            if bit(s.cliff ^ self.cliff, i) {
+                let value = sensor(&format!("{name}.drop"), end, SensorValue::Cliff(bit(s.cliff, i)));
+                events(end, Event::Sensor(value));
+            }
+        }
+        self.bumper = s.bumper;
+        self.cliff = s.cliff;
+        for ray in report.given {
+            self.lidar.push(LidarRay {
+                at: VirtualTime(ray.time_ns),
+                angle_rad: ray.angle,
+                range_m: (ray.metres > 0.0).then_some(ray.metres),
             });
         }
-    }
-    self.keys = keys;
-    // Contacts measured during the tick, delivered with the next one.
-    let s = report.sensors;
-    for (i, side) in ["left", "right"].iter().enumerate() {
-        if bit(s.bumper ^ self.bumper, i) {
-            let value = sensor(&format!("bumper.{side}"), end, SensorValue::Bumper(bit(s.bumper, i)));
-            events(end, Event::Sensor(value));
+        if end_ms % SCAN_MS == 0 {
+            let rays: Arc<[LidarRay]> = std::mem::take(&mut self.lidar).into();
+            if trace {
+                let frame = sensor("lidar", end, SensorValue::LidarFrame { frame: "lidar".into(), rays: rays.clone() });
+                events(end, Event::Sensor(frame));
+            }
+            self.lidar_frame = Some(rays);
         }
-    }
-    for (i, name) in floors.iter().enumerate() {
-        if bit(s.cliff ^ self.cliff, i) {
-            let value = sensor(&format!("{name}.drop"), end, SensorValue::Cliff(bit(s.cliff, i)));
-            events(end, Event::Sensor(value));
+        if end_ms % sample_ms == 0 {
+            events(end, Event::Truth(LibraryRobot::truth(end_ms, report.pose, report.z_roll_pitch)));
+            events(end, signal("wheel.left.duty", report.duty[0]));
+            events(end, signal("wheel.right.duty", report.duty[1]));
+            for (i, side) in ["left", "right"].iter().enumerate() {
+                let value = SensorValue::EncoderCount { pulses: s.pulses[i], rim_speed_m_s: s.wheels[i] };
+                events(end, Event::Sensor(sensor(&format!("wheel.{side}.pulses"), end, value)));
+            }
         }
-    }
-    self.bumper = s.bumper;
-    self.cliff = s.cliff;
-    for ray in report.given {
-        self.lidar.push(LidarRay {
-            at: VirtualTime(ray.time_ns),
-            angle_rad: ray.angle,
-            range_m: (ray.metres > 0.0).then_some(ray.metres),
-        });
-    }
-    if end_ms % SCAN_MS == 0 {
-        let rays: Arc<[LidarRay]> = std::mem::take(&mut self.lidar).into();
-        if trace {
-            let frame = sensor("lidar", end, SensorValue::LidarFrame { frame: "lidar".into(), rays: rays.clone() });
-            events(end, Event::Sensor(frame));
-        }
-        self.lidar_frame = Some(rays);
-    }
-    if end_ms % sample_ms == 0 {
-        events(end, Event::Truth(LibraryRobot::truth(end_ms, report.pose, report.z_roll_pitch)));
-        events(end, signal("wheel.left.duty", report.duty[0]));
-        events(end, signal("wheel.right.duty", report.duty[1]));
-        for (i, side) in ["left", "right"].iter().enumerate() {
-            let value = SensorValue::EncoderCount { pulses: s.pulses[i], rim_speed_m_s: s.wheels[i] };
-            events(end, Event::Sensor(sensor(&format!("wheel.{side}.pulses"), end, value)));
-        }
-    }
     }
 }
 
