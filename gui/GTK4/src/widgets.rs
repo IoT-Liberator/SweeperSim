@@ -31,6 +31,15 @@ pub(crate) fn bx(o: gtk::Orientation, spacing: i32) -> gtk::Box {
     gtk::Box::new(o, spacing)
 }
 
+/// What a control says when the pointer rests on it, for one that is told again
+/// and again. Setting a tooltip starts GTK's wait for whichever is due over
+/// again: set at every refresh, none would come up while a run goes on.
+pub(crate) fn tip(w: &impl IsA<gtk::Widget>, text: Option<&str>) {
+    if w.tooltip_text().as_deref() != text {
+        w.set_tooltip_text(text);
+    }
+}
+
 pub(crate) fn pad(w: &impl IsA<gtk::Widget>, n: i32) {
     w.set_margin_start(n);
     w.set_margin_end(n);
@@ -160,6 +169,9 @@ pub(crate) fn area(
     let a = gtk::DrawingArea::builder()
         .hexpand(true)
         .vexpand(true)
+        // A drawing area of no role is generic, and no screen reader is told
+        // the name of such a thing.
+        .accessible_role(gtk::AccessibleRole::Img)
         .build();
     a.set_tooltip_text(Some(name));
     a.update_property(&[gtk::accessible::Property::Label(name)]);

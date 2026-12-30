@@ -5,7 +5,7 @@ use crate::draw;
 use crate::inspector::inspector_tab;
 use crate::renderer::gl_area;
 use crate::standing::Standing;
-use crate::widgets::{action, area, bx, check_button, flex, gestures, label, pad, toggle};
+use crate::widgets::{action, area, bx, check_button, flex, gestures, label, pad, tip, toggle};
 use crate::window::page;
 use crate::{Shared, State};
 use adw::prelude::*;
@@ -13,6 +13,7 @@ use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use gtk::{gio, glib};
 use std::cell::RefCell;
+use std::rc::Rc;
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::drawing::{self, Ink};
 use sweepersim_gui_shared::layers::Layer;
@@ -48,7 +49,7 @@ impl ScenePane {
             let offer = layer.offer(run);
             check.set_visible(offer.shown);
             check.set_sensitive(offer.enabled);
-            check.set_tooltip_text(offer.help.as_deref());
+            tip(check, offer.help.as_deref());
         }
         self.turns.set_visible(view.iso);
         self.legend.show(view, self.dark());
@@ -180,7 +181,7 @@ impl MapCard {
             ("pan-down-symbolic", s::map_hide())
         };
         self.collapse.set_icon_name(icon);
-        self.collapse.set_tooltip_text(Some(&words));
+        tip(&self.collapse, Some(&words));
     }
 }
 
@@ -507,6 +508,9 @@ pub(crate) struct TelemetryCard {
     cells: Vec<gtk::Box>,
     pub(crate) titles: Vec<gtk::Label>,
     pub(crate) values: Vec<(gtk::Label, gtk::Label)>,
+    /// What each tile says in full, asked for when the pointer rests on it: a
+    /// reading changes too often to be set as a tooltip.
+    pub(crate) helps: Vec<Rc<RefCell<String>>>,
 }
 
 pub(crate) fn telemetry_card(
@@ -536,6 +540,7 @@ pub(crate) fn telemetry_card(
     let mut titles = Vec::new();
     let mut values = Vec::new();
     let mut cells = Vec::new();
+    let mut helps = Vec::new();
     for (i, key) in sweepersim_gui_shared::readouts::tile_titles(None, true)
         .into_iter()
         .enumerate()
@@ -558,6 +563,17 @@ pub(crate) fn telemetry_card(
         cell.append(&detail);
         // Two a row: a pair of signed values has one line.
         grid.attach(&cell, i as i32 % 2, i as i32 / 2, 1, 1);
+        let help = Rc::new(RefCell::new(String::new()));
+        for l in [&value, &detail] {
+            let help = help.clone();
+            l.set_has_tooltip(true);
+            l.connect_query_tooltip(move |_, _, _, _, tooltip| {
+                let help = help.borrow();
+                tooltip.set_text(Some(&help));
+                !help.is_empty()
+            });
+        }
+        helps.push(help);
         values.push((value, detail));
         cells.push(cell);
     }
@@ -568,6 +584,7 @@ pub(crate) fn telemetry_card(
         cells,
         titles,
         values,
+        helps,
     }
 }
 

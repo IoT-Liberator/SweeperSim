@@ -13,7 +13,7 @@ use crate::simulation_page::{
     column_split, joints_card, robot_card, scene_view, telemetry_card, RobotCard, ScenePane,
     TelemetryCard,
 };
-use crate::widgets::{action, bx, combo, label, pad, scroll, strs, update_text};
+use crate::widgets::{action, bx, combo, label, pad, scroll, strs, tip, update_text};
 use crate::{Shared, State};
 use adw::prelude::*;
 use gtk::glib;
@@ -421,15 +421,13 @@ impl Ui {
         }
         // Before the first run there is nothing to explain.
         let why = fixed.filter(|_| run.is_some()).map(|(_, why)| why);
-        speed.set_tooltip_text(why.as_deref());
+        tip(speed, why.as_deref());
         step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
-        let mut tip = s::cmd_tip(&s::cmd_step(), &Command::Step.label());
+        let mut help = s::cmd_tip(&s::cmd_step(), &Command::Step.label());
         if run.is_some() && !controls.step {
-            tip = format!("{tip}\n{}", s::run_no_step());
+            help = format!("{help}\n{}", s::run_no_step());
         }
-        if step.tooltip_text().as_deref() != Some(&tip) {
-            step.set_tooltip_text(Some(&tip));
-        }
+        tip(step, Some(&help));
         // The bench has no keys to press; it has the drive setpoints.
         self.card.keys.set_visible(!is_bench);
         let act = s.run.as_ref().is_some_and(|run| run.keys_act());
@@ -559,7 +557,8 @@ impl Ui {
             self.analyzer.name_channels(e.channel_names());
             let tiles = e.tiles();
             self.telemetry.show(tiles.len());
-            for ((value, detail), tile) in values.iter().zip(tiles) {
+            let helps = &self.telemetry.helps;
+            for (((value, detail), help), tile) in values.iter().zip(helps).zip(tiles) {
                 value.set_label(tile.shown());
                 if tile.value.is_some() {
                     value.remove_css_class("secondary");
@@ -567,9 +566,7 @@ impl Ui {
                     value.add_css_class("secondary");
                 }
                 detail.set_label(&tile.note);
-                let help = tile.hover_text();
-                value.set_tooltip_text(Some(&help));
-                detail.set_tooltip_text(Some(&help));
+                help.replace(tile.hover_text());
             }
             twin.set_content_height(
                 sweepersim_gui_shared::drawing::twin_height(&e.geometry) as i32
