@@ -39,8 +39,8 @@ timer() { rustc --edition=2021 --crate-type=cdylib -O -C panic=abort "$here/shim
 
 if [ "$(uname -s)" = Darwin ]; then
   out=$work/macos
-  want=$(cmake -E sha256sum "$here/unicorn.patch" | cut -d' ' -f1)
-  if [ ! -f "$out/libunicorn.2.dylib" ] || [ "$(cat "$out/patch.sha256" 2>/dev/null)" != "$want" ]; then
+  want=$(cat "$here/version.env" "$here/unicorn.patch" "$here/build.sh" | shasum -a 256 | cut -d' ' -f1)
+  if [ ! -f "$out/libunicorn.2.dylib" ] || [ "$(cat "$out/sources.sha256" 2>/dev/null)" != "$want" ]; then
     rm -rf "$out/src" "$out/build" "$work/config"
     mkdir -p "$out/build/arm-softmmu" "$work/config"
     tar -xzf "$archive" -C "$work" "$release/src"
@@ -67,7 +67,7 @@ if [ "$(uname -s)" = Darwin ]; then
     cp "$work/config/arm-softmmu/config-target.h" "$out/build/arm-softmmu/config-target.h"
     cmake --build "$out/build" >> "$out/cmake.log" 2>&1 || { tail -20 "$out/cmake.log" >&2; exit 1; }
     cp "$out/build/libunicorn.2.dylib" "$out/libunicorn.2.dylib"
-    echo "$want" > "$out/patch.sha256"
+    echo "$want" > "$out/sources.sha256"
   fi
   link=("$out/libunicorn.2.dylib" -Wl,-rpath,@loader_path)
   clang -O3 -dynamiclib -I "$out/src/include" "$here/shims/quantum.c" "${link[@]}" -o "$out/quantum.dylib"
@@ -76,7 +76,7 @@ if [ "$(uname -s)" = Darwin ]; then
 else
   case $PWD in *[\ :]*) echo "Unicorn cannot be configured in a path with spaces or colons: $PWD" >&2; exit 1 ;; esac
   out=$work/linux
-  key=$(cat "$here/unicorn.patch" "$here/build.sh" | sha256sum | cut -c1-16)
+  key=$(cat "$here/version.env" "$here/unicorn.patch" "$here/build.sh" | sha256sum | cut -c1-16)
   base=$work/linux-$key
   q=$base/src
   b=$base/build

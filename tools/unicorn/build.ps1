@@ -9,7 +9,8 @@ $release = "unicorn-$($pin.UNICORN_VERSION)"
 $archive = Join-Path $work "$release.tar.gz"
 $expected = $pin.UNICORN_SHA256
 $patch = Join-Path $PSScriptRoot 'unicorn.patch'
-$key = (Get-FileHash $patch).Hash.Substring(0,10) + (Get-FileHash $PSCommandPath).Hash.Substring(0,8)
+$key = (Get-FileHash $patch).Hash.Substring(0,10) + (Get-FileHash $PSCommandPath).Hash.Substring(0,8) +
+    (Get-FileHash "$PSScriptRoot\version.env").Hash.Substring(0,8)
 $source = Join-Path $work "win-$key"
 $tree = Join-Path $source "$release\src"
 $build = Join-Path $source 'build'
