@@ -35,23 +35,15 @@ struct Beam: Equatable, Sendable {
       mirrored: Self.mirrored(turns: row.turns) { SIMD3(path[3 * $0], path[3 * $0 + 1], path[3 * $0 + 2]) })
   }
 
-  init(_ ray: LiveRay) {
+  init(_ ray: SweeperSimRayV1) {
     let path = rowArray(ray.path, of: Double.self), heights = rowArray(ray.z, of: Double.self)
+    let (ox, oy, x, y, distance) = ray.points
     self.init(
-      tick: ray.tick, bin: Int(ray.bin), ox: ray.ox, oy: ray.oy, oz: heights[0], x: ray.x, y: ray.y, z: heights[1],
-      distance: ray.distance,
+      tick: ray.tick, bin: Int(ray.bin), ox: ox, oy: oy, oz: heights[0], x: x, y: y, z: heights[1],
+      distance: distance,
       mirrored: Self.mirrored(turns: ray.turns) { SIMD3(path[2 * $0], path[2 * $0 + 1], heights[2 + $0]) })
   }
 }
-/// A sample as the sweep projection takes it (view-bench.h).
-struct LiveRay {
-  var tick: UInt64, bin: UInt32, turns: UInt32
-  var ox, oy, x, y, distance: Double
-  var path: (Double, Double, Double, Double, Double, Double, Double, Double) = (0, 0, 0, 0, 0, 0, 0, 0)
-  /// Heights of where the light left and ended, then of the path's places.
-  var z: (Double, Double, Double, Double, Double, Double) = (0, 0, 0, 0, 0, 0)
-}
-
 /// The functions of view-bench.h that project a sweep.
 final class ScanProjection: @unchecked Sendable {
   let create: @convention(c) () -> OpaquePointer
@@ -79,12 +71,6 @@ final class ScanProjection: @unchecked Sendable {
 /// One sweep as the scene draws it. Tick selection is owned by the Rust
 /// projection.
 final class ScanHistory {
-  private struct Summary {
-    var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
-    var count: UInt32 = 0, hits: UInt32 = 0, last: UInt32 = 0, flags: UInt32 = 0
-    var minimum = 0.0, maximum = 0.0
-    var beams: UnsafePointer<LiveRay>?
-  }
   private let api: ScanProjection?
   private let bench: OpaquePointer?
   init(api: ScanProjection? = ScanProjection.bundled) {
@@ -99,23 +85,25 @@ final class ScanHistory {
   func setTrail(_ points: [CGPoint]) { trail = points }
   func setBeams(_ measurements: [Beam]) {
     guard let api, let bench else { return }
-    let input = measurements.compactMap { ray -> LiveRay? in
+    let input = measurements.compactMap { ray -> SweeperSimRayV1? in
       guard let bin = UInt32(exactly: ray.bin) else { return nil }
-      var row = LiveRay(tick: ray.tick, bin: bin, turns: UInt32(max(0, ray.mirrored.count - 1)),
-                        ox: ray.ox, oy: ray.oy, x: ray.x, y: ray.y, distance: ray.distance)
+      var row = SweeperSimRayV1()
+      (row.tick, row.bin, row.turns) = (ray.tick, bin, UInt32(max(0, ray.mirrored.count - 1)))
+      row.points = (ray.ox, ray.oy, ray.x, ray.y, ray.distance)
       let path = ray.mirrored.flatMap { [$0.x, $0.y] }, heights = [ray.oz, ray.z] + ray.mirrored.map(\.z)
       withUnsafeMutableBytes(of: &row.path) { out in path.withUnsafeBytes { out.copyMemory(from: $0) } }
       withUnsafeMutableBytes(of: &row.z) { out in heights.withUnsafeBytes { out.copyMemory(from: $0) } }
       return row
     }
-    var data = Summary()
+    var data = SweeperSimBenchScanV1()
+    (data.abi, data.size) = (1, UInt32(MemoryLayout<SweeperSimBenchScanV1>.stride))
     let status = input.withUnsafeBytes {
       // Mode 2 of view-bench.h: these rays replace the sweep and leave the
       // trail to the caller.
       api.scan(bench, 2, 0, 0, $0.baseAddress, UInt32(input.count), &data)
     }
     guard status == 0, data.abi == 1 else { return }
-    beams = UnsafeBufferPointer(start: data.beams, count: Int(data.count)).map(Beam.init)
-    last = data.flags & 8 == 0 ? nil : beams[Int(data.last)]
+    beams = UnsafeBufferPointer(start: data.beams, count: Int(data.beamCount)).map(Beam.init)
+    last = data.flags & 8 == 0 ? nil : beams[Int(data.lastIndex)]
   }
 }
