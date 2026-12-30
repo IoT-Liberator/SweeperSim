@@ -376,3 +376,6 @@ pub(super) fn encode_rooms(grid: &[u8], plane: &[u8]) -> Option<String> {
         base64(&runs)
     ))
 }
+
+#[cfg(test)]
+mod tests;

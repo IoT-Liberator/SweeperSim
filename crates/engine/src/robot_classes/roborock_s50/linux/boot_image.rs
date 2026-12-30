@@ -261,3 +261,6 @@ pub(super) fn prepare_directory(config: &Config, root: &Path) -> Result<BootImag
         r2: RAM + 0x100,
     })
 }
+
+#[cfg(test)]
+mod tests;
