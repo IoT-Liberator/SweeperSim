@@ -61,6 +61,25 @@ fn protocol_output() -> Box<dyn Write> {
             }
         }
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{FromRawHandle, RawHandle};
+        // The C runtime's descriptors: a firmware's `printf` writes to 1, and
+        // moving 1 moves the handle that Rust's `println!` looks up too.
+        extern "C" {
+            fn _dup(fd: i32) -> i32;
+            fn _dup2(from: i32, to: i32) -> i32;
+            fn _get_osfhandle(fd: i32) -> isize;
+        }
+        // SAFETY: descriptors 1 and 2 are open; the duplicate and its handle
+        // are owned here.
+        unsafe {
+            let copy = _dup(1);
+            if copy >= 0 && _dup2(2, 1) == 0 {
+                return Box::new(File::from_raw_handle(_get_osfhandle(copy) as RawHandle));
+            }
+        }
+    }
     Box::new(std::io::stdout())
 }
 
