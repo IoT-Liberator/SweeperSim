@@ -142,6 +142,8 @@ pub struct Setup {
     others: BTreeMap<String, Files>,
     /// Remembered files that are not there any more.
     gone: BTreeSet<PathBuf>,
+    /// The remembered robot description that is not there any more.
+    gone_robot: Option<String>,
     /// The choices, also while the robot does not offer them.
     fills: [Fill; 2],
     /// One library for the whole robot, where the robot offers it; `None` as
@@ -175,6 +177,7 @@ impl Setup {
             map_saving: cfg.map_saving,
             others: cfg.others.clone(),
             gone: cfg.gone.clone(),
+            gone_robot: cfg.gone_robot.clone(),
             examples: crate::libraries(),
         };
         if !cfg.flash.as_os_str().is_empty() {
@@ -188,6 +191,11 @@ impl Setup {
             setup.fills[LINUX] = setup.form_with(File::BootDirectory);
         }
         Ok(setup)
+    }
+
+    /// What to say of the remembered robot, if its description is gone.
+    pub fn gone_robot(&self) -> Option<String> {
+        self.gone_robot.as_deref().map(s::error_missing_file)
     }
 
     /// The lines of the robot picker and the chosen one.

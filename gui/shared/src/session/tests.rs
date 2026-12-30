@@ -171,7 +171,14 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
     s.advance(1);
     s.toggle();
     wait(&mut s, |s| !s.paused);
+    // Before the first run ever, until A is pressed.
+    assert!(s
+        .first_run_hint(false)
+        .is_some_and(|hint| hint.contains('A')));
+    assert_eq!(s.first_run_hint(true), None);
+    assert!(!s.ends_first_run());
     s.key(PanelKey::Start);
+    assert!(s.ends_first_run() && s.first_run_hint(false).is_none());
     s.set_speed(4);
     s.stop();
     assert!(!host.keeps_awake(Some(&s)) && !host.can_stop(Some(&s)));

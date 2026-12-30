@@ -15,7 +15,7 @@ impl Screen {
     pub(crate) fn wiring(&self, p: &mut Painter) {
         let (w, h) = (p.width(), p.height());
         drawing::wiring(
-            &mut scene_canvas::Fluent(p, self.dark()),
+            &mut scene_canvas::Fluent(p, self.dark(), self.contrast()),
             &self.sim,
             w,
             h,

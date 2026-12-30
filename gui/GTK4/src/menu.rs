@@ -280,7 +280,7 @@ fn session_actions(
         Some(Command::SessionSettings),
         Box::new(move || {
             if let Some(w) = w.upgrade() {
-                settings(&s, &w)
+                settings(&s, &w, None)
             }
         }),
     );

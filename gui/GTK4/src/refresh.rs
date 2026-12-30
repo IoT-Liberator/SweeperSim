@@ -26,6 +26,7 @@ pub(crate) struct Choices {
     drawn: u32,
     meshed: bool,
     dark: bool,
+    contrast: bool,
     pages: [Option<GString>; 3],
     narrow: bool,
     inspector: Option<(u32, f64)>,
@@ -50,6 +51,7 @@ impl Choices {
             drawn: s.drawn,
             meshed: s.mesh_frames > 0,
             dark: adw::StyleManager::default().is_dark(),
+            contrast: adw::StyleManager::default().is_high_contrast(),
             pages: [main, trace, dock],
             narrow,
             inspector: s

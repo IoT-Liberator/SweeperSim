@@ -73,6 +73,5 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 
 ## Apps
 
-- On Windows and Fedora, single items inside a drawing are not focus targets, and drawings do not change for high-contrast themes.
-- No app reads the reduced-motion setting.
+- On Windows and Fedora, single items inside a drawing are not focus targets. High contrast leaves the colours of the 3D scene as they are, and text inside drawings keeps its size.
 - Screen readers, text scaling and high contrast have no automated test.

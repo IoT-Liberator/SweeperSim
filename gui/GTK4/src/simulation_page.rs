@@ -37,9 +37,19 @@ pub(crate) struct ScenePane {
     turns: gtk::Box,
     legend: Legend,
     map_card: MapCard,
+    /// What to press before the first run.
+    hint: gtk::Label,
 }
 
 impl ScenePane {
+    /// Say what to press, or nothing.
+    pub(crate) fn tell(&self, hint: Option<String>) {
+        self.hint.set_visible(hint.is_some());
+        if let Some(hint) = hint.filter(|hint| self.hint.label() != *hint) {
+            self.hint.set_label(&hint);
+        }
+    }
+
     /// What of the controls over the scene follows the run and the view.
     pub(crate) fn refresh(&self, state: &State) {
         let Some(run) = &state.run else { return };
@@ -52,7 +62,8 @@ impl ScenePane {
             tip(check, offer.help.as_deref());
         }
         self.turns.set_visible(view.iso);
-        self.legend.show(view, self.dark());
+        let contrast = adw::StyleManager::default().is_high_contrast();
+        self.legend.show(view, self.dark(), contrast);
         self.map_card.show(run, view);
     }
 
@@ -91,10 +102,10 @@ impl Legend {
         Self { card, main, side }
     }
 
-    fn show(&self, view: SceneView, dark: bool) {
+    fn show(&self, view: SceneView, dark: bool, contrast: bool) {
         self.card.set_visible(view.main_brush || view.side_brush);
         let entry = |mark: &str, ink: Ink, words: String| {
-            let [r, g, b] = ink.rgb(dark);
+            let [r, g, b] = ink.shown(dark, contrast);
             let words = glib::markup_escape_text(&words);
             format!("<span foreground=\"#{r:02x}{g:02x}{b:02x}\">{mark}</span>  {words}")
         };
@@ -321,6 +332,21 @@ pub(crate) fn scene_view(
     overlay.add_overlay(&legend.card);
     let map_card = MapCard::new(state, win, &overlay);
     overlay.add_overlay(&scene_tools);
+    under_the_tools(&overlay, &legend.card, &scene_tools);
+    // At the right, clear of the card of the robot's map at the left.
+    let hint = label("", "title-4");
+    hint.add_css_class("card");
+    hint.add_css_class("over-scene");
+    hint.add_css_class("inset");
+    hint.set_halign(gtk::Align::End);
+    hint.set_valign(gtk::Align::End);
+    hint.set_margin_end(13);
+    hint.set_margin_bottom(13);
+    hint.set_wrap(true);
+    hint.set_max_width_chars(22);
+    hint.set_can_target(false);
+    hint.set_visible(false);
+    overlay.add_overlay(&hint);
     scene.append(&overlay);
     ScenePane {
         page,
@@ -334,6 +360,7 @@ pub(crate) fn scene_view(
         turns,
         legend,
         map_card,
+        hint,
     }
 }
 
@@ -408,6 +435,27 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
         commands,
         command_list,
     }
+}
+
+/// Where the legend and the tools are too wide to stand side by side, as with
+/// large text, the legend goes under the tools.
+fn under_the_tools(overlay: &gtk::Overlay, legend: &gtk::Box, tools: &gtk::Box) {
+    let (legend, tools) = (legend.clone(), tools.clone());
+    overlay.connect_get_child_position(move |overlay, child| {
+        if child != legend.upcast_ref::<gtk::Widget>() {
+            return None;
+        }
+        // Both measures hold the margins, 13 around each.
+        let wide = legend.measure(H, -1).1;
+        let high = legend.measure(V, -1).1;
+        let beside = wide + tools.measure(H, -1).1 <= overlay.width();
+        let top = if beside {
+            0
+        } else {
+            tools.measure(V, -1).1 - 7
+        };
+        Some(gtk::gdk::Rectangle::new(0, top, wide, high))
+    });
 }
 
 /// The long form of the label under the pointer.

@@ -219,7 +219,7 @@ impl Screen {
     ) {
         let (w, h) = (p.width(), p.height());
         drawing::logic(
-            &mut scene_canvas::Fluent(p, self.dark()),
+            &mut scene_canvas::Fluent(p, self.dark(), self.contrast()),
             lanes,
             w,
             h,

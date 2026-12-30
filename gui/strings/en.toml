@@ -212,7 +212,7 @@ options = "Scene options and scopes"
 more = "More scene controls"
 
 [scene]
-first_run = { args = { key = "str" }, text = "Press Run, then {key}", comment = "In the scene before the first run; {key} is the letter of the panel key that starts cleaning" }
+first_run = { args = { key = "str" }, text = "Press Run, then {key}", linux = "Press {key} to start cleaning", windows = "Press {key} to start cleaning", comment = "In the scene before the first run; {key} is the letter of the panel key that starts cleaning. The Linux and Windows apps start a session by themselves" }
 dock = "Dock"
 name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
 loading = "Loading the scene…"

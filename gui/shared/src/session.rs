@@ -114,6 +114,8 @@ pub struct Session {
     tracing: bool,
     /// The run has gone on once.
     begun: bool,
+    /// A has been pressed in this run.
+    pub(crate) start_pressed: bool,
     /// What the last click made of it, until the run says otherwise.
     pub paused: bool,
     /// Pauses and resumes not yet answered, and how many marks the run had
@@ -182,6 +184,7 @@ impl Session {
         let controls = run.controls();
         let consoles = Consoles {
             mcu: run.mcu_console().map(String::from),
+            processors: robot.processors.iter().map(|p| p.slot.clone()).collect(),
             ..Consoles::default()
         };
         let chosen = choices::speeds().get(speed).copied();
@@ -259,6 +262,7 @@ impl Session {
             refused: String::new(),
             tracing: true,
             begun: false,
+            start_pressed: false,
             paused: bench,
             turns: 0,
             turned: 0,
@@ -378,6 +382,7 @@ impl Session {
         if !self.parts.keys[key as usize] {
             return;
         }
+        self.start_pressed |= key == PanelKey::Start;
         self.send(Command::Input(Input::Button {
             id: key.button().into(),
             hold: KEY_HOLD,

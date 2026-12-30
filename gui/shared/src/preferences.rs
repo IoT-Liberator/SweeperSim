@@ -85,6 +85,9 @@ pub struct Preferences {
     /// installation may move, else the whole path.
     last_scene: Option<PathBuf>,
     opened: Vec<Opened>,
+    /// A has been pressed, or a robot has moved: the scene says no more what
+    /// to press.
+    pub used: bool,
     /// The robot last chosen and the files of each robot's processors.
     pub chosen: Chosen,
 }
@@ -131,12 +134,15 @@ impl Preferences {
         })
     }
     /// Note a scene that has just opened; the packaged ones are always listed.
-    pub fn remember(&mut self, path: &Path, name: Option<&str>) {
+    /// For another one, returns its whole path: a document of the person's, for
+    /// the system's recent ones.
+    pub fn remember(&mut self, path: &Path, name: Option<&str>) -> Option<PathBuf> {
         let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         let packaged = whole.strip_prefix(root().join("scenes"));
+        let ours = packaged.is_ok() || scenes().iter().any(|scene| scene.1 == path);
         self.last_scene = Some(packaged.map_or(whole.clone(), Path::to_path_buf));
         if scenes().iter().any(|scene| scene.1 == path) {
-            return;
+            return None;
         }
         let name = name.filter(|name| !name.is_empty()).map(str::to_owned);
         let name = name.unwrap_or_else(|| {
@@ -149,6 +155,7 @@ impl Preferences {
         let path = path.to_owned();
         self.opened.insert(0, Opened { path, name });
         self.opened.truncate(OPENED_LIMIT);
+        (!ours).then_some(whole)
     }
     /// Take a scene off the list; it does not open next time either.
     pub fn forget(&mut self, path: &Path) {
@@ -248,6 +255,14 @@ mod tests {
             kept.remember(Path::new(&format!("two/{n}.json")), None);
         }
         assert_eq!(listed(&kept).len(), OPENED_LIMIT);
+    }
+
+    #[test]
+    fn a_scene_of_the_person_s_is_a_recent_document_and_ours_are_not() {
+        let mut kept = Preferences::default();
+        assert_eq!(kept.remember(&scenes()[0].1, None), None);
+        let whole = std::path::absolute("one/a.json").unwrap();
+        assert_eq!(kept.remember(Path::new("one/a.json"), None), Some(whole));
     }
 
     #[test]

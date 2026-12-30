@@ -5,11 +5,13 @@ use crate::remembered::config_folder;
 use naui_winui3::IWindowNative;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
+use naui_winui3::Microsoft::UI::Xaml::{UIElement, Visibility};
 use std::path::PathBuf;
 use sweepersim_gui_shared::catalog;
 use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::settings::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Row as ProcessorRow, Setup};
+use sweepersim_gui_shared::OpenedFile;
 use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
     Foundation::HWND,
@@ -248,6 +250,9 @@ impl Screen {
         };
         let (robots, robot) = setup.robots();
         self.set_lines("Robot", 2, "", robots, robot)?;
+        let gone = setup.gone_robot();
+        self.block("RobotGone", gone.as_deref().unwrap_or(""))?;
+        self.show("RobotGone", gone.is_some())?;
         let rows = setup.rows();
         for name in ["McuKind", "ApKind"] {
             // Hiding a list closes it, so one that stays is left alone.
@@ -430,6 +435,37 @@ impl Screen {
                 Err(e) => screen.hint(&e),
             },
         );
+        Ok(())
+    }
+    /// A file dropped on the window or named on the command line. Not while
+    /// the settings are open, which it is not for.
+    pub(crate) fn open_dropped(&mut self, file: OpenedFile) -> Result<()> {
+        if get::<UIElement>(&self.root, "Setup")?.Visibility()? == Visibility::Visible {
+            return Ok(());
+        }
+        match file {
+            OpenedFile::Scene(path) => {
+                self.click("Sim")?;
+                self.open_scene_file(path);
+            }
+            OpenedFile::Robot(path) => {
+                let value = path.to_string_lossy().into_owned();
+                self.off_thread(
+                    move || catalog::read(&value).map(|()| value),
+                    |screen, read| match read {
+                        Ok(value) => {
+                            screen.click("Settings")?;
+                            screen.change(Change::RobotFile(&value))?;
+                            screen.show_setup()
+                        }
+                        Err(why) => {
+                            screen.host.problem = why;
+                            Ok(())
+                        }
+                    },
+                );
+            }
+        }
         Ok(())
     }
     /// Ask for a scene file and start a session in it.

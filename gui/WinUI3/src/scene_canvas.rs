@@ -11,7 +11,8 @@ use sweepersim_gui_shared::{
     scene_view::{Projection, SceneView},
 };
 
-pub struct Fluent<'a>(pub &'a mut Painter, pub bool);
+/// The painter, whether its window is dark and whether it asks for contrast.
+pub struct Fluent<'a>(pub &'a mut Painter, pub bool, pub bool);
 fn at(p: P) -> Point {
     Point::new(p.0, p.1)
 }
@@ -19,7 +20,7 @@ impl Fluent<'_> {
     /// The colour of an ink, with the painter's opacity set to match.
     fn color(&mut self, c: Ink) -> Color {
         self.0.set_opacity(c.alpha());
-        let [r, g, b] = c.rgb(self.1);
+        let [r, g, b] = c.shown(self.1, self.2);
         Color::rgb(r, g, b)
     }
 }
@@ -81,7 +82,7 @@ impl SceneCanvas {
         p: &mut Painter,
         s: &Session,
         mut view: SceneView,
-        dark: bool,
+        (dark, contrast): (bool, bool),
         density: f64,
     ) {
         let (w, h) = (p.width(), p.height());
@@ -164,9 +165,10 @@ impl SceneCanvas {
         }
         let solid = mesh && self.cache.is_some();
         view.solid = solid;
-        drawing::scene(&mut Fluent(p, dark), s, view, w, h, solid);
+        drawing::scene(&mut Fluent(p, dark, contrast), s, view, w, h, solid);
         if !self.error.is_empty() {
-            drawing::scene_notice(&mut Fluent(p, dark), s, view, &self.error, w, h);
+            let painter = &mut Fluent(p, dark, contrast);
+            drawing::scene_notice(painter, s, view, &self.error, w, h);
             p.set_opacity(1.);
         }
     }

@@ -39,9 +39,26 @@
                        Type="integer" Value="1" KeyPath="yes"/>
       </Component>
     </DirectoryRef>
+    <!-- "Open with" for scenes, which are JSON files. It takes .json from nobody:
+         the type is only added to the list of those that can open it. -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="OpenWith" Guid="3B9A6E42-7D1C-4F5A-9C28-E4A1B0D6F813">
+        <RegistryValue Root="HKCU" Key="Software\Classes\IoTLiberator.SweeperSim.Scene" Type="string"
+                       Value="SweeperSim scene"/>
+        <RegistryValue Root="HKCU" Key="Software\Classes\IoTLiberator.SweeperSim.Scene\DefaultIcon" Type="string"
+                       Value="[INSTALLFOLDER]SweeperSim.exe,0"/>
+        <RegistryValue Root="HKCU" Key="Software\Classes\IoTLiberator.SweeperSim.Scene\shell\open\command"
+                       Type="string" Value="&quot;[INSTALLFOLDER]SweeperSim.exe&quot; &quot;%1&quot;"/>
+        <RegistryValue Root="HKCU" Key="Software\Classes\.json\OpenWithProgids"
+                       Name="IoTLiberator.SweeperSim.Scene" Type="string" Value=""/>
+        <RegistryValue Root="HKCU" Key="Software\IoT Liberator\SweeperSim\Setup" Name="OpenWith"
+                       Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
     <Feature Id="Desktop" Title="SweeperSim" Level="1">
       <ComponentRef Id="StartMenu"/>
       <ComponentRef Id="UserPath"/>
+      <ComponentRef Id="OpenWith"/>
       <ComponentGroupRef Id="PayloadFiles"/>
     </Feature>
     <ui:WixUI Id="WixUI_Minimal"/>

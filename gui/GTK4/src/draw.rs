@@ -12,7 +12,7 @@ fn line(c: &Context, a: P, b: P) {
     c.line_to(b.0, b.1);
 }
 
-struct Cairo<'a>(&'a Context, bool);
+struct Cairo<'a>(&'a Context, bool, bool);
 const FONT: &str = "Adwaita Sans";
 
 impl Cairo<'_> {
@@ -27,7 +27,7 @@ impl Cairo<'_> {
     /// last text ended at, joins this one.
     fn begin(&self, c: Ink) {
         self.0.new_path();
-        let [r, g, b] = c.rgb(self.1).map(|n| n as f64 / 255.);
+        let [r, g, b] = c.shown(self.1, self.2).map(|n| n as f64 / 255.);
         self.0.set_source_rgba(r, g, b, c.alpha())
     }
 }
@@ -92,7 +92,8 @@ impl Surface for Cairo<'_> {
     }
 }
 fn painter(c: &Context) -> Cairo<'_> {
-    let painter = Cairo(c, adw::StyleManager::default().is_dark());
+    let style = adw::StyleManager::default();
+    let painter = Cairo(c, style.is_dark(), style.is_high_contrast());
     painter.face(FONT);
     painter
 }

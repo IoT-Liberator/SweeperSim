@@ -76,7 +76,7 @@ main.rs|Unknown option
 main.rs|Use native, bench, echo or board with a valid board configuration.
 # OpenGL.
 renderer.rs|GL program link error
-renderer.rs|vp camera transform eye paint emission metal rough textured decal
+renderer.rs|vp camera transform eye paint emission metal rough textured decal lift ground
  <Control> }
  <Alt> }
 <Control> }
@@ -145,7 +145,7 @@ RunRecording.swift|linux- .tlm
 RobotCommands.swift|Copyright
 # WinUI markup built in code.
 window.rs|Normal
-window.rs|<ListViewItem x:Name="Row " MinHeight="28"><Grid Width="226"><TextBlock x:Name="Name " Margin=" ,0,0,0" FontWeight=" " FontSize="12"/><TextBlock x:Name="Count " FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right"/></Grid></ListViewItem>
+window.rs|<ListViewItem x:Name="Row " MinHeight="28"><Grid Width="226" ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="Name " Margin=" ,0,0,0" FontWeight=" " FontSize="12" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="Count " Grid.Column="1" FontFamily="Cascadia Mono, Consolas" FontSize="12"/></Grid></ListViewItem>
 window.rs|<ComboBoxItem x:Name="Lane "/>
 panels.rs|Lane 
 # The name GDK has for the right arrow key.

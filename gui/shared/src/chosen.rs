@@ -124,11 +124,13 @@ impl Chosen {
             others.or_insert_with(|| files.clone());
         }
         cfg.gone.clone_from(&self.gone);
-        // A description of the person's own that is gone cannot be shown.
-        let robot = self
-            .robot
-            .as_ref()
-            .filter(|robot| untouched(running) && !self.gone.contains(Path::new(robot.as_str())));
+        // A description of the person's own that is gone cannot be shown: it is
+        // named instead.
+        let last = self.robot.as_ref().filter(|_| untouched(running));
+        cfg.gone_robot = last
+            .filter(|robot| self.gone.contains(Path::new(robot.as_str())))
+            .cloned();
+        let robot = last.filter(|_| cfg.gone_robot.is_none());
         if let Some(robot) = robot {
             cfg.robot.clone_from(robot);
             let files = self.files.get(robot).cloned().unwrap_or_default();
@@ -163,5 +165,34 @@ impl Chosen {
             // What cannot be read now is said when it is chosen.
             let _ = crate::catalog::read(robot);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remembered_description_that_is_gone_is_named_in_the_form() {
+        let lost = "no-such-folder/robot.sdf";
+        let mut chosen = Chosen {
+            robot: Some(lost.into()),
+            ..Chosen::default()
+        };
+        chosen.look();
+        let started = Settings::default_scene();
+        let form = chosen.form(&started);
+        assert_eq!(form.robot, "");
+        let setup = crate::setup::Setup::new(&form).unwrap();
+        assert_eq!(
+            setup.gone_robot(),
+            Some(crate::strings::error_missing_file(lost))
+        );
+        // A run started with a robot of its own says nothing of it.
+        let other = Settings {
+            robot: "switchbot_k10_plus".into(),
+            ..started
+        };
+        assert_eq!(chosen.form(&other).gone_robot, None);
     }
 }

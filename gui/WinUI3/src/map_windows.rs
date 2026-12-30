@@ -90,7 +90,7 @@ impl Screen {
         let chosen = selected(&window.root, "Choice")?;
         let (w, h) = (p.width(), p.height());
         let dark = self.dark();
-        let canvas = &mut crate::scene_canvas::Fluent(p, dark);
+        let canvas = &mut crate::scene_canvas::Fluent(p, dark, self.contrast());
         if lidar_scope {
             let range = choices::lidar_scope_ranges()[chosen];
             sweepersim_gui_shared::drawing::lidar_scope(canvas, &self.sim, w, h, range);

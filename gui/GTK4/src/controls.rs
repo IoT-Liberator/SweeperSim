@@ -117,6 +117,8 @@ struct Processors {
     /// Set while the widgets follow the setup, whose signals mean nothing then.
     updating: Rc<Cell<bool>>,
     robot: gtk::DropDown,
+    /// The remembered robot whose description is gone.
+    gone: gtk::Label,
     note: gtk::Label,
     pickers: [(gtk::Label, gtk::DropDown); 2],
     /// The lines last drawn: of the two processors, then of the robot list.
@@ -147,6 +149,10 @@ impl Processors {
         robot.set_hexpand(true);
         robot_row.append(&robot);
         form.append(&robot_row);
+        let gone = label("", "warning");
+        gone.set_wrap(true);
+        gone.set_visible(false);
+        form.append(&gone);
         form.append(&label(&s::settings_processors_heading(), "heading"));
         let note = label("", "caption");
         note.set_wrap(true);
@@ -201,6 +207,7 @@ impl Processors {
             setup: Default::default(),
             updating: Default::default(),
             robot,
+            gone,
             note,
             pickers,
             drawn: Default::default(),
@@ -350,6 +357,9 @@ impl Processors {
         let mut drawn = self.drawn.borrow_mut();
         let (lines, chosen) = setup.robots();
         set_lines(&self.robot, &mut drawn[2], lines, chosen);
+        let gone = setup.gone_robot();
+        self.gone.set_label(gone.as_deref().unwrap_or(""));
+        self.gone.set_visible(gone.is_some());
         let mut rows = setup.rows().into_iter();
         self.note.set_label(setup.libraries_only().unwrap_or(""));
         self.note.set_visible(setup.libraries_only().is_some());
@@ -497,7 +507,9 @@ fn link_house(house: &gtk::DropDown, scene: &adw::EntryRow) {
     });
 }
 
-pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
+/// The session settings, with the robot of the description `robot` chosen
+/// where one is given.
+pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow, robot: Option<&str>) {
     // The robots are read with the first session; the form lists them.
     if !catalog::ready() {
         return;
@@ -573,6 +585,9 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
         })
     };
     fill(&st.borrow().host.form());
+    if let Some(robot) = robot {
+        processors.change(Change::RobotFile(robot));
+    }
     let get = Rc::new(move || {
         let mut cfg = Settings {
             scene: PathBuf::from(scene.text().trim()),

@@ -33,8 +33,8 @@ pub(crate) struct Choices {
     /// A session is starting, or one failed to.
     standing: (bool, bool),
     can_stop: bool,
-    /// The window's size and theme.
-    frame: (u64, u64, bool),
+    /// The window's size, theme and contrast.
+    frame: (u64, u64, bool, bool),
     /// The main window and those beside it that are on the screen.
     seen: [bool; 5],
     /// Where the consoles are scrolled to.
@@ -99,6 +99,7 @@ impl Screen {
                 self.root.ActualWidth()?.to_bits(),
                 self.root.ActualHeight()?.to_bits(),
                 self.dark(),
+                self.contrast(),
             ),
             seen: self.seen(),
             consoles: [scrolled("LinuxScroll")?, scrolled("StmScroll")?],
