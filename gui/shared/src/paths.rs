@@ -15,21 +15,15 @@ pub struct Places {
     pub recordings: Recordings,
 }
 
-/// Where the files go of a run that no recording was chosen for, and what of
-/// them stays.
+/// Where the app records the runs that no file was chosen for, of which the
+/// newest ten stay, and what it records of them.
 #[derive(Clone, Debug)]
 pub struct Recordings {
     pub folder: PathBuf,
-    pub keep: Keep,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Keep {
-    /// The events of the newest this many runs. A run goes on without its file.
-    Newest(usize),
-    /// The events and the telemetry of every run but a bench's, and no run
-    /// without them.
-    All,
+    /// The telemetry and beside it the events, and no run without them, as
+    /// the macOS app records; else the events alone, which a run goes on
+    /// without.
+    pub telemetry: bool,
 }
 
 static PLACES: OnceLock<Places> = OnceLock::new();
@@ -102,39 +96,38 @@ thread_local! {
     static KEPT_BY_TEST: std::cell::RefCell<Option<Recordings>> = Default::default();
 }
 
-/// Keep all recordings in `folder` until the thread of the test ends.
+/// Record telemetry in `folder` until the thread of the test ends.
 #[cfg(test)]
-pub(crate) fn keep_all_in(folder: &Path) {
+pub(crate) fn keep_telemetry_in(folder: &Path) {
     KEPT_BY_TEST.set(Some(Recordings {
         folder: folder.to_owned(),
-        keep: Keep::All,
+        telemetry: true,
     }));
 }
 
-/// What the app set; else the newest few logs in `SWEEPERSIM_RECORDINGS_DIR`,
-/// else in the user's application data.
+/// What the app set; else the events, in `SWEEPERSIM_RECORDINGS_DIR` or else in
+/// the user's application data.
 pub(crate) fn recordings() -> Recordings {
     let set = |name| {
         std::env::var_os(name)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    // An hour's run fills some 100 MB.
-    let newest = |folder| Recordings {
+    let events = |folder| Recordings {
         folder,
-        keep: Keep::Newest(10),
+        telemetry: false,
     };
     #[cfg(test)]
     if let Some(kept) = KEPT_BY_TEST.with_borrow(Clone::clone) {
         return kept;
     }
     if cfg!(test) {
-        return newest(std::env::temp_dir().join("sweepersim-test-recordings"));
+        return events(std::env::temp_dir().join("sweepersim-test-recordings"));
     }
     if let Some(places) = places() {
         return places.recordings.clone();
     }
-    newest(set("SWEEPERSIM_RECORDINGS_DIR").unwrap_or_else(|| {
+    events(set("SWEEPERSIM_RECORDINGS_DIR").unwrap_or_else(|| {
         let data = if cfg!(windows) {
             set("LOCALAPPDATA")
         } else {

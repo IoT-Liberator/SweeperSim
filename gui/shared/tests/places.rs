@@ -3,7 +3,7 @@
 //! does. The places are the process's, so this test is a program of its own.
 use std::{fs, path::PathBuf, thread, time::Duration};
 use sweepersim_gui_shared::{
-    library, scenes, set_places, viewer, Keep, Places, Recordings, Session, Settings,
+    library, scenes, set_places, viewer, Places, Recordings, Session, Settings,
 };
 
 #[path = "../../../crates/engine/tests/common/files.rs"]
@@ -24,7 +24,7 @@ fn the_files_are_taken_from_where_the_app_says() {
         libraries: libraries.clone(),
         recordings: Recordings {
             folder: recordings.clone(),
-            keep: Keep::Newest(10),
+            telemetry: false,
         },
     });
     assert!(scenes()

@@ -124,7 +124,7 @@ mod tests {
             libraries: bundle.join("Frameworks"),
             recordings: crate::Recordings {
                 folder: "recordings".into(),
-                keep: crate::Keep::All,
+                telemetry: true,
             },
         }));
         let libraries = bundle.join("Frameworks");

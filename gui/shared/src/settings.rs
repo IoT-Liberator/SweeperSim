@@ -3,7 +3,7 @@
 use crate::chosen::Files;
 use crate::setup::File;
 use crate::strings as s;
-use crate::{err, example, library, recording, root, Keep, Result};
+use crate::{err, example, library, recording, root, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -50,10 +50,10 @@ pub struct Settings {
     #[serde(skip)]
     pub offer: bool,
 }
-/// Every run is recorded, so none needs a chosen file for what only a
-/// recording holds.
-fn all_recorded() -> bool {
-    crate::paths::recordings().keep == Keep::All
+/// The app records the telemetry of every run by itself, so what only a
+/// telemetry file holds needs no chosen one.
+fn own_telemetry() -> bool {
+    crate::paths::recordings().telemetry
 }
 /// The scenes that ship with the simulator, each with its title, the default
 /// first.
@@ -212,11 +212,11 @@ impl Settings {
 }
 impl Settings {
     /// Recordings and scheduled commands are per-run options; the electrical
-    /// channels stay chosen where every run is recorded.
+    /// channels stay chosen where the app's own recording holds them.
     pub fn repeat(&self) -> Self {
         Self {
             record: Default::default(),
-            power: self.power && all_recorded(),
+            power: self.power && own_telemetry(),
             start_at: None,
             ..self.clone()
         }
@@ -267,7 +267,7 @@ impl Settings {
         if !self.bench() && !self.board() && !libraries {
             return Err(s::error_no_libraries());
         }
-        if self.power && (!self.board() || self.record.as_os_str().is_empty() && !all_recorded()) {
+        if self.power && (!self.board() || self.record.as_os_str().is_empty() && !own_telemetry()) {
             return Err(s::error_power_needs_record());
         }
         if self.bench() && !self.record.as_os_str().is_empty() {

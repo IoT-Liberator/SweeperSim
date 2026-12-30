@@ -181,57 +181,105 @@ fn rights(file: &std::path::Path) -> u32 {
     fs::metadata(file).unwrap().permissions().mode() & 0o777
 }
 
+/// The names in `folder`, in order.
+fn names(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The recording of a run of `cfg` that started, and the names of its files.
+fn recorded(folder: &std::path::Path, cfg: &Settings) -> (Capture, Vec<String>) {
+    let before = names(folder);
+    let (mut capture, _) = Capture::create(cfg).unwrap();
+    let new = names(folder)
+        .into_iter()
+        .filter(|name| !before.contains(name))
+        .collect();
+    capture.run_started();
+    (capture, new)
+}
+
 #[test]
-fn where_all_runs_are_kept_each_has_its_two_files_for_the_owner_alone() {
+fn of_the_recordings_the_app_names_those_of_the_newest_ten_runs_stay() {
     let dir = Scratch::new();
     let folder = dir.file("recordings");
-    crate::paths::keep_all_in(&folder);
-    for _ in 0..11 {
-        let (mut capture, record) = Capture::create(&libraries()).unwrap();
-        assert!(record.is_some());
-        capture.started = true;
+    fs::create_dir(&folder).unwrap();
+    crate::paths::keep_telemetry_in(&folder);
+    // Older than every run, and named by a person.
+    let named = [
+        "kitchen.jsonl",
+        "kitchen.tlm",
+        "linux-hall.tlm",
+        "run-hall.jsonl",
+    ];
+    for name in named {
+        let file = fs::File::create(folder.join(name)).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH).unwrap();
     }
-    let files: Vec<_> = fs::read_dir(&folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
+    // Still open, as in another copy of the app.
+    let (open, held) = recorded(&folder, &libraries());
+    assert_eq!(held.len(), 2, "{held:?}");
+    let runs: Vec<_> = (0..11)
+        .map(|_| {
+            thread::sleep(Duration::from_millis(20));
+            recorded(&folder, &libraries()).1
+        })
         .collect();
-    for kind in ["tlm", "jsonl"] {
-        let of_the_kind = files.iter().filter(|file| {
-            let name = file.file_name().unwrap().to_string_lossy();
-            name.starts_with("linux-") && file.extension().is_some_and(|k| k == kind)
-        });
-        assert_eq!(of_the_kind.count(), 11, "{kind}: {files:?}");
+    let there = |files: &[String]| files.iter().filter(|f| folder.join(f).exists()).count();
+    assert_eq!(there(&runs[0]), 0, "both files of the oldest go");
+    for files in runs[1..].iter().chain([&held]) {
+        assert_eq!(there(files), 2, "{files:?}");
     }
     #[cfg(unix)]
-    {
-        assert_eq!(rights(&folder), 0o700);
-        for file in &files {
-            assert_eq!(rights(file), 0o600, "{file:?}");
-        }
+    for file in &held {
+        assert_eq!(rights(&folder.join(file)), 0o600, "{file}");
     }
+    drop(open);
+    recorded(&folder, &libraries());
+    assert_eq!(there(&held), 0, "let go, it goes as the oldest");
+    assert_eq!(names(&folder).len(), 2 * 10 + named.len());
+    assert!(named.iter().all(|name| folder.join(name).exists()));
 
+    // A file the person chooses is theirs, though in that folder.
+    let chosen = Settings {
+        record: folder.join("mine.tlm"),
+        ..libraries()
+    };
+    recorded(&folder, &chosen);
+    assert_eq!(names(&folder).len(), 2 * 11 + named.len());
+}
+
+#[test]
+fn a_run_records_into_the_apps_folder_or_does_not_start() {
+    let dir = Scratch::new();
+    let folder = dir.file("recordings");
+    crate::paths::keep_telemetry_in(&folder);
     let mut s = Session::start(libraries()).unwrap();
     let log = s.log_file().unwrap();
     assert!(log.starts_with(&folder), "{log:?}");
+    #[cfg(unix)]
+    assert_eq!(rights(&folder), 0o700);
     wait(&mut s, |s| s.live.sequence > 0);
     end(&mut s);
     assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
     s.verify_recording(false).unwrap();
 
-    // Without its files there is no run.
     let taken = dir.file("taken");
     fs::write(&taken, "").unwrap();
-    crate::paths::keep_all_in(&taken);
+    crate::paths::keep_telemetry_in(&taken);
     let refused = Session::start(libraries()).err().unwrap();
     assert!(refused.contains("taken"), "{refused}");
 }
 
 #[test]
 fn a_log_nobody_asked_for_is_for_the_owner_alone() {
-    let (mut capture, _) = Capture::create(&libraries()).unwrap();
+    let (capture, _) = Capture::create(&libraries()).unwrap();
     #[cfg(unix)]
     assert_eq!(rights(&capture.events_path().unwrap()), 0o600);
-    capture.started = false;
 }
 
 /// Nothing is copied while the view does not show it, and all of it comes when
@@ -294,7 +342,7 @@ fn a_board_of_register_libraries_takes_console_text_and_stops() {
 }
 
 #[test]
-fn where_all_runs_are_kept_the_power_channels_need_no_chosen_file_and_stay() {
+fn the_apps_own_telemetry_takes_the_power_channels_and_keeps_them() {
     let cfg = in_room(Settings {
         linux_library: true,
         nav: built("s50_ap_registers"),
@@ -304,7 +352,7 @@ fn where_all_runs_are_kept_the_power_channels_need_no_chosen_file_and_stay() {
     });
     assert!(cfg.check().is_err() && !cfg.repeat().power);
     let dir = Scratch::new();
-    crate::paths::keep_all_in(&dir.file("recordings"));
+    crate::paths::keep_telemetry_in(&dir.file("recordings"));
     cfg.check().unwrap();
     // As Reset asks for it again.
     let again = cfg.repeat();
