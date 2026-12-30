@@ -351,7 +351,7 @@ private struct LatestTransfers: View {
     return VStack(alignment: .leading, spacing: 4) {
       PanelHeader(title: L.mcuLatestTitle) { EmptyView() }
       if lines.isEmpty {
-        Text(L.mcuLatestWaiting).font(.callout).foregroundStyle(.secondary)
+        Text(run.hasAnalyzer ? L.mcuLatestWaiting : L.statusNotSimulated).font(.callout).foregroundStyle(.secondary)
       }
       ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
         Text(line).font(.system(.subheadline, design: .monospaced))
