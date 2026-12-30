@@ -145,8 +145,11 @@ put() { plutil -insert "$1" -string "$2" "$plist"; }
 put CFBundleExecutable SweeperSim
 put CFBundleIdentifier "$bundle_id"
 put CFBundleName "$name"
-put CFBundleShortVersionString "$(cat VERSION)"
-put CFBundleVersion 1
+version=$(cat VERSION)
+put CFBundleShortVersionString "$version"
+# The build number: it grows with the version, and one commit gives one number.
+IFS=. read -r major minor patch <<<"$version"
+put CFBundleVersion $((major * 1000000 + minor * 1000 + patch))
 put CFBundlePackageType APPL
 put CFBundleIconFile AppIcon-macOS
 put CFBundleIconName AppIcon-macOS
