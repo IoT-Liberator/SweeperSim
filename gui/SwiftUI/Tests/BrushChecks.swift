@@ -5,7 +5,7 @@ import simd
 extension SessionChecks {
   /// The live view's swept sections, coverage masks and materials, without
   /// a graphics device, renderer or reference image.
-  @MainActor static func checkBrushes(runtime: URL) throws {
+  @MainActor static func checkBrushes(runtime: URL) async throws {
     typealias P = SIMD3<Double>
     func near(_ a: P, _ b: P) { precondition(simd_distance(a, b) < 1e-8, "\(a) vs \(b)") }
     func pose(_ t: Double, _ x: Double, yaw: Double = 0) -> BrushTruth {
@@ -108,7 +108,7 @@ extension SessionChecks {
     let hubs = models.reduce(0) { $0 + $1.sides.count }
     print("BRUSH_GEOMETRY_OK \(models.count) models, \(hubs) hubs, widths and offsets, pivot, independent drives")
 
-    let run = RobotRun()
+    let run = try await RobotRun.open()
     let layer = run.brushes, floor = layer.roller
     let a = P(0.25, 0.25, 0.35), b = P(0.25, 0.5, 0.35)
     let c = P(0.75, 0.5, 0.35), d = P(0.75, 0.25, 0.35)

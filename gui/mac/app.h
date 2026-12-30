@@ -29,8 +29,12 @@ typedef struct sweepersim_job sweepersim_job;
 /* config_json: {"resources": the folder with scenes, robots and Viewer,
    "libraries": the folder of the example libraries, the ARM emulator and its
    shims, "recordings": where runs without a chosen file are recorded, of
-   which the newest ten stay, "language": a locale name}. The folders of the
-   first successful call hold for the process. On success *app is the handle
+   which the newest ten stay, "language": a locale name}. It may also have
+   "preferences": the folder where the robot and files last chosen
+   (preferences.json) and the saved board paths (board.json) are kept, none
+   without it; "robot": what --robot named; "flash" and "boot": the images a
+   build of one's own brings. The folders of the first successful call hold for
+   the process. On success *app is the handle
    and `refusal` gets no bytes; else *app is NULL. */
 int32_t sweepersim_app_open_v1(const char *config_json, sweepersim_app **app,
     sweepersim_write refusal, void *user);
@@ -97,6 +101,9 @@ typedef struct {
 void sweepersim_app_poll_v1(sweepersim_app *, sweepersim_app_state *state);
 
 /* One of:
+     {"run": scene}  start with the choices applied, in this scene, and
+                remember them; refused where a needed file is empty
+     {"form": change}  the session screen; see below
      {"start": {"robot", "scene", "flash", "boot", "kernel", "linux_image",
                 "linux_library", "map_saving", "whole", "mcu", "nav",
                 "record", "power"}}   each may be left out; ends what goes on
@@ -115,6 +122,17 @@ void sweepersim_app_poll_v1(sweepersim_app *, sweepersim_app_state *state);
      {"type": "a line for the Linux console"}
      {"wants": {"transfers", "cloud", "power": bool}}
                 what is on screen, so that the run gives it; all false at first
+   A change of the form is one of:
+     "open"     a new draft of the choices for the next run
+     "apply"    the draft becomes them
+     {"robot": line}, {"robot_file": path}  the latter after its "read_robot" job
+     {"processor": [row, option]}, {"whole_robot": bool},
+     {"library_board": bool}, {"map_saving": bool}, {"power": bool}
+     {"record": path, or empty}
+     {"file": [field, path]}, {"back": field}  put its default back
+     {"loaded": text}  what the "load" job of the board paths has given
+   A field is "robot_library", "mcu_library", "navigation_library",
+   "mcu_image", "boot_directory", "kernel" or "linux_image".
    A refusal is of the action or its arguments: what the run refuses comes
    later, in "said". Ends every loan. */
 int32_t sweepersim_app_do_v1(sweepersim_app *, const char *action_json,
@@ -170,6 +188,19 @@ uint32_t sweepersim_app_transfers_v1(sweepersim_app *, uint32_t channel,
    "mcu_console", "logic_analyzer", "robot_map", "console_input", "keys": [id],
    "keys_on_robot", "removable": [{"id", "fitted", "enabled"}]} or null without
    a run}, as the last poll found it.
+   "form": the draft: {"robots": [titles], "robot": line, "gone_robot" and
+   "libraries_only": sentence or null, "rows": [{"motion", "title", "options",
+   "selected"}], "files": [{"file", "title", "row", "path", "value": what the
+   field shows, "warning" and "back": text or null, "directory", "library"}],
+   "whole_robot", "map_saving", "library_board": bool or null where it is not
+   offered, "board", "bench", "record", "power", "refusal": why a run cannot
+   start, or null}.
+   "chosen": the choices for the next run: {"robot": as --robot takes it,
+   "board": on an emulated board or the bench, "linux": its
+   Linux side is emulated, "bench", "local_mcu": the motor controller is a
+   library, "motor_controller", "logic_analyzer", "robot_map",
+   "console_input", "mcu_file": name or null, "power", "revision": counts the
+   choices that differ from the ones before}.
    {"console": {"linux": bool, "after": total}}: {"total": lines ended since the
    start, "lines": those after `after` that are kept, "waiting": the line not
    yet ended, or null}; after 0 for a run not read yet. */
@@ -189,11 +220,16 @@ int32_t sweepersim_watch_truth_v1(const sweepersim_watch *, uint64_t *run,
     sweepersim_truth_v1 *out);
 void sweepersim_watch_free_v1(sweepersim_watch *);
 
-/* An export as CSV: "scan", or {"transfers": {"mcu": bool, "linux": bool,
-   "tick": up to here}}. The main thread takes a copy of what it needs; NULL
-   without a run or for another text. */
+/* Work that reads or writes files. One of: an export as CSV, "scan" or
+   {"transfers": {"mcu": bool, "linux": bool, "tick": up to here}};
+   {"read_robot": path} of a description, before the form chooses it;
+   {"board": "present"|"load"|"remove"|{"save": {"scene": path}}}, the saved
+   paths. The main thread takes a copy of what it needs; NULL where there is
+   nothing to take, as an export without a run, or for another text. */
 sweepersim_job *sweepersim_app_job_v1(sweepersim_app *, const char *job_json);
-/* Any thread. Writes the text and frees the job. */
+/* Any thread. Writes the text, or why there is none with status 1, and frees
+   the job. "present" gives "true" or "false"; "load" gives the text of
+   {"loaded"}, with its "scene". */
 int32_t sweepersim_job_finish_v1(sweepersim_job *, sweepersim_write out, void *user);
 
 /* Frees the handle. A run that still goes on is told to stop and not waited

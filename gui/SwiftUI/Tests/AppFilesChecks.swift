@@ -103,24 +103,46 @@ extension SessionChecks {
   /// The robot and its files come back; what is gone is named, not opened.
   @MainActor private static func checkLastSession(in folder: URL) async throws {
     let fm = FileManager.default
-    let bundled = BundledImages(firmware: nil, linuxRoot: nil, frameworks: nil)
-    let kept = folder.appendingPathComponent("last-session.json")
-    precondition(LastSession.read(from: kept) == nil)
+    var places = AppPlaces.override!
+    places.preferences = folder.appendingPathComponent("remembered")
+    let scene = URL(fileURLWithPath: "crates/engine/tests/fixtures/room.json").standardizedFileURL
+    let bundled = BundledImages(firmware: nil, linuxRoot: nil)
+    func open() async throws -> RobotRun { try await RobotRun.open(bundled: bundled, places: places) }
+    /// Start what `run` has chosen, and close it, which writes what it keeps.
+    func started(_ run: RobotRun) async {
+      run.start(in: scene)
+      await finish(run)
+      run.handle.close()
+    }
 
-    let other = RobotChoice.all[1]
+    let first = try await open()
+    precondition(first.robot.value == "roborock_s50", "nothing is remembered yet")
     let library = folder.appendingPathComponent("own.dylib")
-    var setup = SessionSetup(robot: other, bundled: bundled)
-    setup[chosen: .mcuLibrary] = library
-    await LastSession.keep(setup, in: kept).value
-    let again = LastSession.read(from: kept)!.setup(bundled: bundled)!
-    precondition(again.robot == other && again[chosen: .mcuLibrary] == library)
-    precondition(LastSession.gone([library.path, kept.path]) == [library.path])
+    try first.setUp {
+      try $0.pickRobot(1)
+      try $0.changeForm(["whole_robot": false])
+      try $0.give("navigation_library", library)
+      try $0.give("mcu_library", library)
+    }
+    precondition(first.form?.refusal == nil, first.form?.refusal ?? "")
+    let other = first.robot
+    await started(first)
+
+    let again = try await open()
+    precondition(again.robot == other && !again.running)
+    try again.changeForm("open")
+    precondition(again.field("navigation_library")?.path == library.path)
+    precondition(again.field("navigation_library")?.warning == L.errorMissingFile(file: library.path))
 
     let own = folder.appendingPathComponent("mine.sdf")
     try fm.copyItem(at: RobotRecord.first.description, to: own)
-    await LastSession.keep(SessionSetup(robot: .resolve(own.path), bundled: bundled), in: kept).value
+    try again.setUp { try $0.pickRobot(file: own) }
+    await started(again)
     try fm.removeItem(at: own)
-    let lost = LastSession.read(from: kept)!
-    precondition(lost.goneRobot == own.path && lost.setup(bundled: bundled) == nil)
+    let lost = try await open()
+    try lost.changeForm("open")
+    precondition(lost.form?.goneRobot == L.errorMissingFile(file: own.path), lost.form?.goneRobot ?? "no word")
+    precondition(lost.robot.value == "roborock_s50")
+    lost.handle.close()
   }
 }

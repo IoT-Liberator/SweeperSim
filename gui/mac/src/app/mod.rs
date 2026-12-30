@@ -3,6 +3,7 @@
 //! which belongs to the main thread.
 mod actions;
 mod exports;
+mod form;
 mod rows;
 mod said;
 mod state;
@@ -11,6 +12,7 @@ mod tests;
 mod watch;
 
 use crate::abi::{status, text, Write};
+use form::Form;
 use rows::Gap;
 use said::Said;
 use serde::Deserialize;
@@ -22,6 +24,7 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
+    preferences::{Preferences, Saver},
     set_places, strings, Places, Recordings, Session, SessionHost, Settings,
 };
 
@@ -39,6 +42,17 @@ pub struct App {
     gaps: Vec<Gap>,
     /// What the revisions of the handle's own counting were counted from.
     seen: state::Seen,
+    /// The choices for the next run, and the session screen's draft of them.
+    applied: Form,
+    draft: Form,
+    /// Counts the choices that differ from the ones before.
+    revision: u64,
+    /// The remembered robot that is gone is still to be named.
+    gone_robot: bool,
+    /// What is remembered, with the thread that writes it.
+    kept: Option<(Preferences, Saver)>,
+    /// The app's folder for what it keeps.
+    folder: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -48,21 +62,69 @@ struct Config {
     libraries: PathBuf,
     recordings: PathBuf,
     language: String,
+    /// Where the robot and files last chosen and the board paths are kept;
+    /// none keeps none.
+    #[serde(default)]
+    preferences: Option<PathBuf>,
+    /// What `--robot` named.
+    #[serde(default)]
+    robot: String,
+    /// The images a build of one's own brings.
+    #[serde(default)]
+    flash: PathBuf,
+    #[serde(default)]
+    boot: PathBuf,
+}
+
+/// The settings the app starts with: what `--robot` names, else what was last
+/// chosen, else the images of the build where it brings both, else the
+/// examples. It reads the robots.
+fn first(config: &Config, kept: Option<&Preferences>) -> Settings {
+    let base = Settings {
+        robot: config.robot.clone(),
+        ..Settings::default()
+    };
+    let chosen = kept.map(|kept| &kept.chosen);
+    let mut cfg = chosen.map_or_else(|| base.clone(), |chosen| chosen.form(&base));
+    let remembered = base.robot.is_empty() && chosen.is_some_and(|chosen| chosen.remembers());
+    let images = !config.flash.as_os_str().is_empty() && !config.boot.as_os_str().is_empty();
+    if images && !remembered {
+        cfg.flash = config.flash.clone();
+        cfg.boot = config.boot.clone();
+    }
+    cfg.offer = true;
+    cfg.fill_offered();
+    cfg
 }
 
 impl App {
     fn new(config: Config) -> Self {
         set_places(Places {
-            resources: config.resources,
-            libraries: config.libraries,
+            resources: config.resources.clone(),
+            libraries: config.libraries.clone(),
             recordings: Recordings {
-                folder: config.recordings,
+                folder: config.recordings.clone(),
                 telemetry: true,
             },
         });
         strings::set_language(&config.language);
+        let kept = config.preferences.as_deref().map(|folder| {
+            let file = Preferences::file_in(folder);
+            (Preferences::load(&file), Saver::new(file))
+        });
+        let applied = Form::or_default(&first(&config, kept.as_ref().map(|kept| &kept.0)));
+        let mut host = SessionHost::new(Settings::default()).without_mesh();
+        if let Some((kept, _)) = &kept {
+            host.chosen = kept.chosen.clone();
+        }
         let mut app = Self {
-            host: SessionHost::new(Settings::default()).without_mesh(),
+            host,
+            draft: applied.clone(),
+            applied,
+            revision: 0,
+            gone_robot: true,
+            kept,
+            folder: config.preferences,
             run: None,
             runs: 0,
             wants: Default::default(),

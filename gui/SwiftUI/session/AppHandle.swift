@@ -11,6 +11,9 @@ struct AppPlaces: Sendable {
   var libraries: URL
   /// Where runs without a chosen file are recorded.
   var recordings: URL
+  /// Where the robot and files last chosen and the saved board paths are
+  /// kept; nil keeps none.
+  var preferences: URL?
 
   /// What the checks set in place of the bundle's. The folders of the first
   /// open hold for the process.
@@ -23,7 +26,8 @@ struct AppPlaces: Sendable {
     }
     return AppPlaces(
       library: frameworks.appendingPathComponent("libsweepersim_mac.dylib"), resources: resources,
-      libraries: frameworks, recordings: try Recordings.directory())
+      libraries: frameworks, recordings: try Recordings.directory(),
+      preferences: try Recordings.appFolder())
   }
 }
 
@@ -107,15 +111,21 @@ private struct AppCalls: Sendable {
 
   deinit { if let handle { calls.free(handle) } }
 
-  /// Open it off the main thread.
-  static func open(_ places: AppPlaces) async throws -> AppHandle {
+  /// Open it off the main thread; it reads the robots. `robot` is what
+  /// `--robot` named.
+  static func open(_ places: AppPlaces, robot: String?, bundled: BundledImages) async throws -> AppHandle {
     let language = Bundle.main.preferredLocalizations.first ?? "en"
     let opened = try await Task.detached(priority: .userInitiated) { () -> Opened in
       let calls = try AppCalls(library: places.library)
-      let config = try JSONSerialization.data(withJSONObject: [
+      var told = [
         "resources": places.resources.path, "libraries": places.libraries.path,
         "recordings": places.recordings.path, "language": language,
-      ])
+      ]
+      told["preferences"] = places.preferences?.path
+      told["robot"] = robot
+      told["flash"] = bundled.firmware
+      told["boot"] = bundled.linuxRoot
+      let config = try JSONSerialization.data(withJSONObject: told)
       var made: OpaquePointer?
       let (status, why) = AppCalls.answer { out, user in
         String(decoding: config, as: UTF8.self).withCString { calls.open($0, &made, out, user) }
@@ -148,13 +158,16 @@ private struct AppCalls: Sendable {
     guard status == 0 else { throw AppRefusal(String(decoding: why, as: UTF8.self)) }
   }
 
-  func read<T: Decodable>(_ type: T.Type, _ what: Any) -> T? {
+  /// `plain`: the keys are taken as they are spelled.
+  func read<T: Decodable>(_ type: T.Type, _ what: Any, plain: Bool = true) -> T? {
     guard let handle, let json = try? JSONSerialization.data(withJSONObject: what, options: .fragmentsAllowed)
     else { return nil }
     let (status, said) = AppCalls.answer { out, user in
       String(decoding: json, as: UTF8.self).withCString { calls.read(handle, $0, out, user) }
     }
-    return status == 0 ? try? JSONDecoder().decode(type, from: said) : nil
+    let decoder = JSONDecoder()
+    if !plain { decoder.keyDecodingStrategy = .convertFromSnakeCase }
+    return status == 0 ? try? decoder.decode(type, from: said) : nil
   }
 
   /// A copy of the rows of `kind` from the index `from` on, `Row` being the
@@ -190,7 +203,8 @@ private struct AppCalls: Sendable {
     handle.flatMap(calls.watch).map { TruthWatch(calls: calls, watch: $0) }
   }
 
-  /// A CSV export: a copy of what it needs, to be written out on any thread.
+  /// Work on files (`app.h`): a copy of what it needs, to be finished on any
+  /// thread.
   func job(_ what: Any) -> AppJob? {
     guard let handle, let json = try? JSONSerialization.data(withJSONObject: what, options: .fragmentsAllowed)
     else { return nil }
@@ -219,8 +233,8 @@ final class TruthWatch: TruePlace, @unchecked Sendable {
   }
 }
 
-/// An export taken on the main thread. It owns its copy of the rows, which one
-/// thread writes out, once.
+/// Work taken on the main thread. It owns its copy, which one thread finishes,
+/// once.
 final class AppJob: @unchecked Sendable {
   private let calls: AppCalls
   private var job: OpaquePointer?
@@ -231,10 +245,14 @@ final class AppJob: @unchecked Sendable {
 
   deinit { _ = finish() }
 
-  func finish() -> String? {
-    guard let taken = job else { return nil }
+  func finish() -> String? { try? result().get() }
+
+  /// The text, or why there is none.
+  func result() -> Result<String, AppRefusal> {
+    guard let taken = job else { return .failure(AppRefusal("")) }
     job = nil
-    let (status, text) = AppCalls.answer { calls.finish(taken, $0, $1) }
-    return status == 0 ? String(decoding: text, as: UTF8.self) : nil
+    let (status, said) = AppCalls.answer { calls.finish(taken, $0, $1) }
+    let text = String(decoding: said, as: UTF8.self)
+    return status == 0 ? .success(text) : .failure(AppRefusal(text))
   }
 }

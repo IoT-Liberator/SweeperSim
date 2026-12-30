@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the window tells the app: `sweepersim_app_do_v1`.
-use super::{handle, said::removable, App};
+use super::{form::FormChange, handle, said::removable, App};
 use crate::abi::{status, text, Write};
 use serde::Deserialize;
 use std::{
@@ -62,6 +62,9 @@ impl From<Start> for Settings {
 #[serde(rename_all = "snake_case")]
 enum Action {
     Start(Box<Start>),
+    /// Start with the choices applied, in this scene.
+    Run(PathBuf),
+    Form(FormChange),
     Play,
     Stop,
     Again,
@@ -86,7 +89,46 @@ enum Goal {
 }
 
 impl App {
+    /// Change the draft of the session screen, or what it is a draft of.
+    fn form(&mut self, change: FormChange) -> Result<(), String> {
+        match change {
+            FormChange::Open => {
+                self.draft = self.applied.clone();
+                // A recording is one run's.
+                self.draft.used();
+                Ok(())
+            }
+            FormChange::Apply => {
+                if !self.draft.same(&self.applied) {
+                    self.revision += 1;
+                }
+                self.applied = self.draft.clone();
+                Ok(())
+            }
+            change => self.draft.change(change),
+        }
+    }
+
+    /// Start a run with the choices applied, and remember them.
+    fn start_chosen(&mut self, scene: PathBuf) -> Result<(), String> {
+        let settings = self.applied.run(&scene)?;
+        self.applied.used();
+        self.gone_robot = false;
+        self.host.chosen.remember(&settings);
+        if let Some((kept, saver)) = &mut self.kept {
+            kept.chosen = self.host.chosen.clone();
+            saver.save(kept);
+        }
+        self.host.restart(settings, self.run.as_mut());
+        Ok(())
+    }
+
     fn apply(&mut self, action: Action) -> Result<(), String> {
+        let action = match action {
+            Action::Run(scene) => return self.start_chosen(scene).map(|()| self.start_waiting()),
+            Action::Form(change) => return self.form(change),
+            other => other,
+        };
         let run = self.run.as_mut();
         match action {
             Action::Start(start) => self.host.restart((*start).into(), run),
@@ -145,10 +187,15 @@ impl App {
                 }
             }
             Action::Wants(wants) => self.wants = wants,
+            Action::Run(_) | Action::Form(_) => {}
         }
-        // What waits for nothing starts now.
-        self.host.start_pending(self.run.as_ref());
+        self.start_waiting();
         Ok(())
+    }
+
+    /// What waits for nothing starts now.
+    fn start_waiting(&mut self) {
+        self.host.start_pending(self.run.as_ref());
     }
 }
 

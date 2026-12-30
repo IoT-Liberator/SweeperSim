@@ -21,7 +21,7 @@ import SwiftUI
     FinishedRows.bundled?.shell()?[keyPath: file].offer(in: panel)
     guard panel.runModal() == .OK, let url = panel.url else { return }
     let run = run
-    guard let job = run.handle?.job(what) else { return }
+    guard let job = run.handle.job(what) else { return }
     Task {
       let failed = await Task.detached(priority: .userInitiated) { () -> String? in
         guard let text = job.finish() else { return L.errorCsv(detail: url.path) }

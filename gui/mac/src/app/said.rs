@@ -112,13 +112,22 @@ impl Said {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum What {
     Said,
-    Console { linux: bool, after: u64 },
+    /// The session screen's draft, as it is to be drawn.
+    Form,
+    /// What the window asks of the choices for the next run.
+    Chosen,
+    Console {
+        linux: bool,
+        after: u64,
+    },
 }
 
 fn read(app: &App, what: &str) -> Result<Value, String> {
     let what = serde_json::from_str(what).map_err(|e| e.to_string())?;
     match what {
         What::Said => serde_json::to_value(&app.said).map_err(|e| e.to_string()),
+        What::Form => Ok(app.draft.view(app.gone_robot)),
+        What::Chosen => Ok(app.applied.chosen(app.revision)),
         What::Console { linux, after } => Ok(match &app.run {
             Some(run) => {
                 let since = run.console_since(linux, after);

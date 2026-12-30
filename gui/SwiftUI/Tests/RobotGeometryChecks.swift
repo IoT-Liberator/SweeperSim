@@ -66,16 +66,14 @@ func checkDrawnSensors(runtime: URL) throws {
   defer { try? FileManager.default.removeItem(at: file) }
   let original = try String(contentsOfFile: "robots/s50/robot.sdf", encoding: .utf8)
   try Data(original.utf8).write(to: file)
-  let run = RobotRun(bundled: BundledImages(firmware: nil, linuxRoot: nil, frameworks: nil))
-  var setup = run.setup
-  setup.robot = RobotChoice.resolve(file.path)
-  run.apply(setup)
+  let run = try await RobotRun.open(bundled: BundledImages(firmware: nil, linuxRoot: nil))
+  try run.setUp { try $0.pickRobot(file: file) }
   precondition(try! run.geometry.get().radius == 0.1765)
 
   // A session takes what was read and does not go to the file itself.
-  let refused = SessionRequest(kind: .bench, robot: file.path, scene: file)
+  let refused: [String: Any] = ["robot": file.path, "scene": file.path]
   try FileManager.default.removeItem(at: file)
-  run.launch(refused)
+  run.launch(refused, bench: true)
   precondition((try? run.geometry.get()) != nil, "a session read the description where it draws")
   await SessionChecks.finish(run)
 
@@ -86,7 +84,7 @@ func checkDrawnSensors(runtime: URL) throws {
   edited = edited.replacingOccurrences(of: "<sim:main_brush>", with: "<!-- <sim:side_brushes/> --><sim:main_brush>")
   try Data(edited.utf8).write(to: file)
   await run.rereadOwnRobot()
-  run.launch(refused)
+  run.launch(refused, bench: true)
   let robot = try run.geometry.get()
   precondition(robot.radius == 0.18, "an edited robot is still drawn with radius \(robot.radius)")
   precondition(robot.sideBrushes.count == 1, "a commented-out side brush counts")

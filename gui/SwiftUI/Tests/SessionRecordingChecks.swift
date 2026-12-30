@@ -48,8 +48,8 @@ extension SessionChecks {
     try Data("x".utf8).write(to: empty)
     for (name, scene) in [("open", scratch.appendingPathComponent("no house")), ("load", room)] {
       let before = recordings()
-      let run = RobotRun()
-      run.launch(SessionRequest(kind: .firmware, robot: "roborock_s50", scene: scene, whole: empty))
+      let run = try await RobotRun.open()
+      run.launch(["robot": "roborock_s50", "scene": scene.path, "whole": empty.path])
       try await until { !run.running }
       precondition(run.phase == L.phaseError && run.failure != nil, run.phase)
       let files = recordings().subtracting(before)
@@ -63,8 +63,7 @@ extension SessionChecks {
   @MainActor static func checkFilesClosedAtQuit(runtime: URL) async throws {
     for (name, seconds) in [("loading", 0.0), ("running", 0.5)] {
       let before = recordings()
-      let run = RobotRun()
-      try await until { run.handle != nil }
+      let run = try await RobotRun.open()
       run.launch(libraryRun(runtime))
       if seconds > 0 { try await until { (run.virtualSeconds ?? 0) >= seconds } }
       var answers = [(summed: Bool, indexed: Bool)]()
@@ -102,7 +101,7 @@ extension SessionChecks {
     try process.run()
     try await until { !process.isRunning }
     precondition(process.terminationStatus == 0, "the command line failed")
-    let run = RobotRun()
+    let run = try await RobotRun.open()
     run.launch(libraryRun(runtime))
     try await until { (run.virtualSeconds ?? 0) >= 2.5 }
     await finish(run)
@@ -120,7 +119,7 @@ extension SessionChecks {
 
   /// A run of libraries takes a speed, a step and a reset, as the engine says.
   @MainActor static func checkRunControls(runtime: URL) async throws {
-    let run = RobotRun()
+    let run = try await RobotRun.open()
     run.speed = 4
     run.launch(libraryRun(runtime))
     try await until { (run.virtualSeconds ?? 0) > 0.2 }

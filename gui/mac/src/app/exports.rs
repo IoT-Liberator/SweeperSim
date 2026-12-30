@@ -1,32 +1,92 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The CSV files of a run, taken as a copy on the main thread and written out
-//! on any other.
+//! Work on files: what it needs is taken as a copy on the main thread, and it
+//! is finished on any other. The CSV files of a run, the saved board paths and
+//! the reading of a robot's description.
 use super::{handle, App};
 use crate::abi::{answer_text, text, Write};
 use serde::Deserialize;
 use std::{
     ffi::{c_char, c_void},
+    fs,
     panic::{catch_unwind, AssertUnwindSafe},
+    path::PathBuf,
     ptr,
 };
+use sweepersim_gui_shared::{catalog, Settings};
 
 /// `sweepersim_job`.
-pub struct Job(Box<dyn FnOnce() -> String + Send>);
+pub struct Job(Box<dyn FnOnce() -> Result<String, String> + Send>);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-enum Export {
+enum Asked {
     Scan,
-    Transfers { mcu: bool, linux: bool, tick: u64 },
+    Transfers {
+        mcu: bool,
+        linux: bool,
+        tick: u64,
+    },
+    /// Read a description of the person's own, for the session screen.
+    ReadRobot(String),
+    Board(Board),
+}
+
+/// What is done with the saved paths of the emulated board.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Board {
+    /// Whether there are any: `true` or `false`.
+    Present,
+    /// Keep those of the screen's draft, with this scene.
+    Save {
+        scene: PathBuf,
+    },
+    /// Give them as the screen takes them back.
+    Load,
+    Remove,
 }
 
 fn job(app: &App, asked: &str) -> Option<Job> {
     let asked = serde_json::from_str(asked).ok()?;
-    let run = app.run.as_ref()?;
-    Some(Job(match asked {
-        Export::Scan => run.csv(true, false, false, 0),
-        Export::Transfers { mcu, linux, tick } => run.csv(false, mcu, linux, tick),
-    }))
+    let run = || app.run.as_ref();
+    Some(match asked {
+        Asked::Scan => {
+            let csv = run()?.csv(true, false, false, 0);
+            Job(Box::new(move || Ok(csv())))
+        }
+        Asked::Transfers { mcu, linux, tick } => {
+            let csv = run()?.csv(false, mcu, linux, tick);
+            Job(Box::new(move || Ok(csv())))
+        }
+        Asked::ReadRobot(file) => Job(Box::new(move || {
+            catalog::read(&file).map(|()| String::new())
+        })),
+        Asked::Board(asked) => board(app, asked)?,
+    })
+}
+
+fn board(app: &App, asked: Board) -> Option<Job> {
+    let file = Settings::board_file(app.folder.as_deref()?);
+    Some(match asked {
+        Board::Present => Job(Box::new(move || Ok(file.is_file().to_string()))),
+        Board::Save { scene } => {
+            let settings = app.draft.run(&scene);
+            Job(Box::new(move || {
+                let settings = settings?;
+                settings.check()?;
+                settings.save(&file).map(|()| String::new())
+            }))
+        }
+        Board::Load => Job(Box::new(move || {
+            let settings = Settings::load_board(&file)?;
+            serde_json::to_string(&settings).map_err(|e| e.to_string())
+        })),
+        Board::Remove => Job(Box::new(move || {
+            fs::remove_file(&file)
+                .map(|()| String::new())
+                .map_err(|e| e.to_string())
+        })),
+    })
 }
 
 /// # Safety

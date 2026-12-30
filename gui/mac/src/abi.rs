@@ -63,17 +63,18 @@ pub unsafe fn status(
     status
 }
 
-/// Hands the text `make` gives to `out`.
+/// Hands the text `make` gives to `out`, or why there is none.
 ///
 /// # Safety
 /// As [`answer`].
 pub unsafe fn answer_text(
     out: Option<Write>,
     user: *mut c_void,
-    make: impl FnOnce() -> String,
+    make: impl FnOnce() -> Result<String, String>,
 ) -> i32 {
     let (status, said) = match catch_unwind(AssertUnwindSafe(make)) {
-        Ok(text) => (0, text),
+        Ok(Ok(text)) => (0, text),
+        Ok(Err(refused)) => (1, refused),
         Err(_) => (-1, "the app panicked".into()),
     };
     if let Some(out) = out {

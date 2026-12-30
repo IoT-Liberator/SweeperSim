@@ -1,0 +1,134 @@
+//! The session screen through the functions of `app.h`: the form, what is
+//! remembered and the saved board paths.
+use super::*;
+
+/// A job of the board paths or of a description, finished off the main thread.
+fn work(app: &Handle, job: Value) -> (i32, String) {
+    let job = c(&job);
+    // SAFETY: the handle of this thread and a NUL-terminated text.
+    let job = unsafe { sweepersim_app_job_v1(app.0, job.as_ptr()) };
+    assert!(!job.is_null());
+    let job = job as usize;
+    thread::spawn(move || {
+        // SAFETY: the job just made, finished once.
+        said_by(|out, user| unsafe { sweepersim_job_finish_v1(job as *mut Job, out, user) })
+    })
+    .join()
+    .unwrap()
+}
+
+/// The row of the draft's field `name`.
+fn field<'a>(form: &'a Value, name: &str) -> &'a Value {
+    let files = form["files"].as_array().unwrap();
+    let found = files.iter().find(|file| file["file"] == name);
+    found.unwrap_or_else(|| panic!("no field {name} in {form}"))
+}
+
+#[test]
+fn the_form_chooses_what_runs_and_what_was_chosen_is_offered_again() {
+    let kept = recordings().join("kept");
+    let _ = std::fs::remove_dir_all(&kept);
+    std::fs::create_dir_all(&kept).unwrap();
+    let scene = repository().join("crates/engine/tests/fixtures/room.json");
+    let flash = kept.join("flash.bin");
+    // A stack pointer, a reset vector and a branch to itself.
+    let mut image = Vec::new();
+    for word in [0x2000_ff00_u32, 0x0800_0009] {
+        image.extend(word.to_le_bytes());
+    }
+    image.extend(0xe7fe_u16.to_le_bytes());
+    std::fs::write(&flash, image).unwrap();
+
+    let mut app = Handle::open_keeping(Some(&kept), "");
+    app.act(json!({"form": "open"}));
+    let form = app.read(json!("form"));
+    assert_eq!(form["rows"].as_array().unwrap().len(), 2);
+    let chosen = app.read(json!("chosen"));
+    assert_eq!(chosen["board"], false);
+
+    // The bench, without a flash image, cannot start; with one it can.
+    let bench = form["rows"][1]["options"].as_array().unwrap().len() - 1;
+    app.act(json!({"form": {"processor": [1, bench]}}));
+    let form = app.read(json!("form"));
+    assert_eq!(form["bench"], true);
+    assert!(form["refusal"].is_string());
+    assert_eq!(field(&form, "mcu_image")["value"], "None selected");
+    // The draft is not what runs until it is applied.
+    assert_eq!(app.read(json!("chosen"))["bench"], false);
+    app.act(json!({"form": {"file": ["mcu_image", flash]}}));
+    assert!(app.read(json!("form"))["refusal"].is_null());
+    app.act(json!({"form": "apply"}));
+    let chosen = app.read(json!("chosen"));
+    assert_eq!(chosen["bench"], true);
+    assert_eq!(chosen["mcu_file"], "flash.bin");
+    assert_eq!(chosen["revision"], 1);
+
+    // Saved paths are for an emulated board; a bench is refused by its files.
+    assert_eq!(work(&app, json!({"board": "present"})), (0, "false".into()));
+
+    app.act(json!({"run": scene}));
+    app.until("the bench", |_, s| s.run == 1 && s.flags & STARTING == 0);
+    app.close();
+
+    // Offered again, and nothing has started by itself.
+    let mut again = Handle::open_keeping(Some(&kept), "");
+    assert_eq!(again.poll().run, 0);
+    assert_eq!(again.read(json!("chosen"))["bench"], true);
+    drop(again);
+    // A robot of the command line's own is not replaced.
+    let other = Handle::open_keeping(Some(&kept), "switchbot_k10_plus");
+    assert_eq!(other.read(json!("chosen"))["robot"], "switchbot_k10_plus");
+    drop(other);
+    // A file that is gone is named in the form.
+    std::fs::remove_file(&flash).unwrap();
+    let mut gone = Handle::open_keeping(Some(&kept), "");
+    gone.act(json!({"form": "open"}));
+    let warning = field(&gone.read(json!("form")), "mcu_image")["warning"].clone();
+    assert!(warning.as_str().unwrap().contains("flash.bin"), "{warning}");
+    drop(gone);
+    std::fs::remove_dir_all(kept).unwrap();
+}
+
+#[test]
+fn board_paths_are_saved_loaded_and_removed_as_jobs() {
+    let kept = recordings().join("board");
+    let _ = std::fs::remove_dir_all(&kept);
+    std::fs::create_dir_all(&kept).unwrap();
+    let scene = repository().join("crates/engine/tests/fixtures/room.json");
+    let (flash, image) = (kept.join("flash.bin"), kept.join("linux.img"));
+    std::fs::write(&flash, b"x").unwrap();
+    std::fs::write(&image, b"x").unwrap();
+
+    let mut app = Handle::open_keeping(Some(&kept), "");
+    app.act(json!({"form": "open"}));
+    // The last form of the Linux image before the bench is a flash image.
+    let lines = app.read(json!("form"))["rows"][1]["options"]
+        .as_array()
+        .unwrap()
+        .len();
+    app.act(json!({"form": {"processor": [1, lines - 2]}}));
+    app.act(json!({"form": {"processor": [0, 1]}}));
+    app.act(json!({"form": {"file": ["linux_image", image]}}));
+    app.act(json!({"form": {"file": ["mcu_image", flash]}}));
+    let saved = app.read(json!("form"));
+    assert_eq!(saved["board"], true);
+    let save = json!({"board": {"save": {"scene": scene}}});
+    assert_eq!(work(&app, save), (0, String::new()));
+    assert_eq!(work(&app, json!({"board": "present"})), (0, "true".into()));
+
+    app.act(json!({"form": "open"}));
+    assert_ne!(app.read(json!("form"))["board"], true);
+    let (status, text) = work(&app, json!({"board": "load"}));
+    assert_eq!(status, 0, "{text}");
+    app.act(json!({"form": {"loaded": text}}));
+    assert_eq!(app.read(json!("form")), saved);
+
+    assert_eq!(work(&app, json!({"board": "remove"})), (0, String::new()));
+    let (status, why) = work(&app, json!({"board": "load"}));
+    assert!(status == 1 && !why.is_empty(), "{status} {why}");
+    // A description that cannot be read says why, and is not chosen.
+    let (status, why) = work(&app, json!({"read_robot": kept.join("none.sdf")}));
+    assert!(status == 1 && !why.is_empty(), "{status} {why}");
+    app.close();
+    std::fs::remove_dir_all(kept).unwrap();
+}

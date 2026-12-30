@@ -67,14 +67,10 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var detailsPage = "motors"
   @Published var showSettings = false
   /// A robot's description dropped on the window, which the session screen
-  /// then offers.
-  @Published var pickedRobot: RobotChoice?
-  /// The remembered description that is gone, for the session screen to say.
-  @Published private(set) var goneRobot: String?
+  /// then offers, or why it cannot be read.
+  @Published var pickedRobot: (path: String, problem: String?)?
   /// The app has run a simulation, ever.
   @Published private(set) var used = UserDefaults.standard.bool(forKey: FirstRun.key)
-  /// Where the last session is kept; nil keeps none.
-  private var lastSessionFile: URL?
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
   @Published var benchStepTicks: UInt64 = 1
   private var starting: Task<Void, Never>?
@@ -127,8 +123,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   private static let dockHeightKey = "dockHeight"
 
   /// `scenes` defaults to the app's list (`SceneLibrary.shared`).
-  init(run: RobotRun? = nil, scenes: SceneLibrary? = nil) {
-    let run = run ?? RobotRun()
+  init(run: RobotRun, scenes: SceneLibrary? = nil) {
     let scenes = scenes ?? .shared
     self.run = run
     self.scenes = scenes
@@ -217,18 +212,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     if run.running {
       used = true
       UserDefaults.standard.set(true, forKey: FirstRun.key)
-      goneRobot = nil
-      if let lastSessionFile { LastSession.keep(run.setup, in: lastSessionFile) }
     }
     // The bench has nothing else to show than the MCU.
     if run.isBench && run.running { screen = .mcuFocus }
-  }
-
-  /// Offer the last session's robot and files again; nothing starts.
-  func restore(_ last: LastSession?, from file: URL) {
-    lastSessionFile = file
-    goneRobot = last?.goneRobot
-    if let setup = last?.setup(bundled: run.bundled) { run.apply(setup) }
   }
 
   /// A file dropped on the window or handed to the app: a scene is opened as
@@ -241,10 +227,15 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
       screen = .simulation
     case .robot(let url):
       guard !showSettings else { return false }
+      let path = url.path
+      let job = run.handle.job(["read_robot": path])
       Task {
-        let path = url.path
-        await Task.detached { _ = try? RobotCatalog.reread(path) }.value
-        pickedRobot = RobotChoice.resolve(path)
+        let problem = await Task.detached { () -> String? in
+          _ = try? RobotCatalog.reread(path)
+          if case .failure(let why) = job?.result() { return why.localizedDescription }
+          return nil
+        }.value
+        pickedRobot = (path, problem)
         showSettings = true
       }
     case nil: return false
@@ -266,16 +257,17 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
 
   /// The session screen's "Start session": end what runs, then start anew with
-  /// these choices and, if one was picked, this scene.
-  func startSession(_ setup: SessionSetup, scene: URL?) {
+  /// its draft and, if one was picked, this scene.
+  func startSession(scene: URL?) {
     starting?.cancel()
+    try? run.changeForm("apply")
     starting = Task {
       run.stop()
       while run.running {
         do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
       }
       if let scene { scenes.open(scene) }
-      run.apply(setup)
+      run.takeChoice()
       startRun()
     }
   }

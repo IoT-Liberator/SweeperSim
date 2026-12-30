@@ -149,7 +149,7 @@ A **firmware library** is your firmware built for this computer; no chip is emul
 
 A session starts once every file its choices need is chosen.
 
-Windows and Fedora remember the robot you last started from this form and each robot's files. In the next launch the form shows them, and says which file is no longer there; nothing of it starts before **Start session**.
+The apps remember the robot you last started from this form and each robot's files. In the next launch the form shows them, and says which file is no longer there; nothing of it starts before **Start session**. macOS keeps them in `preferences.json`, beside the saved paths below.
 
 | Choice | macOS | Windows and Fedora |
 | --- | --- | --- |

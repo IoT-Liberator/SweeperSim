@@ -17,7 +17,9 @@ struct SessionChecks {
       AppPlaces.override = AppPlaces(
         library: viewLibrary, resources: URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
         libraries: viewLibrary.deletingLastPathComponent(),
-        recordings: args.count == 7 ? URL(fileURLWithPath: args[6]) : scratch)
+        recordings: args.count == 7 ? URL(fileURLWithPath: args[6]) : scratch,
+        // Nothing is remembered between checks but where one says so.
+        preferences: nil)
       checkRobotLive()
       try checkFinishedRows(runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
@@ -26,14 +28,14 @@ struct SessionChecks {
       checkScanProjection(api: projection)
       try await checkQuietRun(runtime: viewLibrary)
       try checkRobotsReadOnce()
-      try checkBrushes(runtime: viewLibrary)
+      try await checkBrushes(runtime: viewLibrary)
       try checkRobotOverFloor(runtime: viewLibrary)
       checkTrailShape()
     }
     checkShownConsole()
     await checkCSVWrite()
     try checkRecordingChoice()
-    checkRobotMap()
+    try await checkRobotMap()
     checkSceneCamera()
     checkSceneMarks()
     checkSceneLayerList()

@@ -1,4 +1,6 @@
 //! Runs driven through the functions of `app.h` themselves.
+mod form;
+
 use super::{
     actions::sweepersim_app_do_v1, exports::*, rows::*, said::sweepersim_app_read_v1, state::*,
     watch::*, *,
@@ -46,9 +48,15 @@ struct Handle(*mut App);
 
 impl Handle {
     fn open() -> Self {
+        Self::open_keeping(None, "")
+    }
+
+    /// A handle that keeps what is chosen in `preferences`.
+    fn open_keeping(preferences: Option<&Path>, robot: &str) -> Self {
         let config = c(&json!({
             "resources": repository(), "libraries": files::build_dir(),
             "recordings": recordings(), "language": "en",
+            "preferences": preferences, "robot": robot,
         }));
         let mut app = ptr::null_mut();
         let (status, why) = said_by(|out, user| unsafe {

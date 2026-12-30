@@ -31,30 +31,15 @@ struct SweeperSimApp: App {
 
   /// The reads take seconds: they have a thread of their own.
   private func start() async {
-    let process = ProcessInfo.processInfo
-    let chosen = RobotCatalog.modelChoice(
-      arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
-    let lastFile = LastSession.file
-    let read = await Task.detached(priority: .userInitiated) {
-      let records = RobotRecord.read
-      var last: LastSession?
-      if case .success = records {
-        if let chosen { _ = try? RobotCatalog.robot(chosen) }
-        // What the command line chose is not replaced.
-        if chosen == nil { last = LastSession.read(from: lastFile) }
-      }
-      return (records, last)
-    }.value
-    switch read.0 {
-    case .success:
-      let made = RobotUI()
-      made.restore(read.1, from: lastFile)
+    let records = await Task.detached(priority: .userInitiated) { RobotRecord.read }.value
+    do {
+      _ = try records.get()
+      let made = RobotUI(run: try await RobotRun.open())
       app.run = made.run
       ui = made
       // A scene double-clicked wins over the remembered one.
       app.opens = { made.open($0) }
-    case .failure(let error): failure = error.localizedDescription
-    }
+    } catch { failure = error.localizedDescription }
   }
 
   var body: some Scene {

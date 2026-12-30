@@ -46,7 +46,7 @@ extension RobotRun {
 
   func sendUART0(_ text: String) {
     // Only the emulated board has a serial console to type into.
-    guard commandable, lastRequest?.kind == .board else { return }
+    guard commandable, last.flags & SWEEPERSIM_APP_BOARD != 0 else { return }
     tell(["type": text])
   }
 }

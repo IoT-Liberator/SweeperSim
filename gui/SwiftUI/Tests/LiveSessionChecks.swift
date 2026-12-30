@@ -76,7 +76,7 @@ extension SessionChecks {
   /// A view is built again for what it has read and for nothing else: a poll of
   /// a run that stands builds none.
   @MainActor static func checkQuietRun(runtime: URL) async throws {
-    let run = RobotRun()
+    let run = try await RobotRun.open()
     run.launch(libraryRun(runtime))
     run.sendRobotKey("A")
     try await until { (run.virtualSeconds ?? 0) > 0.3 && run.livePose != nil }
@@ -104,8 +104,8 @@ extension SessionChecks {
     runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
   }
   /// The smallest example as the whole robot, in the test room.
-  static func libraryRun(_ runtime: URL) -> SessionRequest {
-    SessionRequest(kind: .firmware, robot: "roborock_s50", scene: room, whole: example(beside: runtime))
+  static func libraryRun(_ runtime: URL) -> [String: Any] {
+    ["robot": "roborock_s50", "scene": room.path, "whole": example(beside: runtime).path]
   }
 
   /// Stop the run and wait for its end.

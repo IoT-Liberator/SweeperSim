@@ -69,58 +69,18 @@ enum ViewRuntime {
 
 /// The engine's list of robots (`sweepersim_catalog_v1`).
 enum RobotCatalog {
-  /// What may fill a processor slot.
-  enum Kind: String, Decodable {
-    case image
-    case registerLibrary = "register_library"
-    case firmwareLibrary = "firmware_library"
-  }
-  /// One form of an emulated processor's image.
-  struct Form: Decodable, Hashable {
-    /// The files it takes, the first of them needed; none where this app does
-    /// not know the needed one.
-    let files: [SetupFile]
-    /// What to show for a chosen file.
-    let warning: String?
-    let mapSaving: Bool
-    /// A run tells the robot's own map and path.
-    let robotMap: Bool
-    /// The run's Linux console takes what is typed.
-    let consoleInput: Bool
-
-    private enum Key: CodingKey { case files, warning, mapSaving, robotMap, consoleInput }
-
-    init(from decoder: Decoder) throws {
-      let values = try decoder.container(keyedBy: Key.self)
-      let names = try values.decode([String].self, forKey: .files)
-      files = names.first.flatMap(SetupFile.init) == nil ? [] : names.compactMap(SetupFile.init)
-      warning = try values.decodeIfPresent(String.self, forKey: .warning)
-      mapSaving = try values.decode(Bool.self, forKey: .mapSaving)
-      robotMap = try values.decode(Bool.self, forKey: .robotMap)
-      consoleInput = try values.decode(Bool.self, forKey: .consoleInput)
-    }
-  }
-  /// The description's words: `both` navigates and drives.
-  enum Role: String, Decodable { case navigation, motion, both }
+  /// The words under a processor in the MCU's views.
   struct Processor: Decodable {
-    let slot: String
-    let role: Role
+    /// `navigation`, `motion` or `both`.
+    let role: String
     /// Each nil where the engine does not know it.
     let chip, core: String?
-    let linux: Bool?
-    /// The forms its image comes in; none where it cannot be emulated.
-    let images: [Form]
   }
   struct Robot: Decodable {
     let name, sdf: String
     var geometry: RobotGeometry
     let profile: UInt32
     let processors: [Processor]
-    /// Every set of processors a session may fill, by slot.
-    let choices: [[String: Kind]]
-    let librariesOnly: String?
-    /// A run of firmware libraries tells the robot's own map and path.
-    let libraryRobotMap: Bool
     /// The panel keys, of `start`, `dock` and `spot`.
     let buttons: [String]
     /// The description wires them.
@@ -131,8 +91,6 @@ enum RobotCatalog {
     /// The heading over the keys.
     var keysTitle: String { keysOnRobot ? L.keysTitle : L.keysSoftware }
     let removable: [RemovablePart]
-    /// The example libraries the robot is offered first, by slot.
-    let offered: [String: String]
   }
 
   struct Failure: LocalizedError {
@@ -144,11 +102,6 @@ enum RobotCatalog {
     UnsafePointer<CChar>?, UnsafePointer<CChar>?, Output, UnsafeMutableRawPointer?
   ) -> Int32
 
-  /// The example firmware libraries the app brings.
-  static let examples = [
-    "libsweep_s50.dylib", "libsweep_k10plus.dylib", "libminimal_universal.dylib",
-  ]
-
   /// Every built-in robot, then those `extra` names.
   static func read(library: URL, extra: [String] = []) throws -> [Robot] {
     guard let handle = AppLibrary.handle(library),
@@ -157,14 +110,10 @@ enum RobotCatalog {
     let call = unsafeBitCast(address, to: Call.self)
     var reply = Data()
     let json = String(decoding: try JSONEncoder().encode(extra), as: UTF8.self)
-    // The example libraries lie beside the engine; it says which fits a robot.
-    let folder = library.deletingLastPathComponent()
-    let examples = String(
-      decoding: try JSONEncoder().encode(examples.map { folder.appendingPathComponent($0).path }),
-      as: UTF8.self)
     let status = withUnsafeMutablePointer(to: &reply) { reply in
       json.withCString { json in
-        examples.withCString { examples in
+        // The example libraries a robot is offered are the run's to say.
+        "[]".withCString { examples in
           call(json, examples, { user, bytes, count in
             guard let bytes else { return }
             user?.assumingMemoryBound(to: Data.self).pointee.append(bytes, count: count)

@@ -3,12 +3,12 @@ import Foundation
 
 /// What the chosen robot and processors have, for the views to offer.
 extension RobotRun {
-  var hasBoard: Bool { !setup.usesFirmware }
-  var hasLinux: Bool { hasBoard && setup.effectiveAP == .emulated }
+  var hasBoard: Bool { chosen.board }
+  var hasLinux: Bool { chosen.linux }
   /// The description gives the robot a processor of its own that drives, with its
   /// console, clock and diagram, whatever runs it. A view of something the robot
   /// does not have is not shown.
-  var motorController: Bool { robot.motion != nil }
+  var motorController: Bool { chosen.motorController }
   /// Its board names the pin of the IMU's data-ready edges.
   var dataReadyNamed: Bool { motorController && board["ready"] != nil }
   /// There is an MCU console: that processor's, or what goes over the link to
@@ -25,25 +25,19 @@ extension RobotRun {
     return names
   }
   /// Its pins are there to analyze: on an emulated board and on the bench.
-  var hasAnalyzer: Bool { hasBoard && motorController }
-  private var linuxForm: RobotCatalog.Form? { hasLinux ? setup.linuxOption.form : nil }
+  var hasAnalyzer: Bool { chosen.logicAnalyzer }
   /// The run tells the robot's own map.
-  var tellsMap: Bool {
-    setup.usesFirmware ? robot.engine?.libraryRobotMap == true : linuxForm?.robotMap == true
-  }
+  var tellsMap: Bool { chosen.robotMap }
   /// The Linux console takes what is typed.
-  var consoleTakesInput: Bool { hasBoard && (setup.effectiveAP == .library || linuxForm?.consoleInput == true) }
+  var consoleTakesInput: Bool { chosen.consoleInput }
   /// The panel keys the robot has, each with the key that presses it.
   var panelKeys: [PanelKey] {
     PanelKey.all.filter { key in robot.engine?.buttons.contains(key.id) ?? true }
   }
   var removableParts: [RemovablePart] { robot.engine?.removable ?? [] }
   /// The STM32 alone, driven one command at a time.
-  var isBench: Bool { setup.isBench }
-  var localMCU: Bool { hasBoard && setup.effectiveMCU == .library }
-  var mcuFile: String? {
-    let file: SetupFile = !hasBoard && setup.usesWholeRobot ? .robotLibrary : localMCU || !hasBoard ? .mcuLibrary : .mcuImage
-    return setup.file(file, bundled)?.lastPathComponent
-  }
+  var isBench: Bool { chosen.bench }
+  var localMCU: Bool { chosen.localMcu }
+  var mcuFile: String? { chosen.mcuFile }
   var modelName: String { robot.value }
 }

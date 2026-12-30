@@ -39,10 +39,13 @@ enum Recordings {
     if let chosen {
       return URL(fileURLWithPath: (chosen as NSString).expandingTildeInPath, isDirectory: true)
     }
+    return try appFolder(bundle: bundle).appendingPathComponent("recordings", isDirectory: true)
+  }
+
+  /// The app's own folder in Application Support.
+  static func appFolder(bundle: Bundle = .main) throws -> URL {
     let support = try FileManager.default.url(
       for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-    return support
-      .appendingPathComponent(bundle.bundleIdentifier ?? "SweeperSim", isDirectory: true)
-      .appendingPathComponent("recordings", isDirectory: true)
+    return support.appendingPathComponent(bundle.bundleIdentifier ?? "SweeperSim", isDirectory: true)
   }
 }

@@ -229,7 +229,7 @@ extension SessionChecks {
   }
 
   /// The robot's map and path become the model the inset and the overlay draw.
-  @MainActor static func checkRobotMap() {
+  @MainActor static func checkRobotMap() async throws {
     func near(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool { abs(a - b) <= tolerance }
     var map = RobotMapModel()
     var head = sweepersim_map_v1()
@@ -278,7 +278,7 @@ extension SessionChecks {
     (none.pose_valid, none.x, none.y) = (1, 1, 2)
     map.take(block: mapBlock(none))
     precondition(map.status == RobotMapStatus.none && map.pose?.valid == true && map.pose?.x == 1000)
-    let run = RobotRun()
+    let run = try await RobotRun.open()
     run.robotMap = map
     precondition(run.robotMap == map)
     run.clear()

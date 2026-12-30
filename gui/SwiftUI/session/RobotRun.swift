@@ -24,10 +24,9 @@ struct RunControls: Equatable {
 /// file and in `RobotRun+*.swift`, changes it.
 @MainActor @Observable
 final class RobotRun {
-  /// The robot and its processors, as the session screen left them.
-  var setup: SessionSetup
-  let bundled: BundledImages
-  var robot: RobotChoice { setup.robot }
+  /// The choices for the next run, as the session screen left them.
+  private(set) var chosen: RunChoice
+  private(set) var robot: RobotChoice
   /// The parts put on or taken off since the run started, by id.
   var changedParts: [String: Bool] = [:]
   /// Why a mesh file of a robot that was drawn is not, until it is read.
@@ -57,16 +56,24 @@ final class RobotRun {
     guard let file = robot.file else { return }
     await Task.detached { _ = try? RobotCatalog.reread(file) }.value
   }
-  /// Take the choices for the next session. A running one keeps its own.
-  func apply(_ next: SessionSetup) {
-    guard !running, setup != next else { return }
-    let robotChanged = robot != next.robot
+  /// Take the choices the session screen has applied. A running session keeps
+  /// its own.
+  func takeChoice() {
+    guard !running, let next = handle.read(RunChoice.self, "chosen", plain: false), next != chosen else { return }
+    let robotChanged = next.robot != chosen.robot
     // A stopped bench's last state belongs to the choices it ran with.
     if robotChanged || bench != nil { clear() }
-    lastRequest = nil
-    setup = next
-    if robotChanged { readRobot() }
+    lastStart = nil
+    chosen = next
+    if robotChanged {
+      robot = .resolve(next.robot)
+      readRobot()
+    }
   }
+  /// The session screen's draft, as it is to be drawn.
+  var form: SetupForm? { handle.read(SetupForm.self, "form", plain: false) }
+  /// Change it (`app.h`: "form"); the sentence of a refusal is thrown.
+  func changeForm(_ change: Any) throws { try handle.act(["form": change]) }
   var linuxConsole = ShownConsole()
   var mcuConsole = ShownConsole()
   /// The lines of the Linux console and of the MCU's service terminal, and how
@@ -151,7 +158,7 @@ final class RobotRun {
   func transfers(_ channel: Channel, upTo tick: UInt64, limit: Int) -> (rows: ArraySlice<Transfer>, upto: Int) {
     // Reading follows the recording as it grows.
     _ = (mcuTransfers, traceGaps)
-    guard shownRun != 0, let handle else { return ([], 0) }
+    guard shownRun != 0 else { return ([], 0) }
     let taken = handle.transfers(channel.rawValue, upTo: tick, limit: limit)
     let first = taken.upto - taken.rows.count
     let rows = taken.rows.enumerated().map { i, row in
@@ -216,10 +223,7 @@ final class RobotRun {
 
   // MARK: The session
 
-  @ObservationIgnored var handle: AppHandle?
-  /// Told before the handle was there.
-  @ObservationIgnored var queued: [Any] = []
-  @ObservationIgnored var openFailure: String?
+  @ObservationIgnored let handle: AppHandle
   @ObservationIgnored var watch: TruthWatch?
   @ObservationIgnored let softSkin = SoftSkinFeed()
   @ObservationIgnored var poller: Timer?
@@ -244,19 +248,32 @@ final class RobotRun {
   @ObservationIgnored var takenAt = 0.0
   /// The sentence of the run that was last shown or was asked to close.
   @ObservationIgnored var toldFault = ""
-  /// What the last run was started with: a reset is offered.
-  var lastRequest: SessionRequest?
+  /// How the last run was started: a reset is offered.
+  var lastStart: (bench: Bool, records: Bool)?
   let awake = Awake()
 
-  init(bundled: BundledImages = BundledImages(bundle: .main)) {
-    self.bundled = bundled
+  /// Open the run of the app: the robot of `--robot`, else the one last chosen.
+  static func open(
+    bundled: BundledImages = BundledImages(bundle: .main), places: AppPlaces? = nil
+  ) async throws -> RobotRun {
     let process = ProcessInfo.processInfo
-    let choice = RobotCatalog.modelChoice(
+    let named = RobotCatalog.modelChoice(
       arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
-    let first = SessionSetup(robot: .resolve(choice), bundled: bundled)
-    setup = first
-    geometry = RobotCatalog.geometry(of: first.robot.value)
-    openHandle()
+    let handle = try await AppHandle.open(try places ?? .current(), robot: named, bundled: bundled)
+    guard let chosen = handle.read(RunChoice.self, "chosen", plain: false) else {
+      throw AppRefusal(L.errorIncompleteApp)
+    }
+    // A description of the user's own is read off the thread that draws.
+    await Task.detached { _ = try? RobotCatalog.robot(chosen.robot) }.value
+    return RobotRun(handle: handle, chosen: chosen)
+  }
+
+  private init(handle: AppHandle, chosen: RunChoice) {
+    self.handle = handle
+    self.chosen = chosen
+    robot = .resolve(chosen.robot)
+    geometry = RobotCatalog.geometry(of: chosen.robot)
+    opened()
   }
 
   /// Forget what is shown of the run.
@@ -281,7 +298,7 @@ final class RobotRun {
     syncGapMs = nil
     effectiveSpeed = nil
     controls = nil
-    lastRequest = nil
+    lastStart = nil
     stepping = false
     phase = L.phaseReady
     failure = nil

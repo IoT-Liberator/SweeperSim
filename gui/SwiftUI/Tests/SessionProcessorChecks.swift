@@ -89,11 +89,9 @@ extension SessionChecks {
 
   /// Boot the OEM image inside this process, through the path the app uses.
   @MainActor static func checkBoard(frameworks: URL, root: String, firmware: String, scene: URL) async throws {
-    let board = SessionRequest(
-      kind: .board, robot: "roborock_s50", scene: scene, flash: URL(fileURLWithPath: firmware),
-      boot: URL(fileURLWithPath: root, isDirectory: true))
+    let board: [String: Any] = ["robot": "roborock_s50", "scene": scene.path, "flash": firmware, "boot": root]
     // The window of an app built with these images: it asks for the robot's map.
-    let run = RobotRun(bundled: BundledImages(firmware: firmware, linuxRoot: root, frameworks: frameworks))
+    let run = try await RobotRun.open(bundled: BundledImages(firmware: firmware, linuxRoot: root))
     precondition(run.hasLinux)
     // The robot's own MCU reports its pins from the reset on.
     run.viewNeedsTrace = true
@@ -190,26 +188,31 @@ extension SessionChecks {
     let desktop = scratch.appendingPathComponent("gui/SwiftUI")
     try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
-    let bundled = BundledImages(firmware: nil, linuxRoot: nil, frameworks: libraries)
+    let bundled = BundledImages(firmware: nil, linuxRoot: nil)
     try await checkCloudInPause(bundled: bundled, scene: scene)
     for board in [false, true] {
-      let run = RobotRun(bundled: bundled)
+      let run = try await RobotRun.open(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
-      var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled)
-      if board { setup.wholeRobot = false }
-      setup.libraryBoard = board
-      run.apply(setup)
+      try run.setUp {
+        try $0.changeForm(["whole_robot": false])
+        try $0.changeForm(["library_board": board])
+        // On the board the fields take libraries of the user's own; the
+        // examples stand in.
+        for name in ["mcu_library", "navigation_library"] where board {
+          try $0.give(name, libraries.appendingPathComponent("libsweep_s50.dylib"))
+        }
+      }
       let profile = run.robot
-      let job = try run.setup.request(scene: scene, bundled: bundled)
-      precondition(job.kind == (board ? .board : .firmware) && job.nav != nil && job.mcu != nil)
-      run.launch(job)
+      precondition(run.hasBoard == board)
+      run.start(in: scene)
       precondition(run.running, run.failure ?? run.phase)
       precondition(run.robot == profile)
       // A running session keeps its own choices.
-      var other = setup
-      other.libraryBoard.toggle()
-      run.apply(other)
-      precondition(run.setup == setup)
+      try run.setUp { try $0.pickRobot(1) }
+      precondition(run.robot == profile && run.hasBoard == board)
+      try run.changeForm("open")
+      try run.pickRobot(0)
+      try run.changeForm("apply")
       try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) > 0 }
       if !board { run.sendRobotKey("A") }
       try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) >= (board ? 0.7 : 0.6) }
@@ -229,13 +232,15 @@ extension SessionChecks {
       print("PROFILE_DEMO_OK", profile.value, board ? "board" : "firmware", run.scanBeams.count)
     }
     // Every robot of the list drives on the example.
-    for robot in RobotChoice.all {
-      let run = RobotRun(bundled: bundled)
-      run.apply(SessionSetup(robot: robot, bundled: bundled))
-      let job = try run.setup.request(scene: scene, bundled: bundled)
-      precondition(job.kind == .firmware)
+    for (line, robot) in RobotChoice.all.enumerated() {
+      let run = try await RobotRun.open(bundled: bundled)
+      try run.setUp {
+        try $0.pickRobot(line)
+        try $0.pick(motion: false, L.settingsNativeLibrary)
+      }
+      precondition(!run.hasBoard && run.robot == robot)
       run.speed = 4
-      run.launch(job)
+      run.start(in: scene)
       try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) > 0 }
       run.sendRobotKey("A")
       try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) >= 3 }
@@ -257,9 +262,8 @@ extension SessionChecks {
   /// Nothing of the cloud is read while it is not shown; switched on, also in a
   /// pause, it brings all since the start.
   @MainActor private static func checkCloudInPause(bundled: BundledImages, scene: URL) async throws {
-    let run = RobotRun(bundled: bundled)
-    run.apply(SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled))
-    run.launch(try run.setup.request(scene: scene, bundled: bundled))
+    let run = try await RobotRun.open(bundled: bundled)
+    run.start(in: scene)
     try await until(within: 120) { (run.virtualSeconds ?? 0) > 0 }
     run.sendRobotKey("A")
     try await until(within: 120) { (run.virtualSeconds ?? 0) > 3 && run.scanBeams.contains { $0.distance > 0 } }
@@ -297,16 +301,16 @@ extension SessionChecks {
     let image = temp.appendingPathComponent("mcu.bin")
     try Data([0, 0, 1, 0x20, 9, 0, 0, 8, 0, 0x20, 0, 0x47]).write(to: image)
 
-    let run = RobotRun()
-    func refused(_ request: SessionRequest) async throws -> String {
-      run.launch(request)
+    let run = try await RobotRun.open()
+    func refused(_ request: [String: Any], bench: Bool = false) async throws -> String {
+      run.launch(request, bench: bench)
       try await until(within: 90) { !run.running }
       precondition(run.phase == L.phaseError, run.phase)
       return run.failure ?? ""
     }
-    let why = try await refused(SessionRequest(kind: .firmware, robot: "roborock_s50", scene: room, whole: library))
+    let why = try await refused(["robot": "roborock_s50", "scene": room.path, "whole": library.path])
     precondition(why.contains(library.path) && why.contains("still loading"), why)
-    let next = try await refused(SessionRequest(kind: .bench, robot: "roborock_s50", scene: room, flash: image))
+    let next = try await refused(["robot": "roborock_s50", "scene": room.path, "flash": image.path], bench: true)
     precondition(next == why, "the next run: \(next)")
     print("HUNG_LIBRARY_OK named, and no run starts after it")
     fflush(stdout)

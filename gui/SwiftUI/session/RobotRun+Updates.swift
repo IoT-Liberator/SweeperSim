@@ -26,7 +26,6 @@ extension RobotRun {
 
   /// `now`: take everything that has changed, whenever it was last taken.
   func poll(now: Bool = false) {
-    guard let handle else { return }
     let state = handle.poll()
     last = state
     apply(state, now: now)
@@ -63,7 +62,7 @@ extension RobotRun {
     // While a session starts, the run and its rows are still the old ones.
     if starting { return }
     if launching && (state.run == 0 || state.run == staleRun) {
-      let said = handle?.read(Said.self, "said")
+      let said = handle.read(Said.self, "said")
       let why = failure ?? said?.fault ?? ""
       fail(why)
       linuxConsole.note(why)
@@ -115,7 +114,7 @@ extension RobotRun {
     controls = RunControls(
       pace: state.flags & SWEEPERSIM_APP_TAKES_SPEED != 0, step: state.flags & SWEEPERSIM_APP_TAKES_STEP != 0)
     if let library = RobotCatalog.library {
-      physics.show(NativeView(library: library) { [weak self] in self?.handle?.view })
+      physics.show(NativeView(library: library) { [weak self] in self?.handle.view })
     }
     truePlace = watch
     softReader = softSkin
@@ -126,7 +125,7 @@ extension RobotRun {
   }
 
   private func takeSaid() {
-    guard let said = handle?.read(Said.self, "said") else { return }
+    guard let said = handle.read(Said.self, "said") else { return }
     if phase != said.phase { phase = said.phase }
     if said.fault != toldFault {
       toldFault = said.fault
@@ -152,7 +151,6 @@ extension RobotRun {
   }
 
   private func takeRows(_ state: sweepersim_app_state) {
-    guard let handle else { return }
     let bench = isBenchRun
     func set<T: Equatable>(_ path: ReferenceWritableKeyPath<RobotRun, T>, _ value: T) {
       if self[keyPath: path] != value { self[keyPath: path] = value }

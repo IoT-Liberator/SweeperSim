@@ -5,13 +5,16 @@ import UniformTypeIdentifiers
 
 /// The next session in three steps: scene, robot, processors. It is reached
 /// from the robot's name in the window title and from the Simulation menu.
-/// Nothing changes until "Start session".
+/// Nothing changes until "Start session". The robot's and processors' rows are
+/// the run's to say (`SetupForm`); this draws them.
 struct SessionSetupSheet: View {
   let ui: RobotUI
   let run: RobotRun
   @ObservedObject var scenes: SceneLibrary
   @Environment(\.dismiss) private var dismiss
-  @State private var draft: SessionSetup
+  @State private var form: SetupForm?
+  /// Why the last change was refused.
+  @State private var problem: String?
   /// A scene picked here; nil keeps the app's choice.
   @State private var scene: URL?
   /// "Other scene file" chosen, before a file is picked.
@@ -22,30 +25,31 @@ struct SessionSetupSheet: View {
   @State private var confirmingRemoval = false
   /// The chosen files that are gone.
   @State private var gone = Set<String>()
-  /// From the robots read at the start: the window builds this view anew with
-  /// each of its own updates.
-  private let robots: [RobotChoice]
 
-  init(ui: RobotUI, run: RobotRun, scenes: SceneLibrary) {
-    self.ui = ui
-    self.run = run
-    self.scenes = scenes
-    var first = run.setup
-    if let picked = ui.pickedRobot { first.robot = picked }
-    // A recording is one run's.
-    first.record = nil
-    _draft = State(initialValue: first)
-    let list = RobotChoice.all
-    // A robot of the command line's own stays offered.
-    robots = [run.robot, ui.pickedRobot].compactMap { $0 }.reduce(list) { $0.contains($1) ? $0 : $0 + [$1] }
-  }
-
-  private var chosenPaths: [String] { SetupFile.allCases.compactMap { draft[chosen: $0]?.path } }
+  private var chosenPaths: [String] { (form?.files ?? []).map(\.path).filter { !$0.isEmpty } }
 
   /// A file of this session's that is gone, in words.
   private var missing: String? {
-    (draft.mcuFiles + draft.linuxFiles).compactMap { draft[chosen: $0]?.path }
-      .first { gone.contains($0) }.map { L.errorMissingFile(file: $0) }
+    chosenPaths.first { gone.contains($0) }.map { L.errorMissingFile(file: $0) }
+  }
+
+  private func change(_ change: Any) {
+    do {
+      try run.changeForm(change)
+      problem = nil
+    } catch { problem = error.localizedDescription }
+    form = run.form
+  }
+
+  /// A new draft, with the robot's description that was dropped on the window.
+  private func open() {
+    change("open")
+    guard let picked = ui.pickedRobot else { return }
+    if let why = picked.problem {
+      problem = why
+    } else {
+      change(["robot_file": picked.path])
+    }
   }
 
   private func warn(_ text: String) -> some View {
@@ -70,8 +74,13 @@ struct SessionSetupSheet: View {
       })
   }
 
+  /// A toggle or picker of the draft, whose setting is a change.
+  private func binding<T>(_ value: T, _ change: @escaping (T) -> Any) -> Binding<T> {
+    Binding(get: { value }, set: { self.change(change($0)) })
+  }
+
   var body: some View {
-    let refusal = draft.refusal(run.bundled) ?? missing
+    let refusal = form?.refusal ?? missing
     VStack(spacing: 0) {
       Text(L.settingsTitle).font(.title2.bold())
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,23 +100,25 @@ struct SessionSetupSheet: View {
             }
           }
         }
-        Section(L.settingsRobotHeading) {
-          if let lost = ui.goneRobot { warn(L.errorMissingFile(file: lost)) }
-          Picker(L.settingsRobotModel, selection: $draft.robot) {
-            ForEach(robots, id: \.self) { Text($0.title).tag($0) }
+        if let form {
+          Section(L.settingsRobotHeading) {
+            if let lost = form.goneRobot { warn(lost) }
+            Picker(L.settingsRobotModel, selection: binding(form.robot) { ["robot": $0] }) {
+              ForEach(form.robots.indices, id: \.self) { Text(form.robots[$0]).tag($0) }
+            }
           }
+          Section(L.settingsProcessorsHeading) { processors(form) }
+          // A file chosen before the bench was picked must stay removable.
+          if !form.bench || !form.record.isEmpty { recording(form) }
+          savedPaths(form)
         }
-        Section(L.settingsProcessorsHeading) { processors }
-        // A file chosen before the bench was picked must stay removable.
-        if !draft.isBench || draft.record != nil { recording }
-        savedPaths
       }
       .formStyle(.grouped)
       .task(id: chosenPaths) {
         let paths = chosenPaths
-        gone = await Task.detached { LastSession.gone(paths) }.value
+        gone = await Task.detached { Set(paths.filter { !FileManager.default.fileExists(atPath: $0) }) }.value
       }
-      .task { hasSaved = await Task.detached { FileManager.default.fileExists(atPath: SavedBoard.file.path) }.value }
+      .task { hasSaved = await job(["board": "present"]).map { $0 == "true" } ?? false }
       .confirmationDialog(L.settingsPathsConfirm, isPresented: $confirmingRemoval) {
         Button(L.settingsPathsRemovePreset, role: .destructive) { removePaths() }
         Button(L.settingsPathsKeep, role: .cancel) {}
@@ -116,36 +127,38 @@ struct SessionSetupSheet: View {
       }
       Divider()
       HStack(spacing: 12) {
-        Text(refusal ?? (run.running ? L.settingsGoesOn : ""))
+        Text(problem ?? refusal ?? (run.running ? L.settingsGoesOn : ""))
           .font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
         Button(L.btnCancel) { dismiss() }.keyboardShortcut(.cancelAction)
         Button(L.btnStartSession) {
-          ui.startSession(draft, scene: scene)
+          ui.startSession(scene: scene)
           dismiss()
         }
         .keyboardShortcut(.defaultAction)
-        .disabled(refusal != nil)
+        .disabled(form == nil || refusal != nil)
       }
       .padding(.horizontal, 20).padding(.vertical, 14)
     }
     .frame(width: 700, height: 660)
+    .onAppear { open() }
     .onDisappear { ui.pickedRobot = nil }
   }
 
-  private var recording: some View {
+  private func recording(_ form: SetupForm) -> some View {
     Section(L.settingsRecording) {
-      row(L.settingsNewRecording, draft.record?.path ?? L.settingsRecordAutomatic, help: draft.record?.path) {
-        if draft.record != nil {
-          Button(L.btnUseDefault) { draft.record = nil }
+      let chosen = form.record.isEmpty ? nil : form.record
+      row(L.settingsNewRecording, chosen ?? L.settingsRecordAutomatic, help: chosen) {
+        if chosen != nil {
+          Button(L.btnUseDefault) { change(["record": ""]) }
             .accessibilityLabel(Text("\(L.btnUseDefault): \(L.settingsNewRecording)"))
         }
         Button(L.btnBrowse) { chooseRecording() }
           .accessibilityLabel(Text(L.btnBrowseFor(field: L.settingsNewRecording)))
       }
-      if draft.isBoard {
-        Picker(L.settingsDetail, selection: $draft.recordPower) {
+      if form.board {
+        Picker(L.settingsDetail, selection: binding(form.power) { ["power": $0] }) {
           Text(L.settingsDetailStandard).tag(false)
           Text(L.settingsRecordPower).tag(true)
         }
@@ -153,11 +166,11 @@ struct SessionSetupSheet: View {
     }
   }
 
-  private var savedPaths: some View {
+  private func savedPaths(_ form: SetupForm) -> some View {
     Section {
-      if draft.isBoard {
+      if form.board {
         row(L.settingsPathsRow, L.settingsPathsSaveTip) {
-          Button(L.settingsPathsSave) { savePaths() }.disabled(draft.refusal(run.bundled) != nil)
+          Button(L.settingsPathsSave) { savePaths() }.disabled(form.refusal != nil)
         }
       }
       if hasSaved {
@@ -171,36 +184,47 @@ struct SessionSetupSheet: View {
     }
   }
 
+  /// Work on files, done off the main thread; a refusal is said under the
+  /// saved paths.
+  private func job(_ what: Any) async -> String? {
+    guard let job = run.handle.job(what) else { return nil }
+    switch await Task.detached(operation: { job.result() }).value {
+    case .success(let text): return text
+    case .failure(let why):
+      pathsNote = why.localizedDescription
+      return nil
+    }
+  }
+
   private func savePaths() {
-    let board = SavedBoard(draft, scene: chosenScene)
+    guard let scene = chosenScene else { return pathsNote = L.errorNoScene }
     Task {
-      do {
-        try await Task.detached { try board.save(to: SavedBoard.file) }.value
-        hasSaved = true
-        pathsNote = L.settingsPathsSaved
-      } catch { pathsNote = error.localizedDescription }
+      guard await job(["board": ["save": ["scene": scene.path]]]) != nil else { return }
+      hasSaved = true
+      pathsNote = L.settingsPathsSaved
     }
   }
 
   private func loadPaths() {
     Task {
-      do {
-        let board = try await Task.detached { try SavedBoard.load(from: SavedBoard.file) }.value
-        draft = board.setup(bundled: run.bundled)
-        if let saved = board.scene { scene = saved }
-        choosingOther = false
-        pathsNote = L.settingsPathsLoaded
-      } catch { pathsNote = error.localizedDescription }
+      guard let text = await job(["board": "load"]) else { return }
+      let saved = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+      // A description of the user's own is read off the thread that draws.
+      if let robot = saved?["robot"] as? String, !robot.isEmpty {
+        await Task.detached { _ = try? RobotCatalog.robot(robot) }.value
+      }
+      change(["loaded": text])
+      if let path = saved?["scene"] as? String, !path.isEmpty { scene = URL(fileURLWithPath: path) }
+      choosingOther = false
+      if problem == nil { pathsNote = L.settingsPathsLoaded }
     }
   }
 
   private func removePaths() {
     Task {
-      do {
-        try await Task.detached { try FileManager.default.removeItem(at: SavedBoard.file) }.value
-        hasSaved = false
-        pathsNote = L.settingsPathsRemoved
-      } catch { pathsNote = error.localizedDescription }
+      guard await job(["board": "remove"]) != nil else { return }
+      hasSaved = false
+      pathsNote = L.settingsPathsRemoved
     }
   }
 
@@ -213,94 +237,51 @@ struct SessionSetupSheet: View {
     let newOnly = NewRecordingOnly()
     panel.delegate = newOnly
     defer { withExtendedLifetime(newOnly) {} }
-    if panel.runModal() == .OK, let url = panel.url { draft.record = url }
+    if panel.runModal() == .OK, let url = panel.url { change(["record": url.path]) }
   }
 
-  /// The title of a processor's picker, from what the engine tells of it.
-  private func processorTitle(_ p: RobotCatalog.Processor) -> String {
-    let name =
-      switch p.linux {
-      case true?: L.termLinuxCpu
-      case false?: L.termMcu
-      case nil: L.settingsProcessor(slot: p.slot)
-      }
-    let chip = [p.chip, p.core.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
-    return chip.isEmpty ? name : "\(name) · \(chip)"
-  }
-
-  @ViewBuilder private var processors: some View {
-    if let only = draft.robot.engine?.librariesOnly {
+  @ViewBuilder private func processors(_ form: SetupForm) -> some View {
+    if let only = form.librariesOnly {
       Text(only).font(.caption).foregroundStyle(.secondary)
     }
-    if draft.offersWholeRobot {
-      Toggle(
-        L.settingsWholeLibrary,
-        isOn: Binding(get: { draft.usesWholeRobot }, set: { draft.wholeRobot = $0 }))
+    if let whole = form.wholeRobot {
+      Toggle(L.settingsWholeLibrary, isOn: binding(whole) { ["whole_robot": $0] })
     }
-    if let motion = draft.robot.motion {
-      Picker(processorTitle(motion), selection: Binding(get: { draft.effectiveMCU }, set: { draft.choose(mcu: $0) })) {
-        ForEach(draft.mcuOptions, id: \.self) { Text($0.title).tag($0) }
+    ForEach(Array(form.rows.enumerated()), id: \.offset) { index, processor in
+      Picker(processor.title, selection: binding(processor.selected) { ["processor": [index, $0]] }) {
+        ForEach(processor.options.indices, id: \.self) { Text(processor.options[$0]).tag($0) }
       }
-      .disabled(draft.mcuOptions.count < 2)
-      ForEach(draft.mcuFiles, id: \.self) { fileRow($0) }
+      .disabled(processor.options.count < 2)
+      ForEach(form.files.filter { $0.row == index }) { fileRow($0) }
     }
-    if let linux = draft.robot.linux {
-      Picker(processorTitle(linux), selection: Binding(get: { draft.linuxOption }, set: { draft.choose($0) })) {
-        ForEach(draft.apOptions, id: \.self) { Text($0.source.title($0.files)).tag($0) }
-      }
-      .disabled(draft.apOptions.count < 2)
-    }
-    if draft.effectiveAP != .none {
-      ForEach(draft.linuxFiles, id: \.self) { fileRow($0) }
-    }
-    if draft.offersMapSaving {
-      Toggle(isOn: $draft.mapSaving) {
+    if let saving = form.mapSaving {
+      Toggle(isOn: binding(saving) { ["map_saving": $0] }) {
         Text(L.settingsMapSaving)
         Text(L.settingsMapSavingNote)
       }
     }
-    if draft.offersLibraryBoard {
-      Toggle(isOn: $draft.libraryBoard) {
+    if let onBoard = form.libraryBoard {
+      Toggle(isOn: binding(onBoard) { ["library_board": $0] }) {
         Text(L.settingsLibraryBoard)
         Text(L.settingsLibraryBoardNote)
       }
     }
   }
 
-  private func fileRow(_ slot: SetupFile) -> some View {
-    let title =
-      switch slot {
-      case .robotLibrary: L.settingsRobotLibrary
-      case .mcuLibrary: L.settingsMcuLibrary
-      case .navigationLibrary: L.settingsLinuxLibrary
-      case .mcuImage: L.settingsMcuFlash
-      case .bootDirectory: L.settingsBootDirectory
-      case .linuxImage: L.settingsLinuxFlash
-      case .kernel: L.settingsKernel
-      }
-    let library = slot == .robotLibrary || slot == .mcuLibrary || slot == .navigationLibrary
-    let chosen = draft[chosen: slot]
-    let bundled = draft.bundledFile(slot, run.bundled)
-    let shown =
-      chosen?.path
-      ?? bundled.map { library ? L.settingsBundledExample(name: $0.lastPathComponent) : L.settingsBundled(name: $0.lastPathComponent) }
-      ?? (slot == .kernel ? L.settingsKernelDefault : L.settingsNoneSelected)
-    let lost = chosen.map { gone.contains($0.path) ? L.errorMissingFile(file: $0.path) : nil } ?? nil
-    let warning = lost ?? (slot == .linuxImage ? draft.flashWarning : nil)
-    return row(title, shown, help: (chosen ?? bundled)?.path, warning: warning) {
-      if chosen != nil {
-        // The kernel alone has a default that is not a bundled file.
-        let reset = bundled != nil ? L.btnUseBundled : slot == .kernel ? L.btnUseDefault : L.btnClear
-        Button(reset) { draft[chosen: slot] = nil }
-          .accessibilityLabel(Text("\(reset): \(title)"))
+  private func fileRow(_ field: SetupForm.Field) -> some View {
+    let lost = gone.contains(field.path) ? L.errorMissingFile(file: field.path) : nil
+    return row(field.title, field.value, help: field.path.isEmpty ? nil : field.path, warning: lost ?? field.warning) {
+      if let back = field.back {
+        Button(back) { change(["back": field.file]) }
+          .accessibilityLabel(Text("\(back): \(field.title)"))
       }
       Button(L.btnBrowse) {
         browse(
-          title, type: library ? UTType(filenameExtension: "dylib") : nil,
-          directory: slot == .bootDirectory
-        ) { draft[chosen: slot] = $0 }
+          field.title, type: field.library ? UTType(filenameExtension: "dylib") : nil,
+          directory: field.directory
+        ) { change(["file": [field.file, $0.path]]) }
       }
-      .accessibilityLabel(Text(L.btnBrowseFor(field: title)))
+      .accessibilityLabel(Text(L.btnBrowseFor(field: field.title)))
     }
   }
 

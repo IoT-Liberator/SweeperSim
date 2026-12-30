@@ -16,8 +16,8 @@ extension SessionChecks {
     }
   }
 
-  static func benchRequest(image: URL, scene: URL) -> SessionRequest {
-    SessionRequest(kind: .bench, robot: "roborock_s50", scene: scene, flash: image)
+  static func benchRequest(image: URL, scene: URL) -> [String: Any] {
+    ["robot": "roborock_s50", "scene": scene.path, "flash": image.path]
   }
 
   /// Whether the MCU holds this drive as asked, to the precision it keeps.
@@ -35,7 +35,7 @@ extension SessionChecks {
   }
   /// The CSV the app exports.
   @MainActor static func exported(_ run: RobotRun, _ what: Any) -> [Substring] {
-    run.handle!.job(what)!.finish()!.split(separator: "\n")
+    run.handle.job(what)!.finish()!.split(separator: "\n")
   }
   static var allTransfers: [String: Any] { ["transfers": ["mcu": true, "linux": true, "tick": UInt64.max] as [String: Any]] }
 
@@ -62,12 +62,10 @@ extension SessionChecks {
     let flash = scratch.appendingPathComponent("flash.bin")
     try image.write(to: flash)
 
-    var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
-    setup.choose(ap: .none)
-    let run = RobotRun()
-    run.apply(setup)
+    let run = try await RobotRun.open()
+    try run.setUp { try $0.pick(motion: false, L.settingsNotSimulated) }
     precondition(run.isBench && run.hasBoard && !run.hasLinux)
-    run.launch(benchRequest(image: flash, scene: house))
+    run.launch(benchRequest(image: flash, scene: house), bench: true)
     try await benchIdle(run)
     // The bench keeps no recording of its states: they have no end.
     precondition(run.rawOutputURL == nil && run.telemetryURL == nil, "the bench records")
@@ -154,7 +152,7 @@ extension SessionChecks {
 
     // A flash image that is none.
     try Data().write(to: flash)
-    run.launch(benchRequest(image: flash, scene: house))
+    run.launch(benchRequest(image: flash, scene: house), bench: true)
     try await benchIdle(run)
     precondition(!run.running && run.phase == L.phaseError && run.failure != nil, run.phase)
     print(
@@ -165,14 +163,12 @@ extension SessionChecks {
   /// The same, on the vendor's firmware from your own dump.
   @MainActor static func checkBenchFirmware(runtime: URL, image file: URL, house: URL) async throws {
     let sceneFile = try SceneFile.read(from: house, runtime: runtime)
-    var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
-    setup.choose(ap: .none)
-    let run = RobotRun()
-    run.apply(setup)
+    let run = try await RobotRun.open()
+    try run.setUp { try $0.pick(motion: false, L.settingsNotSimulated) }
     run.viewNeedsTrace = true
     func start(at pose: [Double]? = nil) async throws {
       await finish(run)
-      run.launch(benchRequest(image: file, scene: house))
+      run.launch(benchRequest(image: file, scene: house), bench: true)
       try await benchIdle(run)
       try await until { run.bench?.register("pc") != nil }
       guard let pose else { return }

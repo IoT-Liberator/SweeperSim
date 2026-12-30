@@ -14,48 +14,21 @@ import AppKit
 /// The life of a run: the handle it is told through, its start, its end and a
 /// reset.
 extension RobotRun {
-  func openHandle() {
-    let places: AppPlaces
-    do { places = try AppPlaces.current() } catch { return openFailed(error.localizedDescription) }
-    Task { [weak self] in
-      do {
-        let handle = try await AppHandle.open(places)
-        self?.opened(handle)
-      } catch { self?.openFailed(error.localizedDescription) }
-    }
-  }
-
-  private func opened(_ handle: AppHandle) {
-    self.handle = handle
+  func opened() {
     watch = handle.watch()
-    var asked: [Any] = [wants]
-    if let index = SharedData.speeds.firstIndex(of: speed) { asked.append(["speed": index]) }
-    asked += queued
-    queued = []
-    // All of it before the first poll, which takes a start that is not told
-    // yet for one that failed.
-    for action in asked { act(action, on: handle) }
+    act(wants)
+    if let index = SharedData.speeds.firstIndex(of: speed) { act(["speed": index]) }
     poll(now: true)
-  }
-
-  private func openFailed(_ why: String) {
-    openFailure = why
-    queued = []
-    if launching { fail(why) }
   }
 
   /// Tell the session `action`, and take what it has done at once. A refusal
   /// of the action is shown; what the run refuses comes with a later poll.
   func tell(_ action: Any) {
-    guard let handle else {
-      if openFailure == nil { queued.append(action) }
-      return
-    }
-    act(action, on: handle)
+    act(action)
     poll(now: true)
   }
 
-  private func act(_ action: Any, on handle: AppHandle) {
+  private func act(_ action: Any) {
     do { try handle.act(action) } catch {
       failure = error.localizedDescription
       linuxConsole.note(error.localizedDescription)
@@ -68,42 +41,42 @@ extension RobotRun {
 
   func tellWants() { tell(wants) }
 
-  var canReset: Bool { lastRequest != nil }
+  var canReset: Bool { lastStart != nil }
 
-  /// The selected run: the scene chosen in the app (see `SceneLibrary`), the
-  /// robot and its processors.
-  private func request() throws -> SessionRequest {
-    guard let scene = SceneLibrary.shared.current else { throw AppRefusal(L.errorNoScene) }
-    return try setup.request(scene: scene, bundled: bundled)
-  }
-
-  func start() {
+  /// Run the choices applied, in the scene chosen in the app (see
+  /// `SceneLibrary`).
+  func start(in other: URL? = nil) {
     guard !running else { return }
-    do {
-      launch(try request())
-      // A recording file is one run's: the next one records where runs do.
-      setup.record = nil
-    } catch {
-      clear()
-      fail(error.localizedDescription)
-      linuxConsole.note(error.localizedDescription)
-    }
+    guard let scene = other ?? SceneLibrary.shared.current else { return refuse(L.errorNoScene) }
+    begin(["run": scene.path], bench: chosen.bench, records: chosen.power)
   }
 
-  /// Start one run. `start()` supplies the chosen one; checks supply their own.
+  /// Start one run of settings of the caller's own, as the checks do
+  /// (`app.h`: "start").
+  func launch(_ settings: [String: Any], bench: Bool = false) {
+    begin(["start": settings], bench: bench, records: settings["power"] as? Bool == true)
+  }
+
   /// Returns at once: the session opens off the main thread.
-  func launch(_ request: SessionRequest) {
+  private func begin(_ action: Any, bench: Bool, records: Bool) {
     guard !running else { return }
     clear()
-    if let openFailure { return fail(openFailure) }
+    do { try handle.act(action) } catch { return refuse(error.localizedDescription) }
     readRobot()
-    lastRequest = request
-    begin(bench: request.kind == .bench, records: request.recordPower)
-    tell(["start": request.json])
+    lastStart = (bench, records)
+    loading(bench: bench, records: records)
+    poll(now: true)
+  }
+
+  /// A start that was refused at once.
+  private func refuse(_ why: String) {
+    clear()
+    fail(why)
+    linuxConsole.note(why)
   }
 
   /// A start has been asked: until its run is there, it loads.
-  private func begin(bench: Bool, records: Bool) {
+  private func loading(bench: Bool, records: Bool) {
     isBenchRun = bench
     recordsPower = records
     launching = true
@@ -145,26 +118,26 @@ extension RobotRun {
   /// Cold start: the same request, from reset. A recording of the user's own is
   /// not written again, so the next run records where runs are recorded.
   func reset() {
-    guard let request = lastRequest, !launching else { return }
+    guard let last = lastStart, !launching else { return }
     if running {
       // The run is shown until the next one starts to load.
       resetting = true
     } else {
       clear()
       readRobot()
-      lastRequest = request
-      begin(bench: request.kind == .bench, records: request.recordPower)
+      lastStart = last
+      loading(bench: last.bench, records: last.records)
     }
     tell("again")
   }
 
   /// The run that is shown ends for the one that now loads.
   func startOver() {
-    let request = lastRequest
+    let last = lastStart
     clear()
     readRobot()
-    lastRequest = request
-    begin(bench: request?.kind == .bench, records: request?.recordPower == true)
+    lastStart = last
+    loading(bench: last?.bench == true, records: last?.records == true)
   }
 
   func stop() {
@@ -190,8 +163,6 @@ extension RobotRun {
     let timer = Timer(timeInterval: limit, repeats: false) { _ in MainActor.assumeIsolated { once.call() } }
     RunLoop.main.add(timer, forMode: .common)
     resetting = false
-    queued = []
-    guard handle != nil else { return answer() }
     whenClosed = answer
     tell("close")
   }
