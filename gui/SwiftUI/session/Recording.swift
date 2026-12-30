@@ -16,7 +16,6 @@ enum Channel: Int, CaseIterable, Identifiable {
   /// One transfer stands for `b` bytes starting with `a`.
   var burst: Bool { self == .scanner }
   var id: Int { rawValue }
-  func title(_ board: BoardNames) -> String { ChannelList.shared.name(of: self, board) }
 }
 
 struct Transfer: Identifiable {
@@ -28,7 +27,6 @@ struct Transfer: Identifiable {
 }
 
 let hexByte = (0...255).map { String(format: "%02X", $0) }
-func hex32(_ n: UInt32) -> String { String(format: "0x%08X", n) }
 
 extension Array where Element == Transfer {
   func insertionIndex(for tick: UInt64) -> Int {

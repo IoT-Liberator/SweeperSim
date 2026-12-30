@@ -15,13 +15,19 @@ struct FinishedRows: @unchecked Sendable {
   private typealias JointsCall = @convention(c) (UnsafeRawPointer, UInt32, Output, UnsafeMutableRawPointer) -> Int32
   private typealias Page = @convention(c) (UnsafeRawPointer, Output, UnsafeMutableRawPointer) -> Int32
 
+  private typealias Names = @convention(c) (UnsafePointer<CChar>, UInt32, Output, UnsafeMutableRawPointer) -> Int32
+
   private let robots: Robots
+  private let mcuCall: Page
+  private typealias FromJSON = @convention(c) (UnsafePointer<CChar>, Output, UnsafeMutableRawPointer) -> Int32
+  private let runCall, mapCall: FromJSON
+  private let namesCall: Names
   private let columnCall: Column
   private let jointsCall: JointsCall
   private let pageCall: Page
 
   /// The app's own; nil for checks, which name theirs.
-  static let bundled = ViewRuntime.bundled.flatMap(FinishedRows.init)
+  static let bundled = RobotCatalog.library.flatMap(FinishedRows.init)
 
   init?(_ library: URL) {
     guard let handle = AppLibrary.handle(library) else { return nil }
@@ -29,9 +35,12 @@ struct FinishedRows: @unchecked Sendable {
       dlsym(handle, "sweepersim_words_\(name)_v1").map { unsafeBitCast($0, to: T.self) }
     }
     guard let robots = symbol("robots", as: Robots.self), let column = symbol("column", as: Column.self),
-      let joints = symbol("joints", as: JointsCall.self), let page = symbol("page", as: Page.self)
+      let joints = symbol("joints", as: JointsCall.self), let page = symbol("page", as: Page.self),
+      let names = symbol("names", as: Names.self), let mcu = symbol("mcu", as: Page.self),
+      let run = symbol("run", as: FromJSON.self), let map = symbol("map", as: FromJSON.self)
     else { return nil }
-    (self.robots, columnCall, jointsCall, pageCall) = (robots, column, joints, page)
+    (self.robots, columnCall, jointsCall, pageCall, namesCall, mcuCall) = (robots, column, joints, page, names, mcu)
+    (runCall, mapCall) = (run, map)
   }
 
   /// The answer of one call, decoded; nil if it was refused.
@@ -55,6 +64,13 @@ struct FinishedRows: @unchecked Sendable {
       String(decoding: data, as: UTF8.self).withCString { json in
         language.withCString { robots(json, $0, out, user) }
       }
+    }
+  }
+
+  /// What the channels and peripherals of a robot are called.
+  func names(_ board: [String: String], lidar: Bool) -> ChannelNames? {
+    answer(ChannelNames.self) { out, user in
+      json(board).withCString { namesCall($0, lidar ? 1 : 0, out, user) }
     }
   }
 
@@ -130,6 +146,45 @@ struct FinishedRows: @unchecked Sendable {
         }
       }
     } ?? L.sensorValueNoSignal
+  }
+
+  /// A part of the MCU's screens; nil if it was refused.
+  func mcu<T: Decodable>(_ type: T.Type, _ input: McuInput) -> T? {
+    let facts = json(input.facts)
+    let part = input.part.rawValue, chosen = input.selection
+    return answer(type) { out, user in
+      part.withCString { part in
+        chosen.withCString { chosen in
+          facts.withCString { facts in
+            withOptionalPointer(input.live) { live in
+              withOptionalPointer(input.bench?.row) { mcu in
+                input.counts.withUnsafeBufferPointer { counts in
+                  input.events.withUnsafeBytes { events in
+                    var said = sweepersim_words_mcu()
+                    (said.part, said.selection, said.facts_json) = (part, chosen, facts)
+                    said.live = live?.assumingMemoryBound(to: sweepersim_live_v1.self)
+                    said.mcu = mcu?.assumingMemoryBound(to: sweepersim_mcu_v1.self)
+                    said.counts = counts.baseAddress
+                    said.events = events.baseAddress?.assumingMemoryBound(to: (UInt64, UInt64, UInt64, UInt64).self)
+                    said.events_len = UInt64(input.events.count)
+                    (said.lamp_pct, said.flags) = (input.lamp ?? -1, input.flags)
+                    return withUnsafeBytes(of: said) { mcuCall($0.baseAddress!, out, user) }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  func run(_ input: RunInput) -> RunRows? {
+    answer(RunRows.self) { out, user in json(input).withCString { runCall($0, out, user) } }
+  }
+
+  func map(_ input: MapInput) -> MapRows? {
+    answer(MapRows.self) { out, user in json(input).withCString { mapCall($0, out, user) } }
   }
 
   private func json(_ value: some Encodable) -> String {

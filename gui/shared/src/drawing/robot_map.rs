@@ -213,7 +213,7 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     if pane == 0 {
         p.disc(flat(s.live.pose[0], s.live.pose[1]), 4., Green)
     } else if !s.map.fitted() {
-        p.paragraph(w / 2., h / 2. - 8., w - 16., &s.map.unfitted(), Muted)
+        p.paragraph(w / 2., h / 2. - 8., w - 16., &s.map_alignment(), Muted)
     }
 }
 

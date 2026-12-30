@@ -125,7 +125,9 @@ enum RobotCatalog {
     let buttons: [String]
     /// The description wires them.
     let keysOnRobot: Bool
-    let boardNames: BoardNames
+    /// The names of the board's ports, buses, timers and clock, by the word the
+    /// views ask for them; none where its wiring is not described.
+    let boardNames: [String: String]
     /// The heading over the keys.
     var keysTitle: String { keysOnRobot ? L.keysTitle : L.keysSoftware }
     let removable: [RemovablePart]

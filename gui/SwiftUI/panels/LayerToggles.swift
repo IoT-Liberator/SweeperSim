@@ -68,7 +68,7 @@ struct LayerToggles: View {
         Toggle(L.mapTitle, isOn: $ui.showRobotMap)
           .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain))
           .disabled(run.isBench)
-          .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")
+          .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(run.robotMap.words(running: run.running).alignment)")
       }
     case .contacts: Toggle(L.layerContacts, isOn: $ui.showContacts)
     case .zones:

@@ -2,54 +2,138 @@
 //! The sync indicator, as the Mac's chip says it: what is in step with what,
 //! how fast the run goes and by how much the two processors are apart.
 use crate::{session::Session, speed, strings as s};
+use std::collections::BTreeMap;
 use sweepersim_engine::host::{PROGRESS_GAP, PROGRESS_LAGGING};
-
-/// What the indicator is made from.
-#[derive(Clone, Copy, Default)]
-struct SyncState {
-    bench: bool,
-    motor: bool,
-    running: bool,
-    /// The speed reached, known only while the run moves.
-    reached: Option<f64>,
-    /// The offset of the two processors in ms, and whether it is too large.
-    gap: Option<(f64, bool)>,
-}
 
 const OK: &str = "✓";
 const LAGGING: &str = "⚠";
 const NONE: &str = "–";
 
-fn line(at: SyncState) -> String {
-    let speed = at.reached.map(|speed| format!("{speed:.2}×"));
-    let mut parts = Vec::new();
-    if at.bench {
-        let mcu = if at.running { OK } else { NONE };
-        parts.push(format!("{mcu} {}", s::term_mcu()));
-        parts.push(format!("{NONE} {}", s::term_linux_cpu()));
-        parts.push(s::status_not_simulated());
-        parts.extend(speed.filter(|_| at.running));
-    } else if at.motor {
-        // A firmware library is both processors in one, with nothing to compare.
-        if let Some((_, lagging)) = at.gap.filter(|_| at.running) {
-            let mark = if lagging { LAGGING } else { OK };
-            parts.push(format!("{mark} {}", s::term_mcu()));
-            parts.push(format!("{mark} {}", s::term_linux_cpu()));
-        }
-        if at.running {
-            parts.push(speed.unwrap_or_else(s::sensor_value_no_signal));
-            if let Some((ms, lagging)) = at.gap {
-                parts.push(format!("Δ {ms:.3} ms"));
-                if lagging {
-                    parts.push(s::status_sync_out_of_sync());
-                }
+/// What the indicator is made from.
+#[derive(Clone, Copy, Default)]
+pub struct SyncState {
+    pub bench: bool,
+    pub motor: bool,
+    pub running: bool,
+    /// The speed reached, known only while the run moves.
+    pub reached: Option<f64>,
+    /// The offset of the two processors in ms, and whether it is too large.
+    pub gap: Option<(f64, bool)>,
+}
+
+/// What the indicator says of one processor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mark {
+    InStep,
+    Lagging,
+    /// Nothing to say of it.
+    Idle,
+}
+
+/// The indicator's parts.
+pub struct Chip {
+    /// The processors, each with its mark; the second of an MCU alone is not
+    /// there to be marked, which `note` says.
+    pub marks: Vec<(String, Option<Mark>)>,
+    pub note: Option<String>,
+    pub speed: Option<String>,
+    /// How far the two processors are apart.
+    pub offset: Option<String>,
+    /// The whole in words, for a screen reader; empty where there is no chip.
+    pub spoken: String,
+}
+
+impl SyncState {
+    pub fn chip(&self) -> Chip {
+        let speed = self
+            .reached
+            .filter(|_| self.running)
+            .map(|speed| format!("{speed:.2}×"));
+        let mut chip = Chip {
+            marks: Vec::new(),
+            note: None,
+            speed: None,
+            offset: None,
+            spoken: String::new(),
+        };
+        if self.bench {
+            let mcu = if self.running {
+                Mark::InStep
+            } else {
+                Mark::Idle
+            };
+            chip.marks = vec![(s::term_mcu(), Some(mcu)), (s::term_linux_cpu(), None)];
+            chip.note = Some(s::status_not_simulated());
+            chip.speed = speed;
+            chip.spoken = s::mcu_not_simulated_cpu();
+        } else if self.motor {
+            let verdict = self
+                .gap
+                .filter(|_| self.running)
+                .map(|(_, lagging)| lagging);
+            // A firmware library is both processors in one, with nothing to compare.
+            if let Some(lagging) = verdict {
+                let mark = if lagging { Mark::Lagging } else { Mark::InStep };
+                chip.marks = [s::term_mcu(), s::term_linux_cpu()]
+                    .map(|name| (name, Some(mark)))
+                    .into();
             }
+            if self.running {
+                chip.speed = Some(speed.unwrap_or_else(s::sensor_value_no_signal));
+                chip.offset = self.gap.map(|(ms, _)| format!("Δ {ms:.3} ms"));
+            }
+            let state = match verdict {
+                _ if !self.running => s::status_sync_not_running(),
+                None => s::sensor_value_no_signal(),
+                Some(false) => s::status_sync_in_sync(),
+                Some(true) => s::status_sync_out_of_sync(),
+            };
+            chip.spoken = s::status_sync_summary(&state);
+        } else {
+            // One processor: there is nothing to be in step with.
+            chip.speed = speed;
         }
-    } else {
-        // One processor: there is nothing to be in step with.
-        parts.extend(speed.filter(|_| at.running));
+        chip
+    }
+}
+
+fn line(at: SyncState) -> String {
+    let chip = at.chip();
+    let lagging = chip.marks.iter().any(|m| m.1 == Some(Mark::Lagging));
+    let mut parts: Vec<String> = chip
+        .marks
+        .into_iter()
+        .map(|(name, mark)| {
+            let mark = match mark {
+                Some(Mark::InStep) => OK,
+                Some(Mark::Lagging) => LAGGING,
+                _ => NONE,
+            };
+            format!("{mark} {name}")
+        })
+        .collect();
+    parts.extend(chip.note);
+    parts.extend(chip.speed);
+    parts.extend(chip.offset);
+    if lagging {
+        parts.push(s::status_sync_out_of_sync());
     }
     parts.join("   ")
+}
+
+/// What the drawings say beside a board's counters.
+pub fn counted(core: &mut BTreeMap<String, String>, gap: Option<(f64, bool)>, led: Option<f64>) {
+    if let Some((ms, lagging)) = gap {
+        let state = if lagging {
+            s::status_sync_lagging()
+        } else {
+            s::status_sync_in_sync()
+        };
+        core.insert("clock_gap".into(), format!("{ms:.3} ms · {state}"));
+    }
+    if let Some(pct) = led {
+        core.insert("led_pwm".into(), format!("{pct:.1} %"));
+    }
 }
 
 impl Session {
@@ -63,7 +147,7 @@ impl Session {
             reached: self
                 .reached()
                 .filter(|_| !self.paused)
-                .map(|reached| speed::shown(self.speed, Some(reached))),
+                .map(|reached| speed::shown(self.speed, reached)),
             gap: (flags & PROGRESS_GAP != 0)
                 .then_some((self.progress.gap_ms, flags & PROGRESS_LAGGING != 0)),
         })

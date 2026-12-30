@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The names of the ports, buses and timers of a robot's board, as the
 //! engine's catalog gives them. A view writes a name only where the board has
-//! one, and says the part otherwise. The Mac app does the same
-//! (`session/BoardNames.swift`).
+//! one, and says the part otherwise.
 use crate::strings as s;
 use std::collections::BTreeMap;
 

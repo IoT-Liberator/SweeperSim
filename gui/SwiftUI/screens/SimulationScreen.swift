@@ -257,7 +257,7 @@ private struct SceneOverlays: View {
           if mode != .alone {
             if ui.showMainBrush || ui.showSideBrush { brushLegend }
             if ui.showRobotMap && run.tellsMap || mode.robotMapInFull, run.robotMap.fit == nil {
-              note(RobotMapText.alignment(run.robotMap), "map")
+              note(run.robotMap.words(running: run.running).alignment, "map")
             }
             if mode == .reference { note(referenceNote ?? L.mapIdealLegend, "ruler") }
           }

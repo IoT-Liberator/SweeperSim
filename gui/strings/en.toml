@@ -152,7 +152,6 @@ in_sync = "in sync"
 out_of_sync = "out of sync"
 lagging = "out of sync"
 simulation_out_of_sync = "Simulation out of sync"
-rapier = { text = "Rapier", comment = "Name of the physics engine, not translated" }
 help = "Synchronisation of the simulated parts. The engine reports one offset for the MCU and the Linux CPU; Rapier has no signal yet."
 summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}, Rapier no signal" }
 not_running = "not running"
@@ -327,8 +326,6 @@ receivers = { args = { left = "str", top = "str", right = "str" }, text = "L {le
 switches = { args = { left = "str", right = "str" }, text = "L {left} R {right}", comment = "The two bumper switches" }
 shell = { args = { left = "str", right = "str", travel = "str" }, text = "Left {left}, right {right}, shell travel {travel}" }
 rim = { args = { speed = "str", motion = "str", count = "str", duty = "str" }, text = "Rim speed {speed} ({motion}), {count}, commanded duty {duty}" }
-contact = "contact"
-clear = "clear"
 
 [sensor.detail]
 trigger = { args = { id = "str", distance = "str" }, text = "{id} · trigger {distance} mm" }

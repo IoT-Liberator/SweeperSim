@@ -10,12 +10,14 @@ pub fn fixed_speed(controls: Controls) -> Option<(usize, String)> {
     (!controls.pace).then(|| (choices::real_time(), s::run_fixed_speed()))
 }
 
-/// The speed reached when it falls short of `asked`, else `asked`.
-pub(crate) fn shown(asked: f64, reached: Option<f64>) -> f64 {
-    match reached {
-        // Less than that is the measure's own error.
-        Some(reached) if reached < asked * 0.95 => reached,
-        _ => asked,
+/// The speed a label shows: the one reached when it falls short of `asked`,
+/// else `asked`. Nothing asked is as fast as it goes: the one reached.
+pub fn shown(asked: f64, reached: f64) -> f64 {
+    // Less than a twentieth short is the measure's own error.
+    if asked > 0. && reached >= asked * 0.95 {
+        asked
+    } else {
+        reached
     }
 }
 
@@ -25,8 +27,8 @@ mod tests {
 
     #[test]
     fn the_label_shows_the_speed_reached_only_when_it_falls_short() {
-        assert!((shown(4., None) - 4.).abs() < 1e-9);
-        assert!((shown(4., Some(1.2)) - 1.2).abs() < 1e-9);
-        assert!((shown(1., Some(0.99)) - 1.).abs() < 1e-9);
+        assert!((shown(4., 1.2) - 1.2).abs() < 1e-9);
+        assert!((shown(1., 0.99) - 1.).abs() < 1e-9);
+        assert!((shown(0., 7.5) - 7.5).abs() < 1e-9, "as fast as it goes");
     }
 }

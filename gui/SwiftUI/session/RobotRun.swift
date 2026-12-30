@@ -40,6 +40,8 @@ final class RobotRun {
   var changedParts: [String: Bool] = [:]
   /// Why a mesh file of a robot that was drawn is not, until it is read.
   var meshFault: String?
+  /// The names of the chosen robot's channels, with what they were made from.
+  @ObservationIgnored var namedChannels: (board: [String: String], lidar: Bool, names: ChannelNames)?
   @ObservationIgnored private var toldFaults = [String: String]()
   /// `robot` was read for drawing: each reason is told once.
   func drew(_ robot: String, meshFault fault: String?) {
@@ -110,13 +112,6 @@ final class RobotRun {
       send(.pace(speed))
       effectiveSpeed = nil
     }
-  }
-  /// The speed the label shows: the one reached when it falls short of the one
-  /// asked for. Less than a twentieth short is the measure's own error.
-  var shownSpeed: Double? {
-    let asked = askedSpeed
-    // No speed asked for: as fast as it goes.
-    return effectiveSpeed.map { asked > 0 && $0 >= asked * 0.95 ? asked : $0 }
   }
   var syncLagging: Bool?
   var syncGapMs: Double?

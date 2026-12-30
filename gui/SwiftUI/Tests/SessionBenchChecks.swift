@@ -189,7 +189,12 @@ extension SessionChecks {
     precondition(run.paused && state.version && state.ready)
     precondition(state.register("vtor") == 0x0800_8800 && state.hclk == 72_000_000)
     precondition(run.mcuLog.contains { $0.contains("Full RAM Test OK") })
-    let registers = portRegisters.map { state.register($0) }
+    let ports = [
+      "usart1.sr", "usart1.brr", "usart1.cr1", "usart1.cr2", "usart1.cr3",
+      "usart2.sr", "usart2.brr", "usart2.cr1", "usart2.cr2", "usart2.cr3",
+      "spi2.sr", "spi2.cr1", "spi2.cr2",
+    ]
+    let registers = ports.map { state.register($0) }
     precondition(registers.allSatisfy { $0 != nil })
     precondition([2, 7, 11].allSatisfy { registers[$0] != 0 })
     print("INSPECTOR_OK 23 core registers, VTOR, 13 serial registers")

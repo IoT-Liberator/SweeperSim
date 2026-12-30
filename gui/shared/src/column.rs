@@ -122,12 +122,14 @@ fn dock(s: &Signals) -> Reading {
 }
 
 fn wheel(r: LiveRow, s: &Signals, i: usize) -> Reading {
+    let rim = units::signed_millimetres_per_second(r.rim[i]);
+    // A speed that prints as none names no direction.
     let motion = match s.wheel[i] {
-        1 => s::sensor_value_forward(),
-        2 => s::sensor_value_reverse(),
+        1 if rim != "+0" => s::sensor_value_forward(),
+        2 if rim != "+0" => s::sensor_value_reverse(),
         _ => s::sensor_value_stopped(),
     };
-    let speed = format!("{} mm/s", units::signed_millimetres_per_second(r.rim[i]));
+    let speed = format!("{rim} mm/s");
     let command = format!("{} %", units::percent(r.duty[i]));
     let count = s::sensor_value_pulses(&r.pulses[i].to_string());
     Reading::new(State::Normal, format!("{speed} {command}\n{count}"))
@@ -614,6 +616,17 @@ pub(crate) mod tests {
         assert_eq!(all[2].shown(), "-100.0 / -100.0");
         assert_eq!(all[3].shown(), "1234567/7654321");
         assert!(all.iter().all(|t| t.shown().chars().count() <= 15));
+    }
+
+    #[test]
+    fn a_wheel_at_rest_names_no_direction() {
+        let mut row = live(&sample()["rows"][0]["live"]);
+        // Both print as +0 mm/s.
+        for rim in [-0.0001, 0.0001] {
+            row.rim = [rim; 2];
+            let detail = reading(row, Part::Wheel(1)).detail;
+            assert!(detail.contains(&s::sensor_value_stopped()), "{detail}");
+        }
     }
 
     #[test]

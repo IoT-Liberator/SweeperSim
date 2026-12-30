@@ -260,92 +260,53 @@ struct BenchStepMenuItems: View {
 struct SyncChip: View {
   let run: RobotRun
 
-  private enum Verdict { case idle, unknown, ok, lagging }
-  private var verdict: Verdict {
-    guard run.running else { return .idle }
-    guard let lagging = run.syncLagging else { return .unknown }
-    return lagging ? .lagging : .ok
-  }
-
-  private func element(_ name: String, _ verdict: Verdict?) -> some View {
+  private func element(_ mark: RunRows.Chip.Mark) -> some View {
     let symbol: String
-    switch verdict {
-    case .ok: symbol = "checkmark"
-    case .lagging: symbol = "exclamationmark.triangle.fill"
+    switch mark.mark {
+    case "ok": symbol = "checkmark"
+    case "lagging": symbol = "exclamationmark.triangle.fill"
     default: symbol = "minus"
     }
     return HStack(spacing: 3) {
       Image(systemName: symbol).font(.caption2.weight(.bold))
-        .foregroundStyle(verdict == .ok ? Theme.ok : verdict == .lagging ? Theme.danger : .secondary)
-      Text(name).foregroundStyle(verdict == nil ? Color.secondary : Color.primary)
+        .foregroundStyle(mark.mark == "ok" ? Theme.ok : mark.mark == "lagging" ? Theme.danger : .secondary)
+      Text(mark.name).foregroundStyle(mark.mark == nil ? Color.secondary : Color.primary)
     }
   }
 
-  var body: some View {
-    if run.isBench {
-      // The MCU alone: nothing to be in step with.
-      HStack(spacing: 8) {
-        element(L.termMcu, run.running ? .ok : .idle)
-        element(L.termLinuxCpu, nil)
-        Text(L.statusNotSimulated).foregroundStyle(.secondary)
-        if run.running, let speed = run.shownSpeed {
-          Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
-        }
-      }
-      .font(.caption).lineLimit(1).fixedSize()
-      .padding(.horizontal, 6)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Text(L.mcuNotSimulatedCpu))
-    } else if run.motorController {
-      robotRun
-    } else {
-      // One processor: there is nothing to be in step with.
-      if run.running, let speed = run.shownSpeed {
-        Text(String(format: "%.2f×", speed)).font(.caption).monospacedDigit().bold().padding(.horizontal, 6)
-      }
-    }
-  }
-
-  private var robotRun: some View {
+  private func parts(_ chip: RunRows.Chip) -> some View {
     HStack(spacing: 8) {
-      // A firmware library is both processors in one, with nothing to compare.
-      if verdict == .ok || verdict == .lagging {
-        element(L.termMcu, verdict)
-        element(L.termLinuxCpu, verdict)
-      }
-      if run.running {
-        if let speed = run.shownSpeed {
-          Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
-        } else {
-          Text(L.sensorValueNoSignal).foregroundStyle(.secondary)
-        }
-        if let gap = run.syncGapMs {
-          Text(String(format: "Δ %.3f ms", gap)).monospacedDigit().foregroundStyle(.secondary)
-        }
-      }
+      ForEach(chip.marks) { element($0) }
+      if let note = chip.note { Text(note).foregroundStyle(.secondary) }
+      if let speed = chip.speed { Text(speed).monospacedDigit().bold() }
+      if let offset = chip.offset { Text(offset).monospacedDigit().foregroundStyle(.secondary) }
     }
     .font(.caption).lineLimit(1).fixedSize()
     .padding(.horizontal, 6)
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel(Text(accessibilitySummary))
-    .accessibilityAddTraits(.updatesFrequently)
-    .help(L.statusSyncHelp)
-    .onChange(of: verdict) { _, now in
-      if now == .lagging {
-        AccessibilityNotification.Announcement(L.statusSyncSimulationOutOfSync).post()
-      }
-    }
   }
 
-  private var accessibilitySummary: String {
-    let state: String
-    switch verdict {
-    case .idle: state = L.statusSyncNotRunning
-    case .unknown: state = L.sensorValueNoSignal
-    case .ok: state = L.statusSyncInSync
-    case .lagging: state = L.statusSyncOutOfSync
+  var body: some View {
+    let chip = run.words().chip
+    if run.isBench {
+      // The MCU alone: nothing to be in step with.
+      parts(chip)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(chip.spoken))
+    } else if run.motorController {
+      parts(chip)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(chip.spoken))
+        .accessibilityAddTraits(.updatesFrequently)
+        .help(L.statusSyncHelp)
+        .onChange(of: chip.lagging) { _, lagging in
+          if lagging {
+            AccessibilityNotification.Announcement(L.statusSyncSimulationOutOfSync).post()
+          }
+        }
+    } else if chip.speed != nil {
+      // One processor: there is nothing to be in step with.
+      parts(chip)
     }
-    return L.statusSyncSummary(state: state)
   }
 }
 
@@ -358,7 +319,7 @@ private struct RunTick: View {
   @ObservedObject var live: RobotLive
 
   var body: some View {
-    if let ticks = run.mcuOutputs(live.latest).ticks { Text(String(ticks)).monospacedDigit() } else { NoSignal() }
+    if let tick = run.words(sample: live.latest).tick { Text(tick).monospacedDigit() } else { NoSignal() }
   }
 }
 
@@ -373,12 +334,13 @@ struct StatusBar: View {
   }
 
   var body: some View {
-    HStack(spacing: 10) {
+    let said = run.words()
+    return HStack(spacing: 10) {
       Label(run.phase, systemImage: phaseSymbol).labelStyle(.titleAndIcon)
       Divider().frame(height: 12)
       HStack(spacing: 4) {
         Text("T+")
-        if let t = run.virtualSeconds { Text(formatClock(t)).monospacedDigit() } else { NoSignal() }
+        if let time = said.time { Text(time).monospacedDigit() } else { NoSignal() }
       }
       if run.motorController {
         Divider().frame(height: 12)
@@ -387,9 +349,11 @@ struct StatusBar: View {
           RunTick(run: run, live: run.robotLive)
         }
       }
+      Divider().frame(height: 12)
+      Text(said.mode)
       Spacer()
-      if run.motorController, let clock = run.board["clock"] {
-        Text(L.statusModelledTime(clock: clock))
+      if let modelled = said.modelled {
+        Text(modelled)
         Divider().frame(height: 12)
       }
       Text(scene ?? L.statusNoScene)

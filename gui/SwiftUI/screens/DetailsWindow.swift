@@ -72,7 +72,7 @@ struct DetailsWindow: View {
         running ? run.newestRow : nil, bench: running ? bench : nil,
         callouts: (try? run.geometry.get())?.callouts ?? [])
     case "processors":
-      if run.isBench { return registerPage(run.bench) }
+      if run.isBench { return run.mcuRegisterText(.dump) }
       page = .counters(run.counted)
     default:
       guard run.recordsPower, let recording = run.telemetryURL else { return L.inspectorNewRecording }

@@ -94,10 +94,10 @@ extension SessionChecks {
     head.status = SWEEPERSIM_MAP_NONE
     var map = RobotMapModel()
     map.take(block: mapBlock(head, cells: []))
-    precondition(!map.unplaced && RobotMapText.alignment(map) != L.mapUnplaced)
+    precondition(!map.unplaced && map.words(running: true).alignment != L.mapUnplaced)
     withUnsafeMutableBytes(of: &head.why) { $0.copyBytes(from: "unplaced".utf8) }
     map.take(block: mapBlock(head, cells: []))
-    precondition(map.unplaced && RobotMapText.alignment(map) == L.mapUnplaced)
+    precondition(map.unplaced && map.words(running: true).alignment == L.mapUnplaced)
     print("UNPLACED_MAP_OK says that it has no pose")
   }
 
@@ -129,7 +129,7 @@ extension SessionChecks {
     map.take(block: mapBlock(head, cells: divided, rooms: labels))
     precondition(map.rooms?.labels.count == 2)
     map.status = .ok
-    precondition(RobotMapText.line(map, running: true).contains("2 rooms"), RobotMapText.line(map, running: true))
+    precondition(map.words(running: true).line.contains("2 rooms"), map.words(running: true).line)
     for scheme in [ColorScheme.light, .dark] {
       let palette = RobotMapPalette(scheme)
       let image = RobotMapPictures.shared.map(map, style: .own, palette: palette)!
@@ -186,7 +186,7 @@ extension SessionChecks {
     let size = CGSize(width: 350, height: 250)
     let before = RobotMapDrawing.middle(box, in: size, scale: 0.1, fit: nil)
     precondition(before == RobotMapDrawing.fitting(box, in: size, scale: 0.1))
-    precondition(RobotMapText.orientation(nil) == L.mapNotTurned)
+    precondition(RobotMapModel().words(running: false).orientation == L.mapNotTurned)
     let centre = CGPoint(x: box.midX, y: box.midY)
     let p = CGPoint(x: box.midX + 200, y: box.midY + 100)
     for (angle, x, y) in [(Double.pi, 155.0, 135.0), (.pi / 2, 165, 105), (-.pi / 2, 185, 145)] {
@@ -196,7 +196,7 @@ extension SessionChecks {
       precondition(hypot(c.x - 175, c.y - 125) < 1e-9 && hypot(q.x - x, q.y - y) < 1e-9)
       fit.translation = SIMD2(-10, -5)
       precondition(RobotMapDrawing.middle(box, in: size, scale: 0.1, fit: fit) == turn)
-      precondition(RobotMapText.orientation(fit).contains(String(format: "%.1f°", angle * 180 / .pi)))
+      precondition(turned(fit).contains(String(format: "%.1f°", angle * 180 / .pi)))
     }
     print("MIDDLE_MAP_OK centred, unchanged before fit, 180 and ±90 degrees, no fitted translation")
   }
@@ -236,4 +236,11 @@ extension SessionChecks {
     precondition(house.comparison.id != reload.comparison.id)
     print("COMPARISON_SCAN_OK S50 88 mm, mesh replaces grid, one cut per loaded scene, reload")
   }
+}
+
+/// The orientation's words for a map with this fit.
+private func turned(_ fit: RobotMapFit) -> String {
+  var map = RobotMapModel()
+  map.fit = fit
+  return map.words(running: false).orientation ?? ""
 }

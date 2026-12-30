@@ -67,30 +67,28 @@ impl Session {
         (self.mode_name(), beside)
     }
     pub fn status_line(&self) -> String {
-        let t = self.ticks();
-        let ms = t / (HZ as u64 / 1000);
-        let mut parts = vec![
-            self.phase(),
-            format!("T+{:02}:{:02}.{:03}", ms / 60000, ms / 1000 % 60, ms % 1000),
-        ];
+        let told = self.live.sequence > 0;
+        let none = s::sensor_value_no_signal;
+        let time = told.then(|| units::clock(self.ticks() as f64 / HZ));
+        let mut parts = vec![self.phase(), format!("T+ {}", time.unwrap_or_else(none))];
         if self.parts.motor_controller {
-            parts.push(format!("{} {t}", s::mcu_tick()));
+            let tick = told.then(|| self.ticks().to_string());
+            parts.push(format!("{} {}", s::mcu_tick(), tick.unwrap_or_else(none)));
         }
         parts.push(self.mode_name());
         parts.join("   ·   ")
     }
-    /// The status bar's right end: the modelled clock of a motor controller
-    /// and the physics, then the scene. The clock only where the board tells
-    /// it.
+    /// The status bar's right end: the modelled clock of a motor controller,
+    /// where the board tells it, then the scene.
     pub fn clock_line(&self) -> String {
         let scene = self.scene.name.clone().unwrap_or_else(s::menu_scene);
-        if !self.parts.motor_controller {
-            return scene;
-        }
-        let physics = format!("{}  ·  {scene}", s::status_sync_rapier());
-        match self.board.get("clock") {
-            Some(clock) => format!("{}     {physics}", s::status_modelled_time(clock)),
-            None => physics,
+        let clock = self
+            .board
+            .get("clock")
+            .filter(|_| self.parts.motor_controller);
+        match clock {
+            Some(clock) => format!("{}     {scene}", s::status_modelled_time(clock)),
+            None => scene,
         }
     }
     /// The robot's column is headed by its name and the run's phase.
@@ -204,26 +202,7 @@ impl Session {
                 s::inspector_current_rays(self.active_rays().count() as u64)
             );
         }
-        let m = &self.map;
-        if m.grid.is_empty() {
-            return s::map_waiting();
-        }
-        let fit = if m.fitted() {
-            s::map_fit(
-                &format!("{:.2}", m.head.rms * 100.),
-                &format!("{:.2}", m.head.peak * 100.),
-            )
-        } else {
-            m.unfitted()
-        };
-        format!(
-            "{}   ·   {fit}",
-            s::map_size(
-                &m.head.width.to_string(),
-                &m.head.height.to_string(),
-                m.head.pairs.into()
-            )
-        )
+        self.map_summary()
     }
 }
 
