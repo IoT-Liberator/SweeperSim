@@ -1,0 +1,26 @@
+{
+  "commands": [
+    {"command": "run_pause", "key": "space", "mac": [], "linux": [], "windows": []},
+    {"command": "step", "key": "right", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "stop", "key": "period", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "reset", "key": "r", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "simulation", "key": "1", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "mcu_focus", "key": "2", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "model", "key": "3", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "physics", "key": "4", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "open_scene", "key": "o", "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "session_settings", "key": "comma", "mac": ["shift", "command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "robot_column", "key": "i", "mac": ["option", "command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "inspector", "key": "i", "mac": ["shift", "command"], "linux": ["control", "shift"], "windows": ["control", "shift"]},
+    {"command": "analyzer_window", "key": "l", "mac": ["shift", "command"], "linux": ["control", "shift"], "windows": ["control", "shift"]},
+    {"command": "key_a", "key": "a", "mac": ["option", "command"], "linux": ["alt"], "windows": ["alt"]},
+    {"command": "key_b", "key": "b", "mac": ["option", "command"], "linux": ["alt"], "windows": ["alt"]},
+    {"command": "key_c", "key": "c", "mac": ["option", "command"], "linux": ["alt"], "windows": ["alt"]},
+    {"command": "zoom_in", "key": "plus", "also": ["equal", "numpad_plus"], "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "zoom_out", "key": "minus", "also": ["numpad_minus"], "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "zoom_fit", "key": "0", "also": ["numpad_0"], "mac": ["command"], "linux": ["control"], "windows": ["control"]},
+    {"command": "main_menu", "key": "f10", "linux": []},
+    {"command": "shortcuts", "key": "question", "linux": ["control"]},
+    {"command": "quit", "key": "q", "linux": ["control"]}
+  ]
+}

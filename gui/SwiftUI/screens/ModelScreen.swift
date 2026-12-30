@@ -183,21 +183,25 @@ struct ModelScreen: View {
       icon("chevron.up", L.viewTiltUp) { state.camera.orbit(0, .pi / 8) }
       icon("chevron.down", L.viewTiltDown) { state.camera.orbit(0, -.pi / 8) }
       Divider().frame(height: 16)
-      icon("minus", L.viewZoomOut) { state.camera.scale(1 / 1.25) }
+      icon("minus", L.viewZoomOut, AppCommand.zoomOut) { state.camera.scale(1 / 1.25) }
       Text(state.camera.zoom, format: .percent.precision(.fractionLength(0)))
         .font(.callout.monospacedDigit()).frame(minWidth: 48)
-      icon("plus", L.viewZoomIn) { state.camera.scale(1.25) }
+      icon("plus", L.viewZoomIn, AppCommand.zoomIn) { state.camera.scale(1.25) }
       Divider().frame(height: 16)
-      icon("scope", L.viewResetCamera) { state.camera = OrbitCamera() }
+      icon("scope", L.viewResetCamera, AppCommand.zoomFit) { state.camera = OrbitCamera() }
     }
     .padding(4).glassEffect(.regular, in: Capsule())
   }
 
-  private func icon(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+  private func icon(
+    _ symbol: String, _ label: String, _ command: AppCommand? = nil, action: @escaping () -> Void
+  ) -> some View {
     Button(action: action) {
       Image(systemName: symbol).frame(width: 28, height: 24).contentShape(Rectangle())
     }
-    .buttonStyle(.plain).help(label).accessibilityLabel(Text(label))
+    .buttonStyle(.plain)
+    .help(command.map { L.cmdTip(action: label, shortcut: $0.label) } ?? label)
+    .accessibilityLabel(Text(label))
   }
 }
 

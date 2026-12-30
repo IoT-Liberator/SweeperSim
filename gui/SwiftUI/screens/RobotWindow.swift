@@ -82,6 +82,17 @@ struct RobotWindow: View {
       // Below this width the scene would be squeezed out: the column goes.
       if width < 560 && ui.columnShown { ui.columnShown = false }
     }
+    // A menu item has one shortcut: the other keys of a zoom are these buttons'.
+    .background {
+      ForEach([AppCommand.zoomIn, .zoomOut, .zoomFit], id: \.self) { command in
+        ForEach(Array(command.otherShortcuts.enumerated()), id: \.offset) { _, shortcut in
+          Button("") { ui.zoom(command) }
+            .keyboardShortcut(shortcut)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+      }
+    }
     .onAppear { ui.loadScene() }
     .onChange(of: run.running) { _, started in
       guard started else { return }
@@ -110,7 +121,7 @@ struct RobotToolbar: ToolbarContent {
 
   /// Step's key, and why it is off where the run cannot be stepped.
   private var stepTip: String {
-    let tip = L.cmdTip(action: L.cmdStep, shortcut: "⌘→")
+    let tip = L.cmdTip(action: L.cmdStep, shortcut: AppCommand.step.label)
     return run.controls?.step == false ? "\(tip)\n\(L.runNoStep)" : tip
   }
 
@@ -136,11 +147,11 @@ struct RobotToolbar: ToolbarContent {
       Button(action: ui.togglePause) {
         Label(ui.pauseTitle, systemImage: ui.pauseSymbol)
       }
-      .help(L.cmdRunPauseTip(shortcut: L.shortcutSpace))
+      .help(L.cmdRunPauseTip(shortcut: AppCommand.runPause.label))
       Button(action: ui.stop) {
         Label(L.cmdStop, systemImage: "stop.fill")
       }
-      .disabled(!run.running).help(L.cmdTip(action: L.cmdStop, shortcut: "⌘."))
+      .disabled(!run.running).help(L.cmdTip(action: L.cmdStop, shortcut: AppCommand.stop.label))
       if run.isBench {
         Menu {
           BenchStepMenuItems(ui: ui)
@@ -149,7 +160,7 @@ struct RobotToolbar: ToolbarContent {
         } primaryAction: {
           ui.step()
         }
-        .disabled(!ui.canStep).help(L.benchStepTip(shortcut: "⌘→"))
+        .disabled(!ui.canStep).help(L.benchStepTip(shortcut: AppCommand.step.label))
       } else {
         Button(action: ui.step) {
           Label(L.cmdStep, systemImage: "forward.frame.fill")
@@ -159,7 +170,7 @@ struct RobotToolbar: ToolbarContent {
       Button(action: run.reset) {
         Label(L.cmdReset, systemImage: "arrow.counterclockwise")
       }
-      .disabled(!run.canReset).help(L.cmdTip(action: L.cmdReset, shortcut: "⌘R"))
+      .disabled(!run.canReset).help(L.cmdTip(action: L.cmdReset, shortcut: AppCommand.reset.label))
       Menu {
         SpeedMenuItems(run: run)
       } label: {
@@ -192,7 +203,7 @@ struct RobotToolbar: ToolbarContent {
       } label: {
         Label(L.inspectorShort, systemImage: "sidebar.trailing")
       }
-      .disabled(ui.screen == .mcuFocus).help(L.cmdTip(action: L.inspectorToggle, shortcut: "⌥⌘0"))
+      .disabled(ui.screen == .mcuFocus).help(L.cmdTip(action: L.inspectorToggle, shortcut: AppCommand.robotColumn.label))
     }
     .sharedBackgroundVisibility(.hidden)
   }
@@ -201,7 +212,7 @@ struct RobotToolbar: ToolbarContent {
 private func speedTitle(_ speed: Double) -> String { String(format: "%g×", speed) }
 
 private func screenTip(_ screens: [RobotScreen]) -> String {
-  screens.map { L.cmdTip(action: $0.title, shortcut: "⌘\($0.shortcut)") }.joined(separator: ", ")
+  screens.map { L.cmdTip(action: $0.title, shortcut: $0.command.label) }.joined(separator: ", ")
 }
 
 /// The scene and the run's phase in lower case; the phase alone without a scene.

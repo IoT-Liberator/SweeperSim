@@ -6,7 +6,8 @@ func checkScreens() {
   precondition(RobotScreen.offered(mcuViews: false) == [.simulation, .model, .physics])
   precondition(RobotScreen.offered(mcuViews: true) == [.simulation, .mcuFocus, .model, .physics])
   // A screen keeps its key when MCU Focus is not offered.
-  precondition(RobotScreen.allCases.map(\.shortcut) == ["1", "2", "3", "4"])
+  precondition(RobotScreen.allCases.map(\.command.label) == ["⌘1", "⌘2", "⌘3", "⌘4"])
+  checkShortcuts()
   precondition(RobotScreen.allCases.filter(\.showsJoints) == [.model, .physics])
   // Every channel on its own, in the order of the other apps.
   precondition(
@@ -16,6 +17,18 @@ func checkScreens() {
     ])
   checkBoardSample()
   print("SCREENS_OK offered, keys, joints, channels")
+}
+
+/// Every command of the menus has its key in data/shortcuts.json, and every
+/// key there for the Mac has its command.
+func checkShortcuts() {
+  precondition(AppCommand.allCases.allSatisfy { $0.shortcut != nil })
+  let data = try! JSONSerialization.jsonObject(with: Data(SharedData.shortcuts.utf8))
+  let commands = (data as! [String: [[String: Any]]])["commands"]!
+  let ours = commands.filter { $0["mac"] != nil }.map { $0["command"] as! String }
+  precondition(ours.sorted() == AppCommand.allCases.map(\.rawValue).sorted())
+  precondition(AppCommand.inspector.label == "⇧⌘I" && AppCommand.robotColumn.label == "⌥⌘I")
+  precondition(AppCommand.zoomIn.otherShortcuts.count == 1)
 }
 
 /// The list of peripherals of gui/shared/data/board-sample.json, which the

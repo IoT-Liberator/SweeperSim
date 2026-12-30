@@ -2,17 +2,19 @@
 //! The main menu, the window's actions and their shortcuts.
 
 use crate::controls::{choose, settings};
+use crate::dock::Analyzer;
 use crate::inspector::inspector_action;
 use crate::scenes::Scenes;
 use crate::widgets::off_thread;
-use crate::Shared;
+use crate::{Shared, State};
 use adw::prelude::*;
-use gtk::gio;
+use gtk::{gio, glib};
 use std::cell::Cell;
+use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::robot_model;
-use sweepersim_gui_shared::shortcuts;
+use sweepersim_gui_shared::shortcuts::{self, Command};
 use sweepersim_gui_shared::strings as s;
 
 pub fn menu(
@@ -22,15 +24,18 @@ pub fn menu(
     pages: &adw::ViewStack,
     side: &adw::OverlaySplitView,
     scenes: &Scenes,
+    analyzer: &Analyzer,
 ) -> (gtk::MenuButton, PartsMenu) {
     let parts = PartsMenu::new(win, st);
     let main = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
-        .tooltip_text(&s::menu_main_tip(&shortcuts::label(shortcuts::MAIN_MENU)))
+        .tooltip_text(&s::menu_main_tip(&Command::MainMenu.label()))
         .menu_model(&items(&parts.section, &scenes.list))
         .build();
     let actions = Actions { app, win };
     session_actions(&actions, st, pages, side);
+    zoom_actions(&actions, st, pages);
+    analyzer_action(&actions, analyzer);
     export_actions(&actions, st);
     app_actions(&actions, &main);
     (main, parts)
@@ -155,16 +160,72 @@ struct Actions<'a> {
 }
 
 impl Actions<'_> {
-    fn add(&self, name: &str, key: &str, f: Box<dyn Fn()>) {
+    fn add(&self, name: &str, command: Option<Command>, f: Box<dyn Fn()>) {
         let Actions { app, win } = self;
         let action = gio::SimpleAction::new(name, None);
         action.connect_activate(move |_, _| f());
         win.add_action(&action);
-        let id = format!("win.{name}");
-        if !key.is_empty() {
-            app.set_accels_for_action(&id, &[key]);
+        if let Some(command) = command {
+            set_keys(app, &format!("win.{name}"), command);
         }
     }
+}
+
+fn set_keys(app: &adw::Application, action: &str, command: Command) {
+    let keys = command.accelerators();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    app.set_accels_for_action(action, &keys);
+}
+
+/// Zoom of the screen in front, of those that have one.
+fn zoom_actions(actions: &Actions, st: &Shared, pages: &adw::ViewStack) {
+    type Zoom = fn(&mut State);
+    let zooms: [(&str, Command, Zoom, Zoom); 3] = [
+        (
+            "zoom-in",
+            Command::ZoomIn,
+            |s| s.view.zoom = choices::zoom(s.view.zoom * 1.25),
+            |s| s.camera.scale(1.25),
+        ),
+        (
+            "zoom-out",
+            Command::ZoomOut,
+            |s| s.view.zoom = choices::zoom(s.view.zoom * 0.8),
+            |s| s.camera.scale(0.8),
+        ),
+        (
+            "zoom-fit",
+            Command::ZoomFit,
+            |s| s.view.reset(),
+            |s| s.camera.preset(0),
+        ),
+    ];
+    for (name, command, scene, model) in zooms {
+        let (st, pages) = (st.clone(), pages.clone());
+        actions.add(
+            name,
+            Some(command),
+            Box::new(move || match pages.visible_child_name().as_deref() {
+                Some("sim") => scene(&mut st.borrow_mut()),
+                Some("model") => model(&mut st.borrow_mut()),
+                _ => {}
+            }),
+        );
+    }
+}
+
+/// The analyzer's own window, for a robot that has an analyzer.
+fn analyzer_action(actions: &Actions, analyzer: &Analyzer) {
+    let (panel, expand) = (analyzer.logic.clone(), analyzer.expand.clone());
+    actions.add(
+        "analyzer",
+        Some(Command::AnalyzerWindow),
+        Box::new(move || {
+            if panel.get_visible() {
+                expand.emit_clicked()
+            }
+        }),
+    );
 }
 
 /// Views, physical keys, the session and its run.
@@ -175,20 +236,21 @@ fn session_actions(
     side: &adw::OverlaySplitView,
 ) {
     let win = actions.win;
-    for (name, key) in [
-        ("sim", shortcuts::SIMULATION),
-        ("focus", shortcuts::MCU_FOCUS),
-        ("model", shortcuts::MODEL_3D),
-        ("physics", shortcuts::PHYSICS),
+    for (name, command) in [
+        ("sim", Command::Simulation),
+        ("focus", Command::McuFocus),
+        ("model", Command::Model),
+        ("physics", Command::Physics),
     ] {
         let p = pages.clone();
-        actions.add(name, key, Box::new(move || p.set_visible_child_name(name)));
+        let show = Box::new(move || p.set_visible_child_name(name));
+        actions.add(name, Some(command), show);
     }
     for key in PanelKey::ALL {
         let s = st.clone();
         actions.add(
             &format!("key-{}", key.letter()),
-            key.shortcut(),
+            Some(key.command()),
             Box::new(move || s.borrow_mut().key(key)),
         );
     }
@@ -196,7 +258,7 @@ fn session_actions(
     let w = win.downgrade();
     actions.add(
         "open",
-        shortcuts::OPEN_SCENE,
+        Some(Command::OpenScene),
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 let state = s.clone();
@@ -213,7 +275,7 @@ fn session_actions(
     let w = win.downgrade();
     actions.add(
         "settings",
-        shortcuts::SESSION_SETTINGS,
+        Some(Command::SessionSettings),
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 settings(&s, &w)
@@ -222,42 +284,41 @@ fn session_actions(
     );
     // Checked while the column is there.
     win.add_action(&gio::PropertyAction::new("sidebar", side, "show-sidebar"));
-    actions
-        .app
-        .set_accels_for_action("win.sidebar", &[shortcuts::ROBOT_SIDEBAR]);
+    set_keys(actions.app, "win.sidebar", Command::RobotColumn);
     let inspector = inspector_action(st, win);
     actions.add(
         "inspect",
-        shortcuts::INSPECTOR,
+        Some(Command::Inspector),
         Box::new(move || inspector.emit_clicked()),
     );
     let s = st.clone();
     let w = win.downgrade();
     actions.add(
         "play",
-        "",
+        None,
         Box::new(move || {
-            // Not while a dialog is in front, as the session settings are.
-            let in_dialog = w
-                .upgrade()
-                .and_then(|w| gtk::prelude::GtkWindowExt::focus(&w))
-                .is_some_and(|f| f.ancestor(adw::Dialog::static_type()).is_some());
-            if !in_dialog {
+            if !w.upgrade().is_some_and(|w| in_dialog(&w)) {
                 s.borrow_mut().play()
             }
         }),
     );
     run_on_space(win);
     let s = st.clone();
+    let w = win.downgrade();
     actions.add(
         "step",
-        shortcuts::STEP,
-        Box::new(move || s.borrow_mut().advance()),
+        None,
+        Box::new(move || {
+            if !w.upgrade().is_some_and(|w| in_dialog(&w)) {
+                s.borrow_mut().advance()
+            }
+        }),
     );
+    step_unless_typing(win);
     let s = st.clone();
     actions.add(
         "restart",
-        shortcuts::RESTART,
+        Some(Command::Reset),
         Box::new(move || {
             let mut s = s.borrow_mut();
             let opt = s.host.settings.clone();
@@ -267,7 +328,7 @@ fn session_actions(
     let s = st.clone();
     actions.add(
         "stop",
-        shortcuts::STOP,
+        Some(Command::Stop),
         Box::new(move || s.borrow_mut().stop()),
     );
 }
@@ -277,10 +338,52 @@ fn session_actions(
 /// and a focused button or switch is pressed.
 fn run_on_space(win: &adw::ApplicationWindow) {
     let keys = gtk::ShortcutController::new();
-    keys.add_shortcut(gtk::Shortcut::new(
-        gtk::ShortcutTrigger::parse_string(shortcuts::RUN_PAUSE),
-        Some(gtk::NamedAction::new("win.play")),
-    ));
+    for key in Command::RunPause.accelerators() {
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(&key),
+            Some(gtk::NamedAction::new("win.play")),
+        ));
+    }
+    win.add_controller(keys);
+}
+
+/// A dialog is in front, as the session settings are.
+fn in_dialog(win: &adw::ApplicationWindow) -> bool {
+    gtk::prelude::GtkWindowExt::focus(win)
+        .is_some_and(|f| f.ancestor(adw::Dialog::static_type()).is_some())
+}
+
+/// The step key moves the cursor in a text being typed, and a slider that has
+/// the focus. It is taken before the widgets, some of which would scroll or
+/// move the focus with it, and left to those two.
+fn step_unless_typing(win: &adw::ApplicationWindow) {
+    let keys = gtk::ShortcutController::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    for key in Command::Step.accelerators() {
+        let w = win.downgrade();
+        let step = gtk::CallbackAction::new(move |_, _| {
+            let Some(w) = w.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            let focus = gtk::prelude::GtkWindowExt::focus(&w);
+            let wanted = focus.is_some_and(|f| {
+                f.is::<gtk::Text>()
+                    || f.is::<gtk::Range>()
+                    || f.downcast_ref::<gtk::TextView>()
+                        .is_some_and(|view| view.is_editable())
+            });
+            if wanted {
+                return glib::Propagation::Proceed;
+            }
+            // The window has the action.
+            gio::prelude::ActionGroupExt::activate_action(&w, "step", None);
+            glib::Propagation::Stop
+        });
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(&key),
+            Some(step),
+        ));
+    }
     win.add_controller(keys);
 }
 
@@ -295,7 +398,7 @@ fn export_actions(actions: &Actions, st: &Shared) {
         let w = win.downgrade();
         actions.add(
             name,
-            "",
+            None,
             Box::new(move || {
                 if let Some(w) = w.upgrade() {
                     let state = state.clone();
@@ -331,7 +434,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let w = win.downgrade();
     actions.add(
         "viewer",
-        "",
+        None,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 let uri = gio::File::for_path(sweepersim_gui_shared::viewer()).uri();
@@ -342,7 +445,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let w = win.downgrade();
     actions.add(
         "about",
-        "",
+        None,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 let about = adw::AboutDialog::builder()
@@ -364,7 +467,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let w = win.downgrade();
     actions.add(
         "quit",
-        shortcuts::QUIT,
+        Some(Command::Quit),
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 w.close()
@@ -374,7 +477,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let m = main.downgrade();
     actions.add(
         "menu",
-        shortcuts::MAIN_MENU,
+        Some(Command::MainMenu),
         Box::new(move || {
             if let Some(b) = m.upgrade() {
                 b.popup()
@@ -384,7 +487,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     let w = win.downgrade();
     actions.add(
         "shortcuts",
-        shortcuts::SHORTCUTS,
+        Some(Command::Shortcuts),
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 shortcuts_dialog().present(Some(&w))
@@ -398,7 +501,7 @@ fn shortcuts_dialog() -> adw::Dialog {
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
-    for (keys, what) in shortcuts::listed(&[shortcuts::ANALYZER_WINDOW]) {
+    for (keys, what) in shortcuts::listed() {
         let row = adw::ActionRow::builder().title(what).build();
         let keys = gtk::Label::new(Some(&keys));
         keys.add_css_class("dim-label");

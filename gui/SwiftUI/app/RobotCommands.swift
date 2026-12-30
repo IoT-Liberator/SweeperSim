@@ -2,13 +2,24 @@
 import AppKit
 import SwiftUI
 
-/// The text field of the Linux console tells the menu that typing is going on,
+/// What takes keys that commands have: the Linux console's text field, the form
+/// with the bench's place and the app's settings. The menu leaves them the keys,
 /// so that Space types a space instead of pausing the simulation.
 struct TextEntryActiveKey: FocusedValueKey { typealias Value = Bool }
+struct PoseFormOpenKey: FocusedValueKey { typealias Value = Bool }
+struct AppSettingsFrontKey: FocusedValueKey { typealias Value = Bool }
 extension FocusedValues {
   var textEntryActive: Bool? {
     get { self[TextEntryActiveKey.self] }
     set { self[TextEntryActiveKey.self] = newValue }
+  }
+  var poseFormOpen: Bool? {
+    get { self[PoseFormOpenKey.self] }
+    set { self[PoseFormOpenKey.self] = newValue }
+  }
+  var appSettingsFront: Bool? {
+    get { self[AppSettingsFrontKey.self] }
+    set { self[AppSettingsFrontKey.self] = newValue }
   }
 }
 
@@ -19,6 +30,8 @@ struct RobotCommands: Commands {
   let run: RobotRun
   @ObservedObject var analyzer: AnalyzerState
   @FocusedValue(\.textEntryActive) private var typing
+  @FocusedValue(\.poseFormOpen) private var placing
+  @FocusedValue(\.appSettingsFront) private var inAppSettings
   @Environment(\.openWindow) private var openWindow
 
   init(ui: RobotUI) {
@@ -27,22 +40,36 @@ struct RobotCommands: Commands {
     analyzer = ui.analyzer
   }
 
+  /// Something on screen uses Space and the arrow keys itself.
+  private var keysTaken: Bool {
+    typing == true || placing == true || inAppSettings == true || ui.showSettings
+  }
+
   var body: some Commands {
     CommandMenu(L.screenSimulation) {
       Button(ui.pauseTitle, action: ui.togglePause)
-        .keyboardShortcut(.space, modifiers: [])
-        .disabled(typing == true)
+        .keyboardShortcut(AppCommand.runPause.shortcut)
+        .disabled(keysTaken)
       Button(L.cmdStop, action: ui.stop)
-        .keyboardShortcut(".", modifiers: .command)
+        .keyboardShortcut(AppCommand.stop.shortcut)
         .disabled(!run.running)
       Button(L.cmdStep, action: ui.step)
-        .keyboardShortcut(.rightArrow, modifiers: .command)
-        .disabled(!ui.canStep)
+        .keyboardShortcut(AppCommand.step.shortcut)
+        .disabled(!ui.canStep || keysTaken)
       if run.isBench { BenchStepMenuItems(ui: ui) }
       Button(L.cmdReset, action: run.reset)
-        .keyboardShortcut("r", modifiers: .command)
+        .keyboardShortcut(AppCommand.reset.shortcut)
         .disabled(!run.canReset)
       Menu(L.cmdSpeed) { SpeedMenuItems(run: run) }
+      // The bench has no panel keys to press.
+      if !run.isBench {
+        Divider()
+        ForEach(run.panelKeys, id: \.id) { key in
+          Button(key.title) { run.sendRobotKey(key.key) }
+            .keyboardShortcut(key.command.shortcut)
+            .disabled(!run.running || run.paused)
+        }
+      }
       if !run.removableParts.isEmpty {
         Divider()
         ForEach(run.removableParts) { part in
@@ -52,6 +79,7 @@ struct RobotCommands: Commands {
       }
       Divider()
       Button(L.menuSessionSettings) { ui.showSettings = true }
+        .keyboardShortcut(AppCommand.sessionSettings.shortcut)
     }
     CommandGroup(replacing: .importExport) {
       Menu(L.latestExport) { ExportButtons(run: ui.run) }
@@ -60,7 +88,7 @@ struct RobotCommands: Commands {
       Divider()
       ForEach(RobotScreen.allCases) { screen in
         Button(screen.title) { ui.screen = screen }
-          .keyboardShortcut(KeyEquivalent(screen.shortcut), modifiers: .command)
+          .keyboardShortcut(screen.command.shortcut)
           .disabled(!RobotScreen.offered(mcuViews: run.motorController).contains(screen))
       }
       Divider()
@@ -70,16 +98,27 @@ struct RobotCommands: Commands {
       Button(ui.columnShown ? L.menuHideInspector : L.menuShowInspector) {
         ui.columnShown.toggle()
       }
-      .keyboardShortcut("0", modifiers: [.command, .option])
+      .keyboardShortcut(AppCommand.robotColumn.shortcut)
       .disabled(ui.screen == .mcuFocus)
       Button(L.menuInspectorWindow) { openWindow(id: DetailsWindow.id) }
-        .keyboardShortcut("i", modifiers: [.command, .shift])
+        .keyboardShortcut(AppCommand.inspector.shortcut)
+      Button(L.menuAnalyzerWindow) { openWindow(id: AnalyzerWindow.id) }
+        .keyboardShortcut(AppCommand.analyzerWindow.shortcut)
+        .disabled(!run.hasAnalyzer)
       Toggle(L.menuShowMcuChannels, isOn: $analyzer.showMCU)
-        .keyboardShortcut("m", modifiers: [.command, .option])
         .disabled(!run.motorController)
       Toggle(L.menuShowLinuxChannels, isOn: $analyzer.showLinux)
-        .keyboardShortcut("l", modifiers: [.command, .option])
         .disabled(!run.motorController)
+      Divider()
+      Button(L.menuZoomIn) { ui.zoom(AppCommand.zoomIn) }
+        .keyboardShortcut(AppCommand.zoomIn.shortcut)
+        .disabled(!ui.zooms)
+      Button(L.menuZoomOut) { ui.zoom(AppCommand.zoomOut) }
+        .keyboardShortcut(AppCommand.zoomOut.shortcut)
+        .disabled(!ui.zooms)
+      Button(L.menuZoomFit) { ui.zoom(AppCommand.zoomFit) }
+        .keyboardShortcut(AppCommand.zoomFit.shortcut)
+        .disabled(!ui.zooms)
     }
   }
 }
@@ -102,7 +141,7 @@ struct SceneCommands: Commands {
   var body: some Commands {
     CommandGroup(after: .newItem) {
       Button(L.menuOpenScene) { scenes.chooseFile() }
-        .keyboardShortcut("o", modifiers: .command)
+        .keyboardShortcut(AppCommand.openScene.shortcut)
         .disabled(fixed)
       Menu(L.menuScene) {
         Picker(L.menuScene, selection: choice) {

@@ -16,6 +16,7 @@ use std::rc::Rc;
 use sweepersim_gui_shared::channels::data;
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::drawing;
+use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 
 pub(crate) struct Consoles {
@@ -86,6 +87,8 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
 
 pub(crate) struct Analyzer {
     pub(crate) logic: gtk::Box,
+    /// Opens the analyzer in a window of its own.
+    pub(crate) expand: gtk::Button,
     pub(crate) trace: gtk::Stack,
     pub(crate) bytes: gtk::TextView,
     /// The bytes' column titles, and how many of the transfers are listed.
@@ -141,6 +144,8 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
         s.analyzer_span = choices::span(i as usize)
     }));
     let expand = icon_button("view-fullscreen-symbolic", &s::analyzer_separate());
+    let window_key = Command::AnalyzerWindow.label();
+    expand.set_tooltip_text(Some(&s::cmd_tip(&s::analyzer_separate(), &window_key)));
     let own: Rc<RefCell<Option<adw::Window>>> = Rc::default();
     let panel = logic.downgrade();
     expand.connect_clicked(move |button| {
@@ -253,6 +258,7 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     logic.append(&trail);
     Analyzer {
         logic,
+        expand,
         trace,
         bytes,
         columns,

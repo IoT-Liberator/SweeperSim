@@ -54,68 +54,51 @@ What is missing is in [known limits](known-limits.md#apps).
 
 ## Keyboard shortcuts
 
-### macOS
+The keys of the commands of the three apps are in [`gui/shared/data/shortcuts.json`](../gui/shared/data/shortcuts.json); no app names one in its code.
 
-| Keys | Action |
-| --- | --- |
-| Space | Run, pause, resume (not while typing in the Linux console) |
-| ⌘. | Stop |
-| ⌘→ | Step |
-| ⌘R | Reset: restart the session |
-| ⌘1, ⌘2, ⌘3, ⌘4 | Simulation, MCU Focus, 3D Model, Physics |
-| ⌥⌘0 | Show or hide the inspector |
-| ⇧⌘I | Inspector window |
-| ⌥⌘M, ⌥⌘L | Show or hide MCU, Linux channels |
-| ⌘O | Open scene (while stopped) |
-| ⌘, | App settings |
-| ⌘W | Close the window, which quits the app |
-| ⌘Q | Quit |
-| ⌘H | Hide the app |
-| Return, Esc | Confirm or close a sheet |
-| ←, →, Return, Esc | Focused physics timeline: step, pin, leave |
+| Action | macOS | Windows and Fedora |
+| --- | --- | --- |
+| Run, pause, resume | Space | Space |
+| Step | ⌘→ | Ctrl+Right |
+| Stop | ⌘. | Ctrl+. |
+| Reset: restart the session | ⌘R | Ctrl+R |
+| Simulation, MCU Focus, 3D Model, Physics | ⌘1, ⌘2, ⌘3, ⌘4 | Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4 |
+| Zoom the scene or the 3D model in, out, to fit | ⌘+, ⌘−, ⌘0 | Ctrl+plus, Ctrl+minus, Ctrl+0 |
+| Open scene | ⌘O (while stopped) | Ctrl+O (restarts the session) |
+| Session settings | ⇧⌘, | Ctrl+, |
+| Show or hide the robot column | ⌥⌘I | Ctrl+I |
+| Inspector window | ⇧⌘I | Ctrl+Shift+I |
+| Analyzer window, for a robot with an analyzer | ⇧⌘L | Ctrl+Shift+L |
+| The robot's keys A, B, C | ⌥⌘A, ⌥⌘B, ⌥⌘C | Alt+A, Alt+B, Alt+C |
 
-### Windows
+Ctrl+plus is also the unshifted `=` key and the plus of the number pad. Zoom does nothing on MCU Focus and Physics.
 
-| Keys | Action |
-| --- | --- |
-| Space | Run, pause, resume (not with a button, picker or text field focused) |
-| Ctrl+. | Stop |
-| Ctrl+R | Restart the session |
-| F8 | Step |
-| Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4 | Simulation, MCU Focus, 3D Model, Physics |
-| Ctrl+O | Session settings |
-| Alt+A, Alt+B, Alt+C | Physical keys |
-| Alt+V | Speed |
-| Ctrl+Shift+I, Ctrl+Shift+L | Inspector window, analyzer window |
-| Enter | Send the UART0 command |
-| Esc | Leave settings without applying |
-| Alt+F4 | Close the window, which quits the app (provided by Windows) |
+While text is typed, Space and the step key belong to the field. A focused control handles its keys first; on Fedora the step key goes ahead of every control but a text field or a slider.
 
-A focused control handles its keys first.
+Each system adds its own:
 
-### Fedora
+| App | Keys | Action |
+| --- | --- | --- |
+| macOS | ⌘, | App settings |
+| macOS | ⌘W | Close the window, which quits the app |
+| macOS | ⌘Q, ⌘H | Quit, hide the app |
+| macOS | Return, Esc | Confirm or close a sheet |
+| macOS | ←, →, Return, Esc | Focused physics timeline: step, pin, leave |
+| Windows | Alt+V | Speed |
+| Windows | Enter | Send the UART0 command |
+| Windows | Esc | Leave settings without applying |
+| Windows | Alt+F4 | Close the window, which quits the app (provided by Windows) |
+| Fedora | F10 | Main menu |
+| Fedora | Ctrl+? | Shortcut list |
+| Fedora | Ctrl+Q | Quit |
 
-| Keys | Action |
-| --- | --- |
-| Space | Run, pause, resume (not with a button or text field focused) |
-| Ctrl+. | Stop |
-| Ctrl+R | Restart the session |
-| F8 | Step |
-| Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4 | Simulation, MCU Focus, 3D Model, Physics |
-| Ctrl+O | Open scene (restarts the session) |
-| Ctrl+, | Session settings |
-| Ctrl+I | Robot sidebar |
-| Ctrl+Shift+I | Inspector window |
-| Alt+A, Alt+B, Alt+C | Physical keys |
-| F10 | Main menu |
-| Ctrl+? | Shortcut list |
-| Ctrl+Q | Quit |
+The Windows app lists its shortcuts in its settings, the Fedora app under Ctrl+?.
 
 ## Check a UI change
 
 - Look at it in light and dark, in a wide and in a narrow window.
 - Reach it with the keyboard. Give each icon-only or drawn control a tooltip and an accessible name.
 - Check the states: nothing running, running, paused, stopped, MCU bench, firmware libraries, emulated board.
-- A new or changed shortcut: check it does not fire while typing, and update the table above (on Fedora, also the in-app list).
+- A new or changed shortcut: change `shortcuts.json`, check it does not fire while typing, and update the table above.
 - Change a text or a feature in all three apps, or say in the pull request which app differs.
 - Run the checks: macOS in [CONTRIBUTING](../CONTRIBUTING.md), [Windows](build-windows.md#test), [Fedora](build-fedora.md#test).

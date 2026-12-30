@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What of the window a run has. A view of something that the robot or the
 //! chosen forms of its processors do not have is not shown.
-use crate::{catalog::Robot, settings::Settings, shortcuts, strings as s};
+use crate::{catalog::Robot, settings::Settings, shortcuts::Command, strings as s};
 pub use sweepersim_engine::session::{Removable, RobotCommand};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -166,12 +166,12 @@ impl PanelKey {
         }
     }
 
-    /// The accelerator that presses it.
-    pub fn shortcut(self) -> &'static str {
+    /// The command of its shortcut.
+    pub fn command(self) -> Command {
         match self {
-            PanelKey::Start => shortcuts::PANEL_KEY_A,
-            PanelKey::Dock => shortcuts::PANEL_KEY_B,
-            PanelKey::Spot => shortcuts::PANEL_KEY_C,
+            PanelKey::Start => Command::KeyA,
+            PanelKey::Dock => Command::KeyB,
+            PanelKey::Spot => Command::KeyC,
         }
     }
 

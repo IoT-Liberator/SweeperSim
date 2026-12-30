@@ -79,7 +79,7 @@ fn layer_rows() -> String {
 /// The markup with the shared lists in the pickers that offer them, and the
 /// shared shortcuts where it names them.
 pub(crate) fn filled(markup: String) -> String {
-    use sweepersim_gui_shared::{choices, physics, shortcuts};
+    use sweepersim_gui_shared::{choices, physics, shortcuts::Command, shortcuts::Modifier};
     let items = |labels: Vec<String>| -> String {
         let item = |label| format!("<ComboBoxItem Content=\"{label}\"/>");
         labels.iter().map(item).collect()
@@ -111,26 +111,30 @@ pub(crate) fn filled(markup: String) -> String {
         .replace("<!-- SPANS -->", &items(choices::span_labels()))
         .replace("<!-- STEPS -->", &items(choices::step_labels()))
         .replace("<!-- PLOT_SPANS -->", &items(physics::span_labels()));
-    for (name, accelerator) in [
-        ("OPEN", shortcuts::OPEN_SCENE),
-        ("SETTINGS", shortcuts::SESSION_SETTINGS),
-        ("STOP", shortcuts::STOP),
-        ("RESTART", shortcuts::RESTART),
-        ("STEP", shortcuts::STEP),
-        ("SIMULATION", shortcuts::SIMULATION),
-        ("MCU_FOCUS", shortcuts::MCU_FOCUS),
-        ("MODEL_3D", shortcuts::MODEL_3D),
-        ("PHYSICS", shortcuts::PHYSICS),
-        ("KEY_A", shortcuts::PANEL_KEY_A),
-        ("KEY_B", shortcuts::PANEL_KEY_B),
-        ("KEY_C", shortcuts::PANEL_KEY_C),
-        ("INSPECTOR", shortcuts::INSPECTOR),
-        ("ANALYZER", shortcuts::ANALYZER_WINDOW),
-        ("SIDEBAR", shortcuts::ROBOT_SIDEBAR),
+    for (name, command) in [
+        ("OPEN", Command::OpenScene),
+        ("SETTINGS", Command::SessionSettings),
+        ("STOP", Command::Stop),
+        ("RESTART", Command::Reset),
+        ("STEP", Command::Step),
+        ("KEY_A", Command::KeyA),
+        ("KEY_B", Command::KeyB),
+        ("KEY_C", Command::KeyC),
+        ("INSPECTOR", Command::Inspector),
+        ("ANALYZER", Command::AnalyzerWindow),
+        ("SIDEBAR", Command::RobotColumn),
+        ("ZOOM_IN", Command::ZoomIn),
+        ("ZOOM_OUT", Command::ZoomOut),
+        ("ZOOM_FIT", Command::ZoomFit),
     ] {
         // XAML calls Alt the menu key.
-        let held: Vec<&str> = shortcuts::modifiers(accelerator)
-            .map(|m| if m == "Alt" { "Menu" } else { m })
+        let held: Vec<String> = command
+            .modifiers()
+            .iter()
+            .map(|&m| match m {
+                Modifier::Alt => "Menu".to_owned(),
+                other => format!("{other:?}"),
+            })
             .collect();
         let held = if held.is_empty() {
             "None".to_owned()
@@ -138,8 +142,8 @@ pub(crate) fn filled(markup: String) -> String {
             held.join(",")
         };
         markup = markup
-            .replace(&format!("%{name}%"), &shortcuts::label(accelerator))
-            .replace(&format!("%{name}.key%"), &shortcuts::key(accelerator))
+            .replace(&format!("%{name}%"), &command.label())
+            .replace(&format!("%{name}.key%"), &command.key().to_uppercase())
             .replace(&format!("%{name}.modifiers%"), &held);
     }
     markup
@@ -671,14 +675,7 @@ fn about(root: &Grid) -> Result<()> {
         s::about_robots(),
         robots.join(", ")
     )))?;
-    // Windows has no command for the column's toggle or for a main menu.
-    use sweepersim_gui_shared::shortcuts as keys;
-    let listed = keys::listed(&[
-        keys::ROBOT_SIDEBAR,
-        keys::MAIN_MENU,
-        keys::SHORTCUTS,
-        keys::QUIT,
-    ]);
+    let listed = sweepersim_gui_shared::shortcuts::listed();
     let listed: Vec<String> = listed
         .into_iter()
         .map(|(key, what)| format!("{key}    {what}"))

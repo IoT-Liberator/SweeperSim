@@ -5,6 +5,23 @@ import Foundation
 struct PanelKey: Equatable {
   let id, key: String
   static let all = [PanelKey(id: "start", key: "A"), PanelKey(id: "dock", key: "B"), PanelKey(id: "spot", key: "C")]
+
+  /// What the key is for.
+  var title: String {
+    switch id {
+    case "start": L.keysStart
+    case "dock": L.keysDock
+    default: L.keysSpot
+    }
+  }
+
+  var command: AppCommand {
+    switch id {
+    case "start": AppCommand.keyA
+    case "dock": AppCommand.keyB
+    default: AppCommand.keyC
+    }
+  }
 }
 
 /// A part a hand can take off a robot: `bin`, `cloth` or `tank`.

@@ -347,15 +347,15 @@ private struct ZoomControls: View {
         }
         Divider().frame(height: 16)
       }
-      iconButton("minus", L.viewZoomOut) { lens.zoom(by: 1 / 1.3) }
+      iconButton("minus", L.viewZoomOut, AppCommand.zoomOut) { lens.zoom(by: 1 / 1.3) }
       Button(action: lens.showWholeScene) {
         Text(L.viewZoomValue(percent: Int((lens.zoom * 100).rounded()))).font(.callout.monospacedDigit())
           .frame(minWidth: 44, minHeight: 24)
       }
-      .buttonStyle(.plain).help(L.viewFit)
+      .buttonStyle(.plain).help(L.cmdTip(action: L.viewFit, shortcut: AppCommand.zoomFit.label))
       .accessibilityLabel(Text(L.viewFit))
       .accessibilityValue(Text(L.viewZoomSpoken(percent: Int((lens.zoom * 100).rounded()))))
-      iconButton("plus", L.viewZoomIn) { lens.zoom(by: 1.3) }
+      iconButton("plus", L.viewZoomIn, AppCommand.zoomIn) { lens.zoom(by: 1.3) }
       Divider().frame(height: 16)
       let following = lens.follow && run.hasPose
       Toggle(isOn: Binding(
@@ -383,14 +383,16 @@ private struct ZoomControls: View {
   }
 
   private func iconButton(
-    _ symbol: String, _ title: String, action: @escaping () -> Void
+    _ symbol: String, _ title: String, _ command: AppCommand? = nil, action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       Image(systemName: symbol).font(.system(size: 13, weight: .medium))
         .frame(width: 28, height: 24).contentShape(Rectangle())
         .foregroundStyle(Color.primary)
     }
-    .buttonStyle(.plain).help(title).accessibilityLabel(Text(title))
+    .buttonStyle(.plain)
+    .help(command.map { L.cmdTip(action: title, shortcut: $0.label) } ?? title)
+    .accessibilityLabel(Text(title))
   }
 }
 

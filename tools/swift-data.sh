@@ -30,5 +30,8 @@ $(cat "$data/physics.json")
   static let channels = #"""
 $(cat "$data/channels.json")
 """#
+  static let shortcuts = #"""
+$(cat "$data/shortcuts.json")
+"""#
 }
 SWIFT

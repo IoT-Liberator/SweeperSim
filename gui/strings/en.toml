@@ -66,6 +66,10 @@ system = { text = "System", comment = "An appearance: as the desktop has it" }
 show_robot = { text = "Show robot", title = "Show Robot", comment = "A checkable item: the robot's column at the side" }
 stop_session = { text = "Stop session", title = "Stop Session" }
 main_tip = { args = { shortcut = "str" }, text = "Main menu · {shortcut}" }
+analyzer_window = { text = "Analyzer window", title = "Analyzer Window" }
+zoom_in = { text = "Zoom in", title = "Zoom In" }
+zoom_out = { text = "Zoom out", title = "Zoom Out" }
+zoom_fit = { text = "Zoom to fit", title = "Zoom to Fit" }
 inspect = "Inspect"
 scan_csv = "Scan CSV"
 
@@ -74,6 +78,8 @@ switch_view = { text = "Switch view", title = "Switch View" }
 robot_sidebar = { text = "Robot sidebar", title = "Robot Sidebar" }
 physical_keys = { text = "Physical keys", title = "Physical Keys" }
 space = { text = "Space", comment = "The space bar" }
+right = { text = "Right", comment = "The right arrow key" }
+zoom = { text = "Zoom in, out, fit" }
 
 [open_panel]
 title = { text = "Open scene", title = "Open Scene" }

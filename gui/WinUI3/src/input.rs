@@ -10,6 +10,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
 use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler};
 use sweepersim_gui_shared::layers::Layer;
+use sweepersim_gui_shared::shortcuts::Command;
 use windows::Foundation::TypedEventHandler;
 use windows_core::{Interface, Result};
 
@@ -32,9 +33,9 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             return Ok(());
         };
         use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetKeyState, VK_CONTROL, VK_OEM_COMMA, VK_OEM_PERIOD, VK_SPACE,
+            GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
         };
-        let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        let held = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0 as i32) } < 0;
         let vk = key.Key()?.0 as u16;
         if vk == 27 && !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
             access(|s| {
@@ -48,30 +49,34 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
             })?;
             return refresh_now();
         }
-        let command = if ctrl && (49..=52).contains(&vk) {
-            panels::VIEWS[(vk - 49) as usize]
-        } else if vk == VK_SPACE.0 && !ctrl {
-            "Play"
-        } else if vk == VK_OEM_PERIOD.0 && ctrl {
-            "Stop"
-        } else if vk == VK_OEM_COMMA.0 && ctrl {
-            "Settings"
-        } else if vk == u16::from(b'O') && ctrl {
-            "OpenFile"
-        } else {
+        let pressed = key_name(vk).and_then(|name| {
+            Command::of_press(&name, held(VK_CONTROL), held(VK_SHIFT), held(VK_MENU))
+        });
+        let Some(pressed) = pressed else {
             return Ok(());
         };
-        // Space is typed or presses what has the focus before it runs or pauses.
-        if command == "Play" && wants_space(&key.OriginalSource()?) {
+        let source = key.OriginalSource()?;
+        // Space is typed or presses what has the focus before it runs or pauses,
+        // and the step key moves the cursor of a text field.
+        if pressed == Command::RunPause && wants_space(&source)
+            || pressed == Command::Step && source.cast::<TextBox>().is_ok()
+        {
             return Ok(());
         }
         if !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
             access(|s| {
                 if get::<UIElement>(&s.root, "Setup")?.Visibility()? != Visibility::Visible {
-                    s.click(command)?;
+                    let Some(button) = button_of(pressed, s.view) else {
+                        return Ok(());
+                    };
+                    // A step is not offered in every run.
+                    if pressed == Command::Step && !get::<Control>(&s.root, button)?.IsEnabled()? {
+                        return Ok(());
+                    }
+                    s.click(button)?;
                     key.SetHandled(true)?;
                     // The focus may have been on the page that left.
-                    if panels::VIEWS.contains(&command) {
+                    if panels::VIEWS.contains(&button) {
                         get::<Control>(&s.root, "Play")?.Focus(FocusState::Programmatic)?;
                     }
                 }
@@ -82,6 +87,57 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
         Ok(())
     }))?;
     Ok(())
+}
+
+/// The shortcuts' name of a key.
+fn key_name(vk: u16) -> Option<String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        VK_ADD, VK_NUMPAD0, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_RIGHT,
+        VK_SPACE, VK_SUBTRACT,
+    };
+    let named = [
+        (VK_SPACE, "space"),
+        (VK_RIGHT, "right"),
+        (VK_OEM_PERIOD, "period"),
+        (VK_OEM_COMMA, "comma"),
+        (VK_OEM_PLUS, "plus"),
+        (VK_ADD, "numpad_plus"),
+        (VK_OEM_MINUS, "minus"),
+        (VK_SUBTRACT, "numpad_minus"),
+        (VK_NUMPAD0, "numpad_0"),
+    ];
+    if let Some((_, name)) = named.iter().find(|(key, _)| key.0 == vk) {
+        return Some((*name).to_owned());
+    }
+    // The codes of the digits and letters are their characters.
+    let c = char::from(u8::try_from(vk).ok()?);
+    c.is_ascii_alphanumeric()
+        .then(|| c.to_ascii_lowercase().to_string())
+}
+
+/// The button that a shortcut presses. The others have an accelerator in the
+/// markup, and zoom is that of the screen in front, where it has one.
+fn button_of(command: Command, view: usize) -> Option<&'static str> {
+    let zoom = |scene, model| match view {
+        0 => Some(scene),
+        panels::MODEL => Some(model),
+        _ => None,
+    };
+    Some(match command {
+        Command::RunPause => "Play",
+        Command::Step => "Step",
+        Command::Stop => "Stop",
+        Command::Simulation => panels::VIEWS[0],
+        Command::McuFocus => panels::VIEWS[1],
+        Command::Model => panels::VIEWS[panels::MODEL],
+        Command::Physics => panels::VIEWS[panels::PHYSICS],
+        Command::OpenScene => "OpenFile",
+        Command::SessionSettings => "Settings",
+        Command::ZoomIn => return zoom("Plus", "ModelPlus"),
+        Command::ZoomOut => return zoom("Minus", "ModelMinus"),
+        Command::ZoomFit => return zoom("FitScene", "Fit"),
+        _ => return None,
+    })
 }
 
 /// Text fields, buttons and pickers use Space themselves.

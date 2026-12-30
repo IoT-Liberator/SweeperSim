@@ -117,10 +117,8 @@ impl Screen {
         menu.Clear()?;
         let browse = MenuFlyoutItem::new()?;
         browse.SetText(&HSTRING::from(s::menu_open_scene()))?;
-        let keys = sweepersim_gui_shared::shortcuts::OPEN_SCENE;
-        browse.SetKeyboardAcceleratorTextOverride(&HSTRING::from(
-            sweepersim_gui_shared::shortcuts::label(keys),
-        ))?;
+        let keys = sweepersim_gui_shared::shortcuts::Command::OpenScene.label();
+        browse.SetKeyboardAcceleratorTextOverride(&HSTRING::from(keys))?;
         browse.Click(&RoutedEventHandler::new(|_, _| {
             access(|s| s.click("OpenFile"))?;
             refresh_now()

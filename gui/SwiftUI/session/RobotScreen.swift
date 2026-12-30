@@ -18,13 +18,13 @@ enum RobotScreen: String, CaseIterable, Identifiable {
     allCases.filter { $0 != .mcuFocus || mcuViews }
   }
 
-  /// The key that with ⌘ goes to this screen, whichever screens are offered.
-  var shortcut: Character {
+  /// The command that goes to this screen, whichever screens are offered.
+  var command: AppCommand {
     switch self {
-    case .simulation: "1"
-    case .mcuFocus: "2"
-    case .model: "3"
-    case .physics: "4"
+    case .simulation: AppCommand.simulation
+    case .mcuFocus: AppCommand.mcuFocus
+    case .model: AppCommand.model
+    case .physics: AppCommand.physics
     }
   }
 

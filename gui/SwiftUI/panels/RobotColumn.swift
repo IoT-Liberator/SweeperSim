@@ -58,13 +58,6 @@ struct PhysicalButtons: View {
   let run: RobotRun
 
   private var enabled: Bool { run.running && !run.paused }
-  private func label(_ button: PanelKey) -> String {
-    switch button.id {
-    case "start": L.keysStart
-    case "dock": L.keysDock
-    default: L.keysSpot
-    }
-  }
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       PanelHeader(title: run.robot.engine?.keysTitle ?? L.keysTitle) { EmptyView() }
@@ -77,14 +70,17 @@ struct PhysicalButtons: View {
                 Text(button.key).font(.caption.weight(.bold)).foregroundStyle(.secondary)
                   .frame(width: 18, height: 18)
                   .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary))
-                Text(label(button)).lineLimit(1)
+                Text(button.title).lineLimit(1)
               }
               .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered).controlSize(.regular)
             .disabled(!enabled)
-            .help(enabled ? L.keysPress(key: button.key, label: label(button)) : L.keysHelp)
-            .accessibilityLabel(Text(L.keysButton(label: label(button), key: button.key)))
+            .help(
+              enabled
+                ? L.cmdTip(action: L.keysPress(key: button.key, label: button.title), shortcut: button.command.label)
+                : L.keysHelp)
+            .accessibilityLabel(Text(L.keysButton(label: button.title, key: button.key)))
           }
         }
     }
@@ -166,6 +162,8 @@ struct BenchDrive: View {
       }
       .disabled(!run.running || run.bench == nil)
     }
+    // The keys a number field needs are not the menu's while the form is open.
+    .focusedSceneValue(\.poseFormOpen, placing ? true : nil)
   }
 
   private var form: some View {

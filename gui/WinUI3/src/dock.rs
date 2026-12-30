@@ -296,7 +296,11 @@ impl Screen {
             "LinuxFollow" => self.followed[0] = Followed::START,
             "StmFollow" => self.followed[1] = Followed::START,
             "LogFile" => self.show_log_file(),
-            "AnalyzerWindow" => self.open_tool_window(Tool::Analyzer)?,
+            // Its accelerator is there for a robot without an analyzer too.
+            "AnalyzerWindow" if self.sim.parts.logic_analyzer => {
+                self.open_tool_window(Tool::Analyzer)?
+            }
+            "AnalyzerWindow" => {}
             _ => return Ok(false),
         }
         Ok(true)
