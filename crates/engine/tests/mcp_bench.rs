@@ -383,6 +383,9 @@ fn workspace_limits_and_scenes() {
     c.register_libraries(&ws);
     let refused = c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"linux","mcu":"mcu_registers"}}), "unsupported");
     assert!(refused["hint"].as_str().unwrap().contains("--unicorn-library"));
+    std::fs::write(ws.0.join("boot/sid16.bin"), b"").unwrap();
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"linux","mcu":"mcu_registers"}}), "permission_denied");
+    std::fs::remove_file(ws.0.join("boot/sid16.bin")).unwrap();
     // A linux_boot artifact that is a file is a flash image.
     std::fs::create_dir_all(ws.0.join("disk")).unwrap();
     std::fs::write(ws.0.join("disk/emmc.img"), [0; 4096]).unwrap();

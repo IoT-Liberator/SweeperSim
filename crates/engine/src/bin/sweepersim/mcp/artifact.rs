@@ -79,16 +79,22 @@ impl Artifact {
         Ok(pinned)
     }
 
+    /// A client's identity file is refused also when it appears after
+    /// registration.
+    fn refuse_identity(&self, file: &Path) -> Answer<()> {
+        if self.origin == "client" && file.symlink_metadata().is_ok() {
+            return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
+        }
+        Ok(())
+    }
+
     /// Copy the current build into the session's directory, so that a
     /// rebuild cannot change a running session, and describe it.
     pub fn snapshot(&self, dir: &Path, slot: &str) -> Answer<(Value, String)> {
         let unreadable = || Fail::new("not_found", format!("The registered {slot} artifact can no longer be read.")).hint("Rebuild it at the registered path, or register it again.");
         if self.is_flash_image() {
-            // The board reads a sid16.bin beside the image; a client's is
-            // refused also when it appears after registration.
-            if self.origin == "client" && self.path.with_file_name("sid16.bin").symlink_metadata().is_ok() {
-                return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
-            }
+            // The board reads a sid16.bin beside the image.
+            self.refuse_identity(&self.path.with_file_name("sid16.bin"))?;
             let digest = file_digest(&self.path).map_err(|_| unreadable())?;
             return Ok((json!({"kind":self.kind,"path":self.path}), digest));
         }
@@ -103,6 +109,7 @@ impl Artifact {
             return Ok((files, digest(&all)));
         }
         if self.kind == "linux_boot" {
+            self.refuse_identity(&self.path.join("sid16.bin"))?;
             let kernel = self.kernel.as_ref().ok_or_else(unreadable)?;
             let digest = digest(&std::fs::read(kernel).map_err(|_| unreadable())?);
             return Ok((json!({"kind":self.kind,"path":self.path,"kernel":kernel}), digest));
