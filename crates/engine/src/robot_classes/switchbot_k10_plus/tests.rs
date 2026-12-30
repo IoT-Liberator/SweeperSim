@@ -183,6 +183,23 @@ fn a_switched_off_robot_shows_its_resting_inputs() {
     assert!(script.numbers("imu.accel")[2] < -9.0);
 }
 
+/// The chip lies face down under the board, turned a quarter: its +y points
+/// ahead. The real robot's own messages show speeding up forward on their -y
+/// and a turn to the left as positive z, and they turn the chip's y and z
+/// round.
+#[test]
+fn the_imu_is_turned_a_quarter_under_the_board() {
+    let (mut class, script) = open();
+    let (forward, up, left_turn) = (1.0, 9.81, 0.5);
+    class.motion([forward, 0.0, up], [0.0, 0.0, left_turn]);
+    let close = |name: &str, want: [f64; 3]| {
+        let seen = script.numbers(name);
+        assert!(seen.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-5), "{name}: {seen:?}, not {want:?}");
+    };
+    close("imu.accel", [0.0, forward, -up]);
+    close("imu.gyro", [0.0, 0.0, -left_turn]);
+}
+
 /// Left, ahead and right, as the robot's three emitters and converter inputs
 /// are named: the fourth input of the kernel's description is left open.
 #[test]

@@ -195,12 +195,14 @@
         </geometry>
       </collision>
       <sensor name="imu" type="imu">
-        <!-- An ICM-42607-P on the underside of the main board, so face down.
-             Place estimated from photos of the board and of the buttons above
-             it: x and y to about 5 mm, the height to about 15 mm. The robot's
-             own accelerometer and gyro, recorded while it turned, agree in x and
-             y to a few mm. The chip's axes in its own plane are unconfirmed. -->
-        <pose>0.049 0.007 0.045 3.141593 0 0</pose>
+        <!-- An ICM-42607-P on the underside of the main board, so face down, and
+             turned a quarter so that the chip's +y points ahead: speeding up
+             forward shows on the -y of the robot's own messages, on a real K10+
+             as here. Place estimated from photos of the board and of the
+             buttons above it: x and y to about 5 mm, the height to about 15 mm.
+             The robot's own accelerometer and gyro, recorded while it turned,
+             agree in x and y to a few mm. -->
+        <pose>0.049 0.007 0.045 3.141593 0 1.570796</pose>
         <always_on>true</always_on>
         <update_rate>100</update_rate>
         <imu>

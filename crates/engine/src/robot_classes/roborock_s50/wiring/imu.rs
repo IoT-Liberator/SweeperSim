@@ -5,6 +5,7 @@
 use crate::{
     processor::{Processor, Reading, Value},
     robot_classes::roborock_s50::wiring::circuits::ImuPoints,
+    sensors::imu::Mounting,
     McuHalf,
 };
 
@@ -43,8 +44,9 @@ impl McuHalf {
             _ => None,
         };
         if let Some((accel, gyro)) = motion {
-            self.chip.set(imu.accel, Value::Numbers(accel.to_vec()));
-            self.chip.set(imu.gyro, Value::Numbers(gyro.to_vec()));
+            let mounting = Mounting::of(&self.robot);
+            self.chip.set(imu.accel, Value::Numbers(mounting.measures(accel).to_vec()));
+            self.chip.set(imu.gyro, Value::Numbers(mounting.measures(gyro).to_vec()));
         }
         self.chip.advance_circuits();
         if self.imu_samples() > before && latches && self.chip.get(imu.interrupting).high() {

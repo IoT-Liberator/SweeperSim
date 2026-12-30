@@ -140,7 +140,7 @@ pub(crate) struct SwitchbotK10Plus {
     /// [`lidar::Table::start`].
     head_start: Option<(u64, u64)>,
     /// From the body's axes to the IMU's.
-    mounting: [[f64; 3]; 3],
+    mounting: imu::Mounting,
     truth: Truth,
     sensed: Sensed,
     /// The station's supply stands at the robot's contacts.
@@ -228,7 +228,6 @@ impl SwitchbotK10Plus {
         if !surveyed.has_place_for(&robot) {
             return Err(Error::fault("scene start overlaps obstacle or boundary"));
         }
-        let pose = robot.model.sensors.iter().find_map(|s| s.imu.is_some().then_some(s.pose)).unwrap_or_default();
         let scanner = robot.scanner();
         let bins = scanner.bins as usize;
         // Every input rests until the body says otherwise.
@@ -254,7 +253,7 @@ impl SwitchbotK10Plus {
             rpm: scanner.hz * 60.0,
             next_scan: 0,
             head_start: None,
-            mounting: description::rotation(pose),
+            mounting: imu::Mounting::of(&robot),
             truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
             sensed: Sensed::default(),
             contact: false,
@@ -540,10 +539,9 @@ impl SwitchbotK10Plus {
     /// What the IMU, as it is mounted, measures of the body's motion.
     fn motion(&mut self, accel: [f64; 3], gyro: [f64; 3]) {
         (self.sensed.accel, self.sensed.gyro) = (accel, gyro);
-        let m = self.mounting;
-        let turned = |v: [f64; 3]| (0..3).map(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2]).collect();
-        self.chip.set(self.wiring.imu_accel, Value::Numbers(turned(accel)));
-        self.chip.set(self.wiring.imu_gyro, Value::Numbers(turned(gyro)));
+        let turned = |v| Value::Numbers(self.mounting.measures(v).to_vec());
+        self.chip.set(self.wiring.imu_accel, turned(accel));
+        self.chip.set(self.wiring.imu_gyro, turned(gyro));
     }
 
     /// The pack's voltage behind its divider.
