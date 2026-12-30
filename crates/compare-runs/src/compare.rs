@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Whether two recordings are whole, and where they first differ.
 use crate::rows::Run;
+use sweepersim_firmware::recording::Recording;
 use std::{fs, path::Path};
 
 /// The logged status lines that carry host times beside what must be the same.
@@ -21,6 +22,11 @@ fn whole(run: &Run, ext: &str, bytes: &[u8]) -> bool {
         // Silence is a fair thing for firmware to say.
         "err" => true,
         "tlm" => bytes.starts_with(b"RSimTLM") && bytes.ends_with(b"RSimIDX1"),
+        // Read to its end record, into no library.
+        "rec" => Recording::read(bytes).is_ok_and(|recording| {
+            // SAFETY: no library is called.
+            unsafe { recording.replay(&[]) }.is_ok()
+        }),
         // Beside a recording of events, what a program prints is rows of values.
         "out" if run.files.contains(&"ev") => bytes.ends_with(b"\n"),
         "out" | "ev" => bytes.strip_suffix(b"\n").is_some_and(|text| {
@@ -117,4 +123,20 @@ pub fn compare(run: &Run, before: &Path, after: &Path) -> Result<Option<String>,
             first.or_else(|| difference(ext, &old, &new).map(|place| format!("{file} {place}")));
     }
     Ok(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sweepersim_firmware::recording::{MAGIC, VERSION};
+
+    #[test]
+    fn an_input_recording_is_whole_only_with_its_end() {
+        let run = Run { name: "r".into(), program: "p".into(), args: Vec::new(), files: &["rec"], last: "" };
+        // The start, an empty header, one step, then the end after one step.
+        let mut bytes = [&MAGIC[..], &VERSION.to_le_bytes(), &0u32.to_le_bytes()].concat();
+        bytes.extend([1, 0, 0, 1, 0]);
+        assert!(whole(&run, "rec", &bytes));
+        assert!(!whole(&run, "rec", &bytes[..bytes.len() - 3]));
+    }
 }
