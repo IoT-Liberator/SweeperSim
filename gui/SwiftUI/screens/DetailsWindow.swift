@@ -51,35 +51,35 @@ struct DetailsWindow: View {
   private func report() -> String {
     let run = ui.run
     let history = run.physics
+    let bench = run.isBench ? run.bench : nil
+    let page: DetailsPage
     switch ui.detailsPage {
     case "chassis":
       var tick = UInt64.max
       if position < 1, let first = history.oldest?.ticks, let last = history.latest?.ticks {
         tick = first + UInt64(Double(last - min(first, last)) * position)
       }
-      return DetailsPages.chassis(
+      page = .chassis(
         count: history.count, lost: history.dropped, events: history.eventsLost,
-        sample: history.sample(at: tick) ?? PhysicsV1(), lidar: run.hasLidar)
+        sample: history.sample(at: tick) ?? PhysicsV1())
     case "motors":
-      return DetailsPages.motion(run.newestRow, lidar: run.hasLidar)
+      page = .motors(run.newestRow, bench: bench)
     case "imu":
-      let row = run.newestRow
-      return DetailsPages.imu(
-        row, signals: row.flatMap { TraceLibrary.bundled?.signals($0) },
-        sample: history.latest, truth: run.newestTruth, lidar: run.hasLidar)
+      page = .imu(run.newestRow, bench: bench, sample: history.latest, truth: run.newestTruth)
     case "sensors":
-      let readings = RobotReadings(
-        running: run.running || run.newestRow != nil, sample: run.newestRow, scanner: run.scanner,
-        bench: run.isBench ? run.bench : nil, imuBus: run.board["imu"], lidar: run.hasLidar)
-      let callouts = (try? run.geometry.get())?.callouts() ?? []
-      return DetailsPages.sensors(callouts) { readings.reading($0).text }
+      let running = run.running || run.newestRow != nil || bench != nil
+      page = .sensors(
+        running ? run.newestRow : nil, bench: running ? bench : nil,
+        callouts: (try? run.geometry.get())?.callouts ?? [])
     case "processors":
-      return run.isBench ? DetailsPages.registers(run.bench) : DetailsPages.counters(run.counted)
+      if run.isBench { return registerPage(run.bench) }
+      page = .counters(run.counted)
     default:
       guard run.recordsPower, let recording = run.telemetryURL else { return L.inspectorNewRecording }
       power.follow(recording)
       if power.broken { return L.errorOutput(detail: recording.path) }
-      return DetailsPages.power(power.latest)
+      page = .power(power.latest)
     }
+    return FinishedRows.bundled?.page(page, lidar: run.hasLidar) ?? ""
   }
 }

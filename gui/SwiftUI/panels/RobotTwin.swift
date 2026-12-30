@@ -43,7 +43,7 @@ struct RobotTwin: View {
     self.robot = robot
     self.reading = reading
     self.bumperContact = bumperContact
-    callouts = robot.callouts()
+    callouts = robot.callouts ?? []
   }
 
   /// Placement of everything, computed once per size.
@@ -75,7 +75,7 @@ struct RobotTwin: View {
   }
 
   var height: Double {
-    let left = callouts.filter { $0.side == .left }.count
+    let left = callouts.filter { $0.left }.count
     return rowHeight * Double(max(left, callouts.count - left)) + 28
   }
 
@@ -127,17 +127,17 @@ struct RobotTwin: View {
   // MARK: Labels
 
   private func anchor(_ callout: TwinCallout, _ lay: Layout) -> CGPoint {
-    let side = callouts.filter { $0.side == callout.side }
+    let side = callouts.filter { $0.left == callout.left }
     let index = side.firstIndex { $0.id == callout.id } ?? 0
     let y = rowY(index, of: side.count, in: lay.size.height)
-    return callout.side == .left ? CGPoint(x: lay.labelWidth, y: y) : CGPoint(x: lay.size.width - lay.labelWidth, y: y)
+    return callout.left ? CGPoint(x: lay.labelWidth, y: y) : CGPoint(x: lay.size.width - lay.labelWidth, y: y)
   }
 
   @ViewBuilder private func label(_ callout: TwinCallout, _ lay: Layout) -> some View {
     let at = anchor(callout, lay)
     let value = reading(callout)
     let lines = value.text.components(separatedBy: "\n")
-    let left = callout.side == .left
+    let left = callout.left
     VStack(alignment: left ? .trailing : .leading, spacing: 1) {
       Text(callout.name + (value.rate.map { " \($0)" } ?? ""))
         .font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.76)
@@ -175,7 +175,7 @@ struct RobotTwin: View {
   /// One guide: from its label, a short lead and on to the part.
   private func guide(_ callout: TwinCallout, _ lay: Layout) -> [CGPoint] {
     let from = anchor(callout, lay)
-    let dir = callout.side == .left ? 1.0 : -1.0
+    let dir = callout.left ? 1.0 : -1.0
     return [CGPoint(x: from.x + dir * 2, y: from.y), CGPoint(x: from.x + dir * 12, y: from.y),
             lay.point(callout.target.x, callout.target.y)]
   }

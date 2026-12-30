@@ -12,7 +12,7 @@ struct JointPositions: View {
     VStack(alignment: .leading, spacing: 6) {
       PanelHeader(title: L.inspectorPageChassis) { EmptyView() }
       if let s = view.cursor.flatMap(history.sample(at:)) ?? history.latest {
-        let joints = Joints(s, lidar: lidar)
+        let joints = FinishedRows.bundled?.joints(s, lidar: lidar) ?? Joints()
         VStack(alignment: .leading, spacing: 2) {
           Text("T+\(Units.fixed(Double(s.ticks) / 72_000_000, 4)) s")
           Text(held)

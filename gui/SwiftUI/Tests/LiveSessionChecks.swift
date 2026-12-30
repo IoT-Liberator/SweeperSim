@@ -83,7 +83,7 @@ extension SessionChecks {
   @MainActor static func checkRobotsReadOnce() throws {
     _ = RobotChoice.all
     let engine = RobotCatalog.library
-    RobotCatalog.library = URL(fileURLWithPath: "/nowhere/libsweepersim_engine.dylib")
+    RobotCatalog.library = URL(fileURLWithPath: "/nowhere/libsweepersim_mac.dylib")
     defer { RobotCatalog.library = engine }
     let robots = RobotChoice.all
     precondition(robots.allSatisfy { $0.engine != nil }, "The engine was asked for the robots again")

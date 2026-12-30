@@ -101,7 +101,7 @@ struct RunTranslation {
       snapshots.tell(truth: BrushTruth(row, run: run))
     }
     if let row = try session.latest(SWEEPERSIM_READ_LIVE, &liveRevision, &liveRows)?.first {
-      snapshots.tell(live: RobotLiveV1(row, run: run))
+      snapshots.tell(live: row)
     }
     if snapshots.wantsSkin {
       if skinRows.isEmpty { skinRows = Array(repeating: .init(), count: Int(SWEEPERSIM_TRIANGLES)) }

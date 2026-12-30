@@ -12,8 +12,9 @@ use std::{env, fs};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-/// What a package is built from: the engine and the worker.
-const PROGRAMS: [&str; 2] = ["sweepersim-engine", WORKER];
+/// What a package is built from: the engine, the library of the macOS app and
+/// the worker.
+const PROGRAMS: [&str; 3] = ["sweepersim-engine", "sweepersim-mac", WORKER];
 const WORKER: &str = "sweepersim-unicorn-worker";
 
 /// The top of the repository. Not canonicalised: on Windows that gives a "\\?\"

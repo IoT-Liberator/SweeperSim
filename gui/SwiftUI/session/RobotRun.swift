@@ -87,7 +87,7 @@ final class RobotRun {
   var recordsPower = false
   @ObservationIgnored var counters = [String: UInt64]()
   /// The last row and truth of a run that has ended.
-  @ObservationIgnored var lastRow: RobotLiveV1?
+  @ObservationIgnored var lastRow: sweepersim_live_v1?
   @ObservationIgnored var lastTruth: BrushTruth?
 
   /// Simulated seconds the run has reached.

@@ -57,7 +57,7 @@ extension RobotRun {
       return
     }
     do {
-      launch(try request(), library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"))
+      launch(try request(), library: frameworks.appendingPathComponent("libsweepersim_mac.dylib"))
       // A recording file is one run's: the next one records where runs do.
       setup.record = nil
     } catch {

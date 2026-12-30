@@ -23,6 +23,7 @@ targets:
         PRODUCT_NAME: SweeperSim
         ARCHS: arm64
         SWIFT_VERSION: "5.0"
-        # The app is compiled against the engine's C interface.
-        SWIFT_OBJC_BRIDGING_HEADER: crates/engine/src/abi/session.h
+        # The app is compiled against the C interface of its library, which
+        # includes the engine's.
+        SWIFT_OBJC_BRIDGING_HEADER: gui/mac/words.h
         CODE_SIGNING_ALLOWED: NO

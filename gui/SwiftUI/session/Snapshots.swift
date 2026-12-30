@@ -34,7 +34,7 @@ struct BrushTruth: Equatable, Sendable {
 final class Snapshots: @unchecked Sendable {
   private let lock = NSLock()
   private var heldTruth: BrushTruth?
-  private var heldLive: RobotLiveV1?
+  private var heldLive: sweepersim_live_v1?
   private var heldPhysics: PhysicsV1?
   private var skin = [Float]()
   private var skinRevision = 0
@@ -58,7 +58,7 @@ final class Snapshots: @unchecked Sendable {
   }
 
   var truth: BrushTruth? { locked { heldTruth } }
-  var live: RobotLiveV1? { locked { heldLive } }
+  var live: sweepersim_live_v1? { locked { heldLive } }
   var physics: PhysicsV1? { locked { heldPhysics } }
 
   func tell(truth: BrushTruth) {
@@ -68,7 +68,7 @@ final class Snapshots: @unchecked Sendable {
     }
     brushes?.record(truth)
   }
-  func tell(live: RobotLiveV1) { locked { heldLive = live } }
+  func tell(live: sweepersim_live_v1) { locked { heldLive = live } }
   func tell(physics: PhysicsV1) { locked { heldPhysics = physics } }
   func tell(skin triangles: [Float]) {
     locked {

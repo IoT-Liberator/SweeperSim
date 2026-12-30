@@ -106,7 +106,7 @@ extension SessionChecks {
     // The robot's own MCU reports its pins from the reset on.
     run.traceMCU = true
     run.launch(
-      board, library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
+      board, library: frameworks.appendingPathComponent("libsweepersim_mac.dylib"),
       recordings: recordings)
     precondition(run.running, run.log.joined(separator: "\n"))
     func virtual() -> Double { run.virtualSeconds ?? 0 }

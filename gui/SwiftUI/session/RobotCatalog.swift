@@ -47,6 +47,9 @@ struct RobotGeometry: Decodable {
   let sideBrushes: [SideBrush]
   /// m/s forward and rad/s of turn.
   let driveLimits: [Double]?
+  /// The labels of the sensor drawing: left column, then right, each from the
+  /// front to the back. The library words them apart from the catalog.
+  var callouts: [TwinCallout]?
 
   /// Where the shell's centre is for a pose, which is the drive axle's.
   func shellCentre(x: Double, y: Double, yaw: Double) -> CGPoint {
@@ -60,7 +63,7 @@ struct RobotGeometry: Decodable {
 enum ViewRuntime {
   static var bundled: URL? {
     guard Bundle.main.bundleURL.pathExtension == "app" else { return nil }
-    return Bundle.main.privateFrameworksURL?.appendingPathComponent("libsweepersim_engine.dylib")
+    return Bundle.main.privateFrameworksURL?.appendingPathComponent("libsweepersim_mac.dylib")
   }
 }
 
@@ -110,7 +113,7 @@ enum RobotCatalog {
   }
   struct Robot: Decodable {
     let name, sdf: String
-    let geometry: RobotGeometry
+    var geometry: RobotGeometry
     let profile: UInt32
     let processors: [Processor]
     /// Every set of processors a session may fill, by slot.
@@ -178,7 +181,14 @@ enum RobotCatalog {
     guard catalog.version == 1 else {
       throw Failure(errorDescription: L.errorCatalogFormat)
     }
-    return catalog.robots
+    guard let labels = FinishedRows(library)?.callouts(extra: extra) else {
+      throw Failure(errorDescription: L.errorRobotDescription)
+    }
+    return catalog.robots.map { robot in
+      var robot = robot
+      robot.geometry.callouts = labels[robot.name]
+      return robot
+    }
   }
 
   /// The engine that lists the robots: the app's own; checks and tools name theirs.

@@ -163,7 +163,6 @@ imu = { args = { bus = "str" }, text = "IMU · {bus}" }
 yaw = { args = { deg = "str" }, text = "Yaw {deg}°" }
 left_right = "left / right, %"
 rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
-no_scene = "no scene"
 physics_truth = "True values from the physics: forward speed in mm/s and yaw rate in rad/s."
 rpm_state = "rpm · state"
 encoders = "Encoders"
