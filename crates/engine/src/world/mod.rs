@@ -10,6 +10,7 @@
 
 use sweepersim_error::Error;
 mod body;
+mod duty_mean;
 mod stepped;
 #[cfg(test)]
 mod tests;
@@ -140,7 +141,7 @@ pub(crate) struct World {
     pub(crate) motors: motors::Feedback,
     /// The wheel duty over the span that runs, and when it was last looked at
     /// by a stepped body.
-    mean: motors::DutyMean,
+    mean: duty_mean::DutyMean,
     seen_at: u64,
     /// The wall-follow receiver's level as the body last saw it, when stepped
     /// by the caller.

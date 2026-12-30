@@ -4,7 +4,7 @@
 //! At each 2.5 ms boundary the physics worker integrates the span that starts
 //! there with the duties held, which are the time-weighted means of the drive
 //! outputs over the span that ended at that boundary (see
-//! [`motors::DutyMean`]): a pulse shorter than a span acts through its
+//! [`super::duty_mean::DutyMean`]): a pulse shorter than a span acts through its
 //! length, wherever it falls, and the actuation stays one span behind the
 //! electronics. Every input change it returns carries its own tick
 //! inside that span; the queue applies it exactly at that tick, the owner of
