@@ -615,3 +615,24 @@ fn a_command_goes_out_on_the_radio_port_and_its_answer_is_told() {
     run(&mut class, 1.0);
     assert_eq!(script.0.borrow().given.len(), given.len());
 }
+
+/// What a session is told of the body: the wheels' rim speed as the world has
+/// it, and whether each floor sensor sees floor.
+#[test]
+fn a_session_is_told_the_rim_speed_and_the_floor_sensors() {
+    use crate::session::{SensorValue, VirtualTime};
+    let (mut class, script) = open();
+    drive(&script, 0.5, 0.5);
+    run(&mut class, 0.5);
+    let list = super::session::observations(class.sensed(), &class.floor_names(), VirtualTime(0));
+    let value = |name: &str| list.iter().find(|o| o.sensor.0 == name).map(|o| &o.value);
+    for wheel in ["wheel.left.pulses", "wheel.right.pulses"] {
+        assert!(
+            matches!(value(wheel), Some(&SensorValue::EncoderCount { rim_speed_m_s, .. }) if rim_speed_m_s > 0.05),
+            "{wheel}: {:?}", value(wheel)
+        );
+    }
+    for name in class.floor_names() {
+        assert_eq!(value(&format!("{name}.drop")), Some(&SensorValue::Cliff(false)), "{name}");
+    }
+}

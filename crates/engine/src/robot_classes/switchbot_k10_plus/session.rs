@@ -4,7 +4,7 @@
 //! the host's own cores, so two runs of one input differ.
 
 use sweepersim_error::Error;
-use super::{map, SwitchbotK10Plus, Told, Truth};
+use super::{map, Sensed, SwitchbotK10Plus, Told, Truth};
 use crate::{
     physics::{disturbances::Disturbance, SPAN},
     processor::{rk3308, Inspect, Inspected},
@@ -168,24 +168,26 @@ impl Running {
         .into()
     }
 
-    fn sensors(&self, at: VirtualTime) -> Vec<SensorObservation> {
-        let sensor = |name: String, value| SensorObservation {
-            sensor: SensorId(name),
-            delivered: Stamp { time: at, order: 0 },
-            value,
-        };
-        let body = self.machine.sensed();
-        let mut list = vec![sensor(
-            "imu".into(),
-            SensorValue::Imu { frame: "imu".into(), accel_m_s2: body.accel, gyro_rad_s: body.gyro },
-        )];
-        for (i, side) in ["left", "right"].into_iter().enumerate() {
-            let pulses = SensorValue::EncoderCount { pulses: body.pulses[i], rim_speed_m_s: 0.0 };
-            list.push(sensor(format!("wheel.{side}.pulses"), pulses));
-            list.push(sensor(format!("bumper.{side}"), SensorValue::Bumper(body.bumpers[i])));
-        }
-        list
+}
+
+fn sensor(name: String, at: VirtualTime, value: SensorValue) -> SensorObservation {
+    SensorObservation { sensor: SensorId(name), delivered: Stamp { time: at, order: 0 }, value }
+}
+
+/// What the body's sensors show at `at`; `floors` names the floor sensors in
+/// the order of their bits.
+pub(super) fn observations(body: Sensed, floors: &[String], at: VirtualTime) -> Vec<SensorObservation> {
+    let imu = SensorValue::Imu { frame: "imu".into(), accel_m_s2: body.accel, gyro_rad_s: body.gyro };
+    let mut list = vec![sensor("imu".into(), at, imu)];
+    for (i, side) in ["left", "right"].into_iter().enumerate() {
+        let pulses = SensorValue::EncoderCount { pulses: body.pulses[i], rim_speed_m_s: body.rim[i] };
+        list.push(sensor(format!("wheel.{side}.pulses"), at, pulses));
+        list.push(sensor(format!("bumper.{side}"), at, SensorValue::Bumper(body.bumpers[i])));
     }
+    for (i, name) in floors.iter().enumerate() {
+        list.push(sensor(format!("{name}.drop"), at, SensorValue::Cliff(body.cliff & (1 << i) != 0)));
+    }
+    list
 }
 
 impl RunningRobot for Running {
@@ -210,12 +212,14 @@ impl RunningRobot for Running {
         let body = self.machine.sensed();
         for (i, side) in ["left", "right"].into_iter().enumerate() {
             if body.bumpers[i] != before.bumpers[i] {
-                let value = SensorObservation {
-                    sensor: SensorId(format!("bumper.{side}")),
-                    delivered: Stamp { time: at, order: 0 },
-                    value: SensorValue::Bumper(body.bumpers[i]),
-                };
+                let value = sensor(format!("bumper.{side}"), at, SensorValue::Bumper(body.bumpers[i]));
                 out.push(Happening::at(at, Event::Sensor(value)));
+            }
+        }
+        for (i, name) in self.machine.floor_names().iter().enumerate() {
+            if (body.cliff ^ before.cliff) & (1 << i) != 0 {
+                let missing = SensorValue::Cliff(body.cliff & (1 << i) != 0);
+                out.push(Happening::at(at, Event::Sensor(sensor(format!("{name}.drop"), at, missing))));
             }
         }
         if now >= self.next_sample && self.end.is_none_or(|end| now <= end) {
@@ -272,7 +276,7 @@ impl RunningRobot for Running {
                 clock: self.clock(),
                 scene: self.scene.clone(),
                 truth: Self::truth(now, self.machine.truth()),
-                sensors: self.sensors(at),
+                sensors: observations(self.machine.sensed(), &self.machine.floor_names(), at),
                 actuators: ["left", "right"]
                     .into_iter()
                     .zip(duty)

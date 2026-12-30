@@ -107,6 +107,8 @@ pub(crate) struct Sensed {
     pub gyro: [f64; 3],
     /// Rising edges of the wheels' encoders.
     pub pulses: [u64; 2],
+    /// Signed speed of the tyres' rims, m/s, as of the latest span.
+    pub rim: [f64; 2],
     pub bumpers: [bool; 2],
     /// A bit for each floor sensor without floor.
     pub cliff: u32,
@@ -466,6 +468,7 @@ impl SwitchbotK10Plus {
     /// says nothing of either.
     fn publish_live(&mut self) {
         let Some(mut row) = self.world.take_live() else { return };
+        self.sensed.rim = row.rim;
         let body = self.sensed;
         row.pulses = body.pulses;
         row.bumper = u32::from(body.bumpers[0]) | u32::from(body.bumpers[1]) << 1;
