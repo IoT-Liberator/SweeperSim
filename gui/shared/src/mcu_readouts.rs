@@ -506,7 +506,7 @@ impl Session {
         self.has_registers().then_some(value)
     }
     /// What the MCU's screens are worded from.
-    pub(crate) fn mcu_view(&self) -> Mcu<'_> {
+    pub fn mcu_view(&self) -> Mcu<'_> {
         let file = [&self.config.flash, &self.config.mcu, &self.config.whole]
             .into_iter()
             .filter(|path| !path.as_os_str().is_empty())
