@@ -531,7 +531,7 @@ impl Session {
                 .iter()
                 .map(|row| {
                     (
-                        std::str::from_utf8(field(&row.name)).unwrap_or(""),
+                        &crate::text(&row.name),
                         row.value,
                     )
                 })
@@ -551,12 +551,6 @@ impl Session {
             line: self.consoles.mcu.lines().last().map(|l| l.into_owned()),
         }
     }
-    /// The register `name` in hexadecimal.
-    pub fn register(&self, name: &str) -> String {
-        let value = self.registers.iter().find(|row| text(&row.name) == name);
-        value.map_or_else(|| "—".into(), |row| format!("0x{:08X}", row.value))
-    }
-
     /// The CPU card's title: the core the board names.
     pub fn processor_title(&self) -> String {
         self.mcu_view().processor_title()
@@ -643,11 +637,6 @@ impl Session {
             s::status_not_simulated()
         }
     }
-}
-
-/// The bytes of a row's name, which a zero byte ends.
-fn field(name: &[u8]) -> &[u8] {
-    name.split(|&b| b == 0).next().unwrap_or_default()
 }
 
 /// Rows as text, "no signal" where none is told.

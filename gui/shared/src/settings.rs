@@ -177,7 +177,7 @@ impl Settings {
         }
         Ok(())
     }
-    /// Where the Linux and Windows apps keep the board paths a person saves,
+    /// Where the apps keep the board paths a person saves,
     /// in the app's own configuration folder.
     pub fn board_file(folder: &Path) -> PathBuf {
         folder.join("board.json")

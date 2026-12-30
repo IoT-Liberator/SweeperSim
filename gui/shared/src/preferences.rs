@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the Linux and Windows apps remember for the person: the appearance,
+//! What the apps remember for the person: the appearance,
 //! the window's size, the last scene, the scenes opened from files, and the robot and
 //! files last chosen. Reading
 //! and writing the file is not for the window's thread.
