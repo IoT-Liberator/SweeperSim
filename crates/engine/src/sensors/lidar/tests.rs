@@ -854,3 +854,21 @@ fn range_noise_grows_with_distance_and_has_a_ray_and_a_turn_part() {
     let between = deviation(&means);
     assert!((0.0025..0.0060).contains(&between), "{between}");
 }
+
+#[test]
+fn a_k10_plus_at_rest_reads_a_wall_as_steadily_as_the_real_one() {
+    // Measured on a real K10+ standing: neighbouring readings of a turn differ
+    // by about 0.9 mm a metre, and a whole turn against the next by a quarter
+    // of a millimetre a metre.
+    let robot = crate::description::resolve_value("switchbot_k10_plus").unwrap().robot;
+    let noise = robot.scanner().noise;
+    let exact = at_rest(RangeNoise::default(), 0);
+    let errors: Vec<Vec<f64>> = at_rest(noise, 0).iter().zip(&exact)
+        .map(|(turn, truth)| turn.iter().zip(truth).filter(|(_, t)| **t > 0.0).map(|(d, t)| (d - t) / t).collect())
+        .collect();
+    let within: f64 = errors.iter().map(|t| deviation(t)).sum::<f64>() / errors.len() as f64;
+    let means: Vec<f64> = errors.iter().map(|t| t.iter().sum::<f64>() / t.len() as f64).collect();
+    let between = deviation(&means);
+    assert!((0.0007..0.0012).contains(&within), "within a turn: {within} of the distance");
+    assert!(between < 0.0005, "from turn to turn: {between} of the distance");
+}

@@ -67,7 +67,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Wheel current crossing a low sill | peaks of 18 to 41 log units | room | a check |
 | Wheel current, highest | 48 log units in the room, 73 in the logs | room, logs | `resistance_ohm`: the simulated wheel held against a wall draws 57 to 69. The logs hold only averages of 36 and more, so they say nothing about driving |
 | Speed crossing a low sill | 0.22 to 0.27 m/s | room | a check |
-| Scanner noise at rest | 3.8 mm at 0.6 to 0.9 m, 7.5 mm at 2 to 3 m | room | `sim:range_noise` |
+| Scanner noise at rest | from one reading to the next 0.7 mm at 0.8 m and 2 mm at 2.6 m; a whole turn from the next under 1 mm | room | `sim:range_noise` |
 | Log units for each volt at the converter | 131 (118 to 157) | simulator | turns 13 to 15 units into about 0.1 V |
 | Current at which the software reports slip | 72 log units | simulator | a check |
 | Wheel duty against speed, steady driving | 0.03 to 0.09, and 1.77 to 2.05 more for each m/s (both wheels, three cleanings); 0.54 to 0.57 at 0.26 m/s | room | the two rows below |

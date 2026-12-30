@@ -79,12 +79,11 @@ for every ray, one drawn once a turn and shared by all of its rays. Each is
 what the firmware gets are all this reading; a sample without an echo stays
 without one.
 
-The figures come from one K10+ at rest before a wall. From turn to turn its
-readings spread about three times as far as between neighbours within a turn.
-An error that differed from bearing to bearing would show within the turn, so
-most of the difference between turns is taken to be shared by the whole turn.
-Whether the whole circle shares it, or only neighbouring bearings, was not
-measured.
+The K10+'s figures come from one robot standing for a few seconds at a time, its
+turns compared at the same angle. Its samples' angles differ by a few tenths of
+a degree from turn to turn, which on a slanting wall looks like noise if samples
+are compared by their number. The S50's figures are older ones taken that way
+from the K10+, not measured on an S50.
 
 ## Inertial sensor
 

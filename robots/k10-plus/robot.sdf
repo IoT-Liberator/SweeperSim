@@ -307,13 +307,13 @@
           <sim:merge_step>0.1</sim:merge_step>
         </sim:beam>
         <!-- Range error, two gaussian parts, each in mm at no distance and mm for each
-             metre: one drawn for every ray, one once a turn. Fitted on what one K10+
-             read at rest on a wall: within a turn about 1 mm at 1 m and 3 mm at 2.5 m;
-             from turn to turn 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
-             Zero is exact ranges. -->
+             metre: one drawn for every ray, one once a turn. Fitted on a real K10+
+             standing, its turns compared at the same angle: neighbouring readings
+             differ by about 0.9 mm a metre, a whole turn from the next by about a
+             quarter of a millimetre a metre. Zero is exact ranges. -->
         <sim:range_noise>
-          <sim:ray_mm>0 1.2</sim:ray_mm>
-          <sim:turn_mm>2.3 1.8</sim:turn_mm>
+          <sim:ray_mm>0 0.9</sim:ray_mm>
+          <sim:turn_mm>0 0.25</sim:turn_mm>
         </sim:range_noise>
         <always_on>true</always_on>
         <update_rate>5.2</update_rate>
