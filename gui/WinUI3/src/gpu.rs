@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Direct3D 11 off-screen renderer for the scene and the articulated model.
 //! COM handles retain their resources. Graphics calls stay on the WinUI thread.
+use crate::appended::Appended;
 use crate::constants::{DotConstants, PartConstants, SceneConstants, SweptConstants};
 use sweepersim_gui_shared::{
     brush_floor::{BrushFloor, Corner},
-    chunks::Chunks,
     point_cloud::{self, PointCloud},
     robot_model::Image,
     scene_overlay::{self, Vertex},
@@ -58,49 +58,6 @@ pub struct Renderer {
     loose_vertex: ID3D11VertexShader,
     unlit: ID3D11PixelShader,
     loose: Option<(ID3D11Buffer, usize)>,
-}
-/// A vertex buffer for each chunk of a list that only grows, to which only what
-/// is new is added.
-#[derive(Default)]
-struct Appended {
-    /// Each chunk's buffer and the items in it.
-    buffers: Vec<(ID3D11Buffer, usize)>,
-    /// The list the buffers hold.
-    began: u64,
-}
-impl Appended {
-    fn take<T: Copy, const N: usize>(
-        &mut self,
-        device: &ID3D11Device,
-        context: &ID3D11DeviceContext,
-        list: &Chunks<T, N>,
-    ) -> Result<()> {
-        if self.began != list.began {
-            self.buffers.iter_mut().for_each(|(_, held)| *held = 0);
-            self.began = list.began;
-        }
-        let item = size_of::<T>();
-        for (i, chunk) in list.parts.iter().enumerate() {
-            if i == self.buffers.len() {
-                let made = buffer(device, D3D11_BIND_VERTEX_BUFFER, N * item, None)?;
-                self.buffers.push((made, 0));
-            }
-            let (buffer, held) = &mut self.buffers[i];
-            if *held < chunk.len() {
-                let part = D3D11_BOX {
-                    left: (*held * item) as u32,
-                    right: (chunk.len() * item) as u32,
-                    bottom: 1,
-                    back: 1,
-                    ..Default::default()
-                };
-                let new = chunk[*held..].as_ptr().cast();
-                unsafe { context.UpdateSubresource(&*buffer, 0, Some(&part), new, 0, 0) };
-                *held = chunk.len();
-            }
-        }
-        Ok(())
-    }
 }
 /// The floor the brushes have swept: its three layers' corners.
 struct Floor {
@@ -201,7 +158,7 @@ fn device(driver: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)
 fn constant_buffer<T>(device: &ID3D11Device) -> Result<ID3D11Buffer> {
     buffer(device, D3D11_BIND_CONSTANT_BUFFER, size_of::<T>(), None)
 }
-fn buffer(
+pub(crate) fn buffer(
     device: &ID3D11Device,
     bind: D3D11_BIND_FLAG,
     size: usize,
