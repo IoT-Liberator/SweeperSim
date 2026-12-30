@@ -10,8 +10,8 @@ description = "Write firmware for a SweeperSim robot: the C headers, their types
 [dependencies]
 
 [dev-dependencies]
-sweepersim-mutated-input = { path = "../mutated-input" }
 libloading = "0.8" # to run the C firmware of the tests
 
-[lints]
-workspace = true
+# Its own and not the workspace's: a copy of this crate builds by itself.
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

@@ -111,7 +111,8 @@ fn worker_sources(root: &Path, tree: &Path) -> Result<()> {
     fs::write(
         tree.join("Cargo.toml"),
         format!(
-            "[workspace]\nmembers = [{}]\nresolver = \"2\"\n[profile.release]\ndebug = 1\n",
+            "[workspace]\nmembers = [{}]\nresolver = \"2\"\n[profile.release]\ndebug = 1\n\
+             [workspace.lints.clippy]\nundocumented_unsafe_blocks = \"deny\"\n",
             members.join(",")
         ),
     )?;

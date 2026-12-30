@@ -794,7 +794,6 @@ name = "sweepersim-firmware"
 version = "0.1.0"
 dependencies = [
  "libloading",
- "sweepersim-mutated-input",
 ]
 
 [[package]]
