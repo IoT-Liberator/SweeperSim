@@ -260,12 +260,17 @@ impl Screen {
 
     /// Show the run's events file in the file manager.
     pub(crate) fn show_log_file(&self) {
+        use std::os::windows::process::CommandExt;
         let Some(path) = self.sim.log_file() else {
             return;
         };
         // It is not waited for.
-        let mut select = std::ffi::OsString::from("/select,");
+        // Explorer wants the path alone in quotes, not the whole argument.
+        let mut select = std::ffi::OsString::from("/select,\"");
         select.push(path);
-        let _ = std::process::Command::new("explorer").arg(select).spawn();
+        select.push("\"");
+        let _ = std::process::Command::new("explorer")
+            .raw_arg(select)
+            .spawn();
     }
 }
