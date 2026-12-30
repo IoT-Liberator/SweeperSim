@@ -324,8 +324,6 @@ impl<'a> Owner<'a> {
                 return self.fail(error);
             }
         } else {
-            if matches!(reason, StopReason::Deadline) {
-            }
             self.settle();
         }
         // A pause on request adds no event, so that the run publishes what an

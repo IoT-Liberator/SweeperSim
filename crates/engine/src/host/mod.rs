@@ -124,7 +124,7 @@ fn at_time_zero() -> Clock {
         committed: VirtualTime(0),
         frontier: Frontier::Coherent,
         slots: BTreeMap::new(),
-        physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
+        physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(crate::physics::SPANS_PER_SECOND).unwrap() },
     }
 }
 

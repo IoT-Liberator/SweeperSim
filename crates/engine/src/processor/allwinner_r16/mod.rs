@@ -48,7 +48,6 @@ pub(crate) fn board_names(chip: &str) -> Option<(&'static str, String)> {
 pub(crate) const HZ: u64 = 24_000_000;
 /// The architected counter: the only source of the emulation's virtual time.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(HZ);
-const CLOCK: tick::Clock = tick::Clock::new(HZ);
 /// Where the chip's RAM starts, and how much of it there is.
 pub(crate) const RAM: u32 = R16_RAM_BASE;
 pub(crate) const RAM_SIZE: usize = R16_RAM_SIZE as usize;
@@ -304,7 +303,7 @@ impl R16 {
 
     /// One event of the ring as the chip's caller sees it.
     fn happened(&mut self, event: Event) -> Option<Happened> {
-        let at = self.base + CLOCK.tick(event.tick);
+        let at = self.base + AP_CLOCK.tick(event.tick);
         Some(match event.kind {
             UART_TX => Happened::Byte { at, port: Point(UART + u32::from(event.port)), byte: event.value as u8 },
             PIN => {
@@ -397,7 +396,7 @@ impl Processor for R16 {
     }
 
     fn now(&self) -> u64 {
-        self.base + CLOCK.tick(self.core.status().ticks)
+        self.base + AP_CLOCK.tick(self.core.status().ticks)
     }
 
     fn begin(&mut self, until: u64) -> Result<u64, Error> {
@@ -409,7 +408,7 @@ impl Processor for R16 {
         }
         let certain = self.core.status().may_sleep == 0;
         let ask = self.options.beside && !certain;
-        let step = CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
+        let step = AP_CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
         let mut sets = [ShortValue::default(); QUANTUM_SETS];
         for (set, compass) in sets.iter_mut().zip(&self.compasses) {
             *set = compass.field;
