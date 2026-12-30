@@ -292,7 +292,7 @@ fn swept(out: &dyn Outputs) -> (Vec<u32>, [bool; 2]) {
         view.observe(row.ns as f64 / 1e9, 0., 0., 0., [0.; 3]);
     }
     let marks = view.sweeps(END, 0, 0).1;
-    let moved = [|m: &crate::view::Sweep3| m.a, |m: &crate::view::Sweep3| m.tips[0]]
+    let moved = [|m: &crate::view::Sweep| m.a, |m: &crate::view::Sweep| m.tips[0]]
         .map(|of| marks.windows(2).any(|pair| of(&pair[0]) != of(&pair[1])));
     (marks.iter().map(|m| m.join).collect(), moved)
 }

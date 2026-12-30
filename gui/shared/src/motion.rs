@@ -5,7 +5,7 @@ use crate::brush_floor::BrushFloor;
 use std::collections::VecDeque;
 use sweepersim_engine::{
     host::PhysicsRow,
-    view::{PhysicsV1, Stats, Sweep3, View},
+    view::{PhysicsV1, Stats, Sweep, View},
 };
 
 /// The brush marks of one side, and where they stand among all of them.
@@ -22,7 +22,7 @@ pub struct Motion {
     /// The newest step.
     pub latest: PhysicsRow,
     /// Left, right.
-    pub marks: [VecDeque<Sweep3>; 2],
+    pub marks: [VecDeque<Sweep>; 2],
     /// The same floor as triangles, kept for the whole run.
     pub floor: BrushFloor,
     layers: [Layer; 2],

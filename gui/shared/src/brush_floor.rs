@@ -8,7 +8,7 @@
 //! `fade` times the square of `out` from the opacity.
 use crate::{chunks::Chunks, drawing::Ink, HZ};
 use std::collections::{HashMap, HashSet};
-use sweepersim_engine::view::{Sweep3, View, BLADES, JOIN_MAIN, JOIN_SIDE};
+use sweepersim_engine::view::{Sweep, View, BLADES, JOIN_MAIN, JOIN_SIDE};
 
 /// The corners of a chunk: whole quads, so that no triangle lies across two.
 pub const CHUNK: usize = 6 * 1024;
@@ -64,9 +64,9 @@ pub struct BrushFloor {
     next: u64,
     revision: u64,
     /// The last mark of each side.
-    last: [Option<Sweep3>; 2],
+    last: [Option<Sweep>; 2],
     /// Where the band has got to while its next quad is not due.
-    band: Option<Sweep3>,
+    band: Option<Sweep>,
     /// The same for each side's blades.
     tips: [[Option<[f32; 3]>; BLADES]; 2],
     painted: HashSet<[i32; 2]>,
@@ -120,7 +120,7 @@ impl BrushFloor {
     }
 
     /// The mark `b` of the brushes of `side`.
-    fn add(&mut self, side: usize, b: Sweep3) {
+    fn add(&mut self, side: usize, b: Sweep) {
         let Some(a) = self.last[side].replace(b) else {
             return;
         };
@@ -152,7 +152,7 @@ impl BrushFloor {
     }
 
     /// The main brush's band from where it was at `from` to where it is at `to`.
-    fn sweep(&mut self, from: Sweep3, to: Sweep3, tick: u64) {
+    fn sweep(&mut self, from: Sweep, to: Sweep, tick: u64) {
         let [a0, a1, b0, b1] = [from.a, from.b, to.a, to.b].map(|[x, y, z]| [x, y, z + BAND_LIFT]);
         if !self.paint([a0, a1, b1, b0]) {
             return;
@@ -288,8 +288,8 @@ mod tests {
     use sweepersim_engine::host::PhysicsRow;
 
     /// A mark of a robot at `x` going ahead, with three blades.
-    fn mark(x: f32, tick: u64, join: u32) -> Sweep3 {
-        let mut mark = Sweep3::default();
+    fn mark(x: f32, tick: u64, join: u32) -> Sweep {
+        let mut mark = Sweep::default();
         (mark.a, mark.b) = ([x, 0.1, 0.], [x, -0.1, 0.]);
         (mark.tick, mark.join, mark.blades) = (tick, join, 3);
         mark.tips[..3].copy_from_slice(&[[x, 1., 0.], [x, 2., 0.], [x, 3., 0.]]);

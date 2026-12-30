@@ -56,7 +56,7 @@ pub struct Stats {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct Sweep3 {
+pub struct Sweep {
     abi: u32,
     size: u32,
     pub tick: u64,
@@ -84,7 +84,7 @@ pub struct View {
     /// Pose, brush seconds and driven brushes where the last mark was made.
     previous: Option<([f64; 6], [f64; 2], [bool; 2])>,
     times: VecDeque<[f64; 2]>,
-    sweeps: VecDeque<(u64, Sweep3, Option<Sweep3>)>,
+    sweeps: VecDeque<(u64, Sweep, Option<Sweep>)>,
     first: u64,
     revision: u64,
     last_time: Option<f64>,
@@ -206,7 +206,7 @@ impl View {
         });
         // The second brush of a pair is the mirror image of the first.
         let draw = |nth: usize, mirror: f64| {
-            let mut mark = Sweep3 { abi: 1, size: size_of::<Sweep3>() as u32, tick, a, b, join, ..Default::default() };
+            let mut mark = Sweep { abi: 1, size: size_of::<Sweep>() as u32, tick, a, b, join, ..Default::default() };
             if let Some(brush) = geometry.side.get(nth) {
                 let [hx, hy, _] = brush.position;
                 // As the rig turns the drawn brush.
@@ -292,7 +292,7 @@ impl View {
 
     /// The marks of `side` (0 left, 1 right) from the number `offset` on, up
     /// to the MCU tick.
-    pub fn sweeps(&self, tick: u64, side: u32, offset: u64) -> (Range, Vec<Sweep3>) {
+    pub fn sweeps(&self, tick: u64, side: u32, offset: u64) -> (Range, Vec<Sweep>) {
         let (range, start) = self.span(tick, side, offset);
         let end = (range.end - range.first) as usize;
         let marks = self.sweeps.range(start..end).filter_map(|(_, a, b)| if side == 0 { Some(*a) } else { *b });
@@ -408,9 +408,9 @@ api!(sweepersim_native_view_observe_3d_v1(v,t:f64,x:f64,y:f64,yaw:f64,z:f64,roll
     v.observe(t,x,y,yaw,[z,roll,pitch]);
     0
 });
-api!(sweepersim_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sweep3,cap:u32,info:*mut Range){
+api!(sweepersim_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sweep,cap:u32,info:*mut Range){
     if side>1||info.is_null()||unsafe{(*info).size}!=size_of::<Range>() as u32||
-        (cap!=0&&(out.is_null()||unsafe{(*out).size}!=size_of::<Sweep3>() as u32)){return -1}
+        (cap!=0&&(out.is_null()||unsafe{(*out).size}!=size_of::<Sweep>() as u32)){return -1}
     let (range,start)=v.span(tick,side,offset);
     let end=(range.end-range.first) as usize;
     unsafe{info.write(range)}
