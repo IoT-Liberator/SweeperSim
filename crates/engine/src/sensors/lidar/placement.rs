@@ -32,7 +32,7 @@ impl Lidar {
                 return false;
             }
         }
-        if self.panes().iter().any(|p| {
+        if self.panes().iter().map(|p| &p.block).any(|p| {
             let in_band = p.center[2] - p.half[2] < band[1] && p.center[2] + p.half[2] > band[0];
             in_band && overlaps_disc(p, [pose[0], pose[1]], radius)
         }) {

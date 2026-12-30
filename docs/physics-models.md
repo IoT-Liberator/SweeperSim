@@ -114,19 +114,23 @@ for a way of length `d` and incidence `θ` on the pane:
 | Return | Strength | Where the scanner puts it |
 |---|---|---|
 | the pane itself | `exp(-(θ/3°)²) / d²` | on the pane |
-| what lies behind | `0.14 (1-R)² / d²` | where it is |
+| what lies behind | `exp(-2 k w / cos θ') (1-R)² / d²` | where it is |
 | what the pane mirrors | `R² / d²` | behind the pane, as far as the way through the mirror is long |
 
 `R` is the reflectance of the pane's two faces for unpolarised light (Fresnel),
 with the index of soda-lime glass at the beam's wavelength (800 nm without one).
+The glass itself takes up or scatters light on the way through, there and back:
+`k` is the pane's `extinction`, per metre, `w` its thickness and `θ'` the angle
+inside the glass (Snell). Each pane on the way counts.
 The strongest return above `1 / range²` wins, `range` being the scanner's; else
 nothing comes back. A path meets at most three panes. A ray that meets no pane
 is cast as without glass. The incidence on the surface at the end of a way is
 left out: the recordings are told no better with a cosine of it.
 
-The constants 3° and 0.14, and that a pane head on returns as much as a wall,
-are fitted on scans of a K10+ in a bathroom with a shower pane: one scanner and
-one pane. That pane lets much less through than clean glass would.
+The 3°, that a pane head on returns as much as a wall, and the 65 per metre of
+a pane that states no extinction are fitted on scans of a K10+ in a bathroom
+with a shower of two panes, one behind the other: one scanner and one shower.
+Clean glass takes up far less, so a scene that means clean glass says so.
 
 The reading of a mirrored return, behind the pane, is all the firmware and the
 robot's own map get. Besides it, a ray carries the path its light took: up to

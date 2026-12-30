@@ -140,6 +140,21 @@ impl Region {
     }
 }
 
+/// A pane of glass as the surface file has it.
+#[derive(Clone, Copy, Debug)]
+pub struct Pane {
+    pub block: crate::physics::dynamics::Block,
+    /// Share of the light a metre of the glass takes up or scatters, 1/m,
+    /// beside what its faces reflect.
+    pub extinction: f64,
+}
+
+impl Pane {
+    /// Of a pane whose scene does not say: that of the one shower pane
+    /// measured with a scanner, far more than clean glass takes up.
+    pub const EXTINCTION: f64 = 65.0;
+}
+
 pub struct Surface {
     platforms: Vec<Platform>,
     start: [f64; 3],
@@ -158,7 +173,7 @@ pub struct Surface {
     pub fixtures: Vec<crate::physics::dynamics::Block>,
     /// Panes of glass, standing on the finished floor. Neither relief nor
     /// walls: `ground` takes them out, for the scanner and the contacts.
-    pub glass: Vec<crate::physics::dynamics::Block>,
+    pub glass: Vec<Pane>,
     /// Floor regions with a surface of their own, in file order. They are
     /// not relief: `ground` takes them out of the surface.
     pub regions: Vec<Region>,
@@ -321,7 +336,14 @@ impl Surface {
                         friction: if pane { crate::physics::WALL_FRICTION } else { pos("friction")? },
                     };
                     if pane {
-                        s.glass.push(strip);
+                        let extinction = match n.attribute("extinction") {
+                            Some(_) => a("extinction")?,
+                            None => Pane::EXTINCTION,
+                        };
+                        if extinction < 0. {
+                            return Err(Error::damaged("negative extinction"));
+                        }
+                        s.glass.push(Pane { block: strip, extinction });
                     } else if n.has_tag_name("threshold") {
                         let run = pos("bevel")?;
                         if run >= strip.half[1] {
@@ -394,13 +416,14 @@ impl Surface {
         }
         // Seat the trim and the panes on their own finished floor, independent
         // of XML order.
-        let mut seated = [std::mem::take(&mut s.fixtures), std::mem::take(&mut s.glass)];
-        for strip in seated.iter_mut().flatten() {
+        let mut fixtures = std::mem::take(&mut s.fixtures);
+        let mut glass = std::mem::take(&mut s.glass);
+        for strip in fixtures.iter_mut().chain(glass.iter_mut().map(|p| &mut p.block)) {
             let [u, v, _] = strip.center;
             let (x, y) = s.map(u, v);
             strip.center[2] += s.level(x, y, 0.);
         }
-        [s.fixtures, s.glass] = seated;
+        (s.fixtures, s.glass) = (fixtures, glass);
         Ok(s)
     }
 
@@ -561,7 +584,7 @@ mod glass_tests {
                <glass x="1" y=".5" x2="3" y2=".5" bottom=".02" height="1" width=".01"/>"#,
         )
         .unwrap();
-        let pane = &s.glass[0];
+        let pane = &s.glass[0].block;
         assert_eq!((pane.center, pane.half), ([2., 0.5, 0.53], [1., 0.005, 0.5]));
         assert_eq!(s.solids(), ["platform"]);
         let alone = parse(r#"<glass x="1" y=".5" x2="3" y2=".5" bottom="0" height="1" width=".01"/>"#).unwrap();

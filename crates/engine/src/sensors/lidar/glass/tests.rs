@@ -119,7 +119,8 @@ fn a_mirror_image_stands_at_the_unfolded_distance_behind_the_pane() {
 fn nothing_comes_back_when_every_path_is_too_weak() {
     // Obliquely: the far wall through the pane and the mirrored one are both
     // beyond what the scanner can tell from nothing.
-    let map = room(&[], &pane(1.5, 0.5, 2.5), false);
+    let dull = pane(1.5, 0.5, 2.5).replace("/>", r#" extinction="150"/>"#);
+    let map = room(&[], &dull, false);
     let ray = beam(&map, [1., 0.6], 50.);
     assert_eq!(ray.distance, 0.);
     // The ray is drawn to the wall the light went on to, not to the range.
@@ -212,4 +213,31 @@ fn the_reflectance_of_two_faces_rises_from_eight_percent() {
     assert!((0.07..0.09).contains(&reflectance(1., 800.)));
     assert!(reflectance(70f64.to_radians().cos(), 800.) > 0.25);
     close(reflectance(0., 800.), 1.);
+}
+
+#[test]
+fn two_panes_one_behind_the_other_still_let_a_wall_two_metres_off_be_seen() {
+    // A shower's fixed pane and its open door, 8 mm thick, 15 mm apart, as
+    // measured on a real K10+: at 5 to 45 degrees most rays reach the wall.
+    let panes = |x: f64| format!(r#"<glass x="{x}" y=".3" x2="{x}" y2="2.7" bottom="0" height=".5" width=".008"/>"#);
+    let map = room(&[], &(panes(2.0) + &panes(2.015)), false);
+    for degrees in [10., 15., 20.] {
+        close(beam(&map, [1., 1.2], degrees).distance, 1.95 / f64::to_radians(degrees).cos());
+    }
+}
+
+#[test]
+fn a_pane_takes_up_light_by_its_extinction_and_the_way_through_it() {
+    let seen = |extinction: &str, width: f64| {
+        let pane = format!(
+            r#"<glass x="1.5" y=".5" x2="1.5" y2="2.5" bottom="0" height=".5" width="{width}"{extinction}/>"#
+        );
+        beam(&room(&[], &pane, false), [1., 1.2], 30.).distance > 0.
+    };
+    // The wall behind is 2.25 m along the beam. Clean glass, then glass that
+    // takes up light, thin and thick.
+    assert!(seen(r#" extinction="0""#, 0.1));
+    assert!(!seen(r#" extinction="300""#, 0.008));
+    assert!(seen(r#" extinction="60""#, 0.008));
+    assert!(!seen(r#" extinction="60""#, 0.03));
 }
