@@ -52,16 +52,7 @@ Where it differs from real robots or stops short: [known limits](docs/known-limi
 
 ## Download
 
-Packages of each [release](https://github.com/IoT-Liberator/SweeperSim/releases):
-
-| System | Package |
-| --- | --- |
-| macOS 26 or later, Apple silicon | `.dmg` |
-| Windows 10 (build 19041) or later, x64 | `.msi` |
-| Linux x86_64 with GNOME Platform 51 | `.flatpak` |
-| Linux x86_64 with a glibc as new as Fedora 45's | `.AppImage` |
-
-The packages are not signed with a developer certificate; the release notes say how to check and open them. They hold the desktop app. The command line and the MCP server are built from source. Then: [getting started](docs/getting-started.md).
+Packages for macOS, Windows and Linux are on the [releases page](https://github.com/IoT-Liberator/SweeperSim/releases). [Install](docs/user-guide.md#install) says which to take, how to check it and how to open it: they are not signed. Then: [getting started](docs/getting-started.md). What changed in each version: [CHANGELOG](CHANGELOG.md).
 
 ## Quick start
 
@@ -178,7 +169,7 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 
 The application, engine, example firmware, models and scenes are Apache-2.0 ([LICENSE](LICENSE)). Some crates have other licences, and Unicorn with its worker process is GPL-2.0-only: it runs only as a separate process. [NOTICE](NOTICE) lists each part; see also [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-Roborock, Xiaomi, Allwinner, STM32 and other names are trademarks of their owners and are used only to describe hardware. SweeperSim is not affiliated with or endorsed by these companies.
+Roborock, Xiaomi, SwitchBot, Allwinner, Rockchip, STM32 and other names are trademarks of their owners and are used only to describe hardware. SweeperSim is not affiliated with or endorsed by these companies.
 
 ## Contribute and sponsor
 

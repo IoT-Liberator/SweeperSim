@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# A tag vMAJOR.MINOR.PATCH builds the packages and attaches them, with
-# checksums, to a draft release. A maintainer reviews and publishes the draft.
+# A tag vMAJOR.MINOR.PATCH builds the packages, without caches, and attaches
+# them, with checksums, to a draft release. A maintainer reviews and publishes
+# the draft.
 name: Release
 
 on:
@@ -25,6 +26,8 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: test "$TAG" = "v$(cat VERSION)"
+      - name: The changelog and the store entry name it too
+        run: bash tools/release-notes.sh
 
   packages:
     needs: version
@@ -50,5 +53,6 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           (cd release && sha256sum -- *.dmg *.msi *.flatpak *.AppImage > SHA256SUMS)
+          bash tools/release-notes.sh > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" release/* --draft --verify-tag \
-            --title "SweeperSim ${TAG#v}" --notes-file .github/release-notes.md
+            --title "SweeperSim ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"

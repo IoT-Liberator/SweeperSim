@@ -4,7 +4,7 @@ From the download to a robot that cleans and goes home, in about ten minutes. Yo
 
 ## 1. Install
 
-Take the package for your system from the [latest release](https://github.com/IoT-Liberator/SweeperSim/releases/latest). The packages are not signed, so your system warns you once: the release's notes say how to check the file and open it.
+Follow [Install](user-guide.md#install): which package to take, how to check it, and how to open it, since the packages are not signed and your system warns you once.
 
 ## 2. Watch a robot clean
 

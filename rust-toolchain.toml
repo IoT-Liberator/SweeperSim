@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Rust that rustup builds this repository with, so that one commit gives one
+# build on every system. The oldest version that builds it is in docs/build-fedora.md.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt"]

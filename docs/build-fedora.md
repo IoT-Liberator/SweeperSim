@@ -11,7 +11,7 @@ sudo dnf install gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel \
   tar gzip curl
 ```
 
-Rust 1.90 or later is needed. Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Where Mesa cannot use the graphics card under WSLg (no Direct3D 12 driver), everything is drawn in software and the app answers slowly. Keep the checkout on a Linux filesystem, in a path without spaces or colons: Unicorn's configure step stops otherwise. The first build downloads Cargo crates and the Unicorn 2.1.4 source.
+Rust 1.95 or later is needed; rustup takes the version in [`rust-toolchain.toml`](../rust-toolchain.toml). Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Where Mesa cannot use the graphics card under WSLg (no Direct3D 12 driver), everything is drawn in software and the app answers slowly. Keep the checkout on a Linux filesystem, in a path without spaces or colons: Unicorn's configure step stops otherwise. The first build downloads Cargo crates and the Unicorn 2.1.4 source.
 
 ## Build
 

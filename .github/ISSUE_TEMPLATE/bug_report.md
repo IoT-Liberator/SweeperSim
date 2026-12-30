@@ -12,7 +12,7 @@ What did you expect, and what did you see instead?
 
 ### Setup
 
-- SweeperSim commit
+- SweeperSim version (the app's About box, or the `VERSION` file of a checkout) and the package (`.dmg`, `.msi`, `.flatpak`, `.AppImage`); the commit if you built it from source
 - Operating system and hardware, Rust and compiler toolchain versions
 - Robot model (for example Roborock S50) and run mode (emulated or native)
 - Whether the run used your own firmware images (do not attach them)
