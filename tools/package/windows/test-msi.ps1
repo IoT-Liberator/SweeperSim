@@ -88,12 +88,19 @@ try {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     if ($link.TargetPath -ne "$appDir\SweeperSim.exe") { throw 'Incorrect Start menu shortcut.' }
     foreach ($probe in '--self-test','--bench-test','--echo-test') {
-        $p = Start-Process -FilePath "$appDir\SweeperSim.exe" -WorkingDirectory $logs -ArgumentList $probe -PassThru -WindowStyle Hidden
-        if (!$p.WaitForExit(90000)) {
-            if (!$p.HasExited) { $p.Kill() }
-            throw "Installed $probe timed out"
+        $said = "$logs\$($probe.Trim('-'))"
+        $p = Start-Process -FilePath "$appDir\SweeperSim.exe" -WorkingDirectory $logs -ArgumentList $probe -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput "$said.out.txt" -RedirectStandardError "$said.err.txt"
+        $ended = $p.WaitForExit(90000)
+        if (!$ended -and !$p.HasExited) { $p.Kill() }
+        if (!$ended -or $p.ExitCode) {
+            Get-Content "$said.out.txt","$said.err.txt" -Tail 40
+            # What Windows wrote down of a crash.
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 3 -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.Message }
+            if (!$ended) { throw "Installed $probe timed out" }
+            throw "Installed $probe failed ($($p.ExitCode))"
         }
-        if ($p.ExitCode) { throw "Installed $probe failed ($($p.ExitCode))" }
         Write-Host "Installed $probe passed"
     }
 } finally {

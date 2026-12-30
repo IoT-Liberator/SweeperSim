@@ -114,28 +114,30 @@ fn output<T>(init: impl FnOnce(*mut Option<T>) -> Result<()>) -> Result<T> {
 }
 fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
     const SOURCE: &[u8] = include_bytes!("stage.hlsl");
-    unsafe {
-        let blob = output(|out| {
-            D3DCompile(
-                SOURCE.as_ptr().cast(),
-                SOURCE.len(),
-                PCSTR::null(),
-                None,
-                None,
-                entry,
-                profile,
-                D3DCOMPILE_OPTIMIZATION_LEVEL3,
-                0,
-                out,
-                None,
-            )
-        })?;
-        // The blob owns this range. Copy it before releasing the COM reference.
-        Ok(
-            std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize())
-                .to_vec(),
+    // The blob owns its range. Copy it before releasing the COM reference.
+    let bytes = |blob: ID3DBlob| unsafe {
+        std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize()).to_vec()
+    };
+    let mut said = None;
+    let code = output(|out| unsafe {
+        D3DCompile(
+            SOURCE.as_ptr().cast(),
+            SOURCE.len(),
+            PCSTR::null(),
+            None,
+            None,
+            entry,
+            profile,
+            D3DCOMPILE_OPTIMIZATION_LEVEL3,
+            0,
+            out,
+            Some(&mut said),
         )
-    }
+    });
+    code.map(bytes).map_err(|error| {
+        let said = said.map(bytes).unwrap_or_default();
+        Error::new(error.code(), String::from_utf8_lossy(&said))
+    })
 }
 fn device(driver: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let mut context = None;
