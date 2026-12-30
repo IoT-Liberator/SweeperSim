@@ -138,7 +138,7 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
         s.linux = b
     }));
     logic_header.append(&combo(state, &strs(&choices::span_labels()), 2, |s, i| {
-        s.span = choices::span(i as usize)
+        s.analyzer_span = choices::span(i as usize)
     }));
     let expand = icon_button("view-fullscreen-symbolic", &s::analyzer_separate());
     let own: Rc<RefCell<Option<adw::Window>>> = Rc::default();
@@ -157,7 +157,17 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     logic.append(&bar);
 
     let lines = area(state, &s::analyzer_title(), |s, e, c, w, h| {
-        draw::logic(c, e, w, h, s.review, s.span, s.mcu, s.linux, s.lane)
+        draw::logic(
+            c,
+            e,
+            w,
+            h,
+            s.analyzer_cursor,
+            s.analyzer_span,
+            s.mcu,
+            s.linux,
+            s.lane,
+        )
     });
     areas.push(lines.clone());
     lines.set_content_height(drawing::logic_height(data().channels.len()) as i32);
@@ -168,7 +178,7 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
         let lane = {
             let s = st.borrow();
             s.run.as_ref().and_then(|e| {
-                let lanes = e.lanes(s.review, s.span, s.mcu, s.linux);
+                let lanes = e.lanes(s.analyzer_cursor, s.analyzer_span, s.mcu, s.linux);
                 drawing::lane_at(&lanes, area.height().into(), y)
             })
         };
@@ -207,7 +217,7 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     let st = state.clone();
     review.connect_value_changed(move |v| {
         let mut s = st.borrow_mut();
-        s.review = s
+        s.analyzer_cursor = s
             .run
             .as_ref()
             .map_or(u64::MAX, |e| e.review_tick(v.value()));
@@ -222,14 +232,14 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
             let next = {
                 let s = st.borrow();
                 s.run.as_ref().map(|e| {
-                    let tick = e.step_review(s.review, s.span, later);
+                    let tick = e.step_review(s.analyzer_cursor, s.analyzer_span, later);
                     (tick, e.review_position(tick))
                 })
             };
             if let Some((tick, position)) = next {
                 slider.set_value(position);
                 // The slider is coarser than a tick.
-                st.borrow_mut().review = tick;
+                st.borrow_mut().analyzer_cursor = tick;
             }
         });
         trail.append(&b);

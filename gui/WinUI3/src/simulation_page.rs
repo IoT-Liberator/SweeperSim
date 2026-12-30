@@ -6,8 +6,8 @@ use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{Control, FontIcon, Grid};
 use naui_winui3::Microsoft::UI::Xaml::UIElement;
 use naui_winui3::Microsoft::UI::Xaml::Visibility;
+use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::drawing;
-use sweepersim_gui_shared::reference::Reference;
 use sweepersim_gui_shared::strings as s;
 use windows_core::Result;
 use windows_core::HSTRING;
@@ -53,17 +53,11 @@ impl Screen {
     }
     /// The words around the comparison's maps.
     fn show_comparison(&mut self) -> Result<()> {
-        // A scene drawn from a mesh is compared with the ideal scan of it.
-        let ideal = self.sim.scene.mesh.is_some();
-        if ideal {
-            self.sim.request_reference();
-        }
-        let mut notes = vec![self.sim.map_alignment()];
-        notes.extend(self.sim.map_orientation());
-        if ideal && matches!(self.sim.reference, Reference::Ready(_)) {
-            notes.push(s::map_ideal_legend());
-        }
-        self.block("CompareFigures", &self.sim.map_line())?;
+        self.sim.want_ideal_scan();
+        let said = self.sim.comparison();
+        let mut notes = vec![said.alignment];
+        notes.extend(said.notes);
+        self.block("CompareFigures", &said.figures)?;
         self.block("CompareNotes", &notes.join("\n"))
     }
     pub(crate) fn comparing(&self) -> Result<bool> {
@@ -95,10 +89,7 @@ impl Screen {
         for (i, tile) in tiles.iter().enumerate() {
             self.block(&format!("Value{i}"), tile.shown())?;
             self.block(&format!("Detail{i}"), &tile.note)?;
-            let help = tile
-                .help
-                .clone()
-                .unwrap_or_else(|| format!("{}, {}", tile.shown(), tile.note));
+            let help = tile.hover_text();
             let grid = get::<Grid>(&self.root, &format!("Tile{i}"))?;
             // Set anew, a tooltip closes: only when it says something else.
             if self.told.borrow()[i] != help {
@@ -107,5 +98,40 @@ impl Screen {
             }
         }
         Ok(())
+    }
+}
+
+impl Screen {
+    /// The buttons over the scene; false for any other command.
+    pub(crate) fn click_scene(&mut self, cmd: &str) -> Result<bool> {
+        match cmd {
+            "Minus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 0.8),
+            "Plus" => self.scene_view.zoom = choices::zoom(self.scene_view.zoom * 1.25),
+            "TurnLeft" | "TurnRight" => {
+                let quarter = std::f64::consts::FRAC_PI_2;
+                let sign = if cmd == "TurnLeft" { 1. } else { -1. };
+                self.scene_view.angle += sign * quarter;
+                self.scene_view.pan = (0., 0.);
+            }
+            "MapWindow" | "LidarScope" => self.open_map_window(cmd == "LidarScope")?,
+            "CollapseMap" => self.scene_view.map_collapsed ^= true,
+            "Options" | "CloseOptions" => {
+                let open =
+                    get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
+                        .Visibility()?
+                        == naui_winui3::Microsoft::UI::Xaml::Visibility::Visible;
+                self.show("Extras", !open)?;
+            }
+            "CompareOpen" | "CompareClose" => {
+                self.show("Compare", cmd == "CompareOpen")?;
+                self.show("CompareOpen", cmd != "CompareOpen")?;
+            }
+            "FitScene" => {
+                self.scene_view.reset();
+                self.stop_following()?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 }

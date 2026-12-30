@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main window: its pages and what the timer refreshes in them.
 use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
+use crate::map_windows::map_window_controls;
 use crate::mcu_page::{focus_page, Focus};
 use crate::menu::{menu, PartsMenu};
 use crate::model_page::{model_page, ModelPage};
@@ -9,8 +10,8 @@ use crate::refresh::Choices;
 use crate::scenes::Scenes;
 use crate::self_test;
 use crate::simulation_page::{
-    column_split, joints_card, robot_card, scene_view, scope_controls, telemetry_card, RobotCard,
-    ScenePane, TelemetryCard,
+    column_split, joints_card, robot_card, scene_view, telemetry_card, RobotCard, ScenePane,
+    TelemetryCard,
 };
 use crate::widgets::{action, bx, combo, label, pad, scroll, strs, update_text};
 use crate::{Shared, State};
@@ -23,6 +24,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use sweepersim_gui_shared::choices;
+use sweepersim_gui_shared::fixed_speed;
 use sweepersim_gui_shared::parts::{command_title, Parts};
 use sweepersim_gui_shared::refresh::{Due, Pace, Shown};
 use sweepersim_gui_shared::robot_model;
@@ -56,7 +58,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
     let pane = scene_view(&state, &win, pages);
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
-    let maps = scope_controls(&state, &win, &pane.extra);
+    let maps = map_window_controls(&state, &win, &pane.extra);
     let joints = joints_card(&card.details);
     let column = scroll(&card.details);
     let sidebar = column_split(&pane.card);
@@ -88,14 +90,13 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
     win.connect_close_request(move |_| {
         let mut s = st.borrow_mut();
         if s.busy() {
-            s.closing = true;
-            s.stop();
+            s.close();
             glib::Propagation::Stop
         } else {
             glib::Propagation::Proceed
         }
     });
-    if state.borrow().settings.bench() {
+    if state.borrow().host.settings.bench() {
         pages.set_visible_child_name("focus");
     }
     let ui = Ui {
@@ -222,7 +223,7 @@ impl Ui {
                 let mut s = state.borrow_mut();
                 s.poll((now - last).as_secs_f64().min(0.1));
                 last = now;
-                if s.closing && !s.busy() {
+                if s.host.closed(s.run.as_ref()) {
                     drop(s);
                     win.close();
                     return None;
@@ -306,7 +307,7 @@ impl Ui {
         if let Some(run) = &mut state.borrow_mut().run {
             run.set_speed(speed);
         }
-        if state.borrow().settings.bench() {
+        if state.borrow().host.settings.bench() {
             pages.set_visible_child_name("focus");
         }
         if let Some(run) = &state.borrow().run {
@@ -396,7 +397,7 @@ impl Ui {
         let Analyzer { trace, .. } = &self.analyzer;
         let Shell { speed, step, .. } = &self.shell;
         let key_buttons = &self.card.key_buttons;
-        let is_bench = s.settings.bench();
+        let is_bench = s.host.settings.bench();
         bench.set_visible(is_bench);
         // Record the MCU's transfers only while something shows them: the
         // dock's analyzer and bytes pages, or the MCU Focus counts.
@@ -414,11 +415,13 @@ impl Ui {
         let run = s.run.as_ref();
         let controls = run.map(|r| r.controls).unwrap_or_default();
         speed.set_sensitive(controls.pace);
-        if !controls.pace {
-            speed.set_selected(choices::real_time() as u32);
+        let fixed = fixed_speed(controls);
+        if let Some((real_time, _)) = &fixed {
+            speed.set_selected(*real_time as u32);
         }
-        let fixed = (run.is_some() && !controls.pace).then(s::run_fixed_speed);
-        speed.set_tooltip_text(fixed.as_deref());
+        // Before the first run there is nothing to explain.
+        let why = fixed.filter(|_| run.is_some()).map(|(_, why)| why);
+        speed.set_tooltip_text(why.as_deref());
         step.set_sensitive(controls.step && run.is_some_and(|r| r.running()));
         let mut tip = s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP));
         if run.is_some() && !controls.step {
@@ -564,9 +567,7 @@ impl Ui {
                     value.add_css_class("secondary");
                 }
                 detail.set_label(&tile.note);
-                let help = tile
-                    .help
-                    .unwrap_or_else(|| format!("{}, {}", value.label(), tile.note));
+                let help = tile.hover_text();
                 value.set_tooltip_text(Some(&help));
                 detail.set_tooltip_text(Some(&help));
             }
@@ -575,7 +576,7 @@ impl Ui {
             );
             twin.update_property(&[gtk::accessible::Property::Label(&e.sensor_summary())]);
             if self.joints.0.is_visible() {
-                self.joints.1.set_label(&e.report(0, s.cursor));
+                self.joints.1.set_label(&e.report(0, s.physics_tick));
             }
             title.set_label(&e.column_title());
             self.focus.show(e, s.bus);
@@ -607,10 +608,10 @@ impl Ui {
             }
             log_file.set_visible(e.log_file().is_some());
             typing.set_sensitive(e.takes_input());
-            cursor.set_label(&e.cursor_time(s.review));
+            cursor.set_label(&e.cursor_time(s.analyzer_cursor));
             if bytes.is_mapped() {
                 // The newest come first.
-                let table = e.bytes(s.review, s.lane, s.mcu, s.linux);
+                let table = e.bytes(s.analyzer_cursor, s.lane, s.mcu, s.linux);
                 columns.set_label(&table.header);
                 shown.set_label(&format!("{} / {}", table.shown, table.total));
                 update_text(bytes, &table.rows);

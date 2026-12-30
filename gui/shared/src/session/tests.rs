@@ -3,6 +3,7 @@ use super::*;
 use crate::column::{reading, State};
 use crate::drawing::Ink;
 use crate::geometry::Part;
+use crate::parts::PanelKey;
 use crate::self_test::{Act, Script, Test};
 use crate::test_libraries::built;
 use crate::{
@@ -166,7 +167,7 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
     s.advance(1);
     s.toggle();
     wait(&mut s, |s| !s.paused);
-    s.key('A');
+    s.key(PanelKey::Start);
     s.set_speed(4);
     end(&mut s);
     assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
@@ -200,7 +201,7 @@ fn a_run_of_one_processor_says_nothing_of_a_motor_controller() {
     let mut s = Session::start(cfg).unwrap();
     assert!(!s.parts.motor_controller);
     wait(&mut s, |s| s.live.sequence > 0);
-    s.key('A');
+    s.key(PanelKey::Start);
     s.toggle();
     wait(&mut s, |s| s.paused);
     let mcu = crate::strings::term_mcu();
@@ -246,7 +247,7 @@ fn a_run_that_fails_ends_and_says_why() {
         ..Settings::default()
     }))
     .unwrap();
-    s.key('A');
+    s.key(PanelKey::Start);
     wait(&mut s, |s| !s.running());
     assert_eq!(s.status, Some(1));
     assert!(s.error.contains("the MCU was not ready"), "{}", s.error);
@@ -972,7 +973,7 @@ fn the_maps_figures_are_written_once_and_clear_of_the_inset() {
         }
     }
     let s = mapped();
-    let summary = s.scope_summary(false);
+    let summary = s.map_window_summary(false);
     let (w, h) = (900., 600.);
     let written = |draw: &dyn Fn(&mut Texts)| {
         let mut drawn = Texts(Vec::new());
@@ -1193,9 +1194,10 @@ fn the_robots_rooms_tint_the_floor_under_the_trail() {
 /// Put transfers into the session as the run's pin rows would.
 fn feed(s: &mut Session, rows: &[(u64, usize, u64, u64)]) {
     for &(tick, source, value, reply) in rows {
+        let channel = crate::channels::Source::try_from(source).expect("a channel");
         s.transfers.counts[source] += 1;
         s.transfers
-            .keep(crate::transfers::Event(tick, source, value, reply));
+            .keep(crate::transfers::Event(tick, channel, value, reply));
     }
 }
 

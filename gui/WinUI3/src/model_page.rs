@@ -15,14 +15,7 @@ impl Screen {
             picker.SetSelectedIndex(0)?;
         }
         let choice = picker.SelectedIndex()?.max(0) as usize;
-        let idx = std::iter::once(0)
-            .chain(
-                sweepersim_gui_shared::robot_model::ROBOTS
-                    .iter()
-                    .map(|r| r.id),
-            )
-            .nth(choice)
-            .unwrap_or(sweepersim_gui_shared::robot_model::MAX_ID);
+        let idx = robot_model::picked(choice);
         if self.stage.camera.model != idx {
             self.stage.camera.model = idx;
             self.stage.camera.preset(0);
@@ -67,5 +60,25 @@ impl Screen {
         self.preview.enabled = [self.checked("MainRoll")?, self.checked("SideRoll")?];
         self.preview.slow = self.checked("SlowRoll")?;
         Ok(())
+    }
+}
+
+impl Screen {
+    /// The buttons that turn and zoom the 3D Model; false for any other command.
+    pub(crate) fn click_model(&mut self, cmd: &str) -> Result<bool> {
+        match cmd {
+            "Top" => self.stage.camera.preset(1),
+            "Under" => self.stage.camera.preset(2),
+            "Label" if self.stage.has_plate() => self.stage.camera.preset(3),
+            "Fit" => self.stage.camera.preset(0),
+            "RotateLeft" => self.stage.camera.turn(-1, 0),
+            "RotateRight" => self.stage.camera.turn(1, 0),
+            "TiltUp" => self.stage.camera.turn(0, 1),
+            "TiltDown" => self.stage.camera.turn(0, -1),
+            "ModelMinus" => self.stage.camera.scale(0.8),
+            "ModelPlus" => self.stage.camera.scale(1.25),
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 }

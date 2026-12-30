@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::widgets::{button, bx, label, off_thread, pad, scroll};
-use crate::{profile, Shared};
+use crate::{board_file, Shared};
 use adw::prelude::*;
 use gtk::gio;
 use gtk::glib;
@@ -384,7 +384,7 @@ fn saved_paths(
     let save = button(&s::settings_paths_save(), move || match cfg() {
         Ok(cfg) => {
             let (note, failed) = (note.clone(), failed.clone());
-            let (present, file) = (present.clone(), profile());
+            let (present, file) = (present.clone(), board_file());
             off_thread(
                 move || cfg.check().and_then(|()| cfg.save(&file)),
                 move |saved| match saved {
@@ -421,7 +421,7 @@ fn saved_paths(
         let present = present.clone();
         question.connect_response(Some("remove"), move |_, _| {
             let (note, failed) = (note.clone(), failed.clone());
-            let (present, file) = (present.clone(), profile());
+            let (present, file) = (present.clone(), board_file());
             off_thread(
                 move || std::fs::remove_file(file),
                 move |removed| match removed {
@@ -440,13 +440,6 @@ fn saved_paths(
     forget.set_valign(gtk::Align::Center);
     forget.add_css_class("destructive-action");
     saved.add_suffix(&forget);
-}
-
-/// The saved board paths, with their robot read for the form.
-fn load_board(file: &std::path::Path) -> Result<Settings, String> {
-    let cfg = Settings::load(file)?;
-    catalog::robot(cfg.robot_value())?;
-    Ok(cfg)
 }
 
 /// The house's picker.
@@ -544,7 +537,7 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
             }
         })
     };
-    fill(&st.borrow().settings);
+    fill(&st.borrow().host.settings);
     let get = Rc::new(move || {
         let mut cfg = Settings {
             scene: PathBuf::from(scene.text().trim()),
@@ -565,7 +558,7 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     saved_group.append(&saved);
     form.append(&saved_group);
     saved_group.set_visible(false);
-    let (present, file) = (saved_group.downgrade(), profile());
+    let (present, file) = (saved_group.downgrade(), board_file());
     off_thread(
         move || file.is_file(),
         move |there| {
@@ -576,10 +569,10 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     );
     let (note, failed) = (hint.clone(), error.clone());
     let load = button(&s::btn_load(), move || {
-        let (note, fill, file) = (note.clone(), fill.clone(), profile());
+        let (note, fill, file) = (note.clone(), fill.clone(), board_file());
         let failed = failed.clone();
         off_thread(
-            move || load_board(&file),
+            move || Settings::load_board(&file),
             move |loaded| match loaded {
                 Ok(cfg) => {
                     fill(&cfg);

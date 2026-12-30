@@ -28,7 +28,7 @@ pub(crate) fn physics_page(
     let frame = page(pages, "physics", &s::screen_physics());
     frame.append(&beside(sidebar, &charts));
     let history = area(state, &s::physics_history(), |s, e, c, w, h| {
-        draw::physics(c, e, w, h, s.cursor, s.plot_span)
+        draw::physics(c, e, w, h, s.physics_tick, s.physics_span)
     });
     areas.push(history.clone());
     // The lanes fill the page, and scroll where they would get too low.
@@ -45,13 +45,13 @@ pub(crate) fn physics_page(
         state,
         &strs(&physics::span_labels()),
         physics::default_span() as u32,
-        |s, i| s.plot_span = physics::span_ticks(i as usize),
+        |s, i| s.physics_span = physics::span_ticks(i as usize),
     ));
     let seek = slider();
     let st = state.clone();
     seek.connect_value_changed(move |v| {
         let mut s = st.borrow_mut();
-        s.cursor = s
+        s.physics_tick = s
             .run
             .as_ref()
             .map_or(u64::MAX, |e| e.history_tick(v.value()));

@@ -9,13 +9,17 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::{
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, RoutedEventHandler};
 use std::path::PathBuf;
 use sweepersim_gui_shared::preferences::{Appearance, Preferences};
-use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::{standing, strings as s};
 use windows::Foundation::PropertyValue;
 use windows_core::{Interface, Result, HSTRING};
 
+/// The app's own folder for what it keeps.
+pub(crate) fn config_folder() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("SweeperSim")
+}
+
 fn file() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("SweeperSim/preferences.json")
+    Preferences::file_in(&config_folder())
 }
 
 pub(crate) fn theme(appearance: Appearance) -> ElementTheme {
@@ -52,7 +56,7 @@ impl Screen {
             move || kept.save(&file()),
             |screen, saved| {
                 if let Err(why) = saved {
-                    screen.problem = why;
+                    screen.host.problem = why;
                 }
                 Ok(())
             },
@@ -98,7 +102,7 @@ impl Screen {
 
     /// Start a session in `scene` with the other settings as they are.
     pub(crate) fn open_scene_file(&mut self, scene: PathBuf) {
-        let mut cfg = self.settings.repeat();
+        let mut cfg = self.host.settings.repeat();
         cfg.scene = scene;
         self.replace(cfg);
     }
@@ -123,7 +127,7 @@ impl Screen {
         }))?;
         menu.Append(&browse)?;
         menu.Append(&MenuFlyoutSeparator::new()?)?;
-        let current = self.settings.scene.clone();
+        let current = self.host.settings.scene.clone();
         let mut removable = false;
         for scene in self.kept.scenes() {
             let item = ToggleMenuFlyoutItem::new()?;
@@ -146,7 +150,7 @@ impl Screen {
             forget.SetText(&HSTRING::from(s::menu_remove_from_list()))?;
             forget.Click(&RoutedEventHandler::new(|_, _| {
                 access(|s| {
-                    let current = s.settings.scene.clone();
+                    let current = s.host.settings.scene.clone();
                     s.kept.forget(&current);
                     s.save_preferences();
                     s.list_scenes()
@@ -173,7 +177,7 @@ impl Screen {
             },
             |screen, opened| {
                 if let Err(why) = opened {
-                    screen.problem = why;
+                    screen.host.problem = why;
                 }
                 Ok(())
             },
@@ -182,19 +186,16 @@ impl Screen {
 
     /// The overlay over the scene while a session starts or one failed to.
     pub(crate) fn show_standing(&self) -> Result<()> {
-        let loading = self.opening.is_some();
-        let failed = self.failed.as_ref().filter(|_| !loading);
-        self.show("Standing", self.view == 0 && (loading || failed.is_some()))?;
-        self.show("Spinner", loading)?;
-        self.show("StandingWays", failed.is_some())?;
-        let title = match failed {
-            None => s::scene_loading(),
-            Some((true, _)) => s::status_no_scene(),
-            Some(_) => s::error_run_failed(),
-        };
-        self.block("StandingTitle", &title)?;
-        self.block("StandingWhy", failed.map_or("", |(_, why)| why.as_str()))?;
-        self.show("StandingWhy", failed.is_some())
+        let failure = self.host.failure();
+        let failure = failure.map(|why| (self.host.lacks_scene(), why));
+        let words = standing(self.host.starting(), failure);
+        self.show("Standing", self.view == 0 && words.is_some())?;
+        let Some(words) = words else { return Ok(()) };
+        self.show("Spinner", words.loading)?;
+        self.show("StandingWays", !words.loading)?;
+        self.block("StandingTitle", &words.title)?;
+        self.block("StandingWhy", &words.why)?;
+        self.show("StandingWhy", !words.loading)
     }
 
     /// The text of a button, which its content is.

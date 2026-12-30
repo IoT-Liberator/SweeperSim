@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The map and the path the robot itself believes in, and how they lie in the
 //! scene. Metres of the robot's own map.
+use crate::reference::Reference;
 use crate::strings as s;
 use crate::{units, Session};
 use sweepersim_engine::{
@@ -149,6 +150,43 @@ impl Session {
             Some(s::map_turned(&units::degrees(m.head.angle)))
         } else {
             (!m.head.why.starts_with(MAP_UNPLACED.as_bytes())).then(s::map_not_turned)
+        }
+    }
+}
+
+/// What the comparison of the robot's map with the scene says around its maps.
+pub struct Comparison {
+    /// The map's size and age.
+    pub figures: String,
+    /// How well it lies in the scene.
+    pub alignment: String,
+    /// Which way the middle map is turned, and what the ideal scan is, where
+    /// there is something to say of either.
+    pub notes: Vec<String>,
+}
+
+impl Session {
+    /// Ask for what the comparison draws besides the map; true once the ideal
+    /// scan of the scene is there.
+    pub fn want_ideal_scan(&mut self) -> bool {
+        // A scene drawn from a mesh is compared with the ideal scan of it.
+        if self.scene.mesh.is_none() {
+            return false;
+        }
+        self.request_reference();
+        matches!(self.reference, Reference::Ready(_))
+    }
+
+    pub fn comparison(&self) -> Comparison {
+        let scanned = self.scene.mesh.is_some() && matches!(self.reference, Reference::Ready(_));
+        let mut notes = Vec::from_iter(self.map_orientation());
+        if scanned {
+            notes.push(s::map_ideal_legend());
+        }
+        Comparison {
+            figures: self.map_line(),
+            alignment: self.map_alignment(),
+            notes,
         }
     }
 }

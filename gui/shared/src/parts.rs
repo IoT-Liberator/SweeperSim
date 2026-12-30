@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What of the window a run has. A view of something that the robot or the
 //! chosen forms of its processors do not have is not shown.
-use crate::{catalog::Robot, settings::Settings, strings as s};
+use crate::{catalog::Robot, settings::Settings, shortcuts, strings as s};
 pub use sweepersim_engine::session::{Removable, RobotCommand};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,7 +18,7 @@ pub struct Parts {
     pub robot_map: bool,
     /// The Linux console takes what is typed.
     pub console_input: bool,
-    /// The panel keys A, B and C: start, dock and spot.
+    /// Which panel keys the robot has, in the order of [`PanelKey::ALL`].
     pub keys: [bool; 3],
     /// The description wires them; else they are the software's.
     pub keys_on_robot: bool,
@@ -135,9 +135,49 @@ impl Parts {
             },
             console_input: board
                 && (config.linux_library || form.is_some_and(|form| form.console_input)),
-            keys: ["start", "dock", "spot"].map(|key| robot.buttons.iter().any(|b| b == key)),
+            keys: PanelKey::ALL.map(|key| robot.buttons.iter().any(|b| b == key.button())),
             keys_on_robot: robot.keys_on_robot,
         }
+    }
+}
+
+/// The keys of the robot's panel.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PanelKey {
+    Start,
+    Dock,
+    Spot,
+}
+
+impl PanelKey {
+    pub const ALL: [PanelKey; 3] = [PanelKey::Start, PanelKey::Dock, PanelKey::Spot];
+
+    /// The letter on the robot.
+    pub fn letter(self) -> char {
+        ['A', 'B', 'C'][self as usize]
+    }
+
+    /// What the key is for.
+    pub fn label(self) -> String {
+        match self {
+            PanelKey::Start => s::keys_start(),
+            PanelKey::Dock => s::keys_dock(),
+            PanelKey::Spot => s::keys_spot(),
+        }
+    }
+
+    /// The accelerator that presses it.
+    pub fn shortcut(self) -> &'static str {
+        match self {
+            PanelKey::Start => shortcuts::PANEL_KEY_A,
+            PanelKey::Dock => shortcuts::PANEL_KEY_B,
+            PanelKey::Spot => shortcuts::PANEL_KEY_C,
+        }
+    }
+
+    /// The id of its button in the description.
+    pub(crate) fn button(self) -> &'static str {
+        ["start", "dock", "spot"][self as usize]
     }
 }
 

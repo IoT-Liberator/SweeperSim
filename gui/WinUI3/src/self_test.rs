@@ -10,6 +10,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
 use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::self_test::{Act, Test, MODEL_PICKS};
 use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::Settings;
 use windows_core::Result;
 use windows_core::HSTRING;
 
@@ -20,9 +21,9 @@ impl Screen {
         let step = self.script.as_ref().map_or(step, |x| x.step);
         if self.begin.elapsed().as_secs() > (if long { 3600 } else { 55 })
             || !self.sim.error.is_empty()
-            || !self.problem.is_empty()
+            || !self.host.problem.is_empty()
         {
-            let (problem, error) = (&self.problem, &self.sim.error);
+            let (problem, error) = (&self.host.problem, &self.sim.error);
             eprintln!("WinUI test failed at {step} {problem} {error}");
             crate::window::exit(2);
         }
@@ -76,7 +77,7 @@ impl Screen {
                 }
                 self.click("Play")?;
             }
-            Act::Clean => self.click("Start")?,
+            Act::Clean => self.click("KeyStart")?,
             Act::Map(map) => {
                 if !self.scene_canvas.loaded() && map == 3 {
                     return Err(fail(&s::fault_missing_house_mesh()));
@@ -100,7 +101,7 @@ impl Screen {
         let s = &self.sim;
         let pick = get::<ComboBox>(&self.root, "Models")?;
         match step {
-            0 if self.frames > 1 && s.has_scanned() => self.click("Start")?,
+            0 if self.frames > 1 && s.has_scanned() => self.click("KeyStart")?,
             1 if s.live.pulses[0] > 0 => {
                 self.click("Physics")?;
                 self.click("Play")?;
@@ -138,15 +139,15 @@ impl Screen {
                 && self.stage.variation > 500 =>
             {
                 self.click("InspectWindow")?;
-                self.click("ScopeWindow")?;
+                self.click("AnalyzerWindow")?;
                 self.click("Label")?;
                 self.shown = self.stage.frames;
             }
             15 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
-                if self.detached_plot().is_none() || self.inspector.is_none() {
+                if self.analyzer_window_plot().is_none() || self.inspector.is_none() {
                     return Err(fail("Detached windows did not open"));
                 }
-                self.close_panels();
+                self.close_tool_windows();
                 self.click("Focus")?;
             }
             16 if !s.running() => {
@@ -161,7 +162,9 @@ impl Screen {
                 }
                 self.arrange(false, false)?;
                 self.click("Settings")?;
-                self.click("Example")?;
+                let mut example = Settings::default_scene();
+                example.fill_offered();
+                self.populate(&example)?;
                 if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Setup")?
                     .Visibility()?
                     != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible

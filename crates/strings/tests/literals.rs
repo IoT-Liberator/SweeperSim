@@ -21,7 +21,7 @@ const NOT_UI: [&str; 4] = ["MechanicsRig.swift", "RobotNodes.swift", "StudioFini
 /// The names XAML gives its elements, which the code finds them by.
 fn element_names() -> BTreeSet<String> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui/WinUI3/src");
-    ["shell.xaml", "inspector.xaml", "scope.xaml", "map_window.xaml"]
+    ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"]
         .iter()
         .flat_map(|file| {
             let markup = std::fs::read_to_string(source.join(file)).unwrap();
@@ -176,7 +176,7 @@ fn every_key_is_used() {
 fn markup_names_keys_of_the_table() {
     let gui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui");
     let table = sweepersim_strings::Table::load(&gui.join("strings")).unwrap();
-    for file in ["shell.xaml", "inspector.xaml", "scope.xaml", "map_window.xaml"] {
+    for file in ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"] {
         let markup = std::fs::read_to_string(gui.join("WinUI3/src").join(file)).unwrap();
         table.check_references(file, &markup).unwrap();
     }

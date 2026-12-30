@@ -4,7 +4,9 @@
 use crate::point_cloud::PointCloud;
 use crate::{
     board::Board,
-    catalog, choices,
+    catalog,
+    channels::Source,
+    choices,
     consoles::Consoles,
     electrical::Power,
     engine_run::{Command, EngineRun, Update},
@@ -14,12 +16,12 @@ use crate::{
     map::RobotMap,
     mcu_live,
     motion::Motion,
-    parts::{Item, Parts, Removable},
+    parts::{Item, PanelKey, Parts, Removable},
     reading::{self, Inbox, News},
     recording::Capture,
     reference::Reference,
     scene::Scene,
-    scene_view::SceneView,
+    scene_view::{SceneView, MAP_OVER_REFERENCE},
     settings::Settings,
     strings as s, text,
     transfers::Transfers,
@@ -259,9 +261,9 @@ impl Session {
         crate::ticks(self.live.ns)
     }
 
-    /// Transfers of each analyzer channel since the start.
-    pub fn counts(&self) -> &[u64] {
-        &self.transfers.counts
+    /// Transfers of the channel `source` since the start.
+    pub fn transferred(&self, source: Source) -> u64 {
+        self.transfers.counts[source as usize]
     }
 
     /// Record the MCU's transfers only while a view that draws them is on
@@ -328,21 +330,15 @@ impl Session {
         }
     }
 
-    pub fn key(&mut self, key: char) {
+    pub fn key(&mut self, key: PanelKey) {
         if self.config.bench() || !self.keys_act() {
             return;
         }
-        let (at, button) = match key {
-            'A' => (0, "start"),
-            'B' => (1, "dock"),
-            'C' => (2, "spot"),
-            _ => return,
-        };
-        if !self.parts.keys[at] {
+        if !self.parts.keys[key as usize] {
             return;
         }
         self.send(Command::Input(Input::Button {
-            id: button.into(),
+            id: key.button().into(),
             hold: KEY_HOLD,
         }));
     }
@@ -432,7 +428,7 @@ impl Session {
             .is_some_and(|t| self.live.sequence > 0 && self.ticks() as f64 >= t * HZ)
         {
             self.config.start_at = None;
-            self.key('A');
+            self.key(PanelKey::Start);
         }
     }
 
@@ -654,7 +650,7 @@ impl Session {
     }
 
     pub fn refresh_view(&mut self, f: SceneView, tick: u64) {
-        if self.parts.map_mode(f.map) == 3 {
+        if self.parts.map_mode(f.map) == MAP_OVER_REFERENCE {
             self.request_reference()
         }
         if f.main_brush || f.side_brush {

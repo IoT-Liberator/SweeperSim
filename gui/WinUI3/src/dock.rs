@@ -2,6 +2,7 @@
 //! The bottom dock: the two consoles and the logic analyzer.
 
 use crate::scene_canvas;
+use crate::tool_windows::Tool;
 use crate::{get, Screen};
 use naui_core::Painter;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
@@ -10,7 +11,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
-use sweepersim_gui_shared::{consoles, drawing, Session};
+use sweepersim_gui_shared::{choices, consoles, drawing, Session};
 use windows::Foundation::IReference;
 use windows::Foundation::PropertyValue;
 use windows_core::Interface;
@@ -19,12 +20,12 @@ use windows_core::HSTRING;
 
 /// The place of an analyzer's cursor. Its slider is coarser than a tick, so
 /// the tick is kept until the reader moves the slider.
-pub(crate) struct Cursor {
+pub(crate) struct AnalyzerCursor {
     pub(crate) tick: u64,
     at: f64,
 }
 
-impl Default for Cursor {
+impl Default for AnalyzerCursor {
     fn default() -> Self {
         Self {
             tick: u64::MAX,
@@ -33,7 +34,7 @@ impl Default for Cursor {
     }
 }
 
-impl Cursor {
+impl AnalyzerCursor {
     /// Take up what the slider `Review` under `root` was moved to.
     pub(crate) fn follow(&mut self, root: &Grid, sim: &Session) -> Result<u64> {
         let at = get::<Slider>(root, "Review")?.Value()?;
@@ -205,9 +206,9 @@ impl Screen {
         }
         Ok(())
     }
-    pub(crate) fn scope(&self, p: &mut Painter) {
+    pub(crate) fn draw_analyzer(&self, p: &mut Painter) {
         let chosen = self.pick("Channel").ok().and_then(|i| i.checked_sub(1));
-        self.draw_lanes(p, &self.lanes, self.scale, chosen)
+        self.draw_lanes(p, &self.lanes, self.analyzer_range, chosen)
     }
     pub(crate) fn draw_lanes(
         &self,
@@ -238,7 +239,7 @@ impl Screen {
             self.show(&format!("{key}Follow"), self.followed[index].is_away())?;
         }
         self.show("LogFile", self.sim.log_file().is_some())?;
-        let review = self.cursor.follow(&self.root, &self.sim)?;
+        let review = self.analyzer_cursor.follow(&self.root, &self.sim)?;
         self.block("CursorTime", &self.sim.cursor_time(review))?;
         let (mcu, linux) = self.domains()?;
         let bytes = self.checked("BytesTab")?;
@@ -251,8 +252,8 @@ impl Screen {
             self.block("Shown", &format!("{} / {}", table.shown, table.total))?;
             self.text("Bytes", table.rows)?;
         } else {
-            let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
-            self.scale = (self.sim.timeline_end(review), span);
+            let span = choices::span(self.pick("Span")?);
+            self.analyzer_range = (self.sim.timeline_end(review), span);
             self.lanes = self.sim.lanes(review, span, mcu, linux);
         }
         Ok(())
@@ -272,5 +273,32 @@ impl Screen {
         let _ = std::process::Command::new("explorer")
             .raw_arg(select)
             .spawn();
+    }
+}
+
+impl Screen {
+    /// The buttons of the consoles and the analyzer; false for any other command.
+    pub(crate) fn click_dock(&mut self, cmd: &str) -> Result<bool> {
+        match cmd {
+            "Send" => {
+                let input = get::<TextBox>(&self.root, "Input")?;
+                if self.sim.takes_input() {
+                    self.sim.uart(&input.Text()?.to_string());
+                    input.SetText(&HSTRING::new())?;
+                }
+            }
+            "Live" => self.analyzer_cursor.live(&self.root)?,
+            "Previous" | "Next" => {
+                let span = choices::span(self.pick("Span")?);
+                self.analyzer_cursor
+                    .step(&self.root, &self.sim, span, cmd == "Next")?;
+            }
+            "LinuxFollow" => self.followed[0] = Followed::START,
+            "StmFollow" => self.followed[1] = Followed::START,
+            "LogFile" => self.show_log_file(),
+            "AnalyzerWindow" => self.open_tool_window(Tool::Analyzer)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 }

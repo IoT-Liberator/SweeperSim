@@ -16,12 +16,13 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::background::Pending;
-use sweepersim_gui_shared::channels::{data, Row};
+use sweepersim_gui_shared::channels::{data, default_row, Row};
 use sweepersim_gui_shared::layers::Layer;
+use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, Settings};
+use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, SessionHost, Settings};
 use windows::Foundation::TimeSpan;
 use windows::Foundation::TypedEventHandler;
 use windows::Win32::Foundation::HWND;
@@ -154,7 +155,7 @@ fn redraw() -> Result<()> {
             s.signals.clone(),
             s.detail.clone(),
             !s.beside_column(),
-            s.detached_plot(),
+            s.analyzer_window_plot(),
             s.comparing()?
                 .then(|| (s.compare.clone(), s.compare_legend.clone())),
             s.map_window_plots(),
@@ -227,8 +228,7 @@ fn start() -> Result<()> {
             screen(opened)?;
             if closing {
                 access(|s| {
-                    s.closing = true;
-                    s.stop();
+                    s.host.close(Some(&mut s.sim));
                     Ok(())
                 })?;
             }
@@ -281,7 +281,7 @@ fn tick() -> Result<()> {
         redraw()?;
     } else {
         if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
-            s.close_panels();
+            s.close_tool_windows();
             s.close_map_windows();
             s.timer.Stop()?;
             // The session is over and its files are closed.
@@ -327,8 +327,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         let mut held = false;
         let _ = access(|s| {
             held = true;
-            s.closing = true;
-            s.stop();
+            s.host.close(Some(&mut s.sim));
             Ok(())
         });
         // Nor does it go while its first session starts.
@@ -449,32 +448,25 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         win,
         root,
         canvas,
-        settings: opened.session.config.repeat(),
+        host: SessionHost::new(opened.session.config.repeat()),
         sim: opened.session,
         view: 0,
         timer,
         test: test.map(|_| 0),
         begin: Instant::now(),
-        closing: false,
-        pending: None,
-        opening: None,
         jobs: Vec::new(),
         signals,
         detail,
         told: Default::default(),
         layer_help: Default::default(),
-        scale: (0., 0.02),
-        // USART2, the line to Linux.
-        bus: Row::all()
-            .iter()
-            .position(|row| *row == Row::Peripheral(1))
-            .unwrap_or_default(),
-        cursor: Default::default(),
+        analyzer_range: (0., 0.02),
+        bus: default_row(),
+        analyzer_cursor: Default::default(),
         lanes: Vec::new(),
         setup: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
-        history: u64::MAX,
+        physics_tick: u64::MAX,
         scene_view: SceneView::opening(),
         map_windows: Default::default(),
         compare_legend,
@@ -493,8 +485,6 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         },
         preview: Default::default(),
         last: Instant::now(),
-        problem: String::new(),
-        failed: None,
         kept: Default::default(),
         loaded_preferences: false,
         followed: [crate::dock::Followed::START; 2],
@@ -505,7 +495,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
     screen.drive_sliders()?;
     screen.select_view()?;
     if preview {
-        screen.sim.key('A');
+        screen.sim.key(PanelKey::Start);
         if std::env::args().any(|a| a == "--settings") {
             screen.click("Settings")?;
         }
@@ -576,7 +566,7 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
         .Append(&signals.native_grid())?;
     signals.on_draw(|p| {
         let _ = access(|s| {
-            s.scope(p);
+            s.draw_analyzer(p);
             Ok(())
         });
     });

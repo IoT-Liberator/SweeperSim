@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::remembered::config_folder;
 use naui_winui3::IWindowNative;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use sweepersim_gui_shared::catalog;
 use sweepersim_gui_shared::settings::{house_of, house_path};
-use sweepersim_gui_shared::setup::{Change, File, Setup};
+use sweepersim_gui_shared::setup::{Change, File, Row as ProcessorRow, Setup};
 use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
     Foundation::HWND,
@@ -32,23 +33,16 @@ fn element(file: File) -> &'static str {
         File::LinuxImage => "LinuxImage",
     }
 }
-/// The picker of row `row`: a robot with one processor has the Linux one only.
-fn combo(row: usize, rows: usize) -> &'static str {
-    if row == 0 && rows == 2 {
+/// The picker of a processor's row.
+fn combo(row: &ProcessorRow) -> &'static str {
+    if row.motion {
         "McuKind"
     } else {
         "ApKind"
     }
 }
-fn profile() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("SweeperSim/board.json")
-}
-/// The saved board paths, with their robot read for the form.
-fn load_board(file: &Path) -> std::result::Result<Settings, String> {
-    let cfg = Settings::load(file)?;
-    catalog::robot(cfg.robot_value())?;
-    Ok(cfg)
+fn board_file() -> PathBuf {
+    Settings::board_file(&config_folder())
 }
 /// The files a field's dialog shows.
 fn file_types(field: &str) -> Option<&'static str> {
@@ -184,7 +178,7 @@ impl Screen {
             let rows = setup.rows();
             let mut picked = None;
             for (i, row) in rows.iter().enumerate() {
-                let option = self.pick(combo(i, rows.len()))?;
+                let option = self.pick(combo(row))?;
                 if option != row.selected {
                     picked = Some(Change::Processor(i, option));
                 }
@@ -244,15 +238,14 @@ impl Screen {
         let (robots, robot) = setup.robots();
         self.set_lines("Robot", 2, "", robots, robot)?;
         let rows = setup.rows();
-        let count = rows.len();
         for name in ["McuKind", "ApKind"] {
             // Hiding a list closes it, so one that stays is left alone.
-            if !(0..count).any(|i| combo(i, count) == name) {
+            if !rows.iter().any(|row| combo(row) == name) {
                 self.show(name, false)?;
             }
         }
-        for (i, row) in rows.into_iter().enumerate() {
-            let name = combo(i, count);
+        for row in rows {
+            let name = combo(&row);
             self.show(name, true)?;
             get::<Control>(&self.root, name)?.SetIsEnabled(row.options.len() > 1)?;
             let slot = usize::from(name == "ApKind");
@@ -291,7 +284,7 @@ impl Screen {
         self.take_choices()?;
         self.show_setup()
     }
-    fn populate(&self, cfg: &Settings) -> Result<()> {
+    pub(crate) fn populate(&self, cfg: &Settings) -> Result<()> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg).map_err(fail)?);
         let houses = sweepersim_gui_shared::scenes();
         let house = house_of(&houses, &cfg.scene.to_string_lossy());
@@ -334,7 +327,7 @@ impl Screen {
         self.show("ConfirmRemoval", false)?;
         self.show("SavedRow", false)?;
         if active {
-            let file = profile();
+            let file = board_file();
             self.off_thread(
                 move || file.is_file(),
                 |screen, there| screen.show("SavedRow", there),
@@ -366,17 +359,17 @@ impl Screen {
                     Ok(Some(path)) => path,
                     Ok(None) => return Ok(()),
                     Err(e) => {
-                        screen.problem = e;
+                        screen.host.problem = e;
                         return Ok(());
                     }
                 };
                 let (mcu, linux) = screen.domains()?;
-                let end = screen.cursor.follow(&screen.root, &screen.sim)?;
+                let end = screen.analyzer_cursor.follow(&screen.root, &screen.sim)?;
                 let csv = screen.sim.csv(scans, mcu, linux, end);
                 screen.off_thread(
                     move || std::fs::write(path, csv()),
                     |screen, written| {
-                        screen.problem = written
+                        screen.host.problem = written
                             .err()
                             .map(|e| s::error_csv(&e.to_string()))
                             .unwrap_or_default();
@@ -432,7 +425,7 @@ impl Screen {
                 match chosen {
                     Ok(Some(file)) => screen.open_scene_file(file.into()),
                     Ok(None) => {}
-                    Err(e) => screen.problem = e,
+                    Err(e) => screen.host.problem = e,
                 }
                 Ok(())
             },
@@ -466,19 +459,14 @@ impl Screen {
         let result = (|| -> Result<String> {
             match cmd {
                 "Settings" => {
-                    self.populate(&self.settings.repeat())?;
+                    self.populate(&self.host.settings.repeat())?;
                     self.settings_page(true)?;
                     return Ok(s::settings_goes_on());
                 }
                 "Cancel" | "Back" => self.settings_page(false)?,
-                "Example" => {
-                    let mut cfg = Settings::default_scene();
-                    cfg.fill_offered();
-                    self.populate(&cfg)?
-                }
                 "SaveBoard" => {
                     let cfg = self.read_settings()?;
-                    let file = profile();
+                    let file = board_file();
                     self.off_thread(
                         move || cfg.check().and_then(|()| cfg.save(&file)),
                         |screen, saved| {
@@ -492,9 +480,9 @@ impl Screen {
                     );
                 }
                 "LoadBoard" => {
-                    let file = profile();
+                    let file = board_file();
                     self.off_thread(
-                        move || load_board(&file),
+                        move || Settings::load_board(&file),
                         |screen, loaded| match loaded {
                             Ok(cfg) => screen.populate(&cfg),
                             Err(e) => screen.hint(&e),
@@ -511,7 +499,7 @@ impl Screen {
                 }
                 "RemovePreset" => {
                     self.show("ConfirmRemoval", false)?;
-                    let file = profile();
+                    let file = board_file();
                     self.off_thread(
                         move || match std::fs::remove_file(file) {
                             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),

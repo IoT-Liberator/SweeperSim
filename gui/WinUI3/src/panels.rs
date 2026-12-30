@@ -12,7 +12,7 @@ use naui_winui3::Microsoft::UI::Xaml::{
     UIElement, Visibility,
 };
 use sweepersim_gui_shared::layers::Layer;
-use sweepersim_gui_shared::parts::{command_title, RobotCommand};
+use sweepersim_gui_shared::parts::{command_title, Parts, RobotCommand};
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 4] = ["Sim", "Focus", "Model", "Physics"];
 /// The places of the views that the robot's column and its joints stand beside.
@@ -166,50 +166,14 @@ impl Screen {
     }
     pub fn update_panels(&mut self) -> Result<()> {
         self.navigation()?;
-        let detail = self.detail.native_grid();
-        let twin = get::<Grid>(&self.root, "Twin")?.Children()?;
-        let mini = get::<Grid>(&self.root, "Mini")?.Children()?;
-        if self.view == 1 && mini.Size()? == 0 {
-            twin.Clear()?;
-            mini.Append(&detail)?
-        }
-        if self.view != 1 && twin.Size()? == 0 {
-            mini.Clear()?;
-            twin.Append(&detail)?
-        }
+        self.place_detail_drawing()?;
         let parts = self.sim.parts;
         self.show("Focus", parts.motor_controller)?;
         if self.view == 1 && !parts.motor_controller {
             self.view = 0;
             self.select_view()?;
         }
-        let (sim, focus) = (self.view == 0, self.view == 1);
-        let (model, joints) = (self.view == MODEL, self.beside_column());
-        let width = self.root.ActualWidth()?;
-        self.show("FloorBar", sim)?;
-        self.show("DiagramTitle", focus)?;
-        self.show("JointsPanel", joints)?;
-        if model {
-            self.show_preview_controls()?;
-            self.show_model_readout()?;
-        }
-        self.show("ModelCaption", model)?;
-        // The robot's column is the same on every page but MCU Focus.
-        self.show("Sidebar", focus || self.checked("SidebarToggle")?)?;
-        self.show("RobotPanel", !focus)?;
-        self.show("Telemetry", !focus)?;
-        self.show("Activity", focus)?;
-        self.show("BenchStep", self.sim.config.bench())?;
-        let map = parts.map_mode(self.pick("MapMode")? as u32);
-        self.show("Overlays", map != 1)?;
-        self.place_map_card(sim)?;
-        if !sim {
-            self.show("Extras", false)?
-        }
-        self.block("Zoom", &format!("{:.0}%", 100. * self.scene_view.zoom))?;
-        let sync = self.sim.sync_line();
-        self.show("SyncBadge", width >= 1100. && !sync.is_empty())?;
-        self.block("Sync", &sync)?;
+        let map = self.show_page_frame(parts)?;
         self.show("MapMode", parts.robot_map)?;
         self.show("McuDomain", parts.motor_controller)?;
         self.show("DockMcu", parts.mcu_console)?;
@@ -219,14 +183,13 @@ impl Screen {
             self.label(&format!("Lane{i}"), name)?;
         }
         self.show("DockAnalyzer", parts.logic_analyzer)?;
-        if !focus {
+        if self.view == 1 {
+            self.show_processor()?;
+        } else {
             self.show_robot_column()?;
         }
-        if focus {
-            self.show_processor()?;
-        }
         self.show("FocusBar", self.view == 1)?;
-        self.show("ModelBar", model)?;
+        self.show("ModelBar", self.view == MODEL)?;
         self.show("PhysicsBar", self.view == PHYSICS)?;
         self.scroll_lanes(self.view == PHYSICS)?;
         self.arrange(
@@ -234,86 +197,19 @@ impl Screen {
             self.root.ActualHeight()? < 735.,
         )?;
         self.fields()?;
-        // Record the MCU's transfers only while something shows them: the
-        // dock's analyzer (or its detached window) and the MCU Focus counts.
-        let tabs = self.root.ActualWidth()? < 1110. || self.root.ActualHeight()? < 735.;
-        let docked =
-            parts.logic_analyzer && self.view == 0 && (!tabs || self.pick("DockPage")? == 2);
-        self.sim
-            .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
+        self.trace_while_shown(parts)?;
 
         self.scene_view.map = map;
         self.show_layers()?;
         self.sim.refresh_view(self.scene_view, u64::MAX);
-        let controls = self.sim.controls;
-        if !controls.pace {
-            let real_time = choices::real_time() as i32;
-            if self.pick("Speed")? != real_time as usize {
-                get::<ComboBox>(&self.root, "Speed")?.SetSelectedIndex(real_time)?;
-            }
-        }
-        self.sim.set_speed(self.pick("Speed")?);
-        let fixed = if controls.pace {
-            String::new()
-        } else {
-            s::run_fixed_speed()
-        };
-        self.tooltip("SpeedBox", &fixed)?;
-        let running = self.sim.running();
-        let bench = self.sim.config.bench();
-        self.show("Bench", bench && running)?;
-        self.show("RobotKeys", !bench)?;
-        self.block("KeysTitle", &self.sim.keys_title())?;
-        for (name, shown) in ["Start", "Home", "Spot"].into_iter().zip(parts.keys) {
-            self.show(name, shown)?;
-        }
-        let typing = self.sim.shows_input();
-        for name in ["Input", "Send"] {
-            self.show(name, typing)?;
-        }
-        self.show_removable()?;
-        self.show_commands(parts.commands)?;
-        let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
-        get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
-        for (name, enabled) in [
-            ("Step", controls.step && running),
-            ("Input", self.sim.takes_input()),
-            ("Send", self.sim.takes_input()),
-            ("UntilReply", bench && running),
-            ("UntilImu", bench && running),
-            ("Start", !bench && self.sim.keys_act()),
-            ("Home", !bench && self.sim.keys_act()),
-            ("Spot", !bench && self.sim.keys_act()),
-            ("PhoneCommands", self.sim.keys_act()),
-            ("Speed", controls.pace),
-            ("Label", self.stage.has_plate()),
-        ] {
-            get::<naui_winui3::Microsoft::UI::Xaml::Controls::Control>(&self.root, name)?
-                .SetIsEnabled(enabled)?;
-        }
-        let title = if !running {
-            s::cmd_run()
-        } else if self.sim.paused {
-            s::cmd_resume()
-        } else {
-            s::cmd_pause()
-        };
-        use naui_winui3::Microsoft::UI::Xaml::Controls::FontIcon;
-        get::<FontIcon>(&self.root, "PlayIcon")?.SetGlyph(&HSTRING::from(
-            if running && !self.sim.paused {
-                "\u{e769}"
-            } else {
-                "\u{e768}"
-            },
-        ))?;
-        get::<AppBarButton>(&self.root, "Play")?.SetLabel(&HSTRING::from(title))?;
-        self.history = self
+        self.show_speed()?;
+        self.show_run_controls(parts)?;
+        self.physics_tick = self
             .sim
             .history_tick(get::<Slider>(&self.root, "Seek")?.Value()? / 1000.);
-        if joints {
-            self.block("Joints", &self.sim.report(0, self.history))?;
-        }
-        if !joints {
+        if self.beside_column() {
+            self.block("Joints", &self.sim.report(0, self.physics_tick))?;
+        } else {
             self.show_dock()?;
         }
         Ok(())
@@ -364,5 +260,146 @@ impl Screen {
         self.root
             .ActualTheme()
             .is_ok_and(|t| t == ElementTheme::Dark)
+    }
+}
+
+impl Screen {
+    /// The sensor drawing stands in the robot's card, and on MCU Focus where
+    /// the scene is small.
+    fn place_detail_drawing(&self) -> Result<()> {
+        let detail = self.detail.native_grid();
+        let twin = get::<Grid>(&self.root, "Twin")?.Children()?;
+        let mini = get::<Grid>(&self.root, "Mini")?.Children()?;
+        if self.view == 1 && mini.Size()? == 0 {
+            twin.Clear()?;
+            mini.Append(&detail)?
+        }
+        if self.view != 1 && twin.Size()? == 0 {
+            mini.Clear()?;
+            twin.Append(&detail)?
+        }
+        Ok(())
+    }
+
+    /// Which bars and panels the page in front has; returns the map mode in
+    /// effect.
+    fn show_page_frame(&mut self, parts: Parts) -> Result<u32> {
+        let (sim, focus) = (self.view == 0, self.view == 1);
+        let (model, joints) = (self.view == MODEL, self.beside_column());
+        let width = self.root.ActualWidth()?;
+        self.show("FloorBar", sim)?;
+        self.show("DiagramTitle", focus)?;
+        self.show("JointsPanel", joints)?;
+        if model {
+            self.show_preview_controls()?;
+            self.show_model_readout()?;
+        }
+        self.show("ModelCaption", model)?;
+        // The robot's column is the same on every page but MCU Focus.
+        self.show("Sidebar", focus || self.checked("SidebarToggle")?)?;
+        self.show("RobotPanel", !focus)?;
+        self.show("Telemetry", !focus)?;
+        self.show("Activity", focus)?;
+        self.show("BenchStep", self.sim.config.bench())?;
+        let map = parts.map_mode(self.pick("MapMode")? as u32);
+        self.show("Overlays", map != 1)?;
+        self.place_map_card(sim)?;
+        if !sim {
+            self.show("Extras", false)?
+        }
+        self.block("Zoom", &format!("{:.0}%", 100. * self.scene_view.zoom))?;
+        let sync = self.sim.sync_line();
+        self.show("SyncBadge", width >= 1100. && !sync.is_empty())?;
+        self.block("Sync", &sync)?;
+        Ok(map)
+    }
+
+    /// Record the MCU's transfers only while something shows them: the dock's
+    /// analyzer (or its own window) and the MCU Focus counts.
+    fn trace_while_shown(&mut self, parts: Parts) -> Result<()> {
+        let tabs = self.root.ActualWidth()? < 1110. || self.root.ActualHeight()? < 735.;
+        let docked =
+            parts.logic_analyzer && self.view == 0 && (!tabs || self.pick("DockPage")? == 2);
+        self.sim
+            .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
+        Ok(())
+    }
+
+    /// The speed list, fixed where the run takes no speed.
+    fn show_speed(&mut self) -> Result<()> {
+        let controls = self.sim.controls;
+        let fixed = sweepersim_gui_shared::fixed_speed(controls);
+        if let Some((real_time, _)) = &fixed {
+            if self.pick("Speed")? != *real_time {
+                get::<ComboBox>(&self.root, "Speed")?.SetSelectedIndex(*real_time as i32)?;
+            }
+        }
+        self.sim.set_speed(self.pick("Speed")?);
+        let why = fixed.map_or_else(String::new, |(_, why)| why);
+        self.tooltip("SpeedBox", &why)?;
+        Ok(())
+    }
+
+    /// The keys, the console's input, the phone app's commands and which
+    /// buttons the run takes.
+    fn show_run_controls(&mut self, parts: Parts) -> Result<()> {
+        let controls = self.sim.controls;
+        let running = self.sim.running();
+        let bench = self.sim.config.bench();
+        self.show("Bench", bench && running)?;
+        self.show("RobotKeys", !bench)?;
+        self.block("KeysTitle", &self.sim.keys_title())?;
+        for (name, shown) in ["KeyStart", "KeyDock", "KeySpot"]
+            .into_iter()
+            .zip(parts.keys)
+        {
+            self.show(name, shown)?;
+        }
+        let typing = self.sim.shows_input();
+        for name in ["Input", "Send"] {
+            self.show(name, typing)?;
+        }
+        self.show_removable()?;
+        self.show_commands(parts.commands)?;
+        let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
+        get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
+        for (name, enabled) in [
+            ("Step", controls.step && running),
+            ("Input", self.sim.takes_input()),
+            ("Send", self.sim.takes_input()),
+            ("UntilReply", bench && running),
+            ("UntilImu", bench && running),
+            ("KeyStart", !bench && self.sim.keys_act()),
+            ("KeyDock", !bench && self.sim.keys_act()),
+            ("KeySpot", !bench && self.sim.keys_act()),
+            ("PhoneCommands", self.sim.keys_act()),
+            ("Speed", controls.pace),
+            ("Label", self.stage.has_plate()),
+        ] {
+            get::<naui_winui3::Microsoft::UI::Xaml::Controls::Control>(&self.root, name)?
+                .SetIsEnabled(enabled)?;
+        }
+        self.show_play_button()
+    }
+
+    fn show_play_button(&self) -> Result<()> {
+        let running = self.sim.running();
+        let title = if !running {
+            s::cmd_run()
+        } else if self.sim.paused {
+            s::cmd_resume()
+        } else {
+            s::cmd_pause()
+        };
+        use naui_winui3::Microsoft::UI::Xaml::Controls::FontIcon;
+        get::<FontIcon>(&self.root, "PlayIcon")?.SetGlyph(&HSTRING::from(
+            if running && !self.sim.paused {
+                "\u{e769}"
+            } else {
+                "\u{e768}"
+            },
+        ))?;
+        get::<AppBarButton>(&self.root, "Play")?.SetLabel(&HSTRING::from(title))?;
+        Ok(())
     }
 }

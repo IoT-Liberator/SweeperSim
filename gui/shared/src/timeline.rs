@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The analyzer's channels: what happened when.
-use crate::{channels, channels::data, strings as s, Session, HZ};
+use crate::{
+    channels,
+    channels::{data, Source},
+    strings as s, Session, HZ,
+};
 
 /// The transfers a table of bytes lists, newest first.
 const ROWS: usize = 300;
@@ -59,7 +63,7 @@ impl Session {
         let ms = |tick: u64| format!("{:.3}", tick as f64 / (HZ / 1000.));
         let listed: Vec<usize> = self.listed(mcu, linux).collect();
         let channel = channel.filter(|i| listed.contains(i));
-        let mut sources: Vec<usize> = match channel {
+        let mut sources: Vec<Source> = match channel {
             Some(i) => vec![data().channels[i].source],
             None => listed.iter().map(|&i| data().channels[i].source).collect(),
         };
@@ -114,7 +118,7 @@ impl Session {
             let level = data().channels.iter().any(|c| c.source == e.1 && c.level);
             let ascii = u8::try_from(e.2)
                 .ok()
-                .filter(|b| !level && e.1 != 4 && (b.is_ascii_graphic() || *b == b' '))
+                .filter(|b| !level && e.1 != Source::Imu && (b.is_ascii_graphic() || *b == b' '))
                 .map_or('·', char::from);
             lines.push(format!(
                 "{:>12} {}{:<6} {:<6} {}",
@@ -123,8 +127,8 @@ impl Session {
                 format!("{:02X}", e.2),
                 // The other byte of an exchange; the bytes a burst stands for.
                 match e.1 {
-                    4 => format!("{:02X}", e.3),
-                    12 => format!("{} B", e.3),
+                    Source::Imu => format!("{:02X}", e.3),
+                    Source::Scanner => format!("{} B", e.3),
                     _ => String::new(),
                 },
                 ascii
@@ -229,7 +233,7 @@ impl Session {
                     name: channel.name(&self.board).unwrap_or_default(),
                     linux: channel.linux,
                     level: channel.level,
-                    input: matches!(channel.source, 8 | 9),
+                    input: matches!(channel.source, Source::Keys | Source::Bumper),
                     markers,
                     value: last,
                     gaps: gaps.clone(),

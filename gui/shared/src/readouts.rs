@@ -4,9 +4,9 @@ use crate::strings as s;
 use crate::units;
 use crate::{
     channels::data,
+    channels::Source,
     column::{self, reading, Tile},
     geometry::Drawn,
-    transfers::DRDY,
     Session, HZ,
 };
 use sweepersim_engine::host::RayRow;
@@ -128,7 +128,11 @@ impl Session {
             self.live,
             self.parts.motor_controller && self.board.get("ready").is_some(),
             self.bench_figure(self.mcu.imu_edges).filter(|_| whole),
-            if whole { self.counts()[DRDY] } else { 0 },
+            if whole {
+                self.transferred(Source::ImuDataReady)
+            } else {
+                0
+            },
             self.geometry.lidar.is_some(),
         )
     }
@@ -177,7 +181,7 @@ impl Session {
             crate::transfers::csv(
                 events
                     .iter()
-                    .filter(|e| e.0 <= tick && if e.1 >= 10 { linux } else { mcu }),
+                    .filter(|e| e.0 <= tick && if e.1.of_linux() { linux } else { mcu }),
                 &gaps,
                 tick,
             )
@@ -191,8 +195,9 @@ impl Session {
                 .is_some_and(|age| age <= 500_000_000)
         })
     }
-    pub fn scope_summary(&self, laser: bool) -> String {
-        if laser {
+    /// The line under the LiDAR scope's window, or under the map's.
+    pub fn map_window_summary(&self, lidar_scope: bool) -> String {
+        if lidar_scope {
             return format!(
                 "{} rpm   ·   {}",
                 units::rpm(self.live.rpm),

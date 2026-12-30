@@ -9,6 +9,7 @@ use crate::Shared;
 use adw::prelude::*;
 use gtk::gio;
 use std::cell::Cell;
+use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts;
@@ -183,16 +184,12 @@ fn session_actions(
         let p = pages.clone();
         actions.add(name, key, Box::new(move || p.set_visible_child_name(name)));
     }
-    for (ch, key) in [
-        ('A', shortcuts::PANEL_KEY_A),
-        ('B', shortcuts::PANEL_KEY_B),
-        ('C', shortcuts::PANEL_KEY_C),
-    ] {
+    for key in PanelKey::ALL {
         let s = st.clone();
         actions.add(
-            &format!("key-{ch}"),
-            key,
-            Box::new(move || s.borrow_mut().key(ch)),
+            &format!("key-{}", key.letter()),
+            key.shortcut(),
+            Box::new(move || s.borrow_mut().key(key)),
         );
     }
     let s = st.clone();
@@ -205,7 +202,7 @@ fn session_actions(
                 let state = s.clone();
                 choose(&w, &s::open_panel_title(), false, false, move |path| {
                     let mut s = state.borrow_mut();
-                    let mut cfg = s.settings.clone();
+                    let mut cfg = s.host.settings.clone();
                     cfg.scene = path;
                     s.restart(cfg);
                 });
@@ -263,7 +260,7 @@ fn session_actions(
         shortcuts::RESTART,
         Box::new(move || {
             let mut s = s.borrow_mut();
-            let opt = s.settings.clone();
+            let opt = s.host.settings.clone();
             s.restart(opt)
         }),
     );
@@ -307,7 +304,7 @@ fn export_actions(actions: &Actions, st: &Shared) {
                             let s = state.borrow();
                             s.run
                                 .as_ref()
-                                .map(|e| e.csv(rays, s.mcu, s.linux, s.review))
+                                .map(|e| e.csv(rays, s.mcu, s.linux, s.analyzer_cursor))
                         };
                         let Some(csv) = csv else { return };
                         let state = state.clone();
@@ -316,7 +313,8 @@ fn export_actions(actions: &Actions, st: &Shared) {
                             move || std::fs::write(path, csv()),
                             move |written| {
                                 if let Err(error) = written {
-                                    state.borrow_mut().problem = s::error_csv(&error.to_string());
+                                    state.borrow_mut().host.problem =
+                                        s::error_csv(&error.to_string());
                                 }
                             },
                         );

@@ -166,6 +166,18 @@ impl Settings {
         }
         Ok(())
     }
+    /// Where the Linux and Windows apps keep the board paths a person saves,
+    /// in the app's own configuration folder.
+    pub fn board_file(folder: &Path) -> PathBuf {
+        folder.join("board.json")
+    }
+    /// The saved board paths, with their robot read for the settings form. It
+    /// reads files: not for the window's thread.
+    pub fn load_board(file: &Path) -> Result<Self> {
+        let settings = Self::load(file)?;
+        crate::catalog::robot(settings.robot_value())?;
+        Ok(settings)
+    }
     pub fn load(path: &Path) -> Result<Self> {
         let s: Self = serde_json::from_slice(&fs::read(path).map_err(err)?).map_err(err)?;
         s.validate_board()?;

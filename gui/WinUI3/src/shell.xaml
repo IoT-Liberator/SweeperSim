@@ -164,9 +164,9 @@
     <Grid x:Name="Twin" Height="218" AutomationProperties.Name="$(robot.sensors)"/>
     <StackPanel x:Name="RobotKeys" Orientation="Horizontal" Spacing="6" Padding="10,6">
      <TextBlock x:Name="KeysTitle" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
-     <Button x:Name="Start" Content="A   $(keys.start)" ToolTipService.ToolTip="$(keys.start) (%KEY_A%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_A.key%" Modifiers="%KEY_A.modifiers%"/></Button.KeyboardAccelerators></Button>
-<Button x:Name="Home" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
-<Button x:Name="Spot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
+     <Button x:Name="KeyStart" Content="A   $(keys.start)" ToolTipService.ToolTip="$(keys.start) (%KEY_A%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_A.key%" Modifiers="%KEY_A.modifiers%"/></Button.KeyboardAccelerators></Button>
+<Button x:Name="KeyDock" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
+<Button x:Name="KeySpot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
     </StackPanel>
     <!-- A drop-down, so that no command is taken for a physical key. -->
     <StackPanel x:Name="PhoneCommandsSection" Padding="12,4,12,8" Spacing="4" Visibility="Collapsed">
@@ -292,7 +292,7 @@
       <Grid Grid.Row="2">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Grid ColumnSpacing="4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Button x:Name="Previous" Content="&#xE76B;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.previous)" ToolTipService.ToolTip="$(analyzer.previous)"/><Slider x:Name="Review" Grid.Column="1" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000"/><Button x:Name="Next" Grid.Column="2" Content="&#xE76C;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.next)" ToolTipService.ToolTip="$(analyzer.next)"/></Grid>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12"/><Button x:Name="Live" Content="$(analyzer.latest)" ToolTipService.ToolTip="$(analyzer.return_latest)"/><Button x:Name="ScopeWindow" Content="$(btn.expand)" ToolTipService.ToolTip="$(analyzer.separate) (%ANALYZER%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%ANALYZER.key%" Modifiers="%ANALYZER.modifiers%"/></Button.KeyboardAccelerators></Button><Button x:Name="ExportEvents" Content="CSV" ToolTipService.ToolTip="$(analyzer.export_tip)"/></StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12"/><Button x:Name="Live" Content="$(analyzer.latest)" ToolTipService.ToolTip="$(analyzer.return_latest)"/><Button x:Name="AnalyzerWindow" Content="$(btn.expand)" ToolTipService.ToolTip="$(analyzer.separate) (%ANALYZER%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%ANALYZER.key%" Modifiers="%ANALYZER.modifiers%"/></Button.KeyboardAccelerators></Button><Button x:Name="ExportEvents" Content="CSV" ToolTipService.ToolTip="$(analyzer.export_tip)"/></StackPanel>
       </Grid>
     </Grid>
   </Grid>

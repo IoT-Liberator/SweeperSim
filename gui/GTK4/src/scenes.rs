@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main menu's scene list and what is remembered of the person's choices.
 use crate::widgets::off_thread;
-use crate::Shared;
+use crate::{config_folder, Shared};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
@@ -9,7 +9,7 @@ use sweepersim_gui_shared::preferences::{Appearance, Preferences};
 use sweepersim_gui_shared::strings as s;
 
 fn file() -> PathBuf {
-    PathBuf::from(glib::user_config_dir()).join("sweepersim/preferences.json")
+    Preferences::file_in(&config_folder())
 }
 
 /// The name of an appearance in the menu's action.
@@ -64,7 +64,7 @@ impl Scenes {
                 return;
             };
             let mut s = st.borrow_mut();
-            let mut cfg = s.settings.clone();
+            let mut cfg = s.host.settings.clone();
             cfg.scene = path.into();
             s.restart(cfg);
         });
@@ -82,7 +82,7 @@ impl Scenes {
         });
         let scenes = this.clone();
         forget.connect_activate(move |_, _| {
-            let current = scenes.state.borrow().settings.scene.clone();
+            let current = scenes.state.borrow().host.settings.scene.clone();
             scenes.kept.borrow_mut().forget(&current);
             scenes.save();
             scenes.show();
@@ -133,7 +133,7 @@ impl Scenes {
 
     /// List the scenes, the one in use checked.
     fn show(&self) {
-        let current = self.state.borrow().settings.scene.clone();
+        let current = self.state.borrow().host.settings.scene.clone();
         self.list.remove_all();
         self.removal.remove_all();
         for scene in self.kept.borrow().scenes() {

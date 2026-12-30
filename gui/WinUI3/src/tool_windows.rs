@@ -1,24 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Additional native windows observe the same session. Only the main window polls it.
+//! The inspector's and the analyzer's own windows. They observe the main
+//! window's session, which only the main window polls.
 use super::*;
 use crate::input::{connect_picker, connect_slider};
 use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::ElementTheme;
-pub struct Detached {
+/// Which of them a window is.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tool {
+    Inspector,
+    Analyzer,
+}
+pub struct ToolWindow {
     win: Window,
     root: Grid,
     plot: Option<Canvas>,
-    cursor: dock::Cursor,
+    analyzer_cursor: dock::AnalyzerCursor,
 }
-impl Detached {
-    fn open(ui: &Ui, scope: bool) -> Result<Self> {
-        let (title, w, h, markup) = if scope {
+impl ToolWindow {
+    fn open(ui: &Ui, tool: Tool) -> Result<Self> {
+        let analyzer = tool == Tool::Analyzer;
+        let (title, w, h, markup) = if analyzer {
             (
                 s::status_window(&s::analyzer_window_title()),
                 820.,
                 534.,
-                include_str!("scope.xaml"),
+                include_str!("analyzer.xaml"),
             )
         } else {
             (
@@ -30,7 +38,7 @@ impl Detached {
         };
         let root: Grid = XamlReader::Load(&HSTRING::from(filled(s::xaml(markup))))?.cast()?;
         let win = ui.window(&title, w, h).map_err(fail)?;
-        let plot = if scope {
+        let plot = if analyzer {
             let plot = ui.canvas().map_err(fail)?;
             get::<Grid>(&root, "Plot")?
                 .Children()?
@@ -39,7 +47,7 @@ impl Detached {
                 let _ = access(|s| {
                     if let Some(window) = s.analyzer.as_ref() {
                         let (mcu, linux) = window.domains()?;
-                        let tick = window.cursor.tick;
+                        let tick = window.analyzer_cursor.tick;
                         let span = sweepersim_gui_shared::choices::span(window.selected("Span")?);
                         let lanes = s.sim.lanes(tick, span, mcu, linux);
                         let chosen = window.selected("Channel")?.checked_sub(1);
@@ -50,7 +58,7 @@ impl Detached {
             });
             for name in ["Now", "Previous", "Next"] {
                 get::<Button>(&root, name)?.Click(&RoutedEventHandler::new(move |_, _| {
-                    access(|s| s.analyzer_cursor(name))?;
+                    access(|s| s.move_analyzer_cursor(name))?;
                     refresh_now()
                 }))?;
             }
@@ -58,7 +66,7 @@ impl Detached {
         } else {
             None
         };
-        let (pickers, slider): (&[&str], _) = if scope {
+        let (pickers, slider): (&[&str], _) = if analyzer {
             (&["Channels", "Span", "Channel"], "Review")
         } else {
             (&["Inspector"], "Seek")
@@ -74,7 +82,7 @@ impl Detached {
             win,
             root,
             plot,
-            cursor: Default::default(),
+            analyzer_cursor: Default::default(),
         })
     }
     pub(crate) fn set_theme(&self, theme: ElementTheme) -> Result<()> {
@@ -106,8 +114,8 @@ impl Detached {
     }
 }
 impl Screen {
-    pub fn open_panel(&mut self, scope: bool) -> Result<()> {
-        let slot = if scope {
+    pub fn open_tool_window(&mut self, tool: Tool) -> Result<()> {
+        let slot = if tool == Tool::Analyzer {
             &mut self.analyzer
         } else {
             &mut self.inspector
@@ -116,12 +124,12 @@ impl Screen {
             w.win.show();
             return Ok(());
         }
-        let opened = Detached::open(&self.ui, scope)?;
+        let opened = ToolWindow::open(&self.ui, tool)?;
         opened.set_theme(crate::remembered::theme(self.kept.appearance))?;
         *slot = Some(opened);
-        self.refresh_panels()
+        self.refresh_tool_windows()
     }
-    pub fn refresh_panels(&mut self) -> Result<()> {
+    pub fn refresh_tool_windows(&mut self) -> Result<()> {
         if self.inspector.as_ref().is_some_and(|p| !p.win.is_visible()) {
             self.inspector = None;
         }
@@ -132,7 +140,7 @@ impl Screen {
             let mode = panel.selected("Inspector")? as u32;
             if mode == sweepersim_gui_shared::choices::inspector_page("power") {
                 if let Err(e) = self.sim.electrical() {
-                    self.problem = e;
+                    self.host.problem = e;
                 }
             }
             let slider = get::<Slider>(&panel.root, "Seek")?;
@@ -142,7 +150,7 @@ impl Screen {
             panel.set("Details", &self.sim.report(mode, tick))?;
         }
         if let Some(panel) = &mut self.analyzer {
-            let tick = panel.cursor.follow(&panel.root, &self.sim)?;
+            let tick = panel.analyzer_cursor.follow(&panel.root, &self.sim)?;
             let (mcu, linux) = panel.domains()?;
             let channel = panel.selected("Channel")?.checked_sub(1);
             let table = self.sim.bytes(tick, channel, mcu, linux);
@@ -154,25 +162,25 @@ impl Screen {
         Ok(())
     }
     /// A button of the analyzer's window that moves its cursor.
-    fn analyzer_cursor(&mut self, button: &str) -> Result<()> {
+    fn move_analyzer_cursor(&mut self, button: &str) -> Result<()> {
         let Some(panel) = &mut self.analyzer else {
             return Ok(());
         };
         if button == "Now" {
-            return panel.cursor.live(&panel.root);
+            return panel.analyzer_cursor.live(&panel.root);
         }
         let span = sweepersim_gui_shared::choices::span(panel.selected("Span")?);
         panel
-            .cursor
+            .analyzer_cursor
             .step(&panel.root, &self.sim, span, button == "Next")
     }
-    pub fn detached_plot(&self) -> Option<Canvas> {
+    pub fn analyzer_window_plot(&self) -> Option<Canvas> {
         self.analyzer
             .as_ref()
             .filter(|w| w.win.is_visible())
             .and_then(|w| w.plot.clone())
     }
-    pub fn close_panels(&mut self) {
+    pub fn close_tool_windows(&mut self) {
         if let Some(p) = self.inspector.take() {
             p.close()
         }

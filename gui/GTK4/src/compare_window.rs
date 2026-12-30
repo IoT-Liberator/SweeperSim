@@ -9,7 +9,6 @@ use adw::prelude::*;
 use gtk::glib;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
-use sweepersim_gui_shared::reference::Reference;
 use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
 use sweepersim_gui_shared::strings as s;
 
@@ -75,24 +74,16 @@ pub(crate) fn present(state: &Shared, parent: &impl IsA<gtk::Widget>) {
         let mut ui = state.borrow_mut();
         let version = ui.version;
         let Some(e) = &mut ui.run else { return };
-        // A scene drawn from a mesh is compared with the ideal scan of it.
-        let ideal = e.scene.mesh.is_some();
-        if ideal {
-            e.request_reference();
-        }
-        let scanned = ideal && matches!(e.reference, Reference::Ready(_));
+        let scanned = e.want_ideal_scan();
         let now = Some((version, Shown::of(e), e.map.revision, scanned));
         if drawn == now {
             return;
         }
         drawn = now;
-        figures.set_label(&e.map_line());
-        alignment.set_label(&e.map_alignment());
-        let mut lines = Vec::from_iter(e.map_orientation());
-        if scanned {
-            lines.push(s::map_ideal_legend());
-        }
-        orientation.set_label(&lines.join("\n"));
+        let said = e.comparison();
+        figures.set_label(&said.figures);
+        alignment.set_label(&said.alignment);
+        orientation.set_label(&said.notes.join("\n"));
         for area in areas.iter().chain([&legend]) {
             area.queue_draw();
         }
