@@ -228,13 +228,8 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     case .robot(let url):
       guard !showSettings else { return false }
       let path = url.path
-      let job = run.handle.job(["read_robot": path])
       Task {
-        let problem = await Task.detached { () -> String? in
-          _ = try? RobotCatalog.reread(path)
-          if case .failure(let why) = job?.result() { return why.localizedDescription }
-          return nil
-        }.value
+        let problem = await run.readDescription(path)
         pickedRobot = (path, problem)
         showSettings = true
       }

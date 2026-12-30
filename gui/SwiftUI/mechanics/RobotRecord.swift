@@ -23,6 +23,11 @@ struct RobotRecord {
   /// The description, beside which the robot's mesh files lie.
   var description: URL { Self.folder.appendingPathComponent(directory + "/robot.sdf") }
 
+  /// The line `--robot value` names, in any spelling; nil for a file.
+  static func named(_ value: String) -> RobotRecord? {
+    all.first { RobotCatalog.key($0.name) == RobotCatalog.key(value) }
+  }
+
   /// What a caller that names no robot gets.
   static var first: RobotRecord { all[0] }
 

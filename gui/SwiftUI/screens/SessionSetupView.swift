@@ -209,9 +209,10 @@ struct SessionSetupSheet: View {
     Task {
       guard let text = await job(["board": "load"]) else { return }
       let saved = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
-      // A description of the user's own is read off the thread that draws.
-      if let robot = saved?["robot"] as? String, !robot.isEmpty {
-        await Task.detached { _ = try? RobotCatalog.robot(robot) }.value
+      // A built-in robot was read at the start; why a file cannot be read,
+      // the form says when it takes the paths.
+      if let robot = saved?["robot"] as? String, !robot.isEmpty, RobotRecord.named(robot) == nil {
+        _ = await run.readDescription(robot)
       }
       change(["loaded": text])
       if let path = saved?["scene"] as? String, !path.isEmpty { scene = URL(fileURLWithPath: path) }
