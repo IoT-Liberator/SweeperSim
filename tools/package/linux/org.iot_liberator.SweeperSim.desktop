@@ -2,7 +2,9 @@
 Type=Application
 Name=SweeperSim
 Comment=Explore robot motion, sensors and MCU signals
-Exec=sweepersim-gtk
+# A scene is a JSON file: offered for those, the default of none.
+Exec=sweepersim-gtk %f
+MimeType=application/json;
 Icon=org.iot_liberator.SweeperSim
 Terminal=false
 StartupNotify=true
