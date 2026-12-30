@@ -151,7 +151,9 @@ struct ScopePicture: View {
     let beams = run.scanBeams
     let now = UInt64(max(0, run.virtualSeconds ?? 0) * 72e6)
     let yaw = run.livePose?.yaw ?? 0
-    let rpm: Double = if case .turning(let rpm) = run.scanner { rpm } else { 0 }
+    // Only an emulated board and the MCU alone tell a scanner state of their own.
+    let told: Double? = if case .turning(let rpm) = run.scanner { rpm } else { nil }
+    let rpm = told ?? run.inspectorRow?.rpm ?? 0
     let count = LidarScope.rays(beams, now: now, yaw: yaw, range: range, radius: 1).count
     let status = L.mapScopeStatus(rpm: Units.rpm(rpm), rays: L.telemetryRays(n: count))
     VStack(spacing: 8) {
