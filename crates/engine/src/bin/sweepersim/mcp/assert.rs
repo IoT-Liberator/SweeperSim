@@ -2,7 +2,7 @@
 //! The checks of `run_evaluate` and `batch_run`. Each is one of a few kinds;
 //! each result says what was seen.
 
-use super::library::{invalid, Answer};
+use super::fail::{invalid, Answer};
 use crate::record::{round, Record};
 use serde_json::{json, Map, Value};
 use sweepersim_engine::derived::wrap;

@@ -2,7 +2,8 @@
 //! The server's side of one worker process: start it, send commands, collect
 //! chunks, and turn its death or silence into a structured error.
 
-use super::library::{Fail, TempDir};
+use super::fail::Fail;
+use super::workspace::TempDir;
 use crate::record::Record;
 use serde_json::{json, Value};
 use sweepersim_engine::host::LIBRARY_LOAD_LIMIT;

@@ -4,15 +4,19 @@
 //! holds the tools and `worker` the process each session runs in.
 mod adapter;
 mod assert;
-pub(crate) mod library;
+mod artifact;
+mod fail;
 mod process;
 mod render;
+mod resources;
+mod scenes;
 pub mod worker;
+mod workspace;
 mod world;
 
 use super::{exit, Exit};
 use adapter::Adapter;
-use library::{Answer, Fail};
+use fail::{Answer, Fail};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,

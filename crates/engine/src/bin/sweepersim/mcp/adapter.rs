@@ -6,9 +6,10 @@
 use super::super::options::duration_ns;
 use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
 use sweepersim_engine::session::Removable;
-use super::library::{
-    invalid, valid_id, Answer, Artifact, Fail, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
-};
+use super::artifact::{self, valid_id, Artifact, KINDS};
+use super::fail::{invalid, Answer, Fail};
+use super::resources::{RESOURCES, TEMPLATE};
+use super::workspace::{TempDir, Workspace};
 use super::process::{path_text, Process, Scrub};
 use super::assert::{self, EVENT_KINDS};
 use crate::record::{self, Record, COLUMNS};
@@ -525,7 +526,7 @@ fn digest_of(record: &Record) -> String {
         text.push_str(line);
         text.push('\n');
     }
-    super::library::digest(text.as_bytes())
+    artifact::digest(text.as_bytes())
 }
 
 #[cfg(test)]

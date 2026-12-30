@@ -9,7 +9,7 @@
 //! walls gets a mesh, floor regions and soft bodies generated here. A scene of
 //! walls, a dock and soft bodies stays a grid scene.
 
-use super::library::{invalid, Answer, Fail};
+use super::fail::{invalid, Answer, Fail};
 use crate::scene::{Area, DOCK};
 use serde_json::{json, Map, Value};
 use sweepersim_engine::host::RobotFacts;
