@@ -17,10 +17,14 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **Robot map beside the house.** Linux and Windows compare the robot's map with the scene in three panes and have the map window and the LiDAR scope.
 - **What a robot has, and no more.** A part that a robot does not have is not listed. Wall sensor, floor sensors and station receivers of the S50 show their readings in runs of firmware libraries too.
 - **SwitchBot K10+:** its inertial sensor is where the board has it.
+- **Files, on Windows and Linux.** Drop a scene or a robot description on the window, open a scene with the app from your file manager, and find your scenes among the recent documents. A remembered robot description that is gone is named in the settings.
+- **What to press first.** Until the first run, the Linux and Windows scene says which key starts cleaning.
+- **Accessibility, on Windows and Linux.** Reduced motion, high contrast and large text are followed.
 - **Linux:** `--robot NAME` chooses the robot, and software centres show the pictures, description and licence of the Flatpak.
 
 ### Fixed
 
+- A robot's dark parts show in a dark window on Linux as they do on Windows, and both have the same background behind the 3D pictures.
 - Linux: the app could close by itself while the pointer rested on the robot's drawing.
 - Linux: labels under the pointer appeared only while a run was paused; drawings have names for screen readers.
 - Linux: the 3D view was torn on NVIDIA cards with the nouveau driver.

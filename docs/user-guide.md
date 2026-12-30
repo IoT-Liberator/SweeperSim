@@ -85,7 +85,7 @@ Emulated Linux also needs `--unicorn-library` and `--shim-dir`, which a package 
 | Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The S50 sweep example library, for both processors |
 | Scene | House | House |
 
-Then press **A · Start / Clean**. The physical keys work only while a session runs.
+Then press **A · Start / Clean**. The physical keys work only while a session runs. Until the first run ever, the scene says so.
 
 What a hand can take off the robot (dust bin, mop cloth, water tank) is a checkable item: in the **Simulation** menu on macOS, in the main menu on Fedora and in the command bar's **…** menu on Windows.
 
@@ -123,6 +123,16 @@ The robot map is the map the robot's software builds: the S50's own Linux applic
 | Robot inspector window | Yes | Yes | Yes |
 | Analyzer window | Yes | Yes | Yes |
 | CSV export (transfers, lidar scan) | Yes, **File** menu | Yes | Yes, main menu |
+
+## Opening files
+
+Drop a scene file (`.json`) on the window to open it, or a robot description (`.sdf`) to get the session settings with that robot chosen. While the settings or a dialog are open, a dropped file is ignored.
+
+The apps also open the file named on their command line. The packages offer SweeperSim in **Open with** for JSON files and leave the default as it was: the installed app on Windows, the Flatpak and the AppImage (once its desktop file is installed) on Fedora. Each file opened this way starts a window of its own.
+
+A scene opened from a file is listed with the other scenes, and among the recent documents of your desktop (Fedora) or of Windows, where the installed app also shows it in its jump list.
+
+The settings start from the robot and files last chosen. One that is gone is named there.
 
 ## Session settings
 
@@ -266,6 +276,7 @@ dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot roborock_s6_pure
 | `--last-board` | Load the saved preset |
 | `--record FILE`, `--power` | New recording; add electrical channels (emulated board) |
 | `--start-at SECONDS` | Press Start at this simulated time |
+| `FILE.json`, `FILE.sdf` | A scene to open, or a robot to offer in the settings |
 | `--self-test NAME` | [Test probes](build-fedora.md#test) |
 
 `--last-board` replaces the whole session, so put it first.
@@ -280,6 +291,7 @@ On a computer without a graphics driver, such as a virtual machine or WSL, start
 
 | Option | Meaning |
 | --- | --- |
+| `FILE.json`, `FILE.sdf` | A scene to open, or a robot to offer in the settings |
 | `--profile FILE` | Start with a saved preset file |
 | `--preview` | Start the default session and press **A**. Light theme; add `--dark` for dark, `--settings` or `--focus` to open that screen |
 | `--self-test`, `--bench-test`, `--echo-test`, `--board-test` | [Test probes](build-windows.md#test) |
@@ -287,3 +299,5 @@ On a computer without a graphics driver, such as a virtual machine or WSL, start
 ## Appearance
 
 All apps follow the system's light or dark setting. Fedora's main menu can force light or dark.
+
+With reduced motion (Windows: animation effects off; Fedora: animations off), the brushes of the 3D Model's preview rest until you turn them on. With increased contrast (a Windows contrast theme, Fedora's high contrast), the lines and words of the drawings are stronger. Text follows the system's text size, except the text inside drawings.
