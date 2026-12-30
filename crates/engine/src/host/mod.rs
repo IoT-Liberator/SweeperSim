@@ -184,7 +184,7 @@ impl EngineHost {
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
         seat(&mut spec, robot, &config.scene.start)?;
         let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
-        let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone(), objects: Vec::new() });
+        let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone() });
         let slot = |name: &str| &config.slots[&SlotId(name.into())];
         match mode {
             RunMode::FirmwareLibraries => {

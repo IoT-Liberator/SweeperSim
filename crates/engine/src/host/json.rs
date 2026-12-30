@@ -210,9 +210,6 @@ fn sensor_value(value: &SensorValue) -> String {
             .raw("accel_m_s2", &array(accel_m_s2.map(number)))
             .raw("gyro_rad_s", &array(gyro_rad_s.map(number)))
             .finish(),
-        SensorValue::EncoderEdge { high, pulses } => {
-            Object::new().str("kind", "encoder_edge").bool("high", *high).int("pulses", *pulses).finish()
-        }
         SensorValue::EncoderCount { pulses, rim_speed_m_s } => Object::new()
             .str("kind", "encoder")
             .int("pulses", *pulses)
@@ -220,23 +217,15 @@ fn sensor_value(value: &SensorValue) -> String {
             .finish(),
         SensorValue::Bumper(active) => Object::new().str("kind", "bumper").bool("active", *active).finish(),
         SensorValue::Cliff(active) => Object::new().str("kind", "cliff").bool("active", *active).finish(),
-        SensorValue::DistanceM(m) => Object::new().str("kind", "distance").num("m", *m).finish(),
-        SensorValue::Voltage(v) => Object::new().str("kind", "voltage").num("volts", *v).finish(),
     }
 }
 
 pub fn sensor(observation: &SensorObservation) -> String {
-    let status = match observation.status {
-        SensorStatus::Available => "available".to_string(),
-        SensorStatus::NoSignal => "no_signal".into(),
-        SensorStatus::NotModelled => "not_modelled".into(),
-        SensorStatus::Faulted(id) => format!("faulted:{}", id.0),
-    };
     Object::new()
         .str("sensor", &observation.sensor.0)
         .int("delivered_ns", observation.delivered.time.0)
-        .str("status", &status)
-        .opt("value", observation.value.as_ref().map(sensor_value))
+        .str("status", "available")
+        .raw("value", &sensor_value(&observation.value))
         .finish()
 }
 

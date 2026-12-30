@@ -81,9 +81,7 @@ pub struct RunTicket {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PauseCause {
     Requested,
-    Cancelled,
     WallLimit,
-    ControlRevoked,
 }
 
 /// One explicit advancement unit, with optional batching at the call site.

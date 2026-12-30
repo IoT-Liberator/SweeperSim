@@ -55,8 +55,7 @@ fn sensor(name: &str, at: VirtualTime, value: SensorValue) -> SensorObservation 
     SensorObservation {
         sensor: SensorId(name.into()),
         delivered: Stamp { time: at, order: 0 },
-        status: SensorStatus::Available,
-        value: Some(value),
+        value,
     }
 }
 

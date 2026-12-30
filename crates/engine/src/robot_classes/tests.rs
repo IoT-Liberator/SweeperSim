@@ -30,7 +30,7 @@ fn setup(processors: Processors) -> Setup {
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0 {grid}")).unwrap();
     let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
-    let scene_state = std::sync::Arc::new(SceneState { revision: 0, config, objects: Vec::new() });
+    let scene_state = std::sync::Arc::new(SceneState { revision: 0, config });
     Setup {
         processors,
         scene,

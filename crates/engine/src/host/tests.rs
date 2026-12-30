@@ -92,7 +92,7 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
             scene: crate::library_runner::engine::SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap(),
             end: None,
             sample_ms: 1,
-            scene_state: Arc::new(SceneState { revision: 0, config, objects: Vec::new() }),
+            scene_state: Arc::new(SceneState { revision: 0, config }),
             readouts,
             battery_soc: None,
             trace: false,

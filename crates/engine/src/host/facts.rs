@@ -139,7 +139,7 @@ pub fn robot_model(value: Option<&str>) -> Result<RobotModel, String> {
 }
 
 pub(super) fn model_of(selected: &crate::description::Selected) -> RobotModel {
-    RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source), model_config: None }
+    RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source) }
 }
 
 fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {

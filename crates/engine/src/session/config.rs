@@ -39,14 +39,11 @@ impl SlotImage {
     }
 }
 
-/// Emulated input with an explicit kind. A boot manifest names all assets and
-/// boot settings, including any external files to hash for replay.
+/// Emulated input with an explicit kind.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ImageArtifacts {
     Raw(PathBuf),
     Elf(PathBuf),
-    IntelHex(PathBuf),
-    BootManifest(PathBuf),
     /// Today's Linux boot set: a directory with `Image`,
     /// `params`, `fex.bin`, `flat.cpio` and `app/start`, optionally booting
     /// another raw kernel image with the same files.
@@ -70,8 +67,6 @@ pub enum ImageArtifacts {
 pub struct RobotModel {
     pub id: String,
     pub sdf: PathBuf,
-    /// Companion configuration; `None` while the SDF carries everything.
-    pub model_config: Option<PathBuf>,
 }
 
 /// What a drawing of a robot needs, as its description gives it: metres and

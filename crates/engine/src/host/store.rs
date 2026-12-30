@@ -40,7 +40,7 @@ fn weight(entry: &EventEntry) -> usize {
         Event::Sensor(sensor) => {
             sensor.sensor.0.len()
                 + match &sensor.value {
-                    Some(crate::session::SensorValue::LidarFrame { frame, rays }) => {
+                    crate::session::SensorValue::LidarFrame { frame, rays } => {
                         frame.len() + rays.len() * std::mem::size_of::<crate::session::LidarRay>()
                     }
                     _ => 0,

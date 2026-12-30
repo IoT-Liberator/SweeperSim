@@ -162,7 +162,7 @@ fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) -> Option<Val
     let mut v = match &entry.event {
         Event::Sensor(s) => {
             let id = s.sensor.0.as_str();
-            let Some(SensorValue::Bumper(active) | SensorValue::Cliff(active)) = s.value else { return None };
+            let (SensorValue::Bumper(active) | SensorValue::Cliff(active)) = s.value else { return None };
             // A floor sensor's signal is its name with `.drop`.
             let (kind, which) = match id.strip_suffix(".drop") {
                 Some(sensor) => ("cliff", sensor),
@@ -311,23 +311,23 @@ impl Worker {
                 }
                 for s in &obs.sensors {
                     let id = s.sensor.0.as_str();
-                    match s.value.as_ref() {
-                        Some(SensorValue::EncoderCount { pulses: p, rim_speed_m_s }) => {
+                    match &s.value {
+                        SensorValue::EncoderCount { pulses: p, rim_speed_m_s } => {
                             let i = usize::from(id == "wheel.right.pulses");
                             pulses[i] = *p;
                             self.wheels[i] = *rim_speed_m_s;
                         }
-                        Some(SensorValue::Imu { accel_m_s2, gyro_rad_s, .. }) => {
+                        SensorValue::Imu { accel_m_s2, gyro_rad_s, .. } => {
                             accel = *accel_m_s2;
                             gyro = *gyro_rad_s;
                         }
-                        Some(SensorValue::Bumper(true)) => bumper |= if id == "bumper.left" { 1 } else { 2 },
+                        SensorValue::Bumper(true) => bumper |= if id == "bumper.left" { 1 } else { 2 },
                         // One bit for each floor sensor, in the order they come.
-                        Some(SensorValue::Cliff(on)) => {
+                        SensorValue::Cliff(on) => {
                             cliff |= u32::from(*on) << floors.min(31);
                             floors += 1;
                         }
-                        Some(SensorValue::LidarFrame { rays: frame, .. }) => {
+                        SensorValue::LidarFrame { rays: frame, .. } => {
                             if frame.last().is_some_and(|r| r.at.0 > self.last_ray_at) {
                                 for r in frame.iter().filter(|r| r.at.0 > self.last_ray_at) {
                                     rays.push(json!([r.angle_rad, r.range_m.unwrap_or(0.0)]));
@@ -387,18 +387,17 @@ impl Worker {
         let mut sensors = serde_json::Map::new();
         for s in &obs.sensors {
             let id = s.sensor.0.as_str();
-            let mut fields = match s.value.as_ref() {
-                Some(SensorValue::Imu { accel_m_s2, gyro_rad_s, .. }) => {
+            let mut fields = match &s.value {
+                SensorValue::Imu { accel_m_s2, gyro_rad_s, .. } => {
                     json!({"frame":"imu","accel_m_s2":accel_m_s2,"gyro_rad_s":gyro_rad_s})
                 }
-                Some(SensorValue::EncoderCount { pulses, rim_speed_m_s }) => {
+                SensorValue::EncoderCount { pulses, rim_speed_m_s } => {
                     json!({"pulses":pulses.to_string(),"rim_speed_m_s":rim_speed_m_s})
                 }
-                Some(SensorValue::Bumper(pressed)) => json!({"pressed":pressed}),
-                Some(SensorValue::Cliff(active)) => json!({"no_floor":active}),
-                Some(SensorValue::LidarFrame { rays, .. }) => json!({"frame":"lidar",
+                SensorValue::Bumper(pressed) => json!({"pressed":pressed}),
+                SensorValue::Cliff(active) => json!({"no_floor":active}),
+                SensorValue::LidarFrame { rays, .. } => json!({"frame":"lidar",
                     "rays_angle_rad_range_m":rays.iter().map(|r| json!([r.angle_rad, r.range_m.unwrap_or(0.0)])).collect::<Vec<_>>()}),
-                _ => continue,
             };
             fields["delivered_ns"] = json!(s.delivered.time.0.to_string());
             sensors.insert(id.to_owned(), fields);

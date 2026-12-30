@@ -67,10 +67,6 @@ pub enum SensorValue {
         accel_m_s2: [f64; 3],
         gyro_rad_s: [f64; 3],
     },
-    EncoderEdge {
-        high: bool,
-        pulses: i64,
-    },
     /// Cumulative pulses and the rim speed measured from them.
     EncoderCount {
         pulses: u64,
@@ -78,26 +74,15 @@ pub enum SensorValue {
     },
     Bumper(bool),
     Cliff(bool),
-    DistanceM(f64),
-    Voltage(f64),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SensorStatus {
-    Available,
-    NoSignal,
-    NotModelled,
-    Faulted(super::InjectionId),
 }
 
 /// Timestamp is when the firmware receives the observation. Ray timestamps
-/// preserve the individual sample times. No-signal observations have no value.
+/// preserve the individual sample times.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SensorObservation {
     pub sensor: SensorId,
     pub delivered: Stamp,
-    pub status: SensorStatus,
-    pub value: Option<SensorValue>,
+    pub value: SensorValue,
 }
 
 /// Ground-truth scene inputs and revision for renderer caching.
@@ -105,15 +90,6 @@ pub struct SensorObservation {
 pub struct SceneState {
     pub revision: u64,
     pub config: SceneConfig,
-    pub objects: Vec<SceneObject>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SceneObject {
-    pub id: String,
-    pub pose: Pose,
-    pub size_m: [f64; 3],
-    pub material: Option<String>,
 }
 
 /// The map's local frame; numeric cell encoding belongs to the format ID.

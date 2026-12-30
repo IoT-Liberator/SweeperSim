@@ -386,7 +386,7 @@ fn two_robots_in_turn() {
     let host = EngineHost::new(Default::default());
     for sdf in [PathBuf::from("builtin:roborock_s50"), edited] {
         let config = SessionConfig {
-            robot: RobotModel { id: "roborock_s50".into(), sdf, model_config: None },
+            robot: RobotModel { id: "roborock_s50".into(), sdf },
             scene: SceneConfig {
                 asset: Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("tests/fixtures/room.json"),

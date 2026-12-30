@@ -170,8 +170,7 @@ impl Running {
         let sensor = |name: String, value| SensorObservation {
             sensor: SensorId(name),
             delivered: Stamp { time: at, order: 0 },
-            status: SensorStatus::Available,
-            value: Some(value),
+            value,
         };
         let body = self.class.sensed();
         let mut list = vec![sensor(
@@ -212,8 +211,7 @@ impl RunningRobot for Running {
                 let value = SensorObservation {
                     sensor: SensorId(format!("bumper.{side}")),
                     delivered: Stamp { time: at, order: 0 },
-                    status: SensorStatus::Available,
-                    value: Some(SensorValue::Bumper(body.bumpers[i])),
+                    value: SensorValue::Bumper(body.bumpers[i]),
                 };
                 out.push(Happening::at(at, Event::Sensor(value)));
             }
