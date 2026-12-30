@@ -35,7 +35,6 @@ const KEY_NAMES: [&str; 3] = ["KeyA", "KeyB", "KeyC"];
 struct KeyPress {
     release_at: Option<u64>,
     pressed: bool,
-    count: u32,
 }
 
 /// The switches' and keys' state.
@@ -51,8 +50,6 @@ pub struct SwitchesAndKeys {
     parts: [bool; Removable::ALL.len()],
     /// True during a commanded press, independently of compression.
     pub pressed: bool,
-    /// Total number of cap contact events that have been started.
-    pub count: u32,
     /// Panel key states: index 0=KeyA, 1=KeyB, 2=KeyC.
     keys: [KeyPress; 3],
     /// Name of the last key pressed (for snapshot reporting).
@@ -72,7 +69,6 @@ impl SwitchesAndKeys {
         let started = !self.pressed;
         if started {
             self.pressed = true;
-            self.count += 1;
         }
         let until = now.saturating_add(ms.saturating_mul(PER_MS));
         self.release_at = Some(self.release_at.unwrap_or(now).max(until));
@@ -85,11 +81,11 @@ impl SwitchesAndKeys {
         let started = !k.pressed;
         if started {
             k.pressed = true;
-            k.count += 1;
             self.key_count += 1;
             self.last_key = Some(KEY_NAMES[idx]);
         }
-        k.release_at = Some(now + ms * PER_MS);
+        let until = now.saturating_add(ms.saturating_mul(PER_MS));
+        k.release_at = Some(k.release_at.unwrap_or(now).max(until));
         started.then(|| state(Contact::Key(idx), true))
     }
 
@@ -194,7 +190,6 @@ mod tests {
         // Assert the cap contact for 250 ms.
         assert_eq!(btn.press(0, 250), Some(state(Contact::Cap, true)));
         assert!(btn.pressed);
-        assert_eq!(btn.count, 1);
         assert_eq!(btn.release_at, Some(250 * PER_MS));
 
         assert!(btn.advance(249 * PER_MS).is_empty());
@@ -209,13 +204,20 @@ mod tests {
     fn extension_while_asserted() {
         let mut btn = SwitchesAndKeys::default();
         btn.press(0, 100);
-        assert_eq!(btn.count, 1);
         btn.press(50 * PER_MS, 200);
         assert_eq!(btn.press(60 * PER_MS, 1), None); // A shorter overlapping press must not release the first.
-        assert_eq!(btn.count, 1); // count stays 1 (already asserted)
         // New deadline = 50 + 200 ms; not yet released at 249 ms.
         assert!(btn.advance(249 * PER_MS).is_empty());
         assert!(!btn.advance(250 * PER_MS).is_empty());
+    }
+
+    #[test]
+    fn a_shorter_press_of_a_held_key_does_not_let_it_go() {
+        let mut btn = SwitchesAndKeys::default();
+        btn.press_key(1, 0, 200);
+        assert_eq!(btn.press_key(1, 10 * PER_MS, 1), None);
+        assert!(btn.advance(199 * PER_MS).is_empty());
+        assert_eq!(btn.advance(200 * PER_MS), [state(Contact::Key(1), false)]);
     }
 
     #[test]
@@ -223,12 +225,10 @@ mod tests {
         let mut btn = SwitchesAndKeys::default();
         // First contact event
         btn.press(0, 50);
-        assert_eq!(btn.count, 1);
         btn.advance(50 * PER_MS);
         assert!(!btn.pressed);
         // Second contact event
         btn.press(100 * PER_MS, 50);
-        assert_eq!(btn.count, 2);
         btn.advance(150 * PER_MS);
         assert!(!btn.pressed);
     }
