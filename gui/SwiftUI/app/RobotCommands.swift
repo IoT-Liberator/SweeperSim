@@ -67,12 +67,12 @@ struct RobotCommands: Commands {
       Menu(L.layerGroup) { LayerToggles(ui: ui, run: run) }
       Menu(L.mapFloor) { MapMenuItems(ui: ui, run: run) }
       Divider()
-      Button(ui.inspectorShown ? L.menuHideInspector : L.menuShowInspector) {
-        ui.inspectorShown.toggle()
+      Button(ui.columnShown ? L.menuHideInspector : L.menuShowInspector) {
+        ui.columnShown.toggle()
       }
       .keyboardShortcut("0", modifiers: [.command, .option])
       .disabled(ui.screen == .mcuFocus)
-      Button(L.menuInspectorWindow) { openWindow(id: InspectorWindow.id) }
+      Button(L.menuInspectorWindow) { openWindow(id: DetailsWindow.id) }
         .keyboardShortcut("i", modifiers: [.command, .shift])
       Toggle(L.menuShowMcuChannels, isOn: $analyzer.showMCU)
         .keyboardShortcut("m", modifiers: [.command, .option])

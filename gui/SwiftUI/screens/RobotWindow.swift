@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-// The main window: title, toolbar, inspector and status bar around the
+// The main window: title, toolbar, robot column and status bar around the
 // Simulation, MCU Focus, 3D Model and Physics screens.
 
 struct RobotWindow: View {
@@ -52,11 +52,11 @@ struct RobotWindow: View {
     .onChange(of: run.hasMCUViews) {
       if !run.hasMCUViews && ui.screen == .mcuFocus { ui.screen = .simulation }
     }
-    .inspector(isPresented: inspectorBinding) {
-      InspectorColumn(ui: ui, run: run)
+    .inspector(isPresented: columnBinding) {
+      RobotColumn(ui: ui, run: run)
         .inspectorColumnWidth(min: 320, ideal: 440, max: 640)
     }
-    // After the inspector, so that the minimum counts the inspector as well:
+    // After the column, so that the minimum counts it as well:
     // the window never needs to be wider than 1100 points.
     .frame(minWidth: 1100, minHeight: 700)
     .sheet(isPresented: $ui.showSettings) { SessionSetupSheet(ui: ui, run: run, scenes: ui.scenes) }
@@ -79,8 +79,8 @@ struct RobotWindow: View {
       Text(meshFault ?? "")
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-      // Below this width the scene would be squeezed out: the inspector goes.
-      if width < 560 && ui.inspectorShown { ui.inspectorShown = false }
+      // Below this width the scene would be squeezed out: the column goes.
+      if width < 560 && ui.columnShown { ui.columnShown = false }
     }
     .onAppear { ui.loadScene() }
     .onChange(of: run.running) { _, started in
@@ -93,12 +93,12 @@ struct RobotWindow: View {
     .onChange(of: wantsTrace, initial: true) { _, wanted in run.viewNeedsTrace = wanted }
   }
 
-  /// The inspector belongs to every screen but MCU Focus, which has none; its
+  /// The robot column belongs to every screen but MCU Focus, which has none; its
   /// open state is kept for the way back.
-  private var inspectorBinding: Binding<Bool> {
+  private var columnBinding: Binding<Bool> {
     Binding(
-      get: { ui.screen != .mcuFocus && ui.inspectorShown },
-      set: { if ui.screen != .mcuFocus { ui.inspectorShown = $0 } })
+      get: { ui.screen != .mcuFocus && ui.columnShown },
+      set: { if ui.screen != .mcuFocus { ui.columnShown = $0 } })
   }
 }
 
@@ -188,7 +188,7 @@ struct RobotToolbar: ToolbarContent {
     ToolbarItemGroup(placement: .primaryAction) {
       SyncChip(run: run)
       Button {
-        ui.inspectorShown.toggle()
+        ui.columnShown.toggle()
       } label: {
         Label(L.inspectorShort, systemImage: "sidebar.trailing")
       }

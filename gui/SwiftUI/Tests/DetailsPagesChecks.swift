@@ -2,8 +2,8 @@
 import Foundation
 
 /// The pages of gui/shared/data/inspector-sample.json, which the other apps'
-/// inspector is held to as well, read the same here.
-func checkInspectorSample(api: TraceLibrary) throws {
+/// details window is held to as well, read the same here.
+func checkDetailsSample(api: TraceLibrary) throws {
   let data = try Data(contentsOf: URL(fileURLWithPath: "gui/shared/data/inspector-sample.json"))
   let sample = try JSONSerialization.jsonObject(with: data) as! [String: [[String: Any]]]
   func number(_ row: [String: Any], _ key: String) -> Double { (row[key] as? NSNumber)?.doubleValue ?? 0 }
@@ -58,20 +58,20 @@ func checkInspectorSample(api: TraceLibrary) throws {
       let page: String
       switch kind {
       case "chassis":
-        page = InspectorPages.chassis(
+        page = DetailsPages.chassis(
           count: Int(number(test, "count")), lost: UInt64(number(test, "lost")), events: UInt64(number(test, "events")),
           sample: physics(test["physics"] as! [String: Any]), lidar: lidar)
-      case "motors": page = InspectorPages.motion(live(test["live"] as! [String: Any]), lidar: lidar)
+      case "motors": page = DetailsPages.motion(live(test["live"] as! [String: Any]), lidar: lidar)
       case "imu":
         let row = live(test["live"] as! [String: Any]), t = test["truth"] as! [String: Any]
         var truth = BrushTruth()
         (truth.head, truth.yaw, truth.scannerZ) = (number(t, "head"), number(t, "yaw"), number(t, "scanner_z"))
         (truth.bin, truth.bins) = (number(t, "bin"), UInt32(number(t, "bins")))
-        page = InspectorPages.imu(
+        page = DetailsPages.imu(
           row, signals: api.signals(row), sample: (test["physics"] as? [String: Any]).map(physics), truth: truth,
           lidar: lidar)
-      case "counters": page = InspectorPages.counters(test["counters"] as! [String: String])
-      case "power": page = InspectorPages.power(electrical(test["electrical"] as! [String: Any]))
+      case "counters": page = DetailsPages.counters(test["counters"] as! [String: String])
+      case "power": page = DetailsPages.power(electrical(test["electrical"] as! [String: Any]))
       default: preconditionFailure("no page \(kind)")
       }
       precondition(page == test["page"] as! String, "\(kind) \(test["name"]!):\n\(page)")

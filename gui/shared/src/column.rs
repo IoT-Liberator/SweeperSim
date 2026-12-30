@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the robot's column reads as: the values beside the drawing, the
 //! telemetry tiles and the joints. The Mac app has the same rules in Swift
-//! (`session/RobotLiveFormatting.swift`), and `data/column-sample.json` holds
-//! both to the same answers.
+//! (`session/SensorReadings.swift`, `session/Joints.swift`), and
+//! `data/column-sample.json` holds both to the same answers.
 use crate::{geometry::Part, strings as s, units};
 use sweepersim_engine::{
     host::{LiveRow, PhysicsRow},

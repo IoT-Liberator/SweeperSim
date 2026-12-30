@@ -59,9 +59,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   let scenes: SceneLibrary
 
   @Published var screen = RobotScreen.simulation
-  @Published var inspectorShown = true
-  /// The page of the inspector's window.
-  @Published var inspectorPage = "motors"
+  @Published var columnShown = true
+  /// The page of the details window.
+  @Published var detailsPage = "motors"
   @Published var showSettings = false
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
   @Published var benchStepTicks: UInt64 = 1

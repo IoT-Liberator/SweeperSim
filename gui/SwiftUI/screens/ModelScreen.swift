@@ -121,7 +121,7 @@ struct ModelScreen: View {
         state.camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
       }
     }
-    OpenInspector(ui: ui, page: "chassis", title: L.menuInspect)
+    OpenDetails(ui: ui, page: "chassis", title: L.menuInspect)
   }
 
   /// The preview's brush switches, or how fast the run's brushes turn and,

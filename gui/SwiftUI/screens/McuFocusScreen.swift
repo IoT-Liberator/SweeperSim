@@ -130,7 +130,7 @@ private struct CpuColumn: View {
             Text(L.mcuNoRegisters).font(.callout).foregroundStyle(.secondary)
           }
         }
-        OpenInspector(ui: ui, page: "processors", title: "\(L.inspectorFull)  ›")
+        OpenDetails(ui: ui, page: "processors", title: "\(L.inspectorFull)  ›")
         peripherals
         Menu(L.latestExport) { ExportButtons(run: run) }.fixedSize()
       }

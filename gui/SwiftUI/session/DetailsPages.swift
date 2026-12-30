@@ -33,9 +33,9 @@ struct Electrical {
   }
 }
 
-/// The text of the inspector's pages, as `gui/shared/src/inspector.rs` has them
+/// The text of the details window's pages, as `gui/shared/src/inspector.rs` has them
 /// for the other apps; `data/inspector-sample.json` holds both to the same pages.
-enum InspectorPages {
+enum DetailsPages {
   private static func padded(_ text: String, _ width: Int) -> String {
     text + String(repeating: " ", count: max(0, width - text.count))
   }

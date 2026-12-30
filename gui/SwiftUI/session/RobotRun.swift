@@ -156,9 +156,9 @@ final class RobotRun {
     return told
   }
 
-  /// The row the inspector reads: the run's newest, else the one it ended with.
+  /// The row the details window reads: the run's newest, else the one it ended with.
   /// An MCU alone is told where it stands by its own row.
-  var inspectorRow: RobotLiveV1? {
+  var newestRow: RobotLiveV1? {
     var row = snapshots?.live ?? lastRow
     guard isBench, let bench else { return row }
     if row == nil {
@@ -173,7 +173,7 @@ final class RobotRun {
     (row!.x, row!.y, row!.yaw) = bench.pose
     return row
   }
-  var inspectorTruth: BrushTruth { snapshots?.truth ?? lastTruth ?? BrushTruth() }
+  var newestTruth: BrushTruth { snapshots?.truth ?? lastTruth ?? BrushTruth() }
   /// Simulated seconds the run has reached.
   private(set) var virtualSeconds: Double?
   private(set) var phase = L.phaseReady
