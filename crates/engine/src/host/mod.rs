@@ -180,7 +180,7 @@ impl EngineHost {
         }
         existing(&config.scene.asset, "scene")?;
         let command = scene_command(&config.scene.asset, &config.scene.start)?;
-        let mut spec = crate::library_runner::engine::SceneSpec::parse(&command)
+        let mut spec = crate::scene::command::SceneSpec::parse(&command)
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
         seat(&mut spec, robot, &config.scene.start)?;
         let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
@@ -274,7 +274,7 @@ impl EngineHost {
         config: &SessionConfig,
         robot: Arc<Robot>,
         mode: RunMode,
-        spec: crate::library_runner::engine::SceneSpec,
+        spec: crate::scene::command::SceneSpec,
         scene_state: Arc<SceneState>,
         start: Pose,
         robot_map: MapRequest,
@@ -357,7 +357,7 @@ impl EngineHost {
         config: &SessionConfig,
         robot: Arc<Robot>,
         mode: RunMode,
-        spec: crate::library_runner::engine::SceneSpec,
+        spec: crate::scene::command::SceneSpec,
         scene: String,
         start: Pose,
         scene_state: Arc<SceneState>,

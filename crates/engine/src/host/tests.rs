@@ -89,7 +89,7 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
         let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
         Setup {
             processors: Processors::Images { robot, images: BTreeMap::new(), seed: 0 },
-            scene: crate::library_runner::engine::SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap(),
+            scene: crate::scene::command::SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap(),
             end: None,
             sample_ms: 1,
             scene_state: Arc::new(SceneState { revision: 0, config }),
@@ -857,7 +857,7 @@ fn a_robot_is_offered_only_the_parts_it_can_lose() {
 #[test]
 fn a_robot_with_a_station_of_its_own_starts_seated_unless_it_is_placed() {
     let scene = |ground: &str| {
-        let mut spec = crate::library_runner::engine::SceneSpec::parse("lidar 1 1 1 0.5 0.5 0 .").unwrap();
+        let mut spec = crate::scene::command::SceneSpec::parse("lidar 1 1 1 0.5 0.5 0 .").unwrap();
         if ground == "station" {
             spec.ground.dock = crate::dock::fixture([1., 2., 0.]).dock;
         }
@@ -884,7 +884,7 @@ fn the_k10_has_room_seated_in_the_default_house() {
     let house = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
     let robot = std::sync::Arc::new(crate::description::resolve_value("switchbot_k10_plus").unwrap().robot);
     let command = crate::scene::json::scene_file(&house).unwrap();
-    let mut spec = crate::library_runner::engine::SceneSpec::parse(&command).unwrap();
+    let mut spec = crate::scene::command::SceneSpec::parse(&command).unwrap();
     seat(&mut spec, &robot, &StartPose::Dock).unwrap();
     let surveyed = crate::world::World::new(robot.clone()).survey(0, &spec.room()).unwrap();
     assert!(surveyed.has_place_for(&robot));

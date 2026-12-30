@@ -7,7 +7,7 @@ use crate::processor::allwinner_r16::AP_CLOCK;
 use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},
-    library_runner::engine::SceneSpec,
+    scene::command::SceneSpec,
     observe::readouts::Readouts,
     sensors::lidar::Table,
     McuHalf, Options,

@@ -10,9 +10,7 @@ use crate::{
     world::{Timed, World},
 };
 use std::{
-    ffi::c_void,
-    path::{Path, PathBuf},
-    sync::mpsc::{self, RecvTimeoutError},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -24,10 +22,10 @@ pub(crate) const POSE_MS: u64 = 200;
 pub(crate) const CAP_KEY: usize = 3;
 
 pub use crate::pins::Sensors;
+use crate::scene::command::SceneSpec;
 use crate::pins;
 use crate::description::Role;
 use crate::library_runner::link::{Link, LinkConfig};
-use crate::library_runner::stuck_library;
 use crate::library_runner::recording::Tape;
 use std::sync::Arc;
 use crate::observe::readouts::Readouts;
@@ -82,175 +80,7 @@ impl LibrarySet {
     }
 }
 
-#[cfg(unix)]
-use std::{ffi::{c_char, CStr, CString}, os::unix::ffi::OsStrExt};
-
-#[cfg(unix)]
-#[cfg_attr(target_os = "linux", link(name = "dl"))]
-extern "C" {
-    fn dlopen(path: *const c_char, flags: i32) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlclose(handle: *mut c_void) -> i32;
-    fn dlerror() -> *const c_char;
-}
-
-#[cfg(unix)]
-fn loader_error() -> String {
-    unsafe {
-        let p = dlerror();
-        if p.is_null() {
-            "dynamic loader failure".into()
-        } else {
-            CStr::from_ptr(p).to_string_lossy().into_owned()
-        }
-    }
-}
-
-impl Library {
-    /// Load the file at `path`, which the user knows as `shown`; `refused` words
-    /// why the loader would not. A load that does not end within the limit of
-    /// [`stuck_library`] is left to its thread.
-    pub(crate) fn open(path: &Path, shown: &Path, refused: impl FnOnce(String) -> String) -> Result<Self, String> {
-        stuck_library::check()?;
-        // The wait below has a limit only on a thread that is ready.
-        stuck_library::ready_for_a_load();
-        let (done, loaded) = mpsc::channel();
-        let path = path.to_owned();
-        #[cfg(test)]
-        stuck_library::order::note("load");
-        std::thread::Builder::new()
-            .name("sweepersim-loader".into())
-            .spawn(move || done.send(Self::load(&path)))
-            .map_err(|e| e.to_string())?;
-        match loaded.recv_timeout(stuck_library::limit()) {
-            Ok(loaded) => loaded.map_err(refused),
-            Err(RecvTimeoutError::Timeout) => Err(stuck_library::declare_stuck_library(shown).to_owned()),
-            Err(RecvTimeoutError::Disconnected) => Err(refused("the loader thread ended".into())),
-        }
-    }
-}
-
-#[cfg(unix)]
-pub(crate) struct Library(*mut c_void);
-
-// SAFETY: a handle of the loader is good on any thread.
-#[cfg(unix)]
-unsafe impl Send for Library {}
-
-#[cfg(unix)]
-impl Library {
-    fn load(path: &Path) -> Result<Self, String> {
-        let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let name = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-        let handle = unsafe { dlopen(name.as_ptr(), 2) }; // RTLD_NOW | RTLD_LOCAL
-        if handle.is_null() {
-            Err(format!("{}: {}", path.display(), loader_error()))
-        } else {
-            Ok(Self(handle))
-        }
-    }
-
-    pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, String> {
-        unsafe {
-            dlerror();
-            let symbol = dlsym(self.0, name.as_ptr().cast());
-            if symbol.is_null() { Err(loader_error()) } else { Ok(symbol) }
-        }
-    }
-}
-
-#[cfg(windows)]
-pub(crate) struct Library(std::mem::ManuallyDrop<libloading::Library>);
-
-#[cfg(windows)]
-impl Library {
-    fn load(path: &Path) -> Result<Self, String> {
-        let path = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
-        // Only the libraries the user chose are loaded here.
-        unsafe { libloading::Library::new(&path) }.map(|library| Self(std::mem::ManuallyDrop::new(library)))
-            .map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, String> {
-        unsafe { self.0.get::<*mut c_void>(name) }.map(|s| *s)
-            .map_err(|e| format!("{}: {e}", String::from_utf8_lossy(name)))
-    }
-}
-
-impl Drop for Library {
-    fn drop(&mut self) {
-        if stuck_library::stuck_library().is_some() {
-            return;
-        }
-        #[cfg(unix)]
-        // SAFETY: the handle that load made, closed once.
-        unsafe {
-            dlclose(self.0);
-        }
-        #[cfg(windows)]
-        // SAFETY: dropped once, here.
-        unsafe {
-            std::mem::ManuallyDrop::drop(&mut self.0);
-        }
-    }
-}
-
 use crate::library_runner::{firmware::{self, Firmware, PORT_BYTES}, names::Sink};
-
-fn number<T: std::str::FromStr>(s: Option<&str>) -> Result<T, String> {
-    s.and_then(|s| s.parse().ok()).ok_or_else(|| "missing or invalid command argument".into())
-}
-
-fn finite(s: Option<&str>) -> Result<f64, String> {
-    let n: f64 = number(s)?;
-    if n.is_finite() { Ok(n) } else { Err("non-finite number".into()) }
-}
-
-/// The `lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH]
-/// [surface=PATH]` scene command.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SceneSpec {
-    pub width: usize,
-    pub height: usize,
-    pub cell: f64,
-    /// Start pose of the axle in scene metres and radians.
-    pub start: [f64; 3],
-    pub grid: String,
-    /// Step edge: floor to the right of A->B, within the tread, is missing.
-    pub edge: Option<[f64; 4]>,
-    /// Geometry beside the grid (see `ground`).
-    pub ground: crate::scene::geometry_files::GroundSpec,
-}
-
-impl SceneSpec {
-    pub(crate) fn room(&self) -> crate::world::Room<'_> {
-        crate::world::Room {
-            width: self.width,
-            height: self.height,
-            cell: self.cell,
-            at: self.start,
-            grid: &self.grid,
-            edge: self.edge,
-            ground: &self.ground,
-        }
-    }
-
-    pub(crate) fn parse(scene: &str) -> Result<Self, String> {
-        let (scene, ground) = crate::scene::geometry_files::GroundSpec::split(scene)?;
-        let mut words = scene.split_ascii_whitespace();
-        if words.next() != Some("lidar") { return Err("first stdin line must attach lidar".into()); }
-        let width: usize = number(words.next())?;
-        let height: usize = number(words.next())?;
-        let cell = finite(words.next())?;
-        let start = [finite(words.next())?, finite(words.next())?, finite(words.next())?];
-        let grid = words.next().ok_or("missing lidar grid")?.to_owned();
-        let edge = if let Some(ax) = words.next() {
-            Some([finite(Some(ax))?, finite(words.next())?, finite(words.next())?, finite(words.next())?])
-        } else { None };
-        if words.next().is_some() { return Err("extra lidar arguments".into()); }
-        Ok(Self { width, height, cell, start, grid, edge, ground })
-    }
-}
 
 /// The header of a recording: what a replay must know and what identifies
 /// the run.

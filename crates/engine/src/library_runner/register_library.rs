@@ -3,7 +3,7 @@
 //! emulated board and work on that processor's registers. They never see the
 //! world's body state, motor integration, map, or the other CPU's registers.
 use crate::messages::{Message, Term};
-use crate::library_runner::engine::Library;
+use crate::library_runner::dynamic_library::Library;
 pub use sweepersim_firmware::registers::{PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION};
 use sweepersim_firmware::registers::{RegisterBus, READY};
 use std::{

@@ -61,7 +61,7 @@ fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>)
 
 /// A robot with a station of its own starts a session seated on the scene's,
 /// unless the caller places it.
-pub(crate) fn seat(spec: &mut crate::library_runner::engine::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
+pub(crate) fn seat(spec: &mut crate::scene::command::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
     let at = spec.ground.dock.as_ref().filter(|_| matches!(start, StartPose::Dock)).map(|dock| dock.at);
     let seated = seated_start(robot.station, robot.contacts_ahead_m, at)
         .map_err(|detail| SessionError::InvalidArgument { detail })?;

@@ -2,6 +2,7 @@
 //! The static world a scene file describes: the walls of the occupancy grid
 //! as boxes, triangle meshes and floor relief.
 
+pub(crate) mod command;
 pub(crate) mod floor_relief;
 pub(crate) mod geometry_files;
 pub(crate) mod grid_boxes;

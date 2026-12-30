@@ -13,7 +13,7 @@ use crate::{
     observe::readouts::Readouts,
     processor::{Inspect, Inspected, Processor},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, RunningRobot, Setup},
-    library_runner::{engine::SceneSpec, names::changed},
+    library_runner::names::changed, scene::command::SceneSpec,
     physics::disturbances::Disturbance,
     robot_classes::roborock_s50::linux::{McuLines, Report},
     processor::allwinner_r16::AP_CLOCK,

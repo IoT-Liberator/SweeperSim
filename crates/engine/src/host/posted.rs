@@ -11,7 +11,7 @@ use super::{
     latest::Latest,
     rows::*,
 };
-use crate::{derived::{room_labels, PoseFit}, library_runner::engine::SceneSpec, sensors::lidar::Ray, tick};
+use crate::{derived::{room_labels, PoseFit}, scene::command::SceneSpec, sensors::lidar::Ray, tick};
 use std::sync::{
     atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
     Mutex, MutexGuard,

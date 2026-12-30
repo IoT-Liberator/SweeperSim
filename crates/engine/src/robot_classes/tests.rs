@@ -2,7 +2,7 @@
 use super::*;
 use super::roborock_s50::Options;
 use crate::{
-    library_runner::engine::{LibrarySet, SceneSpec},
+    library_runner::engine::LibrarySet, scene::command::SceneSpec,
     description::ImageKind,
     session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotId, SlotImage, StartPose},
 };

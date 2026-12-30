@@ -22,7 +22,7 @@ pub(crate) use library::clock as library_clock;
 pub(crate) const IMAGE_BUTTONS: [&str; 2] = ["start", "dock"];
 
 use crate::{
-    library_runner::engine::{LibrarySet, SceneSpec},
+    library_runner::engine::LibrarySet, scene::command::SceneSpec,
     observe::{readouts::Readouts, telemetry::Recorder},
     processor::{Inspect, Inspected},
     description::Robot,

@@ -4,7 +4,7 @@ use super::*;
 use crate::library_runner::firmware::test_library;
 use crate::{
     host::{AppSession, HostSettings, RecordInputs},
-    library_runner::engine::{Engine, LibrarySet, SceneSpec},
+    library_runner::engine::{Engine, LibrarySet}, scene::command::SceneSpec,
     session::{SlotId, SlotImage, VirtualDuration},
 };
 
