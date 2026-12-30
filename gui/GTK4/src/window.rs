@@ -695,6 +695,8 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     root.add_bottom_bar(&mobile);
     let notice = label("", "error");
     notice.set_wrap(true);
+    notice.set_margin_start(10);
+    notice.set_margin_end(10);
     notice.set_visible(false);
     root.add_top_bar(&notice);
     let body = gtk::Paned::builder()
@@ -710,6 +712,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     status.set_hexpand(true);
     status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let sync = label("", "caption-heading");
+    sync.set_visible(false);
     let foot = bx(H, 10);
     pad(&foot, 8);
     foot.append(&status);

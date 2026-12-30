@@ -148,8 +148,13 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
             detach(&own, &panel, button);
         }
     });
-    logic_header.append(&expand);
-    logic.append(&horizontal(&logic_header));
+    // Beside what scrolls, so that it is in sight in a narrow panel too.
+    let bar = bx(H, 4);
+    let choices = horizontal(&logic_header);
+    choices.set_hexpand(true);
+    bar.append(&choices);
+    bar.append(&expand);
+    logic.append(&bar);
 
     let lines = area(state, &s::analyzer_title(), |s, e, c, w, h| {
         draw::logic(c, e, w, h, s.review, s.span, s.mcu, s.linux, s.lane)
