@@ -7,6 +7,7 @@ license = "MIT OR Apache-2.0"
 description = "Models of the Rockchip RK3308 peripherals: clocks, pins, GPIO, UARTs, PWM, SARADC, I2C and SPI"
 
 [dependencies]
+sweepersim-cpu = { path = "../cpu" }
 sweepersim-error = { path = "../error" }
 
 [dev-dependencies]

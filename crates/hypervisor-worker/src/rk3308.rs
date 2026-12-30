@@ -7,7 +7,7 @@ use crate::machine::{Machine, Map};
 use std::sync::{Arc, Mutex, MutexGuard};
 use sweepersim_chip_rockchip_rk3308::{Rk3308, INTERRUPTS};
 use sweepersim_cpu::vcpu::Vcpu;
-use sweepersim_cpu::Bus;
+use sweepersim_cpu::{Bus, GuestRam};
 use sweepersim_error::Error;
 
 pub const RAM_BASE: u64 = 0;
@@ -80,8 +80,8 @@ impl Bus for ChipBus {
         self.chip().advance(ns);
     }
 
-    fn transfer(&mut self, base: u64, ram: &mut [u8]) {
-        self.chip().transfer(base, ram);
+    fn transfer(&mut self, ram: &mut GuestRam) {
+        self.chip().transfer(ram);
     }
 
     fn next_event(&self) -> Option<u64> {

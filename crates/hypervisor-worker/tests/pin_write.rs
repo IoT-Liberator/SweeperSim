@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Vcpu};
-use sweepersim_cpu::Bus;
+use sweepersim_cpu::{Bus, GuestRam};
 use sweepersim_error::Error;
 use sweepersim_hypervisor_worker::machine::Machine;
 use sweepersim_hypervisor_worker::rk3308;
@@ -119,7 +119,7 @@ impl Bus for Counted {
     fn advance(&mut self, _: u64) {
         self.note("advance");
     }
-    fn transfer(&mut self, _: u64, _: &mut [u8]) {
+    fn transfer(&mut self, _: &mut GuestRam) {
         self.note("transfer");
     }
     fn next_event(&self) -> Option<u64> {

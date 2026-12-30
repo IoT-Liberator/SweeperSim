@@ -6,9 +6,11 @@
 //! [`select`] decides which of the two serves a guest on this host.
 
 use sweepersim_error::Error;
+pub mod ram;
 pub mod select;
 pub mod vcpu;
 
+pub use ram::GuestRam;
 pub use select::{probe_host, select, Choice, Guest, Host, Selected};
 
 /// How far one `run` goes. An emulator counts the code it translates; a
@@ -40,9 +42,9 @@ pub trait Bus {
     }
     /// The guest's counter has reached `now`: do what fell due.
     fn advance(&mut self, _now: u64) {}
-    /// Let the devices that master the bus move what they were told to: `ram`
-    /// is the guest's memory at `base`. Called after writes and `advance`.
-    fn transfer(&mut self, _base: u64, _ram: &mut [u8]) {}
+    /// Let the devices that master the bus move what they were told to in the
+    /// guest's memory. Called after writes and `advance`.
+    fn transfer(&mut self, _ram: &mut GuestRam) {}
     /// The counter value at which a device next changes something by itself.
     fn next_event(&self) -> Option<u64> {
         None

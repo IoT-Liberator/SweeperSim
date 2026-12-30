@@ -1187,6 +1187,7 @@ dependencies = [
 name = "sweepersim-chip-rockchip-rk3308"
 version = "0.1.0"
 dependencies = [
+ "sweepersim-cpu",
  "sweepersim-error",
 ]
 

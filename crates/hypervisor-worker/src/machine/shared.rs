@@ -7,7 +7,7 @@ use crate::pl011::Pl011;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use sweepersim_cpu::vcpu::{Access, Kick, Reg, Vcpu};
-use sweepersim_cpu::Bus;
+use sweepersim_cpu::{Bus, GuestRam};
 use sweepersim_error::Error;
 use sweepersim_gic::Gic;
 
@@ -71,10 +71,10 @@ impl Devices {
     pub(super) fn transfer(&mut self) {
         if let Some(bus) = self.extra.as_mut() {
             let (host, len) = self.ram;
-            // SAFETY: the machine's RAM. CPUs may be writing it, as they may
-            // under a real bus master.
-            let ram = unsafe { std::slice::from_raw_parts_mut(host, len) };
-            bus.transfer(self.map.ram, ram);
+            // SAFETY: the machine's RAM, which outlives this call; a bus master
+            // only copies in and out of it, as the CPUs may write it meanwhile.
+            let mut ram = unsafe { GuestRam::from_raw(host, len, self.map.ram) };
+            bus.transfer(&mut ram);
         }
     }
 
