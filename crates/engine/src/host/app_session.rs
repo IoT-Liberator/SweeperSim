@@ -489,6 +489,8 @@ impl AppSession {
     /// untraced run, whether this one is traced or not. It is asked before the
     /// start, and closed by [`stop`](Self::stop).
     pub fn record_events(&self, out: Box<dyn Write + Send>) -> Result<(), Error> {
+        // A Stop from another thread closes the writer made here, or nothing is made.
+        let _one = lock(&self.stopping);
         if self.stop_asked() {
             return Ok(());
         }
@@ -529,26 +531,33 @@ impl AppSession {
         self.stop_asked.load(Ordering::Acquire)
     }
 
-    pub fn pause(&self) -> Result<(), Error> {
+    /// Ask the run for something, unless it has been asked to end: what an app
+    /// still says to it then is no fault, also when the Stop comes meanwhile.
+    fn unless_stopped(&self, ask: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
         if self.stop_asked() {
             return Ok(());
         }
-        let info = self.info()?;
-        if info.state == SessionState::Running {
-            self.session.pause(info.key, PauseCause::Requested).sentence()?;
-        }
-        Ok(())
+        ask().or_else(|why| if self.stop_asked() { Ok(()) } else { Err(why) })
+    }
+
+    pub fn pause(&self) -> Result<(), Error> {
+        self.unless_stopped(|| {
+            let info = self.info()?;
+            if info.state == SessionState::Running {
+                self.session.pause(info.key, PauseCause::Requested).sentence()?;
+            }
+            Ok(())
+        })
     }
 
     pub fn resume(&self) -> Result<(), Error> {
-        if self.stop_asked() {
-            return Ok(());
-        }
-        let info = self.info()?;
-        if info.state != SessionState::Running {
-            self.session.resume(info.key).sentence()?;
-        }
-        Ok(())
+        self.unless_stopped(|| {
+            let info = self.info()?;
+            if info.state != SessionState::Running {
+                self.session.resume(info.key).sentence()?;
+            }
+            Ok(())
+        })
     }
 
     /// Run until `milestone` comes, and pause there.
@@ -587,24 +596,25 @@ impl AppSession {
     }
 
     pub fn set_pace(&self, pace: Pace) -> Result<(), Error> {
-        let key = self.info()?.key;
-        self.session.set_pace(key, pace).sentence()
+        self.unless_stopped(|| {
+            let key = self.info()?.key;
+            self.session.set_pace(key, pace).sentence()
+        })
     }
 
     /// Tell the MCU's transfers, or stop telling them. Before the start it is
     /// kept and asked of the run once that stands: a session started as traced
     /// tells nothing of what an emulated Linux does.
     pub fn set_trace(&self, on: bool) -> Result<(), Error> {
-        if self.stop_asked() {
-            return Ok(());
-        }
-        let info = self.info()?;
-        if info.state == SessionState::Created {
-            self.trace_from_start.store(on, Ordering::Relaxed);
-            return Ok(());
-        }
-        self.session.configure_trace(info.key, on).sentence()?;
-        Ok(())
+        self.unless_stopped(|| {
+            let info = self.info()?;
+            if info.state == SessionState::Created {
+                self.trace_from_start.store(on, Ordering::Relaxed);
+                return Ok(());
+            }
+            self.session.configure_trace(info.key, on).sentence()?;
+            Ok(())
+        })
     }
 
     /// Tell the robot's own map every `period` seconds, or not at all.

@@ -60,7 +60,7 @@ extension RobotRun {
     input.seconds = virtualSeconds
     input.tick = isBench ? bench?.ticks : sample.map { mcuTicks(ns: $0.ns) }
     input.clock = board["clock"]
-    return FinishedRows.bundled?.run(input) ?? RunRows()
+    return AppWords.read(RunRows.self, "sync", input) ?? RunRows()
   }
 
   /// The counters of an emulated board, with what its drawings say beside them.
@@ -68,7 +68,7 @@ extension RobotRun {
     var input = RunInput()
     (input.board, input.lagging) = (hasBoard, syncLagging == true)
     (input.gap_ms, input.led, input.counters) = (syncGapMs, liveLedPwmPct, counters)
-    return FinishedRows.bundled?.run(input)?.counted ?? [:]
+    return AppWords.read(RunRows.self, "sync", input)?.counted ?? [:]
   }
 }
 
@@ -91,6 +91,6 @@ extension RobotMapModel {
     (input.rooms, input.path, input.time, input.pairs) = (rooms?.labels.count, path.count, time, pairCount)
     input.fit = fit.map { [$0.rms, $0.peak, $0.rotation] }
     input.pose = pose.flatMap { $0.valid ? [$0.x / 1000, $0.y / 1000] : nil }
-    return FinishedRows.bundled?.map(input) ?? MapRows()
+    return AppWords.read(MapRows.self, "map", input) ?? MapRows()
   }
 }

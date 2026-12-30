@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! How a function of `words.h` takes its arguments and answers.
+//! How a function of `words.h` or `app.h` takes its arguments and answers.
 use serde_json::Value;
 use std::{
     ffi::{c_char, c_void, CStr},

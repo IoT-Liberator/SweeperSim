@@ -39,6 +39,16 @@ struct RunChoice: Decodable, Equatable {
   let power: Bool
   /// Counts the choices that differ from the ones before.
   let revision: UInt64
+
+  private enum CodingKeys: String, CodingKey {
+    case robot, board, linux, bench, power, revision
+    case localMcu = "local_mcu"
+    case motorController = "motor_controller"
+    case logicAnalyzer = "logic_analyzer"
+    case robotMap = "robot_map"
+    case consoleInput = "console_input"
+    case mcuFile = "mcu_file"
+  }
 }
 
 /// The draft of the session screen, as it is to be drawn.
@@ -76,4 +86,13 @@ struct SetupForm: Decodable, Equatable {
   let power: Bool
   /// Why a run cannot start.
   let refusal: String?
+
+  private enum CodingKeys: String, CodingKey {
+    case robots, robot, rows, files, board, bench, record, power, refusal
+    case goneRobot = "gone_robot"
+    case librariesOnly = "libraries_only"
+    case wholeRobot = "whole_robot"
+    case mapSaving = "map_saving"
+    case libraryBoard = "library_board"
+  }
 }

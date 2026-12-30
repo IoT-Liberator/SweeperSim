@@ -109,9 +109,7 @@ extension SessionChecks {
     try await until { commanded(run.bench, 0, 0) }
     precondition(run.paused)
     // No live sample from a standalone bench: the readings come from its reply.
-    let readings = RobotReadings(
-      words: FinishedRows(runtime), running: true, sample: nil, bench: run.bench, imuBus: "SPI2",
-      dataReady: true, lidar: true)
+    let readings = run.readings(sample: nil)
     precondition(readings.tiles.allSatisfy { $0.value != nil })
     precondition(readings.bumperContact == 0)
 

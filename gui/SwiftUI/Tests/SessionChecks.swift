@@ -21,7 +21,7 @@ struct SessionChecks {
         // Nothing is remembered between checks but where one says so.
         preferences: nil)
       checkRobotLive()
-      try checkFinishedRows(runtime: viewLibrary)
+      try await checkFinishedRows(runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
       try await checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)

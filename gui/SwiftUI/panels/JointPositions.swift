@@ -4,6 +4,7 @@ import SwiftUI
 /// The right column's section beside 3D Model and Physics: where each joint
 /// stands at the Physics screen's cursor, the text equivalent of the 3D view.
 struct JointPositions: View {
+  let run: RobotRun
   @ObservedObject var history: PhysicsHistory
   @ObservedObject var view: PhysicsViewState
   let lidar: Bool
@@ -12,7 +13,7 @@ struct JointPositions: View {
     VStack(alignment: .leading, spacing: 6) {
       PanelHeader(title: L.inspectorPageChassis) { EmptyView() }
       if let s = view.cursor.flatMap(history.sample(at:)) ?? history.latest {
-        let joints = FinishedRows.bundled?.joints(s, lidar: lidar) ?? Joints()
+        let joints = run.joints(at: s.ticks, lidar: lidar)
         VStack(alignment: .leading, spacing: 2) {
           Text("T+\(Units.fixed(Double(s.ticks) / 72_000_000, 4)) s")
           Text(held)

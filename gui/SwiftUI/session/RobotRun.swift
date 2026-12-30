@@ -59,7 +59,7 @@ final class RobotRun {
   /// Take the choices the session screen has applied. A running session keeps
   /// its own.
   func takeChoice() {
-    guard !running, let next = handle.read(RunChoice.self, "chosen", plain: false), next != chosen else { return }
+    guard !running, let next = handle.read(RunChoice.self, "chosen"), next != chosen else { return }
     let robotChanged = next.robot != chosen.robot
     // A stopped bench's last state belongs to the choices it ran with.
     if robotChanged || bench != nil { clear() }
@@ -71,7 +71,7 @@ final class RobotRun {
     }
   }
   /// The session screen's draft, as it is to be drawn.
-  var form: SetupForm? { handle.read(SetupForm.self, "form", plain: false) }
+  var form: SetupForm? { handle.read(SetupForm.self, "form") }
   /// Change it (`app.h`: "form"); the sentence of a refusal is thrown.
   func changeForm(_ change: Any) throws { try handle.act(["form": change]) }
   var linuxConsole = ShownConsole()
@@ -150,8 +150,6 @@ final class RobotRun {
   var traceGaps = TraceGaps()
   /// Transfers received so far; changes whenever the lists grew.
   var mcuTransfers = 0
-  /// Those of each channel since the start, by its number.
-  @ObservationIgnored var transferCounts = [UInt64](repeating: 0, count: Int(SWEEPERSIM_APP_CHANNELS))
 
   /// The newest `limit` transfers of a channel up to a tick, and how many
   /// there are up to it.
@@ -180,10 +178,6 @@ final class RobotRun {
   var newestTransferTick: UInt64 {
     Channel.allCases.compactMap { transfers($0, upTo: .max, limit: 1).rows.last?.tick }.max() ?? 0
   }
-  /// The IMU reads so far, zero unless the run was recorded throughout. Reading
-  /// it follows nothing: it is for a view that the live sample rebuilds.
-  var imuReads: Int { traceGaps.isEmpty ? Int(transferCounts[Channel.drdy.rawValue]) : 0 }
-
   /// The robot's own map, as its application believes it.
   var robotMap = RobotMapModel() {
     didSet { robotMapRevision += 1 }
@@ -260,7 +254,7 @@ final class RobotRun {
     let named = RobotCatalog.modelChoice(
       arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
     let handle = try await AppHandle.open(try places ?? .current(), robot: named, bundled: bundled)
-    guard let chosen = handle.read(RunChoice.self, "chosen", plain: false) else {
+    guard let chosen = handle.read(RunChoice.self, "chosen") else {
       throw AppRefusal(L.errorIncompleteApp)
     }
     // A description of the user's own is read off the thread that draws.
@@ -308,7 +302,6 @@ final class RobotRun {
     clearCloud()
     scanner = nil
     mcuTransfers = 0
-    transferCounts = transferCounts.map { _ in 0 }
     traceGaps = TraceGaps()
     physics.clear()
     brushes.clear()

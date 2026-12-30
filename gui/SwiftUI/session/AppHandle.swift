@@ -51,8 +51,12 @@ private struct AppCalls: Sendable {
   typealias Free = @convention(c) (OpaquePointer) -> Void
   typealias Job = @convention(c) (OpaquePointer, UnsafePointer<CChar>) -> OpaquePointer?
   typealias Finish = @convention(c) (OpaquePointer, Write, UnsafeMutableRawPointer?) -> Int32
+  typealias Read = @convention(c) (OpaquePointer?, UnsafePointer<CChar>, Write, UnsafeMutableRawPointer?) -> Int32
+  typealias Diagram = @convention(c) (
+    OpaquePointer?, UnsafePointer<CChar>, McuMeasure, UnsafeMutableRawPointer?, Write, UnsafeMutableRawPointer?
+  ) -> Int32
 
-  let open: Open, poll: Poll, act: Told, rows: Rows, transfers: Transfers, read: Told
+  let open: Open, poll: Poll, act: Told, rows: Rows, transfers: Transfers, read: Read, diagram: Diagram
   let view: Pointer, watch: Pointer, truth: Truth, watchFree: Free, job: Job, finish: Finish, free: Free
 
   init(library: URL) throws {
@@ -69,7 +73,8 @@ private struct AppCalls: Sendable {
     act = try symbol("sweepersim_app_do_v1", Told.self)
     rows = try symbol("sweepersim_app_rows_v1", Rows.self)
     transfers = try symbol("sweepersim_app_transfers_v1", Transfers.self)
-    read = try symbol("sweepersim_app_read_v1", Told.self)
+    read = try symbol("sweepersim_app_read_v1", Read.self)
+    diagram = try symbol("sweepersim_app_diagram_v1", Diagram.self)
     view = try symbol("sweepersim_app_view_v1", Pointer.self)
     watch = try symbol("sweepersim_app_watch_v1", Pointer.self)
     truth = try symbol("sweepersim_watch_truth_v1", Truth.self)
@@ -97,7 +102,7 @@ private struct AppCalls: Sendable {
 /// on too. It belongs to the main thread, and none of its calls waits.
 @MainActor final class AppHandle {
   private let calls: AppCalls
-  private var handle: OpaquePointer?
+  fileprivate var handle: OpaquePointer?
 
   private struct Opened: @unchecked Sendable {
     let calls: AppCalls
@@ -158,16 +163,9 @@ private struct AppCalls: Sendable {
     guard status == 0 else { throw AppRefusal(String(decoding: why, as: UTF8.self)) }
   }
 
-  /// `plain`: the keys are taken as they are spelled.
-  func read<T: Decodable>(_ type: T.Type, _ what: Any, plain: Bool = true) -> T? {
-    guard let handle, let json = try? JSONSerialization.data(withJSONObject: what, options: .fragmentsAllowed)
-    else { return nil }
-    let (status, said) = AppCalls.answer { out, user in
-      String(decoding: json, as: UTF8.self).withCString { calls.read(handle, $0, out, user) }
-    }
-    let decoder = JSONDecoder()
-    if !plain { decoder.keyDecodingStrategy = .convertFromSnakeCase }
-    return status == 0 ? try? decoder.decode(type, from: said) : nil
+  /// Nil once the handle is closed, or for a refusal.
+  func read<T: Decodable>(_ type: T.Type, _ what: some Encodable) -> T? {
+    handle.flatMap { AppWords.read(type, what, of: $0) }
   }
 
   /// A copy of the rows of `kind` from the index `from` on, `Row` being the
@@ -210,6 +208,49 @@ private struct AppCalls: Sendable {
     else { return nil }
     let job = String(decoding: json, as: UTF8.self).withCString { calls.job(handle, $0) }
     return job.map { AppJob(calls: calls, job: $0) }
+  }
+}
+
+/// The advance width of a text of the diagram: the text, its size and its role.
+typealias McuMeasure = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, Double, UInt32) -> Double
+
+/// What the library words (`sweepersim_app_read_v1`), asked by name. Without a
+/// handle there is no run: what is worded before the first one needs none.
+enum AppWords {
+  private static let calls = RobotCatalog.library.flatMap { try? AppCalls(library: $0) }
+
+  /// The words called `name`, of what `ask` holds, before the first run.
+  static func read<T: Decodable, Ask: Encodable>(_ type: T.Type, _ name: String, _ ask: Ask) -> T? {
+    read(type, [name: ask], of: nil as OpaquePointer?)
+  }
+
+  /// The same of the run that `ask` numbers.
+  @MainActor static func read<T: Decodable, Ask: Encodable>(
+    _ type: T.Type, _ name: String, _ ask: Ask, of app: AppHandle?
+  ) -> T? {
+    read(type, [name: ask], of: app?.handle)
+  }
+
+  /// The MCU's diagram with its texts fitted by `measure`.
+  @MainActor static func diagram<T: Decodable>(
+    _ type: T.Type, _ ask: some Encodable, measure: McuMeasure, of app: AppHandle?
+  ) -> T? {
+    answer(type, ask) { calls, json, out, user in calls.diagram(app?.handle, json, measure, nil, out, user) }
+  }
+
+  fileprivate static func read<T: Decodable>(_ type: T.Type, _ what: some Encodable, of handle: OpaquePointer?) -> T? {
+    answer(type, what) { calls, json, out, user in calls.read(handle, json, out, user) }
+  }
+
+  private static func answer<T: Decodable>(
+    _ type: T.Type, _ what: some Encodable,
+    _ call: (AppCalls, UnsafePointer<CChar>, AppCalls.Write, UnsafeMutableRawPointer) -> Int32
+  ) -> T? {
+    guard let calls, let json = try? JSONEncoder().encode(what) else { return nil }
+    let (status, said) = AppCalls.answer { out, user in
+      String(decoding: json, as: UTF8.self).withCString { call(calls, $0, out, user) }
+    }
+    return status == 0 ? try? JSONDecoder().decode(type, from: said) : nil
   }
 }
 

@@ -17,6 +17,11 @@ private struct Said: Decodable {
   let parts: Parts?
 }
 
+private struct ConsoleAsk: Encodable {
+  let linux: Bool
+  let after: Int
+}
+
 /// Takes in what the session has: the state of each poll, and the rows and
 /// words whose revisions it moved.
 extension RobotRun {
@@ -196,8 +201,7 @@ extension RobotRun {
       let rows = handle.rows(SWEEPERSIM_APP_GAPS, as: sweepersim_app_gap.self)
       set(\.traceGaps, TraceGaps(gaps: rows.map { .init(from: $0.from, to: $0.to == .max ? nil : $0.to) }))
     }
-    transferCounts = rowArray(state.transfers)
-    set(\.mcuTransfers, Int(transferCounts.reduce(0, +)))
+    set(\.mcuTransfers, Int(rowArray(state.transfers, of: UInt64.self).reduce(0, +)))
     if state.physics_revision != taken.physics_revision || state.samples_lost != taken.samples_lost
       || state.events_lost != taken.events_lost
     {
@@ -234,7 +238,7 @@ extension RobotRun {
 
   private func takeConsole(_ handle: AppHandle, _ path: ReferenceWritableKeyPath<RobotRun, ShownConsole>, linux: Bool) {
     let after = self[keyPath: path].ended
-    guard let news = handle.read(ConsoleNews.self, ["console": ["linux": linux, "after": after]]),
+    guard let news = AppWords.read(ConsoleNews.self, "console", ConsoleAsk(linux: linux, after: after), of: handle),
       self[keyPath: path].differs(from: news)
     else { return }
     self[keyPath: path].take(news)

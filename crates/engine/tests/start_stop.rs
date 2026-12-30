@@ -59,6 +59,7 @@ fn stops_a_start(session: AppSession, what: &str, wait_until_told: bool) {
     // What an app still says to a stopped run is no fault of its.
     session.resume().unwrap();
     session.set_trace(true).unwrap();
+    session.set_pace(Pace::RealTime).unwrap();
     assert_eq!(session.stop().unwrap().state, SessionState::Failed);
 }
 
