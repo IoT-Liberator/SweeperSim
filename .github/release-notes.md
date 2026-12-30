@@ -16,6 +16,8 @@
 - Linux: the last line of a console could be cut in half, and changed numbers left marks behind.
 - `sweepersim run --output` no longer keeps up to 256 MB of events it has already written.
 - The point cloud is green in all three apps.
+- A run no longer falls to less than half its speed over a finely cut floor, such as the House's Bedroom.
+- The demo firmware backs the K10+ onto its station; it used to drive at it nose first and give up.
 
 ## Changes to know before you upgrade
 
