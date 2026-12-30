@@ -504,7 +504,9 @@ impl Robot {
     /// One of the names of `signals` and `ports`.
     fn text(&self, name: *const c_char) -> String {
         // SAFETY: every name there points into `_strings`, which lives with `self`.
-        unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned()
     }
 }
 

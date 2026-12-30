@@ -20,14 +20,20 @@ impl Drop for Program {
 pub fn worker() -> Program {
     let built = PathBuf::from(env!("CARGO_BIN_EXE_sweepersim-hypervisor-worker"));
     if !cfg!(target_os = "macos") {
-        return Program { path: built, signed_copy: false };
+        return Program {
+            path: built,
+            signed_copy: false,
+        };
     }
     let signed = built.with_file_name(format!(
         "sweepersim-hypervisor-worker-signed-{}",
         std::process::id()
     ));
     std::fs::copy(&built, &signed).unwrap();
-    let program = Program { path: signed, signed_copy: true };
+    let program = Program {
+        path: signed,
+        signed_copy: true,
+    };
     let entitlements = concat!(env!("CARGO_MANIFEST_DIR"), "/entitlements.plist");
     let ran = std::process::Command::new("codesign")
         .args(["--force", "--sign", "-", "--entitlements", entitlements])

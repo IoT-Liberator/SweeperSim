@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Whether two recordings are whole, and where they first differ.
 use crate::rows::Run;
-use sweepersim_firmware::recording::Recording;
 use std::{fs, path::Path};
+use sweepersim_firmware::recording::Recording;
 
 /// The logged status lines that carry host times beside what must be the same.
 const STATUS: [&str; 3] = ["CPU ", "IPC ", "SYNC "];
@@ -132,7 +132,13 @@ mod tests {
 
     #[test]
     fn an_input_recording_is_whole_only_with_its_end() {
-        let run = Run { name: "r".into(), program: "p".into(), args: Vec::new(), files: &["rec"], last: "" };
+        let run = Run {
+            name: "r".into(),
+            program: "p".into(),
+            args: Vec::new(),
+            files: &["rec"],
+            last: "",
+        };
         // The start, an empty header, one step, then the end after one step.
         let mut bytes = [&MAGIC[..], &VERSION.to_le_bytes(), &0u32.to_le_bytes()].concat();
         bytes.extend([1, 0, 0, 1, 0]);
