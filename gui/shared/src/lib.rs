@@ -61,7 +61,8 @@ pub use opened_file::OpenedFile;
 pub use opening::{standing, Opened, Opening, StandingWords};
 use paths::{beside, examples};
 pub use paths::{
-    check_output, example, library, notices, output, root, set_places, viewer, Places, Recordings,
+    check_output, example, library, notices, output, present, root, set_places, viewer, Places,
+    Recordings,
 };
 pub(crate) use paths::{libraries, places};
 pub use reading::Watch;

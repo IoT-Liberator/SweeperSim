@@ -83,6 +83,15 @@ pub fn viewer() -> PathBuf {
     };
     folder.join("telemetry-view.html")
 }
+/// `file`, which a program of the desktop is to open, or that it is not there.
+/// It looks at the disk: not for the window's thread.
+pub fn present(file: PathBuf) -> Result<PathBuf, String> {
+    if file.is_file() {
+        Ok(file)
+    } else {
+        Err(crate::strings::error_missing_file(&file.display().to_string()))
+    }
+}
 /// The third-party notices of the program.
 pub fn notices() -> PathBuf {
     notices_of(&root())
@@ -188,6 +197,15 @@ pub(crate) fn beside(folder: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_is_not_there_is_named() {
+        let lost = PathBuf::from("no-such-folder/page.html");
+        let why = present(lost.clone()).unwrap_err();
+        assert!(why.contains("page.html"), "{why}");
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert_eq!(present(manifest.clone()), Ok(manifest));
+    }
 
     #[test]
     fn the_notices_are_found_where_each_package_puts_them() {

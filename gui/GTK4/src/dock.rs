@@ -3,6 +3,7 @@
 
 use crate::draw;
 use crate::widgets::{
+    told,
     area, button, bx, check_button, combo, console, flex, horizontal, icon_button, label, pad,
     scroll, slider, strs, Pane,
 };
@@ -50,7 +51,7 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
         gtk::FileLauncher::new(Some(&gtk::gio::File::for_path(path))).open_containing_folder(
             window.as_ref(),
             gtk::gio::Cancellable::NONE,
-            |_| {},
+            told(&st),
         );
     });
     linux.head.append(&log_file);
