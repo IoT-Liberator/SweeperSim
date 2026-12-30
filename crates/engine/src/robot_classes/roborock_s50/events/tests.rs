@@ -130,3 +130,11 @@ fn mcu_events_carry_their_own_time() {
     let unknown = p.read(heard, &Report::McuConsole { text: "boot".into(), at: None });
     assert_eq!(stamp(&unknown.events), (VirtualTime(0), StampTiming::NotBefore));
 }
+
+/// What a chip says about itself is the run's to show, under its processor.
+#[test]
+fn the_motion_chip_s_notice_is_told_as_its_own() {
+    let events = reader().read(0, &Report::McuNotice("BMI160 range unsupported.".into())).events;
+    assert_eq!(events[0].event, Event::Log("BMI160 range unsupported.".into()));
+    assert_eq!(events[0].slot, Some(crate::session::SlotId("mcu".into())));
+}

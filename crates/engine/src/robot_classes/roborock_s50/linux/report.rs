@@ -63,6 +63,8 @@ pub(crate) enum Report {
     MapRead(Box<super::MapRead>),
     /// What a chip says about itself.
     Notice(String),
+    /// The motion processor's chip says something about itself.
+    McuNotice(String),
     ScannerTotals { sent: u64, skipped: u64, rays: u64 },
     ExploreOk,
     ExploreUnresolved(Option<String>),

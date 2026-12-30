@@ -94,6 +94,8 @@ pub(crate) struct McuHalf {
     pub(crate) ap_idle: Option<bool>,
     pub(crate) happened: Vec<Happened>,
     pub(crate) resets: Vec<(u64, &'static str)>,
+    /// Lines the chip said about itself that nobody has been told yet.
+    pub(crate) notices: Vec<String>,
     /// Every reset the firmware has asked for.
     pub(crate) reset_count: u64,
     pub(crate) rx_inactive: usize,
@@ -156,6 +158,7 @@ impl McuHalf {
             ap_idle: Default::default(),
             happened: Default::default(),
             resets: Default::default(),
+            notices: Default::default(),
             reset_count: 0,
             rx_inactive: Default::default(),
             chip,
@@ -394,7 +397,8 @@ impl McuHalf {
                     }
                 }
                 Happened::Transfer { .. } => {}
-                Happened::Pin { .. } | Happened::BusState { .. } | Happened::Notice { .. } => {
+                Happened::Notice { line, .. } => self.notices.push(line),
+                Happened::Pin { .. } | Happened::BusState { .. } => {
                     unreachable!("the F103 reports no such thing")
                 },
             }

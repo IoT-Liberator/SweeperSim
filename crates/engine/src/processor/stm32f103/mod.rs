@@ -61,6 +61,8 @@ pub(crate) struct F103 {
     now: u64,
     until: u64,
     events: Vec<VmEvent>,
+    /// What the chip's circuits have to tell, until the next slice ends.
+    notice: Option<&'static str>,
 }
 
 impl Default for F103 {
@@ -74,6 +76,7 @@ impl Default for F103 {
             now: 0,
             until: 0,
             events: Vec::new(),
+            notice: None,
         }
     }
 }
@@ -145,6 +148,7 @@ impl Processor for F103 {
     }
 
     fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
+        out.extend(self.notice.take().map(|line| Happened::Notice { line: line.into(), ends: None }));
         if self.until <= self.now {
             return Ok(self.now);
         }

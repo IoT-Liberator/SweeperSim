@@ -233,6 +233,10 @@ impl Reader {
                 let log = self.log(report);
                 out.events.push(Happening { slot: slot_of("ap.", &self.slots), ..log });
             }
+            Report::McuNotice(_) => {
+                let log = self.log(report);
+                out.events.push(Happening { slot: slot_of("mcu.", &self.slots), ..log });
+            }
             Report::Setup(_)
             | Report::Milestone(_)
             | Report::McuReadyAfterReset { .. }

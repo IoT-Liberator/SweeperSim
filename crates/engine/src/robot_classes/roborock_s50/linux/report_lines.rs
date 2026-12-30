@@ -31,7 +31,8 @@ pub(crate) fn line(report: &Report) -> String {
         Report::Setup(line)
         | Report::Milestone(line)
         | Report::RobotMap(line)
-        | Report::Notice(line) => line.clone(),
+        | Report::Notice(line)
+        | Report::McuNotice(line) => line.clone(),
         // Told as values only.
         Report::MapRead(_) => String::new(),
         Report::Console(text) => format!("UART0 {text}"),

@@ -339,6 +339,9 @@ impl Alone {
             let report = Report::McuEvents { rows, epochs: Some((0, 0)) };
             out.extend(self.reader.read(ap_ticks, &report).events);
         }
+        for line in std::mem::take(&mut half.notices) {
+            out.extend(self.reader.read(ap_ticks, &Report::McuNotice(line)).events);
+        }
         if std::mem::take(&mut half.gave_up) {
             out.push(Happening::at(VirtualTime(tick::ns(half.ticks)), Event::Log(mcu::UNANSWERED.into())));
         }

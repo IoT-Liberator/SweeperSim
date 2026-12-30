@@ -264,7 +264,7 @@ impl F103 {
                     continue;
                 }
                 if !*range_warned && !part.nominal_ranges(since) && part.rate(since).is_some() {
-                    eprintln!("BMI160 range unsupported. Simulated readings remain at ±2 g and ±2000 deg/s.");
+                    self.notice = Some("BMI160 range unsupported. Simulated readings remain at ±2 g and ±2000 deg/s.");
                     *range_warned = true;
                 }
                 part.advance(now, since);
