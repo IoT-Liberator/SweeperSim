@@ -32,7 +32,6 @@ pub struct Settings {
     pub linux_library: bool,
     /// The robot's "Map saving" setting on its fresh data partition; off
     /// unless asked for.
-    #[serde(skip)]
     pub map_saving: bool,
     /// One firmware library that is the whole robot, in place of `mcu` and
     /// `nav`.

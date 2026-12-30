@@ -476,6 +476,21 @@ fn what_was_chosen_for_a_robot_stands_in_the_form_and_starts_nothing() {
 }
 
 #[test]
+fn saved_board_paths_keep_map_saving() {
+    let dir = Scratch::new();
+    let cfg = in_room(Settings {
+        linux_library: true,
+        nav: built("s50_ap_registers"),
+        mcu: built("s50_mcu_registers"),
+        map_saving: true,
+        ..Settings::default()
+    });
+    let file = Settings::board_file(&dir.0);
+    cfg.save(&file).unwrap();
+    assert!(Settings::load_board(&file).unwrap().map_saving);
+}
+
+#[test]
 fn the_time_follows_every_step() {
     let mut s = Session::start(libraries()).unwrap();
     wait(&mut s, |s| s.live.sequence > 0);
