@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A [`Report`] as a line, for the events that log one.
 
-use super::{python_bool, Report, Scanner, MCU_BOOT};
+use super::{Report, Scanner, MCU_BOOT};
 use crate::{
     tick,
 };
@@ -198,13 +198,19 @@ pub(crate) fn line(report: &Report) -> String {
              ap_waited={ap_waited_s:.3}s mcu_host={mcu_host_s:.3}s"
         ),
         Report::Key { key, acknowledged } => format!("CONTROL_KEY key={key} ack={acknowledged}"),
-        Report::Uart0Queued { count, .. } => format!("CONTROL_UART0 queued={count}"),
+        Report::Uart0Queued { count } => format!("CONTROL_UART0 queued={count}"),
         Report::Uart0Drained => "CONTROL_UART0 drained".into(),
-        Report::Refused { why, .. } => format!("CONTROL_ERROR {why}"),
+        Report::Refused { why } => format!("CONTROL_ERROR {why}"),
     }
 }
 
-/// Write `report` as its line, in one write: the reader may be a callback into
-/// another runtime.
+fn python_bool(value: bool) -> &'static str {
+    if value {
+        "True"
+    } else {
+        "False"
+    }
+}
+
 #[cfg(test)]
 mod tests;

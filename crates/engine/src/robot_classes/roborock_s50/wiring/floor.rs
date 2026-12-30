@@ -31,16 +31,16 @@ pub(crate) struct Floor {
 
 /// The order in which the board's view and the firmware interface give the
 /// floor receivers.
-const SLOTS: [&str; 4] = ["cliff_front_left", "cliff_front_right", "cliff_side_left", "cliff_side_right"];
+const RECEIVERS: [&str; 4] = ["cliff_front_left", "cliff_front_right", "cliff_side_left", "cliff_side_right"];
 
 /// The sensor, counted in the description's order, of each of those four.
-pub(crate) fn slots(robot: &Robot) -> [Option<usize>; 4] {
-    SLOTS.map(|name| robot.floor_sensors().position(|s| s.name == name))
+pub(crate) fn receivers(robot: &Robot) -> [Option<usize>; 4] {
+    RECEIVERS.map(|name| robot.floor_sensors().position(|s| s.name == name))
 }
 
 /// What stands at the four receivers' pins, where anything has been put there.
 pub(crate) fn readings(chip: &dyn Processor, pinout: &Pinout, robot: &Robot) -> [Option<u16>; 4] {
-    slots(robot).map(|sensor| match chip.get(pinout.floor[sensor?]) {
+    receivers(robot).map(|sensor| match chip.get(pinout.floor[sensor?]) {
         Value::Share(share) => Some(code(share)),
         _ => None,
     })

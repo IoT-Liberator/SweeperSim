@@ -31,7 +31,7 @@ use crate::processor::stm32f103::FLASH_SIZE;
 use crate::processor::stm32f103::FLASH;
 #[cfg(test)]
 pub(crate) const USART2: u32 = 0x4000_4400;
-// CPU accounting is approximate.
+/// One character on the serial link, in ticks.
 pub(crate) const CHAR_TICKS: u64 = 10 * tick::PER_SECOND / 1_152_000;
 pub(crate) const VERSION_BURST: usize = 4 * VERSION_REQUEST.len();
 /// The stand-in for the Linux processor asks for the version again after this

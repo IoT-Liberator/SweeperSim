@@ -65,7 +65,7 @@ fn signal(id: &str, value: f64) -> Event {
 
 /// What the events of one tick are compared with and gathered in.
 #[derive(Default)]
-struct Told {
+struct EventMemory {
     keys: u32,
     bumper: u32,
     cliff: u32,
@@ -84,7 +84,7 @@ pub(super) struct LibraryRobot {
     drawing: Drawing,
     /// The duty of the latest tick.
     duty: [f64; 2],
-    told: Told,
+    told: EventMemory,
     /// What an app reads beside the events.
     readouts: Arc<Readouts>,
     /// The map the libraries tell an app.
@@ -93,20 +93,20 @@ pub(super) struct LibraryRobot {
 
 impl LibraryRobot {
     pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
-        let Processors::Libraries(set) = &setup.processors else {
+        let Processors::Libraries(library_set) = &setup.processors else {
             return Err("this board's chips run no firmware libraries here".into());
         };
-        let engine = Engine::open(set, &setup.scene, setup.telemetry.take(), setup.battery_soc, setup.readouts.clone())?;
+        let engine = Engine::open(library_set, &setup.scene, setup.telemetry.take(), setup.battery_soc, setup.readouts.clone())?;
         Ok(Self {
             engine,
-            processors: set.robot.processors.clone(),
-            floors: set.robot.floor_names(),
+            processors: library_set.robot.processors.clone(),
+            floors: library_set.robot.floor_names(),
             scene: setup.scene_state,
             sample_ms: setup.sample_ms,
             trace: setup.trace,
             drawing: Drawing::default(),
             duty: [0.0; 2],
-            told: Told::default(),
+            told: EventMemory::default(),
             readouts: setup.readouts.clone(),
             map: ToldMap::new(&setup.readouts.posted),
         })
@@ -166,7 +166,7 @@ impl LibraryRobot {
     }
 }
 
-impl Told {
+impl EventMemory {
     /// The events of one tick.
     fn after(&mut self, report: &TickReport, floors: &[String], sample_ms: u64, trace: bool, out: &mut Vec<Happening>) {
         let mut events = |at, event| out.push(Happening::at(at, event));

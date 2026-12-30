@@ -174,7 +174,7 @@ pub(crate) struct LinuxHalf {
     pub(super) milestones: u16,
     pub(super) services: bool,
     /// The boot script of a boot directory reports services and milestones;
-    /// the system on an flash image is the vendor's own and reports neither.
+    /// the system on a flash image is the vendor's own and reports neither.
     pub(super) scripted: bool,
     /// Outcome of the automatic Start/Clean press, once it has happened.
     pub(crate) clean: Option<bool>,
@@ -209,7 +209,7 @@ impl LinuxHalf {
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
-        let half = Self::with_processors(config, Box::new(chip), compass, image_sha256, target)?;
+        let half = Self::with_chip(config, Box::new(chip), compass, image_sha256, target)?;
         Ok((half, recorder))
     }
 
@@ -267,10 +267,10 @@ impl LinuxHalf {
         let compass = compass::Compass::new(&config.robot, compass::WorldField::resolve(&config.scene, None)?)?;
         let options = ChipOptions { beside: config.parallel, ..ChipOptions::default() };
         let chip = R16::running(program, &ap_circuits(&compass), options)?;
-        Self::with_processors(config, Box::new(chip), compass, String::new(), None)
+        Self::with_chip(config, Box::new(chip), compass, String::new(), None)
     }
 
-    pub(super) fn with_processors(
+    pub(super) fn with_chip(
         config: &Config, chip: Box<dyn Processor>, compass: compass::Compass,
         image_sha256: String, target: Option<u64>,
     ) -> Result<Self, String> {

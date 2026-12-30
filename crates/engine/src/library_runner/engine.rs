@@ -21,9 +21,8 @@ pub(crate) const POSE_MS: u64 = 200;
 /// The index of the turret cap switch among the keys, after the panel's three.
 pub(crate) const CAP_KEY: usize = 3;
 
-pub use crate::pins::Sensors;
 use crate::scene::command::SceneSpec;
-use crate::pins;
+use crate::pins::{self, Sensors};
 use crate::description::Role;
 use crate::library_runner::link::{Link, LinkConfig};
 use crate::library_runner::recording::Tape;
@@ -217,7 +216,7 @@ struct Wires<'a> {
 
 pub(crate) mod replay;
 
-/// The native robot: its controller set and the shared physics, advanced one
+/// The native robot: its firmware libraries and the shared physics, advanced one
 /// 1 ms control tick at a time by its owning thread. Virtual time is the
 /// tick count; nothing here reads the wall clock except the profile.
 pub(crate) struct Engine {
@@ -289,7 +288,7 @@ impl Engine {
                 written.storage(slot as u8, firmware.storage())?;
             }
         }
-        let mut engine = Self::world(&library_set.robot, scene, recorder, processors, soc, readouts)?;
+        let mut engine = Self::assemble(&library_set.robot, scene, recorder, processors, soc, readouts)?;
         engine.tape = tape;
         engine.link = link.map(Link::new);
         if library_set.seed != 0 {
@@ -298,7 +297,7 @@ impl Engine {
         Ok(engine)
     }
 
-    fn world(
+    fn assemble(
         robot: &Arc<crate::description::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
         processors: Vec<Firmware>, soc: Option<f64>, readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
@@ -438,7 +437,7 @@ impl Engine {
             .collect()
     }
 
-    /// Frames sent since the last call, as JSON lines.
+    /// Bursts sent since the last call, as JSON lines.
     pub(crate) fn take_link_log(&mut self) -> Vec<String> {
         self.link.as_mut().map_or_else(Vec::new, Link::take_log)
     }
@@ -584,7 +583,7 @@ fn beams(
             return Err("invalid lidar measurement".into());
         }
         out.push(sweepersim_firmware::c::Ray {
-            time_ns: crate::library_runner::link::ns(ray.tick),
+            time_ns: tick::ns(ray.tick),
             bin: ray.bin as u32,
             scanner: 0,
             metres: ray.distance,

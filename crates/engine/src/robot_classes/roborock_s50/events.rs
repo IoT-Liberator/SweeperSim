@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What a session makes of the Linux half's reports: its events, its counters and
+//! What a session makes of a run's reports: its events, its counters and
 //! its clock. An event is stamped with the half's virtual time of the moment it
 //! happened: what the MCU did, with the moment of its own tick, which can lie
 //! before events already published.

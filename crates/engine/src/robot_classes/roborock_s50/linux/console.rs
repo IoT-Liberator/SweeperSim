@@ -111,17 +111,6 @@ pub(super) const MILESTONES: [&str; 9] = [
     "APP_DONE",
 ];
 
-pub(super) fn python_bool(value: bool) -> &'static str {
-    if value {
-        "True"
-    } else {
-        "False"
-    }
-}
-
-/// `SWEEPERSIM_MAP_DUMP=DIR` writes the application's shared maps to DIR every
-/// `SWEEPERSIM_MAP_EVERY` (default 30) virtual seconds. For checking the map
-/// channel; the run itself does not depend on it.
 /// `SWEEPERSIM_KLOG_GREP=TEXT` prints, once the AP clock reaches `SWEEPERSIM_KLOG_AT`
 /// seconds (default 2), every line of guest RAM that contains TEXT as a
 /// `KLOG` line: a way to read kernel messages the console's log level hides,

@@ -81,7 +81,7 @@ impl IoBoard {
             charger.request(0.0);
             charger
         });
-        let slots = floor::slots(&robot);
+        let slots = floor::receivers(&robot);
         Self {
             robot,
             charger,
@@ -163,7 +163,7 @@ impl IoBoard {
     /// Finish a viewer's row, which the physics began, with what stands at the
     /// board's pins.
     pub(crate) fn complete(&self, world: &World, row: &mut RobotLiveV1) {
-        if names::wall_sensor(&self.robot) {
+        if names::has_wall_sensor(&self.robot) {
             row.flags |= latest_io::HAS_WALL;
             if let Some(code) = world.wall.map(code).or(self.wall) {
                 row.wall = code.into();

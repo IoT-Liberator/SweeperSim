@@ -5,6 +5,9 @@ use super::*;
 use crate::encoding::base64;
 use crate::host::{MAP_EMPTY, MAP_NONE, MAP_OK, MAP_UNREADABLE};
 
+/// `SWEEPERSIM_MAP_DUMP=DIR` writes the application's shared maps to DIR every
+/// `SWEEPERSIM_MAP_EVERY` (default 30) virtual seconds. For checking the map
+/// channel; the run itself does not depend on it.
 pub(super) struct MapDump {
     pub(super) dir: PathBuf,
     pub(super) every: u64,

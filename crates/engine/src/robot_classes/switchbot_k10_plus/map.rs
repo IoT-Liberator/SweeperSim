@@ -399,7 +399,6 @@ mod tests {
     use super::*;
     use crate::host::MapHead;
 
-    const PAGE: u64 = 4096;
     /// The first page of the program's top table.
     const TOP: u64 = 1;
     const RECORD: u64 = 0x5_0001_0ff0;

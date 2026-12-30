@@ -91,7 +91,7 @@ pub enum Timing {
 }
 
 /// Resolve a built-in model and validate the recorded public calibration.
-/// Early v1 writers omitted the sector constant; the built-in model supplies it.
+/// A v1 recording may lack the sector constant; the built-in model supplies it.
 pub fn recorded_geometry(
     header: &std::collections::BTreeMap<String, String>,
 ) -> Result<Geometry, String> {

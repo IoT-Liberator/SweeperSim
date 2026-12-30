@@ -33,6 +33,16 @@ fn loader_error() -> String {
     }
 }
 
+#[cfg(unix)]
+pub(crate) struct Library(*mut c_void);
+
+// SAFETY: a handle of the loader is good on any thread.
+#[cfg(unix)]
+unsafe impl Send for Library {}
+
+#[cfg(windows)]
+pub(crate) struct Library(std::mem::ManuallyDrop<libloading::Library>);
+
 impl Library {
     /// Load the file at `path`, which the user knows as `shown`; `refused` words
     /// why the loader would not. A load that does not end within the limit of
@@ -58,13 +68,6 @@ impl Library {
 }
 
 #[cfg(unix)]
-pub(crate) struct Library(*mut c_void);
-
-// SAFETY: a handle of the loader is good on any thread.
-#[cfg(unix)]
-unsafe impl Send for Library {}
-
-#[cfg(unix)]
 impl Library {
     fn load(path: &Path) -> Result<Self, String> {
         let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -85,9 +88,6 @@ impl Library {
         }
     }
 }
-
-#[cfg(windows)]
-pub(crate) struct Library(std::mem::ManuallyDrop<libloading::Library>);
 
 #[cfg(windows)]
 impl Library {

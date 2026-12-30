@@ -150,7 +150,7 @@ impl Lane {
     fn arrived(&mut self) -> Queued {
         let q = self.queue.pop_front().expect("the caller looked");
         self.stats[if q.lost { 10 } else { 2 }] += 1;
-        self.stats[9] = self.stats[9].max(ns(q.arrival - q.sent) / 1000);
+        self.stats[9] = self.stats[9].max(tick::ns(q.arrival - q.sent) / 1000);
         q
     }
 
@@ -180,10 +180,6 @@ impl Lane {
     }
 }
 
-pub(crate) fn ns(tick: u64) -> u64 {
-    tick::ns(tick)
-}
-
 impl Link {
     pub fn new(config: LinkConfig) -> Self {
         let lane = |i: u64| {
@@ -200,7 +196,7 @@ impl Link {
         self.live[direction][kind as usize] = on;
     }
 
-    /// Probability and hold time of a fault for a frame sent at `tick`.
+    /// Probability and hold time of a fault for a burst sent at `tick`.
     fn fault(&self, direction: usize, kind: LinkFaultKind, tick: u64) -> (f64, f64) {
         let mut found = self.live[direction][kind as usize].unwrap_or((0.0, 0.0));
         let ms = tick / (tick::PER_SECOND / 1000);
@@ -331,8 +327,8 @@ impl Link {
             DIRECTIONS[direction],
             lane.bursts,
             payload.len(),
-            ns(tick),
-            arrival.map_or_else(|| "null".into(), |a| ns(a).to_string()),
+            tick::ns(tick),
+            arrival.map_or_else(|| "null".into(), |a| tick::ns(a).to_string()),
         ));
     }
 

@@ -43,7 +43,7 @@ pub(super) fn bootargs(robot: &Robot, slot: &str) -> Result<String, String> {
 }
 
 pub(super) struct Running {
-    class: SwitchbotK10Plus,
+    machine: SwitchbotK10Plus,
     /// The mapping program's grid, for an app that asks for it.
     map: map::Reading,
     /// The processor's slot, as the description calls it.
@@ -84,13 +84,13 @@ impl Running {
             end: setup.end,
         })?;
         let map = map::Reading::start(chip.live_ram(), setup.map_request.clone(), setup.readouts.clone())?;
-        let mut class = SwitchbotK10Plus::open(
+        let mut machine = SwitchbotK10Plus::open(
             robot.clone(), Box::new(chip), &slot, &setup.scene.room(), setup.battery_soc, setup.readouts.clone(),
         )?;
-        class.reseed(*seed);
+        machine.reseed(*seed);
         let sample_step = setup.sample_ms.max(1) * tick::PER_MS;
         Ok(Self {
-            class,
+            machine,
             map,
             slot,
             radio_console,
@@ -120,7 +120,7 @@ impl Running {
 
     /// Tell what the processor said; the first reason it gave to end the run.
     fn tell(&mut self, out: &mut Vec<Happening>) -> Option<String> {
-        let now = self.class.now();
+        let now = self.machine.now();
         let channel = self.console();
         let mut ends = None;
         for told in self.told.drain(..) {
@@ -141,7 +141,7 @@ impl Running {
     }
 
     fn clock(&self) -> Clock {
-        let now = self.class.now();
+        let now = self.machine.now();
         let at = VirtualTime(tick::ns(now));
         let domain = |ticks, rate| DomainClock { at, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
         let cycles = (u128::from(now) * u128::from(COUNTER_HZ) / u128::from(tick::PER_SECOND)) as u64;
@@ -155,7 +155,7 @@ impl Running {
 
     /// The pack and the station, by the names the tools know them by.
     fn signals(&self) -> Vec<(String, f64)> {
-        let Some(power) = self.class.power() else { return Vec::new() };
+        let Some(power) = self.machine.power() else { return Vec::new() };
         [
             ("battery.soc", power.soc),
             ("dock.present", f64::from(u8::from(power.contact))),
@@ -172,7 +172,7 @@ impl Running {
             delivered: Stamp { time: at, order: 0 },
             value,
         };
-        let body = self.class.sensed();
+        let body = self.machine.sensed();
         let mut list = vec![sensor(
             "imu".into(),
             SensorValue::Imu { frame: "imu".into(), accel_m_s2: body.accel, gyro_rad_s: body.gyro },
@@ -192,20 +192,20 @@ impl RunningRobot for Running {
     }
 
     fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
-        let from = self.class.now();
+        let from = self.machine.now();
         let stop = ((from / tick::PER_MS + 1) * tick::PER_MS).min(until);
-        let before = self.class.sensed();
-        while self.class.now() < stop {
-            let ran = self.class.run(stop, &mut self.told);
+        let before = self.machine.sensed();
+        while self.machine.now() < stop {
+            let ran = self.machine.run(stop, &mut self.told);
             if let Some(why) = self.tell(out) {
                 return Err(why);
             }
             ran?;
         }
-        let now = self.class.now();
+        let now = self.machine.now();
         let at = VirtualTime(tick::ns(now));
-        self.map.at(now, at.0, self.class.truth().pose);
-        let body = self.class.sensed();
+        self.map.at(now, at.0, self.machine.truth().pose);
+        let body = self.machine.sensed();
         for (i, side) in ["left", "right"].into_iter().enumerate() {
             if body.bumpers[i] != before.bumpers[i] {
                 let value = SensorObservation {
@@ -218,8 +218,8 @@ impl RunningRobot for Running {
         }
         if now >= self.next_sample && self.end.is_none_or(|end| now <= end) {
             self.next_sample = (now / self.sample_step + 1) * self.sample_step;
-            out.push(Happening::at(at, Event::Truth(Self::truth(now, self.class.truth()))));
-            for (side, duty) in ["left", "right"].into_iter().zip(self.class.duty()) {
+            out.push(Happening::at(at, Event::Truth(Self::truth(now, self.machine.truth()))));
+            for (side, duty) in ["left", "right"].into_iter().zip(self.machine.duty()) {
                 let id = SignalId(format!("wheel.{side}.duty"));
                 out.push(Happening::at(at, Event::Signal { id, value: duty }));
             }
@@ -234,22 +234,22 @@ impl RunningRobot for Running {
                 Input::Button { id, hold } if !ending => {
                     let key = IMAGE_BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;
                     let ms = tick::from_ns(hold.0).div_ceil(tick::PER_MS).max(1);
-                    self.class.press(key, ms);
-                    Ok(Some(self.class.now() + ms * tick::PER_MS))
+                    self.machine.press(key, ms);
+                    Ok(Some(self.machine.now() + ms * tick::PER_MS))
                 }
                 Input::Command { id } if !ending => {
                     let channel = self.radio_console.clone().ok_or("this run takes no commands")?;
-                    let line = self.class.command(id)?;
-                    let at = VirtualTime(tick::ns(self.class.now()));
+                    let line = self.machine.command(id)?;
+                    let at = VirtualTime(tick::ns(self.machine.now()));
                     out.push(Happening::at(at, Event::ConsoleLine { channel: ChannelId(channel), bytes: line.into_bytes() }));
                     Ok(None)
                 }
                 Input::Fault(spec) => {
-                    let floors = self.class.floor_names();
+                    let floors = self.machine.floor_names();
                     let change = Disturbance::from_spec(spec, ending, &[self.slot.clone()], &floors)?;
-                    self.class.disturb(change)?;
+                    self.machine.disturb(change)?;
                     let lasts = spec.duration.filter(|_| !ending);
-                    Ok(lasts.map(|d| self.class.now() + tick::from_ns(d.0).next_multiple_of(tick::PER_MS)))
+                    Ok(lasts.map(|d| self.machine.now() + tick::from_ns(d.0).next_multiple_of(tick::PER_MS)))
                 }
                 _ => Err("only buttons, commands and faults".into()),
             }
@@ -261,14 +261,14 @@ impl RunningRobot for Running {
     fn trace(&mut self, _on: bool) {}
 
     fn observe(&self) -> Observed {
-        let now = self.class.now();
+        let now = self.machine.now();
         let at = VirtualTime(tick::ns(now));
-        let duty = self.class.duty();
+        let duty = self.machine.duty();
         Observed {
             observation: Observation {
                 clock: self.clock(),
                 scene: self.scene.clone(),
-                truth: Self::truth(now, self.class.truth()),
+                truth: Self::truth(now, self.machine.truth()),
                 sensors: self.sensors(at),
                 actuators: ["left", "right"]
                     .into_iter()
@@ -278,12 +278,12 @@ impl RunningRobot for Running {
                 estimate: EstimateState::Unavailable { detail: "the robot's own estimate is not read".into() },
             },
             signals: self.signals(),
-            counters: vec![("slices".into(), self.class.slices())],
+            counters: vec![("slices".into(), self.machine.slices())],
         }
     }
 
     fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
-        let chip = self.class.chip();
+        let chip = self.machine.chip();
         Ok(match what {
             Inspect::Registers => {
                 Inspected::Registers(chip.registers().into_iter().map(|(name, value)| (name.into(), value)).collect())
@@ -293,8 +293,8 @@ impl RunningRobot for Running {
     }
 
     fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
-        if let Some(line) = self.class.unfinished_line() {
-            let at = VirtualTime(tick::ns(self.class.now()));
+        if let Some(line) = self.machine.unfinished_line() {
+            let at = VirtualTime(tick::ns(self.machine.now()));
             out.push(Happening::at(at, Event::ConsoleLine { channel: self.console(), bytes: line }));
         }
         Ok(())

@@ -5,7 +5,7 @@
 use super::loaded::{self, read, Loaded};
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
-use super::link::ns;
+use crate::tick;
 use crate::messages::Message;
 use crate::description::{Robot, Role};
 use std::ffi::{c_char, c_void, CString};
@@ -20,7 +20,7 @@ pub(crate) const PORT_BYTES: usize = 16 << 10;
 /// Bytes the console takes in every step.
 const CONSOLE_BYTES: usize = 1 << 20;
 /// What `start` is given, at fixed addresses until `stop` has returned.
-struct Told {
+struct StartData {
     robot: c::Robot,
     _strings: Vec<CString>,
     _figures: Box<[c::Figure]>,
@@ -103,7 +103,7 @@ pub(crate) struct Firmware {
     inputs: Vec<names::Input>,
     pub(crate) outputs: Vec<names::Output>,
     state: *mut c_void,
-    told: Box<Told>,
+    told: Box<StartData>,
     values: Vec<f64>,
     /// The outputs as the firmware left them: they hold until it changes them.
     pub(crate) held: Vec<f64>,
@@ -129,7 +129,7 @@ fn sentence(error: &[u8; c::ERROR_BYTES]) -> String {
 
 impl Firmware {
     /// Loads a private copy of `path`, checks that it is for this robot and
-    /// processor, and powers it up. `keep` receives the flash at the end.
+    /// processor, and powers it up. `keep_in` receives the flash at the end.
     pub(crate) fn start(path: &Path, seat: &Seat, keep_in: Option<PathBuf>) -> Result<Self, String> {
         let file = path.display();
         let loaded = loaded::take(path)?;
@@ -203,7 +203,7 @@ impl Firmware {
             let level = |input: &names::Input| input.source == Source::IrLevel(edge.receiver as usize);
             if let Some(input) = self.inputs.iter().position(level) {
                 self.changes.push(c::Change {
-                    time_ns: ns(edge.tick),
+                    time_ns: tick::ns(edge.tick),
                     input: input as u32,
                     reserved: 0,
                     value: f64::from(edge.level),
@@ -327,7 +327,7 @@ impl Drop for Firmware {
     }
 }
 
-fn tell(seat: &Seat, inputs: &[names::Input], outputs: &[names::Output]) -> Told {
+fn tell(seat: &Seat, inputs: &[names::Input], outputs: &[names::Output]) -> StartData {
     let robot = seat.robot;
     let mut strings = Vec::new();
     let bauds: Vec<_> = seat.peer.into_iter().collect();
@@ -384,7 +384,7 @@ fn tell(seat: &Seat, inputs: &[names::Input], outputs: &[names::Output]) -> Told
         ports: port_list.as_ptr(),
         storage: storage.as_mut_ptr(),
     };
-    Told {
+    StartData {
         robot: told,
         _strings: strings,
         _figures: figures,

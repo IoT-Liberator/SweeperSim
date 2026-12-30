@@ -25,7 +25,7 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
             super::beams(batch, scanner, 0.0, &mut given).unwrap();
             assert_eq!(given.len(), batch.len());
             for (src, delivered) in batch.iter().zip(&given) {
-                assert_eq!(crate::library_runner::link::ns(src.tick), delivered.time_ns);
+                assert_eq!(crate::tick::ns(src.tick), delivered.time_ns);
                 if delivered.metres == 0. { misses += 1; }
                 assert_eq!(src.blocked, delivered.metres == 0.);
             }

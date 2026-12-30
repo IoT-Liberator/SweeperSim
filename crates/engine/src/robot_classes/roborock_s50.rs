@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Roborock S50: an STM32F103 that drives the body and an Allwinner R16 that
-//! navigates. Firmware libraries take their places here; its emulated chips,
-//! and register libraries on their buses, run beside each
-//! other: [`linux`] around the R16, [`mcu`] around the STM32F103.
+//! navigates. Its places take firmware libraries, or its emulated chips run
+//! beside each other, with register libraries on their buses: [`linux`] around the R16, [`mcu`] around the STM32F103.
 
 mod alone;
 mod events;

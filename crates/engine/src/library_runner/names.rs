@@ -193,28 +193,21 @@ pub fn is_board_signal(name: &str) -> bool {
         || OUTPUTS.iter().any(|(r, _)| of_table(r.pattern))
 }
 
-/// The floor sensors' names, in the order of the physics' floor bits.
-fn floor_sensors(robot: &Robot) -> impl Iterator<Item = &str> {
-    let sensors = robot.model.sensors.iter().map(|s| s.name.as_str());
-    // A description with more of them than the physics has is refused.
-    sensors.filter(|name| name.starts_with("cliff_"))
-}
-
 /// Whether the robot charges through contacts.
-pub(crate) fn contacts(robot: &Robot) -> bool {
+pub(crate) fn has_contacts(robot: &Robot) -> bool {
     robot.charging.is_some()
 }
 
 /// Whether the robot has dock infrared receivers of its own.
-pub(crate) fn receivers(robot: &Robot) -> bool {
+pub(crate) fn has_receivers(robot: &Robot) -> bool {
     robot.charging.is_some() && !robot.model.dock_receivers.is_empty()
 }
 
-pub(crate) fn wall_sensor(robot: &Robot) -> bool {
+pub(crate) fn has_wall_sensor(robot: &Robot) -> bool {
     robot.model.sensors.iter().any(|s| s.name == "wall_follow" && s.wall.is_some())
 }
 
-pub(crate) fn imu(robot: &Robot) -> bool {
+pub(crate) fn has_imu(robot: &Robot) -> bool {
     robot.model.sensors.iter().any(|s| s.kind == "imu")
 }
 
@@ -222,15 +215,15 @@ pub(crate) fn imu(robot: &Robot) -> bool {
 fn has(robot: &Robot, source: Source) -> bool {
     match source {
         Current(_) => robot.model.wheel_motor.is_some(),
-        Gyro(_) | Accel(_) => imu(robot),
+        Gyro(_) | Accel(_) => has_imu(robot),
         // The code at a pin is known only for a board that is wired here.
         FloorCode(_) => crate::description::board_wired(robot),
-        WallCode => wall_sensor(robot),
+        WallCode => has_wall_sensor(robot),
         Cap => robot.model.lds_cap_trigger.is_some(),
         Bin => robot.has_removable(Removable::DustBin),
         BatteryVoltage | BatteryCurrent | BatteryTemperature => robot.charging.is_some(),
-        IrLevel(_) => receivers(robot),
-        Pilot | Present | AdapterVoltage | AdapterCurrent | Charging => contacts(robot),
+        IrLevel(_) => has_receivers(robot),
+        Pilot | Present | AdapterVoltage | AdapterCurrent | Charging => has_contacts(robot),
         FanTach => robot.motor_feedback.is_some(),
         Pulses(_) | Hanging(_) | Bumper(_) | FloorDrop(_) | Key(_) => true,
     }
@@ -276,7 +269,7 @@ pub(crate) fn inputs(robot: &Robot, role: Role) -> Vec<Input> {
     }
     for row in INPUTS {
         let named: Vec<(String, Source)> = match row.kinds[0] {
-            FloorDrop(_) | FloorCode(_) => floor_sensors(robot)
+            FloorDrop(_) | FloorCode(_) => robot.floor_sensors().map(|s| s.name.as_str())
                 .enumerate()
                 .map(|(i, sensor)| {
                     let source = if matches!(row.kinds[0], FloorDrop(_)) { FloorDrop(i) } else { FloorCode(i) };
@@ -304,7 +297,7 @@ pub(crate) fn outputs(robot: &Robot, role: Role) -> Vec<Output> {
         for (name, &sink) in expand(row.pattern).into_iter().zip(row.kinds) {
             let has = match sink {
                 Sink::Lidar => robot.lidar.is_some(),
-                Sink::ChargerGate | Sink::ChargerCurrent => contacts(robot),
+                Sink::ChargerGate | Sink::ChargerCurrent => has_contacts(robot),
                 Sink::Led(_) => crate::description::board_wired(robot),
                 Sink::WheelDuty(_) | Sink::MainBrush | Sink::SideBrush | Sink::Fan => true,
             };
@@ -324,7 +317,7 @@ fn at_pin(robot: &Robot, source: Source, view: &Board) -> Option<(f64, f64)> {
         Current(side) => view.wheel_current_a[side],
         Hanging(side) => flag([io::WHEEL_DROP_LEFT, io::WHEEL_DROP_RIGHT][side]),
         // The board view holds the four receivers in its own order.
-        FloorCode(i) => f64::from(view.cliff_adc[floor::slots(robot).iter().position(|&s| s == Some(i))?]),
+        FloorCode(i) => f64::from(view.cliff_adc[floor::receivers(robot).iter().position(|&s| s == Some(i))?]),
         WallCode => f64::from(view.wall_adc),
         Cap => flag(io::CAP_PRESSED),
         Bin => flag(io::BIN_REMOVED),
@@ -368,7 +361,7 @@ fn range(source: Source) -> [f64; 2] {
 fn pose(robot: &Robot, source: Source) -> [f64; 6] {
     let name = match source {
         Gyro(_) | Accel(_) => robot.model.sensors.iter().find(|s| s.kind == "imu").map(|s| s.name.as_str()),
-        FloorDrop(i) | FloorCode(i) => floor_sensors(robot).nth(i),
+        FloorDrop(i) | FloorCode(i) => robot.floor_sensors().map(|s| s.name.as_str()).nth(i),
         WallCode => Some("wall_follow"),
         _ => None,
     };
@@ -418,7 +411,7 @@ pub(crate) fn published(
     if view.flags & io::BATTERY != 0 {
         let truth = [view.battery_soc, f64::from(u8::from(view.flags & io::BATTERY_CUT != 0)), view.battery_a, view.battery_c];
         all.extend(TRUE_BATTERY.iter().zip(truth).map(|(&(name, unit), value)| (name.into(), unit, value)));
-        if receivers(robot) {
+        if has_receivers(robot) {
             all.extend(RECEIVED_PULSES.iter().zip(pulses).map(|(name, n)| ((*name).into(), "count", n as f64)));
         }
     }
@@ -450,7 +443,7 @@ pub(crate) fn figures(robot: &Robot, bauds: &[(&str, u32)]) -> Vec<(String, &'st
     let mut all = Vec::new();
     for row in FIGURES {
         if let Figure::FloorPlace(axis) = row.kinds[0] {
-            for (i, sensor) in floor_sensors(robot).enumerate() {
+            for (i, sensor) in robot.floor_sensors().map(|s| s.name.as_str()).enumerate() {
                 let value = pose(robot, FloorDrop(i))[axis];
                 if value.is_finite() {
                     all.push((row.pattern.replace("cliff_*", sensor), row.unit, value));
