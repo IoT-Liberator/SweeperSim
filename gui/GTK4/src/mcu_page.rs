@@ -2,7 +2,7 @@
 //! The MCU Focus page and the bench's controls.
 
 use crate::draw;
-use crate::inspector::inspector_tab;
+use crate::inspector::inspector_button;
 use crate::widgets::{action, area, button, bx, combo, flex, label, pad, scroll, strs};
 use crate::window::page;
 use crate::{Shared, State};
@@ -134,7 +134,7 @@ pub(crate) fn focus_page(
         .iter()
         .map(|_| Line::new(&processor))
         .collect();
-    let more = inspector_tab(state, win, choices::inspector_page("processors"));
+    let more = inspector_button(state, win, "processors");
     more.set_label(&format!("{}  ›", s::mcu_all_registers()));
     more.add_css_class("accent");
     more.add_css_class("caption-heading");

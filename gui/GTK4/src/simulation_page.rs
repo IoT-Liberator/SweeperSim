@@ -2,7 +2,7 @@
 //! The Simulation page: the scene, the robot's card and the telemetry.
 
 use crate::draw;
-use crate::inspector::inspector_tab;
+use crate::inspector::inspector_button;
 use crate::renderer::gl_area;
 use crate::standing::Standing;
 use crate::widgets::{action, area, bx, check_button, flex, gestures, label, pad, tip, toggle};
@@ -572,7 +572,7 @@ pub(crate) fn telemetry_card(
     bar.set_margin_start(10);
     bar.append(&label(&s::telemetry_title(), "heading"));
     bar.append(&flex());
-    let inspector = inspector_tab(state, win, choices::inspector_page("motors"));
+    let inspector = inspector_button(state, win, "motors");
     inspector.set_label(&format!("{}  ›", s::inspector_full()));
     inspector.add_css_class("caption-heading");
     inspector.add_css_class("accent");

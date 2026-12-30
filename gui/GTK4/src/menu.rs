@@ -3,7 +3,7 @@
 
 use crate::controls::{choose, settings};
 use crate::dock::Analyzer;
-use crate::inspector::inspector_action;
+use crate::inspector::show_inspector;
 use crate::scenes::Scenes;
 use crate::widgets::{off_thread, open_file, told};
 use crate::{Shared, State};
@@ -284,11 +284,15 @@ fn session_actions(
     // Checked while the column is there.
     win.add_action(&gio::PropertyAction::new("sidebar", side, "show-sidebar"));
     set_keys(actions.app, "win.sidebar", Command::RobotColumn);
-    let inspector = inspector_action(st, win);
+    let (s, w) = (st.clone(), win.downgrade());
     actions.add(
         "inspect",
         Some(Command::Inspector),
-        Box::new(move || inspector.emit_clicked()),
+        Box::new(move || {
+            if let Some(w) = w.upgrade() {
+                show_inspector(&s, &w, "motors");
+            }
+        }),
     );
     let s = st.clone();
     let w = win.downgrade();

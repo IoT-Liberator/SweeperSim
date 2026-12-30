@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The 3D Model page: a robot's model, its camera and its brushes.
 
-use crate::inspector::inspector_action;
+use crate::inspector::inspector_button;
 use crate::renderer::gl_area;
 use crate::simulation_page::beside;
 use crate::widgets::{action, button, bx, check_button, flex, gestures, icon_action, label};
@@ -79,7 +79,7 @@ pub(crate) fn model_page(
     }));
     let plate = action(state, &s::model_label(), |s| s.camera.preset(3));
     bar.append(&plate);
-    bar.append(&inspector_action(state, win));
+    bar.append(&inspector_button(state, win, "chassis"));
     bar.append(&flex());
     let rollers = bx(H, 2);
     let main = check_button(state, &s::layer_main_brush(), true, |s, b| {
