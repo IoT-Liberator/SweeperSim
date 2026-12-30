@@ -4,6 +4,7 @@
 //! mesh may come from anybody: its sizes are limited before anything is read or
 //! allocated, and what the apps receive needs no further checks.
 
+use sweepersim_error::Error;
 use crate::messages::Message;
 use crate::session::Removable;
 use serde::{Deserialize, Serialize};
@@ -137,33 +138,36 @@ pub struct Mesh {
 }
 
 /// The bytes of a regular file of at most `limit` bytes.
-fn bytes(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+fn bytes(path: &Path, limit: u64) -> Result<Vec<u8>, Error> {
     let file = path.display().to_string();
-    let unreadable = |why: std::io::Error| Message::MeshUnreadable { file: &file, why: &why.to_string() }.text();
+    let unreadable = |why: std::io::Error| {
+        let sentence = Message::MeshUnreadable { file: &file, why: &why.to_string() }.text();
+        Error::io(sentence, why)
+    };
     // Looked at before it is opened: opening a pipe would wait for its writer.
     let found = fs::metadata(path).map_err(unreadable)?;
     if !found.is_file() || found.len() > limit {
-        return Err(Message::MeshTooLarge { file: &file, limit }.text());
+        return Err(Error::damaged(Message::MeshTooLarge { file: &file, limit }.text()));
     }
     let mut data = Vec::with_capacity(found.len() as usize);
     fs::File::open(path).map_err(unreadable)?.take(limit + 1).read_to_end(&mut data).map_err(unreadable)?;
     if data.len() as u64 > limit {
-        return Err(Message::MeshTooLarge { file: &file, limit }.text());
+        return Err(Error::damaged(Message::MeshTooLarge { file: &file, limit }.text()));
     }
     Ok(data)
 }
 
-fn png(path: PathBuf, pixels_left: u64) -> Result<Image, String> {
+fn png(path: PathBuf, pixels_left: u64) -> Result<Image, Error> {
     let name = path.display().to_string();
     let file = bytes(&path, TEXTURE_FILE_BYTES)?;
-    let unreadable = |why: png::DecodingError| Message::MeshUnreadable { file: &name, why: &why.to_string() }.text();
+    let unreadable = |why: png::DecodingError| Error::damaged(Message::MeshUnreadable { file: &name, why: &why.to_string() }.text()).caused_by(why);
     let mut decoder = png::Decoder::new_with_limits(file.as_slice(), png::Limits { bytes: TEXTURE_FILE_BYTES as usize });
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(unreadable)?;
     // The header's size, before a buffer of it is made.
     let (width, height) = reader.info().size();
     if width > TEXTURE_SIDE || height > TEXTURE_SIDE || u64::from(width) * u64::from(height) > pixels_left {
-        return Err(Message::MeshTextureSize { file: &name }.text());
+        return Err(Error::damaged(Message::MeshTextureSize { file: &name }.text()));
     }
     let mut data = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut data).map_err(unreadable)?;
@@ -173,7 +177,7 @@ fn png(path: PathBuf, pixels_left: u64) -> Result<Image, String> {
         png::ColorType::Rgb => data.chunks_exact(3).flat_map(|v| [v[0], v[1], v[2], 255]).collect(),
         png::ColorType::Grayscale => data.iter().flat_map(|v| [*v, *v, *v, 255]).collect(),
         png::ColorType::GrayscaleAlpha => data.chunks_exact(2).flat_map(|v| [v[0], v[0], v[0], v[1]]).collect(),
-        png::ColorType::Indexed => return Err(Message::MeshTextureKind { file: &name }.text()),
+        png::ColorType::Indexed => return Err(Error::damaged(Message::MeshTextureKind { file: &name }.text())),
     };
     drop(reader);
     Ok(Image { path, width, height, pixels, file })
@@ -211,7 +215,7 @@ fn out_of_range(manifest: &Manifest) -> Option<&'static str> {
 impl Mesh {
     /// The mesh in `folder`, of the robot with the number `robot` and the
     /// removable parts `removable`.
-    pub fn read(folder: &Path, robot: u32, removable: &[Removable]) -> Result<Self, String> {
+    pub fn read(folder: &Path, robot: u32, removable: &[Removable]) -> Result<Self, Error> {
         let manifest_file = folder.join("scene.json");
         let manifest = Self::manifest(&manifest_file, &bytes(&manifest_file, MANIFEST_BYTES)?, robot, removable)?;
         let data_file = folder.join("mesh.bin");
@@ -222,86 +226,86 @@ impl Mesh {
 
     /// A mesh that is not in files, from what `scene.json` and `mesh.bin` of
     /// one would hold.
-    pub(crate) fn made(manifest: &[u8], data: Vec<u8>, robot: u32) -> Result<Self, String> {
+    pub(crate) fn made(manifest: &[u8], data: Vec<u8>, robot: u32) -> Result<Self, Error> {
         let name = Path::new("");
         Self::checked(Self::manifest(name, manifest, robot, &[])?, data, name, name)
     }
 
     /// The manifest, with everything checked that does not need the data.
-    fn manifest(path: &Path, text: &[u8], robot: u32, removable: &[Removable]) -> Result<Manifest, String> {
+    fn manifest(path: &Path, text: &[u8], robot: u32, removable: &[Removable]) -> Result<Manifest, Error> {
         let file = path.display().to_string();
         let file = file.as_str();
         let mut manifest: Manifest = serde_json::from_slice(text)
-            .map_err(|why| Message::MeshUnreadable { file, why: &why.to_string() }.text())?;
+            .map_err(|why| Error::damaged(Message::MeshUnreadable { file, why: &why.to_string() }.text()).caused_by(why))?;
         if manifest.version != 1 {
-            return Err(Message::MeshVersion { file }.text());
+            return Err(Error::newer(Message::MeshVersion { file }.text()));
         }
         if manifest.id != robot {
             let (id, own) = (u64::from(manifest.id), u64::from(robot));
-            return Err(Message::MeshOtherRobot { file, id, own }.text());
+            return Err(Error::damaged(Message::MeshOtherRobot { file, id, own }.text()));
         }
         let (vertices, indices) = (manifest.vertex_count, manifest.index_count);
         if vertices == 0 || vertices > VERTICES || indices == 0 || indices > INDICES {
-            return Err(Message::MeshCounts { file }.text());
+            return Err(Error::damaged(Message::MeshCounts { file }.text()));
         }
         if let Some(field) = out_of_range(&manifest) {
-            return Err(Message::MeshRange { file, field }.text());
+            return Err(Error::damaged(Message::MeshRange { file, field }.text()));
         }
         let mut covered = 0;
         for part in &mut manifest.parts {
             let bone = part.bone.as_str();
-            part.joint = BONES.iter().position(|b| *b == bone).ok_or_else(|| Message::MeshBone { file, bone }.text())?;
+            part.joint = BONES.iter().position(|b| *b == bone).ok_or_else(|| Error::damaged(Message::MeshBone { file, bone }.text()))?;
             if !manifest.pivots.contains_key(bone) {
-                return Err(Message::MeshPivot { file, bone }.text());
+                return Err(Error::damaged(Message::MeshPivot { file, bone }.text()));
             }
             let condition = match (&part.with, &part.without) {
-                (Some(_), Some(_)) => return Err(Message::MeshWithAndWithout { file }.text()),
+                (Some(_), Some(_)) => return Err(Error::damaged(Message::MeshWithAndWithout { file }.text())),
                 (with, without) => with.as_ref().map(|id| (id, true)).or(without.as_ref().map(|id| (id, false))),
             };
             if let Some((id, on)) = condition {
                 let found = removable.iter().find(|r| r.id() == id);
-                let &found = found.ok_or_else(|| Message::MeshRemovable { file, id }.text())?;
+                let &found = found.ok_or_else(|| Error::damaged(Message::MeshRemovable { file, id }.text()))?;
                 part.condition = Some((found, on));
             }
             if part.material >= manifest.materials.len() {
-                return Err(Message::MeshMaterial { file }.text());
+                return Err(Error::damaged(Message::MeshMaterial { file }.text()));
             }
             if part.first_index != covered
                 || part.index_count == 0
                 || part.index_count % 3 != 0
                 || part.index_count > indices - covered
             {
-                return Err(Message::MeshSpan { file }.text());
+                return Err(Error::damaged(Message::MeshSpan { file }.text()));
             }
             covered += part.index_count;
         }
         if covered != indices {
-            return Err(Message::MeshSpan { file }.text());
+            return Err(Error::damaged(Message::MeshSpan { file }.text()));
         }
         Ok(manifest)
     }
 
-    fn checked(manifest: Manifest, data: Vec<u8>, path: &Path, folder: &Path) -> Result<Self, String> {
+    fn checked(manifest: Manifest, data: Vec<u8>, path: &Path, folder: &Path) -> Result<Self, Error> {
         let file = path.display().to_string();
         let file = file.as_str();
         let vertices = manifest.vertex_count;
         let wants = 32 * vertices as u64 + 4 * manifest.index_count as u64;
         if data.len() as u64 != wants {
-            return Err(Message::MeshLength { file, has: data.len() as u64, wants }.text());
+            return Err(Error::damaged(Message::MeshLength { file, has: data.len() as u64, wants }.text()));
         }
         let (positions, indices) = data.split_at(32 * vertices);
         let word = |b: &[u8]| [b[0], b[1], b[2], b[3]];
         if indices.chunks_exact(4).any(|b| u32::from_le_bytes(word(b)) as usize >= vertices)
             || positions.chunks_exact(4).any(|b| !f32::from_le_bytes(word(b)).is_finite())
         {
-            return Err(Message::MeshVertex { file }.text());
+            return Err(Error::damaged(Message::MeshVertex { file }.text()));
         }
         let mut textures = BTreeMap::new();
         let mut pixels_left = TEXTURE_PIXELS;
         for material in &manifest.materials {
             let Some(name) = material.texture.as_deref() else { continue };
             if Path::new(name).file_name().and_then(|v| v.to_str()) != Some(name) || !name.ends_with(".png") {
-                return Err(Message::MeshTextureName { file, name }.text());
+                return Err(Error::damaged(Message::MeshTextureName { file, name }.text()));
             }
             if !textures.contains_key(name) {
                 textures.insert(name.to_string(), png(folder.join(name), pixels_left)?);
@@ -311,7 +315,7 @@ impl Mesh {
             let size = u64::from(image.width) * u64::from(image.height);
             pixels_left = pixels_left
                 .checked_sub(size)
-                .ok_or_else(|| Message::MeshTextureSize { file: &image.path.display().to_string() }.text())?;
+                .ok_or_else(|| Error::damaged(Message::MeshTextureSize { file: &image.path.display().to_string() }.text()))?;
         }
         Ok(Self { manifest, data, textures })
     }

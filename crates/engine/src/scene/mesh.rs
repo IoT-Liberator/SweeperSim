@@ -5,6 +5,7 @@
 //! layer of its own so that contacts with it can be told apart. The file
 //! names the grid it belongs to; the grid stays the map's coordinate
 //! reference. See `docs/scene-format.md`, "Static mesh".
+use sweepersim_error::{Context, Error};
 use rapier3d_f64::prelude::*;
 use std::path::Path;
 
@@ -21,11 +22,11 @@ pub struct MeshScene {
 
 /// One layer: a triangle count line, then that many lines of nine
 /// coordinates (three XYZ corners). A count of zero is an empty layer.
-fn layer(lines: &mut std::str::Lines<'_>, name: &str) -> Result<Option<SharedShape>, String> {
+fn layer(lines: &mut std::str::Lines<'_>, name: &str) -> Result<Option<SharedShape>, Error> {
     let n = lines
         .next()
         .and_then(|s| s.trim().parse::<usize>().ok())
-        .ok_or_else(|| format!("missing {name} triangle count"))?;
+        .ok_or_else(|| Error::damaged(format!("missing {name} triangle count")))?;
     if n == 0 {
         return Ok(None);
     }
@@ -35,13 +36,13 @@ fn layer(lines: &mut std::str::Lines<'_>, name: &str) -> Result<Option<SharedSha
     for k in 0..n {
         let v = lines
             .next()
-            .ok_or_else(|| format!("{name} has fewer than {n} triangles"))?
+            .ok_or_else(|| Error::damaged(format!("{name} has fewer than {n} triangles")))?
             .split_whitespace()
             .map(str::parse::<f64>)
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("{name} triangle {k}: {e}"))?;
+            .context(format!("{name} triangle {k}"))?;
         if v.len() != 9 || !v.iter().all(|x| x.is_finite()) {
-            return Err(format!("{name} triangle {k}: expected nine finite coordinates"));
+            return Err(Error::damaged(format!("{name} triangle {k}: expected nine finite coordinates")));
         }
         let i = vertices.len() as u32;
         for p in v.chunks_exact(3) {
@@ -55,39 +56,39 @@ fn layer(lines: &mut std::str::Lines<'_>, name: &str) -> Result<Option<SharedSha
         TriMeshFlags::MERGE_DUPLICATE_VERTICES | TriMeshFlags::FIX_INTERNAL_EDGES,
     )
     .map(Some)
-    .map_err(|e| format!("{name}: {e}"))
+    .context(name)
 }
 
 impl MeshScene {
     /// Read a `mesh1` file. Its header must name exactly this grid.
-    pub fn load(path: &Path, width: usize, height: usize, cell: f64, grid: &str) -> Result<Self, String> {
-        let file = std::fs::File::open(path).map_err(|e| format!("mesh {}: {e}", path.display()))?;
+    pub fn load(path: &Path, width: usize, height: usize, cell: f64, grid: &str) -> Result<Self, Error> {
+        let file = std::fs::File::open(path).map_err(|e| Error::io(format!("mesh {}: {e}", path.display()), e))?;
         let mut text = String::new();
         std::io::Read::read_to_string(&mut std::io::Read::take(file, MAX_FILE + 1), &mut text)
-            .map_err(|e| format!("mesh {}: {e}", path.display()))?;
+            .map_err(|e| Error::io(format!("mesh {}: {e}", path.display()), e))?;
         if text.len() as u64 > MAX_FILE {
-            return Err(format!("mesh {}: larger than {MAX_FILE} bytes", path.display()));
+            return Err(Error::damaged(format!("mesh {}: larger than {MAX_FILE} bytes", path.display())));
         }
-        Self::parse(&text, width, height, cell, grid).map_err(|e| format!("mesh {}: {e}", path.display()))
+        Self::parse(&text, width, height, cell, grid).context(format!("mesh {}", path.display()))
     }
 
     /// The text format: `mesh1 W H CELL GRID` on the first line (`CELL` as
     /// Rust prints the scene's cell size), then the floor, obstacle and trim
     /// layers. The floor may not be empty.
-    pub fn parse(text: &str, width: usize, height: usize, cell: f64, grid: &str) -> Result<Self, String> {
+    pub fn parse(text: &str, width: usize, height: usize, cell: f64, grid: &str) -> Result<Self, Error> {
         let mut lines = text.lines();
         let header = lines.next().unwrap_or_default();
         if !header.starts_with("mesh1 ") {
-            return Err("not a mesh1 file".into());
+            return Err(Error::damaged("not a mesh1 file"));
         }
         if header != format!("mesh1 {width} {height} {cell} {grid}") {
-            return Err("made for another grid than the scene's".into());
+            return Err(Error::damaged("made for another grid than the scene's"));
         }
-        let floor = layer(&mut lines, "floor")?.ok_or("the floor layer is empty")?;
+        let floor = layer(&mut lines, "floor")?.ok_or_else(|| Error::damaged("the floor layer is empty"))?;
         let walls = layer(&mut lines, "obstacle layer")?;
         let trim = layer(&mut lines, "trim layer")?;
         if lines.any(|l| !l.trim().is_empty()) {
-            return Err("text after the trim layer".into());
+            return Err(Error::damaged("text after the trim layer"));
         }
         Ok(Self::new(floor, walls, trim))
     }
@@ -178,7 +179,7 @@ pub(crate) mod tests {
     fn a_count_that_the_file_does_not_hold_is_refused() {
         let text = "1000000000000000000\n0 0 0 1 0 0 1 1 0";
         let refused = layer(&mut text.lines(), "floor").map(|_| ()).unwrap_err();
-        assert_eq!(refused, "floor has fewer than 1000000000000000000 triangles");
+        assert_eq!(refused.to_string(), "floor has fewer than 1000000000000000000 triangles");
     }
 
     #[test]
@@ -224,7 +225,7 @@ pub(crate) mod tests {
             (format!("mesh1 2 2 0.5 {grid}\n1\n0 0 0 1 0 0 1 1 inf\n0\n0\n"), "nine finite"),
             (format!("mesh1 2 2 0.5 {grid}\n{floor}\n0\n0\n1\n"), "after the trim"),
         ] {
-            let got = MeshScene::parse(&text, 2, 2, 0.5, grid).err().unwrap_or_default();
+            let got = MeshScene::parse(&text, 2, 2, 0.5, grid).err().map_or_else(String::new, |e| e.to_string());
             assert!(got.contains(error), "{got:?} lacks {error:?}");
         }
     }

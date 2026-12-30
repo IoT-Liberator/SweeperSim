@@ -2,7 +2,7 @@
 use super::*;
 const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
 
-fn parse(xml: &str) -> Result<Option<Config>, String> {
+fn parse(xml: &str) -> Result<Option<Config>, sweepersim_error::Error> {
     let doc = roxmltree::Document::parse(xml).unwrap();
     Config::parse(doc.descendants().find(|n| n.has_tag_name("model")).unwrap())
 }
@@ -42,7 +42,7 @@ fn pilot_divider_is_optional_and_cannot_amplify() {
 #[test]
 fn feedback_is_optional_and_uses_the_model() {
     assert_eq!(
-        parse(include_str!("../../../../../robots/s6-pure/robot.sdf")),
+        parse(include_str!("../../../../../robots/s6-pure/robot.sdf")).map_err(|e| e.to_string()),
         Ok(None)
     );
     assert!(parse(&S50.replace("<sim:knee_v>15.665", "<sim:knee_v>13")).is_err());

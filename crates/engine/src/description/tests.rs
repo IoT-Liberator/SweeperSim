@@ -26,7 +26,7 @@ fn a_scanner_of_more_samples_than_a_scan_holds_is_refused() {
     for count in ["360", "1"] {
         let many = BUILT_IN.replacen(&format!("<samples>{count}</samples>"), "<samples>4000000000</samples>", 1);
         let why = Robot::parse(&many).map(|_| ()).unwrap_err();
-        assert!(why.contains("4096"), "{why}");
+        assert!(why.to_string().contains("4096"), "{why}");
     }
 }
 
@@ -75,7 +75,7 @@ fn a_path_that_looks_like_an_id_is_a_file_first() {
     // Without separator or suffix, ids come first even if a file would match.
     assert_eq!(resolve_value("roborock_s50").unwrap().source, "builtin:roborock_s50");
     // A path-like value naming no file is not an id either.
-    assert!(resolve_value("roborock_s50.sdf").unwrap_err().contains("not an existing file"));
+    assert!(resolve_value("roborock_s50.sdf").unwrap_err().to_string().contains("not an existing file"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -83,13 +83,13 @@ fn a_path_that_looks_like_an_id_is_a_file_first() {
 fn unknown_values_name_both_readings() {
     let e = resolve_value("nonsense").unwrap_err();
     assert_eq!(
-        e,
+        e.to_string(),
         format!(
             "robot model nonsense: not a built-in model ({}) and not an existing file",
             sweepersim_robot_catalog::ROBOTS.map(|r| r.name).join(", ")
         )
     );
-    assert!(resolve_value("no/such/file.sdf").unwrap_err().contains("not an existing file"));
+    assert!(resolve_value("no/such/file.sdf").unwrap_err().to_string().contains("not an existing file"));
 }
 
 #[test]
@@ -100,9 +100,9 @@ fn a_broken_file_reports_its_name_and_the_parser_message() {
     std::fs::write(&file, BUILT_IN.replace("<effort>0.65</effort>", "<effort>strong</effort>")).unwrap();
     let path = file.to_str().unwrap();
     let e = resolve_value(path).unwrap_err();
-    assert!(e.starts_with(&format!("robot model {path}: ")) && e.len() > path.len() + 20, "{e}");
+    assert!(e.to_string().starts_with(&format!("robot model {path}: ")) && e.to_string().len() > path.len() + 20, "{e}");
     std::fs::write(&file, "not xml").unwrap();
-    assert!(resolve_value(path).unwrap_err().starts_with(&format!("robot model {path}: ")));
+    assert!(resolve_value(path).unwrap_err().to_string().starts_with(&format!("robot model {path}: ")));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -115,7 +115,7 @@ fn the_command_line_wins_over_the_environment() {
     assert_eq!(id(&["s50", "--live"], Some(OsStr::new("roborock-s6-pure"))).unwrap(), "roborock_s6_pure");
     assert_eq!(id(&["s50", "--robot", "switchbot-k10-plus"], None).unwrap(), "switchbot_k10_plus");
     assert!(id(&["s50", "--robot", "nonsense"], env).is_err());
-    assert!(id(&["s50", "--robot"], env).unwrap_err().contains("needs a value"));
+    assert!(id(&["s50", "--robot"], env).unwrap_err().to_string().contains("needs a value"));
     assert!(id(&["s50"], Some(OsStr::new("nonsense"))).is_err());
 }
 
@@ -211,9 +211,9 @@ fn wheel_motor_parameters_come_from_the_description_and_measured_counts_stand_wi
     let motor = Robot::parse(&custom).unwrap().model.wheel_motor.unwrap();
     assert_eq!(motor.current(1., 12., 0.), 1.2);
     let broken = BUILT_IN.replace("resistance_ohm>12<", "resistance_ohm>0<");
-    assert!(Robot::parse(&broken).unwrap_err().contains("resistance_ohm"));
+    assert!(Robot::parse(&broken).unwrap_err().to_string().contains("resistance_ohm"));
     let broken = BUILT_IN.replace("current_ma>1320", "current_ma>0");
-    assert!(Robot::parse(&broken).unwrap_err().contains("current_ma"));
+    assert!(Robot::parse(&broken).unwrap_err().to_string().contains("current_ma"));
     let unmodelled = BUILT_IN.replace("sim:wheel_motor", "sim:unused")
         .replace("<sim:motor_feedback>", "<sim:motor_feedback><sim:wheel_counts>500 940</sim:wheel_counts>");
     let robot = Robot::parse(&unmodelled).unwrap();
@@ -229,9 +229,9 @@ fn cleaning_parameters_are_optional_and_reject_invalid_loads() {
     let spec = parsed(BUILT_IN).cleaning.unwrap();
     assert!((spec.speed[0] * spec.pulses_per_turn / std::f64::consts::TAU - 1800.).abs() < 1e-9);
     let bad = BUILT_IN.replace("restriction>0<", "restriction>1.1<");
-    assert!(Robot::parse(&bad).unwrap_err().contains("rotor_dynamics"));
+    assert!(Robot::parse(&bad).unwrap_err().to_string().contains("rotor_dynamics"));
     let bad = BUILT_IN.replace("stall_a>3.0", "stall_a>0.1");
-    assert!(Robot::parse(&bad).unwrap_err().contains("rotor_dynamics"));
+    assert!(Robot::parse(&bad).unwrap_err().to_string().contains("rotor_dynamics"));
     for text in [MJSTG1, S6_PURE] {
         assert!(Robot::parse(text).unwrap().motor_feedback.and_then(|m| m.cleaning).is_none());
     }
@@ -267,7 +267,7 @@ fn only_the_s50_wires_the_wall_follow_sensor_to_the_mcu() {
     }
     // A curve that does not fall is refused.
     let broken = BUILT_IN.replace("4096 3415", "3415 4096");
-    assert!(Robot::parse(&broken).unwrap_err().contains("falling counts"));
+    assert!(Robot::parse(&broken).unwrap_err().to_string().contains("falling counts"));
 }
 
 #[test]
@@ -287,9 +287,9 @@ fn qmc_characteristics_and_seed_are_per_sensor() {
     assert_eq!((right.offset_limit_ut, right.trim_step), (1., 0.02));
     assert_eq!((left.self_test_ut, left.self_test_us), ([104., 104., -260.], 3000));
     let bad_seed = custom.replace("0x5F19", "0xZZ");
-    assert!(Robot::parse(&bad_seed).unwrap_err().contains("0x and hex digits"));
+    assert!(Robot::parse(&bad_seed).unwrap_err().to_string().contains("0x and hex digits"));
     let no_noise = custom.replace("1 2 3</sim:noise_rms_ut>", "0 0 0</sim:noise_rms_ut>");
-    assert!(Robot::parse(&no_noise).unwrap_err().contains("positive noise"));
+    assert!(Robot::parse(&no_noise).unwrap_err().to_string().contains("positive noise"));
     for text in [MJSTG1, S6_PURE] {
         assert!(Robot::parse(text).unwrap().model.sensors.iter().all(|s| s.qmc.is_none()));
     }
@@ -326,17 +326,17 @@ fn chassis_fixtures_have_consistent_geometry_and_floor_surfaces() {
 fn missing_and_malformed_elements_are_named() {
     let broken = BUILT_IN.replace("<effort>0.65</effort>", "<effort>strong</effort>");
     assert_eq!(
-        Robot::parse(&broken).unwrap_err(),
+        Robot::parse(&broken).unwrap_err().to_string(),
         "joint drive_left/axis/limit/effort: expected a number"
     );
     let broken = BUILT_IN.replace("sim:trigger_displacement>0.0045", "sim:trigger>0.0045")
         .replace("0.0045</sim:trigger_displacement>", "0.0045</sim:trigger>");
     assert_eq!(
-        Robot::parse(&broken).unwrap_err(),
+        Robot::parse(&broken).unwrap_err().to_string(),
         "joint front_bumper_slide/sim:trigger_displacement: missing"
     );
     let broken = BUILT_IN.replace(r#"<link name="wheel_right">"#, r#"<link name="wheel_spare">"#);
-    assert_eq!(Robot::parse(&broken).unwrap_err(), "link wheel_right: missing");
+    assert_eq!(Robot::parse(&broken).unwrap_err().to_string(), "link wheel_right: missing");
     assert!(Robot::parse("<sdf><model>").is_err());
 }
 
@@ -538,22 +538,22 @@ fn revolute_limits_count_turns_unless_unlimited() {
 fn the_full_model_names_what_is_wrong() {
     let broken = BUILT_IN.replace("<child>caster_fork</child>", "<child>caster_arm</child>");
     assert_eq!(
-        Model::parse(&broken).unwrap_err(),
+        Model::parse(&broken).unwrap_err().to_string(),
         r#"joint caster_swivel/child: no link named "caster_arm""#
     );
     let broken = BUILT_IN.replace("<mu>0.5</mu>", "<mu>smooth</mu>");
     assert_eq!(
-        Model::parse(&broken).unwrap_err(),
+        Model::parse(&broken).unwrap_err().to_string(),
         "link caster_wheel/collision roller/surface/friction/ode/mu: expected a number"
     );
     let broken = BUILT_IN.replace("<child>caster_fork</child>", "<child>caster_wheel</child>");
     assert_eq!(
-        Model::parse(&broken).unwrap_err(),
+        Model::parse(&broken).unwrap_err().to_string(),
         "model roborock_s50: link caster_wheel has more than one parent"
     );
     let broken = BUILT_IN.replace("<lower>-0.009</lower>", "");
     assert_eq!(
-        Model::parse(&broken).unwrap_err(),
+        Model::parse(&broken).unwrap_err().to_string(),
         "joint front_bumper_slide/axis/limit: needs a lower and an upper limit around the model pose"
     );
     let broken = BUILT_IN.replace(
@@ -561,7 +561,7 @@ fn the_full_model_names_what_is_wrong() {
         "<sim:angular_coverage_rad>0</sim:angular_coverage_rad>",
     );
     assert_eq!(
-        Model::parse(&broken).unwrap_err(),
+        Model::parse(&broken).unwrap_err().to_string(),
         "joint front_bumper_slide/sim:angular_coverage_rad: must be within (0, 2π]"
     );
     let broken = BUILT_IN.replace(
@@ -569,22 +569,22 @@ fn the_full_model_names_what_is_wrong() {
         r#"<pose relative_to="caster_fork">-0.009 0 -0.0125 0 0 0</pose>"#,
     );
     assert_eq!(
-        Model::parse(&broken).unwrap_err(),
+        Model::parse(&broken).unwrap_err().to_string(),
         r#"link caster_wheel/pose: relative_to "caster_fork" is not supported"#
     );
     let broken = BUILT_IN.replace("<pose>0.144 0 0.025 0 0 0</pose>", r#"<pose degrees="true">0.144 0 0.025 0 0 0</pose>"#);
-    assert_eq!(Model::parse(&broken).unwrap_err(), "link caster_fork/pose: degrees are not supported");
+    assert_eq!(Model::parse(&broken).unwrap_err().to_string(), "link caster_fork/pose: degrees are not supported");
     let broken = BUILT_IN.replacen("<sim:rotor_inertia>0.000411</sim:rotor_inertia>", "", 1);
-    assert_eq!(Model::parse(&broken).unwrap_err(), "joint drive_left/sim:rotor_inertia: missing");
+    assert_eq!(Model::parse(&broken).unwrap_err().to_string(), "joint drive_left/sim:rotor_inertia: missing");
     let broken = BUILT_IN.replace(r#"<collision name="shell">"#, r#"<collision name="skin">"#);
-    assert_eq!(Model::parse(&broken).unwrap_err(), "link front_bumper: needs a cylinder collision named shell");
+    assert_eq!(Model::parse(&broken).unwrap_err().to_string(), "link front_bumper: needs a cylinder collision named shell");
     let broken = BUILT_IN.replace(r#"<joint name="caster_swivel""#, r#"<joint name="caster_pivot""#);
-    assert_eq!(Model::parse(&broken).unwrap_err(), "joint caster_swivel: missing");
+    assert_eq!(Model::parse(&broken).unwrap_err().to_string(), "joint caster_swivel: missing");
     let broken = BUILT_IN.replace(
         r#"<joint name="drive_left" type="revolute">"#,
         r#"<joint name="drive_left" type="prismatic">"#,
     );
-    assert_eq!(Model::parse(&broken).unwrap_err(), "joint drive_left: must be revolute");
+    assert_eq!(Model::parse(&broken).unwrap_err().to_string(), "joint drive_left: must be revolute");
 }
 
 #[test]
@@ -592,8 +592,8 @@ fn a_description_without_processors_is_refused_with_the_lines_to_add() {
     let from = BUILT_IN.find("<sim:processors").unwrap();
     let to = BUILT_IN.find("</sim:processors>").unwrap() + "</sim:processors>".len();
     let old = BUILT_IN.replace(&BUILT_IN[from..to], "");
-    let error = Robot::parse(&old).unwrap_err();
-    assert!(error.starts_with("no <sim:processors>. Add inside <model>"), "{error}");
+    let error = Robot::parse(&old).unwrap_err().to_string();
+    assert!(error.to_string().starts_with("no <sim:processors>. Add inside <model>"), "{error}");
     // The lines shown are lines that load.
     let shown = &error[error.find("    <sim:profile>").unwrap()..error.find("\nA robot whose").unwrap()];
     let model = "<model name=\"roborock_s50\">\n";
@@ -645,8 +645,8 @@ fn processors_must_make_a_wiring_the_engine_knows() {
     ] {
         let sdf = BUILT_IN.replace(mcu, &wrong);
         assert_ne!(sdf, BUILT_IN);
-        let error = Robot::parse(&sdf).unwrap_err();
-        assert!(error.contains(message), "{wrong}: {error}");
+        let error = Robot::parse(&sdf).unwrap_err().to_string();
+        assert!(error.to_string().contains(message), "{wrong}: {error}");
     }
 }
 
@@ -658,12 +658,12 @@ fn a_slot_name_cannot_take_the_engines_signals() {
         Robot::parse(&renamed.replace(">mcu:", &format!(">{name}:")))
     };
     for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"] {
-        let error = named(name).err().unwrap_or_else(|| panic!("{name} loads"));
-        assert!(error.contains("the engine's"), "{name}: {error}");
+        let error = named(name).err().unwrap_or_else(|| panic!("{name} loads")).to_string();
+        assert!(error.to_string().contains("the engine's"), "{name}: {error}");
     }
     for name in ["m.cu", " a p,=", "MCU", "a:1"] {
-        let error = named(name).err().unwrap_or_else(|| panic!("{name} loads"));
-        assert!(error.contains("a-z, 0-9"), "{name}: {error}");
+        let error = named(name).err().unwrap_or_else(|| panic!("{name} loads")).to_string();
+        assert!(error.to_string().contains("a-z, 0-9"), "{name}: {error}");
     }
     assert!(named("radio_2-b").is_ok());
 }
@@ -688,8 +688,8 @@ fn a_misspelling_in_the_declarations_is_refused() {
     ] {
         let sdf = BUILT_IN.replacen(&from, &to, 1);
         assert_ne!(sdf, BUILT_IN, "{from}");
-        let error = Robot::parse(&sdf).err().unwrap_or_else(|| panic!("{to} loads"));
-        assert!(error.contains(message), "{to}: {error}");
+        let error = Robot::parse(&sdf).err().unwrap_or_else(|| panic!("{to} loads")).to_string();
+        assert!(error.to_string().contains(message), "{to}: {error}");
     }
 }
 
@@ -707,9 +707,9 @@ fn a_fifth_floor_sensor_or_one_that_is_no_ray_is_refused() {
     let sensor = &BUILT_IN[start..end];
     let mut fifth = BUILT_IN.to_string();
     fifth.insert_str(end, &sensor.replace("cliff_front_left", "cliff_rear"));
-    assert!(Robot::parse(&fifth).unwrap_err().contains("at most four floor sensors"));
+    assert!(Robot::parse(&fifth).unwrap_err().to_string().contains("at most four floor sensors"));
     let other = BUILT_IN.replace(sensor, &sensor.replace(r#"type="lidar""#, r#"type="sonar""#));
-    assert!(Robot::parse(&other).unwrap_err().contains("cliff_front_left is a sonar"));
+    assert!(Robot::parse(&other).unwrap_err().to_string().contains("cliff_front_left is a sonar"));
 }
 
 #[test]
@@ -754,7 +754,7 @@ fn a_renamed_s50_keeps_its_profile() {
 fn a_wire_on_a_missing_processor_is_refused() {
     let wrong = BUILT_IN.replacen("\"encoder_left\">mcu:PE9<", "\"encoder_left\">motor:PE9<", 1);
     assert_ne!(wrong, BUILT_IN);
-    assert_eq!(Robot::parse(&wrong).unwrap_err(), "sim:wires: encoder_left: there is no processor motor");
+    assert_eq!(Robot::parse(&wrong).unwrap_err().to_string(), "sim:wires: encoder_left: there is no processor motor");
 }
 
 /// A side brush's blades: the built-in robots say how many and where, and a
@@ -768,6 +768,6 @@ fn side_brushes_say_their_blades() {
     assert_eq!((brush.blades, brush.blade_yaw), (3, -0.42));
     for wrong in ["7", "0", "2.5"] {
         let text = BUILT_IN.replace("<sim:blades>3<", &format!("<sim:blades>{wrong}<"));
-        assert!(Robot::parse(&text).unwrap_err().contains("1 to 6 blades"), "{wrong}");
+        assert!(Robot::parse(&text).unwrap_err().to_string().contains("1 to 6 blades"), "{wrong}");
     }
 }

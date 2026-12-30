@@ -2,6 +2,7 @@
 //! Optional wheel-scale relief, and floor regions with a surface of their
 //! own (their friction, see `ground`). SI units in the same frame as the
 //! lidar grid. See `docs/scene-format.md`.
+use sweepersim_error::{Context, Error};
 use std::{f64::consts::TAU, path::Path};
 
 /// Distance from the robot within which the floor colliders track the upper
@@ -107,21 +108,21 @@ impl Region {
         inside
     }
 
-    fn parse(n: roxmltree::Node, finite: impl Fn(&str) -> Result<f64, String>) -> Result<Self, String> {
-        let surface = n.attribute("surface").filter(|s| !s.trim().is_empty()).ok_or("region needs a surface name")?;
+    fn parse(n: roxmltree::Node, finite: impl Fn(&str) -> Result<f64, Error>) -> Result<Self, Error> {
+        let surface = n.attribute("surface").filter(|s| !s.trim().is_empty()).ok_or_else(|| Error::damaged("region needs a surface name"))?;
         let outline: Vec<[f64; 2]> = match n.attribute("polygon") {
             Some(text) => {
                 let p = text.split_whitespace().map(&finite).collect::<Result<Vec<_>, _>>()?;
                 if p.len() < 6 || p.len() % 2 != 0 {
-                    return Err("region polygon needs at least three x y pairs".into());
+                    return Err(Error::damaged("region polygon needs at least three x y pairs"));
                 }
                 p.chunks(2).map(|c| [c[0], c[1]]).collect()
             }
             None => {
-                let get = |k: &str| finite(n.attribute(k).ok_or_else(|| format!("region needs a polygon or {k}"))?);
+                let get = |k: &str| finite(n.attribute(k).ok_or_else(|| Error::damaged(format!("region needs a polygon or {k}")))?);
                 let [x, y, w, h] = [get("x")?, get("y")?, get("width")?, get("height")?];
                 if w <= 0. || h <= 0. {
-                    return Err("region needs a positive width and height".into());
+                    return Err(Error::damaged("region needs a positive width and height"));
                 }
                 vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
             }
@@ -133,7 +134,7 @@ impl Region {
             })
             .sum();
         if area == 0. {
-            return Err("region outline encloses no area".into());
+            return Err(Error::damaged("region outline encloses no area"));
         }
         Ok(Self { surface: surface.trim().to_string(), outline })
     }
@@ -173,9 +174,9 @@ impl Surface {
         cell: f64,
         grid: &str,
         start: [f64; 3],
-    ) -> Result<Self, String> {
-        let xml = std::fs::read_to_string(path).map_err(|e| format!("surface {}: {e}", path.display()))?;
-        Self::parse(&xml, w, h, cell, grid, start).map_err(|e| format!("surface {}: {e}", path.display()))
+    ) -> Result<Self, Error> {
+        let xml = std::fs::read_to_string(path).map_err(|e| Error::io(format!("surface {}: {e}", path.display()), e))?;
+        Self::parse(&xml, w, h, cell, grid, start).context(format!("surface {}", path.display()))
     }
 
     /// Map-space extents of the platform solids, for furniture placement.
@@ -237,24 +238,24 @@ impl Surface {
         cell: f64,
         grid: &str,
         start: [f64; 3],
-    ) -> Result<Self, String> {
-        let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
+    ) -> Result<Self, Error> {
+        let doc = roxmltree::Document::parse(xml).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         let root = doc.root_element();
         let finite = |s: &str| {
             s.parse::<f64>()
                 .ok()
                 .filter(|v| v.is_finite())
-                .ok_or_else(|| format!("invalid surface number {s}"))
+                .ok_or_else(|| Error::damaged(format!("invalid surface number {s}")))
         };
         let num = |n: roxmltree::Node, key: &str| {
-            finite(n.attribute(key).ok_or_else(|| format!("missing {key}"))?)
+            finite(n.attribute(key).ok_or_else(|| Error::damaged(format!("missing {key}")))?)
         };
         if !root.has_tag_name("surface")
             || num(root, "width")? != w as f64
             || num(root, "height")? != h as f64
             || num(root, "cell")? != cell
         {
-            return Err("surface does not match lidar grid".into());
+            return Err(Error::damaged("surface does not match lidar grid"));
         }
         let (sin, cos) = start[2].sin_cos();
         let mut s = Self {
@@ -285,7 +286,7 @@ impl Surface {
                     if v > 0. {
                         Ok(v)
                     } else {
-                        Err(format!("nonpositive {k}"))
+                        Err(Error::damaged(format!("nonpositive {k}")))
                     }
                 })
             };
@@ -304,14 +305,14 @@ impl Surface {
                     let len = dx.hypot(dy);
                     let height = pos("height")?;
                     if len == 0. {
-                        return Err("zero length strip".into());
+                        return Err(Error::damaged("zero length strip"));
                     }
                     let x = origin[0] + dx / 2. - start[0];
                     let y = origin[1] + dy / 2. - start[1];
                     let pane = n.has_tag_name("glass");
                     let bottom = if pane { a("bottom")? } else { 0. };
                     if bottom < 0. {
-                        return Err("negative bottom".into());
+                        return Err(Error::damaged("negative bottom"));
                     }
                     let strip = crate::physics::dynamics::Block {
                         center: [cos * x + sin * y, cos * y - sin * x, bottom + height / 2.],
@@ -324,12 +325,12 @@ impl Surface {
                     } else if n.has_tag_name("threshold") {
                         let run = pos("bevel")?;
                         if run >= strip.half[1] {
-                            return Err("threshold needs a flat crown".into());
+                            return Err(Error::damaged("threshold needs a flat crown"));
                         }
                         let right = match n.attribute("high") {
                             Some("right") => true,
                             None => false,
-                            _ => return Err("orient strip with high side on right".into()),
+                            _ => return Err(Error::damaged("orient strip with high side on right")),
                         };
                         s.thresholds.push((strip, run, right));
                     } else {
@@ -337,9 +338,9 @@ impl Surface {
                     }
                 }
                 "tiles" => {
-                    for zone in n.attribute("zones").ok_or("missing zones")?.bytes() {
+                    for zone in n.attribute("zones").ok_or_else(|| Error::damaged("missing zones"))?.bytes() {
                         if !(b'A'..=b'J').contains(&zone) {
-                            return Err("unknown tile zone".into());
+                            return Err(Error::damaged("unknown tile zone"));
                         }
                         s.tiles[(zone - b'A') as usize] = Some(Tile {
                             origin,
@@ -364,12 +365,12 @@ impl Surface {
                 "drain" => {
                     let p = n
                         .attribute("polygon")
-                        .ok_or("missing perimeter")?
+                        .ok_or_else(|| Error::damaged("missing perimeter"))?
                         .split_whitespace()
                         .map(finite)
                         .collect::<Result<Vec<_>, _>>()?;
                     if p.len() < 6 || p.len() % 2 != 0 || !s.planes.is_empty() {
-                        return Err("expected one polygon".into());
+                        return Err(Error::damaged("expected one polygon"));
                     }
                     let (xs, ys) = (p.iter().step_by(2), p.iter().skip(1).step_by(2));
                     s.drain_bounds = Some([
@@ -382,13 +383,13 @@ impl Surface {
                         let c = nx * p[i] + ny * p[i + 1];
                         let d = c - nx * origin[0] - ny * origin[1];
                         if d <= 0. {
-                            return Err("expected CCW polygon around drain".into());
+                            return Err(Error::damaged("expected CCW polygon around drain"));
                         }
                         let scale = pos("drop")? / d;
                         s.planes.push([nx * scale, ny * scale, -c * scale]);
                     }
                 }
-                _ => return Err("unknown surface element".into()),
+                _ => return Err(Error::damaged("unknown surface element")),
             }
         }
         // Seat the trim and the panes on their own finished floor, independent
@@ -548,7 +549,7 @@ mod platform_tests {
 mod glass_tests {
     use super::*;
 
-    fn parse(element: &str) -> Result<Surface, String> {
+    fn parse(element: &str) -> Result<Surface, Error> {
         let xml = format!(r#"<surface width="4" height="1" cell="1">{element}</surface>"#);
         Surface::parse(&xml, 4, 1, 1., "....", [0.; 3])
     }
@@ -579,7 +580,7 @@ mod glass_tests {
             format!("<glass{attributes}/>")
         };
         for (key, _) in good {
-            assert!(parse(&element(key, None)).err().unwrap().contains(key), "{key}");
+            assert!(parse(&element(key, None)).err().unwrap().to_string().contains(key), "{key}");
             assert!(parse(&element(key, Some("nan"))).is_err(), "{key}");
         }
         for (key, value) in [("height", "0"), ("width", "-1"), ("bottom", "-.1"), ("x2", "1")] {

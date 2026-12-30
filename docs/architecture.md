@@ -53,6 +53,7 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on
 | Crate | What it is |
 | --- | --- |
 | `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
+| `crates/error` | `sweepersim-error`: the error of the other crates, a sentence for people and what a caller can do about it. |
 | `crates/firmware` | The firmware interface: the C headers, their types, a safe Rust layer, the recording format and the register library's types. The engine and firmware are both built against it. |
 | `crates/cortexsim-core` | Vendored Cortex-M interpreter and peripheral models for the STM32F103. See [upstream and local changes](../crates/cortexsim-core/UPSTREAM.md). |
 | `crates/gic` | The GICv2 interrupt controller that both application processors have. |

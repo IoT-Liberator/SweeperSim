@@ -129,7 +129,7 @@ pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
 
 /// The robot `value` names, else the first of the registry.
 pub(super) fn chosen(value: Option<&str>) -> Result<crate::description::Selected, String> {
-    crate::description::resolve_value(value.unwrap_or(crate::description::default_id()))
+    Ok(crate::description::resolve_value(value.unwrap_or(crate::description::default_id()))?)
 }
 
 /// The model a session configuration carries for a `--robot` value: its id

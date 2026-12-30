@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Direct IR paths at the current physics pose. Carrier demodulation is
 //! upstream of the GPIOs. Reflected light and automatic gain are unknown.
+use sweepersim_error::Error;
 use crate::{dock::{chassis, numbers}, sensors::lidar::Lidar, physics::Body};
 use rapier3d_f64::prelude::{Pose, Rotation, Vector};
 use roxmltree::Node;
@@ -27,18 +28,18 @@ pub(crate) struct Beacon {
     overlap: Option<f64>,
 }
 
-fn child<'a, 'b>(parent: Node<'a, 'b>, name: &str) -> Result<Node<'a, 'b>, String> {
+fn child<'a, 'b>(parent: Node<'a, 'b>, name: &str) -> Result<Node<'a, 'b>, Error> {
     parent
         .children()
         .find(|c| c.has_tag_name(("urn:iot-liberator:sim", name)))
-        .ok_or_else(|| format!("dock IR: missing {name}"))
+        .ok_or_else(|| Error::damaged(format!("dock IR: missing {name}")))
 }
 
-fn integers<const N: usize>(n: Node<'_, '_>, name: &str) -> Result<[u32; N], String> {
+fn integers<const N: usize>(n: Node<'_, '_>, name: &str) -> Result<[u32; N], Error> {
     let a = numbers::<N>(n, name)?;
     let v = a.map(|x| x as u32);
     if v.map(f64::from) != a {
-        return Err(format!("dock IR: invalid {name}"));
+        return Err(Error::damaged(format!("dock IR: invalid {name}")));
     }
     Ok(v)
 }
@@ -53,16 +54,16 @@ struct Optic {
 }
 
 impl Optic {
-    fn parse(n: Node<'_, '_>) -> Result<Self, String> {
+    fn parse(n: Node<'_, '_>) -> Result<Self, Error> {
         let [yaw] = numbers(n, "yaw_rad")?;
         let [h] = numbers(n, "fov_rad")?;
         let [v] = numbers(n, "vertical_fov_rad")?;
         let [range] = numbers(n, "range")?;
         if !(0. < h && h <= TAU && 0. < v && v <= PI && range > 0.) {
-            return Err(format!(
+            return Err(Error::damaged(format!(
                 "dock IR: invalid aperture or range at {}",
                 n.tag_name().name()
-            ));
+            )));
         }
         let xyz: [f64; 3] = numbers(n, "position")?;
         Ok(Self {
@@ -81,12 +82,12 @@ impl Optic {
 }
 
 impl Receivers {
-    pub(crate) fn parse(model: Node<'_, '_>) -> Result<Self, String> {
+    pub(crate) fn parse(model: Node<'_, '_>) -> Result<Self, Error> {
         let ir = child(child(model, "sensors")?, "docking_ir_system")?;
         let rx = child(ir, "electrical_channels")?;
         // One for each receiver, in the order of the board's receiver inputs.
         let nodes: Vec<_> = rx.children().filter(Node::is_element).collect();
-        let [a, b, c]: [Node; 3] = nodes.try_into().map_err(|_| "dock IR: expected three receiver channels")?;
+        let [a, b, c]: [Node; 3] = nodes.try_into().map_err(|_| Error::damaged("dock IR: expected three receiver channels"))?;
         let [a, b, c] = [a, b, c].map(Optic::parse);
         Ok(Self {
             eyes: [a?, b?, c?],
@@ -95,30 +96,30 @@ impl Receivers {
 }
 
 impl Beacon {
-    pub(crate) fn parse(model: Node<'_, '_>, base: Pose, shell_x: f64) -> Result<Self, String> {
+    pub(crate) fn parse(model: Node<'_, '_>, base: Pose, shell_x: f64) -> Result<Self, Error> {
         let ir = child(model, "beacon")?;
         let [cell, zero, one, frame] = integers(ir, "timing_us")?;
         if zero == 0 || zero >= one || one >= cell || cell > frame / 8 {
-            return Err("dock IR: invalid pulse or frame duration".into());
+            return Err(Error::damaged("dock IR: invalid pulse or frame duration"));
         }
         let together = match ir.attribute("sends") {
             None | Some("in_turn") => false,
             Some("together") => true,
-            Some(other) => return Err(format!("dock IR: sends is in_turn or together, not {other}")),
+            Some(other) => return Err(Error::damaged(format!("dock IR: sends is in_turn or together, not {other}"))),
         };
         let overlap = match ir.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "centre_overlap"))) {
             true => Some(numbers::<1>(ir, "centre_overlap")?[0]),
             false => None,
         };
         if overlap.is_some_and(|overlap| overlap < 0.) {
-            return Err("dock IR: negative overlap".into());
+            return Err(Error::damaged("dock IR: negative overlap"));
         }
         let [a, b, c, d] =
             ["inner_left", "inner_right", "outer_left", "outer_right"].map(|name| child(ir, name));
         let nodes = [a?, b?, c?, d?];
         let [a, b, c, d] = nodes.map(|n| {
             let [value] = integers(n, "code")?;
-            u8::try_from(value).map_err(|_| "dock IR: invalid code".to_string())
+            u8::try_from(value).map_err(|_| Error::damaged("dock IR: invalid code"))
         });
         let codes = [a?, b?, c?, d?];
         let [a, b, c, d] = nodes.map(Optic::parse);

@@ -847,6 +847,7 @@ dependencies = [
  "sweepersim-chip-allwinner-r16",
  "sweepersim-chip-rockchip-rk3308",
  "sweepersim-cpu",
+ "sweepersim-error",
  "sweepersim-firmware",
  "sweepersim-parts",
  "sweepersim-robot-catalog",
@@ -854,6 +855,10 @@ dependencies = [
  "sweepersim-strings",
  "sweepersim-worker-link",
 ]
+
+[[package]]
+name = "sweepersim-error"
+version = "0.1.0"
 
 [[package]]
 name = "sweepersim-firmware"

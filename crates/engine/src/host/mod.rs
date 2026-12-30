@@ -162,7 +162,7 @@ impl EngineHost {
         // A session's model belongs to it: read it once.
         let source = config.robot.sdf.to_string_lossy();
         let choice = crate::description::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
-            .map_err(|detail| SessionError::InvalidArgument { detail })?;
+            .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
         if choice.id() != config.robot.id {
             return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
         }
@@ -185,7 +185,7 @@ impl EngineHost {
         existing(&config.scene.asset, "scene")?;
         let command = scene_command(&config.scene.asset, &config.scene.start)?;
         let mut spec = crate::scene::command::SceneSpec::parse(&command)
-            .map_err(|detail| SessionError::InvalidArgument { detail })?;
+            .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
         seat(&mut spec, robot, &config.scene.start)?;
         let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
         let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone() });
@@ -216,9 +216,9 @@ impl EngineHost {
                 let capabilities = native_for(&selected);
                 let libraries = config.slots.keys().map(|slot| Ok((slot.0.clone(), library(&slot.0)?))).collect::<SessionResult<Vec<_>>>()?;
                 let mut library_set = crate::library_runner::engine::LibrarySet::of(selected, &libraries)
-                    .map_err(|detail| SessionError::InvalidArgument { detail })?;
+                    .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
                 if let Some(link) = &config.libraries.link {
-                    link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
+                    link.check().map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
                     if let Err(detail) = library_set.join(link.clone()) {
                         return unsupported("create", detail);
                     }
@@ -560,7 +560,7 @@ fn check_set(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> SessionResult
 /// Whether the robot `value` names may run with `filled`, a kind for each
 /// filled slot.
 pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<()> {
-    let robot = chosen(Some(value)).map_err(|detail| SessionError::InvalidArgument { detail })?.robot;
+    let robot = chosen(Some(value)).map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?.robot;
     check_set(&robot, filled)
 }
 

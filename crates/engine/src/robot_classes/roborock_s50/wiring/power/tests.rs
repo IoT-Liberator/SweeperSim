@@ -73,7 +73,7 @@ impl Side {
     }
 }
 
-fn parse(xml: &str) -> Result<PowerCircuit, String> {
+fn parse(xml: &str) -> Result<PowerCircuit, sweepersim_error::Error> {
     let doc = roxmltree::Document::parse(xml).unwrap();
     PowerCircuit::parse(doc.descendants().find(|n| n.has_tag_name("model")).unwrap())
 }
@@ -95,7 +95,7 @@ fn board_profile_controls_pins_and_phases() {
     assert!(chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 1).unwrap() > 0);
     let shared = description::Robot::parse(&S50.replace("<sim:id_phase>0 1", "<sim:id_phase>0 0")).unwrap();
     let wall = PowerSection::new(&electrical(), shared.power_circuit.clone().unwrap(), &pinout(), points());
-    assert!(wall.err().is_some_and(|why| why.contains("the wall shares")));
+    assert!(wall.err().is_some_and(|why| why.to_string().contains("the wall shares")));
 }
 
 #[test]

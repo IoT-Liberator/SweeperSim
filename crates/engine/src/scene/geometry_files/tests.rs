@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use sweepersim_error::Error;
 use super::*;
 use crate::scene::mesh::tests::{patch, square};
 
@@ -34,8 +35,8 @@ fn bad_geometry_words_are_refused() {
         ("lidar 1 1 1 0 0 0 . mesh=a%+1", "bad escape"),
         ("lidar 1 1 1 0 0 0 . mesh=%FF", "not UTF-8"),
     ] {
-        let got = GroundSpec::split(line).err().unwrap_or_default();
-        assert!(got.contains(error), "{line}: {got:?}");
+        let got = GroundSpec::split(line).err().map_or_else(String::new, |e| e.to_string());
+        assert!(got.to_string().contains(error), "{line}: {got:?}");
     }
     // A geometry word before the grid stays in the command, where the
     // grid parsers refuse it.
@@ -51,7 +52,7 @@ fn relative_paths_resolve_against_the_naming_file() {
     assert_eq!(spec.surface.unwrap(), Path::new("/abs/s.xml"));
 }
 
-fn relief(elements: &str) -> Result<Surface, String> {
+fn relief(elements: &str) -> Result<Surface, Error> {
     let xml = format!(r#"<surface width="4" height="4" cell="1">{elements}</surface>"#);
     Surface::parse(&xml, 4, 4, 1.0, &".".repeat(16), [0.0; 3])
 }
@@ -77,16 +78,16 @@ fn a_relief_over_a_mesh_brings_no_surfaces_of_its_own() {
     Ground::check_relief(&mesh, &relief(&format!("{tiles}{}", rug(1.0))).unwrap(), 0.18).unwrap();
     // A rug whose floor shift would reach the riser.
     let near = Ground::check_relief(&mesh, &relief(&rug(1.7)).unwrap(), 0.18).unwrap_err();
-    assert!(near.contains("rug lies within 0.38 m"), "{near}");
+    assert!(near.to_string().contains("rug lies within 0.38 m"), "{near}");
     let drain = r#"<drain x="2.5" y="2" drop=".02" polygon="2 1 2.9 1 2.9 3 2 3"/>"#;
-    assert!(Ground::check_relief(&mesh, &relief(drain).unwrap(), 0.18).unwrap_err().contains("drain"));
+    assert!(Ground::check_relief(&mesh, &relief(drain).unwrap(), 0.18).unwrap_err().to_string().contains("drain"));
     for solid in [
         r#"<platform x="1" y="0" width="1" height="1" rise=".01"/>"#,
         r#"<skirting x="1" y="0" x2="1" y2="2" width=".012" height=".06" friction=".4"/>"#,
         r#"<threshold x="1" y="2" x2="2" y2="2" width=".045" height=".010" bevel=".015" friction=".28"/>"#,
     ] {
         let got = Ground::check_relief(&mesh, &relief(solid).unwrap(), 0.18).unwrap_err();
-        assert!(got.contains("has its own levels"), "{got}");
+        assert!(got.to_string().contains("has its own levels"), "{got}");
     }
 }
 
@@ -145,11 +146,11 @@ fn regions_naming_no_listed_surface_or_no_triangle_are_refused() {
     let (mesh, _) = slabbed();
     let unknown = relief(r#"<region surface="shag_pile" x="1" y="1" width="1" height="1"/>"#).unwrap();
     let got = Ground::resolve_regions(&mesh, &unknown.regions, &table()).unwrap_err();
-    assert!(got.contains("region 1 names the floor surface \"shag_pile\"") && got.contains("laminate_wood, low_pile_carpet, dry_tile"), "{got}");
+    assert!(got.to_string().contains("region 1 names the floor surface \"shag_pile\"") && got.to_string().contains("laminate_wood, low_pile_carpet, dry_tile"), "{got}");
     // A rectangle that cuts every triangle it reaches.
     let none = relief(r#"<region surface="dry_tile" x="0.5" y="0.5" width="0.2" height="0.2"/>"#).unwrap();
     let got = Ground::resolve_regions(&mesh, &none.regions, &table()).unwrap_err();
-    assert!(got.contains("region 1 (dry_tile) holds no floor triangle"), "{got}");
+    assert!(got.to_string().contains("region 1 (dry_tile) holds no floor triangle"), "{got}");
     for (element, error) in [
         (r#"<region x="1" y="1" width="1" height="1"/>"#, "surface name"),
         (r#"<region surface="dry_tile" x="1" y="1" width="0" height="1"/>"#, "positive"),
@@ -157,8 +158,8 @@ fn regions_naming_no_listed_surface_or_no_triangle_are_refused() {
         (r#"<region surface="dry_tile" polygon="0 0 1 0 1"/>"#, "three"),
         (r#"<region surface="dry_tile" polygon="0 0 1 1 2 2"/>"#, "no area"),
     ] {
-        let got = relief(element).err().unwrap_or_default();
-        assert!(got.contains(error), "{element}: {got}");
+        let got = relief(element).err().map_or_else(String::new, |e| e.to_string());
+        assert!(got.to_string().contains(error), "{element}: {got}");
     }
 }
 
@@ -201,9 +202,9 @@ fn floor_regions_load_with_the_scene_and_are_no_relief() {
     assert_eq!(ground.regions.len(), 1);
     // An unknown name, and regions over a grid scene, refuse the scene.
     let got = load(&files("unknown", true, r#"<region surface="shag_pile" x="1" y="1" width="1" height="1"/>"#)).err().unwrap();
-    assert!(got.starts_with("surface ") && got.contains("surface.xml: region 1 names the floor surface \"shag_pile\""), "{got}");
+    assert!(got.to_string().starts_with("surface ") && got.to_string().contains("surface.xml: region 1 names the floor surface \"shag_pile\""), "{got}");
     let got = load(&files("grid", false, carpet)).err().unwrap();
-    assert!(got.contains("floor regions need a mesh floor"), "{got}");
+    assert!(got.to_string().contains("floor regions need a mesh floor"), "{got}");
     // An empty surface file stays the relief it always was.
     assert!(load(&files("empty", true, "")).unwrap().unwrap().relief.is_some());
 }

@@ -37,7 +37,7 @@ pub fn check_scene_geometry(
 /// (see `ground`).
 pub(super) fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<String> {
     let command =
-        crate::scene::json::scene_file(asset).map_err(|detail| SessionError::InvalidArgument { detail })?;
+        crate::scene::json::scene_file(asset).map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
     let StartPose::World(pose) = start else { return Ok(command) };
     if pose.position_m[2] != 0.0 || pose.rpy_rad[0] != 0.0 || pose.rpy_rad[1] != 0.0 {
         return unsupported("create", "the planar drive model starts on the floor, level");
@@ -56,7 +56,7 @@ pub(super) fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<St
 pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> {
     let invalid_scene = |detail: String| SessionError::InvalidArgument { detail };
     let command = scene_command(asset, &StartPose::Dock)?;
-    let spec = crate::scene::command::SceneSpec::parse(&command).map_err(invalid_scene)?;
+    let spec = crate::scene::command::SceneSpec::parse(&command).map_err(|e| invalid_scene(e.to_string()))?;
     let read = |placed: crate::dock::Placement| {
         let text = std::fs::read_to_string(&placed.file);
         text.map(|text| (text, placed.at)).map_err(|e| invalid_scene(format!("dock {}: {e}", placed.file.display())))

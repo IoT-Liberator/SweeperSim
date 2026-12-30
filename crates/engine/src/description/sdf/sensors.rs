@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The scanner, the other sensors and what each reads.
+use sweepersim_error::Error;
 use super::*;
 use crate::host::SCAN_RAYS;
 
 /// The scanner `lds`, `forward` of the drive axle. Its blind bins and posts and
 /// its cap go into `cap`.
-pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lidar::Sensor, String> {
+pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lidar::Sensor, Error> {
     let bins = sensor.num("lidar/scan/horizontal/samples")?;
     let hz = sensor.num("update_rate")?;
     if !(hz > 0.0) || bins < 1.0 || bins.fract() != 0.0 || bins > SCAN_RAYS as f64 {
-        return Err(format!("LiDAR needs a positive scan rate and a whole sample count of at most {SCAN_RAYS}"));
+        return Err(Error::damaged(format!("LiDAR needs a positive scan rate and a whole sample count of at most {SCAN_RAYS}")));
     }
     for e in sensor.elements().filter(|e| e.node.tag_name().namespace() == Some(SIM)) {
         match e.node.tag_name().name() {
             "blind_bins" => {
                 let [first, last] = e.numbers()?;
                 if [first, last].iter().any(|b| b.fract() != 0. || !(0.0..bins).contains(b)) {
-                    return Err(format!("{}: expected two sample indices in 0..{bins}", e.path));
+                    return Err(Error::damaged(format!("{}: expected two sample indices in 0..{bins}", e.path)));
                 }
                 cap.fixed.push((first as u64, last as u64));
             }
@@ -35,7 +36,7 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
         Ok(e) => {
             let [radius, degrees] = e.numbers()?;
             if !(0.0..0.05).contains(&radius) {
-                return Err("LiDAR lens offset must be under 50 mm".into());
+                return Err(Error::damaged("LiDAR lens offset must be under 50 mm"));
             }
             [radius, degrees.to_radians()]
         }
@@ -49,7 +50,7 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
         Ok(e) => {
             let degrees = e.number()?;
             if !(-360.0..=360.0).contains(&degrees) {
-                return Err(format!("{}: expected an angle from -360 to 360 degrees", e.path));
+                return Err(Error::damaged(format!("{}: expected an angle from -360 to 360 degrees", e.path)));
             }
             degrees.to_radians()
         }
@@ -57,7 +58,7 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
     };
     if cap.fixed.is_empty() && !cap.posts.is_empty() &&
         (cap.radius <= lens[0] || cap.receiver.is_some_and(|[x, y]| x.hypot(y) >= cap.radius)) {
-        return Err("LiDAR transmitter and receiver must lie inside the support circle".into());
+        return Err(Error::damaged("LiDAR transmitter and receiver must lie inside the support circle"));
     }
     let beam = sensor.sim("beam").ok().map(|e| {
         let beam = lidar::Beam {
@@ -69,22 +70,22 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
             && (0.0..0.1).contains(&beam.divergence)
             && (0.0..1.0).contains(&beam.merge);
         valid.then_some(beam).ok_or_else(|| {
-            format!("{}: expected a wavelength of 400..1600 nm, a divergence under 5.7 degrees and a merge step under 1", e.path)
+            Error::damaged(format!("{}: expected a wavelength of 400..1600 nm, a divergence under 5.7 degrees and a merge step under 1", e.path))
         })
     });
     // A beam of no divergence is the line.
     let beam = beam.transpose()?.filter(|b| b.divergence > 0.0);
     if !(0.0..0.01).contains(&sector_time) {
-        return Err("LiDAR sector time must be under 10 ms".into());
+        return Err(Error::damaged("LiDAR sector time must be under 10 ms"));
     }
     let noise = match sensor.sim("range_noise") {
         Ok(e) => {
             // In millimetres, and millimetres for each metre.
-            let part = |tag: &str| -> Result<[f64; 2], String> {
+            let part = |tag: &str| -> Result<[f64; 2], Error> {
                 let part = e.sim(tag)?;
                 let values: [f64; 2] = part.numbers()?;
                 if values.iter().any(|v| !(0.0..100.0).contains(v)) {
-                    return Err(format!("{}: expected two figures from 0 to 100", part.path));
+                    return Err(Error::damaged(format!("{}: expected two figures from 0 to 100", part.path)));
                 }
                 Ok(values.map(|v| v / 1000.0))
             };
@@ -109,7 +110,7 @@ pub(super) fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) ->
 
 /// The `sim:position` of every `sim:docking_ir_system` receiver; none without
 /// one.
-pub(super) fn dock_receivers(model: &Element) -> Result<Vec<[f64; 3]>, String> {
+pub(super) fn dock_receivers(model: &Element) -> Result<Vec<[f64; 3]>, Error> {
     let Ok(list) = model.sim("sensors").and_then(|s| s.sim("docking_ir_system")).and_then(|s| s.sim("receivers")) else {
         return Ok(Vec::new());
     };
@@ -117,16 +118,16 @@ pub(super) fn dock_receivers(model: &Element) -> Result<Vec<[f64; 3]>, String> {
 }
 
 impl Qmc {
-    pub(super) fn parse(sensor: &Element, chip: &Element) -> Result<Self, String> {
+    pub(super) fn parse(sensor: &Element, chip: &Element) -> Result<Self, Error> {
         let values = chip.sim("trim")?.numbers::<3>()?;
         if values[0] != 0.0 || values.iter().any(|v| v.fract() != 0.0 || !(-32.0..=31.0).contains(v)) {
-            return Err(format!("{}: expected zero and two signed six-bit coefficients", chip.path));
+            return Err(Error::damaged(format!("{}: expected zero and two signed six-bit coefficients", chip.path)));
         }
         let c = chip.sim("characteristics")?;
-        let whole = |tag: &str| -> Result<u32, String> {
+        let whole = |tag: &str| -> Result<u32, Error> {
             let e = c.sim(tag)?;
             e.node.text().and_then(|s| s.trim().parse().ok()).filter(|&v| v > 0)
-                .ok_or_else(|| format!("{}: expected a positive whole number", e.path))
+                .ok_or_else(|| Error::damaged(format!("{}: expected a positive whole number", e.path)))
         };
         let noise_rms_ut = c.sim("noise_rms_ut")?.numbers()?;
         let counts_per_ut = c.sim("counts_per_ut")?.numbers()?;
@@ -134,7 +135,7 @@ impl Qmc {
         if noise_rms_ut.iter().any(|&v| v <= 0.0) || counts_per_ut.iter().any(|&v| v <= 0.0)
             || offset_limit_ut < 0.0
         {
-            return Err(format!("{}: expected positive noise and gains and a nonnegative offset limit", c.path));
+            return Err(Error::damaged(format!("{}: expected positive noise and gains and a nonnegative offset limit", c.path)));
         }
         Ok(Self {
             trim: values.map(|v| v as i8),
@@ -151,12 +152,12 @@ impl Qmc {
 }
 
 impl Sensor {
-    pub(super) fn parse(sensor: &Element, link: usize) -> Result<Self, String> {
+    pub(super) fn parse(sensor: &Element, link: usize) -> Result<Self, Error> {
         let lidar = match sensor.child("lidar") {
             Ok(lidar) => {
                 let samples = lidar.num("scan/horizontal/samples")?;
                 if samples < 1.0 || samples.fract() != 0.0 || samples > SCAN_RAYS as f64 {
-                    return Err(format!("{}/scan/horizontal/samples: expected a whole number of at most {SCAN_RAYS}", lidar.path));
+                    return Err(Error::damaged(format!("{}/scan/horizontal/samples: expected a whole number of at most {SCAN_RAYS}", lidar.path)));
                 }
                 Some(LidarScan {
                     samples: samples as u32,
@@ -171,7 +172,7 @@ impl Sensor {
         };
         let imu = match sensor.child("imu") {
             Ok(imu) => {
-                let axes = |group: &str, tag: &str| -> Result<[f64; 3], String> {
+                let axes = |group: &str, tag: &str| -> Result<[f64; 3], Error> {
                     let mut values = [0.0; 3];
                     for (value, axis) in values.iter_mut().zip(["x", "y", "z"]) {
                         *value = imu.optional(&format!("{group}/{axis}/noise/{tag}"))?.unwrap_or(0.0);
@@ -184,10 +185,10 @@ impl Sensor {
                 };
                 let vibration = match sensor.sim("vibration") {
                     Ok(block) => {
-                        let rms = |tag: &str| -> Result<f64, String> {
+                        let rms = |tag: &str| -> Result<f64, Error> {
                             let value = block.sim_num(tag)?;
                             if value < 0.0 {
-                                return Err(format!("{}/sim:{tag}: must not be negative", block.path));
+                                return Err(Error::damaged(format!("{}/sim:{tag}: must not be negative", block.path)));
                             }
                             Ok(value)
                         };
@@ -238,23 +239,23 @@ impl Sensor {
 }
 
 impl WallResponse {
-    pub(super) fn parse(response: &Element) -> Result<Self, String> {
-        let whole = |tag: &str, max: f64| -> Result<u32, String> {
+    pub(super) fn parse(response: &Element) -> Result<Self, Error> {
+        let whole = |tag: &str, max: f64| -> Result<u32, Error> {
             let e = response.sim(tag)?;
             let n = e.number()?;
             if n < 0.0 || n > max || n.fract() != 0.0 {
-                return Err(format!("{}: expected a whole number up to {max}", e.path));
+                return Err(Error::damaged(format!("{}: expected a whole number up to {max}", e.path)));
             }
             Ok(n as u32)
         };
         let counts_element = response.sim("counts")?;
         let counts = counts_element.numbers::<12>()?;
         if counts.windows(2).any(|p| p[0] <= p[1]) || counts.iter().any(|c| !(0.0..=4096.0).contains(c)) {
-            return Err(format!("{}: expected falling counts within 0 to 4096", counts_element.path));
+            return Err(Error::damaged(format!("{}: expected falling counts within 0 to 4096", counts_element.path)));
         }
         let spacing = response.sim_num("knot_spacing_mm")?;
         if spacing <= 0.0 {
-            return Err(format!("{}: must be positive", response.sim("knot_spacing_mm")?.path));
+            return Err(Error::damaged(format!("{}: must be positive", response.sim("knot_spacing_mm")?.path)));
         }
         Ok(Self {
             counts,
@@ -265,7 +266,7 @@ impl WallResponse {
                 Ok(e) => {
                     let r = e.number()?;
                     if !(r > 0.0 && r.is_finite()) {
-                        return Err(format!("{}: must be positive", e.path));
+                        return Err(Error::damaged(format!("{}: must be positive", e.path)));
                     }
                     Some(r)
                 }

@@ -2,6 +2,7 @@
 //! The S50's power section: the BQ24773 on its I²C bus, the clock that runs
 //! from the pack, the sense lines, the analog switch and the dock receivers.
 
+use sweepersim_error::Error;
 use crate::{
     dock,
     observe::telemetry::Supply,
@@ -31,8 +32,8 @@ pub(crate) struct PowerCircuit {
 
 impl PowerCircuit {
     /// Of a description whose pack has a `battery_feedback`.
-    pub(crate) fn parse(model: Node<'_, '_>) -> Result<Self, String> {
-        let missing = |name| format!("power_and_battery/{name}: missing or invalid");
+    pub(crate) fn parse(model: Node<'_, '_>) -> Result<Self, Error> {
+        let missing = |name| Error::damaged(format!("power_and_battery/{name}: missing or invalid"));
         let under = |n, name| battery::child(n, name).ok_or_else(|| missing(name));
         let e = under(under(model, "power_and_battery")?, "battery_feedback")?;
         let integer = |tag: &str| {
@@ -42,21 +43,21 @@ impl PowerCircuit {
                     Some(hex) => u32::from_str_radix(hex, 16).ok(),
                     None => s.trim().parse::<u32>().ok(),
                 })
-                .ok_or_else(|| format!("invalid {tag}"))
+                .ok_or_else(|| Error::damaged(format!("invalid {tag}")))
         };
         let phase = |tag| {
             let pair = dock::numbers::<2>(e, tag)?;
             if pair.iter().any(|&v| v != 0. && v != 1.) {
-                return Err(format!("invalid selector levels in {tag}"));
+                return Err(Error::damaged(format!("invalid selector levels in {tag}")));
             }
             Ok(pair.map(|v| v != 0.))
         };
         let figure = |tag| {
             let [value] = dock::numbers::<1>(e, tag)?;
             if value <= 0. {
-                return Err(format!("battery_feedback/{tag}: must be positive"));
+                return Err(Error::damaged(format!("battery_feedback/{tag}: must be positive")));
             }
-            Ok::<_, String>(value)
+            Ok::<_, Error>(value)
         };
         let circuit = Self {
             adc_v: figure("adc_v")?,
@@ -65,7 +66,7 @@ impl PowerCircuit {
             charge_a_per_v: figure("charge_a_per_v")?,
             input_scale_v: figure("input_scale_v")?,
             input_scale_a: figure("input_scale_a")?,
-            rtc_marker: integer("rtc_marker")?.try_into().map_err(|_| "invalid rtc_marker")?,
+            rtc_marker: integer("rtc_marker")?.try_into().map_err(|_| Error::damaged("invalid rtc_marker"))?,
             phases: [phase("id_phase")?, phase("current_phase")?, phase("voltage_phase")?],
             rtc_epoch: integer("rtc_epoch")?,
             rtc_hz: integer("rtc_hz")?,
@@ -73,7 +74,7 @@ impl PowerCircuit {
         if circuit.phases.iter().enumerate().any(|(i, v)| circuit.phases[..i].contains(v))
             || circuit.rtc_hz == 0
         {
-            return Err("battery_feedback: invalid mux or RTC rate".into());
+            return Err(Error::damaged("battery_feedback: invalid mux or RTC rate"));
         }
         Ok(circuit)
     }
@@ -173,13 +174,13 @@ impl PowerSection {
         circuit: PowerCircuit,
         pinout: &Pinout,
         points: ChargerPoints,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let [id, current, voltage] = circuit.phases;
         if cfg.pack_id_v > circuit.adc_v {
-            return Err("battery_feedback: pack_id_v is above the converter's reference".into());
+            return Err(Error::damaged("battery_feedback: pack_id_v is above the converter's reference"));
         }
         if circuit.phases.contains(&pinout.wall_phase) {
-            return Err("battery_feedback: the wall shares a select phase".into());
+            return Err(Error::damaged("battery_feedback: the wall shares a select phase"));
         }
         Ok(Self {
             points,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Links, joints and the floor: the model the physics moves, and the tools
 //! it carries.
+use sweepersim_error::{Context, Error};
 use super::*;
 
 /// A joint limit at least this large stands for no limit: SDF writes an
@@ -8,38 +9,38 @@ use super::*;
 pub(super) const UNLIMITED: f64 = 1e15;
 
 impl Model {
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let document = Document::parse(text).map_err(|e| e.to_string())?;
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        let document = Document::parse(text).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         let model = Element::root(Element::root(document.root_element()).child("model")?.node);
         let name = model.name().to_string();
 
         let mut links = Vec::new();
         for link in model.all("link") {
             if links.iter().any(|l: &Link| l.name == link.name()) {
-                return Err(format!("{}: duplicate name", link.path));
+                return Err(Error::damaged(format!("{}: duplicate name", link.path)));
             }
             links.push(Link::parse(&link)?);
         }
-        let find = |element: &Element, tag: &str| -> Result<usize, String> {
+        let find = |element: &Element, tag: &str| -> Result<usize, Error> {
             let at = element.child(tag)?;
             let name = at.node.text().unwrap_or_default().trim();
             links
                 .iter()
                 .position(|l| l.name == name)
-                .ok_or_else(|| format!("{}: no link named {name:?}", at.path))
+                .ok_or_else(|| Error::damaged(format!("{}: no link named {name:?}", at.path)))
         };
 
         let mut joints = Vec::new();
         for joint in model.all("joint") {
             if joints.iter().any(|j: &Joint| j.name == joint.name()) {
-                return Err(format!("{}: duplicate name", joint.path));
+                return Err(Error::damaged(format!("{}: duplicate name", joint.path)));
             }
             let (parent, child) = (find(&joint, "parent")?, find(&joint, "child")?);
             joints.push(Joint::parse(&joint, parent, child, &links[child])?);
         }
-        let root = tree_root(&links, &joints).map_err(|e| format!("model {name}: {e}"))?;
+        let root = tree_root(&links, &joints).context(format!("model {name}"))?;
         if root != 0 {
-            return Err(format!("model {name}: the root link must come first"));
+            return Err(Error::damaged(format!("model {name}: the root link must come first")));
         }
 
         let mut sensors = Vec::new();
@@ -52,18 +53,18 @@ impl Model {
         // The physics reads each as a ray down to the floor, four of them.
         let floor = sensors.iter().filter(|s: &&Sensor| s.name.starts_with("cliff_"));
         if let Some(other) = floor.clone().find(|s| s.kind != "lidar") {
-            return Err(format!("{} is a {}: a floor sensor is a ray sensor (type lidar)", other.name, other.kind));
+            return Err(Error::damaged(format!("{} is a {}: a floor sensor is a ray sensor (type lidar)", other.name, other.kind)));
         }
         if floor.count() > 4 {
-            return Err("a robot has at most four floor sensors (names starting cliff_)".into());
+            return Err(Error::damaged("a robot has at most four floor sensors (names starting cliff_)"));
         }
 
         // The parts the dynamics drives or reads by name.
-        let joint = |name: &str, kind: JointKind| -> Result<(Element, &Joint), String> {
+        let joint = |name: &str, kind: JointKind| -> Result<(Element, &Joint), Error> {
             let element = model.named("joint", name)?;
             match joints.iter().find(|j| j.name == name) {
                 Some(joint) if joint.kind == kind => Ok((element, joint)),
-                _ => Err(format!("{}: must be {}", element.path, format!("{kind:?}").to_lowercase())),
+                _ => Err(Error::damaged(format!("{}: must be {}", element.path, format!("{kind:?}").to_lowercase()))),
             }
         };
         joint("caster_swivel", JointKind::Revolute)?;
@@ -71,7 +72,7 @@ impl Model {
         let bumper_trigger = bumper.sim_num("trigger_displacement")?;
         let bumper_coverage = bumper.sim_num("angular_coverage_rad")?;
         if !(bumper_coverage > 0.0 && bumper_coverage <= std::f64::consts::TAU + 1e-6) {
-            return Err(format!("{}/sim:angular_coverage_rad: must be within (0, 2π]", bumper.path));
+            return Err(Error::damaged(format!("{}/sim:angular_coverage_rad: must be within (0, 2π]", bumper.path)));
         }
         let bumper_switches = [
             bumper.sim("left_switch_angle_range")?.numbers()?,
@@ -79,7 +80,7 @@ impl Model {
         ];
         let shell = &links[bumper_joint.child];
         if !shell.collisions.iter().any(|c| c.name == "shell" && matches!(c.shape, Shape::Cylinder { .. })) {
-            return Err(format!("link {}: needs a cylinder collision named shell", shell.name));
+            return Err(Error::damaged(format!("link {}: needs a cylinder collision named shell", shell.name)));
         }
         let mut wheel_drop_trigger = [0.0; 2];
         let mut encoder_ticks = [0.0; 2];
@@ -92,12 +93,12 @@ impl Model {
             encoder_rate[i] = drive.sim("encoder")?.sim("sample_rate_hz").ok().map(|e| e.number()).transpose()?;
             drive.sim("rotor_inertia")?;
             if !(motor.effort > Some(0.0) && motor.damping > 0.0) {
-                return Err(format!("{}: a drive needs a positive effort and damping", drive.path));
+                return Err(Error::damaged(format!("{}: a drive needs a positive effort and damping", drive.path)));
             }
             let wheel = &links[motor.child];
             match wheel.collisions.iter().find(|c| c.name == "tyre") {
                 Some(Collision { shape: Shape::Cylinder { .. }, .. }) => {}
-                _ => return Err(format!("link {}: needs a cylinder collision named tyre", wheel.name)),
+                _ => return Err(Error::damaged(format!("link {}: needs a cylinder collision named tyre", wheel.name))),
             }
         }
         let lds_cap_trigger = match model.named("joint", "lds_cap_press") {
@@ -107,7 +108,7 @@ impl Model {
 
         let profile = match declaration(&model, "profile", &[], None)? {
             Some(e) => e.node.text().and_then(|t| t.trim().parse().ok())
-                .ok_or_else(|| format!("{}: expected a whole number", e.path))?,
+                .ok_or_else(|| Error::damaged(format!("{}: expected a whole number", e.path)))?,
             None => 0,
         };
 
@@ -135,23 +136,23 @@ impl Model {
 
 /// The link that is no joint's child, after checking that the joints join
 /// all links into one tree.
-pub(super) fn tree_root(links: &[Link], joints: &[Joint]) -> Result<usize, String> {
+pub(super) fn tree_root(links: &[Link], joints: &[Joint]) -> Result<usize, Error> {
     let mut parent = vec![None; links.len()];
     for joint in joints {
         if joint.parent == joint.child || parent[joint.child].replace(joint.parent).is_some() {
-            return Err(format!("link {} has more than one parent", links[joint.child].name));
+            return Err(Error::damaged(format!("link {} has more than one parent", links[joint.child].name)));
         }
     }
     let mut roots = (0..links.len()).filter(|&i| parent[i].is_none());
     let (Some(root), None) = (roots.next(), roots.next()) else {
-        return Err("the joints must join all links into one tree".into());
+        return Err(Error::damaged("the joints must join all links into one tree"));
     };
     for start in 0..links.len() {
         let (mut at, mut hops) = (start, 0);
         while let Some(up) = parent[at] {
             (at, hops) = (up, hops + 1);
             if hops > links.len() {
-                return Err(format!("link {} is part of a loop", links[start].name));
+                return Err(Error::damaged(format!("link {} is part of a loop", links[start].name)));
             }
         }
     }
@@ -159,25 +160,25 @@ pub(super) fn tree_root(links: &[Link], joints: &[Joint]) -> Result<usize, Strin
 }
 
 impl Link {
-    pub(super) fn parse(link: &Element) -> Result<Self, String> {
+    pub(super) fn parse(link: &Element) -> Result<Self, Error> {
         let inertial = link.child("inertial")?;
         let moments = inertial.child("inertia")?;
         for product in ["ixy", "ixz", "iyz"] {
             if let Some(value) = moments.optional(product)? {
                 if value != 0.0 {
-                    return Err(format!("{}/{product}: products of inertia are not supported", moments.path));
+                    return Err(Error::damaged(format!("{}/{product}: products of inertia are not supported", moments.path)));
                 }
             }
         }
         let mass = inertial.num("mass")?;
         let inertia = [moments.num("ixx")?, moments.num("iyy")?, moments.num("izz")?];
         if !(mass > 0.0) || inertia.iter().any(|i| !(*i > 0.0)) {
-            return Err(format!("{}: mass and inertia must be positive", inertial.path));
+            return Err(Error::damaged(format!("{}: mass and inertia must be positive", inertial.path)));
         }
         let mut collisions = Vec::new();
         for collision in link.all("collision") {
             let geometry = collision.child("geometry")?;
-            let shape = geometry.elements().next().ok_or_else(|| format!("{}: empty", geometry.path))?;
+            let shape = geometry.elements().next().ok_or_else(|| Error::damaged(format!("{}: empty", geometry.path)))?;
             let shape = match shape.tag() {
                 "cylinder" => Shape::Cylinder {
                     radius: shape.num("radius")?,
@@ -185,7 +186,7 @@ impl Link {
                 },
                 "sphere" => Shape::Sphere { radius: shape.num("radius")? },
                 "box" => Shape::Box { size: shape.child("size")?.numbers()? },
-                _ => return Err(format!("{}: unsupported shape", shape.path)),
+                _ => return Err(Error::damaged(format!("{}: unsupported shape", shape.path))),
             };
             let size = match shape {
                 Shape::Cylinder { radius, length } => [radius, length, 1.0],
@@ -193,7 +194,7 @@ impl Link {
                 Shape::Box { size } => size,
             };
             if size.iter().any(|s| !(*s > 0.0)) {
-                return Err(format!("{}: dimensions must be positive", geometry.path));
+                return Err(Error::damaged(format!("{}: dimensions must be positive", geometry.path)));
             }
             collisions.push(Collision {
                 name: collision.name().to_string(),
@@ -214,13 +215,13 @@ impl Link {
 }
 
 impl Joint {
-    pub(super) fn parse(joint: &Element, parent: usize, child: usize, link: &Link) -> Result<Self, String> {
+    pub(super) fn parse(joint: &Element, parent: usize, child: usize, link: &Link) -> Result<Self, Error> {
         let kind_name = joint.node.attribute("type").unwrap_or_default();
         let kind = match kind_name {
             "revolute" | "continuous" => JointKind::Revolute,
             "prismatic" => JointKind::Prismatic,
             "fixed" => JointKind::Fixed,
-            other => return Err(format!("{}: unsupported joint type {other:?}", joint.path)),
+            other => return Err(Error::damaged(format!("{}: unsupported joint type {other:?}", joint.path))),
         };
         // The joint frame sits in the child link's frame; the axis is given
         // in the joint frame unless it says it is in the model frame.
@@ -235,13 +236,13 @@ impl Joint {
             let local: [f64; 3] = xyz.numbers()?;
             let length = local.iter().map(|v| v * v).sum::<f64>().sqrt();
             if !(length > 0.0) {
-                return Err(format!("{}: the axis must not be zero", xyz.path));
+                return Err(Error::damaged(format!("{}: the axis must not be zero", xyz.path)));
             }
             let local = local.map(|v| v / length);
             axis = match xyz.node.attribute("expressed_in") {
                 None | Some("") => rotate(&frame, rotate(&rotation(pose), local)),
                 Some("__model__") => local,
-                Some(other) => return Err(format!("{}: unsupported frame {other:?}", xyz.path)),
+                Some(other) => return Err(Error::damaged(format!("{}: unsupported frame {other:?}", xyz.path))),
             };
             let range = [joint.optional("axis/limit/lower")?, joint.optional("axis/limit/upper")?];
             limits = match (kind, range) {
@@ -253,10 +254,10 @@ impl Joint {
                 (JointKind::Revolute, [None, None]) => None,
                 (_, [Some(lo), Some(hi)]) if lo <= 0.0 && 0.0 <= hi => Some([lo, hi]),
                 _ => {
-                    return Err(format!(
+                    return Err(Error::damaged(format!(
                         "{}/axis/limit: needs a lower and an upper limit around the model pose",
                         joint.path
-                    ))
+                    )))
                 }
             };
         }
@@ -265,12 +266,12 @@ impl Joint {
             Err(_) => 0.0,
         };
         if rotor_inertia < 0.0 {
-            return Err(format!("{}/sim:rotor_inertia: must not be negative", joint.path));
+            return Err(Error::damaged(format!("{}/sim:rotor_inertia: must not be negative", joint.path)));
         }
-        let dynamics = |tag: &str| -> Result<f64, String> {
+        let dynamics = |tag: &str| -> Result<f64, Error> {
             let value = joint.optional(&format!("axis/dynamics/{tag}"))?.unwrap_or(0.0);
             if value < 0.0 && tag != "spring_reference" {
-                return Err(format!("{}/axis/dynamics/{tag}: must not be negative", joint.path));
+                return Err(Error::damaged(format!("{}/axis/dynamics/{tag}: must not be negative", joint.path)));
             }
             Ok(value)
         };
@@ -294,7 +295,7 @@ impl Joint {
 }
 
 /// `sim:floor_friction`: named surfaces with static and kinetic friction.
-pub(super) fn floor_friction(model: &Element) -> Result<Vec<(String, [f64; 2])>, String> {
+pub(super) fn floor_friction(model: &Element) -> Result<Vec<(String, [f64; 2])>, Error> {
     let mut surfaces = Vec::new();
     for surface in model.sim("floor_friction")?.elements() {
         surfaces.push((
@@ -328,7 +329,7 @@ pub(super) fn main_brush(model: &Element) -> Option<crate::session::MainBrush> {
 
 /// The side brushes: one of `sim:side_brush`, or a pair of `sim:side_brushes`.
 /// Without `sim:blades` a brush has three, one of them ahead.
-pub(super) fn side_brushes(model: &Element) -> Result<Vec<crate::session::SideBrush>, String> {
+pub(super) fn side_brushes(model: &Element) -> Result<Vec<crate::session::SideBrush>, Error> {
     let Ok(tools) = model.sim("cleaning_mechanisms") else { return Ok(Vec::new()) };
     let mut brushes = Vec::new();
     for brush in ["side_brush", "side_brushes"].iter().filter_map(|tag| tools.sim(tag).ok()) {
@@ -342,7 +343,7 @@ pub(super) fn side_brushes(model: &Element) -> Result<Vec<crate::session::SideBr
             Ok(item) => {
                 let n = item.number()?;
                 if n.fract() != 0.0 || !(1.0..=crate::view::BLADES as f64).contains(&n) {
-                    return Err(format!("{}: a side brush has 1 to {} blades", item.path, crate::view::BLADES));
+                    return Err(Error::damaged(format!("{}: a side brush has 1 to {} blades", item.path, crate::view::BLADES)));
                 }
                 n as u8
             }
@@ -361,7 +362,7 @@ pub(super) fn side_brushes(model: &Element) -> Result<Vec<crate::session::SideBr
 }
 
 /// The two speed limits of `sim:actuators_and_dynamics`, where it gives both.
-pub(super) fn drive_limits(model: &Element) -> Result<Option<[f64; 2]>, String> {
+pub(super) fn drive_limits(model: &Element) -> Result<Option<[f64; 2]>, Error> {
     let Ok(drives) = model.sim("actuators_and_dynamics") else { return Ok(None) };
     let figure = |tag: &str| match drives.sim(tag) {
         Ok(element) => element.number().map(Some),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Reading a robot description: SDF 1.9 and the `sim:` elements.
 
+use sweepersim_error::Error;
 use super::*;
 
 mod element;
@@ -16,8 +17,8 @@ use sensors::{dock_receivers, scanner};
 pub(super) const SIM: &str = "urn:iot-liberator:sim";
 
 impl Robot {
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let document = Document::parse(text).map_err(|e| e.to_string())?;
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        let document = Document::parse(text).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         let model = Element::root(Element::root(document.root_element()).child("model")?.node);
         // A newer description is refused before any of it is judged.
         crate::description::format::check_version(model.node, crate::description::format::Described::Robot)?;
@@ -28,7 +29,7 @@ impl Robot {
         let [axle, left_y, ..] = left.pose()?;
         let [right_x, right_y, ..] = right.pose()?;
         if axle != right_x || left_y != -right_y || left_y <= 0.0 {
-            return Err("drive wheels must mirror each other across the X axis".into());
+            return Err(Error::damaged("drive wheels must mirror each other across the X axis"));
         }
         let wheel = left.named("collision", "tyre")?.num("geometry/cylinder/radius")?;
         let motor = model.named("joint", "drive_left")?;
@@ -38,11 +39,11 @@ impl Robot {
         let shell = model.named("link", "front_bumper")?.named("collision", "shell")?;
         let geometry = shell.child("geometry")?;
         if let Some(other) = geometry.elements().find(|e| e.tag() != "cylinder") {
-            return Err(format!(
+            return Err(Error::damaged(format!(
                 "{}: a {} is not taken for the bumper's shell, only a cylinder, whose radius is the robot's outline",
                 geometry.path,
                 other.tag()
-            ));
+            )));
         }
         let radius = shell.num("geometry/cylinder/radius")?;
         let travel = -bumper.num("axis/limit/lower")?;
@@ -54,11 +55,11 @@ impl Robot {
             ("bumper trigger", trigger),
         ] {
             if !(value > 0.0 && value.is_finite()) {
-                return Err(format!("{what} must be positive"));
+                return Err(Error::damaged(format!("{what} must be positive")));
             }
         }
         if trigger > travel || travel >= radius {
-            return Err("bumper trigger and travel must fit inside the shell".into());
+            return Err(Error::damaged("bumper trigger and travel must fit inside the shell"));
         }
 
         let chassis = model.named("link", "chassis")?;
@@ -77,11 +78,11 @@ impl Robot {
         let (processors, tightly_coupled) = processors(&model)?;
         let board = declaration(&model, "board", &[], None)?.map(|e| {
             e.node.text().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
-                .ok_or_else(|| format!("{}: empty", e.path))
+                .ok_or_else(|| Error::damaged(format!("{}: empty", e.path)))
         }).transpose()?;
         let mechanical = Model::parse(text)?;
         if mechanical.sensors.iter().filter(|s| s.name.starts_with("cliff_")).count() > crate::pins::CLIFF_MAX {
-            return Err("at most eight floor sensors".into());
+            return Err(Error::damaged("at most eight floor sensors"));
         }
         let wires = wires(&model)?;
         let circuits = circuits(&model)?;
@@ -91,15 +92,15 @@ impl Robot {
             .filter_map(|(signal, wire)| Some((signal, wire.at.split_once(':')?)))
             .find(|(_, (slot, _))| missing(slot))
         {
-            return Err(format!("sim:wires: {signal}: there is no processor {slot}"));
+            return Err(Error::damaged(format!("sim:wires: {signal}: there is no processor {slot}")));
         }
         if let Some((slot, circuit)) = circuits.iter().find(|(slot, _)| missing(slot)) {
-            return Err(format!("sim:circuits: {}: there is no processor {slot}", circuit.name));
+            return Err(Error::damaged(format!("sim:circuits: {}: there is no processor {slot}", circuit.name)));
         }
         let station = declaration(&model, "station", &[], None)?.map(|e| {
             let name = e.node.text().map_or("", str::trim);
             let found = sweepersim_robot_catalog::station(name);
-            found.map(|s| s.sdf).ok_or_else(|| format!("{}: there is no station {name}", e.path))
+            found.map(|s| s.sdf).ok_or_else(|| Error::damaged(format!("{}: there is no station {name}", e.path)))
         }).transpose()?;
         let pads = charging_pads(&model)?;
         let mut robot = Self {
@@ -123,10 +124,10 @@ impl Robot {
             switches: model.sim("sensors").and_then(|s| s.sim("switches")).ok()
                 .map(Switches::parse).transpose()?,
             charging: crate::sensors::battery::Config::parse(model.node)?.map(|power| {
-                Ok::<_, String>(crate::dock::RobotSide {
+                Ok::<_, Error>(crate::dock::RobotSide {
                     power,
                     receivers: crate::dock::ir_paths::Receivers::parse(model.node)?,
-                    pads: pads.ok_or("sim:charging_contacts: needs left and right")?,
+                    pads: pads.ok_or_else(|| Error::damaged("sim:charging_contacts: needs left and right"))?,
                     pad_size: model.sim("sensors")?.sim("charging_contacts")?.sim("size")?.numbers()?,
                 })
             }).transpose()?,

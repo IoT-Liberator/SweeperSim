@@ -28,6 +28,7 @@
 //! a surface file of regions alone leaves the floor's colliders, rays and
 //! heights exactly as without it. See [`Ground::resolve_regions`].
 
+use sweepersim_error::{Context, Error};
 use crate::scene::mesh::{Layer, MeshScene};
 use crate::scene::grid_boxes::MagneticField;
 use crate::scene::floor_relief::{Region, Surface, LEVEL, REGION_TOLERANCE};
@@ -59,10 +60,10 @@ fn kept(b: u8) -> bool {
 }
 
 /// One path as a word of the command.
-pub fn encode(path: &Path) -> Result<String, String> {
-    let text = path.to_str().ok_or_else(|| format!("scene geometry path {} is not UTF-8", path.display()))?;
+pub fn encode(path: &Path) -> Result<String, Error> {
+    let text = path.to_str().ok_or_else(|| Error::damaged(format!("scene geometry path {} is not UTF-8", path.display())))?;
     if text.is_empty() {
-        return Err("empty scene geometry path".into());
+        return Err(Error::damaged("empty scene geometry path"));
     }
     let mut out = String::with_capacity(text.len());
     for b in text.bytes() {
@@ -75,14 +76,14 @@ pub fn encode(path: &Path) -> Result<String, String> {
     Ok(out)
 }
 
-fn decode(word: &str) -> Result<PathBuf, String> {
+fn decode(word: &str) -> Result<PathBuf, Error> {
     let bytes = word.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
             let digits = bytes.get(i + 1..i + 3).filter(|d| d.iter().all(u8::is_ascii_hexdigit));
-            let digits = digits.ok_or_else(|| format!("bad escape in scene geometry path {word}"))?;
+            let digits = digits.ok_or_else(|| Error::damaged(format!("bad escape in scene geometry path {word}")))?;
             let text = std::str::from_utf8(digits).expect("hex digits are ASCII");
             out.push(u8::from_str_radix(text, 16).expect("two hex digits"));
             i += 3;
@@ -92,9 +93,9 @@ fn decode(word: &str) -> Result<PathBuf, String> {
         }
     }
     if out.is_empty() {
-        return Err("empty scene geometry path".into());
+        return Err(Error::damaged("empty scene geometry path"));
     }
-    String::from_utf8(out).map(PathBuf::from).map_err(|_| format!("scene geometry path {word} is not UTF-8"))
+    String::from_utf8(out).map(PathBuf::from).map_err(|_| Error::damaged(format!("scene geometry path {word} is not UTF-8")))
 }
 
 impl GroundSpec {
@@ -104,7 +105,7 @@ impl GroundSpec {
 
     /// The command's geometry words, each with a leading space; empty when
     /// the scene names none.
-    pub fn words(&self) -> Result<String, String> {
+    pub fn words(&self) -> Result<String, Error> {
         let mut out = String::new();
         for (key, path) in KEYS.iter().zip([&self.mesh, &self.surface, &self.soft]) {
             if let Some(path) = path {
@@ -120,7 +121,7 @@ impl GroundSpec {
 
     /// Geometry-only consumers (MCU bench, SIL and duty replay) still
     /// validate the complete command, including AP-only inputs.
-    pub fn split(line: &str) -> Result<(&str, Self), String> {
+    pub fn split(line: &str) -> Result<(&str, Self), Error> {
         SceneExtras::split(line).map(|(grid, extras)| (grid, extras.ground))
     }
 
@@ -140,7 +141,7 @@ impl GroundSpec {
 }
 
 impl SceneExtras {
-    pub fn words_in(self, base: &Path) -> Result<String, String> {
+    pub fn words_in(self, base: &Path) -> Result<String, Error> {
         let mut out = self.ground.resolved(base).words()?;
         if let Some(field) = self.magnetic_field_ut {
             write!(out, " magneticFieldUt={field}").expect("writing to a string");
@@ -148,7 +149,7 @@ impl SceneExtras {
         Ok(out)
     }
 
-    pub fn split(line: &str) -> Result<(&str, Self), String> {
+    pub fn split(line: &str) -> Result<(&str, Self), Error> {
         let mut spec = Self::default();
         let mut rest = line.trim_end();
         loop {
@@ -157,28 +158,28 @@ impl SceneExtras {
             let duplicate = || format!("the scene names its {key} twice");
             if key == "magneticFieldUt" {
                 if spec.magnetic_field_ut.is_some() {
-                    return Err(duplicate());
+                    return Err(Error::damaged(duplicate()));
                 }
                 spec.magnetic_field_ut = Some(value.parse()?);
             } else if key == "dock" {
                 if spec.ground.dock.is_some() {
-                    return Err("the scene names its dock twice".into());
+                    return Err(Error::damaged("the scene names its dock twice"));
                 }
                 let mut fields = value.splitn(4, ',');
                 let mut number = || fields.next().and_then(|v| v.parse::<f64>().ok())
-                    .filter(|v| v.is_finite()).ok_or("invalid dock pose");
+                    .filter(|v| v.is_finite()).ok_or_else(|| Error::damaged("invalid dock pose"));
                 let at = [number()?, number()?, number()?];
-                let file = decode(fields.next().ok_or("missing dock file")?)?;
+                let file = decode(fields.next().ok_or_else(|| Error::damaged("missing dock file"))?)?;
                 spec.ground.dock = Some(crate::dock::Placement { file, at });
             } else {
                 let slot = match key {
                     "mesh" => &mut spec.ground.mesh,
                     "surface" => &mut spec.ground.surface,
                     "soft" => &mut spec.ground.soft,
-                    _ => return Err(format!("unknown scene word {key:?}; expected mesh, surface, soft, dock or magneticFieldUt")),
+                    _ => return Err(Error::damaged(format!("unknown scene word {key:?}; expected mesh, surface, soft, dock or magneticFieldUt"))),
                 };
                 if slot.is_some() {
-                    return Err(duplicate());
+                    return Err(Error::damaged(duplicate()));
                 }
                 *slot = Some(decode(value)?);
             }
@@ -235,14 +236,14 @@ impl Ground {
         cell: f64,
         grid: &str,
         start: [f64; 3],
-    ) -> Result<Option<Arc<Self>>, String> {
+    ) -> Result<Option<Arc<Self>>, Error> {
         Self::load_for(spec, width, height, cell, grid, start, crate::description::s50())
     }
 
     pub(crate) fn load_for(
         spec: &GroundSpec, width: usize, height: usize, cell: f64, grid: &str,
         start: [f64; 3], robot: &crate::description::Robot,
-    ) -> Result<Option<Arc<Self>>, String> {
+    ) -> Result<Option<Arc<Self>>, Error> {
         if spec.is_empty() {
             return Ok(None);
         }
@@ -253,15 +254,15 @@ impl Ground {
         let regions = match (&spec.surface, &mesh) {
             (_, _) if declared.is_empty() => Vec::new(),
             (Some(path), None) => {
-                return Err(format!(
+                return Err(Error::damaged(format!(
                     "surface {}: floor regions need a mesh floor (a grid scene's floor is one plane or its \
                      boxes, with the robot model's first floor surface everywhere): give the scene a mesh",
                     path.display()
-                ))
+                )))
             }
             (Some(path), Some(mesh)) => {
                 let table = &robot.model.floor_friction;
-                Self::resolve_regions(mesh, &declared, table).map_err(|e| format!("surface {}: {e}", path.display()))?
+                Self::resolve_regions(mesh, &declared, table).context(format!("surface {}", path.display()))?
             }
             (None, _) => unreachable!("regions come from a surface file"),
         };
@@ -288,18 +289,18 @@ impl Ground {
         mesh: &MeshScene,
         regions: &[Region],
         table: &[(String, [f64; 2])],
-    ) -> Result<Vec<FloorRegion>, String> {
+    ) -> Result<Vec<FloorRegion>, Error> {
         let mut out = Vec::with_capacity(regions.len());
         for (i, region) in regions.iter().enumerate() {
             let Some((_, [friction, _])) = table.iter().find(|(name, _)| *name == region.surface) else {
                 let names: Vec<&str> = table.iter().map(|(name, _)| name.as_str()).collect();
-                return Err(format!(
+                return Err(Error::damaged(format!(
                     "region {} names the floor surface {:?}, which the robot model's sim:floor_friction does not list \
                      (it lists {})",
                     i + 1,
                     region.surface,
                     names.join(", ")
-                ));
+                )));
             };
             let taken = Self::region_triangles(mesh, i, region)?;
             out.push(FloorRegion { surface: region.surface.clone(), friction: *friction, triangles: taken });
@@ -309,7 +310,7 @@ impl Ground {
 
     /// The floor-layer triangles region number `i` (from 0) holds whole; an
     /// error when it holds none.
-    pub(crate) fn region_triangles(mesh: &MeshScene, i: usize, region: &Region) -> Result<Vec<u32>, String> {
+    pub(crate) fn region_triangles(mesh: &MeshScene, i: usize, region: &Region) -> Result<Vec<u32>, Error> {
         let floor = mesh.layers().find(|(layer, _)| *layer == Layer::Floor).expect("a mesh has a floor").1;
         let triangles = floor.as_trimesh().expect("the floor layer is a triangle mesh");
         let taken: Vec<u32> = triangles
@@ -319,13 +320,13 @@ impl Ground {
             .map(|(index, _)| index as u32)
             .collect();
         if taken.is_empty() {
-            return Err(format!(
+            return Err(Error::damaged(format!(
                 "region {} ({}) holds no floor triangle of the mesh whole: draw its outline along the floor's \
                  edges (a triangle belongs to it when its three corners lie inside or within {} mm)",
                 i + 1,
                 region.surface,
                 REGION_TOLERANCE * 1e3
-            ));
+            )));
         }
         Ok(taken)
     }
@@ -338,14 +339,14 @@ impl Ground {
 
     /// The rules of a relief over a mesh; `reach` is how far from its centre
     /// the robot touches the floor.
-    pub(crate) fn check_relief(mesh: &MeshScene, relief: &Surface, reach: f64) -> Result<(), String> {
+    pub(crate) fn check_relief(mesh: &MeshScene, relief: &Surface, reach: f64) -> Result<(), Error> {
         let solids = relief.solids();
         if !solids.is_empty() {
-            return Err(format!(
+            return Err(Error::damaged(format!(
                 "the surface brings {} over a mesh, which has its own levels and edges: \
                  keep only tiles, rug and drain in a surface used with a mesh",
                 solids.join(", ")
-            ));
+            )));
         }
         let regions = relief.shift_regions(reach);
         if regions.is_empty() {
@@ -363,13 +364,13 @@ impl Ground {
             let hi = [a.x.max(b.x).max(c.x), a.y.max(b.y).max(c.y)];
             for (name, [min, max]) in &regions {
                 if lo[0] <= max[0] && hi[0] >= min[0] && lo[1] <= max[1] && hi[1] >= min[1] {
-                    return Err(format!(
+                    return Err(Error::damaged(format!(
                         "the surface's {name} lies within {:.2} m of a floor face of the mesh that is not level, \
                          near x {:.3} y {:.3}: move the {name} or model it in the mesh",
                         crate::scene::floor_relief::ENVELOPE_RADIUS + reach,
                         (lo[0] + hi[0]) / 2.0,
                         (lo[1] + hi[1]) / 2.0
-                    ));
+                    )));
                 }
             }
         }

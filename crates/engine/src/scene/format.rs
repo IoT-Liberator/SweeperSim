@@ -2,6 +2,7 @@
 //! The version of the scene format and the members it has. The page of the
 //! format is `docs/scene-format.md`.
 
+use sweepersim_error::Error;
 use crate::messages::Message;
 
 /// The version of the scene format this program reads.
@@ -17,12 +18,12 @@ const MEMBERS: [&str; 21] = [
 
 /// Refuses a scene newer than this program. A scene without `version` is the
 /// first.
-pub(crate) fn check_version(members: &[(&str, &str)]) -> Result<(), String> {
+pub(crate) fn check_version(members: &[(&str, &str)]) -> Result<(), Error> {
     for (_, value) in members.iter().filter(|(name, _)| *name == "version") {
         match value.parse::<u64>() {
             Ok(VERSION) => {}
-            Ok(version) if version > VERSION => return Err(Message::FormatSceneNewer { version }.text()),
-            _ => return Err("scene version is not a whole number from 1".into()),
+            Ok(version) if version > VERSION => return Err(Error::damaged(Message::FormatSceneNewer { version }.text())),
+            _ => return Err(Error::damaged("scene version is not a whole number from 1")),
         }
     }
     Ok(())
@@ -30,7 +31,7 @@ pub(crate) fn check_version(members: &[(&str, &str)]) -> Result<(), String> {
 
 /// [`check_version`] for a scene already read: `value` is the text of its
 /// `version` member.
-pub fn check_scene_version(value: &str) -> Result<(), String> {
+pub fn check_scene_version(value: &str) -> Result<(), Error> {
     check_version(&[("version", value)])
 }
 

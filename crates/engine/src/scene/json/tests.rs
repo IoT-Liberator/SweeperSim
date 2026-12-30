@@ -115,13 +115,13 @@ fn a_scene_file_names_its_geometry_relative_to_itself() {
     assert_eq!(scene_file(&json).unwrap(), format!("lidar 1 1 1 0 0 0 . 0 0 0 0 mesh={base}h.mesh"));
     for bad in [r#""mesh":3"#, r#""mesh":"""#, r#""surface":["a"]"#, r#""mesh":"a\q""#] {
         std::fs::write(&json, format!(r#"{{"width":1,"height":1,"cell":1,"grid":".",{bad}}}"#)).unwrap();
-        assert!(scene_file(&json).unwrap_err().contains("is not a path"), "{bad}");
+        assert!(scene_file(&json).unwrap_err().to_string().contains("is not a path"), "{bad}");
     }
     std::fs::write(&json, r#"{"width":1,"height":1,"cell":1,"grid":".","mesh":"h.mesh","magneticFieldUt":[12.5,0,-42]}"#)
         .unwrap();
     let command = format!("lidar 1 1 1 0 0 0 . 0 0 0 0 mesh={base}h.mesh magneticFieldUt=12.5,0,-42");
     assert_eq!(scene_file(&json).unwrap(), command);
-    assert!(scene_file(&dir.join("none.json")).unwrap_err().contains("none.json"));
+    assert!(scene_file(&dir.join("none.json")).unwrap_err().to_string().contains("none.json"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

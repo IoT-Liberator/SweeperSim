@@ -2,13 +2,14 @@
 //! The `lidar ...` command a scene reaches the engine as, parsed.
 //! [`geometry_files`](super::geometry_files) describes the words.
 
-fn number<T: std::str::FromStr>(s: Option<&str>) -> Result<T, String> {
-    s.and_then(|s| s.parse().ok()).ok_or_else(|| "missing or invalid command argument".into())
+use sweepersim_error::Error;
+fn number<T: std::str::FromStr>(s: Option<&str>) -> Result<T, Error> {
+    s.and_then(|s| s.parse().ok()).ok_or_else(|| Error::damaged("missing or invalid command argument"))
 }
 
-fn finite(s: Option<&str>) -> Result<f64, String> {
+fn finite(s: Option<&str>) -> Result<f64, Error> {
     let n: f64 = number(s)?;
-    if n.is_finite() { Ok(n) } else { Err("non-finite number".into()) }
+    if n.is_finite() { Ok(n) } else { Err(Error::damaged("non-finite number")) }
 }
 
 /// The `lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH]
@@ -40,19 +41,19 @@ impl SceneSpec {
         }
     }
 
-    pub(crate) fn parse(scene: &str) -> Result<Self, String> {
+    pub(crate) fn parse(scene: &str) -> Result<Self, Error> {
         let (scene, ground) = crate::scene::geometry_files::GroundSpec::split(scene)?;
         let mut words = scene.split_ascii_whitespace();
-        if words.next() != Some("lidar") { return Err("a scene command starts with lidar".into()); }
+        if words.next() != Some("lidar") { return Err(Error::damaged("a scene command starts with lidar")); }
         let width: usize = number(words.next())?;
         let height: usize = number(words.next())?;
         let cell = finite(words.next())?;
         let start = [finite(words.next())?, finite(words.next())?, finite(words.next())?];
-        let grid = words.next().ok_or("missing lidar grid")?.to_owned();
+        let grid = words.next().ok_or_else(|| Error::damaged("missing lidar grid"))?.to_owned();
         let edge = if let Some(ax) = words.next() {
             Some([finite(Some(ax))?, finite(words.next())?, finite(words.next())?, finite(words.next())?])
         } else { None };
-        if words.next().is_some() { return Err("extra lidar arguments".into()); }
+        if words.next().is_some() { return Err(Error::damaged("extra lidar arguments")); }
         Ok(Self { width, height, cell, start, grid, edge, ground })
     }
 }

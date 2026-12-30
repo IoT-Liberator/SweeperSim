@@ -24,6 +24,7 @@ sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
 cortexsim-core = { path = "../cortexsim-core" }
 sweepersim-s50-serial-link = { path = "../s50-serial-link" }
 sweepersim-worker-link = { path = "../worker-link" }
+sweepersim-error = { path = "../error" }
 sweepersim-firmware = { path = "../firmware" }
 sweepersim-parts = { path = "../parts" }
 sweepersim-cpu = { path = "../cpu" }

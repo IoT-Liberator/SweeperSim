@@ -3,6 +3,7 @@
 //! `sim:wires` of the description, resolved to pins, timer outputs and serial
 //! ports of the STM32F103.
 
+use sweepersim_error::Error;
 use crate::{
     processor::{stm32f103, Circuit, Level, Point, PointKind},
     description::{Robot, Role, Wire},
@@ -102,24 +103,24 @@ const SIGNALS: &[(Kind, &[&str])] = &[
 ];
 
 impl Pinout {
-    pub(crate) fn resolve(robot: &Robot) -> Result<Self, String> {
+    pub(crate) fn resolve(robot: &Robot) -> Result<Self, Error> {
         if robot.wires.is_empty() {
-            return Err("no <sim:wires>: copy the element from robots/s50/robot.sdf and change what differs".into());
+            return Err(Error::damaged("no <sim:wires>: copy the element from robots/s50/robot.sdf and change what differs"));
         }
         let placed = places(robot)?;
-        let get = |signal: &str| placed.get(signal).copied().ok_or_else(|| format!("sim:wires: no wire for {signal}"));
-        let point = |signal: &str| Ok::<_, String>(get(signal)?.0);
+        let get = |signal: &str| placed.get(signal).copied().ok_or_else(|| Error::damaged(format!("sim:wires: no wire for {signal}")));
+        let point = |signal: &str| Ok::<_, Error>(get(signal)?.0);
         let level = |signal: &str| {
-            Ok::<_, String>(Level { point: point(signal)?, active_high: get(signal)?.1.expect("a level has active") })
+            Ok::<_, Error>(Level { point: point(signal)?, active_high: get(signal)?.1.expect("a level has active") })
         };
         // The recordings number the S50's ports as the chip does.
         let port = |signal: &str| {
             let port = point(signal)?;
             let number = stm32f103::serial_number(port).expect("a serial port");
-            Ok::<_, String>(Serial { point: port, number })
+            Ok::<_, Error>(Serial { point: port, number })
         };
         let first_lamp = stm32f103::timer_channel(point("lamp_0")?).expect("a timer output");
-        let processor = robot.slot(Role::Motion).ok_or("sim:circuits: the robot has no motion processor")?;
+        let processor = robot.slot(Role::Motion).ok_or_else(|| Error::damaged("sim:circuits: the robot has no motion processor"))?;
         let circuits: Vec<Circuit> =
             robot.circuits.iter().filter(|(slot, _)| slot == processor).map(|(_, c)| c.clone()).collect();
         let board = board_places(&circuits, &placed)?;
@@ -178,27 +179,27 @@ struct BoardPlaces {
 }
 
 /// Checks the circuits' places against the wires and each other: no pin twice.
-fn board_places(circuits: &[Circuit], wires: &BTreeMap<&str, (Point, Option<bool>)>) -> Result<BoardPlaces, String> {
+fn board_places(circuits: &[Circuit], wires: &BTreeMap<&str, (Point, Option<bool>)>) -> Result<BoardPlaces, Error> {
     let mut taken: BTreeMap<String, &str> = wires
         .iter()
         .flat_map(|(signal, &(point, _))| stm32f103::resources(point).into_iter().map(move |r| (r, *signal)))
         .collect();
     let mut claim = |circuit: &Circuit, at: &str, kind: PointKind| {
-        let refuse = |why: String| format!("sim:circuits: {}: {why}", circuit.name);
+        let refuse = |why: String| Error::damaged(format!("sim:circuits: {}: {why}", circuit.name));
         let point = stm32f103::point(at, kind).map_err(refuse)?;
         for resource in stm32f103::resources(point) {
             if let Some(other) = taken.insert(resource.clone(), "a circuit") {
                 return Err(refuse(format!("{other} is already on {resource}")));
             }
         }
-        Ok::<_, String>(point)
+        Ok::<_, Error>(point)
     };
     let of = |parts: &[&str], what: &str| {
-        circuits.iter().find(|c| parts.contains(&c.part.as_str())).ok_or_else(|| format!("sim:circuits: no {what}"))
+        circuits.iter().find(|c| parts.contains(&c.part.as_str())).ok_or_else(|| Error::damaged(format!("sim:circuits: no {what}")))
     };
     let imu = of(&["bmi160"], "bmi160")?;
     let switch = of(&["4052", "sgm48752"], "analog switch")?;
-    let listed = |why| format!("sim:circuits: {why}");
+    let listed = |why| Error::damaged(format!("sim:circuits: {why}"));
     claim(imu, imu.place(1).map_err(listed)?, PointKind::Pin)?;
     let imu_ready = claim(imu, imu.option("int").map_err(listed)?, PointKind::Pin)?;
     let output = claim(switch, switch.place(0).map_err(listed)?, PointKind::Analog)?;
@@ -206,24 +207,24 @@ fn board_places(circuits: &[Circuit], wires: &BTreeMap<&str, (Point, Option<bool
         .option("select")
         .map_err(listed)?
         .split_once(',')
-        .ok_or_else(|| format!("sim:circuits: {}: select= takes two pins", switch.name))?;
+        .ok_or_else(|| Error::damaged(format!("sim:circuits: {}: select= takes two pins", switch.name)))?;
     let select = [claim(switch, high, PointKind::Pin)?, claim(switch, low, PointKind::Pin)?];
     let supply_switch = claim(switch, switch.option("supply_switch").map_err(listed)?, PointKind::Pin)?;
     let input = switch.option("wall_input").map_err(listed)?;
     let input = input.parse::<u8>().ok().filter(|&i| i < 4)
-        .ok_or_else(|| format!("sim:circuits: {}: wall_input={input} is not 0 to 3", switch.name))?;
+        .ok_or_else(|| Error::damaged(format!("sim:circuits: {}: wall_input={input} is not 0 to 3", switch.name)))?;
     let wall_phase = [input & 2 != 0, input & 1 != 0];
     Ok(BoardPlaces { imu_ready, switch: output, select, wall_phase, supply_switch })
 }
 
 /// Every wire's place and `active`, each checked against what its signal
 /// needs, and no place used twice.
-fn places(robot: &Robot) -> Result<BTreeMap<&str, (Point, Option<bool>)>, String> {
-    let processor = robot.slot(Role::Motion).ok_or("sim:wires: the robot has no motion processor")?;
+fn places(robot: &Robot) -> Result<BTreeMap<&str, (Point, Option<bool>)>, Error> {
+    let processor = robot.slot(Role::Motion).ok_or_else(|| Error::damaged("sim:wires: the robot has no motion processor"))?;
     let mut placed = BTreeMap::new();
     let mut taken = BTreeMap::new();
     for (signal, Wire { at, active_high }) in &robot.wires {
-        let refuse = |why: String| format!("sim:wires: {signal}: {why}");
+        let refuse = |why: String| Error::damaged(format!("sim:wires: {signal}: {why}"));
         let kind = SIGNALS.iter()
             .find_map(|(kind, names)| names.contains(&signal.as_str()).then_some(*kind))
             .or_else(|| robot.floor_sensors().any(|s| s.name == *signal).then_some(Kind::Analog))
@@ -245,7 +246,7 @@ fn places(robot: &Robot) -> Result<BTreeMap<&str, (Point, Option<bool>)>, String
         }
         for resource in stm32f103::resources(place) {
             if let Some(other) = taken.insert(resource.clone(), signal) {
-                return Err(format!("sim:wires: {other} and {signal} are both on {resource}"));
+                return Err(Error::damaged(format!("sim:wires: {other} and {signal} are both on {resource}")));
             }
         }
         placed.insert(signal.as_str(), (place, *active_high));
