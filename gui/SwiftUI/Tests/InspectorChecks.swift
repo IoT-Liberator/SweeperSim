@@ -50,6 +50,7 @@ func checkInspectorSample(api: TraceLibrary) throws {
     }
     return e
   }
+  precondition(["r0", "xpsr", "usart1.sr"].map(registerTitle) == ["R0", "xPSR", "USART1 · SR"])
   var checked = 0
   for (kind, cases) in sample {
     for test in cases {

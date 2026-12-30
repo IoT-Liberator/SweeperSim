@@ -20,7 +20,7 @@ struct SceneNames: View {
     // In order of rank: a later one that would cover an earlier one is left out.
     SceneLabelLayout {
       scaleBar.layoutValue(key: SceneLabelPlace.self, value: .corner)
-      if ui.showContacts, let time = bump.time { bumpLabel(time) }
+      if ui.showContacts, let time = bump.time, let geometry = try? run.geometry.get() { bumpLabel(time, geometry) }
       if let dock = sceneFile.dock, !stationDrawn || LidarDepth.isOverhead(elevation: camera.elevation) {
         plate { Label(L.sceneDock, systemImage: "bolt.fill").fontWeight(.semibold) }
           .layoutValue(key: SceneLabelPlace.self, value: .centre(camera.project(dock[0], dock[1], 0.1)))
@@ -50,11 +50,10 @@ struct SceneNames: View {
   }
 
   /// Beside the robot, level with the lower edge of its shell.
-  private func bumpLabel(_ time: Double) -> some View {
-    let geometry = try? run.geometry.get()
-    let centre = geometry?.shellCentre(x: pose[0], y: pose[1], yaw: pose[2]) ?? CGPoint(x: pose[0], y: pose[1])
+  private func bumpLabel(_ time: Double, _ geometry: RobotGeometry) -> some View {
+    let centre = geometry.shellCentre(x: pose[0], y: pose[1], yaw: pose[2])
     let at = camera.project(centre.x, centre.y)
-    let radius = (geometry?.radius ?? 0.17) * camera.px
+    let radius = geometry.radius * camera.px
     return plate {
       Text(L.sceneBump(time: String(format: "%.2f", time)))
         .fontWeight(.semibold).monospacedDigit().foregroundStyle(Theme.danger)

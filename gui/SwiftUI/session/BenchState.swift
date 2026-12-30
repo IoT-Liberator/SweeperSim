@@ -17,6 +17,11 @@ let portRegisters = [
   "spi2.sr", "spi2.cr1", "spi2.cr2",
 ]
 
+/// A register as the views write it: `xpsr` as xPSR, `usart1.sr` as USART1 · SR.
+func registerTitle(_ name: String) -> String {
+  name == "xpsr" ? "xPSR" : name.uppercased().replacingOccurrences(of: ".", with: " · ")
+}
+
 /// The MCU alone as it last stood: its row and, while a view shows them, its
 /// registers.
 struct BenchState: Sendable {
