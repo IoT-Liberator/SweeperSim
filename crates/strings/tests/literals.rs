@@ -66,10 +66,24 @@ fn files(path: &Path, extensions: &[&str], out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-fn check(paths: &[&str], extensions: &[&str]) {
+/// Where UI text could be written, with the extensions of the code there.
+type Scope = (&'static [&'static str], &'static [&'static str]);
+const ENGINE: Scope = (&["crates/engine/src/description/choices.rs"], &[".rs"]);
+const MACOS: Scope = (&["gui/SwiftUI"], &[".swift"]);
+const SHARED: Scope = (&["gui/shared/src"], &[".rs"]);
+const LINUX: Scope = (&["gui/GTK4/src"], &[".rs"]);
+const WINDOWS: Scope = (&["gui/WinUI3/src"], &[".rs", ".xaml"]);
+
+fn allowed() -> BTreeSet<&'static str> {
+    include_str!("allowed.txt").lines().filter(|l| !l.starts_with('#')).collect()
+}
+
+/// The texts of a scope that may not stay in code, and the lines of
+/// `allowed.txt` its literals match.
+fn scan((paths, extensions): Scope) -> (Vec<String>, BTreeSet<&'static str>) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let allowed: BTreeSet<&str> = include_str!("allowed.txt").lines().filter(|l| !l.starts_with('#')).collect();
-    let mut found = Vec::new();
+    let allowed = allowed();
+    let (mut found, mut matched) = (Vec::new(), BTreeSet::new());
     let ids = element_names();
     let mut sources = Vec::new();
     for path in paths {
@@ -90,7 +104,9 @@ fn check(paths: &[&str], extensions: &[&str]) {
             let id = name.starts_with("gui/WinUI3") && !literal.markup && !part.contains(' ')
                 && ids.iter().any(|id| id.starts_with(part) || id.ends_with(part));
             let scoped = format!("{file_name}|{}", literal.text);
-            if id || allowed.contains(literal.text.as_str()) || allowed.contains(scoped.as_str()) || LOGS.iter().any(|l| line.contains(l)) {
+            let entries = [literal.text.as_str(), scoped.as_str()].map(|entry| allowed.get(entry).copied());
+            matched.extend(entries.iter().flatten());
+            if id || entries.iter().any(Option::is_some) || LOGS.iter().any(|l| line.contains(l)) {
                 continue;
             }
             let shown = SHOWN.iter().any(|call| literal.before.trim_end().ends_with(call))
@@ -100,32 +116,50 @@ fn check(paths: &[&str], extensions: &[&str]) {
             }
         }
     }
+    (found, matched)
+}
+
+fn check(scope: Scope) {
+    let found = scan(scope).0;
     assert!(found.is_empty(), "{} texts outside gui/strings:\n{}", found.len(), found.join("\n"));
 }
 
 #[test]
 fn engine_messages() {
-    check(&["crates/engine/src/description/choices.rs"], &[".rs"]);
+    check(ENGINE);
 }
 
 #[test]
 fn macos_app() {
-    check(&["gui/SwiftUI"], &[".swift"]);
+    check(MACOS);
 }
 
 #[test]
 fn shared_views() {
-    check(&["gui/shared/src"], &[".rs"]);
+    check(SHARED);
 }
 
 #[test]
 fn linux_app() {
-    check(&["gui/GTK4/src"], &[".rs"]);
+    check(LINUX);
 }
 
 #[test]
 fn windows_app() {
-    check(&["gui/WinUI3/src"], &[".rs", ".xaml"]);
+    check(WINDOWS);
+}
+
+/// A line that matches nothing would later let a text through.
+#[test]
+fn every_allowed_line_is_in_the_code() {
+    let mut dead = allowed();
+    dead.remove("");
+    for scope in [ENGINE, MACOS, SHARED, LINUX, WINDOWS] {
+        for line in scan(scope).1 {
+            dead.remove(line);
+        }
+    }
+    assert!(dead.is_empty(), "{} lines of allowed.txt match nothing:\n{}", dead.len(), dead.into_iter().collect::<Vec<_>>().join("\n"));
 }
 
 /// `menu.open_scene` as the accessors of Swift, Rust and the engine name it.
