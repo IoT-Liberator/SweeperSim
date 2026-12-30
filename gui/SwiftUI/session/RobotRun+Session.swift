@@ -140,8 +140,11 @@ extension RobotRun {
           MainActor.assumeIsolated { self?.opened(opened, link: link, library: library) }
         }
         if info.pace && !bench && asked != 1 { try session.command(.pace(asked)) }
+        link.starting = session
         for command in first { try session.command(command) }
+        link.starting = nil
       } catch {
+        link.starting = nil
         let message = error.localizedDescription
         // A run that did not start leaves no recording: the stop closes its
         // files first.
@@ -254,6 +257,7 @@ extension RobotRun {
     }
     guard commandable else { return }
     resetting = false
+    link?.stopBeside()
     send(.stop, refused: { [self] in failure = $0 })
     stopping = true
     phase = L.phaseStopping

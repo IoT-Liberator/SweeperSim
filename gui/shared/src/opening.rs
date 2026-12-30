@@ -3,7 +3,11 @@
 use crate::{
     background::Pending, catalog, scene, session::Session, settings::Settings, strings as s, Result,
 };
-use sweepersim_engine::host::stuck_library;
+use std::{
+    sync::{Arc, Mutex, MutexGuard},
+    thread,
+};
+use sweepersim_engine::host::{stuck_library, AppSession};
 
 /// A session that has started, and the display mesh of its scene.
 pub struct Opened {
@@ -65,8 +69,58 @@ pub fn standing(loading: bool, failure: Option<(bool, &str)>) -> Option<Standing
     })
 }
 
+/// The run whose start is under way, for a Stop to reach beside it: a library
+/// or a worker may never answer the start.
+#[derive(Clone, Default)]
+pub(crate) struct Starting(Arc<Mutex<Beside>>);
+
+#[derive(Default)]
+struct Beside {
+    asked: bool,
+    run: Option<Arc<AppSession>>,
+}
+
+impl Starting {
+    fn lock(&self) -> MutexGuard<'_, Beside> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Stop the run that is starting, now or as soon as it starts.
+    fn stop(&self) {
+        let mut beside = self.lock();
+        beside.asked = true;
+        beside.run.iter().for_each(stop_aside);
+    }
+
+    /// Do `start`, during which `run` can be stopped.
+    pub(crate) fn during<T>(&self, run: Arc<AppSession>, start: impl FnOnce() -> T) -> T {
+        {
+            let mut beside = self.lock();
+            if beside.asked {
+                stop_aside(&run);
+            }
+            beside.run = Some(run);
+        }
+        let done = start();
+        self.lock().run = None;
+        done
+    }
+}
+
+/// Stop `run` on a thread of its own: the call waits for what does not answer.
+fn stop_aside(run: &Arc<AppSession>) {
+    let run = run.clone();
+    // Where no thread can start, the run is stopped once it has started.
+    let _ = thread::Builder::new()
+        .name("sweepersim-stop".into())
+        .spawn(move || run.stop());
+}
+
 /// A session starting off the thread that draws.
 pub struct Opening {
+    starting: Starting,
     work: Pending<(Settings, Result<Opened>)>,
     stop: bool,
 }
@@ -78,26 +132,38 @@ impl Opening {
         // No thread may start where a stuck library holds the loader.
         if let Some(why) = stuck_library() {
             let work = Pending::ready((cfg, Err(why.to_owned())));
-            return Self { work, stop: false };
+            return Self {
+                starting: Starting::default(),
+                work,
+                stop: false,
+            };
         }
+        let starting = Starting::default();
+        let beside = starting.clone();
         let work = Pending::run(move || {
             let opened = catalog::read(cfg.robot_value()).and_then(|()| {
                 cfg.fill_offered();
-                let session = Session::start(cfg.clone())?;
+                let session = Session::start_beside(cfg.clone(), &beside)?;
                 let mesh = scene::mesh(&session.config.scene, &session.scene);
                 Ok(Opened { session, mesh })
             });
             (cfg, opened)
         });
-        Self { work, stop: false }
+        Self {
+            starting,
+            work,
+            stop: false,
+        }
     }
     /// It has been asked to end.
     pub(crate) fn stopping(&self) -> bool {
         self.stop
     }
-    /// The session is to end as soon as it has started.
+    /// The session is to end: at once if its start does not answer, else as
+    /// soon as it has started.
     pub fn stop(&mut self) {
         self.stop = true;
+        self.starting.stop();
     }
     /// The settings as they were started with and the session or why there is
     /// none, once; `None` while it starts.
@@ -113,7 +179,30 @@ impl Opening {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{path::PathBuf, thread};
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_stop_asked_before_the_start_ends_the_run_that_starts() {
+        let scene = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/engine/tests/fixtures/room.json");
+        let library = sweepersim_engine::session::SlotImage::FirmwareLibrary {
+            path: crate::test_libraries::built("minimal_universal"),
+        };
+        let slots = [(sweepersim_engine::session::SlotId("all".into()), library)];
+        let config = AppSession::config("roborock_s50", scene, slots.into()).unwrap();
+        let run = Arc::new(AppSession::open(config, Default::default(), None).unwrap());
+        let starting = Starting::default();
+        starting.stop();
+        starting.during(run.clone(), || run.start()).unwrap();
+        let ended = std::iter::repeat_with(|| {
+            thread::sleep(std::time::Duration::from_millis(10));
+            run.ended()
+        })
+        .take(3000)
+        .flatten()
+        .next();
+        assert!(ended.is_some(), "the run was not stopped");
+    }
 
     #[test]
     fn a_starting_session_hides_the_failure_before_it() {

@@ -115,6 +115,7 @@ extension RobotRun {
   }
 
   func endBench(_ final: String) {
+    link?.stopBeside()
     send(.stop, refused: { _ in })
     drop(link)
     link = nil

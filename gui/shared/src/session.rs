@@ -16,6 +16,7 @@ use crate::{
     map::RobotMap,
     mcu_live,
     motion::Motion,
+    opening::Starting,
     parts::{Item, PanelKey, Parts, Removable},
     reading::{self, Inbox, News},
     recording::Capture,
@@ -130,6 +131,11 @@ impl Session {
     /// Open the run `config` asks for and start it. It may wait for the
     /// engine, the files and the robot's libraries.
     pub fn start(config: Settings) -> Result<Self> {
+        Self::start_beside(config, &Starting::default())
+    }
+
+    /// [`start`](Self::start), which `starting` can stop while it waits.
+    pub(crate) fn start_beside(config: Settings, starting: &Starting) -> Result<Self> {
         let board = config.board();
         let bench = config.bench();
         config.check()?;
@@ -158,20 +164,23 @@ impl Session {
             mcu: run.mcu_console().map(String::from),
             ..Consoles::default()
         };
-        let engine = EngineRun::start(run, |run| {
-            if !bench {
-                run.set_trace(true)?;
-                if board {
-                    run.tell_robot_map(Some(2.));
+        let beside = run.clone();
+        let engine = starting.during(beside, || {
+            EngineRun::start(run, |run| {
+                if !bench {
+                    run.set_trace(true)?;
+                    if board {
+                        run.tell_robot_map(Some(2.));
+                    }
                 }
-            }
-            capture.record_events(run)?;
-            run.start()?;
-            // The bench waits at reset.
-            if !bench {
-                run.resume()?;
-            }
-            Ok(())
+                capture.record_events(run)?;
+                run.start()?;
+                // The bench waits at reset.
+                if !bench {
+                    run.resume()?;
+                }
+                Ok(())
+            })
         })?;
         capture.started = true;
         let of_the_robot = Parts::of(&robot, &config);

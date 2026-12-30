@@ -122,6 +122,10 @@ pub struct AppSession {
     awaited: Mutex<Option<RunTicket>>,
     /// Tracing was asked for before the start.
     trace_from_start: AtomicBool,
+    /// Stop was asked for: what a start under way still says does nothing.
+    stop_asked: AtomicBool,
+    /// Held while the run is being stopped, which two threads may ask.
+    stopping: Mutex<()>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -220,6 +224,8 @@ impl AppSession {
             ended: Mutex::new(None),
             awaited: Mutex::new(None),
             trace_from_start: AtomicBool::new(false),
+            stop_asked: AtomicBool::new(false),
+            stopping: Mutex::default(),
         })
     }
 
@@ -482,6 +488,9 @@ impl AppSession {
     /// untraced run, whether this one is traced or not. It is asked before the
     /// start, and closed by [`stop`](Self::stop).
     pub fn record_events(&self, out: Box<dyn Write + Send>) -> Result<(), String> {
+        if self.stop_asked() {
+            return Ok(());
+        }
         let info = self.info()?;
         if info.state != SessionState::Created {
             return Err("a run is recorded from its start".into());
@@ -497,6 +506,16 @@ impl AppSession {
 
     /// Load the robot and stand paused at time zero.
     pub fn start(&self) -> Result<(), String> {
+        let started = self.load();
+        // A Stop that came first has ended the session before its load: that is
+        // no fault of the start. A load that was given up says why.
+        match started {
+            Err(_) if self.stop_asked() && !self.session.gave_up() => Ok(()),
+            other => other,
+        }
+    }
+
+    fn load(&self) -> Result<(), String> {
         let key = self.info()?.key;
         self.session.start(key).sentence()?;
         if self.trace_from_start.swap(false, Ordering::Relaxed) {
@@ -505,7 +524,14 @@ impl AppSession {
         Ok(())
     }
 
+    fn stop_asked(&self) -> bool {
+        self.stop_asked.load(Ordering::Acquire)
+    }
+
     pub fn pause(&self) -> Result<(), String> {
+        if self.stop_asked() {
+            return Ok(());
+        }
         let info = self.info()?;
         if info.state == SessionState::Running {
             self.session.pause(info.key, PauseCause::Requested).sentence()?;
@@ -514,6 +540,9 @@ impl AppSession {
     }
 
     pub fn resume(&self) -> Result<(), String> {
+        if self.stop_asked() {
+            return Ok(());
+        }
         let info = self.info()?;
         if info.state != SessionState::Running {
             self.session.resume(info.key).sentence()?;
@@ -565,6 +594,9 @@ impl AppSession {
     /// kept and asked of the run once that stands: a session started as traced
     /// tells nothing of what an emulated Linux does.
     pub fn set_trace(&self, on: bool) -> Result<(), String> {
+        if self.stop_asked() {
+            return Ok(());
+        }
         let info = self.info()?;
         if info.state == SessionState::Created {
             self.trace_from_start.store(on, Ordering::Relaxed);
@@ -615,6 +647,8 @@ impl AppSession {
     /// End the run and its recording; where it stood. A recording
     /// that does not close is the error of what is returned.
     pub fn stop(&self) -> Result<RunState, String> {
+        self.stop_asked.store(true, Ordering::Release);
+        let _one = lock(&self.stopping);
         if let Some(ended) = self.ended() {
             return Ok(ended);
         }

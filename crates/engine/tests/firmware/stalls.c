@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Stops answering at its hundredth step: for two seconds with STALL_ONCE, else
-// for good.
+// for good. With STALL_START it never returns from its start.
 #include <stdlib.h>
 #include <time.h>
 #include "sweepersim_firmware.h"
@@ -13,6 +13,9 @@ static void rest(void) {
 
 static void *start(const SweeperSimRobot *robot, char error[SWEEPERSIM_ERROR_BYTES]) {
     (void)robot, (void)error;
+#ifdef STALL_START
+    for (;;) rest();
+#endif
     return calloc(1, sizeof(int));
 }
 

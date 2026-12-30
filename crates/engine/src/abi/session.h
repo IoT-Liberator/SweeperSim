@@ -8,8 +8,10 @@
    sentence too. wait and read return what their own comments say.
 
    Ownership and threads: open makes a session that the caller owns until
-   close. command may be called from any thread, one call at a time; wait and
-   read from one thread of their own, also while a command is in progress. open,
+   close. command may be called from any thread, one call at a time, but for
+   "stop", which may also come while another command is in progress: it ends a
+   "start" that a library or a worker never answers. wait and read are called
+   from one thread of their own, also while a command is in progress. open,
    command, wait and close may wait for the run, so never call them on a thread
    that draws or answers input; read does not wait. close only when no other
    call is in progress: the "stop" command ends a wait.

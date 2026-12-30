@@ -32,6 +32,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/tests/app_runs.rs", "I/O"),
     ("crates/engine/tests/library_hang.rs", "I/O"),
     ("crates/engine/tests/app_sessions.rs", "I/O"),
+    ("crates/engine/tests/start_stop.rs", "I/O"),
     ("crates/engine/tests/common/files.rs", "I/O"),
     ("crates/engine/tests/headless.rs", "I/O"),
     ("crates/engine/tests/linux_boot.rs", "I/O"),

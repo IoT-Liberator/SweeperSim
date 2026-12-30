@@ -14,7 +14,7 @@ Before a program ends, it also calls `sweepersim_leave_if_library_stuck_v1`, for
 
 ## Threads
 
-One thread commands, one call at a time. Another waits and reads, also while a command is in progress. `open`, `command`, `wait` and `close` may take as long as the run does, so a window calls none of them on the thread that draws; `read` does not wait. Call `close` only when no other call is in progress; `"stop"` ends a wait.
+One thread commands, one call at a time; only `"stop"` may also come from another thread while a command is in progress, which ends a `"start"` that a library or a worker never answers. Another waits and reads, also while a command is in progress. `open`, `command`, `wait` and `close` may take as long as the run does, so a window calls none of them on the thread that draws; `read` does not wait. Call `close` only when no other call is in progress; `"stop"` ends a wait.
 
 ## Memory
 

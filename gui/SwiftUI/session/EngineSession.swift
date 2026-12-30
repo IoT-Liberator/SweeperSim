@@ -149,7 +149,7 @@ private struct EngineRefusal: LocalizedError {
 }
 
 /// One run of the engine, through the functions of `session.h`. Commands come
-/// from one thread at a time, `wait` and `read` from a thread of their own;
+/// from one thread at a time, but for a stop beside a start, `wait` and `read` from a thread of their own;
 /// all may wait, so none is the main thread.
 final class EngineSession: @unchecked Sendable {
   private typealias Write = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
