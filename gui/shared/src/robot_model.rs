@@ -283,8 +283,7 @@ impl Camera {
         (self.yaw, self.tilt) = match view {
             Preset::Fit => (-0.83, 0.59),
             Preset::Top => (-PI, PI / 2.),
-            Preset::Under => (0., -PI / 2.),
-            Preset::Label => (0., -PI / 2.),
+            Preset::Under | Preset::Label => (0., -PI / 2.),
         };
         self.zoom = if self.plate { 6. } else { 1. };
     }
