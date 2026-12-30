@@ -99,8 +99,7 @@ impl State {
     }
     /// Start the session that waits, if nothing goes on any more.
     fn start_pending(&mut self) {
-        if let Some(begun) = self.host.start_pending(self.run.as_ref()) {
-            self.host.settings = begun;
+        if self.host.start_pending(self.run.as_ref()) {
             // Also an ended run's fault goes with it.
             if let Some(e) = &mut self.run {
                 e.stop();
@@ -144,6 +143,10 @@ impl State {
         self.host.restart(opts, self.run.as_mut());
         self.start_pending();
     }
+    pub(crate) fn open_scene(&mut self, scene: PathBuf) {
+        self.host.open_scene(scene, self.run.as_mut());
+        self.start_pending();
+    }
     pub(crate) fn again(&mut self) {
         self.host.again(self.run.as_mut());
         self.start_pending();
@@ -171,7 +174,7 @@ impl State {
     pub(crate) fn poll(&mut self, dt: f64) {
         if let Some(e) = &mut self.run {
             e.poll();
-            e.refresh_view(self.view, self.physics_tick);
+            e.refresh_view(self.view, u64::MAX);
             if self.inspector.is_some() && e.config.power {
                 e.electrical();
             }

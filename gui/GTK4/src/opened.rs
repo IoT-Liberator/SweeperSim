@@ -38,10 +38,7 @@ pub(crate) fn open(
     match file {
         OpenedFile::Scene(path) => {
             pages.set_visible_child_name("sim");
-            let mut s = state.borrow_mut();
-            let mut cfg = s.host.settings.clone();
-            cfg.scene = path;
-            s.restart(cfg);
+            state.borrow_mut().open_scene(path);
         }
         OpenedFile::Robot(path) => {
             let value = path.to_string_lossy().into_owned();

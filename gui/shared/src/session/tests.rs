@@ -428,7 +428,7 @@ fn a_second_click_before_the_mark_resumes() {
 /// The session `host` was asked for, once it has started.
 fn started(host: &mut crate::SessionHost) -> Session {
     let begun = Instant::now();
-    host.start_pending(None).expect("nothing goes on");
+    assert!(host.start_pending(None), "nothing goes on");
     loop {
         if let Some(opened) = host.take_opened() {
             return opened.unwrap().session;
@@ -495,7 +495,7 @@ fn what_was_chosen_for_a_robot_stands_in_the_form_and_starts_nothing() {
     kept.save(&file).unwrap();
     let mut host = crate::SessionHost::new(started_by_itself.clone());
     host.chosen = Preferences::load(&file).chosen;
-    assert!(host.start_pending(None).is_none(), "nothing starts");
+    assert!(!host.start_pending(None), "nothing starts");
     let form = host.form();
     assert_eq!(form.robot, "switchbot_k10_plus");
     assert_eq!(form.linux_image, image);
@@ -566,7 +566,7 @@ fn an_app_that_draws_the_scene_itself_takes_no_mesh() {
         (crate::SessionHost::new(cfg.clone()).without_mesh(), false),
     ] {
         host.restart(cfg.clone(), None);
-        host.start_pending(None).expect("nothing goes on");
+        assert!(host.start_pending(None), "nothing goes on");
         let begun = Instant::now();
         let mut opened = loop {
             if let Some(opened) = host.take_opened() {

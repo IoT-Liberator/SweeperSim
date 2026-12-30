@@ -265,10 +265,7 @@ fn session_actions(
             if let Some(w) = w.upgrade() {
                 let state = s.clone();
                 choose(&w, &s::open_panel_title(), FileDialog::Scene, move |path| {
-                    let mut s = state.borrow_mut();
-                    let mut cfg = s.host.settings.clone();
-                    cfg.scene = path;
-                    s.restart(cfg);
+                    state.borrow_mut().open_scene(path);
                 });
             }
         }),
@@ -321,11 +318,7 @@ fn session_actions(
     actions.add(
         "restart",
         Some(Command::Reset),
-        Box::new(move || {
-            let mut s = s.borrow_mut();
-            let opt = s.host.settings.clone();
-            s.restart(opt)
-        }),
+        Box::new(move || s.borrow_mut().again()),
     );
     let s = st.clone();
     actions.add(

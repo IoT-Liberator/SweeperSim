@@ -5,7 +5,7 @@
 use crate::opening::{lacks_scene, play, Opened, Opening, Play};
 use crate::robot_model::{self, Camera};
 use crate::{choices, chosen::Chosen, Result, Session, Settings};
-use std::borrow::Cow;
+use std::{borrow::Cow, path::PathBuf};
 
 pub struct SessionHost {
     /// The settings last started with, also when they were refused.
@@ -143,19 +143,30 @@ impl SessionHost {
         self.closing && !self.busy(run)
     }
 
-    /// Start the session that waits, if nothing goes on any more; returns the
-    /// settings it starts with.
-    pub fn start_pending(&mut self, run: Option<&Session>) -> Option<Settings> {
+    /// Start over in `scene`, the other settings as they are: those that
+    /// wait for the run to end if any do.
+    pub fn open_scene(&mut self, scene: PathBuf, run: Option<&mut Session>) {
+        let next = self.pending.take();
+        let mut next = next.unwrap_or_else(|| self.settings.repeat());
+        next.scene = scene;
+        self.restart(next, run);
+    }
+
+    /// Start the session that waits, if nothing goes on any more: its settings
+    /// are the ones in force from then on. True where one was started.
+    pub fn start_pending(&mut self, run: Option<&Session>) -> bool {
         if self.busy(run) {
-            return None;
+            return false;
         }
-        let settings = self.pending.take()?;
+        let Some(settings) = self.pending.take() else {
+            return false;
+        };
         self.problem.clear();
         self.lacks_scene = false;
         self.failure = None;
-        let begun = settings.repeat();
+        self.settings = settings.repeat();
         self.opening = Some(Opening::for_app(settings, self.speed, self.mesh));
-        Some(begun)
+        true
     }
 
     /// The session that was starting, or why there is none; once.
@@ -207,7 +218,6 @@ mod tests {
     use super::*;
     use crate::opening::{Hook, Moment, HOOK};
     use std::{
-        path::PathBuf,
         sync::{mpsc::channel, Arc, Mutex},
         thread,
         time::{Duration, Instant},
@@ -236,9 +246,9 @@ mod tests {
         let mut host = SessionHost::new(Settings::default());
         host.restart(without_a_scene("first.json"), None);
         assert!(!host.busy(None));
-        assert!(host.start_pending(None).is_some());
+        assert!(host.start_pending(None));
         host.restart(without_a_scene("second.json"), None);
-        assert!(host.busy(None) && host.start_pending(None).is_none());
+        assert!(host.busy(None) && !host.start_pending(None));
 
         assert!(opened(&mut host).is_err());
         assert_eq!(host.settings.scene, PathBuf::from("first.json"));
@@ -246,9 +256,26 @@ mod tests {
 
         // Start over takes what waited, not what failed.
         host.again(None);
-        let next = host.start_pending(None).expect("nothing goes on");
-        assert_eq!(next.scene, PathBuf::from("second.json"));
+        assert!(host.start_pending(None), "nothing goes on");
+        assert_eq!(host.settings.scene, PathBuf::from("second.json"));
         assert!(host.failure().is_none() && host.problem.is_empty());
+    }
+
+    #[test]
+    fn a_start_is_in_force_at_once_and_another_scene_keeps_what_waits() {
+        let mut host = SessionHost::new(Settings::default());
+        let chosen = Settings {
+            robot: "switchbot_k10_plus".into(),
+            ..without_a_scene("first.json")
+        };
+        host.restart(chosen, None);
+        // Not started yet: the other scene is for the settings that wait.
+        host.open_scene("second.json".into(), None);
+        assert!(host.start_pending(None));
+        assert_eq!(host.settings.robot, "switchbot_k10_plus");
+        assert_eq!(host.settings.scene, PathBuf::from("second.json"));
+        host.stop(None);
+        assert!(opened(&mut host).is_err());
     }
 
     #[test]
@@ -258,7 +285,7 @@ mod tests {
         // Settings that wait can be dropped, but nothing runs yet.
         host.restart(without_a_scene("first.json"), None);
         assert!(host.can_stop(None) && !host.keeps_awake(None));
-        assert!(host.start_pending(None).is_some());
+        assert!(host.start_pending(None));
         assert!(host.can_stop(None) && host.keeps_awake(None));
         // Asked to end, a starting session has nothing left to stop.
         host.stop(None);
@@ -305,7 +332,7 @@ mod tests {
             ..Settings::default()
         };
         host.restart(settings, None);
-        assert!(host.start_pending(None).is_some());
+        assert!(host.start_pending(None));
         HOOK.set(None);
         reached
             .recv_timeout(Duration::from_secs(60))
@@ -357,10 +384,10 @@ mod tests {
         let mut host = SessionHost::new(Settings::default());
         host.restart(without_a_scene("first.json"), None);
         host.stop(None);
-        assert!(host.start_pending(None).is_none());
+        assert!(!host.start_pending(None));
 
         host.restart(without_a_scene("first.json"), None);
-        assert!(host.start_pending(None).is_some());
+        assert!(host.start_pending(None));
         host.close(None);
         assert!(!host.closed(None));
         assert!(opened(&mut host).is_err());

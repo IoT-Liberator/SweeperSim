@@ -125,9 +125,7 @@ impl Screen {
 
     /// Start a session in `scene` with the other settings as they are.
     pub(crate) fn open_scene_file(&mut self, scene: PathBuf) {
-        let mut cfg = self.host.settings.repeat();
-        cfg.scene = scene;
-        self.replace(cfg);
+        self.host.open_scene(scene, Some(&mut self.sim));
     }
 
     /// The flyout of "Open scene": the file chooser, the scenes with the one in
