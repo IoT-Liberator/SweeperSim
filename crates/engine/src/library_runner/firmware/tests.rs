@@ -45,7 +45,7 @@ fn a_library_that_cannot_run_is_refused_with_a_sentence() {
     // The eleventh step drives past the output's range.
     let (sensors, view) = (Sensors::default(), Board::default());
     let said = (0..11).find_map(|ms| far.step(&robot, ms * 1_000_000, &sensors, &view, &[], &[], Wire::default(), None).err()).unwrap();
-    assert_eq!(said, Error::refused("mcu: wheel.left.duty is 1.1; it takes -1 to 1."));
+    assert_eq!(said.to_string(), "mcu: wheel.left.duty is 1.1; it takes -1 to 1.");
     std::fs::remove_file(file).unwrap();
     std::fs::remove_file(other).unwrap();
 }

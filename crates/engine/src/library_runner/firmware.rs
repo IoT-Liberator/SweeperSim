@@ -142,7 +142,7 @@ impl Firmware {
             let board = seat.robot.board.as_deref().unwrap_or("");
             if !boards.split_whitespace().any(|b| b == board) {
                 let has = if board.is_empty() { "none" } else { board };
-                return Err(Error::fault(Message::LibraryBoard { file: &file.to_string(), boards: &boards, has }.text()));
+                return Err(Error::refused(Message::LibraryBoard { file: &file.to_string(), boards: &boards, has }.text()));
             }
         }
         let processors = processors.unwrap_or_default();
@@ -150,10 +150,10 @@ impl Firmware {
         let alone = crate::description::lanes(&seat.robot.processors).len() == 1;
         if !processors.split_whitespace().any(|p| p == seat.processor || (alone && p == crate::description::ALL)) {
             let can = processors.split_whitespace().collect::<Vec<_>>().join(" or ");
-            return Err(Error::fault(Message::LibraryProcessor { file: &file.to_string(), can: &can, processor: seat.processor }.text()));
+            return Err(Error::refused(Message::LibraryProcessor { file: &file.to_string(), can: &can, processor: seat.processor }.text()));
         }
         let (Some(start), Some(_), Some(_)) = (table.start, table.step, table.stop) else {
-            return Err(Error::fault(format!("{name} lacks a function: it needs start, step and stop.")));
+            return Err(Error::refused(format!("{name} lacks a function: it needs start, step and stop.")));
         };
         let inputs = names::inputs(seat.robot, seat.role);
         let outputs = names::outputs(seat.robot, seat.role);
@@ -184,7 +184,7 @@ impl Firmware {
         };
         if state.is_null() || !said.is_empty() {
             let why = if said.is_empty() { "the firmware did not start" } else { &said };
-            return Err(Error::fault(format!("{}: {why}", seat.processor)));
+            return Err(Error::refused(format!("{}: {why}", seat.processor)));
         }
         firmware.keep = keep_in;
         Ok(firmware)

@@ -14,7 +14,7 @@ pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str)
     if sensor.bins == 360 {
         return Ok(());
     }
-    Err(Error::fault(format!(
+    Err(Error::refused(format!(
         "the R16 board's LDS wire format addresses 360 samples per turn; model {model} has {}",
         sensor.bins
     )))
