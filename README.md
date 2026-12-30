@@ -52,7 +52,7 @@ Where it differs from real robots or stops short: [known limits](docs/known-limi
 
 ## Download
 
-Packages for macOS, Windows and Linux are on the [releases page](https://github.com/IoT-Liberator/SweeperSim/releases). [Install](docs/user-guide.md#install) says which to take, how to check it and how to open it: they are not signed. Then: [getting started](docs/getting-started.md). What changed in each version: [CHANGELOG](CHANGELOG.md).
+Packages for macOS, Windows and Linux are on the [releases page](https://github.com/IoT-Liberator/SweeperSim/releases). [Install](docs/user-guide.md#install) says which to take, how to check it and how to open it: they are not signed. Each package also holds `sweepersim`, the [command line and MCP server](docs/user-guide.md#the-command-line-in-the-packages). Then: [getting started](docs/getting-started.md). What changed in each version: [CHANGELOG](CHANGELOG.md).
 
 ## Quick start
 

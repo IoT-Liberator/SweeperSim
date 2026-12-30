@@ -29,8 +29,19 @@
                        Type="integer" Value="1" KeyPath="yes"/>
       </Component>
     </StandardDirectory>
+    <!-- `sweepersim` in a terminal of the user who installed it. Only cli\ goes on
+         the PATH: beside the app, `sweepersim` would start the app itself. -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="UserPath" Guid="7C1E5B0E-3D5B-4E8E-9C55-6B0D2A7F4A19">
+        <Environment Id="CliPath" Name="PATH" Value="[INSTALLFOLDER]cli" Action="set" Part="last"
+                     System="no" Permanent="no"/>
+        <RegistryValue Root="HKCU" Key="Software\IoT Liberator\SweeperSim\Setup" Name="Path"
+                       Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
     <Feature Id="Desktop" Title="SweeperSim" Level="1">
       <ComponentRef Id="StartMenu"/>
+      <ComponentRef Id="UserPath"/>
       <ComponentGroupRef Id="PayloadFiles"/>
     </Feature>
     <ui:WixUI Id="WixUI_Minimal"/>

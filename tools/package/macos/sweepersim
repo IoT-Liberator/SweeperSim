@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# The command line of SweeperSim.app, at Contents/Resources/bin/sweepersim. A
+# link to this script from a folder of PATH works; a link to the program itself
+# would not find the workers and libraries beside it.
+exec "$(dirname "$(readlink -f "$0")")/../../MacOS/sweepersim-cli" "$@"

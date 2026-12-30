@@ -14,9 +14,9 @@ bin=$files/lib/sweepersim
 licenses=$files/share/licenses/$app
 mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons" "$files/share/metainfo" \
  "$bin"/{worker,robots,scenes,tools/telemetry} "$licenses"
-install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker} "$bin/"
+install -m 755 target/release/{sweepersim-gtk,sweepersim,sweepersim-unicorn-worker} "$bin/"
 for name in $(grep -v '^#' examples/packaged-libraries.txt); do install -m 755 "target/release/lib$name.so" "$bin/"; done
-ln -s ../lib/sweepersim/sweepersim-gtk "$files/bin/sweepersim-gtk"
+for name in sweepersim-gtk sweepersim; do ln -s "../lib/sweepersim/$name" "$files/bin/$name"; done
 install -m 644 "tools/package/linux/$app.desktop" "$files/share/applications/"
 metainfo=tools/package/linux/$app.metainfo.xml
 newest=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$metainfo" | head -n 1)
@@ -27,7 +27,7 @@ install -m 755 .work/unicorn/linux/{libunicorn.so.2,timer.so,dispatch.so,quantum
 for name in timer dispatch quantum; do ln -s "$name.so" "$bin/worker/$name.dylib"; done
 ln -s libunicorn.so.2 "$bin/worker/libunicorn.so"
 ln -s libunicorn.so.2 "$bin/worker/libunicorn.2.dylib"
-strip --strip-debug "$bin"/{sweepersim-gtk,sweepersim-unicorn-worker,*.so} "$bin"/worker/{libunicorn.so.2,dispatch.so,quantum.so,timer.so}
+strip --strip-debug "$bin"/{sweepersim-gtk,sweepersim,sweepersim-unicorn-worker,*.so} "$bin"/worker/{libunicorn.so.2,dispatch.so,quantum.so,timer.so}
 shopt -s nullglob
 # Each robot's directory as in the checkout: descriptions and meshes.
 for robot in $(awk -F'\t' '!/^#/ && NF {print $2}' robots/registry.tsv); do
