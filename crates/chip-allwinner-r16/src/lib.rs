@@ -23,9 +23,11 @@ pub mod compass;
 pub mod disk;
 pub mod image;
 pub mod mmc;
+mod pio;
 #[cfg(test)]
 mod testing;
 pub mod timer;
+mod uart;
 pub mod twi;
 
 use sweepersim_gic::Gic;
@@ -356,38 +358,6 @@ impl DeviceIo {
         })
     }
 
-    /// Interrupt-enable register as last written by the guest.
-    pub fn ier(&self, port: usize) -> u32 {
-        self.stored(UART_BASE + port as u32 * UART_STRIDE + 4)
-    }
-
-    fn update_uart_irq(&mut self, port: usize, ier: u32) {
-        let rx = ier & 1 != 0 && self.queues.get(port).is_some_and(|q| !q.is_empty());
-        self.gic.line(UART_IRQ + port, rx || self.thre[port]);
-    }
-
-    /// Share of each PWM0 period that PH0 spends high, as the guest last
-    /// programmed the channel. `None` while the channel is gated or disabled,
-    /// or while PH0 is not routed to it: the pin floats then.
-    pub fn pwm0_high(&self) -> Option<f64> {
-        let control = self.stored(PWM_BASE);
-        let routed = self.stored(PH_CFG0) & 7 == 2;
-        if control & 0x50 != 0x50 || !routed {
-            return None;
-        }
-        let period = self.stored(PWM_BASE + 4);
-        let whole = f64::from((period >> 16) + 1);
-        let active = (f64::from(period & 0xffff) / whole).min(1.0);
-        // Bit 5 picks the level of the active part of the period.
-        Some(if control & 0x20 != 0 { active } else { 1.0 - active })
-    }
-
-    fn uart(addr: u32) -> Option<(usize, u32, u32)> {
-        let off = addr.checked_sub(UART_BASE)?;
-        let port = (off / UART_STRIDE) as usize;
-        (port < UART_PORTS).then_some((port, addr & !(UART_STRIDE - 1), off % UART_STRIDE))
-    }
-
     pub fn read(&mut self, addr: u32) -> u32 {
         if let Some(sid) = self.sid {
             if (SID_BASE..SID_BASE + 16).contains(&addr) && addr % 4 == 0 {
@@ -420,85 +390,9 @@ impl DeviceIo {
         if (GIC_BASE..GIC_BASE + 0x2000).contains(&addr) {
             return self.gic.read(addr - GIC_BASE);
         }
-        let Some((port, base, off)) = Self::uart(addr) else {
-            return self.stored(addr);
-        };
-        if matches!(off, 0 | 4) && self.stored(base + 12) & 0x80 != 0 {
-            // Divisor latch, kept apart from the data and enable registers.
-            return self.stored(addr + 0x200);
-        }
-        if self.queues.get(port).is_some_and(|queue| !queue.is_empty()) {
-            match off {
-                0 => {
-                    let byte = self.queues[port].pop_front().unwrap_or(0);
-                    if self.queues[port].is_empty() {
-                        self.gic.line(UART_IRQ + port, self.thre[port]);
-                    }
-                    return byte.into();
-                }
-                0x14 => return 0x61,
-                0x7c => return 14,
-                0x84 => return self.queues[port].len().min(32) as u32,
-                8 if self.stored(base + 4) & 1 != 0 => return 0xc4,
-                _ => {}
-            }
-        }
-        match off {
-            8 => {
-                // RX is higher priority. Only a read identifying THRE
-                // acknowledges the transmit interrupt.
-                self.gic.line(UART_IRQ + port, false);
-                if std::mem::take(&mut self.thre[port]) {
-                    0xc2
-                } else {
-                    0xc1
-                }
-            }
-            0x14 => 0x60,
-            0x7c => 6,
-            _ => self.stored(addr),
-        }
-    }
-
-    /// What the pins of `bank` are driven to.
-    fn pins(&self, bank: u32) -> (u32, u32) {
-        let at = PIO_BASE + bank * PIO_STRIDE;
-        let mut outputs = 0;
-        for word in 0..4 {
-            let config = self.stored(at + word * 4);
-            for n in 0..8 {
-                outputs |= u32::from((config >> (n * 4)) & 7 == 1) << (word * 8 + n);
-            }
-        }
-        (outputs, self.stored(at + PIO_DATA) & outputs)
-    }
-
-    /// The bank whose configuration or data a store to `addr` changes.
-    fn bank(addr: u32) -> Option<u32> {
-        let off = addr.checked_sub(PIO_BASE)?;
-        let (bank, register) = (off / PIO_STRIDE, off % PIO_STRIDE);
-        (BANKS.contains(&bank) && register <= PIO_DATA && register % 4 == 0).then_some(bank)
-    }
-
-    /// Store a guest write of `width` bytes and tell `out` what left the chip
-    /// by it: a byte on a transmit line, or each pin it changed, observed at
-    /// the store.
-    pub fn write_output_at(&mut self, addr: u32, width: u8, value: u32, tick: u64, out: &mut dyn FnMut(BoardOutput)) {
-        let Some(bank) = Self::bank(addr) else {
-            if let Some(port) = self.store(addr, width, value, tick) {
-                out(BoardOutput::Uart(port as u8));
-            }
-            return;
-        };
-        let (driven, high) = self.pins(bank);
-        self.store(addr, width, value, tick);
-        let (now_driven, now_high) = self.pins(bank);
-        let mut changed = (driven ^ now_driven) | (high ^ now_high);
-        while changed != 0 {
-            let pin = changed.trailing_zeros();
-            changed &= changed - 1;
-            let level = (now_driven >> pin & 1 != 0).then_some(now_high >> pin & 1 != 0);
-            out(BoardOutput::Pin { point: bank * 32 + pin, level });
+        match Self::uart(addr) {
+            Some((port, base, off)) => self.uart_read(addr, port, base, off),
+            None => self.stored(addr),
         }
     }
 
@@ -549,24 +443,11 @@ impl DeviceIo {
         }
         let mut sent = None;
         if let Some((port, base, off)) = Self::uart(addr) {
-            if matches!(off, 0 | 4) {
-                if self.stored(base + 12) & 0x80 != 0 {
-                    self.reg.insert(addr + 0x200, value);
-                    return None;
-                }
-                if off == 0 {
-                    self.uart_tx[port] += 1;
-                    sent = Some(port);
-                }
-                let prev = self.stored(base + 4);
-                let ier = if off == 4 { value } else { prev };
-                if ier & 2 == 0 {
-                    self.thre[port] = false;
-                } else if off == 0 || prev & 2 == 0 {
-                    self.thre[port] = true;
-                }
-                self.update_uart_irq(port, ier);
+            if matches!(off, 0 | 4) && self.stored(base + 12) & 0x80 != 0 {
+                self.reg.insert(addr + 0x200, value);
+                return None;
             }
+            sent = self.uart_store(port, base, off, value);
         }
         self.reg.insert(addr, value);
         sent
