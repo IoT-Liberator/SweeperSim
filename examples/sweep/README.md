@@ -161,8 +161,9 @@ once.
 A robot with its charging contacts in front drives onto its station on the
 beacon. One with them at the rear, such as the K10+, comes up to the station
 nose first, steers onto its axis by the two inner beams, turns round just
-before the seat and backs in; its target tells the core so (`leave_forward`)
-and which codes its station sends (`station_codes`).
+before the seat and backs in; its target tells the core so, with where its station's
+beams part (`leave_forward`), and which codes its station sends
+(`station_codes`).
 
 ## Change the core
 

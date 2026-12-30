@@ -3,7 +3,7 @@
 //! and the evaluation computed from it. Everything here is a function of
 //! virtual-time data, so equal runs give equal numbers.
 
-use super::library::Scene;
+use super::scene::Scene;
 use serde_json::{json, Value};
 use sweepersim_engine::derived::{firmware_line, map_error, pose_error, Berth, FirmwareLine, FirmwareMap, Travel};
 use sweepersim_engine::host::RobotFacts;
@@ -83,30 +83,12 @@ impl Record {
         for row in chunk["s"].as_array().into_iter().flatten() {
             let row: Vec<f64> = row.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
             if row.len() >= 4 {
-                // Closing publishes the final instant again.
-                match self.samples.last_mut() {
-                    Some(last) if last[0] == row[0] => *last = row,
-                    _ => self.samples.push(row),
-                }
+                self.sample(row);
             }
         }
         if let Some(Value::Array(events)) = chunk.get_mut("e").map(Value::take) {
-            for mut event in events {
-                if self.events.len() >= MAX_EVENTS {
-                    self.events_dropped += 1;
-                    continue;
-                }
-                if let Some(Value::String(text)) = event.get("text") {
-                    event["text"] = json!(scrub(text));
-                }
-                event["seq"] = json!(self.events.len() + 1);
-                if event["kind"] == "console" {
-                    let t = event["t_ns"].as_f64().unwrap_or(0.0) / 1e6;
-                    // A line is as long as the console takes: a map is one.
-                    let text = event["text"].as_str().unwrap_or("").to_string();
-                    self.line(t, text);
-                }
-                self.events.push(event);
+            for event in events {
+                self.event(event, scrub);
             }
         }
         for ray in chunk["r"].as_array().into_iter().flatten() {
@@ -117,6 +99,48 @@ impl Record {
         if let Some(text) = chunk["l"].as_str() {
             self.console(t_ms, text, scrub);
         }
+    }
+
+    /// Where the robot truly is at a time.
+    pub fn pose(&mut self, t_ms: f64, [x, y, yaw]: [f64; 3]) {
+        self.sample(vec![t_ms, x, y, yaw]);
+    }
+
+    /// A line the firmware printed.
+    pub fn console_line(&mut self, t_ns: u64, text: &str) {
+        self.event(json!({"kind":"console","text":text,"t_ns":t_ns}), &|text| text.into());
+    }
+
+    /// A bumper switch that closed or opened.
+    pub fn bumper(&mut self, t_ns: u64, active: bool) {
+        self.event(json!({"kind":"bumper","active":active,"t_ns":t_ns}), &|text| text.into());
+    }
+
+    /// A row of [`COLUMNS`], at least the time and pose.
+    fn sample(&mut self, row: Vec<f64>) {
+        // Closing publishes the final instant again.
+        match self.samples.last_mut() {
+            Some(last) if last[0] == row[0] => *last = row,
+            _ => self.samples.push(row),
+        }
+    }
+
+    fn event(&mut self, mut event: Value, scrub: &dyn Fn(&str) -> String) {
+        if self.events.len() >= MAX_EVENTS {
+            self.events_dropped += 1;
+            return;
+        }
+        if let Some(Value::String(text)) = event.get("text") {
+            event["text"] = json!(scrub(text));
+        }
+        event["seq"] = json!(self.events.len() + 1);
+        if event["kind"] == "console" {
+            let t = event["t_ns"].as_f64().unwrap_or(0.0) / 1e6;
+            // A line is as long as the console takes: a map is one.
+            let text = event["text"].as_str().unwrap_or("").to_string();
+            self.line(t, text);
+        }
+        self.events.push(event);
     }
 
     pub fn console(&mut self, t_ms: f64, text: &str, scrub: &dyn Fn(&str) -> String) {

@@ -9,13 +9,15 @@ use super::*;
 const TURN_BEFORE_SEAT: f32 = 0.04;
 /// How far off the axis' direction it steers while a receiver is in the wrong beam, rad.
 const BEAM_LEAN: f32 = 0.2;
-/// How far in front of the seat the strip that both inner beams light is about
-/// as wide as the front receivers are apart, m. Found by driving up to the
-/// K10+'s station in the simulator; another station's beams will differ.
-const NARROWEST: f32 = 0.55;
-/// The receivers left and right of the nose, as bits of what was heard.
+/// The receivers left and right of the nose, as bits of what was heard. Bit 1
+/// is the third receiver, which is not one of the two at the nose (on a K10+ it
+/// looks out on the right side).
 const LEFT_RECEIVER: u8 = 0b001;
 const RIGHT_RECEIVER: u8 = 0b100;
+/// How far from the seat, beyond the body's radius, the drive home aims, m.
+const STAGING_GAP: f32 = 0.2735;
+/// How much farther out than that a robot that backs in comes up from, m.
+const BACK_IN_EXTRA: f32 = 0.3;
 
 impl Ap {
     pub(super) fn start_home(&mut self) {
@@ -27,11 +29,12 @@ impl Ap {
 
     pub(super) fn staging(&self) -> (f32, f32) {
         if self.home_known {
-            let back = self.body.radius + 0.2735;
-            // Seated with its rear to the station, the robot looks into the room,
-            // and it comes up from farther out: see `back_in`.
-            let back = if self.leaves_forward { -back - 0.3 } else { back };
-            (self.home.x - back * cosf(self.home.th), self.home.y - back * sinf(self.home.th))
+            let gap = self.body.radius + STAGING_GAP;
+            // Along the seated heading. Seated with its rear to the station, the
+            // robot looks into the room, and it comes up from farther out: see
+            // `back_in`. One that drives on comes from behind its seat.
+            let ahead = if self.leaves_forward.is_some() { gap + BACK_IN_EXTRA } else { -gap };
+            (self.home.x + ahead * cosf(self.home.th), self.home.y + ahead * sinf(self.home.th))
         } else {
             (self.home.x, self.home.y)
         }
@@ -96,7 +99,7 @@ impl Ap {
     /// the strip is as wide as the receivers are apart, one of them leaves it
     /// as soon as the robot is off the axis: steering by that from farther out
     /// brings the robot onto the axis there, and from there it holds its line.
-    fn back_in(&mut self) {
+    fn back_in(&mut self, narrowest: f32) {
         let p = self.slam.pose;
         // In the frame of the seated robot the station is behind: -x.
         let (ax, ay) = self.home.inverse(p.x, p.y);
@@ -115,14 +118,14 @@ impl Ap {
         let aside = i32::from(right & LEFT_RECEIVER != 0) - i32::from(left & RIGHT_RECEIVER != 0);
         self.beamed |= (left | right) & (LEFT_RECEIVER | RIGHT_RECEIVER) != 0;
         // Without the beams the pose has to do; it is centimetres off.
-        let steep = if ax > NARROWEST { 2.0 } else { 1.0 };
+        let steep = if ax > narrowest { 2.0 } else { 1.0 };
         let lean = if self.beamed { steep * BEAM_LEAN * aside as f32 } else { atan2f(ay * 3.5, 1.0) };
         let off = wrap(self.home.th + PI + lean - p.th);
         self.cmd_w = (2.0 * off).clamp(-0.8, 0.8);
         self.cmd_v = if fabsf(off) > 0.5 { 0.0 } else { 0.045 };
         if self.st.bumper != 0 || self.now - self.state_t > 90_000_000 {
             self.missed(Step::Back);
-        } else if aside != 0 && ax < NARROWEST - 0.1 && ax > TURN_BEFORE_SEAT + 0.1 && self.passes < 3 {
+        } else if aside != 0 && ax < narrowest - 0.1 && ax > TURN_BEFORE_SEAT + 0.1 && self.passes < 3 {
             // Past the narrow place and still beside the axis: once more from farther out.
             self.passes += 1;
             self.cmd_v = 0.0;
@@ -135,8 +138,8 @@ impl Ap {
     }
 
     pub(super) fn approach(&mut self) {
-        if self.leaves_forward {
-            return self.back_in();
+        if let Some(narrowest) = self.leaves_forward {
+            return self.back_in(narrowest);
         }
         let p = self.slam.pose;
         let (ax, mut ay) = self.home.inverse(p.x, p.y);

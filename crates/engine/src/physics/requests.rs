@@ -80,8 +80,9 @@ impl Worker {
 
     /// One control tick, as [`Request::Tick`] has it.
     pub(super) fn tick(
-        &mut self, now: u64, duty: [f64; 2], illuminated: bool, brushes: [bool; 2], imu: bool,
+        &mut self, now: u64, duty: [f64; 2], illuminated: bool, brushes: [bool; 2], fan: bool, imu: bool,
     ) -> TickReply {
+        self.fan = fan;
         // The boundary rule of `Step`: the first call starts the grid; after
         // that one falls where the current span ends, and `step` asserts it
         // is exactly there when the caller is at or past it.
@@ -203,10 +204,6 @@ impl Worker {
                 }
                 Reply::Ok
             }
-            Request::Fan(on) => {
-                self.fan = on;
-                Reply::Ok
-            }
             Request::Disturb(d) => {
                 self.disturb(d);
                 Reply::Ok
@@ -228,9 +225,10 @@ impl Worker {
                 self.dynamics.block_wheel(side, blocked);
                 Reply::Ok
             }
-            Request::Step { now, duty, illuminated, brushes, supply_v } => {
+            Request::Step { now, duty, illuminated, brushes, fan, supply_v } => {
                 self.illuminated = illuminated;
                 self.brushes = brushes;
+                self.fan = fan;
                 let brush_contact = self.cleaning.as_ref()
                     .map_or([0.; 2], |c| self.brush_contact(c));
                 let (events, winding_a) = self.integrate(now, duty, supply_v);
@@ -253,8 +251,9 @@ impl Worker {
                 duty,
                 illuminated,
                 brushes,
+                fan,
                 imu,
-            } => Reply::Tick(Box::new(self.tick(now, duty, illuminated, brushes, imu))),
+            } => Reply::Tick(Box::new(self.tick(now, duty, illuminated, brushes, fan, imu))),
             Request::TakeBoard => {
                 let mut step = std::mem::take(&mut self.board_step);
                 step.wheel_drop = self.touch.wheel_drop;

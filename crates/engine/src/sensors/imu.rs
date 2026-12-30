@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! S50 simulation frame: +X forward, +Y left, +Z up. The alignment between
-//! this body frame and the physical PCB remains an assumption. Independent
+//! The IMU of every robot, in the body frame: +X forward, +Y left, +Z up. How
+//! the chip sits on a board's PCB is an assumption. On the S50, independent
 //! axis sweeps through the OEM image preserve XYZ order and signs from the
 //! Bosch registers to the decoded UART2 type-7 accelerometer and gyro fields.
 

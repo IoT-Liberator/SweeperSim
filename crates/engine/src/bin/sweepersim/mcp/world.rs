@@ -9,7 +9,8 @@
 //! walls gets a mesh, floor regions and soft bodies generated here. A scene of
 //! walls, a dock and soft bodies stays a grid scene.
 
-use super::library::{invalid, Answer, Fail, DOCK};
+use super::library::{invalid, Answer, Fail};
+use crate::scene::{Area, DOCK};
 use serde_json::{json, Map, Value};
 use sweepersim_engine::host::RobotFacts;
 
@@ -48,36 +49,6 @@ pub const LEGEND: &str = "Metres and radians; x grows right, y grows up, z up. w
 
 /// Text marks of `sweepersim://scene/<id>`, painted in this order.
 pub const MARKS: &str = "c carpet, t tile, m other floor material, = strip or threshold, ~ soft furniture, v drop, n overhang, o leg, | glass pane";
-
-#[derive(Clone, Copy)]
-pub enum Area {
-    Rect([f64; 4]),
-    /// Centre, half size and yaw.
-    Turned([f64; 2], [f64; 2], f64),
-    Disc([f64; 2], f64),
-    /// From, to and half width.
-    Strip([f64; 2], [f64; 2], f64),
-}
-
-impl Area {
-    /// Whether `p` is inside, grown by `margin`.
-    pub fn holds(&self, p: [f64; 2], margin: f64) -> bool {
-        match *self {
-            Area::Rect([x0, y0, x1, y1]) => p[0] >= x0 - margin && p[0] <= x1 + margin && p[1] >= y0 - margin && p[1] <= y1 + margin,
-            Area::Turned(c, h, yaw) => {
-                let (s, k) = yaw.sin_cos();
-                let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
-                (k * dx + s * dy).abs() <= h[0] + margin && (k * dy - s * dx).abs() <= h[1] + margin
-            }
-            Area::Disc(c, r) => (p[0] - c[0]).hypot(p[1] - c[1]) <= r + margin,
-            Area::Strip(a, b, half) => {
-                let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
-                let t = (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
-                (a[0] + t * ex - p[0]).hypot(a[1] + t * ey - p[1]) <= half + margin
-            }
-        }
-    }
-}
 
 struct Surface {
     rect: [f64; 4],

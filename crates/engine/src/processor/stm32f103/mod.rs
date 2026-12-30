@@ -23,6 +23,29 @@ use std::borrow::Cow;
 pub(crate) const FLASH: u32 = 0x0800_0000;
 pub(crate) const FLASH_SIZE: u32 = 256 * 1024;
 const RAM: u32 = 0x2000_0000;
+/// The RAM of a chip that is booted, unless its caller says otherwise.
+pub(crate) const RAM_KIB: u32 = 64;
+pub(crate) const CORE: &str = "Cortex-M3";
+
+/// What a view of a board names of this chip, `link` being the serial port to
+/// the other processor, under the words the apps ask by; nothing where `chip`
+/// is not one of this family.
+pub(crate) fn board_names(chip: &str, link: Option<&str>) -> Vec<(&'static str, String)> {
+    if !chip.starts_with("STM32F103") {
+        return Vec::new();
+    }
+    let mut names = vec![
+        ("clock", (tick::PER_SECOND / 1_000_000).to_string()),
+        ("mcu_core", CORE.into()),
+        ("mcu_flash_kib", (FLASH_SIZE / 1024).to_string()),
+        ("mcu_ram_kib", RAM_KIB.to_string()),
+    ];
+    // DMA1 serves USART2 with its channels 6 and 7.
+    if link == Some("USART2") {
+        names.extend([("link_dma", "DMA".into()), ("link_rx", "CH6".into()), ("link_tx", "CH7".into())]);
+    }
+    names
+}
 
 /// One emulated STM32F103VC. It belongs to the thread that made it.
 pub(crate) struct F103 {
@@ -44,7 +67,7 @@ impl Default for F103 {
         Self {
             mcu: Mcu::default(),
             library: None,
-            ram_kib: 64,
+            ram_kib: RAM_KIB,
             circuits: Circuits::default(),
             analog_settling: None,
             now: 0,

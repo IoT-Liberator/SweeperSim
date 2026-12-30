@@ -3,6 +3,7 @@
 //! that draw it. A board whose wiring is not described has none: a view then
 //! names its parts only.
 use super::{board_wired, Robot, Role};
+use crate::processor::{allwinner_r16, stm32f103};
 use std::collections::BTreeMap;
 
 /// Each name under the word the apps ask for it by.
@@ -40,18 +41,14 @@ pub(crate) fn board_names(robot: &Robot) -> BTreeMap<&'static str, String> {
         // A pin's interrupt line has the pin's number, whatever its port.
         put("ready", imu.option("int").ok().and_then(|pin| pin.get(2..)).map(|n| format!("EXTI{n}")));
     }
-    // What the emulation of the chips knows of them.
+    // What the emulation of the chips knows of them: each answers for the part
+    // numbers it stands for.
     let chip = |role| robot.processors.iter().find(|p| p.role == role).map(|p| p.chip.as_str());
-    if chip(Role::Motion).is_some_and(|chip| chip.starts_with("STM32F103")) {
-        put("clock", Some((crate::tick::PER_SECOND / 1_000_000).to_string()));
-        if link == Some("USART2") {
-            put("link_dma", Some("DMA".into()));
-            put("link_rx", Some("CH6".into()));
-            put("link_tx", Some("CH7".into()));
-        }
+    if let Some(chip) = chip(Role::Motion) {
+        names.extend(stm32f103::board_names(chip, link));
     }
-    if chip(Role::Navigation) == Some("Allwinner R16") {
-        put("linux_port", Some("UART0".into()));
+    if let Some(chip) = chip(Role::Navigation) {
+        names.extend(allwinner_r16::board_names(chip));
     }
     names
 }
@@ -83,6 +80,9 @@ mod tests {
             ("link_rx", "CH6"),
             ("link_tx", "CH7"),
             ("linux_port", "UART0"),
+            ("mcu_core", "Cortex-M3"),
+            ("mcu_flash_kib", "256"),
+            ("mcu_ram_kib", "64"),
             ("motor_timer", "TIM3"),
             ("ready", "EXTI15"),
             ("right_encoder", "PE11"),

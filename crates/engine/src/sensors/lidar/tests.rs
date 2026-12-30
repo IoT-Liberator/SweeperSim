@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use super::placement::body_band;
 use super::*;
 use std::f64::consts::FRAC_PI_2;
 

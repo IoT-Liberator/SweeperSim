@@ -9,24 +9,34 @@
 //! robot, with a process-wide limit on the map dump directory.
 
 mod app_session;
+mod capabilities;
 mod cloud;
 pub(crate) mod derived_state;
 mod event_file;
+mod facts;
 mod feed;
 mod handle;
 mod history;
 pub(crate) mod lag;
 mod latest;
+mod offers;
 mod pulse;
 mod rows;
 pub(crate) mod trail;
 pub mod json;
 mod options;
 mod posted;
+mod scene_files;
 mod session_loop;
 mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
+pub use capabilities::{emulated_capabilities, fault_kinds, fault_targets, native_capabilities};
+pub(crate) use capabilities::{board_slots, on_slots};
+pub use facts::{firmware_names, robot_facts, robot_model, RobotFacts, ROBOT_RULE};
+pub(crate) use facts::seat;
+pub use offers::{offered_firmware, read_firmware, ExampleFirmware};
+pub use scene_files::{check_scene_geometry, scene_berth, scene_station};
 pub use event_file::{verdict, Closing, EventFile, WRITTEN_EVENT_BYTES};
 pub use history::Taken;
 pub use rows::*;
@@ -42,7 +52,10 @@ use crate::derived::Berth;
 use crate::session::*;
 use crate::description::{ProcessorSpec, Role, Robot, Topology};
 use crate::robot_classes::{class_of, roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
+use capabilities::{alone_for, emulated_for, images_for, native_for};
+use facts::{chosen, describe, model_of};
 use handle::{Handle, HandleParts};
+use scene_files::scene_command;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
@@ -73,34 +86,6 @@ pub use options::request_board_features;
 pub use crate::session::RecordInputs;
 pub use crate::library_runner::engine::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
 
-/// The fault and disturbance kinds, each with its targets and numeric
-/// parameters, for `Input::Fault` with a `FaultTarget::ModelPart`.
-pub fn fault_kinds() -> &'static [(&'static str, &'static [&'static str], &'static [&'static str])] {
-    crate::physics::disturbances::KINDS
-}
-
-/// The targets of a fault of `kind`, whose list in [`fault_kinds`] is
-/// `listed`, on `robot`: those of the parts it has.
-pub fn fault_targets<'a>(kind: &str, listed: &[&'a str], robot: &'a RobotFacts) -> Vec<&'a str> {
-    let has = |target: &&str| match *target {
-        "wall_follow" => robot.wall_follow,
-        "lidar" => robot.lidar.is_some(),
-        "imu" => robot.imu,
-        "cap" => robot.cap_switch,
-        // One processor has no link to disturb.
-        _ if target.starts_with("dock_ir.") => robot.dock_ir,
-        _ if target.starts_with("link_") => !robot.direct,
-        _ => Removable::ALL.iter().find(|part| part.id() == *target).is_none_or(|part| robot.removable_parts.contains(part)),
-    };
-    let mut targets = crate::physics::disturbances::targets(kind, listed, &robot.slots, &robot.floor_sensors);
-    targets.retain(has);
-    targets
-}
-
-fn all_faults() -> BTreeSet<String> {
-    fault_kinds().iter().map(|k| k.0.to_string()).collect()
-}
-
 #[derive(Default)]
 struct Registry {
     next: u64,
@@ -119,502 +104,6 @@ fn invalid<T>(detail: impl Into<String>) -> SessionResult<T> {
 
 fn unsupported<T>(operation: &'static str, detail: impl Into<String>) -> SessionResult<T> {
     Err(SessionError::Unsupported { operation, detail: detail.into() })
-}
-
-fn channel(id: &str, slot: Option<&str>, kind: ChannelKind, can_inject: bool) -> ChannelDescriptor {
-    ChannelDescriptor {
-        id: ChannelId(id.into()),
-        aliases: Vec::new(),
-        domain: slot.map_or(Domain::World, |s| Domain::Slot(SlotId(s.into()))),
-        kind,
-        can_inject,
-    }
-}
-
-fn signal(id: &str, layer: SignalLayer, unit: &str) -> SignalDescriptor {
-    SignalDescriptor { id: SignalId(id.into()), layer, unit: unit.into() }
-}
-
-fn buttons(keys: &[&str]) -> BTreeSet<String> {
-    keys.iter().map(|&key| key.into()).collect()
-}
-
-/// The emulated board's channels and signals are named after its Linux
-/// processor (`ap.`) and its MCU (`mcu.`): the same ids after the slot names
-/// the description gives them, navigating one first.
-pub(crate) fn on_slots(id: &str, slots: &[String; 2]) -> String {
-    [("ap.", &slots[0]), ("mcu.", &slots[1])]
-        .into_iter()
-        .find_map(|(wire, slot)| Some(format!("{slot}.{}", id.strip_prefix(wire)?)))
-        .unwrap_or_else(|| id.into())
-}
-
-/// The emulated board's two slots; its own names for a robot without them.
-pub(crate) fn board_slots(robot: &Robot) -> [String; 2] {
-    <[String; 2]>::try_from(crate::description::lanes(&robot.processors)).unwrap_or_else(|_| ["ap".into(), "mcu".into()])
-}
-
-fn slots(execution: Execution, names: &[String; 2]) -> BTreeMap<SlotId, SlotCapabilities> {
-    names
-        .iter()
-        .map(|slot| {
-            let caps = SlotCapabilities {
-                execution,
-                operations: BTreeSet::new(),
-            };
-            (SlotId(slot.clone()), caps)
-        })
-        .collect()
-}
-
-/// What the native adapter implements for the robot `value` names.
-pub fn native_capabilities(value: Option<&str>) -> Result<Capabilities, String> {
-    Ok(native_for(&chosen(value)?.robot))
-}
-
-fn native_for(robot: &Robot) -> Capabilities {
-    use SessionOperation::*;
-    let library = SlotCapabilities {
-        execution: Execution::Native,
-        operations: BTreeSet::new(),
-    };
-    Capabilities {
-        operations: [Start, RunUntil, Resume, Pause, Stop, Reset, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
-            .into_iter()
-            .collect(),
-        deadlines: DeadlineSupport::Any { resolution: VirtualDuration(MS) },
-        input_landing: LandingSupport::Any { resolution: VirtualDuration(MS) },
-        pace_while_running: true,
-        pace_factors: true,
-        event_timing: StampTiming::Exact,
-        slots: robot.processors.iter().filter(|p| p.role != Role::Neither)
-            .map(|p| (SlotId(p.name.clone()), library.clone())).collect(),
-        channels: ["start", "dock", "spot"]
-            .iter()
-            .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
-            // What a firmware library prints.
-            .chain(crate::description::lanes(&robot.processors).iter().map(String::as_str).chain([crate::description::ALL]).map(
-                |slot| channel(&format!("{slot}.console"), None, ChannelKind::ByteStream(Direction::Tx), false),
-            ))
-            .collect(),
-        signals: vec![
-            signal("wheel.left.duty", SignalLayer::Actuator, "1"),
-            signal("wheel.right.duty", SignalLayer::Actuator, "1"),
-        ],
-        focus_mcu: robot.slot(Role::Motion).map(|name| SlotId(name.into())),
-        // A control tick contains four physics integrations.
-        sync_step: true,
-        native_tick: true,
-        // The turret cap's switch is an input of firmware sessions only.
-        buttons: buttons(&robot.buttons()).into_iter().chain(["cap".into()]).collect(),
-        fault_kinds: all_faults(),
-        drive: false,
-        milestones: BTreeSet::new(),
-        commands: &[],
-        mcu_console: None,
-    }
-}
-
-/// What the emulated adapter implements for the robot `value` names, when its
-/// Start/Clean press may be asked for at `start_press_at`.
-pub fn emulated_capabilities(value: Option<&str>, start_press_at: Option<VirtualTime>) -> Result<Capabilities, String> {
-    Ok(emulated_for(&board_slots(&chosen(value)?.robot), start_press_at))
-}
-
-fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Capabilities {
-    use SessionOperation::*;
-    let tx = ChannelKind::ByteStream(Direction::Tx);
-    let rx = ChannelKind::ByteStream(Direction::Rx);
-    Capabilities {
-        operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Observation, Metrics, Events, ConfigureTrace, Inject]
-            .into_iter()
-            .collect(),
-        deadlines: DeadlineSupport::ConfiguredEnd,
-        input_landing: LandingSupport::NextBoundary { preloaded: start_press_at.into_iter().collect() },
-        pace_while_running: false,
-        pace_factors: false,
-        event_timing: StampTiming::Exact,
-        slots: slots(Execution::Emulated, names),
-        channels: vec![
-            channel(&on_slots("ap.uart0.tx", names), Some(&names[0]), tx, false),
-            channel(&on_slots("ap.uart0.rx", names), Some(&names[0]), rx, true),
-            channel(&on_slots("mcu.usart1.tx", names), Some(&names[1]), tx, false),
-            channel(&on_slots("mcu.usart2.tx", names), Some(&names[1]), tx, false),
-            channel(&on_slots("mcu.usart2.rx", names), Some(&names[1]), rx, false),
-            channel(&on_slots("mcu.spi2", names), Some(&names[1]), ChannelKind::SpiExchange, false),
-            channel(&on_slots("mcu.imu.drdy", names), Some(&names[1]), ChannelKind::DigitalLine, false),
-            channel(&on_slots("mcu.encoder.left", names), Some(&names[1]), ChannelKind::Encoder, false),
-            channel(&on_slots("mcu.encoder.right", names), Some(&names[1]), ChannelKind::Encoder, false),
-        ],
-        signals: vec![
-            signal("lidar.rays", SignalLayer::Sensor, "rays"),
-            signal("lidar.data", SignalLayer::Sensor, "on"),
-            signal("lidar.sent", SignalLayer::Sensor, "frames"),
-            signal("lidar.skipped", SignalLayer::Sensor, "frames"),
-            signal("lidar.motor", SignalLayer::Actuator, "on"),
-            signal("lidar.drive", SignalLayer::Actuator, "1"),
-            signal("lidar.rpm", SignalLayer::GroundTruth, "rpm"),
-            signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%"),
-        ],
-        focus_mcu: Some(SlotId(names[1].clone())),
-        sync_step: false,
-        native_tick: false,
-        buttons: buttons(&["start", "dock", "spot"]),
-        // The processor link and halts belong to firmware sessions.
-        fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
-        drive: false,
-        milestones: BTreeSet::new(),
-        commands: &[],
-        mcu_console: Some(ChannelId(on_slots("mcu.usart1.tx", names))),
-    }
-}
-
-/// What a session of the emulated board's MCU alone implements, with the slot
-/// names `names` and the chip `image`; only its stand-in drives it.
-fn alone_for(names: &[String; 2], image: &SlotImage, stand_in: bool) -> Capabilities {
-    use SessionOperation::*;
-    let mcu = names[1].as_str();
-    let link = on_slots("mcu.usart2.rx", names);
-    let console = on_slots("mcu.usart1.rx", names);
-    let whole = emulated_for(names, None);
-    let mut slot = slots(Execution::Emulated, names);
-    slot.retain(|id, _| id.0 == mcu);
-    // Only an image its owner calls their own can be read back.
-    if matches!(image, SlotImage::Custom { .. }) {
-        let operations = &mut slot.get_mut(&SlotId(mcu.into())).expect("the MCU's slot").operations;
-        operations.extend([SlotOperation::Registers, SlotOperation::ReadPhysicalMemory]);
-    }
-    Capabilities {
-        operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
-            .into_iter()
-            .collect(),
-        deadlines: DeadlineSupport::Any { resolution: VirtualDuration(MS) },
-        input_landing: LandingSupport::Any { resolution: VirtualDuration(MS) },
-        pace_while_running: true,
-        pace_factors: true,
-        sync_step: true,
-        slots: slot,
-        channels: whole
-            .channels
-            .into_iter()
-            .filter(|c| c.domain == Domain::Slot(SlotId(mcu.into())))
-            // The stand-in's link and the service console take bytes too.
-            .map(|c| ChannelDescriptor { can_inject: c.id.0 == link, ..c })
-            .chain([channel(&console, Some(mcu), ChannelKind::ByteStream(Direction::Rx), true)])
-            .collect(),
-        signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
-        // Placed by hand in a scene with room, and its own switches.
-        fault_kinds: ["place", "bin_removed", "cap_pressed"].map(String::from).into(),
-        drive: stand_in,
-        milestones: [Milestone::McuReply, Milestone::ImuRead].into(),
-        ..whole
-    }
-}
-
-/// What a session of one virtualised processor implements. Its own image's
-/// registers and memory can be read.
-fn images_for(config: &SessionConfig, robot: &Robot) -> Capabilities {
-    use SessionOperation::*;
-    let flash = |image: &SlotImage| matches!(image.artifacts(), Some(ImageArtifacts::FlashImage(_)));
-    // The programs of the flash image are what talks over the command link.
-    let link = config.slots.values().any(flash).then(|| (class_of(robot.board.as_deref()).link)(robot)).flatten();
-    let slot = |image: &SlotImage| SlotCapabilities {
-        execution: Execution::Emulated,
-        operations: match image {
-            SlotImage::Custom { .. } => [SlotOperation::Registers, SlotOperation::ReadPhysicalMemory].into(),
-            _ => BTreeSet::new(),
-        },
-    };
-    let tx = ChannelKind::ByteStream(Direction::Tx);
-    Capabilities {
-        operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
-            .into_iter()
-            .collect(),
-        deadlines: DeadlineSupport::Any { resolution: VirtualDuration(MS) },
-        input_landing: LandingSupport::Any { resolution: VirtualDuration(MS) },
-        pace_while_running: true,
-        pace_factors: true,
-        event_timing: StampTiming::Exact,
-        slots: config.slots.iter().map(|(id, image)| (id.clone(), slot(image))).collect(),
-        channels: config
-            .slots
-            .keys()
-            .map(|id| channel(&format!("{}.console", id.0), Some(&id.0), tx, false))
-            .chain(link.iter().map(|link| channel(&link.console, Some(&link.slot), tx, false)))
-            .collect(),
-        signals: vec![
-            signal("wheel.left.duty", SignalLayer::Actuator, "1"),
-            signal("wheel.right.duty", SignalLayer::Actuator, "1"),
-        ],
-        focus_mcu: None,
-        sync_step: true,
-        native_tick: false,
-        buttons: buttons(&robot.buttons()),
-        // One processor: no link, nothing to halt, and no switch under the
-        // scanner's cap.
-        fault_kinds: all_faults()
-            .into_iter()
-            .filter(|k| !k.starts_with("link_") && k != "processor_halt" && k != "cap_pressed")
-            .collect(),
-        drive: false,
-        milestones: BTreeSet::new(),
-        commands: link.as_ref().map_or(&[], |link| link.commands),
-        mcu_console: link.map(|link| ChannelId(link.console)),
-    }
-}
-
-/// Check a scene's generated geometry as a session would load it: the mesh
-/// against its grid, each region of the surface file against the mesh's floor,
-/// and the soft bodies. Which surfaces a robot knows is checked when a session
-/// with that robot opens the scene.
-pub fn check_scene_geometry(
-    (width, height, cell, grid): (usize, usize, f64, &str),
-    start: [f64; 3],
-    mesh: Option<&str>,
-    surface: Option<&str>,
-    soft: Option<&str>,
-) -> Result<(), String> {
-    let mesh = mesh.map(|text| crate::scene::mesh::MeshScene::parse(text, width, height, cell, grid)).transpose()?;
-    if let Some(text) = surface {
-        let surface = crate::scene::floor_relief::Surface::parse(text, width, height, cell, grid, start)?;
-        for (i, region) in surface.regions.iter().enumerate() {
-            let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
-            crate::scene::geometry_files::Ground::region_triangles(mesh, i, region)?;
-        }
-    }
-    if let Some(text) = soft {
-        for (i, body) in crate::physics::soft::parse(text)?.iter().enumerate() {
-            if let Some(mesh) = &mesh {
-                body.check_mesh(mesh).map_err(|e| format!("soft body {} {e}", i + 1))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The one-line rule for a `--robot` value, for help texts.
-pub const ROBOT_RULE: &str = crate::description::RULE;
-
-/// What a test bench states about a robot model it was given.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RobotFacts {
-    pub id: String,
-    /// The number recordings carry.
-    pub profile: u32,
-    /// The processor slots: the navigating one, then the motion one.
-    pub slots: Vec<String>,
-    /// The robot's board can be emulated.
-    pub board: bool,
-    /// One application processor drives the wheels.
-    pub direct: bool,
-    /// Radius of the shell with its bumper released, m.
-    pub radius_m: f64,
-    /// Bins per turn, maximum range (m) and turns per second.
-    pub lidar: Option<(u64, f64, f64)>,
-    /// Their names, in the description's order.
-    pub floor_sensors: Vec<String>,
-    pub wall_follow: bool,
-    pub imu: bool,
-    pub battery: bool,
-    /// A station charges it, through contacts of its own.
-    pub charging: bool,
-    pub dock_ir: bool,
-    /// The parts a hand can take off it.
-    pub removable_parts: Vec<Removable>,
-    pub cap_switch: bool,
-    pub wheel_currents: bool,
-    pub fan_tach: bool,
-    /// How high the body reaches, and the scanner's plane, m.
-    pub height_m: f64,
-    pub scan_height_m: Option<f64>,
-    /// The charging contacts, ahead of the axle, m.
-    pub contacts_ahead_m: Option<f64>,
-    /// The description of the robot's own station.
-    pub station: Option<&'static str>,
-    /// The commands a run of its flash image takes.
-    pub commands: &'static [RobotCommand],
-}
-
-impl RobotFacts {
-    /// Where the robot starts in a scene that stands a station at `at`: seated
-    /// on its own station, if it has one.
-    pub fn seated_start(&self, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, String> {
-        seated_start(self.station, self.contacts_ahead_m, at)
-    }
-}
-
-fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, String> {
-    let berth = station.zip(ahead).zip(at).map(|((station, ahead), at)| Berth::new(station, at, ahead));
-    Ok(berth.transpose()?.map(|berth| berth.seated))
-}
-
-/// A robot with a station of its own starts a session seated on the scene's,
-/// unless the caller places it.
-pub(crate) fn seat(spec: &mut crate::library_runner::engine::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
-    let at = spec.ground.dock.as_ref().filter(|_| matches!(start, StartPose::Dock)).map(|dock| dock.at);
-    let seated = seated_start(robot.station, robot.contacts_ahead_m, at)
-        .map_err(|detail| SessionError::InvalidArgument { detail })?;
-    spec.start = seated.unwrap_or(spec.start);
-    Ok(())
-}
-
-/// What the description `value` names says, for a test bench.
-pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
-    let choice = crate::description::resolve_value(value)?;
-    let robot = &choice.robot;
-    Ok(RobotFacts {
-        id: choice.id().to_string(),
-        profile: robot.model.profile,
-        slots: crate::description::lanes(&robot.processors),
-        board: crate::description::emulated(robot),
-        direct: robot.topology() == Topology::Direct,
-        radius_m: robot.radius,
-        lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
-        floor_sensors: robot.floor_names(),
-        wall_follow: crate::library_runner::names::wall_sensor(robot),
-        imu: crate::library_runner::names::imu(robot),
-        battery: robot.charging.is_some(),
-        charging: crate::library_runner::names::contacts(robot),
-        dock_ir: crate::library_runner::names::receivers(robot),
-        removable_parts: robot.removable_parts().collect(),
-        cap_switch: robot.model.lds_cap_trigger.is_some(),
-        wheel_currents: robot.model.wheel_motor.is_some(),
-        fan_tach: robot.motor_feedback.is_some(),
-        height_m: robot.height(),
-        scan_height_m: robot.scan_height(),
-        contacts_ahead_m: robot.contacts_ahead_m,
-        station: robot.station,
-        commands: commands(robot),
-    })
-}
-
-/// The names of the firmware interface that the robot `value` names has: its
-/// figures, then each processor's inputs and outputs.
-pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
-    use crate::library_runner::names;
-    let selected = chosen(value)?;
-    let robot = &selected.robot;
-    let mut text = format!("robot {}\nfigures\n", selected.id());
-    for (name, unit, value) in names::figures(robot, &[]) {
-        text += &format!("  {name} {value} {unit}\n");
-    }
-    let processors = crate::description::lanes(&robot.processors)
-        .into_iter()
-        .filter_map(|lane| robot.processors.iter().find(|p| p.name == lane))
-        .map(|p| (p.name.as_str(), p.role))
-        .chain([(crate::description::ALL, crate::description::Role::Both)]);
-    for (processor, role) in processors {
-        text += &format!("processor {processor}\n");
-        for input in names::inputs(robot, role) {
-            text += &format!("  input  {} {}\n", input.name, input.unit);
-        }
-        for output in names::outputs(robot, role) {
-            let [low, high] = output.range;
-            text += &format!("  output {} {low} to {high} {}\n", output.name, output.unit);
-        }
-    }
-    Ok(text)
-}
-
-/// A firmware library and what it says it is for.
-pub struct ExampleFirmware {
-    file: PathBuf,
-    boards: Option<String>,
-    processors: String,
-}
-
-/// Ask each of `libraries` what it is for, which loads it; what is no firmware
-/// library is left out.
-pub fn read_firmware(libraries: &[PathBuf]) -> Vec<ExampleFirmware> {
-    let read = |file: &PathBuf| {
-        let (boards, processors) = crate::library_runner::loaded::made_for(file)?;
-        Some(ExampleFirmware { file: file.clone(), boards, processors })
-    };
-    libraries.iter().filter_map(read).collect()
-}
-
-/// Which of `libraries` a robot is offered first, by slot: one made for its
-/// board that is each of its processors, else one for any board that is the
-/// whole robot. Nothing is offered for a robot that does not load.
-pub fn offered_firmware(value: &str, libraries: &[ExampleFirmware]) -> BTreeMap<String, PathBuf> {
-    let value = value.strip_prefix("builtin:").unwrap_or(value);
-    let Ok(choice) = crate::description::resolve_value(value) else { return BTreeMap::new() };
-    let robot = &choice.robot;
-    let lanes = crate::description::lanes(&robot.processors);
-    let is = |processors: &str, name: &str| processors.split_whitespace().any(|p| p == name);
-    let for_this_board = libraries.iter().find(|library| {
-        let board = robot.board.as_deref().unwrap_or_default();
-        library.boards.as_deref().is_some_and(|b| is(b, board)) && lanes.iter().all(|lane| is(&library.processors, lane))
-    });
-    if let Some(library) = for_this_board {
-        return lanes.iter().map(|lane| (lane.clone(), library.file.clone())).collect();
-    }
-    // With one processor, "all" is that one.
-    let slot = match &lanes[..] {
-        [only] => only.as_str(),
-        _ => crate::description::ALL,
-    };
-    let whole = libraries.iter().find(|l| l.boards.is_none() && is(&l.processors, crate::description::ALL));
-    whole.map(|library| (slot.to_string(), library.file.clone())).into_iter().collect()
-}
-
-/// The robot `value` names, else the first of the registry.
-fn chosen(value: Option<&str>) -> Result<crate::description::Selected, String> {
-    crate::description::resolve_value(value.unwrap_or(crate::description::default_id()))
-}
-
-/// The model a session configuration carries for a `--robot` value: its id
-/// and the source, kept even when the file is byte-identical to a built-in.
-pub fn robot_model(value: Option<&str>) -> Result<RobotModel, String> {
-    chosen(value).map(|selected| model_of(&selected))
-}
-
-fn model_of(selected: &crate::description::Selected) -> RobotModel {
-    RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source), model_config: None }
-}
-
-/// The `lidar ...` command for a scene file: the JSON scene format, or a
-/// file that already holds the command; the geometry it names comes with it
-/// (see `ground`).
-fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<String> {
-    let command =
-        crate::scene::json::scene_file(asset).map_err(|detail| SessionError::InvalidArgument { detail })?;
-    let StartPose::World(pose) = start else { return Ok(command) };
-    if pose.position_m[2] != 0.0 || pose.rpy_rad[0] != 0.0 || pose.rpy_rad[1] != 0.0 {
-        return unsupported("create", "the planar drive model starts on the floor, level");
-    }
-    let mut words: Vec<String> = command.split_ascii_whitespace().map(String::from).collect();
-    if words.len() < 8 {
-        return invalid("short scene command");
-    }
-    words[4] = pose.position_m[0].to_string();
-    words[5] = pose.position_m[1].to_string();
-    words[6] = pose.rpy_rad[2].to_string();
-    Ok(words.join(" "))
-}
-
-/// The station a scene file stands up: its description and `[x, y, yaw]`.
-pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> {
-    let invalid_scene = |detail: String| SessionError::InvalidArgument { detail };
-    let command = scene_command(asset, &StartPose::Dock)?;
-    let spec = crate::library_runner::engine::SceneSpec::parse(&command).map_err(invalid_scene)?;
-    let read = |placed: crate::dock::Placement| {
-        let text = std::fs::read_to_string(&placed.file);
-        text.map(|text| (text, placed.at)).map_err(|e| invalid_scene(format!("dock {}: {e}", placed.file.display())))
-    };
-    spec.ground.dock.map(read).transpose()
-}
-
-/// Where the robot `robot` names stands seated in the scene's station, or in
-/// its own where the scene stands one, if the scene has a station and the robot
-/// has charging contacts.
-pub fn scene_berth(asset: &Path, robot: &str) -> Result<Option<Berth>, String> {
-    let facts = robot_facts(robot)?;
-    let station = scene_station(asset).map_err(|e| e.to_string())?;
-    let berth = station.zip(facts.contacts_ahead_m).map(|((description, at), ahead)| {
-        Berth::new(facts.station.unwrap_or(&description), at, ahead)
-    });
-    berth.transpose()
 }
 
 fn existing(path: &Path, what: &str) -> SessionResult<()> {
@@ -1059,65 +548,6 @@ pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<(
     check_set(&robot, filled)
 }
 
-fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
-    let wired = crate::description::board_wired(robot);
-    crate::description::lanes(&robot.processors)
-        .into_iter()
-        .filter_map(|name| robot.processors.iter().find(|p| p.name == name))
-        .map(|p| ProcessorInfo {
-            slot: SlotId(p.name.clone()),
-            role: match p.role {
-                Role::Motion => "motion",
-                Role::Both => "both",
-                Role::Navigation | Role::Neither => "navigation",
-            },
-            chip: (p.chip != "unknown").then(|| p.chip.clone()),
-            core: crate::description::core(&p.chip),
-            linux: crate::description::runs_linux(p),
-            images: if wired { crate::description::image_forms(&p.chip) } else { &[] },
-        })
-        .collect()
-}
-
-/// The commands a run of the robot's flash image takes.
-fn commands(robot: &Robot) -> &'static [RobotCommand] {
-    (class_of(robot.board.as_deref()).link)(robot).map_or(&[], |link| link.commands)
-}
-
-fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
-    let mut native = native_for(robot);
-    if crate::description::board_wired(robot) && robot.topology() == Topology::Distributed {
-        let emulated = emulated_for(&board_slots(robot), None);
-        native.channels.extend(emulated.channels);
-        native.signals.extend(emulated.signals);
-    }
-    RobotDescriptor {
-        model,
-        slots: robot.processors.iter().filter(|p| p.role != Role::Neither).map(|p| {
-            let role = if p.role == Role::Motion { SlotRole::Microcontroller } else { SlotRole::ApplicationProcessor };
-            (SlotId(p.name.clone()), role)
-        }).collect(),
-        focus_mcu: native.focus_mcu,
-        channels: native.channels,
-        scenes: Vec::new(),
-        signals: native.signals,
-        geometry: robot.geometry(),
-        profile: robot.model.profile,
-        processors: processor_info(robot),
-        library_robot_map: crate::description::LIBRARIES_TELL_THE_MAP,
-        choices: crate::description::choices(robot)
-            .into_iter()
-            .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
-            .collect(),
-        libraries_only: crate::description::libraries_only(robot),
-        board_names: crate::description::board_names(robot),
-        buttons: robot.buttons(),
-        keys_on_robot: robot.keys_on_robot(),
-        commands: commands(robot),
-        removable: robot.removable_parts().map(|part| (part, robot.fitted_at_start(part))).collect(),
-    }
-}
-
 impl SessionHost for EngineHost {
     fn catalog(&self, extra: &[PathBuf]) -> SessionResult<Vec<RobotDescriptor>> {
         let extra = extra.iter().map(|path| path.to_string_lossy());
@@ -1177,18 +607,3 @@ impl SessionHost for EngineHost {
 #[cfg(test)]
 mod tests;
 
-#[test]
-fn compass_field_preserves_dock_approach_and_explicit_start_override() {
-    let path = std::env::temp_dir().join(format!("sweepersim-field-start-{}.json", std::process::id()));
-    std::fs::write(&path, r#"{"width":1,"height":1,"cell":4,"grid":".",
-        "start":[3,3,3],"dockApproach":[1,2,0.5],"dockFile":"dock.sdf",
-        "dock":[0,1.5,0],"magneticFieldUt":[12.5,0,-42]}"#).unwrap();
-    let approach = scene_command(&path, &StartPose::Dock).unwrap();
-    let at = Pose { position_m: [2., 1., 0.], rpy_rad: [0., 0., -0.5] };
-    let world = scene_command(&path, &StartPose::World(at)).unwrap();
-    std::fs::remove_file(path).unwrap();
-    assert!(approach.starts_with("lidar 1 1 4 1 2 0.5 . "));
-    assert!(approach.contains("dock=0,1.5,0,"));
-    assert!(approach.contains("magneticFieldUt=12.5,0,-42"));
-    assert_eq!(world, approach.replacen(" 1 2 0.5 ", " 2 1 -0.5 ", 1));
-}

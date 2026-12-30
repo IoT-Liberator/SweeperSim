@@ -101,7 +101,7 @@ impl Alone {
         };
         let board_view = options.board_view;
         let mut bench = setup.readouts.posted.is_kept().then(|| Bench { told: 0, looked: None, refused: None });
-        let opts = mcu::Options { external: options.without_stand_in, image, ram_kib: 64 };
+        let opts = mcu::Options { external: options.without_stand_in, image, ram_kib: crate::processor::stm32f103::RAM_KIB };
         let mut half = McuHalf::load(&opts, robot)?;
         half.world.standalone = true;
         half.world.publish_to(setup.readouts.clone());

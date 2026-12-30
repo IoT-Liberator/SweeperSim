@@ -3,9 +3,10 @@
 //! are compared by their spread. Every figure comes from a run's recording,
 //! so a recording from elsewhere in the same format stands beside them.
 
-use super::mcp::{library::Scene, record::Record};
+use super::scene::Scene;
+use super::record::Record;
 use super::{exit, Exit};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -32,35 +33,35 @@ struct Figures {
 }
 
 fn figures(recording: &str, scene: Arc<Scene>, robot: &RobotFacts, start: [f64; 3]) -> Result<Figures, String> {
-    let (mut poses, mut events, mut last_ns, mut length_s) = (Vec::new(), Vec::new(), 0, None);
+    let mut record = Record::new(scene, robot, start, Value::Null);
+    let (mut last_ns, mut length_s) = (0, None);
     for line in recording.lines() {
         // A recording that was cut off is good up to there.
-        let Ok(record) = serde_json::from_str::<Value>(line) else { continue };
-        if record["record"] == "summary" {
-            length_s = record["virtual_s"].as_f64();
+        let Ok(entry) = serde_json::from_str::<Value>(line) else { continue };
+        if entry["record"] == "summary" {
+            length_s = entry["virtual_s"].as_f64();
         }
-        let Some(t) = record["t_ns"].as_u64() else { continue };
+        let Some(t) = entry["t_ns"].as_u64() else { continue };
         last_ns = last_ns.max(t);
-        match record["type"].as_str() {
+        match entry["type"].as_str() {
             Some("truth") => {
-                let pose = &record["truth"]["pose"];
+                let pose = &entry["truth"]["pose"];
                 if let (Some(x), Some(y), Some(yaw)) = (pose["x"].as_f64(), pose["y"].as_f64(), pose["yaw"].as_f64()) {
-                    poses.push(json!([t as f64 / 1e6, x, y, yaw]));
+                    record.pose(t as f64 / 1e6, [x, y, yaw]);
                 }
             }
-            Some("console") => events.push(json!({"kind":"console","text":record["text"],"t_ns":t})),
-            Some("sensor") if record["sensor"]["value"]["kind"] == "bumper" => events.push(
-                json!({"kind":"bumper","active":record["sensor"]["value"]["active"],"t_ns":t}),
-            ),
+            Some("console") => record.console_line(t, entry["text"].as_str().unwrap_or("")),
+            Some("sensor") if entry["sensor"]["value"]["kind"] == "bumper" => {
+                record.bumper(t, entry["sensor"]["value"]["active"] == true)
+            }
             _ => {}
         }
     }
-    if poses.is_empty() {
+    if record.samples.is_empty() {
         return Err("no true poses: not a recording of `sweepersim run`".into());
     }
     let length_s = length_s.unwrap_or(last_ns as f64 / 1e9);
-    let mut record = Record::new(scene, robot, start, Value::Null);
-    record.chunk(&mut json!({"t":(length_s * 1e9) as u64,"s":poses,"e":events}), &|text| text.into());
+    record.t_ns = (length_s * 1e9) as u64;
     let metrics = record.evaluate(record.radius);
     let number = |v: &Value| v.as_f64().unwrap_or(0.0);
     let last = record.phases.last();

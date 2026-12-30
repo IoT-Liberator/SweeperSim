@@ -149,7 +149,7 @@ pub(crate) fn replay(
 }
 
 fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option<f64>) -> Result<[f64; 3], String> {
-    match phy.send(physics::Request::Step { now, duty, illuminated: true, brushes: [false; 2], supply_v }) {
+    match phy.send(physics::Request::Step { now, duty, illuminated: true, brushes: [false; 2], fan: false, supply_v }) {
         physics::Reply::Step(_) => {}
         _ => return Err("the physics thread did not answer Step".into()),
     }

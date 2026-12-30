@@ -6,7 +6,6 @@ mod adapter;
 mod assert;
 pub(crate) mod library;
 mod process;
-pub(crate) mod record;
 mod render;
 pub mod worker;
 mod world;

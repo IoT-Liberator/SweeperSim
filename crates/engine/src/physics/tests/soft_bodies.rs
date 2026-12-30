@@ -100,7 +100,7 @@ fn hammering_the_soft_view_leaves_identical_worker_state_bytes() {
             let mut bytes = Vec::new();
             let mut pressed = false;
             for step in 0..600 {
-                let mut tick = w.tick(step * SPAN, [0.65; 2], true, [false; 2], true);
+                let mut tick = w.tick(step * SPAN, [0.65; 2], true, [false; 2], false, true);
                 // The viewer's row names its own run.
                 tick.live = None;
                 let s = w.dynamics.state();

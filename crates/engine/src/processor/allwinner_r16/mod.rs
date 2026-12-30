@@ -39,6 +39,11 @@ use sweepersim_worker_link::Profile;
 use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, BUS_READ, GUEST_POWER, PIN, TWI_ACK, UART_TX};
 use sweepersim_worker_link::Event;
 
+/// What a view of a board names of this chip, as `stm32f103::board_names` does.
+pub(crate) fn board_names(chip: &str) -> Option<(&'static str, String)> {
+    (chip == "Allwinner R16").then(|| ("linux_port", "UART0".into()))
+}
+
 pub(crate) const HZ: u64 = 24_000_000;
 /// The architected counter: the only source of the emulation's virtual time.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(HZ);

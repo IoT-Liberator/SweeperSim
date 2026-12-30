@@ -3,7 +3,7 @@
 //! chunks, and turn its death or silence into a structured error.
 
 use super::library::{Fail, TempDir};
-use super::record::Record;
+use crate::record::Record;
 use serde_json::{json, Value};
 use sweepersim_engine::host::LIBRARY_LOAD_LIMIT;
 use std::{

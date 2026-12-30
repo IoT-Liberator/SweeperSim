@@ -48,8 +48,9 @@ typedef struct sweepersim_session sweepersim_session;
    {"version":1,"robots":[...]} once.
    A robot: name, sdf, geometry, profile, libraries_only (why it takes no
    emulated processor, or null), board_names (the names of the board's ports,
-   buses, timers and clock by the word the views ask for them, {} where its
-   wiring is not described), buttons (the panel keys it has, of start,
+   buses, timers and clock by the word the views ask for them; of its motion
+   chip also mcu_core, mcu_flash_kib and mcu_ram_kib, as text, absent where
+   the board names no such chip; {} where its wiring is not described), buttons (the panel keys it has, of start,
    dock and spot), keys_on_robot (those keys stand on the robot itself),
    commands (those of the phone app that a run of its flash
    image takes: [{"id", "title": key in the string table}]), library_robot_map (a run of firmware libraries tells the

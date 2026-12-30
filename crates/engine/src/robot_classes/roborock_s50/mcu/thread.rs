@@ -51,7 +51,7 @@ impl McuThread {
         let opts = Options {
             external: true,
             image: firmware.to_owned(),
-            ram_kib: 64,
+            ram_kib: crate::processor::stm32f103::RAM_KIB,
         };
         let scene = scene.to_owned();
         // One request is outstanding at most. Room for it and for its reply
