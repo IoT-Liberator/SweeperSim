@@ -8,7 +8,7 @@ struct SceneStation {
   let body: RobotNodes
 }
 
-/// The robot's model standing in the house, posed by [`ScenePose`].
+/// The robot's model standing in the scene, posed by [`ScenePose`].
 @MainActor enum SceneRobot {
   /// Reads the model off the thread that draws, and puts it in `place` once it
   /// is there. `then` gets the model, and the meshes it was read from.
@@ -49,7 +49,7 @@ struct SceneStation {
     return SceneStation(root: root, body: body)
   }
 
-  /// A mesh of the robot's format as it stands in the house.
+  /// A mesh of the robot's format as it stands in the scene.
   private static func dress(_ root: SCNNode) {
     root.enumerateHierarchy { node, _ in
       node.renderingOrder = SceneOrder.robot

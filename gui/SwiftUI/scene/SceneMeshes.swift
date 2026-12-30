@@ -3,6 +3,7 @@ import AppKit
 import SceneKit
 import simd
 
+/// The geometry of a scene and of what is drawn in it.
 typealias Vec = SIMD3<Float>
 func vec(_ p: SIMD3<Double>) -> Vec { Vec(Float(p.x), Float(p.y), Float(p.z)) }
 func vec(_ x: Double, _ y: Double, _ z: Double) -> Vec { Vec(Float(x), Float(y), Float(z)) }
@@ -183,7 +184,7 @@ func makeMeshNode(_ view: MeshView) -> SCNNode {
 
 /// Dock marker: a small charging station icon on the floor.
 /// Rendered at [x, y] with yaw indicating the direction the robot approaches from.
-/// Assumption: dock face width ~0.17 m, body depth ~0.12 m — stylised, not measured.
+/// Assumption: dock face width 0.20 m, body depth 0.14 m — stylised, not measured.
 func dockNode(_ dock: [Double]) -> SCNNode {
   guard dock.count >= 3 else { return SCNNode() }
   let root = SCNNode()
@@ -222,7 +223,7 @@ func dockNode(_ dock: [Double]) -> SCNNode {
   return root
 }
 
-/// What moves with the robot in the house: the place of its model, then the
+/// What moves with the robot in the scene: the place of its model, then the
 /// heading arrow. Without a readable description only the arrow is drawn.
 func sceneRobot(_ geometry: RobotGeometry?) -> SCNNode {
   let root = SCNNode()

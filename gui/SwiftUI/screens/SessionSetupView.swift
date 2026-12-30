@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The next session in three steps: house, robot, processors. It is reached
+/// The next session in three steps: scene, robot, processors. It is reached
 /// from the robot's name in the window title and from the Simulation menu.
 /// Nothing changes until "Start session".
 struct SessionSetupSheet: View {
@@ -40,14 +40,14 @@ struct SessionSetupSheet: View {
   private var chosenScene: URL? { scene ?? scenes.current }
 
   /// The scenes that come with the app, and those it was built with.
-  private var houses: [SceneLibrary.Entry] { scenes.entries.filter(\.configured) }
+  private var offeredScenes: [SceneLibrary.Entry] { scenes.entries.filter(\.configured) }
 
-  /// The path of one of `houses`; nil is "Other scene file".
-  private var house: Binding<String?> {
+  /// The path of one of `offeredScenes`; nil is "Other scene file".
+  private var offeredScene: Binding<String?> {
     Binding(
       get: {
         let path = chosenScene?.path
-        return choosingOther || !houses.contains { $0.url.path == path } ? nil : path
+        return choosingOther || !offeredScenes.contains { $0.url.path == path } ? nil : path
       },
       set: { next in
         choosingOther = next == nil
@@ -64,11 +64,11 @@ struct SessionSetupSheet: View {
         .accessibilityAddTraits(.isHeader)
       Form {
         Section(L.settingsSceneHeading) {
-          Picker(L.settingsScene, selection: house) {
-            ForEach(houses) { Text($0.title).tag(String?.some($0.url.path)) }
+          Picker(L.settingsScene, selection: offeredScene) {
+            ForEach(offeredScenes) { Text($0.title).tag(String?.some($0.url.path)) }
             Text(L.settingsSceneOther).tag(String?.none)
           }
-          if house.wrappedValue == nil {
+          if offeredScene.wrappedValue == nil {
             row(L.settingsSceneFile, chosenScene?.path ?? L.statusNoScene) {
               Button(L.btnBrowse) { browse(L.settingsSceneFile, type: .json) { scene = $0; choosingOther = false } }
                 .accessibilityLabel(Text(L.btnBrowseFor(field: L.settingsSceneFile)))

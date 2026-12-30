@@ -94,11 +94,6 @@ struct LinuxConsolePanel: View {
   @FocusState private var typing: Bool
 
   private var canSend: Bool { run.consoleTakesInput && !run.isBench && run.running && !run.paused }
-  /// The bench has a Linux console in the layout, and nothing behind it.
-  private var title: String {
-    run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
-  }
-
   /// What the console says before the first line.
   private var placeholder: String {
     if run.isBench { return L.mcuNotSimulatedCpu }
@@ -115,7 +110,7 @@ struct LinuxConsolePanel: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      PanelHeader(title: title, symbol: "terminal", symbolTint: Theme.linuxDomain) {
+      PanelHeader(title: run.linuxConsoleTitle, symbol: "terminal", symbolTint: Theme.linuxDomain) {
         HStack(spacing: 8) {
           if let url = run.rawOutputURL {
             Button {
@@ -158,7 +153,7 @@ struct McuConsolePanel: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      PanelHeader(title: run.hasBoard ? L.panelMcuConsole : L.termMcu, symbol: "cpu", symbolTint: Theme.mcuDomain) {
+      PanelHeader(title: run.mcuConsoleTitle, symbol: "cpu", symbolTint: Theme.mcuDomain) {
         Text(L.panelConsoleCount(n: run.mcuLogRevision))
       }
       .padding(.horizontal, 10).frame(height: 30)

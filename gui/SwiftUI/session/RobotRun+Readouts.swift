@@ -3,6 +3,12 @@ import Foundation
 
 /// What the run's state reads as where a view asks for more than one property.
 extension RobotRun {
+  /// What the two consoles are called.
+  var linuxConsoleTitle: String {
+    hasLinux || isBench || hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
+  }
+  var mcuConsoleTitle: String { hasBoard ? L.panelMcuConsole : L.termMcu }
+
   /// What the views of the motion processor show of it, with the robot's latest
   /// live `sample`.
   func mcuOutputs(_ sample: RobotLiveV1?) -> McuOutputs {

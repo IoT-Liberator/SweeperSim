@@ -13,8 +13,8 @@ struct DockView: View {
     var id: String { rawValue }
     @MainActor func title(_ run: RobotRun) -> String {
       switch self {
-      case .linux: run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
-      case .mcu: run.hasBoard ? L.panelMcuConsole : L.termMcu
+      case .linux: run.linuxConsoleTitle
+      case .mcu: run.mcuConsoleTitle
       case .analyzer: L.analyzerTitle
       }
     }

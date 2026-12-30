@@ -29,7 +29,7 @@ final class RigFeed: @unchecked Sendable {
   }
 }
 
-/// Poses the joints of the robot in the house, once per rendered frame, from
+/// Poses the joints of the robot in the scene, once per rendered frame, from
 /// the physics step the window was last handed. That comes some 20 times a
 /// second, so the turning joints are carried on to the tick of the true state.
 /// The chassis' place and tilt are the frame driver's.

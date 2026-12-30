@@ -58,7 +58,7 @@ struct PhysicsPanel: View {
         .background(Theme.wellBackground)
       }
       Divider()
-      AnalyzerPlayback(
+      TimelinePlayback(
         cursor: $cursor, span: span, last: last,
         empty: latest == nil ? L.sensorValueNoSignal : nil, live: L.modelLive)
     }
@@ -89,7 +89,7 @@ struct PhysicsPanel: View {
         let rowHeight = max(minRowHeight, (geometry.size.height - 18) / Double(lanes.count))
         let width = max(1, geometry.size.width - namesWidth - readingsWidth)
         let drawn = lanes.map { window.plot($0, samples, columns: Int(width)) }
-        let ruler = AnalyzerRuler(start: window.start, span: window.span)
+        let ruler = TimelineRuler(start: window.start, span: window.span)
         ScrollView(.vertical) {
           HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
@@ -155,7 +155,7 @@ struct PhysicsPanel: View {
   }
 
   private func timeline(
-    _ lanes: [PhysicsLane], _ drawn: [PhysicsPlot], rowHeight: Double, ruler: AnalyzerRuler
+    _ lanes: [PhysicsLane], _ drawn: [PhysicsPlot], rowHeight: Double, ruler: TimelineRuler
   ) -> some View {
     Canvas { g, size in
       let w = size.width

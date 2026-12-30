@@ -51,8 +51,8 @@ struct SceneFile: Sendable {
   /// The grid's step edge from A to B, and the bench's probe poses.
   let drop, wall, stairs: [Double]?
   let segments: [Room]
-  /// Dock/charger position [x, y, yaw] in metres/radians, from charger_location entity.
-  /// nil when the scene was extracted before dock support was added.
+  /// Dock/charger position [x, y, yaw] in metres/radians; nil where the
+  /// scene has no dock.
   let dock: [Double]?
   /// Free-space approach waypoint [x, y, yaw] 0.35 m in front of dock, facing into the room.
   let dockApproach: [Double]?

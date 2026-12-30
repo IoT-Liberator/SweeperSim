@@ -43,19 +43,19 @@ extension SessionChecks {
         require("scene \(kind) map", backdrop.map, backdrop.surfaces)
         require("scene \(kind) mirrored ray", backdrop.mirrored, backdrop.surfaces)
         require("scene \(kind) point cloud", backdrop.cloud, backdrop.surfaces)
-        // The night theme's blue is the scene's old look on its dark floors:
-        // 2:1 to 3:1 there, reported, not required.
+        // The night theme's blue is 2:1 to 3:1 on its dark floors:
+        // reported, not required.
         if mesh || theme.background == SceneTheme.day.background {
           require("scene \(kind) trail", backdrop.trail, backdrop.surfaces)
         } else {
-          report.append(String(format: "scene night trail (as it was) %.2f", lowest(backdrop.trail, over: backdrop.surfaces)))
+          report.append(String(format: "scene night trail %.2f", lowest(backdrop.trail, over: backdrop.surfaces)))
         }
       }
     }
-    // The window in dark appearance over the mesh house: the map's colour
-    // before this change was the palette's, light amber.
+    // The window in dark appearance over the mesh house: the palette's light amber,
+    // which the map does not take there, is reported for comparison.
     let before = lowest(RobotMapPalette(.dark).believed, over: SceneBackdrop.meshSurfaces)
-    report.append(String(format: "(before: dark window over the mesh %.2f)", before))
+    report.append(String(format: "(palette amber, dark window over the mesh %.2f)", before))
     // The side brush's arcs over the same surfaces: the look the scene picks for
     // the backdrop (light paint over night's floors only). The main brush's band
     // is a wash that shows the floor.
@@ -114,7 +114,7 @@ extension SessionChecks {
       let palette = RobotMapPalette(scheme)
       let floors = palette.theme.rooms + [palette.theme.defaultRoom, palette.free]
       let over = (scheme == .dark ? RobotRoomTint.dark : RobotRoomTint.light).flatMap { tint in
-        floors.map { mixed(tint, RobotRoomTint.overHouse, $0) }
+        floors.map { mixed(tint, RobotRoomTint.overScene, $0) }
       }
       require("rooms over the house \(scheme == .dark ? "dark" : "light") map", palette.believed, over)
     }

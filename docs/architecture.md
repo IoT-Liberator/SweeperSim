@@ -46,7 +46,7 @@ The two halves of an emulated S50 exchange one report for each interval, and onl
 
 The [worker client](../crates/engine/src/processor/worker_client.rs) uses the [IPC endpoint](../crates/worker-link/src/endpoint.rs) to talk to the [Unicorn worker](../crates/unicorn-worker/src/main.rs) or the [hypervisor worker](../crates/hypervisor-worker/src/main.rs).
 
-The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapView.swift) on macOS and by the [shared renderer](../gui/shared/src/drawing/robot_map.rs) on Windows and Linux.
+The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on macOS and by the [shared renderer](../gui/shared/src/drawing/robot_map.rs) on Windows and Linux.
 
 ## Crates
 
