@@ -462,6 +462,11 @@ impl Handle {
         self.id
     }
 
+    /// Whether an input given while the run stands still is applied at once.
+    pub(crate) fn applies_while_still(&self) -> bool {
+        self.plan.manner.live_inputs
+    }
+
     pub(crate) fn shared(&self) -> &Arc<Shared> {
         &self.shared
     }

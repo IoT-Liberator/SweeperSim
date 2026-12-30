@@ -129,6 +129,25 @@ pub struct AppSession {
     stopping: Mutex<()>,
 }
 
+/// Whether an input's outcome arrives while the run is left in `state`: a run
+/// that stands still takes it only where it applies inputs at once, and else
+/// with its next step.
+fn outcome_comes(state: SessionState, applies_while_still: bool) -> bool {
+    state == SessionState::Running || (state == SessionState::Paused && applies_while_still)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paused_run_that_takes_inputs_at_its_next_step_is_not_waited_for() {
+        assert!(!outcome_comes(SessionState::Paused, false));
+        assert!(outcome_comes(SessionState::Paused, true));
+        assert!(outcome_comes(SessionState::Running, false));
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -638,10 +657,8 @@ impl AppSession {
                 InjectionStatus::Pending => {}
                 InjectionStatus::Applied { .. } | InjectionStatus::Cancelled { .. } => return Ok(()),
             }
-            // Libraries take an input at their next tick.
             let state = self.info()?.state;
-            let waits = state == SessionState::Running || (state == SessionState::Paused && info.mode != RunMode::FirmwareLibraries);
-            if !waits || begun.elapsed() > ANSWER {
+            if !outcome_comes(state, self.session.applies_while_still()) || begun.elapsed() > ANSWER {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(1));
