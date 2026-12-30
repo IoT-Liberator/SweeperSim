@@ -77,9 +77,16 @@ struct AnalyzerPanel: View {
     return result
   }
 
-  private var last: UInt64 { run.newestTransferTick }
-  private var end: UInt64 { min(state.cursor ?? last, max(last, 1)) }
-  private var start: UInt64 { end > state.span ? end - state.span : 0 }
+  /// The window on screen. Finding the newest transfer asks every channel, so
+  /// it is found once for a drawing of the panel.
+  private struct Times {
+    let last, end, start: UInt64
+  }
+  private var times: Times {
+    let last = run.newestTransferTick
+    let end = min(state.cursor ?? last, max(last, 1))
+    return Times(last: last, end: end, start: end > state.span ? end - state.span : 0)
+  }
   private let rowHeight = 15.0
   private let nameWidth = 132.0
 
@@ -91,21 +98,23 @@ struct AnalyzerPanel: View {
 
   var body: some View {
     let lanes = lanes
+    let times = times
     VStack(spacing: 0) {
       AnalyzerHeader(run: run, state: state, detached: detached)
       Divider()
-      if state.tab == .logic { logic(lanes) } else { bytes(lanes) }
+      if state.tab == .logic { logic(lanes, times) } else { bytes(lanes, times) }
       Divider()
       TimelinePlayback(
-        cursor: $state.cursor, span: state.span, last: last,
+        cursor: $state.cursor, span: state.span, last: times.last,
         empty: run.mcuTransfers == 0 ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
     }
   }
 
   // MARK: Logic analyzer
 
-  private func logic(_ lanes: [Lane]) -> some View {
-    Group {
+  private func logic(_ lanes: [Lane], _ times: Times) -> some View {
+    let ruler = TimelineRuler(start: times.start, span: state.span)
+    return Group {
       if lanes.isEmpty {
         Text(L.analyzerTurnOn).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
@@ -113,12 +122,12 @@ struct AnalyzerPanel: View {
           HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
               Color.clear.frame(height: 18)
-              ForEach(lanes) { lane in nameRow(lane) }
+              ForEach(lanes) { lane in nameRow(lane, lanes, times.end) }
             }
             .frame(width: nameWidth)
             VStack(spacing: 0) {
               ruler.frame(height: 18)
-              timeline(lanes)
+              timeline(lanes, times, ruler)
                 .frame(height: rowHeight * Double(lanes.count))
             }
           }
@@ -129,7 +138,7 @@ struct AnalyzerPanel: View {
     }
   }
 
-  private func value(of lane: Lane) -> String? {
+  private func value(of lane: Lane, at end: UInt64) -> String? {
     guard let entry = lane.entry else { return nil }
     let newest = run.transfers(entry.channel, upTo: end, limit: 1).rows.last
     // A value from before an unrecorded span says nothing about the cursor.
@@ -138,7 +147,7 @@ struct AnalyzerPanel: View {
     return hexByte[Int(entry.isReply ? e.b : e.a)]
   }
 
-  @ViewBuilder private func nameRow(_ lane: Lane) -> some View {
+  @ViewBuilder private func nameRow(_ lane: Lane, _ lanes: [Lane], _ end: UInt64) -> some View {
     switch lane.kind {
     case .header:
       Text(lane.title).font(.caption.weight(.bold)).foregroundStyle(lane.color)
@@ -147,7 +156,7 @@ struct AnalyzerPanel: View {
         .accessibilityAddTraits(.isHeader)
     case .channel:
       let isSelected = selection(lanes)?.id == lane.id
-      let current = value(of: lane)
+      let current = value(of: lane, at: end)
       Button {
         state.selected = lane.id
       } label: {
@@ -173,8 +182,6 @@ struct AnalyzerPanel: View {
       .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
   }
-
-  private var ruler: TimelineRuler { TimelineRuler(start: start, span: state.span) }
 }
 
 /// The tabs, the time span and the channel chips. A view of its own: what the
@@ -247,10 +254,9 @@ struct TimeSpanMenu: View {
 }
 
 extension AnalyzerPanel {
-  private func timeline(_ lanes: [Lane]) -> some View {
+  private func timeline(_ lanes: [Lane], _ times: Times, _ ruler: TimelineRuler) -> some View {
     let span = state.span
-    let start = start
-    let end = end
+    let (start, end) = (times.start, times.end)
     let rowH = rowHeight
     let gaps = run.traceGaps.gaps
     let windows = lanes.map { lane in lane.entry.map { run.transfers($0.channel, from: start, through: end) } }
@@ -327,7 +333,7 @@ extension AnalyzerPanel {
 
   /// The newest 300 transfers at the cursor over `channels`, newest first,
   /// with how many there are up to the cursor and in all.
-  private func newest(_ channels: [Channel]) -> (page: [Transfer], shown: Int, total: Int) {
+  private func newest(_ channels: [Channel], upTo end: UInt64) -> (page: [Transfer], shown: Int, total: Int) {
     var shown = 0
     var total = 0
     var page = [Transfer]()
@@ -341,14 +347,15 @@ extension AnalyzerPanel {
     return (page, shown, total)
   }
 
-  private func bytes(_ lanes: [Lane]) -> some View {
+  private func bytes(_ lanes: [Lane], _ times: Times) -> some View {
+    let end = times.end
     let listed = lanes.compactMap(\.entry)
     let one = selection(lanes)?.entry
     var channels = [Channel]()
     for entry in one.map({ [$0] }) ?? listed where !channels.contains(entry.channel) {
       channels.append(entry.channel)
     }
-    let (page, shown, total) = newest(channels)
+    let (page, shown, total) = newest(channels, upTo: end)
     let all = one == nil
     return Group {
       if lanes.isEmpty {
