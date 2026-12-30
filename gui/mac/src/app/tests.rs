@@ -497,3 +497,49 @@ fn the_header_declares_the_layouts_of_the_app() {
         .expect("a C compiler");
     assert!(status.success());
 }
+
+/// How long a poll holds the main thread, at the highest speed of the list.
+/// It takes two minutes; alone on the computer, with
+/// `cargo test --release -p sweepersim-mac measure_poll -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn measure_poll() {
+    let firmware = sweepersim_gui_shared::settings::fixture("echo")
+        .unwrap()
+        .flash;
+    let room = repository().join("crates/engine/tests/fixtures/room.json");
+    let bench = json!({"start": {"scene": room, "flash": firmware}});
+    for (name, start) in [("library run", library_run()), ("MCU alone, traced", bench)] {
+        let mut app = Handle::open();
+        app.act(json!({"speed": 4}));
+        app.act(json!({"wants": {"transfers": true, "cloud": true}}));
+        app.act(start);
+        app.until("the run", |_, s| s.run > 0);
+        if name.starts_with("MCU") {
+            app.act(json!("play"));
+        }
+        let mut times = Vec::new();
+        let mut first = None;
+        let end = Instant::now() + Duration::from_secs(60);
+        let mut last = State::default();
+        while Instant::now() < end {
+            thread::sleep(Duration::from_millis(16));
+            let began = Instant::now();
+            last = app.poll();
+            times.push(began.elapsed());
+            first.get_or_insert(last.tick);
+        }
+        times.sort();
+        let at = |part: usize| times[(times.len() - 1) * part / 100];
+        println!(
+            "POLL {name}: n {} median {:?} p99 {:?} max {:?}; reached {:.1}x, {:.0} virtual s",
+            times.len(),
+            at(50),
+            at(99),
+            at(100),
+            last.speed_reached,
+            (last.tick - first.unwrap()) as f64 / 72e6,
+        );
+        app.close();
+    }
+}
