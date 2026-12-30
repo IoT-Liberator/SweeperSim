@@ -728,7 +728,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
         b.set_tooltip_text(Some(&title));
         header.pack_start(b);
     }
-    let speed = combo(state, &strs(&choices::speed_labels()), 2, |s, i| {
+    let speed = combo(state, &strs(&choices::speed_labels()), choices::real_time() as u32, |s, i| {
         s.host.set_speed(i as usize, s.run.as_mut());
     });
     header.pack_start(&speed);

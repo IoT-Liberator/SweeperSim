@@ -25,6 +25,9 @@ pub const MODEL: usize = 2;
 pub const PHYSICS: usize = 3;
 /// The menu items of the removable parts, in the order of [`sweepersim_gui_shared::parts::Removable::ALL`].
 pub const PARTS: [&str; 3] = ["PartBin", "PartCloth", "PartTank"];
+/// Below this width or height the dock shows one page at a time.
+const COMPACT_WIDTH: f64 = 1110.;
+const SHORT_HEIGHT: f64 = 735.;
 /// Space runs and pauses, not the menu item. NavigationView focuses the item
 /// after it has told the choice, so the focus is asked once the click is over.
 fn focus_play_after_the_click() -> Result<()> {
@@ -190,8 +193,8 @@ impl Screen {
         self.show("PhysicsBar", self.view == PHYSICS)?;
         self.scroll_lanes(self.view == PHYSICS)?;
         self.arrange(
-            self.root.ActualWidth()? < 1110.,
-            self.root.ActualHeight()? < 735.,
+            self.root.ActualWidth()? < COMPACT_WIDTH,
+            self.root.ActualHeight()? < SHORT_HEIGHT,
         )?;
         self.fields()?;
         self.trace_while_shown(parts)?;
@@ -350,7 +353,8 @@ impl Screen {
     /// Record the MCU's transfers only while something shows them: the dock's
     /// analyzer (or its own window) and the MCU Focus counts.
     fn trace_while_shown(&mut self, parts: Parts) -> Result<()> {
-        let tabs = self.root.ActualWidth()? < 1110. || self.root.ActualHeight()? < 735.;
+        let tabs = self.root.ActualWidth()? < COMPACT_WIDTH
+            || self.root.ActualHeight()? < SHORT_HEIGHT;
         let docked =
             parts.logic_analyzer && self.view == SIM && (!tabs || self.pick("DockPage")? == 2);
         self.sim

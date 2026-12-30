@@ -109,6 +109,9 @@ pub(crate) fn filled(markup: String) -> String {
         .map(|i| format!("<ComboBoxItem x:Name=\"Lane{i}\"/>"))
         .collect();
     let mut markup = markup
+        .replace("%SPEED_AT_START%", &choices::real_time().to_string())
+        .replace("%SPAN_AT_START%", &choices::SPAN_AT_START.to_string())
+        .replace("%STEP_AT_START%", &choices::STEP_AT_START.to_string())
         .replace("<!-- PERIPHERALS -->", &peripherals)
         .replace("<!-- PAGES -->", &items(choices::inspector_pages()))
         .replace("<!-- CHANNELS -->", &channels)
@@ -534,7 +537,10 @@ fn show_screen(
         detail,
         tile_help: Default::default(),
         layer_help: Default::default(),
-        analyzer_range: (0., 0.02),
+        analyzer_range: (
+            0.,
+            sweepersim_gui_shared::choices::span(sweepersim_gui_shared::choices::SPAN_AT_START),
+        ),
         bus: default_row(),
         analyzer_cursor: Default::default(),
         lanes: Vec::new(),

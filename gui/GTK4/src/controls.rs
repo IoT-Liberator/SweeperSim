@@ -15,8 +15,8 @@ use sweepersim_gui_shared::setup::{Change, File, Setup};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{catalog, Settings};
 
-// Keep selectors on the same GTK surface as the 3D viewport. No transient
-// grab can be stranded when WSLg restores focus to a GLArea.
+/// Ask with the desktop's file dialog for a file of `kind`, or a folder for the
+/// boot files; `f` gets the path chosen.
 pub(crate) fn choose(
     win: &adw::ApplicationWindow,
     title: &str,

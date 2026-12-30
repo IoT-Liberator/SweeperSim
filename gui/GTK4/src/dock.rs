@@ -141,7 +141,7 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     logic_header.append(&check_button(state, &s::term_linux_cpu(), true, |s, b| {
         s.linux = b
     }));
-    logic_header.append(&combo(state, &strs(&choices::span_labels()), 2, |s, i| {
+    logic_header.append(&combo(state, &strs(&choices::span_labels()), choices::SPAN_AT_START as u32, |s, i| {
         s.analyzer_span = choices::span(i as usize)
     }));
     let expand = icon_button("view-fullscreen-symbolic", &s::analyzer_separate());

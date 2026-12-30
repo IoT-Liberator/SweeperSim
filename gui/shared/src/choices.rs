@@ -62,6 +62,10 @@ pub(crate) fn palette() -> &'static Palette {
 }
 /// Bench step sizes in MCU ticks: one instruction up to 200 ms.
 pub const STEPS: [u64; 6] = [1, 72, 7200, 72_000, 720_000, 14_400_000];
+/// Where the analyzer's time window and the bench's step stand in their lists
+/// when an app starts.
+pub const SPAN_AT_START: usize = 2;
+pub const STEP_AT_START: usize = 3;
 /// The speed multipliers of the speed list.
 pub fn speeds() -> &'static [f64] {
     &controls().speeds
