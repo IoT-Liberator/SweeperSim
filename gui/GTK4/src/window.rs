@@ -579,7 +579,10 @@ impl Ui {
             plate.set_sensitive(s.plate);
             model_percent.set_label(&s.camera.percent());
             let drawn = robot_model::drawn(s.camera, Some(e));
-            if let Some(Ok(model)) = robot_model::shared(drawn, None) {
+            // Only while it shows: nothing else holds this model, so asking
+            // for it from another screen would read it again every time.
+            let readable = model_status.is_mapped().then(|| robot_model::shared(drawn, None));
+            if let Some(Ok(model)) = readable.flatten() {
                 let said = model.readout(robot_model::run_of_drawn(s.camera, Some(e)));
                 model_status.set_label(&said.status);
                 let mut words = said.figures;
