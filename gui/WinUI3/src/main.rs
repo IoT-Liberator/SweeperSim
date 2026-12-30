@@ -432,6 +432,8 @@ impl Screen {
                 Err(e) => {
                     self.failed = Some((lacks_scene(&e, &self.settings), e.clone()));
                     self.problem = e;
+                    // Check the scene that was asked for; it can be taken off.
+                    self.list_scenes()?;
                 }
             }
         }

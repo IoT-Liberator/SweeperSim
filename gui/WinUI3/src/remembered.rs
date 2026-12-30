@@ -92,7 +92,7 @@ impl Screen {
 
     /// The flyout of "Open scene": the file chooser, the scenes with the one in
     /// use checked, and taking that one off the list.
-    fn list_scenes(&mut self) -> Result<()> {
+    pub(crate) fn list_scenes(&mut self) -> Result<()> {
         let flyout = get::<AppBarButton>(&self.root, "Scenes")?
             .Flyout()?
             .cast::<MenuFlyout>()?;
