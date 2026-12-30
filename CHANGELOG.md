@@ -7,7 +7,9 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **Files have a version.** Scene files carry `"version": 1`, robot and station descriptions `<sim:version>1</sim:version>`. A file without one is version 1; a newer one is refused. A member nothing reads is named once, so a misspelt one is seen.
 - **Stop works while a run is starting.** A firmware library or a processor emulator that never answers no longer keeps Stop out.
 - **macOS session settings** work as on Windows and Linux: an emulated image that is not there is shown in the settings, and images built into the app are shown as paths. **Save paths** keeps map saving too and checks that the files are there.
-- **SwitchBot K10+:** its inertial sensor is turned as on the robot, so its programs feel speeding up along the way it drives, not across it.
+- **SwitchBot K10+:** its inertial sensor is turned as on the robot, so its programs feel speeding up along the way it drives, not across it. Its scanner follows measurements on a real one: range noise, angle zero, the angles its cap hides, and a beam that rises by one degree.
+- **The Bathroom** is corrected with scans of the real room: walls, the water station, the shower's glass, sill and slope. It has no rug any more.
+- **Glass** lets more of the lidar's beam through, and a scene can say how clear a pane is (`extinction`).
 - **Damaged files are refused, not fatal.** A description or a run file that nests without end, or a cut telemetry file, is refused.
 
 ## 0.2.1 — 2026-12-30
