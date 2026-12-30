@@ -22,6 +22,8 @@ const COLOR: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 const DEPTH: DXGI_FORMAT = DXGI_FORMAT_D24_UNORM_S8_UINT;
 /// Bytes of a vertex of a model: position, normal and place in its texture.
 const STRIDE: u32 = 32;
+/// The most vertices a mesh may have.
+pub(crate) const MAX_VERTICES: usize = 5_100_000;
 /// Bytes of a point of the cloud, and of a corner of what is drawn unlit.
 const POINT: u32 = 16;
 const LOOSE: u32 = size_of::<Vertex>() as u32;
@@ -433,7 +435,7 @@ impl Renderer {
     }
     /// A mesh of flat triangles in their own colours.
     pub fn upload_flat(&mut self, vertices: &[Vertex]) -> Result<()> {
-        if vertices.is_empty() || vertices.len() > 5_100_000 {
+        if vertices.is_empty() || vertices.len() > MAX_VERTICES {
             return Err(E_INVALIDARG.into());
         }
         let data = scene_overlay::bytes(vertices);
@@ -473,7 +475,7 @@ impl Renderer {
         let n = indices.len() / 4;
         if count == 0
             || n == 0
-            || count > 5_100_000
+            || count > MAX_VERTICES
             || data.len() != count * STRIDE as usize
             || n > 16_000_000
             || indices.len() != n * 4

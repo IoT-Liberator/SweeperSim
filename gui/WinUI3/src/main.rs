@@ -18,7 +18,7 @@ mod simulation_page;
 mod stage;
 mod tool_windows;
 mod window;
-use crate::panels::{MODEL, PHYSICS};
+use crate::panels::{FOCUS, MODEL, PHYSICS};
 use crate::tool_windows::Tool;
 use crate::window::{build, density, filled, set_icon};
 use naui_core::{Color, Painter, Point, Rect};
@@ -68,6 +68,20 @@ pub(crate) fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
     }
     root.FindName(&HSTRING::from(name))?.cast()
 }
+/// Gives the text block `name` under `root` its text, only when that changes:
+/// set anew, a selection in it goes.
+pub(crate) fn set_text(root: &Grid, name: &str, text: &str) -> Result<()> {
+    let block = get::<TextBlock>(root, name)?;
+    let text = HSTRING::from(text);
+    if block.Text()? != text {
+        block.SetText(&text)?;
+    }
+    Ok(())
+}
+/// The chosen line of the picker `name` under `root`; the first while none is.
+pub(crate) fn selected(root: &Grid, name: &str) -> Result<usize> {
+    Ok(get::<ComboBox>(root, name)?.SelectedIndex()?.max(0) as usize)
+}
 pub(crate) struct Screen {
     pub(crate) ui: Ui,
     pub(crate) inspector: Option<tool_windows::ToolWindow>,
@@ -86,7 +100,7 @@ pub(crate) struct Screen {
     pub(crate) signals: Canvas,
     pub(crate) detail: Canvas,
     /// The tiles' tooltips as they were last set.
-    pub(crate) told: RefCell<[String; 6]>,
+    pub(crate) tile_help: RefCell<[String; 6]>,
     /// The layer switches' tooltips as they were last set.
     pub(crate) layer_help: RefCell<std::collections::HashMap<&'static str, String>>,
     /// The time the dock's analyzer shows: its end and its length, seconds.
@@ -110,7 +124,8 @@ pub(crate) struct Screen {
     pub(crate) frames: usize,
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
-    pub(crate) shown: u64,
+    /// The model pictures drawn when the self-test last acted.
+    pub(crate) frames_at_last_step: u64,
     /// The script of the bench, echo and board tests; none runs the native one.
     pub(crate) script: Option<sweepersim_gui_shared::self_test::Script>,
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
@@ -227,7 +242,7 @@ impl Screen {
         Ok(())
     }
     pub(crate) fn draw(&mut self, p: &mut Painter) {
-        if self.view == 1 {
+        if self.view == FOCUS {
             self.wiring(p);
             return;
         }

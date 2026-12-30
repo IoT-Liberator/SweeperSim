@@ -92,9 +92,9 @@ impl Screen {
             let help = tile.hover_text();
             let grid = get::<Grid>(&self.root, &format!("Tile{i}"))?;
             // Set anew, a tooltip closes: only when it says something else.
-            if self.told.borrow()[i] != help {
+            if self.tile_help.borrow()[i] != help {
                 crate::panels::tooltip(&grid, Some(&help))?;
-                self.told.borrow_mut()[i] = help;
+                self.tile_help.borrow_mut()[i] = help;
             }
         }
         Ok(())

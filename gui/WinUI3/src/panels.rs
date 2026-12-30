@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+//! The window's pages and bars as the run and the view have them, and the
+//! setting of the elements they are made of.
 use super::*;
 use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
@@ -15,7 +17,10 @@ use sweepersim_gui_shared::layers::Layer;
 use sweepersim_gui_shared::parts::{command_title, Parts, RobotCommand};
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 4] = ["Sim", "Focus", "Model", "Physics"];
-/// The places of the views that the robot's column and its joints stand beside.
+/// The places of the views in [`VIEWS`]. The robot's column and its joints stand
+/// beside the last two.
+pub const SIM: usize = 0;
+pub const FOCUS: usize = 1;
 pub const MODEL: usize = 2;
 pub const PHYSICS: usize = 3;
 /// The menu items of the removable parts, in the order of [`sweepersim_gui_shared::parts::Removable::ALL`].
@@ -56,25 +61,17 @@ impl Screen {
         Ok((self.checked("McuDomain")?, self.checked("LinuxDomain")?))
     }
     pub fn block(&self, key: &str, text: &str) -> Result<()> {
-        let target = get::<TextBlock>(&self.root, key)?;
-        let v = HSTRING::from(text);
-        if target.Text()? != v {
-            target.SetText(&v)?
-        }
-        Ok(())
+        set_text(&self.root, key, text)
     }
-    /// The text of a choice's item `key`.
-    fn label(&self, key: &str, text: &str) -> Result<()> {
+    /// The content of a button or of a choice's item.
+    pub(crate) fn label(&self, key: &str, text: &str) -> Result<()> {
         let item = get::<ContentControl>(&self.root, key)?;
         item.SetContent(&PropertyValue::CreateString(&HSTRING::from(text))?)
     }
     /// A tooltip on `key`, or none for an empty text.
     pub fn tooltip(&self, key: &str, text: &str) -> Result<()> {
         let target = get::<UIElement>(&self.root, key)?;
-        if text.is_empty() {
-            return ToolTipService::SetToolTip(&target, None::<&IInspectable>);
-        }
-        ToolTipService::SetToolTip(&target, &PropertyValue::CreateString(&HSTRING::from(text))?)
+        tooltip(&target, Some(text).filter(|text| !text.is_empty()))
     }
     pub fn select_view(&self) -> Result<()> {
         let nav = get::<NavigationView>(&self.root, "Nav")?;
@@ -102,7 +99,7 @@ impl Screen {
         matches!(self.view, MODEL | PHYSICS)
     }
     pub fn pick(&self, name: &str) -> Result<usize> {
-        Ok(get::<ComboBox>(&self.root, name)?.SelectedIndex()?.max(0) as usize)
+        selected(&self.root, name)
     }
     /// A checkable menu item for each removable part of the run's robot. The
     /// others leave the menu: collapsed, they would keep its "…" button.
@@ -169,8 +166,8 @@ impl Screen {
         self.place_detail_drawing()?;
         let parts = self.sim.parts;
         self.show("Focus", parts.motor_controller)?;
-        if self.view == 1 && !parts.motor_controller {
-            self.view = 0;
+        if self.view == FOCUS && !parts.motor_controller {
+            self.view = SIM;
             self.select_view()?;
         }
         let map = self.show_page_frame(parts)?;
@@ -183,12 +180,12 @@ impl Screen {
             self.label(&format!("Lane{i}"), name)?;
         }
         self.show("DockAnalyzer", parts.logic_analyzer)?;
-        if self.view == 1 {
+        if self.view == FOCUS {
             self.show_processor()?;
         } else {
             self.show_robot_column()?;
         }
-        self.show("FocusBar", self.view == 1)?;
+        self.show("FocusBar", self.view == FOCUS)?;
         self.show("ModelBar", self.view == MODEL)?;
         self.show("PhysicsBar", self.view == PHYSICS)?;
         self.scroll_lanes(self.view == PHYSICS)?;
@@ -259,11 +256,11 @@ impl Screen {
         let detail = self.detail.native_grid();
         let twin = get::<Grid>(&self.root, "Twin")?.Children()?;
         let mini = get::<Grid>(&self.root, "Mini")?.Children()?;
-        if self.view == 1 && mini.Size()? == 0 {
+        if self.view == FOCUS && mini.Size()? == 0 {
             twin.Clear()?;
             mini.Append(&detail)?
         }
-        if self.view != 1 && twin.Size()? == 0 {
+        if self.view != FOCUS && twin.Size()? == 0 {
             mini.Clear()?;
             twin.Append(&detail)?
         }
@@ -273,7 +270,7 @@ impl Screen {
     /// Which bars and panels the page in front has; returns the map mode in
     /// effect.
     fn show_page_frame(&mut self, parts: Parts) -> Result<u32> {
-        let (sim, focus) = (self.view == 0, self.view == 1);
+        let (sim, focus) = (self.view == SIM, self.view == FOCUS);
         let (model, joints) = (self.view == MODEL, self.beside_column());
         let width = self.root.ActualWidth()?;
         self.show("FloorBar", sim)?;
@@ -308,9 +305,9 @@ impl Screen {
     fn trace_while_shown(&mut self, parts: Parts) -> Result<()> {
         let tabs = self.root.ActualWidth()? < 1110. || self.root.ActualHeight()? < 735.;
         let docked =
-            parts.logic_analyzer && self.view == 0 && (!tabs || self.pick("DockPage")? == 2);
+            parts.logic_analyzer && self.view == SIM && (!tabs || self.pick("DockPage")? == 2);
         self.sim
-            .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
+            .set_tracing(docked || self.view == FOCUS || self.analyzer.is_some());
         Ok(())
     }
 

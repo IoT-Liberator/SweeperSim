@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! WinUI rendering adapter. Geometry, camera framing and joint poses come from gui/shared.
 use super::constants::{PartConstants, SceneConstants};
-use super::gpu::{Part, Renderer};
+use super::gpu::{Part, Renderer, MAX_VERTICES};
 use naui_core::{Bitmap, Painter, Rect};
 use std::path::Path;
 use std::sync::Arc;
@@ -14,6 +14,14 @@ use sweepersim_gui_shared::{
     Result, Session,
 };
 
+/// What a picture is cleared to.
+fn background(dark: bool) -> [f32; 4] {
+    if dark {
+        [0.14, 0.15, 0.17, 1.]
+    } else {
+        [0.96, 0.97, 0.98, 1.]
+    }
+}
 fn dx(e: windows_core::Error) -> String {
     s::error_graphics(&e.to_string())
 }
@@ -140,11 +148,7 @@ impl Stage {
             projection: frame.camera.to_cols_array(),
             joints: [[0.; 16]; 32],
             eye: frame.eye.extend(0.).to_array(),
-            background: if dark {
-                [0.14, 0.15, 0.17, 1.]
-            } else {
-                [0.96, 0.97, 0.98, 1.]
-            },
+            background: background(dark),
         };
         for (i, t) in frame.links.iter().enumerate() {
             if let Some(mat) = t {
@@ -182,7 +186,7 @@ impl Stage {
         let mut renderer = Renderer::new().map_err(dx)?;
         match geometry {
             Display::Flat(triangles) => {
-                if triangles.is_empty() || triangles.len() > 5_100_000 {
+                if triangles.is_empty() || triangles.len() > MAX_VERTICES {
                     return Err(s::fault_invalid_floor_geometry());
                 }
                 let vertices: Vec<_> = triangles
@@ -263,11 +267,7 @@ impl Stage {
             projection: camera.to_cols_array(),
             joints: [Mat4::IDENTITY.to_cols_array(); 32],
             eye,
-            background: if dark {
-                [0.14, 0.15, 0.17, 1.]
-            } else {
-                [0.96, 0.97, 0.98, 1.]
-            },
+            background: background(dark),
         };
         // A robot that cannot be drawn leaves the house as it is.
         let joints = match run.map(|run| self.robot(run, iso)) {
@@ -299,22 +299,19 @@ impl Stage {
             Some([solid, glass]) => (solid.as_slice(), Some(glass.as_slice())),
             None => (&[][..], None),
         };
-        self.gpu
-            .as_mut()
-            .unwrap()
-            .render(
-                w,
-                h,
-                &world,
-                solid,
-                glass,
-                robot
-                    .as_ref()
-                    .map(|(constants, shown)| (constants, shown.as_slice())),
-                overlay,
-                &mut self.pixels,
-            )
-            .map_err(dx)?;
+        gpu.render(
+            w,
+            h,
+            &world,
+            solid,
+            glass,
+            robot
+                .as_ref()
+                .map(|(constants, shown)| (constants, shown.as_slice())),
+            overlay,
+            &mut self.pixels,
+        )
+        .map_err(dx)?;
         for pixel in self.pixels.chunks_exact_mut(4) {
             pixel.swap(0, 2);
             pixel[3] = 255;

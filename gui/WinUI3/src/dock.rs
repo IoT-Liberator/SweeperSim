@@ -163,7 +163,7 @@ impl Screen {
         Grid::SetColumn(&side, if compact { 1 } else { 2 })?;
         side.SetWidth(if compact {
             f64::NAN
-        } else if self.view == 1 {
+        } else if self.view == crate::panels::FOCUS {
             334.
         } else {
             440.

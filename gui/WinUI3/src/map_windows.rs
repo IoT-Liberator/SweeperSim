@@ -63,12 +63,6 @@ impl MapWindow {
     pub(crate) fn set_theme(&self, theme: ElementTheme) -> Result<()> {
         self.root.SetRequestedTheme(theme)
     }
-
-    fn selected(&self) -> Result<usize> {
-        Ok(get::<ComboBox>(&self.root, "Choice")?
-            .SelectedIndex()?
-            .max(0) as usize)
-    }
 }
 
 impl Screen {
@@ -88,7 +82,7 @@ impl Screen {
         let Some(window) = &self.map_windows[usize::from(lidar_scope)] else {
             return Ok(());
         };
-        let chosen = window.selected()?;
+        let chosen = selected(&window.root, "Choice")?;
         let (w, h) = (p.width(), p.height());
         let dark = self.dark();
         let canvas = &mut crate::scene_canvas::Fluent(p, dark);
@@ -110,15 +104,12 @@ impl Screen {
             }
         }
         for window in self.map_windows.iter().flatten() {
-            let chosen = SceneView::of_map_window(window.selected()?);
+            let chosen = SceneView::of_map_window(selected(&window.root, "Choice")?);
             if !window.lidar_scope && chosen.map == MAP_OVER_REFERENCE {
                 self.sim.request_reference();
             }
-            let text = HSTRING::from(self.sim.map_window_summary(window.lidar_scope));
-            let view = get::<TextBlock>(&window.root, "Summary")?;
-            if view.Text()? != text {
-                view.SetText(&text)?;
-            }
+            let summary = self.sim.map_window_summary(window.lidar_scope);
+            set_text(&window.root, "Summary", &summary)?;
         }
         Ok(())
     }
