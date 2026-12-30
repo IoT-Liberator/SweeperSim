@@ -36,10 +36,11 @@ mod worker {
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
     use sweepersim_worker_link::proto::{
-        caps, op, path, power, status, stop, BoardStatus, BoardText, DrainReply, PointValue,
-        QuantumReply, QuantumRequest, Regs, Text, Value, NOTIFY_DECISION,
+        caps, op, path, power, stop, BoardStatus, PointValue, QuantumReply, QuantumRequest, Regs,
+        Text, Value, NOTIFY_DECISION,
     };
     use sweepersim_worker_link::ring::{PushError, GUEST_POWER, UART_RX};
+    use sweepersim_worker_link::serve::Served;
     use sweepersim_worker_link::{Envelope, Event, IpcError, Payload, Worker};
 
     /// The protocol's tick.
@@ -385,71 +386,41 @@ mod worker {
     /// Serve the host until it sends `SHUTDOWN` or goes away.
     pub fn serve(args: &WorkerArgs) -> Result<(), IpcError> {
         let mut worker = Worker::attach(args, caps::BOARD, accept)?;
-        let mut guest: Option<Guest> = None;
-        loop {
-            let command = *worker.next()?;
-            let opcode = command.opcode;
-            if !matches!(opcode, op::INIT | op::SHUTDOWN)
-                && command.generation != worker.generation()
-            {
-                worker.reply_text(status::STALE_GENERATION, "stale generation")?;
-                continue;
-            }
-            if opcode == op::SHUTDOWN {
-                drop(guest.take());
-                worker.reply_empty(status::OK)?;
-                worker.mark_exited();
-                return Ok(());
-            }
-            if opcode == op::INIT {
-                if command.generation <= worker.generation() {
-                    worker.reply_text(status::BAD_REQUEST, "INIT needs a newer generation")?;
-                    continue;
-                }
-                worker.set_generation(command.generation);
-                drop(guest.take());
-                let text = command.get::<BoardText>().as_string();
-                let opened = if worker.profile().id == PROFILE_RK3308 {
-                    open_rk3308(&worker, &text)
-                } else {
-                    open(&worker, &text)
-                };
-                match opened.and_then(|mut g| Ok((g.status()?, g))) {
-                    Ok((reply, opened)) => {
-                        guest = Some(opened);
-                        worker.reply(status::OK, &reply)?;
-                    }
-                    Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
-                }
-                continue;
-            }
-            let Some(guest) = guest.as_mut() else {
-                worker.reply_empty(status::NOT_INITIALIZED)?;
-                continue;
+        sweepersim_worker_link::serve::serve(&mut worker, |worker, text| {
+            let mut guest = if worker.profile().id == PROFILE_RK3308 {
+                open_rk3308(worker, text)?
+            } else {
+                open(worker, text)?
             };
-            match opcode {
-                op::RUN_QUANTUM => match guest.quantum(&command.get(), &mut worker) {
-                    Ok(reply) => worker.reply(status::OK, &reply)?,
-                    Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
-                },
-                op::DELIVER => match guest.deliver(&mut worker).and_then(|()| guest.status()) {
-                    Ok(reply) => worker.reply(status::OK, &reply)?,
-                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
-                },
-                op::DRAIN => match guest.flush(&mut worker) {
-                    Ok(waiting) => worker.reply(status::OK, &DrainReply { waiting })?,
-                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
-                },
-                op::READ_REGS => match guest.regs() {
-                    Ok(regs) => worker.reply(status::OK, &regs)?,
-                    Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
-                },
-                op::POINT | op::SET_POINT | op::GET_POINT => match guest.point(opcode, &command) {
-                    Ok(reply) => worker.reply(status::OK, &reply)?,
-                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
-                },
-                _ => worker.reply_empty(status::UNSUPPORTED)?,
-            }
+            let status = guest.status()?;
+            Ok((guest, status))
+        })
+    }
+
+    impl Served for Guest {
+        fn quantum(
+            &mut self,
+            request: &QuantumRequest,
+            worker: &mut Worker,
+        ) -> Result<QuantumReply, String> {
+            self.quantum(request, worker)
+        }
+
+        fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, String> {
+            self.deliver(worker)?;
+            self.status()
+        }
+
+        fn drain(&mut self, worker: &mut Worker) -> Result<u64, String> {
+            self.flush(worker)
+        }
+
+        fn regs(&self) -> Result<Regs, String> {
+            self.regs()
+        }
+
+        fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
+            self.point(opcode, command)
         }
     }
 }

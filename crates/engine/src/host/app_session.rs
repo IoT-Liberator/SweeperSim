@@ -10,11 +10,11 @@
 
 use crate::{
     host::{rows::*, verdict, Closing, EventFile},
-    host::{board_slots, derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
+    host::{derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
     library_runner::stuck_library,
     observe::readouts::Readouts,
     observe::{telemetry, true_pose},
-    robot_classes::roborock_s50::PIN_CHANNELS,
+    robot_classes::class_of,
     session::*,
     tick,
 };
@@ -105,8 +105,8 @@ pub struct AppSession {
     mcu_console: Option<String>,
     feed: Mutex<Feed>,
     readouts: Arc<Readouts>,
-    /// The processor slots, by which channels are named.
-    slots: [String; 2],
+    /// The names of the channels the robot's pin rows number from 1.
+    pin_channels: Vec<String>,
     latest: Mutex<States>,
     /// Where the reading of the physics' history stands.
     physics: Mutex<PhysicsRead>,
@@ -188,7 +188,8 @@ impl AppSession {
         let model = crate::host::chosen(Some(source.strip_prefix("builtin:").unwrap_or(&source)));
         let kept = config.clone();
         let session = host.create_attached(SessionRole::Application, config, attach).sentence()?;
-        let slots = board_slots(&model?.robot);
+        let robot_description = model?.robot;
+        let pin_channels = (class_of(robot_description.board.as_deref()).pin_channels)(&robot_description);
         let capabilities = session.info().sentence()?.capabilities;
         let feed = Feed::new(
             capabilities.signals.iter().map(|signal| signal.id.0.as_str()),
@@ -201,7 +202,7 @@ impl AppSession {
         let mcu_console = capabilities.mcu_console.as_ref().map(|channel| channel.0.clone());
         Ok(Self {
             readouts,
-            slots,
+            pin_channels,
             latest: Mutex::default(),
             physics: Mutex::default(),
             config: kept,
@@ -284,11 +285,11 @@ impl AppSession {
     pub fn pins(&self, after: u64, out: &mut [PinRow]) -> Option<Taken> {
         let taken = self.readouts.posted.read_pins(after, out)?;
         let mut feed = lock(&self.feed);
-        let mut ids = [None; PIN_CHANNELS.len()];
+        let mut ids = vec![None; self.pin_channels.len()];
         for row in &mut out[..taken.count] {
-            let number = (row.channel as usize).saturating_sub(1).min(PIN_CHANNELS.len() - 1);
+            let number = (row.channel as usize).saturating_sub(1).min(self.pin_channels.len() - 1);
             row.channel = *ids[number].get_or_insert_with(|| {
-                feed.names.id(CHANNEL_NAMES, &crate::host::on_slots(PIN_CHANNELS[number], &self.slots))
+                feed.names.id(CHANNEL_NAMES, &self.pin_channels[number])
             });
         }
         Some(taken)

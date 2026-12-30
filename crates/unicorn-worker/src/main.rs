@@ -23,7 +23,10 @@ use engine::Ram;
 use sweepersim_worker_link::endpoint::{Decider, WorkerArgs};
 use sweepersim_worker_link::layout::{Profile, PROFILE_ALLWINNER_R16};
 use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{caps, op, status, BoardText, DrainReply, PointValue, QuantumRequest, Text, Value, NOTIFY_DECISION};
+use sweepersim_worker_link::proto::{
+    caps, op, BoardStatus, PointValue, QuantumReply, QuantumRequest, Regs, Text, Value, NOTIFY_DECISION,
+};
+use sweepersim_worker_link::serve::Served;
 use sweepersim_worker_link::{Envelope, IpcError, Worker};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -225,105 +228,45 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
     let (host, len) = worker.ram();
     let ram = Ram { host, base: profile.ram_base, size: len };
     let mmio = (profile.mmio_base, profile.mmio_size);
-    let mut board: Option<Board> = None;
-    loop {
-        let command = *worker.next()?;
+    sweepersim_worker_link::serve::serve(worker, |_, text| {
+        let mut opened = board_text(text).and_then(|(boot, circuits, disk)| unsafe {
+            let (unicorn, shims, sid) = (&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref());
+            Board::open(unicorn, shims, sid, disk, &circuits, ram, mmio, &boot)
+        })?;
+        let status = opened.status();
+        Ok((opened, status))
+    })
+}
+
+impl Served for Board {
+    fn quantum(&mut self, request: &QuantumRequest, worker: &mut Worker) -> Result<QuantumReply, String> {
         let began = std::time::Instant::now();
-        let opcode = command.opcode;
-        if !matches!(opcode, op::INIT | op::SHUTDOWN) && command.generation != worker.generation() {
-            worker.reply_text(
-                status::STALE_GENERATION,
-                &format!("generation {} is not the current {}", command.generation, worker.generation()),
-            )?;
-            continue;
-        }
-        match opcode {
-            op::INIT => {
-                if command.generation <= worker.generation() {
-                    worker.reply_text(status::BAD_REQUEST, "INIT needs a newer generation")?;
-                    continue;
-                }
-                worker.set_generation(command.generation);
-                // The old engine closes before the new one maps the same RAM.
-                drop(board.take());
-                let text = command.get::<BoardText>().as_string();
-                let opened = board_text(&text).and_then(|(boot, circuits, disk)| unsafe {
-                    let (unicorn, shims, sid) = (&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref());
-                    Board::open(unicorn, shims, sid, disk, &circuits, ram, mmio, &boot)
-                });
-                match opened {
-                    Ok(mut opened) => {
-                        let status = opened.status();
-                        board = Some(opened);
-                        worker.reply(status::OK, &status)?;
-                    }
-                    Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
-                }
-            }
-            op::RUN_QUANTUM => {
-                let Some(board) = board.as_mut() else {
-                    worker.reply_empty(status::NOT_INITIALIZED)?;
-                    continue;
-                };
-                let request: QuantumRequest = command.get();
-                let (mut tx, mut rx, decider) = worker.split();
-                let notify = request.flags & NOTIFY_DECISION != 0;
-                let decide = notify.then_some(&decider as &dyn Decide);
-                match board.quantum(&request, &mut rx, &mut tx, decide) {
-                    Ok(mut reply) => {
-                        reply.worker_ns = began.elapsed().as_nanos() as u64;
-                        worker.reply(status::OK, &reply)?
-                    }
-                    Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
-                }
-            }
-            op::DELIVER => {
-                let Some(board) = board.as_mut() else {
-                    worker.reply_empty(status::NOT_INITIALIZED)?;
-                    continue;
-                };
-                match board.deliver(&mut worker.rx()) {
-                    Ok(()) => {
-                        let status = board.status();
-                        worker.reply(status::OK, &status)?;
-                    }
-                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
-                }
-            }
-            op::DRAIN => {
-                let Some(board) = board.as_mut() else {
-                    worker.reply_empty(status::NOT_INITIALIZED)?;
-                    continue;
-                };
-                match board.flush(&mut worker.tx()) {
-                    Ok(waiting) => worker.reply(status::OK, &DrainReply { waiting })?,
-                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
-                }
-            }
-            op::READ_REGS => match board.as_ref().map(Board::regs) {
-                None => worker.reply_empty(status::NOT_INITIALIZED)?,
-                Some(Ok(regs)) => worker.reply(status::OK, &regs)?,
-                Some(Err(e)) => worker.reply_text(status::ENGINE_ERROR, &e)?,
-            },
-            op::POINT | op::SET_POINT | op::GET_POINT => {
-                let Some(board) = board.as_mut() else {
-                    worker.reply_empty(status::NOT_INITIALIZED)?;
-                    continue;
-                };
-                match point(board, opcode, &command) {
-                    Ok(reply) => worker.reply(status::OK, &reply)?,
-                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
-                }
-            }
-            op::SHUTDOWN => {
-                drop(board.take());
-                worker.reply_empty(status::OK)?;
-                worker.mark_exited();
-                return Ok(());
-            }
-            // Debug operations are reserved; any
-            // other opcode is unknown. Neither ends the worker.
-            _ => worker.reply_empty(status::UNSUPPORTED)?,
-        }
+        let (mut tx, mut rx, decider) = worker.split();
+        let notify = request.flags & NOTIFY_DECISION != 0;
+        let decide = notify.then_some(&decider as &dyn Decide);
+        let mut reply = self.quantum(request, &mut rx, &mut tx, decide)?;
+        reply.worker_ns = began.elapsed().as_nanos() as u64;
+        Ok(reply)
+    }
+
+    fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, String> {
+        self.deliver(&mut worker.rx())?;
+        Ok(self.status())
+    }
+
+    fn drain(&mut self, worker: &mut Worker) -> Result<u64, String> {
+        self.flush(&mut worker.tx())
+    }
+
+    fn regs(&self) -> Result<Regs, String> {
+        self.regs()
+    }
+
+    fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
+        point(self, opcode, command)
+    }
+
+    fn stale(asked: u32, current: u32) -> String {
+        format!("generation {asked} is not the current {current}")
     }
 }

@@ -56,7 +56,7 @@ fn pane(x: f64, y0: f64, y1: f64) -> String {
 
 /// The sample of a beam that leaves `from`, `degrees` from +X, 8 cm up.
 fn beam(map: &Lidar, from: [f64; 2], degrees: f64) -> Ray {
-    let yaw = degrees.to_radians() + PHASE;
+    let yaw = degrees.to_radians() + DEFAULT_PHASE;
     let at = Placement { scanner_z: 0.08, ..Placement::default() };
     map.sample(0, 0, [from[0], from[1], yaw], &at)
 }

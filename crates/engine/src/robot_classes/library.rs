@@ -9,7 +9,7 @@ use crate::{
     library_runner::engine::{Drawing, Engine, TickReport, CAP_KEY, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
     processor::{Inspect, Inspected},
-    description::{ProcessorSpec, Role},
+    description::{ProcessorSpec, Robot, Role},
     session::*,
     tick,
 };
@@ -17,6 +17,18 @@ use std::{num::NonZeroU64, sync::Arc};
 
 const MS: u64 = 1_000_000;
 const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
+/// The pin channels every board has: what its keys and bumpers read.
+pub(crate) const KEYS: &str = "panel.keys";
+pub(crate) const BUMPERS: &str = "bumpers";
+/// The names of the channels a library run's pin rows number from 1. It tells
+/// only of the keys, 8, and the bumpers, 9 ([`Drawing`]); the numbers before
+/// them are those of an emulated board's buses.
+const PIN_CHANNELS: [&str; 9] = ["", "", "", "", "", "", "", KEYS, BUMPERS];
+
+pub(super) fn pin_channels(_: &Robot) -> Vec<String> {
+    PIN_CHANNELS.map(String::from).to_vec()
+}
+
 /// What a session of firmware libraries takes beside its libraries' own
 /// options.
 pub(crate) const TAKES: &[SessionOption] = &[SessionOption::Seed, SessionOption::SampleInterval];
@@ -24,7 +36,7 @@ pub(crate) const TAKES: &[SessionOption] = &[SessionOption::Seed, SessionOption:
 /// The class of a board whose chips are not emulated: it runs firmware
 /// libraries in every place, and takes no register library.
 pub(super) const fn class(board: &'static str) -> Class {
-    Class { board, emulated: false, register_libraries: false, takes: |_, _| &[], open, link: no_link }
+    Class { board, emulated: false, register_libraries: false, takes: |_, _| &[], open, link: no_link, pin_channels, pair: None }
 }
 
 fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {

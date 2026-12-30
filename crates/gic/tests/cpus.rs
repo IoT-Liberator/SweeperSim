@@ -2,7 +2,7 @@
 //! The interrupt controller seen by several CPUs, through its registers, as
 //! Linux's `irq-gic.c` uses them.
 
-use sweepersim_chip_allwinner_r16::Gic;
+use sweepersim_gic::Gic;
 
 const SPURIOUS: u32 = 1023;
 const ACK: u32 = 0x100c;

@@ -6,9 +6,9 @@ use super::{Map, Stats, Stop, FIRST_SHARED, GIC_SIZE, TIMER_IRQ, UART_IRQ};
 use crate::pl011::Pl011;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use sweepersim_chip_allwinner_r16::Gic;
 use sweepersim_cpu::vcpu::{Access, Kick, Reg, Vcpu};
 use sweepersim_cpu::Bus;
+use sweepersim_gic::Gic;
 
 pub(super) const SPURIOUS: usize = 1023;
 

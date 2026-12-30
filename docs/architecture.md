@@ -55,11 +55,12 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on
 | `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
 | `crates/firmware` | The firmware interface: the C headers, their types, a safe Rust layer, the recording format and the register library's types. The engine and firmware are both built against it. |
 | `crates/cortexsim-core` | Vendored Cortex-M interpreter and peripheral models for the STM32F103. See [upstream and local changes](../crates/cortexsim-core/UPSTREAM.md). |
+| `crates/gic` | The GICv2 interrupt controller that both application processors have. |
 | `crates/chip-allwinner-r16` | The application processor's peripherals. |
 | `crates/chip-rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
 | `crates/rockchip-nand` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
-| `crates/worker-link` | The shared-memory protocol and endpoints between the engine and its worker processes. |
+| `crates/worker-link` | The shared-memory protocol and endpoints between the engine and its worker processes, and the workers' command loop. |
 | `crates/cpu` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
 | `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)): the K10+'s processor in a session. |
 | `crates/parts` | The parts on the boards that answer in physical values: sensors, chargers, scanners. They know no chip. |
@@ -81,7 +82,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Runs sessions on their own threads, behind the contract of `session/`; `session_loop.rs` drives a robot class. |
-| `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `RunningRobot`; `custom.rs` is the one for a board no class knows; a class that needs the wiring of its board has it in a folder of its own (`roborock_s50/wiring/`). |
+| `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `RunningRobot`; `custom.rs` is the one for a board no class knows; It also names the channels of the pin rows and, where both processors of its board are emulated, says what their sessions implement. A class that needs the wiring of its board has it in a folder of its own (`roborock_s50/wiring/`). |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
 | `encoding.rs` | Base64 and FNV-1a 64, for the engine and its programs. |

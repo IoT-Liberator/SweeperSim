@@ -225,9 +225,8 @@ impl Posted {
         self.cloud.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Transfers as `[tick, number, value, reply]`, with `number` as
-    /// [`PIN_CHANNELS`](crate::robot_classes::roborock_s50::PIN_CHANNELS)
-    /// counts them.
+    /// Transfers as `[tick, number, value, reply]`, with `number` as the robot
+    /// class numbers its pin channels.
     pub(crate) fn pins(&self, rows: &[[u64; 4]]) {
         let Some(mut state) = self.kept() else { return };
         for &[tick, number, value, reply] in rows {

@@ -143,6 +143,8 @@
       <!-- Position [x, y, z] [from S5] (0.031 m ahead of the origin [analysis]; +0.030 [photo]); unverified on the S6 Pure; draft: x = -0.045. Minimum range 0.15 m and maximum 6 m [from S5] (Roborock LDS datasheet, analysis); draft: 0.12 - 8.00 m. Rate 5 Hz = 300 RPM [draft; S5 analysis]. Samples: 360, 1 degree [draft; S5 analysis]. -->
       <sensor name="lds" type="lidar">
         <pose>0.031 0 0.088 0 0 0</pose>
+        <!-- Where bin 0 points, degrees clockwise from forward. Not measured on this scanner: the S50's value, taken over. -->
+        <sim:phase_deg>98.4</sim:phase_deg>
         <!-- Range error, two gaussian parts, each in mm at no distance and mm for each
              metre: one drawn for every ray, one once a turn. Fitted on what one K10+
              read at rest on a wall: within a turn about 1 mm at 1 m and 3 mm at 2.5 m;

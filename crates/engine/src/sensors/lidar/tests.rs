@@ -60,10 +60,10 @@ fn faces_segments_and_unknown_on_a_bottom_up_grid() {
     assert_eq!(map.cast(p, [0.0, -1.0]), (0.5, true));
     assert_eq!(map.cast(p, [0.0, 1.0]), (0.5, false));
     assert_eq!(map.cast(p, [-1.0, 0.0]), (2.25, false));
-    let ray = map.ray(91, 90, [2.25, 1.5, PHASE]);
+    let ray = map.ray(91, 90, [2.25, 1.5, DEFAULT_PHASE]);
     near(ray.end[1], 1.0);
     near(ray.distance, ray.origin[1] - 1.0);
-    let miss = map.ray(91, 270, [2.25, 1.5, PHASE]);
+    let miss = map.ray(91, 270, [2.25, 1.5, DEFAULT_PHASE]);
     near(miss.end[1], 2.0);
     assert_eq!(miss.distance, 0.0);
 }
@@ -77,7 +77,7 @@ fn diagonal_corner_and_maximum_range() {
     near(d, 1.5 * 2.0_f64.sqrt());
     let far = Lidar::new(9, 1, 1.0, ".......#.", [0.0; 3], 0, [0.0; 3]).unwrap();
     assert_eq!(far.cast([1.0, 0.5], [1.0, 0.0]), (6.0, true));
-    let ray = far.ray(0, 0, [0.5, 0.5, PHASE]);
+    let ray = far.ray(0, 0, [0.5, 0.5, DEFAULT_PHASE]);
     near(ray.end[0] - ray.origin[0], 6.0);
     assert_eq!(ray.distance, 0.0);
 }
@@ -265,7 +265,7 @@ fn rays_depend_only_on_the_sequence_of_inputs() {
 
 /// Where the head has turned to by `bin`, from the axis, as a bearing.
 fn bearing(map: &Lidar, bin: u64, centre: [f64; 2]) -> f64 {
-    let ray = map.ray(0, bin, [centre[0], centre[1], PHASE]);
+    let ray = map.ray(0, bin, [centre[0], centre[1], DEFAULT_PHASE]);
     let from_axis = [ray.end[0] - centre[0], ray.end[1] - centre[1]];
     from_axis[1].atan2(from_axis[0])
 }
@@ -278,8 +278,8 @@ fn lensless() -> Sensor {
 fn a_zero_offset_reproduces_the_plain_ray_bit_for_bit() {
     let map = scene().with_sensor(lensless());
     for bin in [0, 1, 17, 90, 123, 270, 359] {
-        for pose in [[2.25, 1.5, PHASE], [2.2, 1.45, 0.3 - TAU]] {
-            let (dy, dx) = (pose[2] - PHASE - TAU * bin as f64 / 360.0).sin_cos();
+        for pose in [[2.25, 1.5, DEFAULT_PHASE], [2.2, 1.45, 0.3 - TAU]] {
+            let (dy, dx) = (pose[2] - DEFAULT_PHASE - TAU * bin as f64 / 360.0).sin_cos();
             let (extent, hit) = map.cast([pose[0], pose[1]], [dx, dy]);
             let plain = Ray {
                 blocked: false,
@@ -322,7 +322,7 @@ fn the_s50_lens_shifts_the_bearing_as_the_geometry_predicts() {
             .unwrap()
             .with_sensor(Sensor { range_min: 0.0, sector_time: 0.0, ..s50 });
         map.place(Placement::level([0.0; 3], 0.0));
-        let ray = map.ray(0, 0, [axis[0], axis[1], PHASE]);
+        let ray = map.ray(0, 0, [axis[0], axis[1], DEFAULT_PHASE]);
         near(ray.origin[0], axis[0] + lens_x);
         near(ray.origin[1], axis[1] + lens_y);
         near(ray.distance, measured);
@@ -355,7 +355,7 @@ fn a_ray_ends_on_the_first_occupied_face_from_the_lens() {
         .unwrap()
         .with_sensor(s50);
     for bin in 0..360 {
-        let ray = map.ray(0, bin, [2.3, 5.1, PHASE]);
+        let ray = map.ray(0, bin, [2.3, 5.1, DEFAULT_PHASE]);
         let dir = [ray.end[0] - ray.origin[0], ray.end[1] - ray.origin[1]];
         if ray.distance == 0.0 {
             continue;
@@ -456,7 +456,7 @@ fn beam_angle_is_the_closed_form() {
     for spin in spins() {
         for bin in TEST_BINS {
             let step = TAU / 360.0 - spin * 0.0007;
-            let expected = 0.0 - PHASE - TAU * bin as f64 / 360.0
+            let expected = 0.0 - DEFAULT_PHASE - TAU * bin as f64 / 360.0
                 + sensor.sector_step(bin) as f64 * step;
             assert_eq!(sensor.beam_angle(bin, spin), expected, "bin {bin} spin {spin}");
             assert!(sensor.beam_angle(bin, spin) < 0.0);
@@ -471,7 +471,7 @@ fn without_sector_time_the_angle_is_the_plain_bin_step() {
     let sensor = Sensor { sector_time: 0.0, ..with_sector([0.02, 0.12]) };
     for spin in spins() {
         for bin in TEST_BINS {
-            assert_eq!(sensor.beam_angle(bin, spin), -PHASE - TAU * bin as f64 / 360.0);
+            assert_eq!(sensor.beam_angle(bin, spin), -DEFAULT_PHASE - TAU * bin as f64 / 360.0);
         }
     }
 }
@@ -806,7 +806,7 @@ fn skirting_changes_placement_but_not_the_laser_return() {
 fn a_ray_carries_the_height_of_its_lens_and_of_where_it_ends() {
     // A plain grid's beam is level at the lens's height.
     let at = Placement { scanner_z: 0.088, ..Placement::level([0.0; 3], 0.031) };
-    let ray = walled(false).sample(0, 0, [1.0, 2.5, PHASE], &at);
+    let ray = walled(false).sample(0, 0, [1.0, 2.5, DEFAULT_PHASE], &at);
     assert_eq!((ray.origin[2], ray.end[2]), (0.088, 0.088));
     // Nose down by 5 degrees over a mesh, the beam ahead meets the floor.
     let at = Placement { tilt: [0.0, 5.0_f64.to_radians()], ..at };

@@ -27,7 +27,7 @@ A session of a robot with an RK3308, such as the K10+, runs it in
   and virtualisation and says why something is impossible.
 - `crates/hypervisor-worker` (Apache-2.0): a separate program with no Unicorn and no
   GPL code. RAM at `0x4000_0000`, a GICv2 at `0x0800_0000` (the model of
-  `sweepersim-chip-allwinner-r16`), a PL011 at `0x0900_0000` (SPI 1), the virtual
+  `sweepersim-gic`), a PL011 at `0x0900_0000` (SPI 1), the virtual
   timer, the PSCI calls Linux makes to start its CPUs and to end, and a device
   tree it builds itself.
 

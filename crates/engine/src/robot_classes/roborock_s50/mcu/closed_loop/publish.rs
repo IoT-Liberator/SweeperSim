@@ -69,8 +69,10 @@ impl McuHalf {
                 if let Some(pair) = self.world.take_captured() {
                     rec.sample(&pair.physics, &pair.truth, &row);
                     let body = self.world.body.as_ref().expect("a moving body");
-                    let board = self.power.as_ref().zip(self.world.charging.as_ref());
-                    rec.power(row.ticks, body.duty, &self.world.motors, board, &self.chip);
+                    let board = self.power.as_ref().zip(self.world.charging.as_ref())
+                        .map(|(power, charging)| (power.supply(&self.chip), charging));
+                    let sense = self.world.motors.sense.map(crate::robot_classes::roborock_s50::wiring::code);
+                    rec.power(row.ticks, body.duty, &self.world.motors, sense, board);
                 }
             }
             self.world.publish_live(row);

@@ -20,7 +20,7 @@ mod spindle;
 pub(crate) use spindle::*;
 pub use beam::Beam;
 pub(crate) use cover::Cover;
-pub use sensor::{RangeNoise, Sensor, PHASE};
+pub use sensor::{RangeNoise, Sensor, DEFAULT_PHASE};
 pub use glass::Bend;
 use std::{f64::consts::TAU, sync::Arc};
 

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! How the S50's emulated chips are run: what a session or a command line chose.
+//! How a board's emulated chips are run: what a session or a command line chose.
 
 use crate::{processor::allwinner_r16::ApSpeed, scene::grid_boxes::MagneticField};
 use std::path::PathBuf;
 
 #[derive(Default)]
-pub(crate) struct Options {
+pub(crate) struct BoardRun {
     /// The scene as the chips' boards read it: a `lidar` command line.
     pub scene: String,
     /// The CPU emulator's library and the directory of its shim.

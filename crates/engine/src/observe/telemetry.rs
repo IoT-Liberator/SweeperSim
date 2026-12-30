@@ -43,6 +43,15 @@ enum Batch {
     Finish(Result<Vec<u8>, &'static str>),
 }
 
+/// What a board's power section sees of the station's supply.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Supply {
+    /// Rated voltage stands at the robot's contacts.
+    pub rated: bool,
+    /// The switch in front of the charger lets it through.
+    pub gate: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct Recorder {
     tx: SyncSender<Batch>,
@@ -180,15 +189,16 @@ impl Recorder {
         }
     }
 
-    /// Board-only companion to the selected live row. Use the same model
+    /// Board-only companion to the selected live row. `sense_codes` are the motor
+    /// currents as the board's converter reads them. Use the same model
     /// inputs that fed the motor and battery solvers, with no new conversion.
     pub(crate) fn power(
         &mut self,
         ticks: u64,
         duty: [f64; 2],
         motors: &crate::sensors::motors::Feedback,
-        board: Option<(&crate::robot_classes::roborock_s50::wiring::power::PowerSection, &crate::dock::Charging)>,
-        chip: &dyn crate::processor::Processor,
+        sense_codes: [u16; 5],
+        board: Option<(Supply, &crate::dock::Charging)>,
     ) {
         if !self.power_enabled || self.failure.is_some() {
             return;
@@ -204,7 +214,7 @@ impl Recorder {
             if let Some(scales) = model.current_ma {
                 flags |= CURRENTS;
                 for i in 0..5 {
-                    values[5 + i] = f64::from(crate::robot_classes::roborock_s50::wiring::code(motors.sense[i])) * scales[i] / 4096. / 1000.;
+                    values[5 + i] = f64::from(sense_codes[i]) * scales[i] / 4096. / 1000.;
                 }
                 if let Some(amps) = motors.winding_a {
                     flags |= WINDING;
@@ -213,12 +223,12 @@ impl Recorder {
                 values[11] = motors.load_ma / 1000.;
             }
         }
-        if let Some((board, charging)) = board {
+        if let Some((supply, charging)) = board {
             let b = &charging.battery;
             flags |= PACK
                 | u32::from(charging.seated) * SEATED
-                | u32::from(board.contact(chip)) * RATED
-                | u32::from(board.supply_on(chip)) * GATE
+                | u32::from(supply.rated) * RATED
+                | u32::from(supply.gate) * GATE
                 | u32::from(charging.pilot_active) * PILOT
                 | u32::from(b.detector_v.is_some()) * DETECTOR
                 | u32::from(b.cut) * CUT;

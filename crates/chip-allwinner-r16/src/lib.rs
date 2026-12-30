@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The Allwinner R16 outside its cores: peripheral registers, the GICv2 in
-//! [`Gic`], timers, the eMMC and two-wire controllers, the ARISC, and the
+//! [`Gic`](sweepersim_gic::Gic), timers, the eMMC and two-wire controllers, the ARISC, and the
 //! reading of boot images.
 //!
 //! The register behaviour is the one the OEM image was validated against. It
@@ -20,7 +20,6 @@ pub mod arisc;
 pub mod axp;
 pub mod compass;
 pub mod disk;
-mod gic;
 pub mod image;
 pub mod mmc;
 #[cfg(test)]
@@ -28,7 +27,7 @@ mod testing;
 pub mod timer;
 pub mod twi;
 
-pub use gic::Gic;
+use sweepersim_gic::Gic;
 
 const GIC_BASE: u32 = 0x01c8_1000;
 const UART_BASE: u32 = 0x01c2_8000;
@@ -685,45 +684,6 @@ mod tests {
         gic.write(0, 1);
         gic.write(0x1000, 1);
         gic
-    }
-
-    #[test]
-    fn highest_irq_survives_acknowledge_and_eoi() {
-        let mut gic = enabled_gic();
-        gic.line(159, true);
-        assert_eq!(gic.best(), SPURIOUS);
-        gic.write(0x110, 1 << 31);
-        assert_eq!(gic.read(0x210), 1 << 31);
-        assert_eq!(gic.read(0x101c), 159);
-        assert_eq!(gic.read(0x100c), 159);
-        assert_eq!(gic.read(0x210), 0);
-        assert_eq!(gic.read(0x310), 1 << 31);
-        assert!(gic.pending_active(159));
-        gic.line(1, true);
-        assert_eq!(gic.best(), SPURIOUS);
-        gic.write(0x1010, 1023);
-        assert_eq!(gic.best(), SPURIOUS);
-        gic.write(0x1010, 159);
-        assert!(!gic.pending_active(159));
-        assert_eq!(gic.best(), 1);
-    }
-
-    #[test]
-    fn priority_mask_ties_and_set_clear_aliases() {
-        let mut gic = enabled_gic();
-        gic.write(0x110, 3);
-        gic.write(0x210, 3);
-        gic.write(0x480, 0x0000_2020);
-        assert_eq!(gic.best(), 128);
-        gic.write(0x1004, 0x20);
-        assert_eq!(gic.best(), SPURIOUS);
-        gic.write(0x480, 0x0000_1020);
-        assert_eq!(gic.best(), 129);
-        gic.write(0x190, 2);
-        assert_eq!(gic.read(0x110), 1);
-        gic.write(0x290, 1);
-        assert_eq!(gic.read(0x210), 2);
-        assert_eq!(gic.best(), SPURIOUS);
     }
 
     #[test]

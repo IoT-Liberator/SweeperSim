@@ -4,6 +4,7 @@
 //! the two. [`class_of`] chooses the class by the board a description names; a
 //! session drives the robot it opens through [`RunningRobot`].
 
+mod board_run;
 mod custom;
 mod image_lock;
 pub(crate) mod library;
@@ -15,6 +16,7 @@ mod switchbot_k10_plus;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use board_run::BoardRun;
 pub(crate) use library::clock as library_clock;
 
 /// The buttons of a session whose one processor runs its own image: the keys
@@ -27,7 +29,7 @@ use crate::{
     processor::{Inspect, Inspected},
     description::Robot,
     session::{
-        Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, RobotCommand, SceneState, SessionError, SlotId, SlotImage,
+        Capabilities, Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, RobotCommand, SceneState, SessionError, SlotId, SlotImage,
         StampTiming, VirtualTime,
     },
 };
@@ -99,7 +101,7 @@ pub(crate) struct Setup {
 pub(crate) enum ClassOptions {
     #[default]
     None,
-    RoborockS50(roborock_s50::Options),
+    EmulatedPair(BoardRun),
 }
 
 impl Setup {
@@ -243,6 +245,13 @@ pub(crate) fn no_link(_: &Robot) -> Option<CommandLink> {
     None
 }
 
+/// The sessions of a board's emulated Linux processor and MCU: what they
+/// implement, with both chips or with the MCU alone.
+pub(crate) struct EmulatedPair {
+    pub capabilities: fn(&Robot, Option<VirtualTime>) -> Capabilities,
+    pub motion_alone: fn(&Robot, &SlotImage, bool) -> Capabilities,
+}
+
 /// What the program knows of a model: the one place that chooses by a board.
 pub(crate) struct Class {
     /// The `sim:board` of its descriptions.
@@ -258,6 +267,10 @@ pub(crate) struct Class {
     pub open: fn(Setup) -> Result<Box<dyn RunningRobot>, String>,
     /// The command link of a robot of this description, if it has one.
     pub link: fn(&Robot) -> Option<CommandLink>,
+    /// The names of the channels its pin rows number from 1, for this robot.
+    pub pin_channels: fn(&Robot) -> Vec<String>,
+    /// For a board whose Linux processor and MCU are both emulated here.
+    pub pair: Option<&'static EmulatedPair>,
 }
 
 const CLASSES: [&Class; 4] =
@@ -267,4 +280,10 @@ const CLASSES: [&Class; 4] =
 /// libraries.
 pub(crate) fn class_of(board: Option<&str>) -> &'static Class {
     CLASSES.into_iter().find(|class| Some(class.board) == board).unwrap_or(&custom::CLASS)
+}
+
+/// The emulated pair of `robot`'s board. Only one board has one; a robot of
+/// another, whose sessions of it are refused, is described with that one.
+pub(crate) fn emulated_pair(robot: &Robot) -> &'static EmulatedPair {
+    class_of(robot.board.as_deref()).pair.unwrap_or(&roborock_s50::PAIR)
 }

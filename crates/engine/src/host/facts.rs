@@ -170,7 +170,7 @@ pub(super) fn commands(robot: &Robot) -> &'static [RobotCommand] {
 pub(super) fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
     if crate::description::board_wired(robot) && robot.topology() == Topology::Distributed {
-        let emulated = emulated_for(&board_slots(robot), None);
+        let emulated = (emulated_pair(robot).capabilities)(robot, None);
         native.channels.extend(emulated.channels);
         native.signals.extend(emulated.signals);
     }

@@ -280,6 +280,8 @@
       </sensor>
       <sensor name="lds" type="lidar">
         <pose>0.01 0 0.083 0 0 0</pose>
+        <!-- Where bin 0 points, degrees clockwise from forward. Not measured on this scanner: the S50's value, taken over. The module's own angle zero is zero= on its circuit. -->
+        <sim:phase_deg>98.4</sim:phase_deg>
         <sim:lens_offset>0.01792 90</sim:lens_offset>
         <sim:receiver_xy>0.012 0.014</sim:receiver_xy>
         <sim:cap_radius>0.0327</sim:cap_radius>

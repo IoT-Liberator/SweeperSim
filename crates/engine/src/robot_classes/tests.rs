@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use super::roborock_s50::Options;
+use super::BoardRun;
 use crate::{
     library_runner::engine::LibrarySet, scene::command::SceneSpec,
     description::ImageKind,
@@ -44,15 +44,15 @@ fn setup(processors: Processors) -> Setup {
         map_request: Default::default(),
         pace: Pace::Maximum,
         scheduled: Vec::new(),
-        options: ClassOptions::RoborockS50(options()),
+        options: ClassOptions::EmulatedPair(options()),
     }
 }
 
 /// Emulated chips with nothing to run them on: the scene only.
-fn options() -> Options {
+fn options() -> BoardRun {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
-    Options { scene: format!("lidar 80 60 0.05 2 1.5 0 {grid}"), ..Default::default() }
+    BoardRun { scene: format!("lidar 80 60 0.05 2 1.5 0 {grid}"), ..Default::default() }
 }
 
 /// `model` with one test library as the whole robot.
