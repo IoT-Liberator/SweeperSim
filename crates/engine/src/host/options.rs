@@ -43,8 +43,10 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
     let native = config.mode() == Some(RunMode::FirmwareLibraries);
     // Why an option of the Linux processor has nothing to act on.
     let no_linux = match robot.topology() {
-        Topology::Direct => Some("this robot takes no option of the S50's board"),
-        Topology::Distributed if config.slots.len() == 1 => Some("the MCU alone takes no option of the Linux processor"),
+        Topology::Direct => Some(format!("{} takes no option of a board with two processors", robot.title())),
+        Topology::Distributed if config.slots.len() == 1 => {
+            Some("the MCU alone takes no option of the Linux processor".to_string())
+        }
         _ => None,
     };
     match unused {

@@ -194,6 +194,7 @@ impl AppSession {
         let feed = Feed::new(
             capabilities.signals.iter().map(|signal| signal.id.0.as_str()),
             capabilities.channels.iter().map(|channel| channel.id.0.as_str()),
+            crate::description::lanes(&robot_description.processors),
         );
         let readouts = session.published();
         readouts.posted.keep();

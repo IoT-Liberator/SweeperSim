@@ -202,6 +202,9 @@ pub struct EventEntry {
     pub stamp: Stamp,
     pub timing: StampTiming,
     pub local: Option<LocalTicks>,
+    /// The slot of the processor the event came out of; none for what no
+    /// processor did.
+    pub slot: Option<SlotId>,
     pub event: Event,
 }
 

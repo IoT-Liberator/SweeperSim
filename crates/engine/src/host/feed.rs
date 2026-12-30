@@ -80,6 +80,8 @@ pub(super) struct Feed {
     marks: Drawn<MarkRow>,
     console: Drawn<ConsoleRow>,
     pub(super) names: Names,
+    /// The robot's processor slots, as its catalog lists them.
+    slots: Vec<String>,
 }
 
 fn fault_id(kind: FaultKind) -> u32 {
@@ -99,7 +101,7 @@ fn loss_id(source: DropSource) -> u32 {
     }
 }
 
-fn mark(entry: &EventEntry, names: &mut Names) -> Option<MarkRow> {
+fn mark(entry: &EventEntry, names: &mut Names, slots: &[String]) -> Option<MarkRow> {
     let (kind, id, value) = match &entry.event {
         Event::State(SessionState::Running) => (MARK_RUNNING, 0, 0.0),
         Event::State(SessionState::Paused) => (MARK_PAUSED, 0, 0.0),
@@ -113,7 +115,10 @@ fn mark(entry: &EventEntry, names: &mut Names) -> Option<MarkRow> {
         Event::Channel { id, value: ChannelValue::Digital(down) } if id.0.starts_with("panel.key.") => {
             (MARK_KEY, names.id(CHANNEL_NAMES, &id.0), f64::from(u8::from(*down)))
         }
-        Event::Fault { kind, .. } => (MARK_FAULT, fault_id(*kind), 0.0),
+        Event::Fault { slot, kind, .. } => {
+            let number = slot.as_ref().map_or(0, |slot| processor_number(slots, &slot.0));
+            (MARK_FAULT, fault_id(*kind), f64::from(number))
+        }
         Event::InjectionApplied(id) => (MARK_INPUT, id.0.get() as u32, 0.0),
         Event::Loss { source, count, .. } => (MARK_LOSS, loss_id(*source), *count as f64),
         _ => return None,
@@ -137,8 +142,10 @@ fn console(ns: u64, channel: u32, line: &[u8], rows: &mut History<ConsoleRow>) {
 }
 
 impl Feed {
-    /// With the names the session declares.
-    pub(super) fn new<'a>(signals: impl Iterator<Item = &'a str>, channels: impl Iterator<Item = &'a str>) -> Self {
+    /// With the names the session declares and the robot's processor slots.
+    pub(super) fn new<'a>(
+        signals: impl Iterator<Item = &'a str>, channels: impl Iterator<Item = &'a str>, slots: Vec<String>,
+    ) -> Self {
         let mut names = Names::new();
         signals.for_each(|name| {
             names.id(SIGNAL_NAMES, name);
@@ -154,6 +161,7 @@ impl Feed {
             marks: Drawn::new(),
             console: Drawn::new(),
             names,
+            slots,
         }
     }
 
@@ -205,9 +213,9 @@ impl Feed {
     }
 
     pub(super) fn marks(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [MarkRow]) -> Option<Taken> {
-        let names = &mut self.names;
+        let (names, slots) = (&mut self.names, &self.slots);
         self.marks.pull(store, |entry, rows| {
-            if let Some(row) = mark(entry, names) {
+            if let Some(row) = mark(entry, names, slots) {
                 rows.push(row);
             }
         });
@@ -247,9 +255,10 @@ mod tests {
             stamp: Stamp { time: VirtualTime(5), order: 0 },
             timing: Default::default(),
             local: None,
+            slot: None,
             event: Event::Loss { source: DropSource::Recorder, channel: None, count: 3 },
         };
-        let row = mark(&entry, &mut Names::new()).expect("a mark");
+        let row = mark(&entry, &mut Names::new(), &[]).expect("a mark");
         assert_eq!((row.ns, row.kind, row.id), (5, 9, 1));
         assert!((row.value - 3.0).abs() < 0.5);
     }

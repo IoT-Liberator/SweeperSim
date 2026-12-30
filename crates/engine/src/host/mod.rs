@@ -39,6 +39,7 @@ pub use scene_files::{check_scene_geometry, scene_berth, scene_station};
 pub use event_file::{verdict, Closing, EventFile, WRITTEN_EVENT_BYTES};
 pub use history::Taken;
 pub use rows::*;
+pub(crate) use rows::processor_number;
 pub(crate) use posted::{MapGrid, MapRead, Posted};
 pub(crate) use crate::robot_classes::MapRequest;
 pub(crate) use session_loop::Manner;
@@ -308,7 +309,10 @@ impl EngineHost {
         let (board_view, without_stand_in) = (config.board.board_access, config.board.without_stand_in);
         let (capabilities, backend) = if alone {
             let image = &config.slots[&SlotId(names[1].clone())];
-            ((emulated_pair(&robot).motion_alone)(&robot, image, !without_stand_in), "emulated")
+            let Some(pair) = emulated_pair(&robot) else {
+                return unsupported("create", crate::description::board_refusal());
+            };
+            ((pair.motion_alone)(&robot, image, !without_stand_in), "emulated")
         } else {
             (images_for(config, &robot), "robot")
         };
@@ -370,7 +374,10 @@ impl EngineHost {
         let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
         options::check(&robot, config)?;
-        let mut capabilities = (emulated_pair(&robot).capabilities)(&robot, config.board.start_press_at);
+        let Some(pair) = emulated_pair(&robot) else {
+            return unsupported("create", crate::description::board_refusal());
+        };
+        let mut capabilities = (pair.capabilities)(&robot, config.board.start_press_at);
         if config.board.board_access {
             capabilities.deadlines = DeadlineSupport::Any { resolution: VirtualDuration(500_000) };
         }
@@ -608,4 +615,6 @@ impl SessionHost for EngineHost {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod two_of_a_kind;
 

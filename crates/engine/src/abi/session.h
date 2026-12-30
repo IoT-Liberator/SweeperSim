@@ -65,6 +65,9 @@ typedef struct sweepersim_session sweepersim_session;
    main_brush (null without one, or under an attached mop that covers it:
    position, width, rpm), side_brushes (position, sweep_radius, rpm_normal,
    rpm_wall_follow) and drive_limits ([m/s, rad/s], or null).
+   A processor's number, where a row gives one, is 1 + its place in its
+   robot's "processors"; 0 where no processor is meant. The names of channels
+   begin with the processor's slot.
    A processor slot: slot, role (navigation, motion or both), chip, core and
    linux (each null where unknown), and images: the forms its image comes in,
    each with files (flash, boot_directory, kernel, flash_image; the first is
@@ -189,8 +192,8 @@ typedef struct {
 #define SWEEPERSIM_MARK_KEY 6u /* id: the key's channel; value: 1 down or
     taken by the firmware, 0 up or not taken */
 #define SWEEPERSIM_MARK_FAULT 7u /* a processor's fault; id: 0 processor, 1
-    kernel panic, 2 watchdog reset, 3 reset; the console channel "engine" says
-    why */
+    kernel panic, 2 watchdog reset, 3 reset; value: the processor's number; the
+    console channel "engine" says why */
 #define SWEEPERSIM_MARK_INPUT 8u /* an input took effect; id: which of the
     inputs given to the run, counted from 1 */
 #define SWEEPERSIM_MARK_LOSS 9u /* events were lost; value: how many; id: 0
@@ -441,7 +444,7 @@ typedef struct {
         was not listening: the link's, the service console's */
     uint64_t resets;             /* asked for by its firmware */
     uint32_t flags, hclk_hz;     /* hclk_hz: the clock its firmware set */
-    uint32_t tick_hz, reserved;
+    uint32_t tick_hz, processor; /* the chip's number */
     double lamp_pct, lamps_pct[4]; /* brightness, percent; -1 where nothing
         drives it */
     double pose[3];      /* where it stands: x, y and heading */
@@ -464,7 +467,8 @@ typedef struct {
 #define SWEEPERSIM_READ_REPORTS 20u
 typedef struct {
     uint64_t ns;
-    uint32_t ms, reserved; /* its own millisecond */
+    uint32_t ms; /* its own millisecond */
+    uint32_t processor;    /* the number of the chip that made it */
     int32_t wheels[2];     /* encoder counts, left and right */
     double accel[3], gyro[3], attitude[4]; /* m/s2, rad/s, x y z w */
     double filtered_counts; /* the firmware's filtered mean of the counts */

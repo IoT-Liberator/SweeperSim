@@ -60,7 +60,7 @@ fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption]
 
 fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
     if !matches!(setup.options, ClassOptions::None) {
-        return Err("this robot takes no option of the S50's board".into());
+        return Err(format!("{} takes no option of a board with two processors", setup.robot().title()));
     }
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),

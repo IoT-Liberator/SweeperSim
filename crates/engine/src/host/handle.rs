@@ -14,6 +14,7 @@ use crate::waits::Watch;
 use crate::messages::Message;
 use crate::observe::{readouts::Readouts, telemetry::Recorder};
 use crate::processor::{Inspect, Inspected};
+use crate::robot_classes::Happening;
 use crate::session::*;
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -212,7 +213,12 @@ impl Shared {
     }
 
     pub(crate) fn emit(&self, time: VirtualTime, timing: StampTiming, local: Option<LocalTicks>, event: Event) {
-        self.store().push(time, timing, local, event);
+        self.emit_told(Happening { time, timing, local, slot: None, event });
+    }
+
+    /// [`emit`](Self::emit), as a robot told it.
+    pub(crate) fn emit_told(&self, happening: Happening) {
+        self.store().push(happening);
     }
 
     /// The backend loaded and holds at time zero.

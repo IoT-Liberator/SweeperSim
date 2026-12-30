@@ -4,6 +4,14 @@
 
 use super::*;
 
+impl Robot {
+    /// What it is called: the registry's title of a built-in model, else the
+    /// model's name.
+    pub(crate) fn title(&self) -> &str {
+        sweepersim_robot_catalog::ROBOTS.iter().find(|r| r.name == self.name).map_or(&self.name, |r| r.title)
+    }
+}
+
 /// The robot models embedded in the executable: canonical id (the SDF model
 /// name) and text, in the order of `robots/registry.tsv`. Selected by id,
 /// ignoring case and hyphen/underscore.
