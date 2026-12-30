@@ -370,7 +370,7 @@ impl Screen {
                     }
                 };
                 let (mcu, linux) = screen.domains()?;
-                let end = screen.cursor.follow(&screen.root, &screen.sim)?;
+                let end = screen.analyzer_cursor.follow(&screen.root, &screen.sim)?;
                 let csv = screen.sim.csv(scans, mcu, linux, end);
                 screen.off_thread(
                     move || std::fs::write(path, csv()),

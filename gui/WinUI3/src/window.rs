@@ -155,7 +155,7 @@ fn redraw() -> Result<()> {
             s.signals.clone(),
             s.detail.clone(),
             !s.beside_column(),
-            s.detached_plot(),
+            s.analyzer_window_plot(),
             s.comparing()?
                 .then(|| (s.compare.clone(), s.compare_legend.clone())),
             s.map_window_plots(),
@@ -282,7 +282,7 @@ fn tick() -> Result<()> {
         redraw()?;
     } else {
         if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
-            s.close_panels();
+            s.close_tool_windows();
             s.close_map_windows();
             s.timer.Stop()?;
             // The session is over and its files are closed.
@@ -464,14 +464,14 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         detail,
         told: Default::default(),
         layer_help: Default::default(),
-        scale: (0., 0.02),
+        analyzer_range: (0., 0.02),
         bus: default_row(),
-        cursor: Default::default(),
+        analyzer_cursor: Default::default(),
         lanes: Vec::new(),
         setup: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
-        history: u64::MAX,
+        physics_tick: u64::MAX,
         scene_view: SceneView::opening(),
         map_windows: Default::default(),
         compare_legend,
@@ -573,7 +573,7 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
         .Append(&signals.native_grid())?;
     signals.on_draw(|p| {
         let _ = access(|s| {
-            s.scope(p);
+            s.draw_analyzer(p);
             Ok(())
         });
     });

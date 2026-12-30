@@ -139,15 +139,15 @@ impl Screen {
                 && self.stage.variation > 500 =>
             {
                 self.click("InspectWindow")?;
-                self.click("ScopeWindow")?;
+                self.click("AnalyzerWindow")?;
                 self.click("Label")?;
                 self.shown = self.stage.frames;
             }
             15 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
-                if self.detached_plot().is_none() || self.inspector.is_none() {
+                if self.analyzer_window_plot().is_none() || self.inspector.is_none() {
                     return Err(fail("Detached windows did not open"));
                 }
-                self.close_panels();
+                self.close_tool_windows();
                 self.click("Focus")?;
             }
             16 if !s.running() => {

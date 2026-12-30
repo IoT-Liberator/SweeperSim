@@ -18,6 +18,7 @@ mod stage;
 mod tool_windows;
 mod window;
 use crate::panels::{MODEL, PHYSICS};
+use crate::tool_windows::Tool;
 use crate::window::{build, density, filled, set_icon};
 use naui_core::{Color, Painter, Point, Rect};
 use naui_windows::{Canvas, Ui, Window};
@@ -68,8 +69,8 @@ pub(crate) fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
 }
 pub(crate) struct Screen {
     pub(crate) ui: Ui,
-    pub(crate) inspector: Option<tool_windows::Detached>,
-    pub(crate) analyzer: Option<tool_windows::Detached>,
+    pub(crate) inspector: Option<tool_windows::ToolWindow>,
+    pub(crate) analyzer: Option<tool_windows::ToolWindow>,
     pub(crate) win: Window,
     pub(crate) root: Grid,
     pub(crate) canvas: Canvas,
@@ -91,17 +92,19 @@ pub(crate) struct Screen {
     pub(crate) told: RefCell<[String; 6]>,
     /// The layer switches' tooltips as they were last set.
     pub(crate) layer_help: RefCell<std::collections::HashMap<&'static str, String>>,
-    pub(crate) scale: (f64, f64),
+    /// The time the dock's analyzer shows: its end and its length, seconds.
+    pub(crate) analyzer_range: (f64, f64),
     pub(crate) bus: usize,
     /// Where the dock's analyzer stands.
-    pub(crate) cursor: dock::Cursor,
+    pub(crate) analyzer_cursor: dock::AnalyzerCursor,
     pub(crate) lanes: Vec<sweepersim_gui_shared::timeline::Lane>,
     /// The settings page's choices and the picker lines last drawn.
     pub(crate) setup: RefCell<Option<sweepersim_gui_shared::setup::Setup>>,
     pub(crate) setup_options: RefCell<[(String, Vec<String>); 3]>,
     /// The house last seen on the settings page.
     pub(crate) setup_house: std::cell::Cell<usize>,
-    pub(crate) history: u64,
+    /// The tick the physics history is shown at; `u64::MAX` for the newest.
+    pub(crate) physics_tick: u64,
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
     pub(crate) refresh: Instant,
@@ -246,7 +249,7 @@ impl Screen {
                 self.problem.clear();
             }
             "InspectWindow" | "FullCpu" | "ModelInspect" => {
-                self.open_panel(false)?;
+                self.open_tool_window(Tool::Inspector)?;
                 if let Some(panel) = &self.inspector {
                     panel.choose_inspector(choices::inspector_page(match cmd {
                         "FullCpu" => "processors",
@@ -260,7 +263,7 @@ impl Screen {
             "Viewer" => self.open_viewer(),
             "StandingOpen" => self.open_chooser()?,
             "StandingRobot" => self.click("Settings")?,
-            "ScopeWindow" => self.open_panel(true)?,
+            "AnalyzerWindow" => self.open_tool_window(Tool::Analyzer)?,
             "KeyStart" => self.sim.key(PanelKey::Start),
             "KeyDock" => self.sim.key(PanelKey::Dock),
             "KeySpot" => self.sim.key(PanelKey::Spot),
@@ -277,10 +280,10 @@ impl Screen {
                     input.SetText(&HSTRING::new())?;
                 }
             }
-            "Live" => self.cursor.live(&self.root)?,
+            "Live" => self.analyzer_cursor.live(&self.root)?,
             "Previous" | "Next" => {
                 let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
-                self.cursor
+                self.analyzer_cursor
                     .step(&self.root, &self.sim, span, cmd == "Next")?;
             }
             "LinuxFollow" => self.followed[0] = dock::Followed::START,
@@ -389,7 +392,7 @@ impl Screen {
         self.refresh = Instant::now();
         self.shown_run = Stands::of(&self.sim);
         self.update_panels()?;
-        self.refresh_panels()?;
+        self.refresh_tool_windows()?;
         self.refresh_map_windows()?;
         self.block("Notice", &self.warning())?;
         self.show("Notice", !self.warning().is_empty())?;

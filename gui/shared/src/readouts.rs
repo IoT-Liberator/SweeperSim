@@ -191,7 +191,7 @@ impl Session {
                 .is_some_and(|age| age <= 500_000_000)
         })
     }
-    pub fn scope_summary(&self, laser: bool) -> String {
+    pub fn map_window_summary(&self, laser: bool) -> String {
         if laser {
             return format!(
                 "{} rpm   ·   {}",

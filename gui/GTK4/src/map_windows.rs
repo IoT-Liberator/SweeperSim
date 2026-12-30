@@ -13,9 +13,9 @@ use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
 use sweepersim_gui_shared::scene_view::{SceneView, MAP_OVER_REFERENCE};
 use sweepersim_gui_shared::strings as s;
 
-/// The map choice and the scope windows, in the scene's options; returns what
+/// The map choice and the buttons of the map and LiDAR windows, in the scene's options; returns what
 /// of them shows the robot's own map.
-pub(crate) fn scope_controls(
+pub(crate) fn map_window_controls(
     state: &Shared,
     win: &adw::ApplicationWindow,
     extra: &gtk::Box,
@@ -24,22 +24,23 @@ pub(crate) fn scope_controls(
     let maps: Vec<&str> = maps.iter().map(String::as_str).collect();
     let mode = combo(state, &maps, 0, |s, i| s.view.map = i);
     extra.append(&mode);
-    let scopes = bx(H, 6);
-    let [map, _] = [(&s::map_window(), false), (&s::map_scope(), true)].map(|(name, laser)| {
-        let b = scope_button(state, win, name, laser);
-        b.set_hexpand(true);
-        scopes.append(&b);
-        b
-    });
-    extra.append(&scopes);
+    let windows = bx(H, 6);
+    let [map, _] =
+        [(&s::map_window(), false), (&s::map_scope(), true)].map(|(name, lidar_scope)| {
+            let b = map_window_button(state, win, name, lidar_scope);
+            b.set_hexpand(true);
+            windows.append(&b);
+            b
+        });
+    extra.append(&windows);
     [mode.upcast(), map.upcast()]
 }
 
-pub fn scope_button(
+pub fn map_window_button(
     st: &Shared,
     win: &adw::ApplicationWindow,
     name: &str,
-    laser: bool,
+    lidar_scope: bool,
 ) -> gtk::Button {
     let name = name.to_owned();
     let win = win.downgrade();
@@ -61,15 +62,15 @@ pub fn scope_button(
         window.set(Some(&w));
         let content = bx(V, 3);
         let bar = adw::HeaderBar::new();
-        let labels = if laser {
-            choices::scope_range_labels()
+        let labels = if lidar_scope {
+            choices::lidar_scope_range_labels()
         } else {
             choices::map_window_labels()
         };
         let modes: Vec<&str> = labels.iter().map(String::as_str).collect();
         let mode = gtk::DropDown::from_strings(&modes);
-        if laser {
-            mode.set_selected(choices::scope_range_index() as u32);
+        if lidar_scope {
+            mode.set_selected(choices::lidar_scope_range_index() as u32);
         }
         bar.set_title_widget(Some(&mode));
         content.append(&bar);
@@ -83,9 +84,9 @@ pub fn scope_button(
             let st = st.borrow();
             let Some(e) = st.run.as_ref() else { return };
             let (w, h) = (width as f64, height as f64);
-            if laser {
-                let range = choices::scope_ranges()[view.selected() as usize];
-                draw::laser(c, e, w, h, range);
+            if lidar_scope {
+                let range = choices::lidar_scope_ranges()[view.selected() as usize];
+                draw::lidar_scope(c, e, w, h, range);
             } else {
                 let shown = SceneView::of_map_window(view.selected() as usize);
                 draw::scene(c, e, shown, w, h, false);
@@ -108,13 +109,13 @@ pub fn scope_button(
                 let version = ui.version;
                 if let Some(e) = &mut ui.run {
                     let chosen = SceneView::of_map_window(mode.selected() as usize);
-                    if !laser && chosen.map == MAP_OVER_REFERENCE {
+                    if !lidar_scope && chosen.map == MAP_OVER_REFERENCE {
                         e.request_reference();
                     }
                     let shown = Some((version, mode.selected(), Shown::of(e)));
                     if drawn != shown {
                         drawn = shown;
-                        label.set_label(&e.scope_summary(laser));
+                        label.set_label(&e.map_window_summary(lidar_scope));
                         area.queue_draw();
                     }
                 }

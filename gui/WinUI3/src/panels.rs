@@ -306,11 +306,11 @@ impl Screen {
             },
         ))?;
         get::<AppBarButton>(&self.root, "Play")?.SetLabel(&HSTRING::from(title))?;
-        self.history = self
+        self.physics_tick = self
             .sim
             .history_tick(get::<Slider>(&self.root, "Seek")?.Value()? / 1000.);
         if joints {
-            self.block("Joints", &self.sim.report(0, self.history))?;
+            self.block("Joints", &self.sim.report(0, self.physics_tick))?;
         }
         if !joints {
             self.show_dock()?;

@@ -124,17 +124,20 @@ pub fn map_window_labels() -> Vec<String> {
     map_mode_labels().split_off(1)
 }
 /// What the LiDAR scope lists for its ranges.
-pub fn scope_range_labels() -> Vec<String> {
-    scope_ranges().iter().map(|m| format!("{m} m")).collect()
+pub fn lidar_scope_range_labels() -> Vec<String> {
+    lidar_scope_ranges()
+        .iter()
+        .map(|m| format!("{m} m"))
+        .collect()
 }
 /// The LiDAR scope's ranges in metres.
-pub fn scope_ranges() -> &'static [f64] {
+pub fn lidar_scope_ranges() -> &'static [f64] {
     &controls().scope_ranges_m
 }
 /// Which of them the scope opens with.
-pub fn scope_range_index() -> usize {
+pub fn lidar_scope_range_index() -> usize {
     let chosen = controls().scope_range_m;
-    let at = scope_ranges().iter().position(|&m| m == chosen);
+    let at = lidar_scope_ranges().iter().position(|&m| m == chosen);
     at.expect("data/controls.json: scope_range_m")
 }
 pub fn speed_labels() -> Vec<String> {
@@ -178,7 +181,7 @@ mod tests {
             ["1 ms", "5 ms", "20 ms", "100 ms", "1 s", "10 s"]
         );
         assert_eq!(map_mode_labels().len(), 4);
-        assert_eq!(scope_ranges()[scope_range_index()], 4.);
+        assert_eq!(lidar_scope_ranges()[lidar_scope_range_index()], 4.);
         assert!((zoom(0.01) - 0.25).abs() < 1e-9 && (zoom(100.) - 24.).abs() < 1e-9);
         assert_eq!(
             step_labels()[1..],

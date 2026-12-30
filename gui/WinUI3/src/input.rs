@@ -106,7 +106,7 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "Forget",
         "Apply",
         "InspectWindow",
-        "ScopeWindow",
+        "AnalyzerWindow",
         "PickScene",
         "PickRobot",
         "PickWhole",

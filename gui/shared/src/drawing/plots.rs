@@ -180,7 +180,7 @@ pub fn lane_at(lanes: &[Lane], h: f64, y: f64) -> Option<usize> {
 
 /// The scanner's current rays around the robot, which faces up, to `range`
 /// metres from the centre.
-pub fn laser(p: &mut impl Surface, s: &Session, w: f64, h: f64, range: f64) {
+pub fn lidar_scope(p: &mut impl Surface, s: &Session, w: f64, h: f64, range: f64) {
     let size = (w.min(h) * 0.46).max(1.);
     let scale = size / range;
     let (x, y) = (w * 0.5, h * 0.5);

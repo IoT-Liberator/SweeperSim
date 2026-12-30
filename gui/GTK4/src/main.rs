@@ -52,10 +52,14 @@ pub(crate) struct State {
     pub(crate) mesh: Display,
     pub(crate) preview: robot_model::Preview,
     pub(crate) step: u64,
-    pub(crate) cursor: u64,
-    pub(crate) plot_span: u64,
-    pub(crate) review: u64,
-    pub(crate) span: f64,
+    /// The tick the physics history is shown at; `u64::MAX` for the newest.
+    pub(crate) physics_tick: u64,
+    /// The ticks the physics graphs span.
+    pub(crate) physics_span: u64,
+    /// The tick the analyzer's cursor stands on; `u64::MAX` for the newest.
+    pub(crate) analyzer_cursor: u64,
+    /// The seconds the analyzer spans.
+    pub(crate) analyzer_span: f64,
     pub(crate) mcu: bool,
     pub(crate) linux: bool,
     pub(crate) bus: usize,
@@ -84,10 +88,10 @@ impl State {
             mesh: Display::default(),
             preview: Default::default(),
             step: sweepersim_gui_shared::choices::STEPS[3],
-            cursor: u64::MAX,
-            plot_span: physics::span_ticks(physics::default_span()),
-            review: u64::MAX,
-            span: 0.02,
+            physics_tick: u64::MAX,
+            physics_span: physics::span_ticks(physics::default_span()),
+            analyzer_cursor: u64::MAX,
+            analyzer_span: 0.02,
             mcu: true,
             linux: true,
             bus: channels::default_row(),
@@ -117,8 +121,8 @@ impl State {
         self.settings = cfg.repeat();
         self.mesh = Display::default();
         self.version += 1;
-        self.cursor = u64::MAX;
-        self.review = u64::MAX;
+        self.physics_tick = u64::MAX;
+        self.analyzer_cursor = u64::MAX;
         self.camera = Camera::default();
         self.preview.reset();
         self.drawn = 0;
@@ -207,7 +211,7 @@ impl State {
     pub(crate) fn poll(&mut self, dt: f64) {
         if let Some(e) = &mut self.run {
             e.poll();
-            e.refresh_view(self.view, self.cursor);
+            e.refresh_view(self.view, self.physics_tick);
             if self.inspector.is_some() && e.config.power {
                 let _ = e.electrical();
             }

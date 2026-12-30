@@ -126,7 +126,7 @@ pub(super) fn summary(p: &mut impl Surface, s: &Session, left: f64, right: f64, 
     if w <= 400. || s.map.is_empty() {
         return;
     }
-    let text = s.scope_summary(false);
+    let text = s.map_window_summary(false);
     let width = p.width(&text, 12.) + 14.;
     let lift = if left + width < right { 32. } else { 58. };
     p.plate((left, h - lift), width, 25., Overlay);

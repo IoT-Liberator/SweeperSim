@@ -973,7 +973,7 @@ fn the_maps_figures_are_written_once_and_clear_of_the_inset() {
         }
     }
     let s = mapped();
-    let summary = s.scope_summary(false);
+    let summary = s.map_window_summary(false);
     let (w, h) = (900., 600.);
     let written = |draw: &dyn Fn(&mut Texts)| {
         let mut drawn = Texts(Vec::new());

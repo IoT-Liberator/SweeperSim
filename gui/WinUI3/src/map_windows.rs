@@ -12,16 +12,16 @@ pub struct MapWindow {
     root: Grid,
     canvas: Canvas,
     /// The LiDAR scope, else the map.
-    laser: bool,
+    lidar_scope: bool,
 }
 
 impl MapWindow {
-    fn open(ui: &Ui, laser: bool) -> Result<Self> {
-        let (name, items, selected): (_, Vec<String>, _) = if laser {
+    fn open(ui: &Ui, lidar_scope: bool) -> Result<Self> {
+        let (name, items, selected): (_, Vec<String>, _) = if lidar_scope {
             (
                 s::map_scope(),
-                choices::scope_range_labels(),
-                choices::scope_range_index(),
+                choices::lidar_scope_range_labels(),
+                choices::lidar_scope_range_index(),
             )
         } else {
             (s::map_window(), choices::map_window_labels(), 0)
@@ -46,7 +46,7 @@ impl MapWindow {
             .Children()?
             .Append(&canvas.native_grid())?;
         canvas.on_draw(move |p| {
-            let _ = access(|s| s.draw_map_window(p, laser));
+            let _ = access(|s| s.draw_map_window(p, lidar_scope));
         });
         connect_picker(&root, "Choice")?;
         win.native_window().SetContent(&root)?;
@@ -56,7 +56,7 @@ impl MapWindow {
             win,
             root,
             canvas,
-            laser,
+            lidar_scope,
         })
     }
 
@@ -72,29 +72,29 @@ impl MapWindow {
 }
 
 impl Screen {
-    pub fn open_map_window(&mut self, laser: bool) -> Result<()> {
-        let held = &self.map_windows[usize::from(laser)];
+    pub fn open_map_window(&mut self, lidar_scope: bool) -> Result<()> {
+        let held = &self.map_windows[usize::from(lidar_scope)];
         if let Some(window) = held.as_ref().filter(|w| w.win.is_visible()) {
             window.win.show();
             return Ok(());
         }
-        let opened = MapWindow::open(&self.ui, laser)?;
+        let opened = MapWindow::open(&self.ui, lidar_scope)?;
         opened.set_theme(crate::remembered::theme(self.kept.appearance))?;
-        self.map_windows[usize::from(laser)] = Some(opened);
+        self.map_windows[usize::from(lidar_scope)] = Some(opened);
         self.refresh_map_windows()
     }
 
-    fn draw_map_window(&mut self, p: &mut Painter, laser: bool) -> Result<()> {
-        let Some(window) = &self.map_windows[usize::from(laser)] else {
+    fn draw_map_window(&mut self, p: &mut Painter, lidar_scope: bool) -> Result<()> {
+        let Some(window) = &self.map_windows[usize::from(lidar_scope)] else {
             return Ok(());
         };
         let chosen = window.selected()?;
         let (w, h) = (p.width(), p.height());
         let dark = self.dark();
         let canvas = &mut crate::scene_canvas::Fluent(p, dark);
-        if laser {
-            let range = choices::scope_ranges()[chosen];
-            sweepersim_gui_shared::drawing::laser(canvas, &self.sim, w, h, range);
+        if lidar_scope {
+            let range = choices::lidar_scope_ranges()[chosen];
+            sweepersim_gui_shared::drawing::lidar_scope(canvas, &self.sim, w, h, range);
         } else {
             let view = SceneView::of_map_window(chosen);
             sweepersim_gui_shared::drawing::scene(canvas, &self.sim, view, w, h, false);
@@ -111,10 +111,10 @@ impl Screen {
         }
         for window in self.map_windows.iter().flatten() {
             let chosen = SceneView::of_map_window(window.selected()?);
-            if !window.laser && chosen.map == MAP_OVER_REFERENCE {
+            if !window.lidar_scope && chosen.map == MAP_OVER_REFERENCE {
                 self.sim.request_reference();
             }
-            let text = HSTRING::from(self.sim.scope_summary(window.laser));
+            let text = HSTRING::from(self.sim.map_window_summary(window.lidar_scope));
             let view = get::<TextBlock>(&window.root, "Summary")?;
             if view.Text()? != text {
                 view.SetText(&text)?;

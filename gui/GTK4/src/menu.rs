@@ -304,7 +304,7 @@ fn export_actions(actions: &Actions, st: &Shared) {
                             let s = state.borrow();
                             s.run
                                 .as_ref()
-                                .map(|e| e.csv(rays, s.mcu, s.linux, s.review))
+                                .map(|e| e.csv(rays, s.mcu, s.linux, s.analyzer_cursor))
                         };
                         let Some(csv) = csv else { return };
                         let state = state.clone();

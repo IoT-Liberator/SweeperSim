@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main window: its pages and what the timer refreshes in them.
 use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
-use crate::map_windows::scope_controls;
+use crate::map_windows::map_window_controls;
 use crate::mcu_page::{focus_page, Focus};
 use crate::menu::{menu, PartsMenu};
 use crate::model_page::{model_page, ModelPage};
@@ -58,7 +58,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, check: Option<String
     let pane = scene_view(&state, &win, pages);
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
-    let maps = scope_controls(&state, &win, &pane.extra);
+    let maps = map_window_controls(&state, &win, &pane.extra);
     let joints = joints_card(&card.details);
     let column = scroll(&card.details);
     let sidebar = column_split(&pane.card);
@@ -577,7 +577,7 @@ impl Ui {
             );
             twin.update_property(&[gtk::accessible::Property::Label(&e.sensor_summary())]);
             if self.joints.0.is_visible() {
-                self.joints.1.set_label(&e.report(0, s.cursor));
+                self.joints.1.set_label(&e.report(0, s.physics_tick));
             }
             title.set_label(&e.column_title());
             self.focus.show(e, s.bus);
@@ -609,10 +609,10 @@ impl Ui {
             }
             log_file.set_visible(e.log_file().is_some());
             typing.set_sensitive(e.takes_input());
-            cursor.set_label(&e.cursor_time(s.review));
+            cursor.set_label(&e.cursor_time(s.analyzer_cursor));
             if bytes.is_mapped() {
                 // The newest come first.
-                let table = e.bytes(s.review, s.lane, s.mcu, s.linux);
+                let table = e.bytes(s.analyzer_cursor, s.lane, s.mcu, s.linux);
                 columns.set_label(&table.header);
                 shown.set_label(&format!("{} / {}", table.shown, table.total));
                 update_text(bytes, &table.rows);
