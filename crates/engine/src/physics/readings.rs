@@ -96,6 +96,16 @@ pub(super) fn wall_level(response: &description::WallResponse, distance: Option<
     f64::from(wall_code(response, distance)) / 4096.
 }
 
+/// One floor sensor's beam.
+pub(super) struct FloorRay {
+    /// Position and viewing direction in the model frame about the axle.
+    pub(super) at: [f64; 3],
+    pub(super) look: [f64; 3],
+    pub(super) range: f64,
+    /// The range beyond which there is no floor.
+    pub(super) threshold: f64,
+}
+
 /// Where the robot's sensors sit, from its model. Positions are relative
 /// to the axle midpoint on the floor, in the body frame.
 pub(super) struct Fit {
@@ -109,9 +119,8 @@ pub(super) struct Fit {
     pub(super) pitch: [f64; 2],
     pub(super) imu: [f64; 3],
     pub(super) scanner: [f64; 3],
-    /// The floor sensors in the description's order: position, viewing
-    /// direction, range and the range beyond which there is no floor.
-    pub(super) floor: Vec<([f64; 3], [f64; 3], f64, f64)>,
+    /// The floor sensors in the description's order.
+    pub(super) floor: Vec<FloorRay>,
     pub(super) bumper_trigger: f64,
     pub(super) wheel_drop: [f64; 2],
     pub(super) lds_cap: Option<f64>,
@@ -193,7 +202,7 @@ impl Fit {
             .map(|s| {
                 let (position, look) = place(s);
                 let range = s.lidar.map_or(0.1, |l| l.range[1]);
-                (position, look, range, s.threshold.unwrap_or(range))
+                FloorRay { at: position, look, range, threshold: s.threshold.unwrap_or(range) }
             })
             .collect();
         Self {
@@ -292,8 +301,8 @@ pub(super) fn levels(fit: &Fit, r: &Reading) -> (u8, u8) {
         switches |= u8::from(pressed && y <= CENTRE_BAND) << 1;
     }
     let mut missing = 0;
-    for (i, (.., threshold)) in fit.floor.iter().enumerate() {
-        missing |= u8::from(r.floor[i] > *threshold) << i;
+    for (i, sensor) in fit.floor.iter().enumerate() {
+        missing |= u8::from(r.floor[i] > sensor.threshold) << i;
     }
     (switches, missing)
 }

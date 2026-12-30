@@ -73,10 +73,10 @@ impl Worker {
 
     /// The floor sensors, from the levels before and after the step.
     pub(super) fn floor_events(&mut self, now: u64, before: &Reading, after: &Reading, [m0, m1]: [u8; 2], events: &mut Vec<Event>) {
-        for (sensor, (.., threshold)) in self.fit.floor.iter().enumerate() {
+        for (sensor, ray) in self.fit.floor.iter().enumerate() {
             let bit = 1 << sensor;
             let mut level = self.missing & bit;
-            let mid = crossing(now, before.floor[sensor], after.floor[sensor], *threshold);
+            let mid = crossing(now, before.floor[sensor], after.floor[sensor], ray.threshold);
             for (tick, want) in [(now, m0 & bit), (mid, m1 & bit)] {
                 if want != level {
                     level = want;
