@@ -57,7 +57,7 @@ pub const SERIAL_PORTS: u32 = 3;
 /// PH0, where PWM0 comes out.
 const PH0: u32 = 7 * 32;
 /// The chip's counter, which its parts are timed by.
-const TICKS_PER_SECOND: u64 = 24_000_000;
+pub const TICKS_PER_SECOND: u64 = 24_000_000;
 /// The chip's two-wire buses, `TWI0` to `TWI2`.
 pub const BUSES: u8 = 3;
 const CCU_BASE: u32 = 0x01c2_0000;
@@ -92,6 +92,24 @@ pub fn point(name: &str) -> Option<u32> {
     let bank = u32::from(pin.next()?).checked_sub(u32::from('A')).filter(|bank| BANKS.contains(bank))?;
     let number: u32 = pin.as_str().parse().ok().filter(|&n| n < 32)?;
     Some(bank * 32 + number)
+}
+
+/// What the guest has just read the last byte of from a wired part.
+#[derive(Debug, PartialEq)]
+pub struct Measured {
+    /// The part's number in the wiring.
+    pub circuit: u8,
+    /// How it measured.
+    pub meta: u8,
+    pub data: [u8; 6],
+}
+
+/// A TWI interrupt the guest has acknowledged.
+pub struct TwiAck {
+    pub bus: u8,
+    pub status: u8,
+    /// The byte in the data register.
+    pub byte: u8,
 }
 
 /// AP MMIO at absolute physical addresses. The board owns both ends of the
@@ -215,13 +233,12 @@ impl DeviceIo {
 
     /// Called only after the guest fetched a DATA byte. No extra reads,
     /// latching, conversions, acknowledgements or clock advancement.
-    /// The wiring number of the part, how it measured and what was read.
-    pub fn completed_read(&mut self, addr: u32, result: u32) -> Option<(u8, u8, [u8; 6])> {
+    pub fn completed_read(&mut self, addr: u32, result: u32) -> Option<Measured> {
         let (bus, 8) = Self::twi_register(addr)? else { return None };
         let (address, chip) = self.twi[usize::from(bus)].receiver()?;
-        let (meta, xyz) = chip.observed_byte(result as u8)?;
+        let (meta, data) = chip.observed_byte(result as u8)?;
         let circuit = self.circuits.iter().position(|(_, c)| (c.bus, c.address) == (bus, address))?;
-        Some((circuit as u8, meta, xyz))
+        Some(Measured { circuit: circuit as u8, meta, data })
     }
 
     /// The bus and register offset of an address in a TWI window.
@@ -293,10 +310,10 @@ impl DeviceIo {
 
     /// If this read acknowledged a TWI interrupt, expose the bus and its
     /// state for tracing without reading a second byte from any FIFO.
-    pub fn twi_ack(&self, addr: u32, result: u32) -> Option<(u8, u8, u8)> {
+    pub fn twi_ack(&self, addr: u32, result: u32) -> Option<TwiAck> {
         let bus = (result as usize).checked_sub(TWI_IRQ)?;
         let twi = self.twi.get(bus).filter(|_| addr == GIC_BASE + 0x100c)?;
-        Some((bus as u8, twi.read(16) as u8, twi.read(8) as u8))
+        Some(TwiAck { bus: bus as u8, status: twi.read(16) as u8, byte: twi.read(8) as u8 })
     }
 
     pub fn with_sid_file(path: &std::path::Path) -> Result<Self, Error> {
@@ -625,16 +642,16 @@ mod tests {
                 actual.push(result as u8);
                 if let Some(record) = io.completed_read(DATA, result) {
                     assert_eq!(i, 5);
-                    assert_eq!(record.2.as_slice(), actual);
+                    assert_eq!(record.data.as_slice(), actual);
                     assert_eq!(observed.replace(record), None);
                 }
                 assert_eq!(io.read(DATA), result);
                 assert_eq!(io.completed_read(DATA, result), None);
             }
             io.write_at(CTL, 0x58, tick);
-            observed.map(|(slot, meta, bytes)| {
+            observed.map(|Measured { circuit, meta, data: bytes }| {
                 let xyz: [i16; 3] = std::array::from_fn(|i| i16::from_le_bytes([bytes[2*i], bytes[2*i+1]]));
-                (slot, meta, xyz)
+                (circuit, meta, xyz)
             })
         };
         assert_eq!(burst(120000, 44, 7, -1), Some((0, 0x29, [250,-125,25])));
