@@ -87,11 +87,6 @@ impl Frame {
         matches!(self.body[0], 0xf7..=0xfa)
     }
 
-    /// The raw special record including its marker and terminator, if present.
-    pub fn special(&self) -> Option<&[u8]> {
-        self.is_special().then_some(&self.body)
-    }
-
     pub fn tlvs(&self) -> impl Iterator<Item = Tlv<'_>> {
         let mut rest = if self.is_special() {
             &[][..]
@@ -145,18 +140,6 @@ pub fn frames(stream: &[u8]) -> impl Iterator<Item = Frame> + '_ {
     stream.iter().filter_map(move |&byte| decoder.push(byte))
 }
 
-/// Extract the first CRC-valid version value, which may share a frame with other TLVs.
-pub fn version_reply(stream: &[u8]) -> Option<[u8; 64]> {
-    frames(stream).find_map(|frame| {
-        frame
-            .tlvs()
-            .find(|t| t.kind == 1 && t.value.len() == 64)?
-            .value
-            .try_into()
-            .ok()
-    })
-}
-
 /// Processed MCU report. The quaternion order follows the wire, and the wheel
 /// order is intentionally left in the original two-channel convention.
 #[derive(Debug, Clone, PartialEq)]
@@ -187,44 +170,4 @@ impl Tlv7 {
             mcu_ms: u64::from_le_bytes(data[56..].try_into().unwrap()),
         })
     }
-
-    pub fn wheel_delta(&self, previous: &Self) -> [i32; 2] {
-        std::array::from_fn(|i| self.wheels[i].wrapping_sub(previous.wheels[i]))
-    }
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Summary {
-    pub normal_frames: usize,
-    pub special_frames: usize,
-    pub tlv7_reports: usize,
-    /// Consecutive MCU reports whose source ticks differ by something other than 20 ms.
-    pub off_grid_steps: usize,
-}
-
-/// Aggregate one continuous RX capture without logging any payload.
-pub fn summarize(stream: &[u8]) -> Summary {
-    let mut stats = Summary::default();
-    let mut previous = None;
-    for frame in frames(stream) {
-        if frame.is_special() {
-            stats.special_frames += 1;
-            continue;
-        }
-        stats.normal_frames += 1;
-        for report in frame
-            .tlvs()
-            .filter(|t| t.kind == 7)
-            .filter_map(|t| Tlv7::decode(t.value))
-        {
-            if let Some(last) = previous {
-                if report.mcu_ms.checked_sub(last) != Some(20) {
-                    stats.off_grid_steps += 1;
-                }
-            }
-            previous = Some(report.mcu_ms);
-            stats.tlv7_reports += 1;
-        }
-    }
-    stats
 }
