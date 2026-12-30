@@ -283,8 +283,8 @@ impl Qmc {
     }
 }
 
-// Same counter-indexed SplitMix64 and Box-Muller construction as the
-// engine IMU, local to the dependency-free SoC crate.
+// Counter-indexed SplitMix64, as the engine IMU draws its noise, so that a
+// sample depends on its time alone.
 fn uniform(seed: u64, stream: u64, tick: u64, axis: usize, draw: u64) -> f64 {
     fn mix(mut x: u64) -> u64 {
         x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
