@@ -60,7 +60,7 @@ fn robot_live_counts_measured_bearings_across_drain_stop_and_restart() {
             w.handle(Request::LidarClearDelta);
             rays = 0;
         }
-        let Reply::Step(step) = w.handle(Request::Step { supply_v: None, now, duty: [0.; 2], illuminated: false, brushes: [false; 2] }) else { panic!() };
+        let Reply::Step(step) = w.handle(Request::Step { supply_v: None, now, duty: [0.; 2], illuminated: false, brushes: [false; 2], fan: false }) else { panic!() };
         let row = step.live.unwrap();
         let Reply::Observation { rays: delta, .. } = w.handle(Request::Observe(now)) else { panic!() };
         rays += delta.len() as u64;
@@ -91,12 +91,12 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
         let duty = if ms == 0 { [0.; 2] } else { [-0.3, 0.45] };
         if ms % 5 == 3 {
             let at = end - crate::tick::PER_MS / 2;
-            let inside = viewed.tick(at, duty, true, [false; 2], false);
-            assert_eq!(tick_state(&quiet.tick(at, duty, true, [false; 2], false)), tick_state(&inside));
+            let inside = viewed.tick(at, duty, true, [false; 2], false, false);
+            assert_eq!(tick_state(&quiet.tick(at, duty, true, [false; 2], false, false)), tick_state(&inside));
             assert!(inside.live.is_none(), "intermediate step leaked as an MCU sample");
         }
-        let expected = quiet.tick(end, duty, true, [false; 2], true);
-        let mut actual = viewed.tick(end, duty, true, [false; 2], true);
+        let expected = quiet.tick(end, duty, true, [false; 2], false, true);
+        let mut actual = viewed.tick(end, duty, true, [false; 2], false, true);
         let row = actual.live.take();
         assert_eq!(tick_state(&actual), tick_state(&expected));
         latest = row.or(latest);
@@ -117,14 +117,14 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
         assert_eq!((row.sequence, row.epoch), (sequence, 0));
     }
     viewed.handle(Request::Reset { keep: false, edge: None });
-    let last = viewed.tick(0, [0.; 2], true, [false; 2], true).live.unwrap();
+    let last = viewed.tick(0, [0.; 2], true, [false; 2], false, true).live.unwrap();
     assert_eq!((last.sequence, last.epoch, last.ticks), (sequence + 1, 1, 0));
 
     // An MCU alone beside it supplies its own rows and none of this robot's.
     start_viewer(&mut quiet, &Default::default(), true);
     let Reply::Step(step) = quiet.handle(Request::Step {
         supply_v: None,
-        now: 21 * SPAN, duty: [0.; 2], illuminated: true, brushes: [false; 2],
+        now: 21 * SPAN, duty: [0.; 2], illuminated: true, brushes: [false; 2], fan: false,
     }) else { panic!() };
     assert!(step.live.is_some());
     assert_eq!(readouts.live.read(), None);
@@ -202,12 +202,12 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         };
         for k in 0..160 {
             let now = k * SPAN;
-            replies.push(unviewed(w.tick(now, [0.25, 0.52], true, [false; 2], true)));
+            replies.push(unviewed(w.tick(now, [0.25, 0.52], true, [false; 2], false, true)));
         }
         let Reply::Snapshot(s) = w.handle(Request::LidarFlushSnapshot(160 * SPAN)) else { panic!() };
         replies.push(format!("{s:?}"));
         w.handle(Request::Reset { keep: false, edge: None });
-        replies.push(unviewed(w.tick(160 * SPAN, [0.0; 2], true, [false; 2], true)));
+        replies.push(unviewed(w.tick(160 * SPAN, [0.0; 2], true, [false; 2], false, true)));
         replies
     };
     let without = run(false);
