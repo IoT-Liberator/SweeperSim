@@ -173,7 +173,7 @@ impl State {
             e.poll();
             e.refresh_view(self.view, self.physics_tick);
             if self.inspector.is_some() && e.config.power {
-                let _ = e.electrical();
+                e.electrical();
             }
             self.preview.advance(self.camera, e, dt);
         }

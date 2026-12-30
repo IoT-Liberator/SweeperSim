@@ -303,7 +303,7 @@ impl Screen {
         self.awake.hold(self.host.keeps_awake(Some(&self.sim)));
         // Read while the inspector is open; what arrives is a change.
         if self.inspector.is_some() && self.sim.config.power {
-            let _ = self.sim.electrical();
+            self.sim.electrical();
         }
         let Some(step) = self.test else {
             let due = self.due(Instant::now())?;

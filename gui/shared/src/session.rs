@@ -752,12 +752,17 @@ impl Session {
         Ok(())
     }
 
-    /// Follow the electrical channels of the recording, without waiting.
-    pub fn electrical(&mut self) -> Result<()> {
-        if self.capture.power {
-            self.power.follow(&self.capture.path).map_err(err)?;
+    /// Follow the electrical channels of the recording, without waiting. A
+    /// recording that cannot be followed becomes the run's fault.
+    pub fn electrical(&mut self) {
+        if !self.capture.power {
+            return;
         }
-        Ok(())
+        if let Err(why) = self.power.follow(&self.capture.path) {
+            if self.error.is_empty() {
+                self.error = why.to_string();
+            }
+        }
     }
 
     /// Whether the run has taken this setpoint last.

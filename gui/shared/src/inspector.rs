@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The text of the inspector's pages, in the order of data/controls.json.
 //! `data/inspector-sample.json` holds the pages.
+use crate::electrical::{HAS_COMPASS, HAS_POWER};
 use crate::{
     choices,
     column::{self, reading, Joint},
@@ -180,11 +181,6 @@ pub fn counters_page(counters: &BTreeMap<String, String>) -> String {
 
 // The electrical record of a recording, as the engine's telemetry writes it
 // (crates/engine/src/observe/telemetry.rs).
-/// `Electrical::available`: a power record has come.
-const HAS_POWER: u32 = 1;
-/// `Electrical::available`: the first compass has been read; the second is the
-/// next bit.
-const HAS_COMPASS: u32 = 1 << 1;
 /// `Electrical::flags`: which of the values are fed.
 const FEEDBACK: u32 = 1;
 const CURRENTS: u32 = 1 << 1;
