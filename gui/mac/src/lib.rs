@@ -5,6 +5,7 @@
 #![cfg(target_os = "macos")]
 
 mod abi;
+mod app;
 mod column;
 mod mcu;
 mod names;

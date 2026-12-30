@@ -38,6 +38,11 @@ impl RobotMap {
         }
     }
 
+    /// Each cell's room, in the order of the grid.
+    pub fn rooms(&self) -> &[u8] {
+        &self.rooms
+    }
+
     /// The room of the cell at `index` of the grid, 0 if none.
     pub fn room(&self, index: usize) -> u8 {
         self.rooms.get(index).copied().unwrap_or(0)
