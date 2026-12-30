@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The run loop of one CPU, and the threads of the CPUs beyond the first.
 
-use sweepersim_error::{Context, Error};
 use super::shared::{Devices, Shared};
 use super::Stop;
 use crate::linux;
@@ -12,6 +11,7 @@ use std::sync::{Arc, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Sibling, Vcpu};
+use sweepersim_error::{Context, Error};
 
 /// Run CPU `index` until the counter reaches `deadline` or the run ends. A
 /// failure, a panic included, ends it for every CPU.
@@ -25,7 +25,10 @@ pub(super) fn drive<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadlin
                 .downcast_ref::<&str>()
                 .copied()
                 .or_else(|| panic.downcast_ref::<String>().map(String::as_str));
-            Error::fault(format!("CPU {index} panicked: {}", text.unwrap_or("unknown")))
+            Error::fault(format!(
+                "CPU {index} panicked: {}",
+                text.unwrap_or("unknown")
+            ))
         }
     };
     shared.lock().finish(Err(why), &shared.wake);
@@ -80,7 +83,9 @@ fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> 
                     .fold(until, u64::min)
                     .max(now);
                 if next == u64::MAX {
-                    return Err(Error::fault("the guest waits for an interrupt that nothing will raise"));
+                    return Err(Error::fault(
+                        "the guest waits for an interrupt that nothing will raise",
+                    ));
                 }
                 devices.stats.idle_ticks += next - now;
                 cpu.set_counter(next);
@@ -203,7 +208,9 @@ impl Thread {
                 }
             })
             .context(format!("start the thread of CPU {index}"))?;
-        let kick = made.recv().map_err(|e| Error::fault(e.to_string()).caused_by(e))??;
+        let kick = made
+            .recv()
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))??;
         let this = Self {
             runs: Some(runs),
             done,

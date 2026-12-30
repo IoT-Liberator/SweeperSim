@@ -195,7 +195,9 @@ impl<V: Vcpu> Machine<V> {
         V: 'static,
     {
         if !(1..=8).contains(&count) || !self.others.is_empty() {
-            return Err(Error::fault(format!("a machine is given 1 to 8 CPUs once, not {count}")));
+            return Err(Error::fault(format!(
+                "a machine is given 1 to 8 CPUs once, not {count}"
+            )));
         }
         if count == 1 {
             return Ok(());
@@ -335,9 +337,9 @@ impl<V: Vcpu> CpuBackend for Machine<V> {
     fn run(&mut self, limit: Limit) -> Result<(), Error> {
         match limit {
             Limit::Deadline(at) => self.run_until(at).map(drop),
-            Limit::CodeBytes(_) => {
-                Err(Error::fault("a virtualised CPU counts no code: give it a deadline"))
-            }
+            Limit::CodeBytes(_) => Err(Error::fault(
+                "a virtualised CPU counts no code: give it a deadline",
+            )),
         }
     }
 

@@ -23,13 +23,13 @@
 //! `NAME.in7` and `NAME.reflection` (volts), `NAME.ranges` (millimetres all
 //! round from angle zero, 0 for nothing) and `NAME.rate` (pulses a second).
 
-use sweepersim_error::{Context, Error};
 use crate::wired::{FloorSensor, SwitchOutput, Wired};
 use std::collections::BTreeSet;
 use sweepersim_chip_rockchip_rk3308::{
     self as chip, Pin, Rk3308, ADC_INPUTS, ADC_POINTS, ADC_REFERENCE_MV, CIRCUIT_POINTS,
     CIRCUIT_STRIDE, PWM_CHANNELS, PWM_POINTS, SERIAL_POINTS, SERIAL_PORTS, WAITING_POINTS,
 };
+use sweepersim_error::{Context, Error};
 use sweepersim_parts::{
     quantities, CamsenseX2, Hym8563, Icm43600, Pulses, Reflective, Sgm48752, Vl6180,
 };
@@ -149,7 +149,9 @@ impl Wiring {
                     Ok(other) => return Err(Error::fault(format!("{name}: active={other}"))),
                 };
                 let dark = option("dark")?;
-                let dark = dark.parse().map_err(|_| Error::fault(format!("{name}: dark={dark}")))?;
+                let dark = dark
+                    .parse()
+                    .map_err(|_| Error::fault(format!("{name}: dark={dark}")))?;
                 let part = Wired::new(Reflective::new(dark));
                 let source = FloorSensor {
                     part: part.clone(),
@@ -179,7 +181,11 @@ impl Wiring {
                 targets.push(Target::Rate(self.pulses.len()));
                 self.pulses.push(part);
             }
-            _ => return Err(Error::fault(format!("{name}: there is no part called {kind}"))),
+            _ => {
+                return Err(Error::fault(format!(
+                    "{name}: there is no part called {kind}"
+                )))
+            }
         }
         debug_assert_eq!(targets.len(), quantities(kind).len());
         self.parts.push((name.to_owned(), kind.to_owned(), targets));
@@ -271,7 +277,9 @@ impl Wiring {
                 }
                 _ => return Err(Error::fault(refused())),
             },
-            Target::Pwm(_) | Target::Serial(_) | Target::Waiting(_) => return Err(Error::fault(refused())),
+            Target::Pwm(_) | Target::Serial(_) | Target::Waiting(_) => {
+                return Err(Error::fault(refused()))
+            }
             Target::Accel(n) | Target::Gyro(n) => {
                 let values = three()?;
                 let motion = &mut self.motions[n];
@@ -354,5 +362,8 @@ fn number(name: &str, prefix: &str, count: usize) -> Result<usize, Error> {
     name.strip_prefix(prefix)
         .and_then(|n| n.parse().ok())
         .filter(|&n| n < count)
-        .ok_or(Error::fault(format!("{name}: not a {prefix}0 to {prefix}{}", count - 1)))
+        .ok_or(Error::fault(format!(
+            "{name}: not a {prefix}0 to {prefix}{}",
+            count - 1
+        )))
 }

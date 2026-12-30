@@ -26,13 +26,13 @@ pub use worker::serve;
     all(target_os = "linux", target_arch = "aarch64")
 ))]
 mod worker {
-    use sweepersim_error::{Context, Error};
     use crate::machine::{Machine, Stop, RAM_BASE};
     use crate::wiring::Wiring;
     use crate::{fdt, linux, rk3308, Native};
     use std::collections::VecDeque;
     use sweepersim_chip_rockchip_rk3308::{boot, Nand};
     use sweepersim_cpu::vcpu::{Reg, Vcpu};
+    use sweepersim_error::{Context, Error};
     use sweepersim_rockchip_nand::Geometry;
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
@@ -120,7 +120,9 @@ mod worker {
                         self.waiting.pop_front();
                     }
                     Err(PushError::Full(_)) => break,
-                    Err(error) => return Err(Error::fault(format!("worker-to-host ring: {error}"))),
+                    Err(error) => {
+                        return Err(Error::fault(format!("worker-to-host ring: {error}")))
+                    }
                 }
             }
             Ok(self.waiting.len() as u64)
@@ -143,7 +145,9 @@ mod worker {
                 )
                 .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
             match stray {
-                Some(event) => Err(Error::fault(format!("unexpected event in the receive ring: {event:?}"))),
+                Some(event) => Err(Error::fault(format!(
+                    "unexpected event in the receive ring: {event:?}"
+                ))),
                 None => Ok(()),
             }
         }
@@ -175,14 +179,20 @@ mod worker {
         }
 
         fn set(&mut self, point: u32, value: &Value) -> Result<(), Error> {
-            let board = self.board.as_mut().ok_or_else(|| Error::fault("this board has no points"))?;
+            let board = self
+                .board
+                .as_mut()
+                .ok_or_else(|| Error::fault("this board has no points"))?;
             let mut chip = board.chip.lock().unwrap_or_else(|e| e.into_inner());
             board.wiring.set(&mut chip, point, value)
         }
 
         /// Look a point up, put a value on it or read it.
         fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, Error> {
-            let board = self.board.as_ref().ok_or_else(|| Error::fault("this board has no points"))?;
+            let board = self
+                .board
+                .as_ref()
+                .ok_or_else(|| Error::fault("this board has no points"))?;
             if opcode == op::POINT {
                 let name = command.get::<Text>().as_string();
                 return Ok(PointValue::new(board.wiring.point(&name)?, &Value::Open));
@@ -192,7 +202,9 @@ mod worker {
                 let value = board.wiring.get(&board.chip(), request.point)?;
                 return Ok(PointValue::new(request.point, &value));
             }
-            let value = request.value().ok_or_else(|| Error::fault("a value of an unknown kind"))?;
+            let value = request
+                .value()
+                .ok_or_else(|| Error::fault("a value of an unknown kind"))?;
             self.set(request.point, &value)?;
             Ok(PointValue::new(request.point, &value))
         }
@@ -206,7 +218,11 @@ mod worker {
             reply.path = path::SLICE;
             self.deliver(worker)?;
             for set in request.sets() {
-                self.set(set.point, &set.value().ok_or_else(|| Error::fault("a value of an unknown kind"))?)?;
+                self.set(
+                    set.point,
+                    &set.value()
+                        .ok_or_else(|| Error::fault("a value of an unknown kind"))?,
+                )?;
             }
             if request.flags & NOTIFY_DECISION != 0 {
                 worker.decide(path::SLICE);
@@ -271,7 +287,9 @@ mod worker {
         match profile.id {
             PROFILE_A64_VIRT if profile.ram_base == RAM_BASE => Ok(()),
             PROFILE_RK3308 if profile.ram_base == rk3308::RAM_BASE => Ok(()),
-            _ => Err(Error::fault("this worker runs the virtualised ARM64 and RK3308 profiles")),
+            _ => Err(Error::fault(
+                "this worker runs the virtualised ARM64 and RK3308 profiles",
+            )),
         }
     }
 
@@ -320,7 +338,11 @@ mod worker {
                 "initrd" => initrd = Some(rest),
                 "flash" => flash = Some(rest),
                 "bootargs" => bootargs = rest,
-                "cpus" => cpus = rest.parse().map_err(|_| Error::fault(format!("cpus {rest}")))?,
+                "cpus" => {
+                    cpus = rest
+                        .parse()
+                        .map_err(|_| Error::fault(format!("cpus {rest}")))?
+                }
                 _ => parts.push(line),
             }
         }
@@ -342,7 +364,8 @@ mod worker {
             }
         }
         let read = |what: &str, path: Option<&str>| {
-            let path = path.ok_or_else(|| Error::fault(format!("the board needs a {what} line")))?;
+            let path =
+                path.ok_or_else(|| Error::fault(format!("the board needs a {what} line")))?;
             std::fs::read(path).context(path)
         };
         let (kernel, tree) = match (kernel, tree, flash) {

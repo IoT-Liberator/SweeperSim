@@ -3,12 +3,12 @@
 //! addresses: DRAM at 0 and the GIC-400 where `rk3308.dtsi` has it, and the
 //! chip's bus masters reaching that RAM.
 
-use sweepersim_error::Error;
 use crate::machine::{Machine, Map};
 use std::sync::{Arc, Mutex, MutexGuard};
 use sweepersim_chip_rockchip_rk3308::{Rk3308, INTERRUPTS};
 use sweepersim_cpu::vcpu::Vcpu;
 use sweepersim_cpu::Bus;
+use sweepersim_error::Error;
 
 pub const RAM_BASE: u64 = 0;
 /// Where Linux's memory starts: what lies below is the firmware's, and the

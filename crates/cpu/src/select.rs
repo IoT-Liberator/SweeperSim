@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Emulate or virtualise: what a guest can have on a host, and why not.
 
-use sweepersim_error::Error;
 use std::str::FromStr;
+use sweepersim_error::Error;
 
 /// What the user asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,7 +75,9 @@ fn virtualised(guest: Guest, host: Host) -> Result<Selected, Error> {
             ))
         }
         HostKind::WindowsAarch64 => {
-            return Err(Error::unsupported("virtualisation on Windows (WHP) is not written"))
+            return Err(Error::unsupported(
+                "virtualisation on Windows (WHP) is not written",
+            ))
         }
         HostKind::MacAarch64 if guest == Guest::Aarch32 => {
             return Err(Error::unsupported(
@@ -96,7 +98,9 @@ fn virtualised(guest: Guest, host: Host) -> Result<Selected, Error> {
         }));
     }
     if guest == Guest::Aarch32 && !host.el1_32 {
-        return Err(Error::unsupported("this host's cores have no AArch32 at EL1"));
+        return Err(Error::unsupported(
+            "this host's cores have no AArch32 at EL1",
+        ));
     }
     Ok(kind)
 }
@@ -115,8 +119,10 @@ pub fn select(choice: Choice, guest: Guest, host: Host) -> Result<Selected, Erro
     match choice {
         Choice::Emulate => emulated(guest),
         Choice::Virtualize => virtualised(guest, host),
-        Choice::Auto => virtualised(guest, host)
-            .or_else(|why| emulated(guest).map_err(|other| Error::unsupported(format!("{why}; {other}")).caused_by(other))),
+        Choice::Auto => virtualised(guest, host).or_else(|why| {
+            emulated(guest)
+                .map_err(|other| Error::unsupported(format!("{why}; {other}")).caused_by(other))
+        }),
     }
 }
 
@@ -198,7 +204,8 @@ mod tests {
         .unwrap_err();
         assert!(why.to_string().contains("com.apple.security.hypervisor"));
         assert!(
-            "emulate".parse::<Choice>().unwrap() == Choice::Emulate && "fast".parse::<Choice>().is_err()
+            "emulate".parse::<Choice>().unwrap() == Choice::Emulate
+                && "fast".parse::<Choice>().is_err()
         );
     }
 }

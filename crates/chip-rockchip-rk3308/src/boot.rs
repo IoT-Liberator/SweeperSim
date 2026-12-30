@@ -3,9 +3,9 @@
 //! `boot` partition of its GUID partition table holds an Android boot image,
 //! whose second stage is a Rockchip resource image with the device tree.
 
-use sweepersim_error::Error;
 use crate::lz4;
 use std::borrow::Cow;
+use sweepersim_error::Error;
 
 const SECTOR: usize = 512;
 const PARTITION: &str = "boot";
@@ -56,13 +56,17 @@ fn partition(disk: &[u8]) -> Result<&[u8], Error> {
             );
         }
     }
-    Err(Error::damaged(format!("flash image: no partition {PARTITION}")))
+    Err(Error::damaged(format!(
+        "flash image: no partition {PARTITION}"
+    )))
 }
 
 /// A file of a resource image.
 fn resource<'a>(image: &'a [u8], wanted: &str) -> Result<&'a [u8], Error> {
     if image.get(..4) != Some(b"RSCE") {
-        return Err(Error::damaged("flash image: the boot image has no resources"));
+        return Err(Error::damaged(
+            "flash image: the boot image has no resources",
+        ));
     }
     // Header: table offset and entry size in blocks of 512, then the count.
     let header = bytes(image, 0, 16)?;
@@ -77,7 +81,9 @@ fn resource<'a>(image: &'a [u8], wanted: &str) -> Result<&'a [u8], Error> {
             return bytes(image, le32(e, 260)?.saturating_mul(SECTOR), le32(e, 264)?);
         }
     }
-    Err(Error::damaged(format!("flash image: the resources have no {wanted}")))
+    Err(Error::damaged(format!(
+        "flash image: the resources have no {wanted}"
+    )))
 }
 
 fn kernel(stored: &[u8], memory: usize) -> Result<Cow<'_, [u8]>, Error> {
@@ -93,11 +99,15 @@ fn kernel(stored: &[u8], memory: usize) -> Result<Cow<'_, [u8]>, Error> {
 pub fn read(disk: &[u8], memory: usize) -> Result<Boot<'_>, Error> {
     let boot = partition(disk)?;
     if boot.get(..8) != Some(b"ANDROID!") {
-        return Err(Error::damaged("flash image: the boot partition holds no boot image"));
+        return Err(Error::damaged(
+            "flash image: the boot partition holds no boot image",
+        ));
     }
     let page = le32(boot, 36)?;
     if page == 0 {
-        return Err(Error::damaged("flash image: the boot image has no page size"));
+        return Err(Error::damaged(
+            "flash image: the boot image has no page size",
+        ));
     }
     let (kernel_size, ramdisk_size, second_size) =
         (le32(boot, 8)?, le32(boot, 16)?, le32(boot, 24)?);
@@ -178,6 +188,9 @@ mod tests {
         );
         let mut cut = disk();
         cut.truncate(4 * SECTOR + 3000);
-        assert!(read(&cut, 1 << 20).unwrap_err().to_string().contains("cut short"));
+        assert!(read(&cut, 1 << 20)
+            .unwrap_err()
+            .to_string()
+            .contains("cut short"));
     }
 }

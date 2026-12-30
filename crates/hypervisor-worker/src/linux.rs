@@ -2,11 +2,11 @@
 //! Loading an AArch64 Linux `Image` as its boot protocol asks: the device tree
 //! address in X0, MMU off, interrupts masked, EL1.
 
-use sweepersim_error::Error;
 use crate::fdt;
 use crate::machine::{Machine, RAM_BASE};
 use std::ops::Range;
 use sweepersim_cpu::vcpu::{Reg, Vcpu};
+use sweepersim_error::Error;
 
 /// EL1h with D, A, I and F masked.
 pub const PSTATE_EL1: u64 = 0x3c5;
@@ -84,7 +84,9 @@ fn place<V: Vcpu>(
     tree: impl FnOnce(Option<(u64, u64)>) -> Result<Vec<u8>, Error>,
 ) -> Result<Placed, Error> {
     if image.get(56..60) != Some(ARM64_MAGIC) {
-        return Err(Error::fault("not an uncompressed AArch64 Linux Image (no ARM\\x64 magic)"));
+        return Err(Error::fault(
+            "not an uncompressed AArch64 Linux Image (no ARM\\x64 magic)",
+        ));
     }
     let field = |at: usize| u64::from_le_bytes(image[at..at + 8].try_into().unwrap_or_default());
     let (text_offset, image_size) = (field(8), field(16).max(image.len() as u64));
@@ -126,11 +128,7 @@ pub fn start<V: Vcpu>(cpu: &mut V, entry: u64, x0: u64) -> Result<(), Error> {
 
 /// The same for a 32-bit ARM kernel on an AArch32 vCPU (KVM only): R0 = 0,
 /// R1 = no machine number, R2 = the device tree, SVC mode, interrupts masked.
-pub fn start_aarch32<V: Vcpu>(
-    machine: &mut Machine<V>,
-    entry: u64,
-    dtb: u64,
-) -> Result<(), Error> {
+pub fn start_aarch32<V: Vcpu>(machine: &mut Machine<V>, entry: u64, dtb: u64) -> Result<(), Error> {
     machine.cpu.set_reg(Reg::X(0), 0)?;
     machine.cpu.set_reg(Reg::X(1), 0xffff_ffff)?;
     machine.cpu.set_reg(Reg::X(2), dtb)?;

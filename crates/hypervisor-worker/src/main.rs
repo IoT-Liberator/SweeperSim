@@ -7,8 +7,8 @@
 //!
 //! `sweepersim-hypervisor-worker --shm NAME --session HEX ...` serves the simulator.
 
-use sweepersim_error::{Context, Error};
 use std::process::ExitCode;
+use sweepersim_error::{Context, Error};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -35,7 +35,8 @@ fn main() -> ExitCode {
 fn serve(args: Vec<String>) -> Result<(), Error> {
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::IpcError;
-    let args = WorkerArgs::parse(args.into_iter()).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
+    let args = WorkerArgs::parse(args.into_iter())
+        .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
     if let Err(e) = sweepersim_worker_link::lifetime::exit_when_stdin_closes(args.wake) {
         eprintln!("sweepersim-hypervisor-worker: no stdin watcher ({e})");
     }
@@ -60,7 +61,10 @@ fn boot(args: &[String]) -> Result<(), Error> {
     let mut bootargs = String::from("console=ttyAMA0 rdinit=/init");
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        let mut value = || rest.next().ok_or_else(|| Error::refused(format!("{arg} needs a value")));
+        let mut value = || {
+            rest.next()
+                .ok_or_else(|| Error::refused(format!("{arg} needs a value")))
+        };
         let read = |path: &String| std::fs::read(path).context(path);
         match arg.as_str() {
             "--kernel" => kernel = Some(read(value()?)?),
@@ -74,7 +78,11 @@ fn boot(args: &[String]) -> Result<(), Error> {
         }
     }
     match select(choice, Guest::Aarch64, sweepersim_hypervisor_worker::host())? {
-        Selected::Emulation => return Err(Error::fault("sweepersim-hypervisor-worker does not emulate")),
+        Selected::Emulation => {
+            return Err(Error::fault(
+                "sweepersim-hypervisor-worker does not emulate",
+            ))
+        }
         Selected::Hvf | Selected::Kvm => {}
     }
     let kernel = kernel.ok_or_else(|| Error::fault("--kernel Image required"))?;

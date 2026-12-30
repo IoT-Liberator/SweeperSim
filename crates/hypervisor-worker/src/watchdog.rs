@@ -3,11 +3,11 @@
 //! hypervisors. Moving the time later costs one atomic store, so arming on
 //! every entry is cheap.
 
-use sweepersim_error::{Context, Error};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use sweepersim_error::{Context, Error};
 
 /// The thread sleeps until this long before the deadline and spins the rest:
 /// a timed sleep alone may be coalesced far past it.

@@ -44,14 +44,22 @@ macro_rules! kinds {
 
 impl Error {
     pub fn new(kind: Kind, sentence: impl Into<String>) -> Self {
-        Self { kind, sentence: sentence.into(), source: None }
+        Self {
+            kind,
+            sentence: sentence.into(),
+            source: None,
+        }
     }
 
     kinds!(missing Missing, damaged Damaged, newer Newer, refused Refused, unsupported Unsupported, gone Gone, fault Fault);
 
     /// What the system said when a file was asked for.
     pub fn io(sentence: impl Into<String>, source: io::Error) -> Self {
-        let kind = if source.kind() == io::ErrorKind::NotFound { Kind::Missing } else { Kind::Fault };
+        let kind = if source.kind() == io::ErrorKind::NotFound {
+            Kind::Missing
+        } else {
+            Kind::Fault
+        };
         Self::new(kind, sentence).caused_by(source)
     }
 
@@ -93,7 +101,11 @@ impl<T, E: Cause + Send + Sync + 'static> Context<T> for std::result::Result<T, 
             let kind = if let Some(ours) = any.downcast_ref::<Error>() {
                 ours.kind
             } else if let Some(system) = any.downcast_ref::<io::Error>() {
-                if system.kind() == io::ErrorKind::NotFound { Kind::Missing } else { Kind::Fault }
+                if system.kind() == io::ErrorKind::NotFound {
+                    Kind::Missing
+                } else {
+                    Kind::Fault
+                }
             } else {
                 Kind::Damaged
             };
@@ -112,7 +124,10 @@ mod tests {
         let error = inner.context("house.json").unwrap_err();
         assert_eq!(error.to_string(), "house.json: too new");
         assert_eq!(error.kind(), Kind::Newer);
-        assert_eq!(error.source().map(ToString::to_string).as_deref(), Some("too new"));
+        assert_eq!(
+            error.source().map(ToString::to_string).as_deref(),
+            Some("too new")
+        );
     }
 
     #[test]

@@ -11,7 +11,6 @@
 //! Hypervisor.framework, KVM waits out WFI inside `KVM_RUN`: an idle guest
 //! spends host time, and [`Exit::Wfi`] is never reported.
 
-use sweepersim_error::{Context, Error};
 use crate::watchdog::Watchdog;
 use std::ffi::{c_int, c_ulong, c_void};
 use std::fs::File;
@@ -20,6 +19,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
 use std::sync::Arc;
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Vcpu};
+use sweepersim_error::{Context, Error};
 
 unsafe extern "C" {
     fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
@@ -449,7 +449,10 @@ impl Vcpu for Kvm {
     fn run(&mut self, deadline: u64) -> Result<Exit, Error> {
         // Writing the counter sets its offset: resume where the guest left.
         self.put(TIMER_CNT, self.counter)?;
-        let watchdog = self.watchdog.as_ref().ok_or_else(|| Error::fault("the vCPU is gone"))?;
+        let watchdog = self
+            .watchdog
+            .as_ref()
+            .ok_or_else(|| Error::fault("the vCPU is gone"))?;
         match deadline {
             u64::MAX => watchdog.disarm(),
             at => {

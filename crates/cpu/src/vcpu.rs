@@ -4,9 +4,9 @@
 //! The guest's counter is the only clock. It advances while the guest is
 //! inside [`Vcpu::run`] and stands still otherwise.
 
-use sweepersim_error::Error;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
+use sweepersim_error::Error;
 
 /// Registers a loader and a machine need. `X(n)` is Xn on AArch64 and Rn
 /// (of the current mode) on AArch32.

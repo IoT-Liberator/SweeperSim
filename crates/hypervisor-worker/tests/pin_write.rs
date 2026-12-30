@@ -3,10 +3,10 @@
 //! the devices, calls of the chip and looks at everything else. A scripted CPU
 //! stands for the guest, so no VM is needed.
 
-use sweepersim_error::Error;
 use std::sync::{Arc, Mutex};
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Vcpu};
 use sweepersim_cpu::Bus;
+use sweepersim_error::Error;
 use sweepersim_hypervisor_worker::machine::Machine;
 use sweepersim_hypervisor_worker::rk3308;
 

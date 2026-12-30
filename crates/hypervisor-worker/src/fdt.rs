@@ -2,8 +2,8 @@
 //! The device tree of the machine, written as a flattened blob so that no
 //! `dtc` is needed and the tree cannot drift from the address map.
 
-use sweepersim_error::Error;
 use crate::machine::{GIC_BASE, RAM_BASE, UART_BASE, UART_SPI};
+use sweepersim_error::Error;
 
 const BEGIN: u32 = 1;
 const END_NODE: u32 = 2;
@@ -217,12 +217,16 @@ impl Tree {
                     let (length, name) = (word(at)? as usize, word(at + 4)? as usize);
                     let value = blob.get(at + 8..at + 8 + length).ok_or_else(short)?;
                     let (name, _) = text(strings + name)?;
-                    let node = open.last_mut().ok_or_else(|| Error::fault("a property outside any node"))?;
+                    let node = open
+                        .last_mut()
+                        .ok_or_else(|| Error::fault("a property outside any node"))?;
                     node.properties.push((name, value.to_vec()));
                     at = (at + 8 + length).next_multiple_of(4);
                 }
                 END_NODE => {
-                    let node = open.pop().ok_or_else(|| Error::fault("a node ends that never began"))?;
+                    let node = open
+                        .pop()
+                        .ok_or_else(|| Error::fault("a node ends that never began"))?;
                     match open.last_mut() {
                         Some(parent) => parent.children.push(node),
                         None => root = Some(node),
@@ -230,7 +234,11 @@ impl Tree {
                 }
                 NOP => {}
                 END => break,
-                _ => return Err(Error::fault(format!("unknown device tree token {token:#x}"))),
+                _ => {
+                    return Err(Error::fault(format!(
+                        "unknown device tree token {token:#x}"
+                    )))
+                }
             }
         }
         match root {

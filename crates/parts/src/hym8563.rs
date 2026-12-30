@@ -92,8 +92,9 @@ impl Hym8563 {
     /// A clock that shows `date`, `2000-01-01T00:00:00` to
     /// `2099-12-31T23:59:59`, at time zero.
     pub fn new(date: &str) -> Result<Self, Error> {
-        let [year, month, day, hour, minute, second] =
-            parse(date).ok_or_else(|| Error::damaged(format!("{date}: not a date and time of 2000 to 2099")))?;
+        let [year, month, day, hour, minute, second] = parse(date).ok_or_else(|| {
+            Error::damaged(format!("{date}: not a date and time of 2000 to 2099"))
+        })?;
         // 2000-01-01 was a Saturday, weekday 6 counted from Sunday.
         let days = (0..year)
             .map(|y| if y % 4 == 0 { 366 } else { 365 })

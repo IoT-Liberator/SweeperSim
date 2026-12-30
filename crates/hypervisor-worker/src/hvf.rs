@@ -7,7 +7,6 @@
 //! timer, and the simulator would not own the clock. Interrupts come from the
 //! machine's own controller through the vCPU's IRQ input.
 
-use sweepersim_error::Error;
 use crate::watchdog::Watchdog;
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -15,6 +14,7 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Sibling, Vcpu};
+use sweepersim_error::Error;
 
 type HvReturn = i32;
 type HvVcpu = u64;
@@ -103,7 +103,10 @@ fn check(what: &str, code: HvReturn) -> Result<(), Error> {
         0xfae9_400f => "HV_UNSUPPORTED",
         _ => "unknown",
     };
-    Err(Error::fault(format!("{what}: {name} ({:#010x})", code as u32)))
+    Err(Error::fault(format!(
+        "{what}: {name} ({:#010x})",
+        code as u32
+    )))
 }
 
 /// The framework allows one VM per process.
@@ -156,7 +159,9 @@ impl Hvf {
     /// Waits while another thread of the process has a VM.
     pub fn new() -> Result<Self, Error> {
         if HOLDS_VM.get() {
-            return Err(Error::fault("this thread already has a VM, and a process can have only one"));
+            return Err(Error::fault(
+                "this thread already has a VM, and a process can have only one",
+            ));
         }
         let one = VM.lock().unwrap_or_else(|e| e.into_inner());
         let mut timebase = Timebase { numer: 0, denom: 0 };
@@ -451,7 +456,10 @@ impl Vcpu for Hvf {
         check("hv_vcpu_set_vtimer_offset", unsafe {
             hv_vcpu_set_vtimer_offset(self.vcpu, offset)
         })?;
-        let watchdog = self.watchdog.as_ref().ok_or_else(|| Error::fault("the vCPU is gone"))?;
+        let watchdog = self
+            .watchdog
+            .as_ref()
+            .ok_or_else(|| Error::fault("the vCPU is gone"))?;
         match deadline {
             u64::MAX => watchdog.disarm(),
             at => watchdog.arm(ticks_to_ns(at.saturating_sub(counter), self.hz)),
@@ -473,7 +481,10 @@ impl Vcpu for Hvf {
     }
 
     fn complete_read(&mut self, value: u64) -> Result<(), Error> {
-        let (rt, signed, wide, size) = self.pending_read.take().ok_or_else(|| Error::fault("no read to complete"))?;
+        let (rt, signed, wide, size) = self
+            .pending_read
+            .take()
+            .ok_or_else(|| Error::fault("no read to complete"))?;
         if rt == 31 {
             return Ok(());
         }

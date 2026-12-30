@@ -2,13 +2,13 @@
 //! What the CPUs of a [`super::Machine`] share: its controller and devices,
 //! what it knows of each CPU, and the calls a guest makes to the firmware.
 
-use sweepersim_error::Error;
 use super::{Map, Stats, Stop, FIRST_SHARED, GIC_SIZE, TIMER_IRQ, UART_IRQ};
 use crate::pl011::Pl011;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use sweepersim_cpu::vcpu::{Access, Kick, Reg, Vcpu};
 use sweepersim_cpu::Bus;
+use sweepersim_error::Error;
 use sweepersim_gic::Gic;
 
 pub(super) const SPURIOUS: usize = 1023;
@@ -168,8 +168,11 @@ impl Devices {
                 }
             }
         } else {
-            let unmapped =
-                || Error::fault(format!("unmapped access at {address:#x}, size {size}, next pc {pc:#x}"));
+            let unmapped = || {
+                Error::fault(format!(
+                    "unmapped access at {address:#x}, size {size}, next pc {pc:#x}"
+                ))
+            };
             let bus = self.extra.as_mut().ok_or_else(unmapped)?;
             match access {
                 Access::Read => bus.read(address, size, now).ok_or_else(unmapped)?,
