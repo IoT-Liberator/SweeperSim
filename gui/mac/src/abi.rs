@@ -21,7 +21,7 @@ pub unsafe fn text<'a>(text: *const c_char) -> &'a str {
     unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("")
 }
 
-/// Hands what `answer` gives to `out`.
+/// Hands what `answer` gives to `out`, as JSON, or why there is nothing.
 ///
 /// # Safety
 /// `out` takes `user` and a run of bytes, and does not unwind.
@@ -30,16 +30,8 @@ pub unsafe fn answer(
     user: *mut c_void,
     answer: impl FnOnce() -> Result<Value, String>,
 ) -> i32 {
-    let (status, said) = match catch_unwind(AssertUnwindSafe(answer)) {
-        Ok(Ok(value)) => (0, value.to_string()),
-        Ok(Err(refused)) => (1, refused),
-        Err(_) => (-1, "the app's words panicked".into()),
-    };
-    if let Some(out) = out {
-        // SAFETY: the caller's `out` takes `user` and these bytes.
-        unsafe { out(user, said.as_ptr(), said.len()) };
-    }
-    status
+    // SAFETY: as this function's caller promised.
+    unsafe { answer_text(out, user, || answer().map(|value| value.to_string())) }
 }
 
 /// Does `act`; `out` hears only why it was not done.
