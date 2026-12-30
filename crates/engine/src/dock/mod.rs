@@ -142,6 +142,7 @@ impl Dock {
             .children()
             .find(|n| n.has_tag_name("model"))
             .ok_or("dock model missing")?;
+        description::format::check_version(root, description::format::Described::Station)?;
         let [x, y, yaw] = placement.at;
         // A two-dimensional scene pose puts the dock on the attachment floor.
         let base = world_in_map.inverse() * pose([x, y, world_in_map.translation.z, 0., 0., yaw]);

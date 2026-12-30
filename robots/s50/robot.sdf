@@ -11,6 +11,7 @@
 <!-- Frame: REP-103, +X forward, +Y left, +Z up. The model origin is the geometric centre of the shell, at floor level. SI units. The sim: elements hold data that SDF has no place for. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="roborock_s50">
+    <sim:version>1</sim:version>
     <sim:profile>1</sim:profile> <!-- the number recordings and S50 firmware libraries carry -->
     <sim:board>s50_mainboard</sim:board>
     <!-- ap and mcu are the slot names of the firmware interface, the recordings and the command line. -->

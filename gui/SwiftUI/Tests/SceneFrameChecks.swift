@@ -117,7 +117,7 @@ extension SessionChecks {
     SceneFile(
       source: URL(fileURLWithPath: dock == nil ? "synthetic" : "docked"), name: "Synthetic", width: 40, height: 40,
       cell: 0.05, grid: grid, start: [1, 1, 0],
-      drop: nil, wall: nil, stairs: nil, segments: [], dock: dock, dockApproach: nil,
+      drop: nil, segments: [], dock: dock, dockApproach: nil,
       mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
   }
 

@@ -33,8 +33,8 @@ extension SceneFile {
     }
     return SceneFile(
       source: source.appendingPathExtension("reference"), name: name, width: scan.width, height: scan.height,
-      cell: scan.cell, grid: String(decoding: cells, as: UTF8.self), start: start, drop: nil, wall: nil,
-      stairs: nil, segments: segments, dock: dock, dockApproach: dockApproach, mesh: nil, viewFile: nil,
+      cell: scan.cell, grid: String(decoding: cells, as: UTF8.self), start: start, drop: nil,
+      segments: segments, dock: dock, dockApproach: dockApproach, mesh: nil, viewFile: nil,
       meshView: nil, meshViewProblem: nil)
   }
 }

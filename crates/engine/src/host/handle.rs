@@ -441,6 +441,10 @@ impl Handle {
         }
     }
 
+    pub(crate) fn say(&self, sentence: String) {
+        self.shared.say(sentence);
+    }
+
     pub(crate) fn id(&self) -> SessionId {
         self.id
     }

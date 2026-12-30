@@ -77,10 +77,13 @@ impl Scene {
         } else {
             &["width_m", "height_m", "cell_m", "walls", "start_pose", "drop", "dock"]
         };
-        let allowed: Vec<&str> = own.iter().chain(scene_features::FEATURES.iter()).copied().collect();
+        let allowed: Vec<&str> = ["version"].iter().chain(own).chain(scene_features::FEATURES.iter()).copied().collect();
         if object.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("The scene has a member the engine has no use for.")
                 .hint(format!("This form takes: {}.", allowed.join(", "))));
+        }
+        if let Some(version) = object.get("version") {
+            sweepersim_engine::host::check_scene_version(&version.to_string()).map_err(invalid)?;
         }
         let start = doc.get("start_pose").or_else(|| doc.get("dockApproach").filter(|_| gridded));
         if gridded && object.contains_key("start_pose") && object.contains_key("dockApproach") {

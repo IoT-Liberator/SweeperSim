@@ -153,6 +153,7 @@ pub(crate) fn scene_from_json(text: &str) -> Result<String, String> {
 /// `ground`), relative paths taken from `base`, the scene file's directory.
 pub(crate) fn scene_from_json_in(text: &str, base: &Path) -> Result<String, String> {
     let members = json_members(text)?;
+    crate::scene::format::check_version(&members)?;
     let raw = |key: &str| members.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
     let number = |key: &str| -> Result<&str, String> {
         let value = raw(key).ok_or_else(|| format!("scene has no {key}"))?;

@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The version of a robot's or a station's description, and the `sim:`
+//! elements the format has. An element the list does not hold is read by
+//! nothing, which is said rather than refused.
+
+use crate::messages::Message;
+use roxmltree::Node;
+
+/// The version of the descriptions this program reads.
+pub(crate) const VERSION: u64 = 1;
+
+const SIM: &str = "urn:iot-liberator:sim";
+
+/// Which description is read, for the sentence that refuses it.
+#[derive(Clone, Copy)]
+pub(crate) enum Described {
+    Robot,
+    Station,
+}
+
+/// Refuses a `model` whose `sim:version` is newer than this program. One
+/// without it is the first version.
+pub(crate) fn check_version(model: Node<'_, '_>, kind: Described) -> Result<(), String> {
+    let mut found = model.children().filter(|n| n.has_tag_name((SIM, "version")));
+    let Some(first) = found.next() else { return Ok(()) };
+    if found.next().is_some() {
+        return Err("sim:version: given twice".into());
+    }
+    match first.text().and_then(|t| t.trim().parse::<u64>().ok()) {
+        Some(VERSION) => Ok(()),
+        Some(version) if version > VERSION => Err(match kind {
+            Described::Robot => Message::FormatRobotNewer { version },
+            Described::Station => Message::FormatStationNewer { version },
+        }
+        .text()),
+        _ => Err("sim:version: expected a whole number from 1".into()),
+    }
+}
+
+/// The `sim:` elements under each parent, the parent named as in the file.
+/// Those no code reads are figures a description records for its readers.
+const ELEMENTS: &[(&str, &str)] = &[
+    ("model", "version actuators_and_dynamics beacon board circuits cleaning_mechanisms contacts floor_friction \
+               motor_feedback pilot power_and_battery processors profile sensors station supply track_width \
+               wheel_motor wires"),
+    ("imu", "noise_enabled"),
+    ("joint", "angular_coverage_rad encoder left_switch_angle_range right_switch_angle_range rotor_inertia \
+               trigger_directions trigger_displacement wheel_drop_switch_trigger"),
+    ("sensor", "adc_response beam blind_bins blind_sector_deg cap_radius fov_rad lens_offset noise_seed phase_deg \
+                qmc range_noise receiver_xy sector_time threshold_trigger vibration"),
+    ("sim:actuators_and_dynamics", "max_angular_velocity max_climbable_step max_linear_velocity_firmware \
+                                    nominal_voltage"),
+    ("sim:adc_response", "counts edge_radius knot_spacing_mm miss_counts near_counts"),
+    ("sim:battery_feedback", "adc_v ambient_c charge_a_per_v charged_v charger_efficiency current_phase \
+        discharge_a_per_v id_phase initial_soc input_scale_a input_scale_v knee_soc knee_v nominal_soc ntc_beta_k \
+        pack_id_v pack_scale_v pilot_divider resistance_ohm rtc_epoch rtc_hz rtc_marker thermal_k_per_w thermal_tau_s \
+        voltage_phase"),
+    ("sim:beacon", "centre_overlap inner_left inner_right outer_left outer_right timing_us"),
+    ("sim:beam", "divergence_deg merge_step wavelength_nm"),
+    ("sim:characteristics", "counts_per_ut min_mv noise_rms_ut offset_limit_ut self_test_us self_test_ut trim_step"),
+    ("sim:charger", "current_a voltage_v"),
+    ("sim:charging_contacts", "count left right size"),
+    ("sim:circuits", "circuit"),
+    ("sim:cleaning_mechanisms", "main_brush mop_module side_brush side_brushes"),
+    ("sim:contacts", "left min_compression min_overlap_m2 right size travel"),
+    ("sim:docking_ir_system", "electrical_channels max_detection_range receivers top_omnidirectional_beacon"),
+    ("sim:electrical_channels", "front_left front_right right_side top"),
+    ("sim:encoder", "sample_rate_hz ticks_per_wheel_revolution type"),
+    ("sim:front_center", "fov_rad position yaw_rad"),
+    ("sim:front_left", "fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:front_right", "fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:right_side", "fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:top", "fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:inner_left", "code fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:inner_right", "code fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:outer_left", "code fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:outer_right", "code fov_rad position range vertical_fov_rad yaw_rad"),
+    ("sim:magnetic_strip_sensors", "count"),
+    ("sim:main_brush", "diameter floating_deck_travel position rpm width"),
+    ("sim:mop_module", "attached contact_length contact_width disables_main_brush mass_empty mass_plate_and_wipe \
+        normal_downforce position pump_flow_levels_ml_per_min tray_and_cloth_mass water_capacity_max"),
+    ("sim:motor_feedback", "current_ma fan_counts fan_tach_hz main_brush_counts rotor_dynamics side_brush_counts \
+                            wheel_counts"),
+    ("sim:power_and_battery", "battery_feedback capacity_mah capacity_wh charger chemistry power_consumption_watts \
+        return_to_dock_soc_threshold voltage_cutoff voltage_full voltage_nominal"),
+    ("sim:processors", "processor"),
+    ("sim:qmc", "characteristics trim"),
+    ("sim:range_noise", "ray_mm turn_mm"),
+    ("sim:receivers", "front_center front_left front_right right_side"),
+    ("sim:rotor_dynamics", "airflow_restriction extra_drag_nm fan_pulses_per_turn inertia_kg_m2 reference_v stall_a"),
+    ("sim:sensors", "charging_contacts docking_ir_system magnetic_strip_sensors switches"),
+    ("sim:side_brush", "blade_yaw blades position rpm_normal rpm_wall_follow sweep_radius"),
+    ("sim:side_brushes", "blade_yaw blades left_position right_position rpm_normal rpm_wall_follow sweep_radius"),
+    ("sim:switches", "revision"),
+    ("sim:top_omnidirectional_beacon", "fov_rad position"),
+    ("sim:vibration", "active_rms enabled rest_rms"),
+    ("sim:wheel_motor", "back_emf_v_per_rad_s reference_v resistance_ohm torque_nm_per_a"),
+    ("sim:wires", "wire"),
+];
+
+/// Where the file chooses the names: a floor surface of its own, and a mode of
+/// the power consumption.
+const NAMED_BY_THE_FILE: [&str; 2] = ["sim:floor_friction", "sim:power_consumption_watts"];
+
+fn has(parent: &str, child: &str) -> bool {
+    ELEMENTS.iter().any(|(name, list)| *name == parent && list.split_ascii_whitespace().any(|e| e == child))
+}
+
+/// The elements of `model` that nothing reads, each by its path.
+pub(crate) fn unread(model: Node<'_, '_>) -> Vec<String> {
+    let mut found = Vec::new();
+    // Without recursion: a file of a user may nest without end.
+    let mut open = vec![(model, String::from("model"), false, String::new())];
+    while let Some((node, name, surface, path)) = open.pop() {
+        let chosen = NAMED_BY_THE_FILE.contains(&name.as_str());
+        for child in node.children().filter(Node::is_element) {
+            let tag = child.tag_name().name();
+            let sim = child.tag_name().namespace() == Some(SIM);
+            let label = if sim { format!("sim:{tag}") } else { tag.to_string() };
+            let shown = match child.attribute("name") {
+                Some(own) if !sim => format!("{label} {own}"),
+                _ => label.clone(),
+            };
+            let at = if path.is_empty() { shown } else { format!("{path}/{shown}") };
+            let known = if surface {
+                matches!(tag, "mu_static" | "mu_kinetic")
+            } else if name.starts_with("sim:") {
+                chosen || has(&name, tag)
+            } else {
+                !sim || has(&name, tag)
+            };
+            if known {
+                open.push((child, label, name == "sim:floor_friction", at));
+            } else {
+                found.push((child.range().start, at));
+            }
+        }
+    }
+    found.sort();
+    found.into_iter().map(|(_, at)| at).collect()
+}
