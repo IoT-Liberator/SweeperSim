@@ -21,12 +21,12 @@ use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 
 pub(crate) struct Consoles {
-    pub(crate) lp: gtk::Box,
+    pub(crate) linux_panel: gtk::Box,
     pub(crate) linux: Pane,
-    pub(crate) mp: gtk::Box,
+    pub(crate) mcu_panel: gtk::Box,
     /// The MCU's port, which only its console has.
     pub(crate) port: gtk::Label,
-    pub(crate) stm: Pane,
+    pub(crate) mcu: Pane,
     /// The field to type into and its button.
     pub(crate) typing: gtk::Box,
     /// Shows the run's events file in the file manager.
@@ -35,12 +35,12 @@ pub(crate) struct Consoles {
 
 /// The two serial consoles.
 pub(crate) fn consoles(state: &Shared) -> Consoles {
-    let (lp, linux) = console(&s::panel_linux_console());
-    let (mp, stm) = console(&s::panel_mcu_console());
+    let (linux_panel, linux) = console(&s::panel_linux_console());
+    let (mcu_panel, mcu) = console(&s::panel_mcu_console());
     let readonly = label("", "caption");
     readonly.add_css_class("secondary");
     pad(&readonly, 12);
-    mp.append(&readonly);
+    mcu_panel.append(&readonly);
     let port = readonly;
     let log_file = icon_button("text-x-generic-symbolic", &s::console_show_log());
     let st = state.clone();
@@ -74,13 +74,13 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
     tx.append(&uart);
     let ent = uart.clone();
     tx.append(&button(&s::console_send(), move || ent.emit_activate()));
-    lp.append(&tx);
+    linux_panel.append(&tx);
     Consoles {
-        lp,
+        linux_panel,
         linux,
-        mp,
+        mcu_panel,
         port,
-        stm,
+        mcu,
         typing: tx,
         log_file,
     }

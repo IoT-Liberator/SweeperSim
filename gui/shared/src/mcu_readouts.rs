@@ -548,7 +548,7 @@ impl Session {
                     (event.0, event.2)
                 }),
             lamp: self.lamp(),
-            line: self.consoles.stm.lines().last().map(|l| l.into_owned()),
+            line: self.consoles.mcu.lines().last().map(|l| l.into_owned()),
         }
     }
     /// The register `name` in hexadecimal.

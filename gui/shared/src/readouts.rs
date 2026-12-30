@@ -150,7 +150,7 @@ impl Session {
         let console = if linux {
             &self.consoles.linux
         } else {
-            &self.consoles.stm
+            &self.consoles.mcu
         };
         s::panel_console_count(console.received())
     }

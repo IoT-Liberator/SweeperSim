@@ -188,7 +188,7 @@ impl Session {
         let commands = run.commands();
         let controls = run.controls();
         let consoles = Consoles {
-            mcu: run.mcu_console().map(String::from),
+            mcu_channel: run.mcu_console().map(String::from),
             processors: robot.processors.iter().map(|p| p.slot.clone()).collect(),
             ..Consoles::default()
         };
@@ -221,7 +221,7 @@ impl Session {
         capture.run_started();
         let of_the_robot = Parts::of(&robot, &config);
         let parts = Parts {
-            mcu_console: of_the_robot.mcu_console || consoles.mcu.is_some(),
+            mcu_console: of_the_robot.mcu_console || consoles.mcu_channel.is_some(),
             commands,
             ..of_the_robot
         };
@@ -835,7 +835,7 @@ impl Session {
         let console = if linux {
             &self.consoles.linux
         } else {
-            &self.consoles.stm
+            &self.consoles.mcu
         };
         if !console.is_empty() {
             return console.lines().collect::<Vec<_>>().join("\n");
@@ -844,7 +844,7 @@ impl Session {
             (true, true) => s::console_waiting_linux(),
             (true, false) if self.config.bench() => s::console_linux_inactive(),
             (true, false) => s::console_firmware_silent(),
-            (false, _) if self.consoles.mcu.is_none() => s::console_no_mcu_console(),
+            (false, _) if self.consoles.mcu_channel.is_none() => s::console_no_mcu_console(),
             (false, _) => s::console_waiting(),
         }
         .into()

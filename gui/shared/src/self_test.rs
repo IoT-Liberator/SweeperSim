@@ -93,7 +93,7 @@ impl Script {
     fn echo(&mut self, s: &mut Session) -> Option<Act> {
         let ticks = s.ticks();
         Some(match self.step {
-            0 if !s.consoles.stm.is_empty() && s.live.sequence != 0 => Act::Type("SweeperSim"),
+            0 if !s.consoles.mcu.is_empty() && s.live.sequence != 0 => Act::Type("SweeperSim"),
             1 if s
                 .consoles
                 .linux
@@ -162,7 +162,7 @@ impl Script {
                 && s.has_scanned()
                 && !s.map.grid.is_empty()
                 && !s.consoles.linux.is_empty()
-                && !s.consoles.stm.is_empty() =>
+                && !s.consoles.mcu.is_empty() =>
             {
                 Act::ShowModel
             }
