@@ -481,3 +481,31 @@ fn on_a_mesh_floor_the_robot_turns_runs_and_stands_as_on_the_default_floor() {
     assert!((a.pivot[0] - b.pivot[0]).abs() < 0.02 * a.pivot[0], "{} {}", a.pivot[0], b.pivot[0]);
     assert!((a.straight[0] - b.straight[0]).abs() < 0.02 * a.straight[0], "{} {}", a.straight[0], b.straight[0]);
 }
+
+#[test]
+fn a_finely_cut_floor_gives_the_solver_nothing_from_under_the_body() {
+    // 2 cm cells under the whole robot, as a modelled rug has.
+    let mut rows = Vec::new();
+    for i in -15..15 {
+        for j in -15..15 {
+            let [x, y, x1, y1] = [i, j, i + 1, j + 1].map(|n| f64::from(n) * 0.02);
+            rows.push([x, y, 0.0, x1, y, 0.0, x1, y1, 0.0]);
+            rows.push([x, y, 0.0, x1, y1, 0.0, x, y1, 0.0]);
+        }
+    }
+    let floor = crate::scene::mesh::tests::patch(&rows);
+    let mut d = Dynamics::new(&s50(), 0.70);
+    d.install_mesh(&crate::scene::mesh::MeshScene::new(floor, None, None), Pose::IDENTITY, 0.5);
+    run(&mut d, 0.2, [0.3; 2]);
+    let rolling = |c| d.hooks.treads.contains(&c) || d.hooks.shoulders.contains(&c);
+    let (mut body, mut wheels) = (0, 0);
+    for pair in d.narrow_phase.contact_pairs() {
+        let count: usize = pair.manifolds().iter().map(|m| m.data.solver_contacts.len()).sum();
+        if rolling(pair.collider1) || rolling(pair.collider2) {
+            wheels += count;
+        } else {
+            body += count;
+        }
+    }
+    assert!(body == 0 && wheels > 0, "{body} contacts under the body, {wheels} at the wheels");
+}
