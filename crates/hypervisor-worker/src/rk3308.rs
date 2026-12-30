@@ -3,6 +3,7 @@
 //! addresses: DRAM at 0 and the GIC-400 where `rk3308.dtsi` has it, and the
 //! chip's bus masters reaching that RAM.
 
+use sweepersim_error::Error;
 use crate::machine::{Machine, Map};
 use std::sync::{Arc, Mutex, MutexGuard};
 use sweepersim_chip_rockchip_rk3308::{Rk3308, INTERRUPTS};
@@ -104,7 +105,7 @@ pub fn boot_loader(chip: &mut Rk3308) {
     chip.write(CRU + 0x10c, 4, 64 << 16 | 46875);
 }
 
-pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), String> {
+pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), Error> {
     let mut machine = Machine::with_map(cpu, ram_size, MAP)?;
     let chip = attach(&mut machine);
     Ok((machine, chip))

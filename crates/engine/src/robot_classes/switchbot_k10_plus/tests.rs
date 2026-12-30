@@ -199,7 +199,7 @@ fn three_floor_sensors_stand_left_ahead_and_right() {
         .circuits
         .iter()
         .filter(|(_, c)| c.part == "reflective")
-        .inspect(|(_, c)| assert_eq!(c.option("active"), Ok("low"), "{}", c.name))
+        .inspect(|(_, c)| assert_eq!(c.option("active").unwrap(), "low", "{}", c.name))
         .map(|(_, c)| (c.name.as_str(), c.place(0).unwrap(), c.option("emitter").unwrap()))
         .collect();
     assert_eq!(

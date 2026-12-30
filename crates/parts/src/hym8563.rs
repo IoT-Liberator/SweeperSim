@@ -9,6 +9,7 @@
 //! The timer and CLKOUT registers only hold what is written to them: nothing
 //! counts down, no timer flag or interrupt rises and no clock comes out.
 
+use sweepersim_error::Error;
 const CONTROL_1: usize = 0x00;
 const CONTROL_2: usize = 0x01;
 const SECONDS: usize = 0x02;
@@ -90,9 +91,9 @@ fn parse(text: &str) -> Option<[u8; 6]> {
 impl Hym8563 {
     /// A clock that shows `date`, `2000-01-01T00:00:00` to
     /// `2099-12-31T23:59:59`, at time zero.
-    pub fn new(date: &str) -> Result<Self, String> {
+    pub fn new(date: &str) -> Result<Self, Error> {
         let [year, month, day, hour, minute, second] =
-            parse(date).ok_or(format!("{date}: not a date and time of 2000 to 2099"))?;
+            parse(date).ok_or_else(|| Error::damaged(format!("{date}: not a date and time of 2000 to 2099")))?;
         // 2000-01-01 was a Saturday, weekday 6 counted from Sunday.
         let days = (0..year)
             .map(|y| if y % 4 == 0 { 366 } else { 365 })

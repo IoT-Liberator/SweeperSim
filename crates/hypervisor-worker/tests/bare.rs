@@ -211,7 +211,7 @@ fn an_idle_guest_jumps_from_event_to_event() {
 fn a_second_machine_on_the_thread_is_refused() {
     let (_machine, _) = boot(0, 0);
     let why = Native::new().err().expect("one VM per process");
-    assert!(why.contains("already has a VM"), "{why}");
+    assert!(why.to_string().contains("already has a VM"), "{why}");
 }
 
 /// The compute mode's loop, natively, for comparison under the same load.

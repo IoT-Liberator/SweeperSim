@@ -1177,6 +1177,7 @@ dependencies = [
 name = "sweepersim-chip-allwinner-r16"
 version = "0.1.0"
 dependencies = [
+ "sweepersim-error",
  "sweepersim-gic",
  "sweepersim-parts",
  "sweepersim-worker-link",
@@ -1185,10 +1186,16 @@ dependencies = [
 [[package]]
 name = "sweepersim-chip-rockchip-rk3308"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-error",
+]
 
 [[package]]
 name = "sweepersim-cpu"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-error",
+]
 
 [[package]]
 name = "sweepersim-engine"
@@ -1255,6 +1262,9 @@ dependencies = [
 [[package]]
 name = "sweepersim-parts"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-error",
+]
 
 [[package]]
 name = "sweepersim-robot-catalog"
@@ -1279,6 +1289,7 @@ dependencies = [
 name = "sweepersim-worker-link"
 version = "0.1.0"
 dependencies = [
+ "sweepersim-error",
  "windows-sys",
 ]
 

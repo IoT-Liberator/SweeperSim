@@ -11,7 +11,7 @@ fn refused(lines: &[&str]) -> String {
     for line in before {
         wiring.add(&mut chip, line).unwrap();
     }
-    wiring.add(&mut chip, last).unwrap_err()
+    wiring.add(&mut chip, last).unwrap_err().to_string()
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn a_point_takes_only_its_kind() {
     }
     assert!(wiring.point("imu.range").is_err());
     let pad = wiring.point("GPIO0_A6").unwrap();
-    assert_eq!(wiring.point("GPIO0_A6"), Ok(pad));
+    assert_eq!(wiring.point("GPIO0_A6").unwrap(), pad);
     assert!(wiring.set(&mut chip, pad, &Value::Level(false)).is_ok());
 }
 

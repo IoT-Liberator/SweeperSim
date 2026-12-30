@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A compass on one of the chip's buses, as the board's circuit says it.
 
+use sweepersim_error::Error;
 use sweepersim_parts::qmc::Characteristics;
 use sweepersim_worker_link::circuit::Circuit;
 
@@ -23,10 +24,10 @@ fn numbered(word: &str, prefix: &str, range: std::ops::Range<u8>) -> Option<u8> 
 }
 
 impl Compass {
-    pub fn read(c: &Circuit) -> Result<Self, String> {
-        let bad = |what: &str| format!("{}: {what}", c.name);
+    pub fn read(c: &Circuit) -> Result<Self, Error> {
+        let bad = |what: &str| Error::damaged(format!("{}: {what}", c.name));
         if c.part != "qmc" {
-            return Err(bad(&format!("there is no part called {} on the R16's buses", c.part)));
+            return Err(Error::damaged(bad(&format!("there is no part called {} on the R16's buses", c.part))));
         }
         let bus = numbered(c.place(0)?, "TWI", 0..crate::BUSES).ok_or_else(|| bad("expected a bus, TWI0 to TWI2"))?;
         let address = c.place(1)?.strip_prefix("0x").and_then(|hex| u8::from_str_radix(hex, 16).ok());

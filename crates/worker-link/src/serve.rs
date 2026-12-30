@@ -2,6 +2,7 @@
 //! The command loop of a worker process: what each of the host's commands does
 //! with the board it runs.
 
+use sweepersim_error::Error;
 use crate::endpoint::{IpcError, Worker};
 use crate::proto::{
     op, status, BoardStatus, BoardText, DrainReply, PointValue, QuantumReply, QuantumRequest, Regs,
@@ -14,14 +15,14 @@ pub trait Served {
         &mut self,
         request: &QuantumRequest,
         worker: &mut Worker,
-    ) -> Result<QuantumReply, String>;
+    ) -> Result<QuantumReply, Error>;
     /// Take what the host has put in the receive ring.
-    fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, String>;
+    fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, Error>;
     /// Send what waits for the transmit ring; how much still waits.
-    fn drain(&mut self, worker: &mut Worker) -> Result<u64, String>;
-    fn regs(&self) -> Result<Regs, String>;
+    fn drain(&mut self, worker: &mut Worker) -> Result<u64, Error>;
+    fn regs(&self) -> Result<Regs, Error>;
     /// Look a point up, put a value on it or read it, as `opcode` says.
-    fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, String>;
+    fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, Error>;
     /// The answer to a command of another generation than the current one.
     fn stale(_asked: u32, _current: u32) -> String {
         "stale generation".into()
@@ -32,7 +33,7 @@ pub trait Served {
 /// board of an `INIT` from its text.
 pub fn serve<B: Served>(
     worker: &mut Worker,
-    mut open: impl FnMut(&Worker, &str) -> Result<(B, BoardStatus), String>,
+    mut open: impl FnMut(&Worker, &str) -> Result<(B, BoardStatus), Error>,
 ) -> Result<(), IpcError> {
     let mut board: Option<B> = None;
     loop {
@@ -63,7 +64,7 @@ pub fn serve<B: Served>(
                     board = Some(opened);
                     worker.reply(status::OK, &reply)?;
                 }
-                Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
+                Err(e) => worker.reply_text(status::ENGINE_ERROR, &e.to_string())?,
             }
             continue;
         }
@@ -89,23 +90,23 @@ pub fn serve<B: Served>(
         match opcode {
             op::RUN_QUANTUM => match board.quantum(&command.get(), worker) {
                 Ok(reply) => worker.reply(status::OK, &reply)?,
-                Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
+                Err(e) => worker.reply_text(status::ENGINE_ERROR, &e.to_string())?,
             },
             op::DELIVER => match board.deliver(worker) {
                 Ok(reply) => worker.reply(status::OK, &reply)?,
-                Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
+                Err(e) => worker.reply_text(status::BAD_REQUEST, &e.to_string())?,
             },
             op::DRAIN => match board.drain(worker) {
                 Ok(waiting) => worker.reply(status::OK, &DrainReply { waiting })?,
-                Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
+                Err(e) => worker.reply_text(status::BAD_REQUEST, &e.to_string())?,
             },
             op::READ_REGS => match board.regs() {
                 Ok(regs) => worker.reply(status::OK, &regs)?,
-                Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
+                Err(e) => worker.reply_text(status::ENGINE_ERROR, &e.to_string())?,
             },
             _ => match board.point(opcode, &command) {
                 Ok(reply) => worker.reply(status::OK, &reply)?,
-                Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
+                Err(e) => worker.reply_text(status::BAD_REQUEST, &e.to_string())?,
             },
         }
     }

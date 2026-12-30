@@ -15,6 +15,7 @@
 //! its wake-ups to the host. It ends when its stdin reaches end of file.
 
 // Three blocks of the chip-ID hook in it carry no reason yet: SID code.
+use sweepersim_error::Error;
 #[allow(clippy::undocumented_unsafe_blocks)]
 mod board;
 mod engine;
@@ -45,7 +46,7 @@ struct Options {
     sid_file: Option<PathBuf>,
 }
 
-fn options(rest: &[String]) -> Result<Options, String> {
+fn options(rest: &[String]) -> Result<Options, Error> {
     let mut args = rest.iter();
     let (mut unicorn_lib, mut shim_dir, mut sid_file) = (None, None, None);
     while let Some(arg) = args.next() {
@@ -53,12 +54,12 @@ fn options(rest: &[String]) -> Result<Options, String> {
             "--unicorn-library" => unicorn_lib = args.next().map(PathBuf::from),
             "--shim-dir" => shim_dir = args.next().map(PathBuf::from),
             "--sid-file" => sid_file = args.next().map(PathBuf::from),
-            _ => return Err(format!("unknown option {arg}")),
+            _ => return Err(Error::fault(format!("unknown option {arg}"))),
         }
     }
     Ok(Options {
-        unicorn_lib: unicorn_lib.ok_or("--unicorn-library FILE required")?,
-        shim_dir: shim_dir.ok_or("--shim-dir DIR required")?,
+        unicorn_lib: unicorn_lib.ok_or_else(|| Error::fault("--unicorn-library FILE required"))?,
+        shim_dir: shim_dir.ok_or_else(|| Error::fault("--shim-dir DIR required"))?,
         sid_file,
     })
 }
@@ -66,21 +67,21 @@ fn options(rest: &[String]) -> Result<Options, String> {
 /// What the text of `INIT` says: what boots (`entry`, `kernel`, `budget`),
 /// the flash image behind the eMMC, read and written in place, and the
 /// circuits.
-fn board_text(text: &str) -> Result<(Boot, Vec<Circuit>, Option<Disk>), String> {
+fn board_text(text: &str) -> Result<(Boot, Vec<Circuit>, Option<Disk>), Error> {
     let (mut boot, mut circuits, mut flash) = (Boot::default(), Vec::new(), None);
     for line in text.lines().filter(|l| !l.is_empty()) {
         let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
-        let numbers = || -> Result<Vec<u64>, String> {
+        let numbers = || -> Result<Vec<u64>, Error> {
             let words = rest.split(' ').map(|w| w.strip_prefix("0x").map_or_else(|| w.parse(), |h| u64::from_str_radix(h, 16)));
-            words.collect::<Result<_, _>>().map_err(|_| format!("unreadable line {line:?}"))
+            words.collect::<Result<_, _>>().map_err(|_| Error::fault(format!("unreadable line {line:?}")))
         };
         match key {
             "entry" => {
-                let [pc, r1, r2, cpsr] = numbers()?[..] else { return Err(format!("{line:?}: expected PC R1 R2 CPSR")) };
+                let [pc, r1, r2, cpsr] = numbers()?[..] else { return Err(Error::fault(format!("{line:?}: expected PC R1 R2 CPSR"))) };
                 (boot.pc, boot.r1, boot.r2, boot.cpsr) = (pc as u32, r1 as u32, r2 as u32, cpsr as u32);
             }
             "kernel" => {
-                let [offset, len] = numbers()?[..] else { return Err(format!("{line:?}: expected OFFSET LENGTH")) };
+                let [offset, len] = numbers()?[..] else { return Err(Error::fault(format!("{line:?}: expected OFFSET LENGTH"))) };
                 (boot.kernel_offset, boot.kernel_len) = (offset, len);
             }
             "budget" => boot.slice_budget = numbers()?.first().copied().unwrap_or(0),
@@ -155,18 +156,18 @@ fn stay_awake() {}
 /// Only the R16, and only with its own geometry: the engine maps guest RAM and
 /// the MMIO window where the profile says, so a header with the right id but
 /// another base or size must be refused before READY, not met at INIT.
-fn accept_profile(profile: &Profile) -> Result<(), String> {
+fn accept_profile(profile: &Profile) -> Result<(), Error> {
     let r16 = Profile::allwinner_r16();
     if profile.id != PROFILE_ALLWINNER_R16 {
-        return Err("this worker emulates only the Allwinner R16 profile".into());
+        return Err(Error::fault("this worker emulates only the Allwinner R16 profile"));
     }
     let geometry = |p: &Profile| (p.ram_base, p.ram_size, p.mmio_base, p.mmio_size);
     if geometry(profile) != geometry(&r16) {
         let (rb, rs, mb, ms) = geometry(profile);
         let (xrb, xrs, xmb, xms) = geometry(&r16);
-        return Err(format!(
+        return Err(Error::fault(format!(
             "geometry RAM {rb:#x}+{rs:#x} MMIO {mb:#x}+{ms:#x}, but the R16 has RAM {xrb:#x}+{xrs:#x} MMIO {xmb:#x}+{xms:#x}"
-        ));
+        )));
     }
     Ok(())
 }
@@ -209,7 +210,7 @@ fn main() -> ExitCode {
 }
 
 /// Look a point up, put a value on it or read it.
-fn point(board: &mut Board, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
+fn point(board: &mut Board, opcode: u32, command: &Envelope) -> Result<PointValue, Error> {
     let io = board.devices();
     if opcode == op::POINT {
         let name = command.get::<Text>().as_string();
@@ -219,10 +220,10 @@ fn point(board: &mut Board, opcode: u32, command: &Envelope) -> Result<PointValu
     if opcode == op::GET_POINT {
         return Ok(PointValue::new(request.point, &io.value(request.point)));
     }
-    let value = request.value().ok_or("a value of an unknown kind")?;
+    let value = request.value().ok_or_else(|| Error::fault("a value of an unknown kind"))?;
     match &value {
         Value::Numbers(numbers) if request.point >= CIRCUIT_POINTS => io.set(request.point, numbers),
-        _ => return Err(format!("point {:#x} does not take {value:?}", request.point)),
+        _ => return Err(Error::fault(format!("point {:#x} does not take {value:?}", request.point))),
     }
     Ok(PointValue::new(request.point, &value))
 }
@@ -244,7 +245,7 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
 }
 
 impl Served for Board {
-    fn quantum(&mut self, request: &QuantumRequest, worker: &mut Worker) -> Result<QuantumReply, String> {
+    fn quantum(&mut self, request: &QuantumRequest, worker: &mut Worker) -> Result<QuantumReply, Error> {
         let began = std::time::Instant::now();
         let (mut tx, mut rx, decider) = worker.split();
         let notify = request.flags & NOTIFY_DECISION != 0;
@@ -254,20 +255,20 @@ impl Served for Board {
         Ok(reply)
     }
 
-    fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, String> {
+    fn deliver(&mut self, worker: &mut Worker) -> Result<BoardStatus, Error> {
         self.deliver(&mut worker.rx())?;
         Ok(self.status())
     }
 
-    fn drain(&mut self, worker: &mut Worker) -> Result<u64, String> {
+    fn drain(&mut self, worker: &mut Worker) -> Result<u64, Error> {
         self.flush(&mut worker.tx())
     }
 
-    fn regs(&self) -> Result<Regs, String> {
+    fn regs(&self) -> Result<Regs, Error> {
         self.regs()
     }
 
-    fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
+    fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, Error> {
         point(self, opcode, command)
     }
 

@@ -2,6 +2,7 @@
 //! What the CPUs of a [`super::Machine`] share: its controller and devices,
 //! what it knows of each CPU, and the calls a guest makes to the firmware.
 
+use sweepersim_error::Error;
 use super::{Map, Stats, Stop, FIRST_SHARED, GIC_SIZE, TIMER_IRQ, UART_IRQ};
 use crate::pl011::Pl011;
 use std::sync::atomic::AtomicBool;
@@ -43,7 +44,7 @@ pub(super) struct Devices {
     pub(super) cpus: Vec<CpuState>,
     pub(super) stats: Stats,
     /// Why the guest ended this run.
-    pub(super) end: Option<Result<Stop, String>>,
+    pub(super) end: Option<Result<Stop, Error>>,
 }
 
 // SAFETY: the RAM the pointer names lives as long as the machine, whose CPU
@@ -125,7 +126,7 @@ impl Devices {
     }
 
     /// End the run for every CPU.
-    pub(super) fn finish(&mut self, end: Result<Stop, String>, wake: &Condvar) {
+    pub(super) fn finish(&mut self, end: Result<Stop, Error>, wake: &Condvar) {
         self.end.get_or_insert(end);
         for cpu in &self.cpus {
             if cpu.in_guest {
@@ -146,7 +147,7 @@ impl Devices {
         size: u8,
         access: Access,
         pc: u64,
-    ) -> Result<(u64, bool), String> {
+    ) -> Result<(u64, bool), Error> {
         let within = |base: u64, size: u64| (base..base + size).contains(&address);
         let now = self.now;
         let value = if within(self.map.gic, GIC_SIZE) {
@@ -168,13 +169,13 @@ impl Devices {
             }
         } else {
             let unmapped =
-                || format!("unmapped access at {address:#x}, size {size}, next pc {pc:#x}");
+                || Error::fault(format!("unmapped access at {address:#x}, size {size}, next pc {pc:#x}"));
             let bus = self.extra.as_mut().ok_or_else(unmapped)?;
             match access {
                 Access::Read => bus.read(address, size, now).ok_or_else(unmapped)?,
                 Access::Write(value) => {
                     if !bus.write(address, size, value, now) {
-                        return Err(unmapped());
+                        return Err(Error::fault(unmapped()));
                     }
                     0
                 }
@@ -190,7 +191,7 @@ impl Devices {
     }
 
     /// PSCI, the subset Linux uses to start its CPUs and to end.
-    pub(super) fn call<V: Vcpu>(&mut self, cpu: &mut V, wake: &Condvar) -> Result<(), String> {
+    pub(super) fn call<V: Vcpu>(&mut self, cpu: &mut V, wake: &Condvar) -> Result<(), Error> {
         const NOT_SUPPORTED: i64 = -1;
         const INVALID_PARAMETERS: i64 = -2;
         const ALREADY_ON: i64 = -4;

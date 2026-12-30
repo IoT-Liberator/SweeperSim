@@ -7,6 +7,7 @@
 //! timer, and the simulator would not own the clock. Interrupts come from the
 //! machine's own controller through the vCPU's IRQ input.
 
+use sweepersim_error::Error;
 use crate::watchdog::Watchdog;
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -89,7 +90,7 @@ pub(crate) fn watchdog_priority() {
     unsafe { pthread_set_qos_class_self_np(0x21, 0) };
 }
 
-fn check(what: &str, code: HvReturn) -> Result<(), String> {
+fn check(what: &str, code: HvReturn) -> Result<(), Error> {
     let name = match code as u32 {
         0 => return Ok(()),
         0xfae9_4001 => "HV_ERROR",
@@ -102,7 +103,7 @@ fn check(what: &str, code: HvReturn) -> Result<(), String> {
         0xfae9_400f => "HV_UNSUPPORTED",
         _ => "unknown",
     };
-    Err(format!("{what}: {name} ({:#010x})", code as u32))
+    Err(Error::fault(format!("{what}: {name} ({:#010x})", code as u32)))
 }
 
 /// The framework allows one VM per process.
@@ -153,16 +154,16 @@ pub struct Hvf {
 
 impl Hvf {
     /// Waits while another thread of the process has a VM.
-    pub fn new() -> Result<Self, String> {
+    pub fn new() -> Result<Self, Error> {
         if HOLDS_VM.get() {
-            return Err("this thread already has a VM, and a process can have only one".into());
+            return Err(Error::fault("this thread already has a VM, and a process can have only one"));
         }
         let one = VM.lock().unwrap_or_else(|e| e.into_inner());
         let mut timebase = Timebase { numer: 0, denom: 0 };
         // SAFETY: `timebase` is a writable `mach_timebase_info` record.
         unsafe { mach_timebase_info(&mut timebase) };
         if timebase.numer == 0 {
-            return Err("mach_timebase_info failed".into());
+            return Err(Error::fault("mach_timebase_info failed"));
         }
         let hz = 1_000_000_000u64 * u64::from(timebase.denom) / u64::from(timebase.numer);
         // SAFETY: the only VM of the process, guarded by `VM`.
@@ -185,7 +186,7 @@ impl Hvf {
     }
 
     /// vCPU `index` of the process's VM, on the calling thread.
-    fn create(index: u32, hz: u64) -> Result<Self, String> {
+    fn create(index: u32, hz: u64) -> Result<Self, Error> {
         let mut vcpu = 0;
         let mut exit = std::ptr::null();
         // SAFETY: `vcpu` and `exit` are writable, and a null configuration is the default.
@@ -231,7 +232,7 @@ impl Hvf {
     }
 
     /// CPU time the vCPU has executed.
-    pub fn exec_time_ns(&self) -> Result<u64, String> {
+    pub fn exec_time_ns(&self) -> Result<u64, Error> {
         let mut ticks = 0;
         // SAFETY: `self.vcpu` is live and of this thread; the result is writable.
         check("hv_vcpu_get_exec_time", unsafe {
@@ -240,7 +241,7 @@ impl Hvf {
         Ok(ticks_to_ns(ticks, self.hz))
     }
 
-    fn sys(&self, reg: u16) -> Result<u64, String> {
+    fn sys(&self, reg: u16) -> Result<u64, Error> {
         let mut value = 0;
         // SAFETY: `self.vcpu` is live and of this thread; the result is writable.
         check("hv_vcpu_get_sys_reg", unsafe {
@@ -249,19 +250,19 @@ impl Hvf {
         Ok(value)
     }
 
-    fn gpr(&self, n: u8) -> Result<u64, String> {
+    fn gpr(&self, n: u8) -> Result<u64, Error> {
         if n == 31 {
             return Ok(0); // XZR as a source.
         }
         self.reg(Reg::X(n))
     }
 
-    fn advance(&mut self, by: u64) -> Result<(), String> {
+    fn advance(&mut self, by: u64) -> Result<(), Error> {
         let pc = self.reg(Reg::Pc)?;
         self.set_reg(Reg::Pc, pc + by)
     }
 
-    fn exception(&mut self) -> Result<Exit, String> {
+    fn exception(&mut self) -> Result<Exit, Error> {
         // SAFETY: the framework wrote the exit record before `run` returned.
         let (syndrome, address, far) = unsafe {
             let e = &(*self.exit).exception;
@@ -361,14 +362,14 @@ impl Hvf {
 impl Vcpu for Hvf {
     /// # Safety
     /// As [`Vcpu::map`]: the memory stays valid and unmoved while the VM runs guests.
-    unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), String> {
+    unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), Error> {
         // SAFETY: the caller keeps `len` bytes at `host` valid while the guest can reach them.
         check("hv_vm_map", unsafe {
             hv_vm_map(host.cast(), guest, len, MEMORY_RWX)
         })
     }
 
-    fn reg(&self, reg: Reg) -> Result<u64, String> {
+    fn reg(&self, reg: Reg) -> Result<u64, Error> {
         let mut value = 0;
         let id = hv_reg(reg)?;
         // SAFETY: `self.vcpu` is live and of this thread; `value` is writable.
@@ -378,7 +379,7 @@ impl Vcpu for Hvf {
         Ok(value)
     }
 
-    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), String> {
+    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), Error> {
         let id = hv_reg(reg)?;
         // SAFETY: `self.vcpu` is live and of this thread.
         check("hv_vcpu_set_reg", unsafe {
@@ -409,7 +410,7 @@ impl Vcpu for Hvf {
         }
     }
 
-    fn timer(&self) -> Result<Option<u64>, String> {
+    fn timer(&self) -> Result<Option<u64>, Error> {
         // ENABLE set, IMASK clear.
         if self.sys(SYS_CNTV_CTL)? & 3 != 1 {
             return Ok(None);
@@ -421,12 +422,12 @@ impl Vcpu for Hvf {
         self.timer_masked = masked;
     }
 
-    fn set_irq(&mut self, level: bool) -> Result<(), String> {
+    fn set_irq(&mut self, level: bool) -> Result<(), Error> {
         self.irq = level;
         Ok(())
     }
 
-    fn run(&mut self, deadline: u64) -> Result<Exit, String> {
+    fn run(&mut self, deadline: u64) -> Result<Exit, Error> {
         // Not judged by the counter now: a timer that fell due since the
         // machine looked would be masked without anyone having seen it.
         let counter = self.counter();
@@ -450,7 +451,7 @@ impl Vcpu for Hvf {
         check("hv_vcpu_set_vtimer_offset", unsafe {
             hv_vcpu_set_vtimer_offset(self.vcpu, offset)
         })?;
-        let watchdog = self.watchdog.as_ref().ok_or("the vCPU is gone")?;
+        let watchdog = self.watchdog.as_ref().ok_or_else(|| Error::fault("the vCPU is gone"))?;
         match deadline {
             u64::MAX => watchdog.disarm(),
             at => watchdog.arm(ticks_to_ns(at.saturating_sub(counter), self.hz)),
@@ -471,8 +472,8 @@ impl Vcpu for Hvf {
         }
     }
 
-    fn complete_read(&mut self, value: u64) -> Result<(), String> {
-        let (rt, signed, wide, size) = self.pending_read.take().ok_or("no read to complete")?;
+    fn complete_read(&mut self, value: u64) -> Result<(), Error> {
+        let (rt, signed, wide, size) = self.pending_read.take().ok_or_else(|| Error::fault("no read to complete"))?;
         if rt == 31 {
             return Ok(());
         }
@@ -488,7 +489,7 @@ impl Vcpu for Hvf {
         self.set_reg(Reg::X(rt), value)
     }
 
-    fn sibling(&mut self, index: u32, offset: Arc<AtomicU64>) -> Result<Sibling<Self>, String> {
+    fn sibling(&mut self, index: u32, offset: Arc<AtomicU64>) -> Result<Sibling<Self>, Error> {
         let counter = self.counter();
         self.offset = Some(offset.clone());
         self.set_counter(counter);
@@ -508,10 +509,10 @@ impl Vcpu for Hvf {
     }
 }
 
-fn hv_reg(reg: Reg) -> Result<u32, String> {
+fn hv_reg(reg: Reg) -> Result<u32, Error> {
     match reg {
         Reg::X(n @ 0..=30) => Ok(HV_REG_X0 + u32::from(n)),
-        Reg::X(n) => Err(format!("no register X{n}")),
+        Reg::X(n) => Err(Error::fault(format!("no register X{n}"))),
         Reg::Pc => Ok(HV_REG_PC),
         Reg::Pstate => Ok(HV_REG_CPSR),
     }

@@ -89,7 +89,7 @@ fn a_panic_on_another_cpu_ends_the_run() {
     machine.attach(Box::new(Panics));
     let began = Instant::now();
     let why = machine.run_for(20 * machine.hz()).unwrap_err();
-    assert!(why.contains("CPU 1"), "{why}");
+    assert!(why.to_string().contains("CPU 1"), "{why}");
     assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
 }
 

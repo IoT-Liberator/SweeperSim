@@ -2,6 +2,7 @@
 //! The device tree of the machine, written as a flattened blob so that no
 //! `dtc` is needed and the tree cannot drift from the address map.
 
+use sweepersim_error::Error;
 use crate::machine::{GIC_BASE, RAM_BASE, UART_BASE, UART_SPI};
 
 const BEGIN: u32 = 1;
@@ -169,16 +170,16 @@ impl Node {
 
 impl Tree {
     /// Read a flattened device tree.
-    pub fn parse(blob: &[u8]) -> Result<Self, String> {
-        let short = || String::from("the device tree is cut short");
-        let word = |at: usize| -> Result<u32, String> {
+    pub fn parse(blob: &[u8]) -> Result<Self, Error> {
+        let short = || Error::damaged("the device tree is cut short");
+        let word = |at: usize| -> Result<u32, Error> {
             let bytes = blob.get(at..at + 4).ok_or_else(short)?;
             Ok(u32::from_be_bytes(bytes.try_into().map_err(|_| short())?))
         };
         if word(0)? != 0xd00d_feed || word(4)? as usize > blob.len() {
-            return Err("not a whole flattened device tree".into());
+            return Err(Error::fault("not a whole flattened device tree"));
         }
-        let text = |at: usize| -> Result<(String, usize), String> {
+        let text = |at: usize| -> Result<(String, usize), Error> {
             let rest = blob.get(at..).ok_or_else(short)?;
             let length = rest.iter().position(|&b| b == 0).ok_or_else(short)?;
             let text = String::from_utf8_lossy(&rest[..length]).into_owned();
@@ -189,7 +190,7 @@ impl Tree {
         let mut entry = word(16)? as usize;
         loop {
             let pair =
-                |at: usize| Ok::<_, String>(u64::from(word(at)?) << 32 | u64::from(word(at + 4)?));
+                |at: usize| Ok::<_, Error>(u64::from(word(at)?) << 32 | u64::from(word(at + 4)?));
             let range = (pair(entry)?, pair(entry + 8)?);
             if range == (0, 0) {
                 break;
@@ -216,12 +217,12 @@ impl Tree {
                     let (length, name) = (word(at)? as usize, word(at + 4)? as usize);
                     let value = blob.get(at + 8..at + 8 + length).ok_or_else(short)?;
                     let (name, _) = text(strings + name)?;
-                    let node = open.last_mut().ok_or("a property outside any node")?;
+                    let node = open.last_mut().ok_or_else(|| Error::fault("a property outside any node"))?;
                     node.properties.push((name, value.to_vec()));
                     at = (at + 8 + length).next_multiple_of(4);
                 }
                 END_NODE => {
-                    let node = open.pop().ok_or("a node ends that never began")?;
+                    let node = open.pop().ok_or_else(|| Error::fault("a node ends that never began"))?;
                     match open.last_mut() {
                         Some(parent) => parent.children.push(node),
                         None => root = Some(node),
@@ -229,12 +230,12 @@ impl Tree {
                 }
                 NOP => {}
                 END => break,
-                _ => return Err(format!("unknown device tree token {token:#x}")),
+                _ => return Err(Error::fault(format!("unknown device tree token {token:#x}"))),
             }
         }
         match root {
             Some(root) if open.is_empty() => Ok(Self { reserve, root }),
-            _ => Err("the device tree has no complete root".into()),
+            _ => Err(Error::fault("the device tree has no complete root")),
         }
     }
 

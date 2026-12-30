@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The flash image behind the eMMC card: one open file, by sector.
 
+use sweepersim_error::Error;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -13,8 +14,11 @@ pub struct Disk {
 }
 
 impl Disk {
-    pub fn open(path: &Path, writable: bool) -> Result<Self, String> {
-        let failed = |e: std::io::Error| format!("cannot open the flash image {}: {e}", path.display());
+    pub fn open(path: &Path, writable: bool) -> Result<Self, Error> {
+        let failed = |e: std::io::Error| {
+            let sentence = format!("cannot open the flash image {}: {e}", path.display());
+            Error::io(sentence, e)
+        };
         let file = std::fs::OpenOptions::new().read(true).write(writable).open(path).map_err(failed)?;
         let sectors = file.metadata().map_err(failed)?.len() / SECTOR as u64;
         Ok(Self { file, sectors })
@@ -61,6 +65,6 @@ mod tests {
         let mut read_only = std::fs::metadata(&image).unwrap().permissions();
         read_only.set_readonly(true);
         std::fs::set_permissions(&image, read_only).unwrap();
-        assert!(Disk::open(&image, true).err().unwrap().contains("denied"));
+        assert!(Disk::open(&image, true).err().unwrap().to_string().contains("denied"));
     }
 }

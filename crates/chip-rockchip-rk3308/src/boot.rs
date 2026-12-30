@@ -3,6 +3,7 @@
 //! `boot` partition of its GUID partition table holds an Android boot image,
 //! whose second stage is a Rockchip resource image with the device tree.
 
+use sweepersim_error::Error;
 use crate::lz4;
 use std::borrow::Cow;
 
@@ -18,25 +19,25 @@ pub struct Boot<'a> {
     pub tree: &'a [u8],
 }
 
-fn bytes(of: &[u8], at: usize, length: usize) -> Result<&[u8], String> {
+fn bytes(of: &[u8], at: usize, length: usize) -> Result<&[u8], Error> {
     at.checked_add(length)
         .and_then(|end| of.get(at..end))
-        .ok_or_else(|| "flash image: a part of the boot partition is cut short".into())
+        .ok_or_else(|| Error::damaged("flash image: a part of the boot partition is cut short"))
 }
 
-fn le32(of: &[u8], at: usize) -> Result<usize, String> {
+fn le32(of: &[u8], at: usize) -> Result<usize, Error> {
     bytes(of, at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
 }
 
-fn le64(of: &[u8], at: usize) -> Result<usize, String> {
+fn le64(of: &[u8], at: usize) -> Result<usize, Error> {
     let (low, high) = (le32(of, at)?, le32(of, at + 4)?);
     Ok((high << 32) | low)
 }
 
-fn partition(disk: &[u8]) -> Result<&[u8], String> {
+fn partition(disk: &[u8]) -> Result<&[u8], Error> {
     let header = bytes(disk, SECTOR, 92)?;
     if &header[..8] != b"EFI PART" {
-        return Err("flash image: no partition table".into());
+        return Err(Error::damaged("flash image: no partition table"));
     }
     let table = le64(header, 72)?.saturating_mul(SECTOR);
     let (count, size) = (le32(header, 80)?.min(256), le32(header, 84)?);
@@ -55,13 +56,13 @@ fn partition(disk: &[u8]) -> Result<&[u8], String> {
             );
         }
     }
-    Err(format!("flash image: no partition {PARTITION}"))
+    Err(Error::damaged(format!("flash image: no partition {PARTITION}")))
 }
 
 /// A file of a resource image.
-fn resource<'a>(image: &'a [u8], wanted: &str) -> Result<&'a [u8], String> {
+fn resource<'a>(image: &'a [u8], wanted: &str) -> Result<&'a [u8], Error> {
     if image.get(..4) != Some(b"RSCE") {
-        return Err("flash image: the boot image has no resources".into());
+        return Err(Error::damaged("flash image: the boot image has no resources"));
     }
     // Header: table offset and entry size in blocks of 512, then the count.
     let header = bytes(image, 0, 16)?;
@@ -76,27 +77,27 @@ fn resource<'a>(image: &'a [u8], wanted: &str) -> Result<&'a [u8], String> {
             return bytes(image, le32(e, 260)?.saturating_mul(SECTOR), le32(e, 264)?);
         }
     }
-    Err(format!("flash image: the resources have no {wanted}"))
+    Err(Error::damaged(format!("flash image: the resources have no {wanted}")))
 }
 
-fn kernel(stored: &[u8], memory: usize) -> Result<Cow<'_, [u8]>, String> {
+fn kernel(stored: &[u8], memory: usize) -> Result<Cow<'_, [u8]>, Error> {
     if !stored.starts_with(&lz4::MAGIC) {
         return Ok(Cow::Borrowed(stored));
     }
     lz4::frame(stored, memory)
         .map(Cow::Owned)
-        .map_err(|e| format!("flash image: the packed kernel: {e}"))
+        .map_err(|e| Error::damaged(format!("flash image: the packed kernel: {e}")))
 }
 
 /// What the board with `memory` bytes of memory boots from `disk`.
-pub fn read(disk: &[u8], memory: usize) -> Result<Boot<'_>, String> {
+pub fn read(disk: &[u8], memory: usize) -> Result<Boot<'_>, Error> {
     let boot = partition(disk)?;
     if boot.get(..8) != Some(b"ANDROID!") {
-        return Err("flash image: the boot partition holds no boot image".into());
+        return Err(Error::damaged("flash image: the boot partition holds no boot image"));
     }
     let page = le32(boot, 36)?;
     if page == 0 {
-        return Err("flash image: the boot image has no page size".into());
+        return Err(Error::damaged("flash image: the boot image has no page size"));
     }
     let (kernel_size, ramdisk_size, second_size) =
         (le32(boot, 8)?, le32(boot, 16)?, le32(boot, 24)?);
@@ -151,8 +152,8 @@ mod tests {
     #[test]
     fn the_kernel_and_its_tree_come_from_the_boot_partition() {
         assert_eq!(
-            read(&disk(), 1 << 20),
-            Ok(Boot {
+            read(&disk(), 1 << 20).unwrap(),
+            (Boot {
                 kernel: Cow::Borrowed(&b"kernel"[..]),
                 tree: b"tree"
             })
@@ -172,11 +173,11 @@ mod tests {
     #[test]
     fn a_disk_without_them_says_what_is_missing() {
         assert_eq!(
-            read(&[0; 4096], 1 << 20),
-            Err("flash image: no partition table".into())
+            read(&[0; 4096], 1 << 20).unwrap_err().to_string(),
+            "flash image: no partition table"
         );
         let mut cut = disk();
         cut.truncate(4 * SECTOR + 3000);
-        assert!(read(&cut, 1 << 20).unwrap_err().contains("cut short"));
+        assert!(read(&cut, 1 << 20).unwrap_err().to_string().contains("cut short"));
     }
 }

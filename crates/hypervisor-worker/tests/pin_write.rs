@@ -3,6 +3,7 @@
 //! the devices, calls of the chip and looks at everything else. A scripted CPU
 //! stands for the guest, so no VM is needed.
 
+use sweepersim_error::Error;
 use std::sync::{Arc, Mutex};
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Vcpu};
 use sweepersim_cpu::Bus;
@@ -35,13 +36,13 @@ struct Scripted {
 impl Vcpu for Scripted {
     /// # Safety
     /// Nothing is required: this scripted CPU never touches the memory.
-    unsafe fn map(&mut self, _: u64, _: *mut u8, _: usize) -> Result<(), String> {
+    unsafe fn map(&mut self, _: u64, _: *mut u8, _: usize) -> Result<(), Error> {
         Ok(())
     }
-    fn reg(&self, _: Reg) -> Result<u64, String> {
+    fn reg(&self, _: Reg) -> Result<u64, Error> {
         Ok(0)
     }
-    fn set_reg(&mut self, _: Reg, _: u64) -> Result<(), String> {
+    fn set_reg(&mut self, _: Reg, _: u64) -> Result<(), Error> {
         Ok(())
     }
     fn counter_hz(&self) -> u64 {
@@ -53,14 +54,14 @@ impl Vcpu for Scripted {
     fn set_counter(&mut self, value: u64) {
         self.counter = value;
     }
-    fn timer(&self) -> Result<Option<u64>, String> {
+    fn timer(&self) -> Result<Option<u64>, Error> {
         self.looks.set(self.looks.get() + 1);
         Ok(None)
     }
-    fn set_irq(&mut self, _: bool) -> Result<(), String> {
+    fn set_irq(&mut self, _: bool) -> Result<(), Error> {
         Ok(())
     }
-    fn run(&mut self, deadline: u64) -> Result<Exit, String> {
+    fn run(&mut self, deadline: u64) -> Result<Exit, Error> {
         let Some(&(address, access)) = self.accesses.get(self.at) else {
             self.counter = deadline;
             return Ok(Exit::Timer);
@@ -72,7 +73,7 @@ impl Vcpu for Scripted {
             access,
         })
     }
-    fn complete_read(&mut self, _: u64) -> Result<(), String> {
+    fn complete_read(&mut self, _: u64) -> Result<(), Error> {
         Ok(())
     }
     fn kicker(&self) -> Arc<dyn Kick> {

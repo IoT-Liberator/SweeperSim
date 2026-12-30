@@ -11,6 +11,7 @@
 //! These models are our own work and `MIT OR Apache-2.0`, so that the
 //! GPL-2.0-only `sweepersim-unicorn-worker` may link them beside its CPU.
 
+use sweepersim_error::{Context, Error};
 use sweepersim_parts::Qmc;
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::Value;
@@ -125,14 +126,14 @@ impl DeviceIo {
     }
 
     /// Put a circuit on its bus.
-    pub fn wire(&mut self, circuit: &Circuit) -> Result<(), String> {
+    pub fn wire(&mut self, circuit: &Circuit) -> Result<(), Error> {
         if circuit.part == "axp22x" {
             return self.start_pmic(circuit);
         }
         let c = compass::Compass::read(circuit)?;
         let taken = |(name, o): &(String, compass::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
         if self.circuits.iter().any(taken) {
-            return Err(format!("{}: its name or place is taken", circuit.name));
+            return Err(Error::damaged(format!("{}: its name or place is taken", circuit.name)));
         }
         let bus = &mut self.twi[usize::from(c.bus)];
         bus.attach(c.address, Qmc::new(TICKS_PER_SECOND, c.seed, c.trim, c.part), false);
@@ -143,11 +144,11 @@ impl DeviceIo {
 
     /// The power controller's registers as the board's boot loader left them,
     /// one `0xNN=0xNN` each.
-    fn start_pmic(&mut self, circuit: &Circuit) -> Result<(), String> {
+    fn start_pmic(&mut self, circuit: &Circuit) -> Result<(), Error> {
         let byte = |text: &str| text.strip_prefix("0x").and_then(|hex| u8::from_str_radix(hex, 16).ok());
         for (reg, value) in &circuit.options {
             let (Some(reg), Some(value)) = (byte(reg), byte(value)) else {
-                return Err(format!("{}: {reg}={value} is not a register and its value", circuit.name));
+                return Err(Error::damaged(format!("{}: {reg}={value} is not a register and its value", circuit.name)));
             };
             self.arisc.axp.start_at(reg, value);
         }
@@ -157,12 +158,12 @@ impl DeviceIo {
 
     /// The number of the point `name`: one of the chip's own, or for a compass
     /// `NAME.field`.
-    pub fn point(&self, name: &str) -> Result<u32, String> {
+    pub fn point(&self, name: &str) -> Result<u32, Error> {
         let part = name.strip_suffix(".field");
         let at = self.circuits.iter().position(|(n, _)| Some(n.as_str()) == part);
         at.map(|at| CIRCUIT_POINTS + at as u32)
             .or_else(|| point(name))
-            .ok_or_else(|| format!("no point called {name}"))
+            .ok_or_else(|| Error::damaged(format!("no point called {name}")))
     }
 
     /// What stands on a point now, changing nothing: a driven pin's level (on
@@ -298,9 +299,9 @@ impl DeviceIo {
         Some((bus as u8, twi.read(16) as u8, twi.read(8) as u8))
     }
 
-    pub fn with_sid_file(path: &std::path::Path) -> Result<Self, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("read R16 SID file: {e}"))?;
-        let bytes: [u8; 16] = bytes.try_into().map_err(|_| "R16 SID file must contain 16 bytes")?;
+    pub fn with_sid_file(path: &std::path::Path) -> Result<Self, Error> {
+        let bytes = std::fs::read(path).context("read R16 SID file")?;
+        let bytes: [u8; 16] = bytes.try_into().map_err(|_| Error::damaged("R16 SID file must contain 16 bytes"))?;
         let mut sid = [0; 4];
         for (i, word) in sid.iter_mut().enumerate() {
             *word = u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());

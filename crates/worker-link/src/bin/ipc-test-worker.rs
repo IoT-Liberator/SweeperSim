@@ -5,6 +5,7 @@
 //! the test opcodes below. `ipc-test-worker --as-host WORKER` is a host that
 //! starts a worker, prints its pid and waits to be killed.
 
+use sweepersim_error::Error;
 use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind, WorkerArgs};
 use sweepersim_worker_link::proto::{op, status, DrainReply, Payload};
 use sweepersim_worker_link::shm::Mapping;
@@ -67,7 +68,7 @@ fn main() {
     let refuse = args.rest.iter().any(|a| a == "--refuse");
     let mut worker = match Worker::attach(&args, 1, |profile| {
         if refuse || profile.id != TEST_PROFILE {
-            Err("not a test profile".into())
+            Err(Error::fault("not a test profile"))
         } else {
             Ok(())
         }
@@ -116,14 +117,14 @@ struct State {
 }
 
 /// Move waiting events into the ring, as the real worker's `flush` does.
-fn flush(worker: &mut Worker, overflow: &mut VecDeque<Event>) -> Result<(), String> {
+fn flush(worker: &mut Worker, overflow: &mut VecDeque<Event>) -> Result<(), Error> {
     while let Some(&event) = overflow.front() {
         match worker.tx().push(event) {
             Ok(()) => {
                 overflow.pop_front();
             }
             Err(PushError::Full(_)) => break,
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(Error::damaged(error.to_string())),
         }
     }
     Ok(())
@@ -144,13 +145,13 @@ fn handle(worker: &mut Worker, state: &mut State, command: &Envelope) -> Result<
             state.overflow.extend((0..words.a).map(|n| Event::uart_tx(words.b + n, (n % 5) as u8, n as u8)));
             match flush(worker, &mut state.overflow) {
                 Ok(()) => worker.reply(status::OK, &DrainReply { waiting: state.overflow.len() as u64 }),
-                Err(e) => worker.reply_text(status::BAD_REQUEST, &e),
+                Err(e) => worker.reply_text(status::BAD_REQUEST, &e.to_string()),
             }
         }
         op::DRAIN if state.lie => worker.reply(status::OK, &DrainReply { waiting: state.overflow.len() as u64 }),
         op::DRAIN => match flush(worker, &mut state.overflow) {
             Ok(()) => worker.reply(status::OK, &DrainReply { waiting: state.overflow.len() as u64 }),
-            Err(e) => worker.reply_text(status::BAD_REQUEST, &e),
+            Err(e) => worker.reply_text(status::BAD_REQUEST, &e.to_string()),
         },
         LIE_ABOUT_BACKLOG => {
             state.lie = true;

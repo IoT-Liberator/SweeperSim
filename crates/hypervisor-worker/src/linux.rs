@@ -2,6 +2,7 @@
 //! Loading an AArch64 Linux `Image` as its boot protocol asks: the device tree
 //! address in X0, MMU off, interrupts masked, EL1.
 
+use sweepersim_error::Error;
 use crate::fdt;
 use crate::machine::{Machine, RAM_BASE};
 use std::ops::Range;
@@ -25,7 +26,7 @@ pub fn load<V: Vcpu>(
     image: &[u8],
     initrd: Option<&[u8]>,
     bootargs: &str,
-) -> Result<Placed, String> {
+) -> Result<Placed, Error> {
     let size = machine.ram().len() as u64;
     let cpus = machine.cpus() as u32;
     place(machine, RAM_BASE..RAM_BASE + size, image, initrd, |range| {
@@ -43,13 +44,13 @@ pub fn load_with_tree<V: Vcpu>(
     tree: &[u8],
     initrd: Option<&[u8]>,
     bootargs: &str,
-) -> Result<Placed, String> {
+) -> Result<Placed, Error> {
     let mut tree = fdt::Tree::parse(tree)?;
     place(machine, memory.clone(), image, initrd, |range| {
         // Two address and two size cells, as every 64-bit tree has at the root.
         for name in ["#address-cells", "#size-cells"] {
             if tree.root.get(name) != Some(&2u32.to_be_bytes()) {
-                return Err(format!("the tree's root {name} is not 2"));
+                return Err(Error::fault(format!("the tree's root {name} is not 2")));
             }
         }
         let pair = |v: u64| [(v >> 32) as u32, v as u32];
@@ -80,10 +81,10 @@ fn place<V: Vcpu>(
     memory: Range<u64>,
     image: &[u8],
     initrd: Option<&[u8]>,
-    tree: impl FnOnce(Option<(u64, u64)>) -> Result<Vec<u8>, String>,
-) -> Result<Placed, String> {
+    tree: impl FnOnce(Option<(u64, u64)>) -> Result<Vec<u8>, Error>,
+) -> Result<Placed, Error> {
     if image.get(56..60) != Some(ARM64_MAGIC) {
-        return Err("not an uncompressed AArch64 Linux Image (no ARM\\x64 magic)".into());
+        return Err(Error::fault("not an uncompressed AArch64 Linux Image (no ARM\\x64 magic)"));
     }
     let field = |at: usize| u64::from_le_bytes(image[at..at + 8].try_into().unwrap_or_default());
     let (text_offset, image_size) = (field(8), field(16).max(image.len() as u64));
@@ -95,14 +96,14 @@ fn place<V: Vcpu>(
     let initrd_at = dtb + (2 << 20);
     let end = initrd_at + initrd.map_or(0, |i| i.len() as u64);
     if end > memory.end {
-        return Err(format!(
+        return Err(Error::fault(format!(
             "kernel and RAM disk need {} MiB of RAM",
             (end - memory.start) >> 20
-        ));
+        )));
     }
     let tree = tree(initrd.map(|_| (initrd_at, end)))?;
     if tree.len() as u64 > 2 << 20 {
-        return Err("the device tree is over 2 MiB".into());
+        return Err(Error::fault("the device tree is over 2 MiB"));
     }
     machine.load(entry, image)?;
     machine.load(dtb, &tree)?;
@@ -114,7 +115,7 @@ fn place<V: Vcpu>(
 }
 
 /// The registers of a freshly booted CPU.
-pub fn start<V: Vcpu>(cpu: &mut V, entry: u64, x0: u64) -> Result<(), String> {
+pub fn start<V: Vcpu>(cpu: &mut V, entry: u64, x0: u64) -> Result<(), Error> {
     for n in 1..4 {
         cpu.set_reg(Reg::X(n), 0)?;
     }
@@ -129,7 +130,7 @@ pub fn start_aarch32<V: Vcpu>(
     machine: &mut Machine<V>,
     entry: u64,
     dtb: u64,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     machine.cpu.set_reg(Reg::X(0), 0)?;
     machine.cpu.set_reg(Reg::X(1), 0xffff_ffff)?;
     machine.cpu.set_reg(Reg::X(2), dtb)?;

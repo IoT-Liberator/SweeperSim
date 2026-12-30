@@ -118,7 +118,7 @@ fn an_allwinner_card_boots_with_its_board_script_and_partition_names() {
 #[test]
 fn what_is_missing_is_named() {
     let dir = TempDir::new();
-    let fails = |image: &[u8]| load(&mut open(&dir, image)).unwrap_err();
+    let fails = |image: &[u8]| load(&mut open(&dir, image)).unwrap_err().to_string();
     assert!(fails(&[0; 4096]).contains("partition table"));
     let tree = tree();
     let disk = |env: &[(&str, &str)]| build::disk(env, &tree, 200).unwrap();
@@ -151,7 +151,7 @@ fn a_boot_command_that_runs_too_much_is_stopped() {
     let many = |name: &str| format!("run{}", format!(" {name}").repeat(40));
     let (a, b) = (many("b"), many("c"));
     let env = [("bootcmd", "run a; ext4load mmc 0:2 40008000 /boot/zImage; bootz 40008000"), ("a", &a), ("b", &b), ("c", "")];
-    let error = load(&mut open(&dir, &build::disk(&env, &tree(), 200).unwrap())).unwrap_err();
+    let error = load(&mut open(&dir, &build::disk(&env, &tree(), 200).unwrap())).unwrap_err().to_string();
     assert!(error.contains("too many commands"), "{error}");
 }
 
@@ -180,14 +180,14 @@ fn an_extent_tree_must_get_shallower_at_every_level() {
     node(&mut volume, 91 * 4096, 0, data, 1);
     let mut disk = open(&dir, &volume);
     let read = ext4::Ext4::open(&mut disk, 0).unwrap().read_file("f", 1 << 20);
-    assert_eq!(read.map(|bytes| bytes.len()), Err("damaged file system".into()));
+    assert_eq!(read.map(|bytes| bytes.len()).map_err(|e| e.to_string()), Err("damaged file system".into()));
 }
 
 #[test]
 fn a_kernel_loaded_elsewhere_is_refused() {
     let dir = TempDir::new();
     let env = [("bootcmd", "ext4load mmc 0:2 42000000 /boot/zImage; bootz 42000000")];
-    let error = load(&mut open(&dir, &build::disk(&env, &tree(), 200).unwrap())).unwrap_err();
+    let error = load(&mut open(&dir, &build::disk(&env, &tree(), 200).unwrap())).unwrap_err().to_string();
     assert!(error.contains("0x40008000"), "{error}");
 }
 

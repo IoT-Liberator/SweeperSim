@@ -11,6 +11,7 @@
 //! Hypervisor.framework, KVM waits out WFI inside `KVM_RUN`: an idle guest
 //! spends host time, and [`Exit::Wfi`] is never reported.
 
+use sweepersim_error::{Context, Error};
 use crate::watchdog::Watchdog;
 use std::ffi::{c_int, c_ulong, c_void};
 use std::fs::File;
@@ -136,10 +137,10 @@ const TIMER_CNT: u64 = sysreg(3, 3, 14, 3, 2);
 
 /// Offsets in `struct kvm_regs`, in 32-bit words. An AArch32 guest's R0..R12
 /// are the first thirteen, its PC and CPSR are `pc` and `pstate`.
-fn core_reg(reg: Reg) -> Result<u64, String> {
+fn core_reg(reg: Reg) -> Result<u64, Error> {
     let words = match reg {
         Reg::X(n @ 0..=30) => u64::from(n) * 2,
-        Reg::X(n) => return Err(format!("no register X{n}")),
+        Reg::X(n) => return Err(Error::fault(format!("no register X{n}"))),
         Reg::Pc => 64,
         Reg::Pstate => 66,
     };
@@ -150,7 +151,7 @@ fn os(what: &str) -> String {
     format!("{what}: {}", std::io::Error::last_os_error())
 }
 
-fn check(what: &str, result: c_int) -> Result<c_int, String> {
+fn check(what: &str, result: c_int) -> Result<c_int, Error> {
     if result < 0 {
         Err(os(what))
     } else {
@@ -158,18 +159,18 @@ fn check(what: &str, result: c_int) -> Result<c_int, String> {
     }
 }
 
-fn open() -> Result<File, String> {
+fn open() -> Result<File, Error> {
     let kvm = File::options()
         .read(true)
         .write(true)
         .open("/dev/kvm")
-        .map_err(|e| format!("/dev/kvm: {e}"))?;
+        .context("/dev/kvm")?;
     // SAFETY: the request takes no pointer.
     let version = check("KVM_GET_API_VERSION", unsafe {
         ioctl(kvm.as_raw_fd(), GET_API_VERSION, 0u64)
     })?;
     if version != 12 {
-        return Err(format!("KVM API version {version}, not 12"));
+        return Err(Error::fault(format!("KVM API version {version}, not 12")));
     }
     Ok(kvm)
 }
@@ -215,16 +216,16 @@ fn counter_frequency() -> u64 {
 }
 
 impl Kvm {
-    pub fn new() -> Result<Self, String> {
+    pub fn new() -> Result<Self, Error> {
         Self::create(false)
     }
 
     /// A vCPU that runs AArch32 at EL1.
-    pub fn new_aarch32() -> Result<Self, String> {
+    pub fn new_aarch32() -> Result<Self, Error> {
         Self::create(true)
     }
 
-    fn create(aarch32: bool) -> Result<Self, String> {
+    fn create(aarch32: bool) -> Result<Self, Error> {
         let kvm = open()?;
         let fd = kvm.as_raw_fd();
         for (capability, name) in [
@@ -232,11 +233,11 @@ impl Kvm {
             (CAP_IMMEDIATE_EXIT, "KVM_CAP_IMMEDIATE_EXIT"),
         ] {
             if !extension(fd, capability) {
-                return Err(format!("this kernel lacks {name}"));
+                return Err(Error::fault(format!("this kernel lacks {name}")));
             }
         }
         if aarch32 && !extension(fd, CAP_ARM_EL1_32BIT) {
-            return Err("this host's cores have no AArch32 at EL1".into());
+            return Err(Error::fault("this host's cores have no AArch32 at EL1"));
         }
         // SAFETY: the request takes a number and returns a new descriptor.
         let vm = check("KVM_CREATE_VM", unsafe { ioctl(fd, CREATE_VM, 0u64) })?;
@@ -310,7 +311,7 @@ impl Kvm {
         })
     }
 
-    fn get(&self, id: u64) -> Result<u64, String> {
+    fn get(&self, id: u64) -> Result<u64, Error> {
         let mut value = 0u64;
         let reg = OneReg {
             id,
@@ -323,7 +324,7 @@ impl Kvm {
         Ok(value)
     }
 
-    fn put(&mut self, id: u64, value: u64) -> Result<(), String> {
+    fn put(&mut self, id: u64, value: u64) -> Result<(), Error> {
         let reg = OneReg {
             id,
             addr: std::ptr::addr_of!(value) as u64,
@@ -386,7 +387,7 @@ impl Kvm {
 impl Vcpu for Kvm {
     /// # Safety
     /// As [`Vcpu::map`]: the memory stays valid and unmoved while the VM runs guests.
-    unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), String> {
+    unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), Error> {
         let region = MemoryRegion {
             slot: self.slots,
             flags: 0,
@@ -402,11 +403,11 @@ impl Vcpu for Kvm {
         Ok(())
     }
 
-    fn reg(&self, reg: Reg) -> Result<u64, String> {
+    fn reg(&self, reg: Reg) -> Result<u64, Error> {
         self.get(core_reg(reg)?)
     }
 
-    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), String> {
+    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), Error> {
         self.put(core_reg(reg)?, value)
     }
 
@@ -422,14 +423,14 @@ impl Vcpu for Kvm {
         self.counter = value;
     }
 
-    fn timer(&self) -> Result<Option<u64>, String> {
+    fn timer(&self) -> Result<Option<u64>, Error> {
         if self.get(TIMER_CTL)? & 3 != 1 {
             return Ok(None);
         }
         Ok(Some(self.get(TIMER_CVAL)?))
     }
 
-    fn set_irq(&mut self, level: bool) -> Result<(), String> {
+    fn set_irq(&mut self, level: bool) -> Result<(), Error> {
         if level != self.irq {
             // KVM_ARM_IRQ_TYPE_CPU, vCPU 0, KVM_ARM_IRQ_CPU_IRQ.
             let line = IrqLevel {
@@ -445,10 +446,10 @@ impl Vcpu for Kvm {
         Ok(())
     }
 
-    fn run(&mut self, deadline: u64) -> Result<Exit, String> {
+    fn run(&mut self, deadline: u64) -> Result<Exit, Error> {
         // Writing the counter sets its offset: resume where the guest left.
         self.put(TIMER_CNT, self.counter)?;
-        let watchdog = self.watchdog.as_ref().ok_or("the vCPU is gone")?;
+        let watchdog = self.watchdog.as_ref().ok_or_else(|| Error::fault("the vCPU is gone"))?;
         match deadline {
             u64::MAX => watchdog.disarm(),
             at => {
@@ -467,13 +468,13 @@ impl Vcpu for Kvm {
         match error {
             None => Ok(self.exit()),
             Some(e) if e.kind() == std::io::ErrorKind::Interrupted => Ok(Exit::Interrupted),
-            Some(e) => Err(format!("KVM_RUN: {e}")),
+            Some(e) => Err(Error::fault(format!("KVM_RUN: {e}"))),
         }
     }
 
-    fn complete_read(&mut self, value: u64) -> Result<(), String> {
+    fn complete_read(&mut self, value: u64) -> Result<(), Error> {
         if !std::mem::take(&mut self.pending_read) {
-            return Err("no read to complete".into());
+            return Err(Error::fault("no read to complete"));
         }
         // SAFETY: inside the mapping; the next KVM_RUN takes the bytes.
         unsafe {

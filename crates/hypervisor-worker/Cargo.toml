@@ -7,6 +7,7 @@ license = "Apache-2.0"
 description = "Runs an ARM guest on the host's hypervisor (Hypervisor.framework, KVM) with the simulator's own devices and clock"
 
 [dependencies]
+sweepersim-error = { path = "../error" }
 sweepersim-cpu = { path = "../cpu" }
 sweepersim-gic = { path = "../gic" }
 sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
