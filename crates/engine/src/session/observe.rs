@@ -92,24 +92,12 @@ pub struct SceneState {
     pub config: SceneConfig,
 }
 
-/// The map's local frame; numeric cell encoding belongs to the format ID.
-#[derive(Clone, Debug, PartialEq)]
-pub struct OccupancyMap {
-    pub width: u32,
-    pub height: u32,
-    pub cell_metres: f64,
-    pub origin: Pose,
-    pub encoding: String,
-    pub cells: Arc<[u8]>,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct FirmwareEstimate {
     pub sampled_at: VirtualTime,
     pub frame: String,
     pub pose: Option<Pose>,
     pub path: Option<Arc<[Pose]>>,
-    pub map: Option<Arc<OccupancyMap>>,
     /// Firmware-format artifacts read as they are, before any decoding.
     pub raw: Vec<RawEstimate>,
 }

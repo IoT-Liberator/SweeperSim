@@ -275,7 +275,6 @@ impl Reader {
                 frame: "oem-map".into(),
                 pose: None,
                 path: None,
-                map: None,
                 raw,
             }))
         })
