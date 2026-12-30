@@ -13,6 +13,16 @@ const LINE_CHARS: usize = 200;
 /// The bytes kept of a line: enough to tell that it is longer than it shows.
 const LINE_BYTES: usize = 4 * (LINE_CHARS + 1);
 
+/// What a console has beyond the lines already had.
+pub struct Since {
+    /// Lines that have ended since the start.
+    pub total: u64,
+    /// Those after the lines had that are still kept.
+    pub lines: Vec<String>,
+    /// The line that has not ended.
+    pub waiting: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Console {
     ended: VecDeque<String>,
@@ -80,6 +90,27 @@ impl Console {
             .iter()
             .map(|line| Cow::from(line.as_str()))
             .chain(waiting)
+    }
+
+    pub(crate) fn mark(&self) -> (u64, usize) {
+        (self.total, self.waiting.len())
+    }
+
+    pub(crate) fn since(&self, after: u64) -> Since {
+        let new = self
+            .total
+            .saturating_sub(after)
+            .min(self.ended.len() as u64);
+        Since {
+            total: self.total,
+            lines: self
+                .ended
+                .iter()
+                .skip(self.ended.len() - new as usize)
+                .cloned()
+                .collect(),
+            waiting: (!self.waiting.is_empty()).then(|| line(&self.waiting).into_owned()),
+        }
     }
 
     /// Lines received since the start, the waiting one included.
