@@ -258,7 +258,7 @@ fn a_robot_at_rest_reports_its_code_once_and_the_queue_is_state() {
     assert_eq!(walls(&snap.pending).len(), 1);
     // A board that restarted holds no code: it is reported again, and a
     // robot with the code already applied reports nothing.
-    w.handle(Request::Reset { keep: true, edge: None });
+    w.handle(Request::BoardRestarted { edge: None });
     assert_eq!(w.wall, None);
     let Reply::ContactUpdate(events) = w.handle(Request::ContactUpdate(5 * SPAN)) else { panic!() };
     let [(tick, code)] = walls(&events)[..] else { panic!("{events:?}") };

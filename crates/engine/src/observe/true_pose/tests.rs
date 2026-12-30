@@ -115,10 +115,6 @@ fn a_newer_run_takes_the_slot_and_an_older_one_stops_publishing() {
     assert_eq!(latest(), None, "the older run published after a newer one began");
     b.publish(&frame(3.0));
     assert_eq!(latest().unwrap().pose[0], 3.0);
-    let mut c = b.restarted();
-    c.publish(&frame(4.0));
-    let t = latest().unwrap();
-    assert_eq!((t.epoch, t.sequence), (1, 2));
     Writer::idle().publish(&frame(5.0));
-    assert_eq!(latest().unwrap().pose[0], 4.0);
+    assert_eq!(latest().unwrap().pose[0], 3.0);
 }

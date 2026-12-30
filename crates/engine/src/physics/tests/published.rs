@@ -116,9 +116,6 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
         }
         assert_eq!((row.sequence, row.epoch), (sequence, 0));
     }
-    viewed.handle(Request::Reset { keep: false, edge: None });
-    let last = viewed.tick(0, [0.; 2], [false; 2], false, true).live.unwrap();
-    assert_eq!((last.sequence, last.epoch, last.ticks), (sequence + 1, 1, 0));
 
     // An MCU alone beside it supplies its own rows and none of this robot's.
     start_viewer(&mut quiet, &Default::default(), true);
@@ -206,8 +203,6 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         }
         let Reply::Snapshot(s) = w.handle(Request::LidarFlushSnapshot(160 * SPAN)) else { panic!() };
         replies.push(format!("{s:?}"));
-        w.handle(Request::Reset { keep: false, edge: None });
-        replies.push(unviewed(w.tick(160 * SPAN, [0.0; 2], [false; 2], false, true)));
         replies
     };
     let without = run(false);
@@ -232,14 +227,14 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
     assert_eq!(with, without);
     let result = readouts.history.read(0, 0, 200, |i, t| {
         assert_eq!(t.sequence, i as u64 + 1);
-        assert_eq!(t.epoch, u32::from(i == 160));
+        assert_eq!(t.epoch, 0);
         assert_eq!(t.flags & history::BENCH, 0);
         assert_eq!(t.flags & 3, 3);
         assert!((t.rpm - 300.0).abs() < 1e-9);
-        if i == 0 || i == 160 {
+        if i == 0 {
             let norm = t.accel.iter().map(|x| x * x).sum::<f64>().sqrt();
             assert!((norm - imu::GRAVITY).abs() < 1e-10);
         }
     });
-    assert_eq!(result, (161, 0));
+    assert_eq!(result, (160, 0));
 }

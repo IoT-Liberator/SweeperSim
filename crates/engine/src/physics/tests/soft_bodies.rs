@@ -42,14 +42,8 @@ fn soft_world_switches_and_scanner_follow_the_same_body_across_resets() {
     let shifted = w.lidar.as_ref().unwrap().skins[0].pose.translation;
     assert!(shifted.y > 1.8 && ahead(&w) > first);
     assert!(clear(&w), "IR must use the current skin pose");
-    w.handle(Request::Reset { keep: true, edge: None });
+    w.handle(Request::BoardRestarted { edge: None });
     assert_eq!(w.lidar.as_ref().unwrap().skins[0].pose.translation, shifted);
-    w.handle(Request::Reset {
-        keep: false,
-        edge: None,
-    });
-    assert!((w.lidar.as_ref().unwrap().skins[0].pose.translation.y - 1.8).abs() < 1e-12);
-    assert_eq!(w.dynamics.soft_stats(0).dent, 0.);
     w.handle(Request::LoadLidar(Box::new(sack_room())));
     assert!(w.dynamics.furnishings.is_empty() && ahead(&w) > 3.9);
 }

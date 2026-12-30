@@ -76,8 +76,6 @@ impl Viewer {
 }
 
 pub(super) struct Worker {
-    /// The robot this body is built from.
-    pub(super) model: description::Model,
     pub(super) cleaning: Option<description::CleaningDrives>,
     pub(super) fit: Fit,
     pub(super) dynamics: dynamics::Dynamics,
@@ -145,7 +143,6 @@ impl Worker {
         let origin = dynamics.state().origin;
         dynamics.place(origin[0] - axle[0], origin[1] - axle[1], 0.0);
         let mut worker = Self {
-            model: model.clone(),
             cleaning: None,
             fit,
             dynamics,

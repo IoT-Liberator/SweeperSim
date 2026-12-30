@@ -117,9 +117,9 @@ fn dock_contact_is_present_before_the_first_span_and_on_restart() {
     let scan = sack_room().with_ground(&crate::dock::fixture([2., 1.232, -FRAC_PI_2])).unwrap();
     let mut w = Worker::new();
     w.handle(Request::LoadLidar(Box::new(scan)));
-    for keep in [None, Some(true), Some(false)] {
-        if let Some(keep) = keep {
-            w.handle(Request::Reset { keep, edge: None });
+    for restarted in [false, true] {
+        if restarted {
+            w.handle(Request::BoardRestarted { edge: None });
         }
         let events = w.contact_update(0);
         assert!(events.iter().any(|e| matches!(e.signal, Signal::Dock { seated: true, .. })));

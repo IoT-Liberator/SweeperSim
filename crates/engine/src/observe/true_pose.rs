@@ -251,11 +251,6 @@ impl Writer {
         self.run == 0
     }
 
-    /// The world was reset: the next snapshot is marked as a new epoch.
-    pub fn restarted(&self) -> Self {
-        Self { run: self.run, epoch: self.epoch.wrapping_add(1), sequence: self.sequence, slot: self.slot.clone() }
-    }
-
     /// Return the producer's row even if a newer run now owns the slot.
     pub fn publish(&mut self, f: &Frame) -> TruthV1 {
         if self.run == 0 { return TruthV1::default(); }

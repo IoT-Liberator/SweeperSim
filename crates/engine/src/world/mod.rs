@@ -286,7 +286,7 @@ impl World {
                 changes.push(Change::Contact(self.switches.cap_state()));
             }
             let physics = self.physics.as_ref().expect("a moving body");
-            physics.send(Request::Reset { keep: true, edge: body.edge });
+            physics.send(Request::BoardRestarted { edge: body.edge });
             if let Reply::ContactUpdate(events) = physics.send(Request::ContactUpdate(now)) {
                 body.queue(events);
             }

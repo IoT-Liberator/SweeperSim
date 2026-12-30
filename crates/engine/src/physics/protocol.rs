@@ -229,12 +229,10 @@ pub enum Request {
     // `LidarFlushSnapshot` and `Tick`.
     #[cfg(test)]
     Snapshot,
-    /// Reset worker state. `keep` keeps the robot where it is and as it
-    /// moves, with the span schedule, for a board that restarted; the
-    /// events not yet applied are dropped and every input is reported
-    /// again. Otherwise the robot starts afresh at the origin.
-    Reset {
-        keep: bool,
+    /// The board restarted: the robot stays where it is and as it moves, with
+    /// the span schedule; the events not yet applied are dropped and every
+    /// input is reported again.
+    BoardRestarted {
         edge: Option<[f64; 4]>,
     },
     /// Terminate the worker.
