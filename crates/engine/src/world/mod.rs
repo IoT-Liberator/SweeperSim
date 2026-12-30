@@ -50,8 +50,6 @@ pub(crate) trait Outputs {
     }
     /// The fan's supply switch, which also powers its tachometer.
     fn fan_powered(&self) -> bool;
-    /// The emitters of the floor sensors are lit.
-    fn emitters_lit(&self) -> bool;
     /// What the charger asks for, and the supply switch.
     fn charger(&self) -> (ChargeLimits, bool);
 }

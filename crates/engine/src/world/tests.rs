@@ -10,7 +10,6 @@ impl Outputs for Forward {
     fn wheels_powered(&self) -> bool { true }
     fn cleaning(&self) -> [f64; 3] { [0.; 3] }
     fn fan_powered(&self) -> bool { false }
-    fn emitters_lit(&self) -> bool { true }
     fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
 }
 
@@ -37,7 +36,6 @@ impl Outputs for Sweeping {
     fn wheels_powered(&self) -> bool { false }
     fn cleaning(&self) -> [f64; 3] { [0.6, 0., 0.] }
     fn fan_powered(&self) -> bool { true }
-    fn emitters_lit(&self) -> bool { true }
     fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
 }
 
@@ -175,7 +173,6 @@ impl Outputs for Duty {
     fn wheels_powered(&self) -> bool { true }
     fn cleaning(&self) -> [f64; 3] { [0.6, 0., 0.] }
     fn fan_powered(&self) -> bool { true }
-    fn emitters_lit(&self) -> bool { true }
     fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
 }
 
@@ -270,7 +267,6 @@ impl Outputs for Brushing {
     fn wheels_powered(&self) -> bool { false }
     fn cleaning(&self) -> [f64; 3] { [0., self.0[0], self.0[1]] }
     fn fan_powered(&self) -> bool { false }
-    fn emitters_lit(&self) -> bool { true }
     fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
 }
 

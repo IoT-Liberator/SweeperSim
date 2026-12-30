@@ -206,10 +206,6 @@ impl Driven for IoBoard {
     fn fan_powered(&self) -> bool {
         self.applied.fan > 0.0
     }
-    /// The floor emitters stay lit.
-    fn emitters_lit(&self) -> bool {
-        true
-    }
     fn charger(&self) -> (ChargeLimits, bool) {
         let limits = self.charger.as_ref().map(|c| c.limits).unwrap_or_default();
         (limits, self.charge_enabled())

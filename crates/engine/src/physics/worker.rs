@@ -110,7 +110,6 @@ pub(super) struct Worker {
     /// instead, and the pose that carries the world frame into its map
     /// frame.
     pub(super) mesh: Option<(std::sync::Arc<crate::scene::mesh::MeshScene>, rapier3d_f64::prelude::Pose)>,
-    pub(super) illuminated: bool,
     /// Whether the main and the side brush motor are driven.
     pub(super) brushes: [bool; 2],
     /// The fan turns: with the brushes and the wheels it shakes the body.
@@ -165,7 +164,6 @@ impl Worker {
             wall: None,
             walls: Vec::new(),
             mesh: None,
-            illuminated: false,
             brushes: [false; 2],
             fan: false,
             imu: None,

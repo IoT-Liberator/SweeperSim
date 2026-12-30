@@ -80,7 +80,7 @@ impl Worker {
 
     /// One control tick, as [`Request::Tick`] has it.
     pub(super) fn tick(
-        &mut self, now: u64, duty: [f64; 2], illuminated: bool, brushes: [bool; 2], fan: bool, imu: bool,
+        &mut self, now: u64, duty: [f64; 2], brushes: [bool; 2], fan: bool, imu: bool,
     ) -> TickReply {
         self.fan = fan;
         // The boundary rule of `Step`: the first call starts the grid; after
@@ -90,7 +90,6 @@ impl Worker {
         let mut brush_contact = [0.; 2];
         let supply_v = self.supply_v;
         let (events, winding_a) = if boundary {
-            self.illuminated = illuminated;
             self.brushes = brushes;
             if supply_v.is_some() {
                 brush_contact = self.cleaning.as_ref().map_or([0.; 2], |c| self.brush_contact(c));
@@ -225,8 +224,7 @@ impl Worker {
                 self.dynamics.block_wheel(side, blocked);
                 Reply::Ok
             }
-            Request::Step { now, duty, illuminated, brushes, fan, supply_v } => {
-                self.illuminated = illuminated;
+            Request::Step { now, duty, brushes, fan, supply_v } => {
                 self.brushes = brushes;
                 self.fan = fan;
                 let brush_contact = self.cleaning.as_ref()
@@ -249,11 +247,10 @@ impl Worker {
             Request::Tick {
                 now,
                 duty,
-                illuminated,
                 brushes,
                 fan,
                 imu,
-            } => Reply::Tick(Box::new(self.tick(now, duty, illuminated, brushes, fan, imu))),
+            } => Reply::Tick(Box::new(self.tick(now, duty, brushes, fan, imu))),
             Request::TakeBoard => {
                 let mut step = std::mem::take(&mut self.board_step);
                 step.wheel_drop = self.touch.wheel_drop;

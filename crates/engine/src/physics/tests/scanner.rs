@@ -64,8 +64,8 @@ fn observations_inside_a_span_see_only_what_is_due() {
     let duty = [0.5, 0.4];
     for k in 0..240u64 {
         let now = k * SPAN;
-        a.handle(Request::Step { supply_v: None, now, duty, illuminated: true, brushes: [false; 2], fan: false });
-        b.handle(Request::Step { supply_v: None, now, duty, illuminated: true, brushes: [false; 2], fan: false });
+        a.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false });
+        b.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false });
         if k < 40 {
             continue;
         }

@@ -605,8 +605,8 @@ fn the_duty_trace_belongs_to_its_bench() {
     assert!(text.lines().filter(|l| l.starts_with("S ")).count() >= 25, "{text}");
     assert!(other.0.lock().unwrap().is_empty());
     // The untraced bench ran the same physics: same pose as the traced.
-    let pose = |b: &McuHalf| b.world.body.as_ref().unwrap().pose.pose;
-    assert_eq!(pose(&traced), pose(&quiet));
+    let pose = |b: &mut McuHalf| b.world.snapshot(b.ticks).pose;
+    assert_eq!(pose(&mut traced), pose(&mut quiet));
 }
 
 /// A bench without a scene whose drive registers follow `writes`

@@ -29,7 +29,7 @@ fn the_same_requests_give_bit_identical_replies() {
                 2 => [-0.5, -0.4],
                 _ => [1.0, 0.2],
             };
-            let Reply::Step(s) = w.handle(Request::Step { supply_v: None, now, duty, illuminated: k % 7 != 0, brushes: [false; 2], fan: false }) else {
+            let Reply::Step(s) = w.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false }) else {
                 panic!()
             };
             log.push(format!("{:?}", s.events));
@@ -83,12 +83,11 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
     let (mut edges, mut rays, mut samples, mut presses) = (0, 0, 0, 0);
     for (n, (now, duty)) in instants(schedule, 3000).into_iter().enumerate() {
         let imu = n % 4 == 1;
-        let illuminated = n % 7 != 0;
-        let Reply::Tick(r) = one.handle(Request::Tick { now, duty, illuminated, brushes: [false; 2], fan: false, imu }) else { panic!() };
+        let Reply::Tick(r) = one.handle(Request::Tick { now, duty, brushes: [false; 2], fan: false, imu }) else { panic!() };
         // The same, one request each.
         let boundary = six.span.as_ref().map_or(true, |s| now >= s.path.start + SPAN);
         let events = if boundary {
-            let Reply::Step(s) = six.handle(Request::Step { supply_v: None, now, duty, illuminated, brushes: [false; 2], fan: false }) else { panic!() };
+            let Reply::Step(s) = six.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false }) else { panic!() };
             s.events
         } else {
             Vec::new()
@@ -137,25 +136,24 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
 #[test]
 fn tick_between_boundaries_only_observes_and_off_schedule_is_refused() {
     let mut w = in_room([2.0, 2.0, 0.0]);
-    let Reply::Tick(first) = w.handle(Request::Tick { now: 0, duty: [0.5; 2], illuminated: true, brushes: [false; 2], fan: false, imu: false }) else {
+    let Reply::Tick(first) = w.handle(Request::Tick { now: 0, duty: [0.5; 2], brushes: [false; 2], fan: false, imu: false }) else {
         panic!()
     };
     assert!(first.imu.is_none());
     // Inside the span: no step, whatever duty is given.
     let before = w.path().to;
-    let Reply::Tick(inside) = w.handle(Request::Tick { now: 72_000, duty: [-1.0; 2], illuminated: false, brushes: [false; 2], fan: false, imu: true }) else {
+    let Reply::Tick(inside) = w.handle(Request::Tick { now: 72_000, duty: [-1.0; 2], brushes: [false; 2], fan: false, imu: true }) else {
         panic!()
     };
     assert!(inside.stimuli.events.is_empty() && inside.imu.is_some());
     assert_eq!(w.path().to, before);
-    assert!(w.illuminated);
-    let Reply::Tick(at_end) = w.handle(Request::Tick { now: SPAN, duty: [0.5; 2], illuminated: true, brushes: [false; 2], fan: false, imu: false }) else {
+    let Reply::Tick(at_end) = w.handle(Request::Tick { now: SPAN, duty: [0.5; 2], brushes: [false; 2], fan: false, imu: false }) else {
         panic!()
     };
     assert!(at_end.pose[0] > inside.pose[0]);
     // Skipping a boundary is the schedule error `Step` reports.
     let skipped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        w.handle(Request::Tick { now: 3 * SPAN, duty: [0.5; 2], illuminated: true, brushes: [false; 2], fan: false, imu: false });
+        w.handle(Request::Tick { now: 3 * SPAN, duty: [0.5; 2], brushes: [false; 2], fan: false, imu: false });
     }));
     assert!(skipped.is_err());
 }
@@ -178,7 +176,7 @@ fn tick_cost() {
     let separate = |send: &mut dyn FnMut(Request) -> Reply| {
         for (n, (now, duty)) in work.iter().enumerate() {
             if *now % SPAN == 0 {
-                send(Request::Step { supply_v: None, now: *now, duty: *duty, illuminated: true, brushes: [false; 2], fan: false });
+                send(Request::Step { supply_v: None, now: *now, duty: *duty, brushes: [false; 2], fan: false });
             }
             send(Request::LidarFlush(*now));
             send(Request::Observe(*now));
@@ -191,7 +189,7 @@ fn tick_cost() {
     };
     let batched = |send: &mut dyn FnMut(Request) -> Reply| {
         for (n, (now, duty)) in work.iter().enumerate() {
-            send(Request::Tick { now: *now, duty: *duty, illuminated: true, brushes: [false; 2], fan: false, imu: n % 4 == 1 });
+            send(Request::Tick { now: *now, duty: *duty, brushes: [false; 2], fan: false, imu: n % 4 == 1 });
         }
     };
     let requests = |flow: &dyn Fn(&mut dyn FnMut(Request) -> Reply)| {

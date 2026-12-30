@@ -199,10 +199,6 @@ impl Outputs for Driven<'_> {
     fn fan_powered(&self) -> bool {
         self.asserted(self.wiring.fan_power)
     }
-    /// The floor sensors' model lights them itself, from their pins.
-    fn emitters_lit(&self) -> bool {
-        true
-    }
     /// The charger is enabled by a pin and takes its power from the station
     /// by itself: no switch of the board's stands before it.
     fn charger(&self) -> (ChargeLimits, bool) {

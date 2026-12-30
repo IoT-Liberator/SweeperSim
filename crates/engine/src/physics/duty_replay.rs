@@ -84,7 +84,6 @@ impl Outputs for Unpowered {
     fn wheels_powered(&self) -> bool { false }
     fn cleaning(&self) -> [f64; 3] { [0.; 3] }
     fn fan_powered(&self) -> bool { false }
-    fn emitters_lit(&self) -> bool { false }
     fn charger(&self) -> (crate::sensors::battery::ChargeLimits, bool) { Default::default() }
 }
 
@@ -150,7 +149,7 @@ pub(crate) fn replay(
 }
 
 fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option<f64>) -> Result<[f64; 3], Error> {
-    match phy.send(physics::Request::Step { now, duty, illuminated: true, brushes: [false; 2], fan: false, supply_v }) {
+    match phy.send(physics::Request::Step { now, duty, brushes: [false; 2], fan: false, supply_v }) {
         physics::Reply::Step(_) => {}
         _ => return Err(Error::fault("the physics thread did not answer Step")),
     }

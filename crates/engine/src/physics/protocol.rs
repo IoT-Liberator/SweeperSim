@@ -142,15 +142,13 @@ pub enum Request {
     /// Enable recording from the first boundary, independent of UI readers.
     Record,
     /// Integrate the span `[now, now + SPAN)` with the duties read at `now`
-    /// and return its input changes. `illuminated` says whether the floor
-    /// sensors' emitters are on at `now`, `brushes` whether the main and the
-    /// side brush motor and `fan` the fan's are driven then.
+    /// and return its input changes. `brushes` says whether the main and the
+    /// side brush motor and `fan` whether the fan's are driven at `now`.
     Step {
         /// None where no supply is modelled: the duties alone drive the wheels.
         supply_v: Option<f64>,
         now: u64,
         duty: [f64; 2],
-        illuminated: bool,
         brushes: [bool; 2],
         fan: bool,
     },
@@ -172,7 +170,7 @@ pub enum Request {
     /// worker: when a physics boundary falls at `now` (the first call, or
     /// `now` is the end of the current span: the rule and the assertion of
     /// [`Request::Step`]) the span from `now` is integrated with `duty` and
-    /// `illuminated` and `brushes`, which are ignored otherwise; `fan` holds
+    /// `brushes`, which are ignored otherwise; `fan` holds
     /// from this tick's sample on, at a boundary or not; the LiDAR is advanced
     /// through `now`; then the reply is built from the state at `now`: the
     /// rays acquired since the last `Tick` or `Observe`, an IMU sample of
@@ -187,7 +185,6 @@ pub enum Request {
     Tick {
         now: u64,
         duty: [f64; 2],
-        illuminated: bool,
         brushes: [bool; 2],
         fan: bool,
         imu: bool,
