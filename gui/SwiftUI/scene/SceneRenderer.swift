@@ -245,6 +245,8 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
   /// The robot's model, once read, and what a hand has changed of it.
   private var robotModel: MechanicsRig?
   private var changedParts = [String: Bool]()
+  /// The view looks straight down: a station read meanwhile stays hidden.
+  private var overhead = false
   private let layers = Dictionary(uniqueKeysWithValues: SceneLayer.allCases.map { layer in
     let node = SCNNode()
     node.renderingOrder = layer.order
@@ -375,6 +377,7 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     guard let half = meshes.robot.station else { return }
     let made = SceneRobot.station(half, fittedAtStart: meshes.robot.fittedAtStart, dock: dock)
     _ = made.body.fit(changedParts)
+    made.root.isHidden = overhead
     scene!.rootNode.addChildNode(made.root)
     station = made
   }
@@ -576,8 +579,9 @@ private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked 
     _ = robotModel?.fit(changedParts)
     _ = station?.body.fit(changedParts)
     // From above the marker stands for the station; else its model does.
-    station?.root.isHidden = depth.overhead
-    dockMarker?.isHidden = station != nil && !depth.overhead
+    overhead = depth.overhead
+    station?.root.isHidden = overhead
+    dockMarker?.isHidden = station != nil && !overhead
     // The camera's place is the frame driver's (it follows the presented
     // robot); only its scale is set here.
     lens.camera?.orthographicScale = cam.span / 2
