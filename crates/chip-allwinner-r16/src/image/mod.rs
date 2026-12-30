@@ -13,8 +13,8 @@
 //!
 //! No Boot ROM and no U-Boot code runs.
 
-/// Makes synthetic images for the tests.
 use sweepersim_error::{Context, Error};
+/// Makes synthetic images for the tests.
 #[cfg(test)]
 mod build;
 pub mod ext4;
