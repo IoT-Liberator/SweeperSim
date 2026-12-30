@@ -59,13 +59,18 @@ The meshes and textures under robots/, and under examples/box-robot/, are this
 project's own work. The files are their source. The lettering in the textures
 was drawn with the macOS system font when they were made, except the K10+
 robot's, which the script that generates that model draws from blocks. No font file,
-photograph or vendor artwork is included.
+photograph or picture file of a vendor is included.
+
+Models of robots and stations carry the names of their makers (Roborock, Xiaomi
+and Mi, SwitchBot) where the real ones do: on the shell and on rating plates,
+redrawn for this project. The names stay trademarks of their owners (below),
+show which robot is drawn, and are not covered by this project's licence.
 
 NAMES
 
 Roborock, Xiaomi, Mi, SwitchBot, Allwinner, Rockchip, STMicroelectronics,
 STM32, Arm, Cortex, Realtek, Espressif and other names are trademarks of their owners. They are
-used only to say which hardware the simulator describes or emulates.
+used only to say and show which hardware the simulator describes or emulates.
 SweeperSim is an independent project. It is not affiliated with, endorsed by or
 supported by any of these companies.
 
