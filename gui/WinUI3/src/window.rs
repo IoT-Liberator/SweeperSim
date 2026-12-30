@@ -550,7 +550,10 @@ fn show_screen(
         refreshed: Instant::now(),
         drawing: Default::default(),
         frames: 0,
-        stage: Default::default(),
+        stage: crate::stage::Stage {
+            counting: test.is_some(),
+            ..Default::default()
+        },
         drag: None,
         frames_at_last_step: 0,
         script: match test {

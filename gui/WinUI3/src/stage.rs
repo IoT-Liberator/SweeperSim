@@ -35,6 +35,9 @@ pub struct Stage {
     pub camera: Camera,
     pub drawn: u32,
     pub frames: u64,
+    /// A self-test reads `variation`, the pixels of the last picture that are
+    /// not background.
+    pub counting: bool,
     pub variation: usize,
 }
 /// The model's draw ranges and images as the renderer takes them.
@@ -110,7 +113,28 @@ impl Stage {
     pub fn has_plate(&self) -> bool {
         self.model.as_ref().is_some_and(|m| m.plate.is_some())
     }
+    /// Draw anew from nothing next time: the graphics device may be gone, as
+    /// after a driver's update.
+    fn lose_device(&mut self) {
+        self.gpu = None;
+        self.model = None;
+        self.drawing = None;
+    }
     pub fn render(
+        &mut self,
+        p: &mut Painter,
+        s: &Session,
+        preview: sweepersim_gui_shared::robot_model::Preview,
+        dark: bool,
+        density: f64,
+    ) -> Result<()> {
+        let drawn = self.draw_model(p, s, preview, dark, density);
+        if drawn.is_err() {
+            self.lose_device();
+        }
+        drawn
+    }
+    fn draw_model(
         &mut self,
         p: &mut Painter,
         s: &Session,
@@ -156,16 +180,15 @@ impl Stage {
             .unwrap()
             .draw(w, h, &world, &shown, &mut self.pixels)
             .map_err(dx)?;
-        let bg = self.pixels[..3].to_vec();
-        let mut count = 0;
+        if self.counting {
+            let bg = &self.pixels[..3];
+            let pixels = self.pixels.chunks_exact(4);
+            self.variation = pixels.filter(|px| px[..3] != *bg).count();
+        }
         for px in self.pixels.chunks_exact_mut(4) {
-            if px[..3] != bg {
-                count += 1;
-            }
             px.swap(0, 2);
             px[3] = 255;
         }
-        self.variation = count;
         let image = Bitmap::from_pixels(w, h, &self.pixels).map_err(|e| e.to_string())?;
         p.draw_image(&image, Rect::new(0., 0., width, height));
         self.drawn = model.id;
@@ -239,6 +262,30 @@ impl Stage {
     }
     #[allow(clippy::too_many_arguments)]
     pub fn scene(
+        &mut self,
+        geometry: &Display,
+        camera: Mat4,
+        eye: [f32; 4],
+        w: u32,
+        h: u32,
+        dark: bool,
+        run: Option<&Session>,
+        iso: bool,
+        dots: Option<f32>,
+        floor: Option<f64>,
+        brushes: [bool; 2],
+        overlay: &[Vertex],
+    ) -> Result<Bitmap> {
+        let drawn = self.draw_scene(
+            geometry, camera, eye, w, h, dark, run, iso, dots, floor, brushes, overlay,
+        );
+        if drawn.is_err() {
+            self.lose_device();
+        }
+        drawn
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn draw_scene(
         &mut self,
         geometry: &Display,
         camera: Mat4,
