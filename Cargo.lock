@@ -791,6 +791,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweepersim-gui-shared"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "glam 0.30.10",
+ "png",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sweepersim-engine",
+ "sweepersim-robot-catalog",
+ "sweepersim-strings",
+]
+
+[[package]]
 name = "sweepersim-hypervisor-worker"
 version = "0.1.0"
 dependencies = [
@@ -805,6 +820,14 @@ dependencies = [
 [[package]]
 name = "sweepersim-licences"
 version = "0.1.0"
+
+[[package]]
+name = "sweepersim-mac"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-engine",
+ "sweepersim-gui-shared",
+]
 
 [[package]]
 name = "sweepersim-parts"
