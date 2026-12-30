@@ -152,7 +152,7 @@ sweepersim repeat --runs 5 --robot switchbot_k10_plus --scene scenes/bathroom/ba
   --processor all=library:libsweep_k10plus.dylib --press-start-at 1s --for 600s
 ```
 
-It takes the options of `run`, with a scene JSON file and `--for`. `--keep DIR` keeps each run's recording as `seed-N.ndjson`; `--beside FILE` adds a row for another recording of that format, taken as made in the same scene. The same seed gives the same figures.
+It takes the options of `run`, with a scene JSON file and `--for`. `--keep DIR` keeps each run's recording as `seed-N.ndjson`; `--beside FILE` adds a row for another recording of that format, taken as made in the same scene. The same seed gives the same figures. A run of the S50's images takes no seed, so `repeat` refuses it; its firmware libraries and the K10+'s programs take one.
 
 `end` is the last `@phase` the firmware [printed](firmware-interface.md#console-and-evaluation) and `end at s` when it began; `pose err m` is the RMS error of its `@pose`. Without those lines the columns show `-`. Wheel slip and sill crossings are not in a recording, so not in the table.
 

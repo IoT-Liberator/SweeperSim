@@ -4,7 +4,7 @@
 - **Calmer plots.** Physics overlays left and right in one lane, roll with pitch, and forward with sideways acceleration. Scales keep still while the plots move, and a span can be up to 120 s.
 - **The station in 3D.** The isometric view draws the robot's station where the scene puts it, hidden by furniture and walls like everything else.
 - **Sensors that are not perfect.** Lidar ranges vary from ray to ray and from turn to turn, more so farther away. Inertial sensors have noise at rest, a drifting bias, and vibration while motors run. The figures and what they rest on are in each robot's description.
-- **Repeated cleanings.** `sweepersim repeat` runs the same cleaning with several noise seeds and shows the median and range of time, distance, area, position error and bumps.
+- **Repeated cleanings.** `sweepersim repeat` runs the same cleaning with several noise seeds and shows the median and range of time, distance, area, position error and bumps. Runs of firmware libraries and of the K10+'s programs take a seed; runs of the S50's images do not.
 - **Robot map beside the house.** Linux and Windows compare the robot's map with the scene in three panes and have the map window and the LiDAR scope.
 - **What a robot has, and no more.** A part that a robot does not have is not listed. Wall sensor, floor sensors and station receivers of the S50 show their readings in runs of firmware libraries too.
 - **SwitchBot K10+:** its inertial sensor is where the board has it.
@@ -38,7 +38,7 @@ No firmware is included. The packages hold the desktop app; build the command li
 
 ## Known limits
 
-The K10+ starts on its station and charges there, but it does not yet get back onto it by itself, its original programs clean only as the button on the robot starts them, without the app's mapping run, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/known-limits.md).
+The K10+ starts on its station and charges there, but its original programs do not yet get back onto it by themselves and clean only as the button on the robot starts them, without the app's mapping run, and many physical figures are estimates. The list is in [known limits](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/known-limits.md).
 
 ## Packages
 
