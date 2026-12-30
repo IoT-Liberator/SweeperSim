@@ -331,14 +331,7 @@ impl Adapter {
             let done = process.wait(&mut live.record, &mut |_| false);
             let from = live.running_from.take().unwrap_or(0);
             match done {
-                Ok(done) => {
-                    live.last_stop = stop_of(&done, &[]);
-                    let outcome = Self::landed(live, done);
-                    let advanced = (live.record.t_ns - from) / 1_000_000;
-                    live.journal.push(json!({"op":"run","ms":advanced}));
-                    live.last_wall = live.started.take().map(|began| (wall_ms(began), advanced));
-                    outcome?;
-                }
+                Ok(done) => Self::land_run(live, from, done)?,
                 Err(fail) => {
                     live.state = "failed";
                     live.process = None;
