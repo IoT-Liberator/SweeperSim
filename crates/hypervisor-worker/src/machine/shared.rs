@@ -4,7 +4,6 @@
 
 use super::{Map, Stats, Stop, FIRST_SHARED, GIC_SIZE, TIMER_IRQ, UART_IRQ};
 use crate::pl011::Pl011;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use sweepersim_cpu::vcpu::{Access, Kick, Reg, Vcpu};
 use sweepersim_cpu::{Bus, GuestRam};
@@ -55,7 +54,6 @@ pub(super) struct Shared {
     pub(super) devices: Mutex<Devices>,
     /// Sleeping CPUs wait here.
     pub(super) wake: Condvar,
-    pub(super) stop: AtomicBool,
 }
 
 impl Shared {

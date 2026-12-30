@@ -5,7 +5,6 @@ use super::shared::{Devices, Shared};
 use super::Stop;
 use crate::linux;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::Ordering::SeqCst;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, MutexGuard};
 use std::thread::JoinHandle;
@@ -38,9 +37,6 @@ fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> 
     let hz = cpu.counter_hz();
     let mut devices = shared.lock();
     loop {
-        if shared.stop.swap(false, SeqCst) {
-            devices.finish(Ok(Stop::Stopped), &shared.wake);
-        }
         if devices.end.is_some() {
             return Ok(());
         }
@@ -129,7 +125,6 @@ fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> 
             let as_before = quiet
                 && !due
                 && devices.end.is_none()
-                && !shared.stop.load(SeqCst)
                 && cpu.counter() < until
                 && devices.pending(index) == pending;
             if !as_before {

@@ -157,17 +157,6 @@ fn a_busy_guest_stops_at_the_deadline_and_time_stands_while_paused() {
     #[cfg(target_os = "macos")]
     println!("trapped system registers {}", machine.cpu.trapped_sys);
 
-    // A stop from another thread, on a guest that never yields.
-    let stopper = machine.stopper();
-    let began = Instant::now();
-    let other = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(20));
-        stopper.stop();
-    });
-    assert_eq!(machine.run_until(u64::MAX).unwrap(), Stop::Stopped);
-    other.join().unwrap();
-    assert!(began.elapsed() < Duration::from_secs(2));
-
     // The board-level boundary.
     let at = machine.ticks() + hz / 1000;
     CpuBackend::run(&mut machine, Limit::Deadline(at)).unwrap();

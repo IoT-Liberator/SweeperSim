@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! KVM on an ARM64 Linux host: one VM, one vCPU, an AArch64 guest or, where
-//! the cores have AArch32 at EL1, a 32-bit one.
+//! KVM on an ARM64 Linux host: one VM, one vCPU, an AArch64 guest.
 //!
 //! **Untested: compiled and linked for aarch64-linux, never run.** Numbers and
 //! structures follow `linux/kvm.h`, `asm/kvm.h` and `Documentation/virt/kvm`
@@ -95,7 +94,6 @@ const CAP_ARM_EL1_32BIT: c_ulong = 93;
 const CAP_IMMEDIATE_EXIT: c_ulong = 136;
 const CAP_ARM_USER_IRQ: c_ulong = 144;
 
-const FEATURE_EL1_32BIT: u32 = 1;
 const FEATURE_PSCI_0_2: u32 = 2;
 
 const EXIT_MMIO: u32 = 6;
@@ -135,8 +133,7 @@ const TIMER_CTL: u64 = sysreg(3, 3, 14, 3, 1);
 const TIMER_CVAL: u64 = sysreg(3, 3, 14, 0, 2);
 const TIMER_CNT: u64 = sysreg(3, 3, 14, 3, 2);
 
-/// Offsets in `struct kvm_regs`, in 32-bit words. An AArch32 guest's R0..R12
-/// are the first thirteen, its PC and CPSR are `pc` and `pstate`.
+/// Offsets in `struct kvm_regs`, in 32-bit words.
 fn core_reg(reg: Reg) -> Result<u64, Error> {
     let words = match reg {
         Reg::X(n @ 0..=30) => u64::from(n) * 2,
@@ -218,15 +215,6 @@ fn counter_frequency() -> u64 {
 
 impl Kvm {
     pub fn new() -> Result<Self, Error> {
-        Self::create(false)
-    }
-
-    /// A vCPU that runs AArch32 at EL1.
-    pub fn new_aarch32() -> Result<Self, Error> {
-        Self::create(true)
-    }
-
-    fn create(aarch32: bool) -> Result<Self, Error> {
         let kvm = open()?;
         let fd = kvm.as_raw_fd();
         for (capability, name) in [
@@ -236,9 +224,6 @@ impl Kvm {
             if !extension(fd, capability) {
                 return Err(Error::fault(format!("this kernel lacks {name}")));
             }
-        }
-        if aarch32 && !extension(fd, CAP_ARM_EL1_32BIT) {
-            return Err(Error::fault("this host's cores have no AArch32 at EL1"));
         }
         // SAFETY: the request takes a number and returns a new descriptor.
         let vm = check("KVM_CREATE_VM", unsafe { ioctl(fd, CREATE_VM, 0u64) })?;
@@ -256,9 +241,6 @@ impl Kvm {
             ioctl(vm.as_raw_fd(), ARM_PREFERRED_TARGET, &mut init)
         })?;
         init.features[0] |= 1 << FEATURE_PSCI_0_2;
-        if aarch32 {
-            init.features[0] |= 1 << FEATURE_EL1_32BIT;
-        }
         // SAFETY: `init` is the `kvm_vcpu_init` the request reads or writes, live for the call.
         check("KVM_ARM_VCPU_INIT", unsafe {
             ioctl(vcpu.as_raw_fd(), ARM_VCPU_INIT, &init)
