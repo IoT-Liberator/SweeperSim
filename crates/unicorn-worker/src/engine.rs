@@ -245,8 +245,7 @@ pub struct Engine {
     strerror: unsafe extern "C" fn(c_int) -> *const c_char,
     mmio_map: MmioMap,
     hook_add: HookAdd,
-    /// Absent from shims built before the eMMC.
-    invalidate: Option<InvalidateCode>,
+    invalidate: InvalidateCode,
     install_timer: InstallTimer,
     free_timer: unsafe extern "C" fn(*mut c_void),
     // Fields drop in declaration order, after close and free_timer: the
@@ -311,7 +310,7 @@ impl Engine {
             let install_timer: InstallTimer = timer.symbol("install_timer")?;
             let install_generic = if generic {
                 Some(dispatch.symbol::<InstallGenericTimer>("install_generic_timer").map_err(|e| {
-                    Error::unsupported(format!("this guest needs the generic timer of the dispatch shim; rebuild the shims: {e}"))
+                    Error::unsupported(format!("this guest needs the generic timer of the dispatch shim: {e}"))
                 })?)
             } else {
                 None
@@ -329,7 +328,7 @@ impl Engine {
                 strerror: lib.symbol("uc_strerror")?,
                 mmio_map: lib.symbol("uc_mmio_map")?,
                 hook_add: lib.symbol("uc_hook_add")?,
-                invalidate: dispatch.symbol("invalidate_code").ok(),
+                invalidate: dispatch.symbol("invalidate_code")?,
                 install_timer,
                 free_timer: timer.symbol("free_timer")?,
                 #[cfg(unix)]
@@ -380,8 +379,8 @@ impl Engine {
     }
 
     /// The shim entry that retires translated code after a host write to RAM.
-    pub fn invalidator(&self) -> Result<InvalidateCode, Error> {
-        self.invalidate.ok_or_else(|| Error::fault("the eMMC needs a newer dispatch shim; rebuild the shims"))
+    pub fn invalidator(&self) -> InvalidateCode {
+        self.invalidate
     }
 
     fn check(&self, operation: &str, err: c_int) -> Result<(), Error> {

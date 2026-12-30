@@ -197,7 +197,7 @@ fn a_byte_stored_in_the_interrupt_controller_leaves_its_neighbours() {
 
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
-fn a_guest_fault_is_reported_with_the_in_process_wording() {
+fn a_guest_fault_is_reported_with_its_address_and_registers() {
     let mut host = spawn(1 << 10);
     load(&mut host, &[
         0xE3A0_1601, // mov r1, #0x100000 (neither RAM nor MMIO)

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The worker's half of one board-loop iteration: receive FIFOs, interrupt
-//! lines, IRQ entry, the WFI idle jump and the execution of a slice. The
-//! steps and their order are those of the in-process loop the OEM image was
-//! validated against.
+//! lines, IRQ entry, the WFI idle jump and the execution of a slice. The order
+//! of these steps is what the vendor's system was seen to run with.
 
 use sweepersim_error::Error;
 use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
@@ -395,7 +394,7 @@ impl Board {
         let invalidate = match flash {
             Some(disk) => {
                 io.attach_emmc(disk);
-                Some(engine.invalidator()?)
+                Some(engine.invalidator())
             }
             None => None,
         };
