@@ -114,9 +114,10 @@ extension SessionChecks {
       return virtual() == frozen
     }
     precondition(run.running)
+    run.togglePause()
+    // A paused run takes no key and nothing typed, as the window offers none.
     run.sendRobotKey("A")
     run.sendUART0("echo native")
-    run.togglePause()
     try await until(within: 600) { !run.running || virtual() >= 6 }
     await finish(run)
     let recorded = run.rawOutputURL!
