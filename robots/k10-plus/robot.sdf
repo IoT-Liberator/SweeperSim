@@ -106,7 +106,7 @@
       <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 active=low dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=124.4</sim:circuit>
+      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=123.7</sim:circuit>
     </sim:circuits>
     <self_collide>false</self_collide>
     <link name="chassis">
