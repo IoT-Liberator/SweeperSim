@@ -191,12 +191,18 @@ impl Screen {
     }
     fn finish_jobs(&mut self) -> Result<()> {
         for mut job in std::mem::take(&mut self.jobs) {
-            if job(self)? {
-                self.show_changes()?;
-                self.drawing.again();
-            } else {
-                self.jobs.push(job);
+            // A job that fails is said and done with: an error returned from
+            // the timer would end the program.
+            match job(self) {
+                Ok(false) => {
+                    self.jobs.push(job);
+                    continue;
+                }
+                Ok(true) => {}
+                Err(why) => self.host.problem = why.message().to_string(),
             }
+            self.show_changes()?;
+            self.drawing.again();
         }
         Ok(())
     }
