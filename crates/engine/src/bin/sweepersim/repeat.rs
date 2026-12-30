@@ -249,7 +249,15 @@ fn repeat(args: &[String]) -> Result<Exit, String> {
                 return Err("a run was refused".into());
             }
             worst = worst.max(code);
-            let (name, mut figures) = read(format!("seed {}", index + 1), &outputs[index])?;
+            let (name, mut figures) = match read(format!("seed {}", index + 1), &outputs[index]) {
+                Ok(run) => run,
+                // A failed run may have left nothing to read; the others count.
+                Err(why) if code != 0 => {
+                    eprintln!("sweepersim: seed {} is left out: {why}", index + 1);
+                    continue;
+                }
+                Err(why) => return Err(why),
+            };
             if code != 0 {
                 figures.end = format!("{} (exit {code})", figures.end);
             }
