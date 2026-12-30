@@ -22,6 +22,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 ### Fixed
 
 - Linux: the app could close by itself while the pointer rested on the robot's drawing.
+- Linux: labels under the pointer appeared only while a run was paused; drawings have names for screen readers.
 - Linux: the 3D view was torn on NVIDIA cards with the nouveau driver.
 - Linux: the last line of a console could be cut in half, and changed numbers left marks behind.
 - `sweepersim run --output` no longer keeps up to 256 MB of events it has already written.
