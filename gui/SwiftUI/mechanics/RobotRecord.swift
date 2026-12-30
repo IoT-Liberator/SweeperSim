@@ -3,7 +3,6 @@ import Foundation
 
 /// One line of `robots/registry.tsv`, completed from the engine's catalog.
 struct RobotRecord {
-  let id: UInt32
   /// The directory under `robots/`.
   let directory: String
   let title: String
@@ -50,8 +49,8 @@ struct RobotRecord {
     guard !lines.isEmpty, lines.count == robots.count else { throw broken }
     return try zip(lines, robots).map { line, name in
       let fields = line.split(separator: "\t").map(String.init)
-      guard fields.count == 5, let id = UInt32(fields[0]) else { throw broken }
-      return RobotRecord(id: id, directory: fields[1], title: fields[4], name: name)
+      guard fields.count == 5, UInt32(fields[0]) != nil else { throw broken }
+      return RobotRecord(directory: fields[1], title: fields[4], name: name)
     }
   }
 }

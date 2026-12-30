@@ -18,14 +18,12 @@ struct BenchState: Sendable {
   var version: Bool { row.flags & SWEEPERSIM_MCU_VERSION != 0 }
   var replies: UInt64 { row.replies }
   var dataBytes: UInt64 { row.imu_bytes }
-  var edges: UInt64 { row.imu_edges }
   var hclk: UInt32 { row.hclk_hz }
   /// Why it halted, or why the last command was refused.
   var why: String? {
     let text = rowText(row.why)
     return text.isEmpty ? nil : text
   }
-  var ledPwmPct: Double? { row.lamp_pct >= 0 ? row.lamp_pct : nil }
   var scannerRPM: Double? { row.scanner_rpm >= 0 ? row.scanner_rpm : nil }
 
   func register(_ name: String) -> UInt32? { registers[name].map { UInt32(truncatingIfNeeded: $0) } }
@@ -35,7 +33,6 @@ struct BenchState: Sendable {
   var duty: [Double] { [row.duty.0, row.duty.1] }
   var wheels: [Double] { [row.rim.0, row.rim.1] }
   var pulses: [UInt64] { [row.pulses.0, row.pulses.1] }
-  var accel: [Double] { [row.accel.0, row.accel.1, row.accel.2] }
   var gyro: [Double] { [row.gyro.0, row.gyro.1, row.gyro.2] }
   /// A bit a closed switch, and a bit a floor sensor without floor.
   var bumper: UInt32 { row.bumper }

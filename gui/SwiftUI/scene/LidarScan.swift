@@ -77,8 +77,8 @@ final class ScanProjection: @unchecked Sendable {
   }
 }
 
-/// One sweep as the scene draws it. Tick selection and echo statistics are
-/// owned by the Rust projection.
+/// One sweep as the scene draws it. Tick selection is owned by the Rust
+/// projection.
 final class ScanHistory {
   private struct Summary {
     var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
@@ -96,13 +96,9 @@ final class ScanHistory {
   private(set) var beams = [Beam]()
   private(set) var trail = [CGPoint]()
   private(set) var last: Beam?
-  private(set) var hits = 0
-  private(set) var minimum: Double?
-  private(set) var maximum: Double?
 
   func setTrail(_ points: [CGPoint]) { trail = points }
-  func setBeams(_ measurements: [Beam], preview: Bool = false) { update(preview ? 1 : 2, measurements, 0, 0) }
-  private func update(_ mode: UInt32, _ measurements: [Beam], _ x: Double, _ y: Double) {
+  func setBeams(_ measurements: [Beam]) {
     guard let api, let bench else { return }
     let input = measurements.compactMap { ray -> LiveRay? in
       guard let bin = UInt32(exactly: ray.bin) else { return nil }
@@ -115,15 +111,12 @@ final class ScanHistory {
     }
     var data = Summary()
     let status = input.withUnsafeBytes {
-      api.scan(bench, mode, x, y, $0.baseAddress, UInt32(input.count), &data)
+      // Mode 2 of view-bench.h: these rays replace the sweep and leave the
+      // trail to the caller.
+      api.scan(bench, 2, 0, 0, $0.baseAddress, UInt32(input.count), &data)
     }
     guard status == 0, data.abi == 1 else { return }
     beams = UnsafeBufferPointer(start: data.beams, count: Int(data.count)).map(Beam.init)
-    hits = Int(data.hits)
-    minimum = hits == 0 ? nil : data.minimum
-    maximum = hits == 0 ? nil : data.maximum
     last = data.flags & 8 == 0 ? nil : beams[Int(data.last)]
-    if data.flags & 1 != 0 { trail.removeAll(keepingCapacity: true) }
-    if data.flags & 2 != 0 { trail.append(CGPoint(x: x, y: y)) }
   }
 }
