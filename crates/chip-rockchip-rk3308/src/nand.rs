@@ -99,6 +99,14 @@ impl Nand {
         (0..PAGES_PER_BLOCK).try_for_each(|_| self.file.write_all(&blank))
     }
 
+    /// The status bit tells the guest; the host's user is told why.
+    fn finished(&mut self, what: &str, result: io::Result<()>) {
+        self.failed = result.is_err();
+        if let Err(error) = result {
+            eprintln!("NAND: {what} of page {} failed: {error}", self.row());
+        }
+    }
+
     pub fn command(&mut self, command: u8) {
         match command {
             0x00 | 0x60 => self.address.clear(),
@@ -116,12 +124,23 @@ impl Nand {
             // ECC the chip did itself: nothing to correct.
             0x7a => self.output = Output::Nothing,
             0x30 => {
-                self.failed = self.load().is_err();
+                let loaded = self.load();
+                self.finished("read", loaded);
+                if self.failed {
+                    // The page read before is not this one.
+                    self.register = [0xff; PAGE];
+                }
                 self.output = Output::Page(self.column());
             }
             0xe0 => self.output = Output::Page(self.column()),
-            0x10 => self.failed = self.program().is_err(),
-            0xd0 => self.failed = self.erase().is_err(),
+            0x10 => {
+                let programmed = self.program();
+                self.finished("program", programmed);
+            }
+            0xd0 => {
+                let erased = self.erase();
+                self.finished("erase", erased);
+            }
             _ => {}
         }
         self.command = command;
@@ -150,5 +169,26 @@ impl Nand {
     /// The page register, for the controller's own transfers.
     pub fn register(&mut self) -> &mut [u8; PAGE] {
         &mut self.register
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_read_does_not_hand_on_the_page_before() {
+        let path = std::env::temp_dir().join(format!("sweepersim-nand-{}", std::process::id()));
+        File::create(&path).unwrap().set_len(SIZE).unwrap();
+        // Open for writing alone, so that every read fails.
+        let mut nand = Nand::new(File::options().write(true).open(&path).unwrap()).unwrap();
+        nand.register().fill(0x12);
+        nand.command(0x00);
+        (0..5).for_each(|_| nand.address(0));
+        nand.command(0x30);
+        assert_eq!(nand.read(), 0xff);
+        nand.command(0x70);
+        assert_eq!(nand.read(), READY | 1);
+        let _ = std::fs::remove_file(&path);
     }
 }
