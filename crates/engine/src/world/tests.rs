@@ -306,3 +306,17 @@ fn driven_brushes_mark_the_floor() {
     }
     assert!(swept(&Brushing([0., 0.])).0.is_empty());
 }
+
+/// A viewer's row says what drives the wheels at its tick, also where the span
+/// that starts there is driven with the mean of the one before.
+#[test]
+fn a_row_shows_the_command_at_its_tick_not_the_span_s_mean() {
+    let mut world = World::new(crate::description::s50().clone());
+    world.publish_to(Default::default());
+    world.start(0, &Duty(0.2));
+    for (at, duty) in [(0, 0.2), (crate::tick::PER_MS, 0.2), (2 * crate::tick::PER_MS, 0.8)] {
+        world.tick(at, &Duty(duty), true);
+    }
+    let (reply, _) = world.tick(crate::physics::SPAN, &Duty(0.8), true);
+    assert_eq!(reply.live.expect("a row at the boundary").duty, [0.8; 2]);
+}

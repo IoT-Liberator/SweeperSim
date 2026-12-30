@@ -83,7 +83,12 @@ impl World {
             let supply = self.span_supply(duty, out);
             self.physics.as_ref().expect("an open world").send(Request::Supply(supply));
         }
-        let reply = self.physics_tick(now, duty, out, imu);
+        let mut reply = self.physics_tick(now, duty, out, imu);
+        // The row tells the command at its tick, as under `step`; the mean
+        // is what the span is driven with.
+        if let Some(row) = &mut reply.live {
+            row.duty = sampled;
+        }
         if boundary {
             self.take_span(now, duty, out, &mut timed);
         }
