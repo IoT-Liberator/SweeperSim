@@ -151,9 +151,20 @@ fn wrapped(
             (Some(&"/"), _) | (_, Some(&"/")) => 1,
             _ => 0,
         };
-        // The dot between two things is not needed between two lines.
+        // Not between the letters of a list, nor between a number and its sign
+        // or unit.
+        let unit = matches!(then.first(), Some(&"B" | &"%" | &"mm" | &"MHz" | &"Hz"));
+        if first.last() == Some(&"≥") || unit || in_letters(&tokens, at) {
+            continue;
+        }
+        // The dot between two things is not needed between two lines, nor the
+        // slash between two counts.
         first = first.strip_suffix(&["·"]).unwrap_or(first);
         then = then.strip_prefix(&["·"]).unwrap_or(then);
+        if words.starts_with("L ") {
+            first = first.strip_suffix(&["/"]).unwrap_or(first);
+            then = then.strip_prefix(&["/"]).unwrap_or(then);
+        }
         // An arrow or a slash stays with what stands before it.
         if matches!(then.first(), Some(&"↓" | &"↑" | &"/")) || first.is_empty() || then.is_empty()
         {
@@ -167,6 +178,17 @@ fn wrapped(
         }
     }
     best.map(|(_, lines)| lines)
+}
+
+/// Whether a break before `tokens[at]` parts a list such as "A · B · C".
+fn in_letters(tokens: &[&str], at: usize) -> bool {
+    let letter = |i: Option<usize>| {
+        let token = i.and_then(|i| tokens.get(i));
+        token.is_some_and(|t| t.chars().count() == 1 && t.chars().all(char::is_alphabetic))
+    };
+    let dot = |i: usize| tokens.get(i) == Some(&"·");
+    dot(at) && letter(at.checked_sub(1)) && letter(Some(at + 1))
+        || at > 0 && dot(at - 1) && letter(at.checked_sub(2)) && letter(Some(at))
 }
 
 /// `words` cut to `room`, with an ellipsis where something is gone.

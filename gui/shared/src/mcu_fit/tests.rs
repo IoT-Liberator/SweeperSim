@@ -139,3 +139,14 @@ fn a_text_gives_up_its_wording_then_one_line_then_size_then_its_end() {
     );
     assert_eq!(keys, said(&["A · B · C"], 12.));
 }
+
+#[test]
+fn two_lines_part_what_belongs_apart() {
+    let at = |words: &str, room| {
+        let fitted = fit(&[words], None, room, 2, Role::Value, &DRAWN, &mut measure);
+        fitted.lines
+    };
+    assert_eq!(at("Buttons A · B · C", 70.), ["Buttons", "A · B · C"]);
+    assert_eq!(at("L 999999 / R 999999", 68.), ["L 999999", "R 999999"]);
+    assert_eq!(at("≥ 999999 B", 68.), ["≥ 999999 B"]);
+}
