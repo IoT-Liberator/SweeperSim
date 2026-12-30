@@ -398,6 +398,29 @@ fn a_linux_image_stays_with_its_robot() {
 }
 
 #[test]
+fn libraries_for_each_processor_come_back_with_their_robot() {
+    let example = |file: File| crate::libraries().join(file.title());
+    let own = |file: File| match file {
+        File::McuLibrary | File::NavigationLibrary => PathBuf::from(file.title()),
+        _ => PathBuf::new(),
+    };
+    let mut setup = built_in();
+    setup.change(Change::WholeRobot(false), none).unwrap();
+    setup.change(Change::Robot(1), own).unwrap();
+    // The other robot shows its examples; leaving it gives the two back.
+    let back = setup.change(Change::Robot(0), example).unwrap();
+    assert!(back.contains(&(File::McuLibrary, own(File::McuLibrary))));
+    assert_eq!(setup.whole, Some(false));
+    // Also when the settings were applied and read again in between.
+    setup.change(Change::Robot(1), own).unwrap();
+    let mut cfg = Settings::default();
+    let _ = setup.apply(&mut cfg, example);
+    let mut again = Setup::new(&cfg).unwrap();
+    again.change(Change::Robot(0), example).unwrap();
+    assert_eq!(again.whole, Some(false));
+}
+
+#[test]
 fn a_file_field_says_what_stands_in_it_and_how_to_go_back() {
     // Named here: a build tree may not hold the example yet.
     let mut setup = built_in();

@@ -257,14 +257,13 @@ impl Setup {
             .into_iter()
             .map(&path)
             .any(|p| !p.as_os_str().is_empty() && p.parent() != Some(&self.examples));
-            if !own && value != self.value {
-                self.whole = None;
-            }
             if sweepersim_robot_catalog::by_name(&value).is_none() {
                 self.own = Some(value.clone());
             }
             if value != self.value {
-                restored = self.change_files(&value, &path);
+                let (fields, one_library) = self.change_files(&value, &path);
+                restored = fields;
+                self.whole = one_library.or(self.whole.filter(|_| own));
                 self.value = value;
             }
         }
@@ -292,8 +291,13 @@ impl Setup {
     }
 
     /// Put away the files of the robot that is left and say which fields to
-    /// change for those of `next`: its own, else none.
-    fn change_files(&mut self, next: &str, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
+    /// change for those of `next`: its own, else none. With libraries of its
+    /// own, also whether they are one for the whole robot.
+    fn change_files(
+        &mut self,
+        next: &str,
+        path: impl Fn(File) -> PathBuf,
+    ) -> (Vec<(File, PathBuf)>, Option<bool>) {
         let mine = |file| {
             let library = path(file);
             if library.parent() == Some(&self.examples) {
@@ -307,11 +311,13 @@ impl Setup {
             whole: mine(File::RobotLibrary),
             mcu: mine(File::McuLibrary),
             nav: mine(File::NavigationLibrary),
+            one_library: self.whole,
             ..Files::default()
         };
         let chosen = self.others.remove(next).unwrap_or_default();
         self.others.insert(self.value.clone(), left);
-        [
+        let one_library = chosen.takes_one_library();
+        let fields = [
             (File::LinuxImage, chosen.linux_image),
             (File::RobotLibrary, chosen.whole),
             (File::McuLibrary, chosen.mcu),
@@ -319,7 +325,8 @@ impl Setup {
         ]
         .into_iter()
         .filter(|(file, new)| *new != path(*file))
-        .collect()
+        .collect();
+        (fields, one_library)
     }
 
     fn processor(&self, slot: usize) -> Option<&Processor> {

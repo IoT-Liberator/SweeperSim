@@ -21,6 +21,9 @@ pub struct Files {
     pub(crate) whole: PathBuf,
     pub(crate) mcu: PathBuf,
     pub(crate) nav: PathBuf,
+    /// One library for the whole robot or one for each processor, where the
+    /// form was left with that choice made.
+    pub(crate) one_library: Option<bool>,
 }
 
 /// An example that came with the app: the next version may keep it elsewhere,
@@ -49,7 +52,15 @@ impl Files {
             whole: own(&cfg.whole),
             mcu: own(&cfg.mcu),
             nav: own(&cfg.nav),
+            one_library: None,
         }
+    }
+
+    /// Which of the two the person's own libraries are for; `None` without any.
+    pub(crate) fn takes_one_library(&self) -> Option<bool> {
+        let one = !self.whole.as_os_str().is_empty();
+        let each = !self.mcu.as_os_str().is_empty() || !self.nav.as_os_str().is_empty();
+        (one || each).then(|| self.one_library.unwrap_or(one))
     }
 
     fn into_settings(self, cfg: &mut Settings) {
@@ -110,6 +121,7 @@ impl Chosen {
             kept.whole.clone_from(&files.whole);
             kept.mcu.clone_from(&files.mcu);
             kept.nav.clone_from(&files.nav);
+            kept.one_library = files.one_library;
         }
         let files = Files::of(applied);
         for path in files.paths() {
