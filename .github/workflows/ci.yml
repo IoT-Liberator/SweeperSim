@@ -22,6 +22,7 @@ jobs:
         with:
           persist-credentials: false
       # Not every engine crate is rustfmt clean yet; these are, and stay so.
+      # crates/cortexsim-core is left out as code taken over from CortexSim.
       - name: Check formatting
         run: |
           cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robot-catalog -p sweepersim-compare-runs -p sweepersim-reference-firmware -p sweepersim-licences -p sweepersim-parts --check

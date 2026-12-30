@@ -32,7 +32,18 @@ Starting a calibration aborts a conversion in flight; the S50's firmware needs
 this to wake its MCU from sleep. The rule is inferred from that firmware's
 behaviour, not documented by the chip vendor. Carry it over until upstream has
 it. `cpu/fpu.rs` is written so that it compiles without warnings, with the
-same results.
+same results. `NOTICE` begins with a note of SweeperSim's on the folders it
+names.
+
+## CortexSim's environment variables
+
+`S50_IWDG_DIAG`, `S50_STM32_FIXTURES`, `S50_CENSUS_DIR` and `FUZZ_CASES` (with
+`FUZZ_OUT`) belong to CortexSim; SweeperSim sets none of them. The tests of
+`cpu/census.rs` and `cpu/diffuzz.rs` check nothing of the processor without
+their input, although they pass: `diffuzz.rs` runs no case without `FUZZ_CASES`,
+and `census.rs` writes its classifications only into `S50_CENSUS_DIR`.
+
+## Tests
 
 ```sh
 cargo test --locked --release -p cortexsim-core --lib
