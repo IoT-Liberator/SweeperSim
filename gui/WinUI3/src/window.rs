@@ -2,6 +2,7 @@
 //! Building the window: the markup, the drawing surfaces and the session it opens with.
 
 use crate::input::{connect_buttons, connect_choices, connect_keys, connect_pointer};
+use crate::opened::connect_drop;
 use crate::remembered::config_folder;
 use crate::scene_canvas;
 use crate::SCREEN;
@@ -25,7 +26,9 @@ use sweepersim_gui_shared::refresh::Due;
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, SessionHost, Settings};
+use sweepersim_gui_shared::{
+    leave_if_library_stuck, Opened, OpenedFile, Opening, SessionHost, Settings,
+};
 use windows::Foundation::TimeSpan;
 use windows::Foundation::TypedEventHandler;
 use windows::Win32::Foundation::HWND;
@@ -97,7 +100,7 @@ pub(crate) fn filled(markup: String) -> String {
                 Row::Channel(_) => ("Normal", 12),
             };
             format!(
-                "<ListViewItem x:Name=\"Row{i}\" MinHeight=\"28\"><Grid Width=\"226\"><TextBlock x:Name=\"Name{i}\" Margin=\"{indent},0,0,0\" FontWeight=\"{weight}\" FontSize=\"12\"/><TextBlock x:Name=\"Count{i}\" FontFamily=\"Cascadia Mono, Consolas\" FontSize=\"12\" HorizontalAlignment=\"Right\"/></Grid></ListViewItem>",
+                "<ListViewItem x:Name=\"Row{i}\" MinHeight=\"28\"><Grid Width=\"226\" ColumnSpacing=\"6\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions><TextBlock x:Name=\"Name{i}\" Margin=\"{indent},0,0,0\" FontWeight=\"{weight}\" FontSize=\"12\" TextTrimming=\"CharacterEllipsis\"/><TextBlock x:Name=\"Count{i}\" Grid.Column=\"1\" FontFamily=\"Cascadia Mono, Consolas\" FontSize=\"12\"/></Grid></ListViewItem>",
             )
         })
         .collect();
@@ -343,6 +346,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     let compare_legend = legend_canvas(ui, &root)?;
     about(&root)?;
     connect_keys(&root)?;
+    connect_drop(&root)?;
     win.native_window().SetContent(&root)?;
     set_icon(&win)?;
     let timer = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
@@ -513,6 +517,7 @@ fn show_screen(
         map_windows: Default::default(),
         compare_legend,
         scene_canvas: Default::default(),
+        still: false,
         refreshed: Instant::now(),
         drawing: Default::default(),
         frames: 0,
@@ -552,7 +557,17 @@ fn show_screen(
         screen.click("Focus")?;
     }
     SCREEN.with(|slot| slot.replace(Some(screen)));
+    // A scene the command line names is in the settings already.
+    if let (None, Some(robot @ OpenedFile::Robot(_))) = (test, named_file()) {
+        access(|s| s.open_dropped(robot))?;
+    }
     refresh_now()
+}
+
+/// The file the command line names without an option, as Explorer's "Open
+/// with" and the jump list do.
+fn named_file() -> Option<OpenedFile> {
+    OpenedFile::on_command_line(std::env::args_os().skip(1), &["--profile"])
 }
 
 /// The long form of the label of the sensor drawing under the pointer.
@@ -590,7 +605,7 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
     detail.on_draw(|p| {
         let _ = access(|s| {
             let (w, h) = (p.width(), p.height());
-            let canvas = &mut scene_canvas::Fluent(p, s.dark());
+            let canvas = &mut scene_canvas::Fluent(p, s.dark(), s.contrast());
             // MCU Focus has the scene here; every other view the robot.
             if s.view == crate::panels::FOCUS {
                 let at = Default::default();
@@ -633,7 +648,7 @@ fn compare_maps(ui: &Ui, root: &Grid) -> Result<[Canvas; 3]> {
                 let (w, h) = (p.width(), p.height());
                 let dark = s.dark();
                 sweepersim_gui_shared::drawing::compare(
-                    &mut scene_canvas::Fluent(p, dark),
+                    &mut scene_canvas::Fluent(p, dark, s.contrast()),
                     &s.sim,
                     pane,
                     w,
@@ -657,7 +672,7 @@ fn legend_canvas(ui: &Ui, root: &Grid) -> Result<Canvas> {
             let (w, h) = (p.width(), p.height());
             let dark = s.dark();
             sweepersim_gui_shared::drawing::compare_legend(
-                &mut scene_canvas::Fluent(p, dark),
+                &mut scene_canvas::Fluent(p, dark, s.contrast()),
                 &s.sim,
                 w,
                 h,
@@ -671,7 +686,7 @@ fn legend_canvas(ui: &Ui, root: &Grid) -> Result<Canvas> {
 /// The session the window opens with, and what is remembered.
 fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settings, Preferences)> {
     let kept = || Preferences::load(&Preferences::file_in(&config_folder()));
-    Ok(match test {
+    let (mut cfg, kept) = match test {
         Some("board") => {
             let location = std::env::var_os("SWEEPERSIM_BOARD_TEST_PROFILE")
                 .ok_or_else(s::error_choose_preset)?;
@@ -698,7 +713,11 @@ fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settin
                 (cfg, kept)
             }
         },
-    })
+    };
+    if let (None, Some(OpenedFile::Scene(scene))) = (test, named_file()) {
+        cfg.scene = scene;
+    }
+    Ok((cfg, kept))
 }
 
 /// Device pixels per layout unit, for images rendered off screen.

@@ -13,7 +13,7 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
-    point_cloud,
+    choices, point_cloud,
     robot_model::{self, Mat4, Model, Part, Vec3},
     scene::Display,
     scene_overlay::{self, Vertex},
@@ -117,15 +117,16 @@ impl Renderer {
             gl::GenVertexArrays(1, &mut vao);
             gl::GenBuffers(1, &mut vbo);
             gl::GenBuffers(1, &mut ebo);
-            let locations = "vp camera transform eye paint emission metal rough textured decal"
-                .split_whitespace()
-                .map(|s| {
-                    (
-                        s,
-                        gl::GetUniformLocation(program, CString::new(s).unwrap().as_ptr()),
-                    )
-                })
-                .collect();
+            let locations =
+                "vp camera transform eye paint emission metal rough textured decal lift ground"
+                    .split_whitespace()
+                    .map(|s| {
+                        (
+                            s,
+                            gl::GetUniformLocation(program, CString::new(s).unwrap().as_ptr()),
+                        )
+                    })
+                    .collect();
             Ok(Self {
                 program,
                 vao,
@@ -174,11 +175,8 @@ impl Renderer {
         gl::DepthFunc(gl::LEQUAL);
         gl::DepthMask(gl::TRUE);
         gl::Disable(gl::CULL_FACE);
-        if adw::StyleManager::default().is_dark() {
-            gl::ClearColor(0.104, 0.11, 0.13, 1.)
-        } else {
-            gl::ClearColor(0.966, 0.969, 0.976, 1.)
-        }
+        let [r, g, b, a] = choices::scene_backdrop(adw::StyleManager::default().is_dark());
+        gl::ClearColor(r, g, b, a);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT | gl::STENCIL_BUFFER_BIT);
     }
     unsafe fn end(&mut self) {
@@ -259,7 +257,9 @@ impl Renderer {
                     if let Some(model) = robot.model.as_ref().filter(|_| read) {
                         let fitted = model.fitted(Some(run));
                         let links = model.in_scene(run, view.iso)?;
-                        robot.draw(camera, projection.eye(), &links, |part| part.drawn(fitted));
+                        robot.draw(camera, projection.eye(), &links, 1., |part| {
+                            part.drawn(fitted)
+                        });
                     }
                     Ok(read)
                 });
@@ -328,7 +328,7 @@ impl Renderer {
             if let Some(model) = self.model.as_ref().filter(|_| read) {
                 let frame = c.frame(model, aspect, p, live, time, true)?;
                 let fitted = model.fitted(run);
-                self.draw(frame.camera, frame.eye, &frame.links, |part| {
+                self.draw(frame.camera, frame.eye, &frame.links, 1., |part| {
                     part.drawn(fitted)
                 });
             }
@@ -354,7 +354,7 @@ impl Renderer {
         self.put(model.clone());
         gl::Enable(gl::CULL_FACE);
         gl::DepthMask(u8::from(!see_through));
-        self.draw(camera, eye, &[Some(Mat4::IDENTITY); 18], |part| {
+        self.draw(camera, eye, &[Some(Mat4::IDENTITY); 18], 0., |part| {
             model.materials[part.material].see_through() == see_through
         });
         gl::DepthMask(gl::TRUE);
@@ -432,6 +432,7 @@ impl Renderer {
         camera: Mat4,
         eye: Vec3,
         links: &[Option<Mat4>; 18],
+        lift: f32,
         shown: impl Fn(&Part) -> bool,
     ) {
         let Some(model) = &self.model else { return };
@@ -447,6 +448,9 @@ impl Renderer {
         self.matrix("camera", camera);
         gl::Uniform3fv(u["eye"], 1, eye.to_array().as_ptr());
         gl::Uniform1i(u["decal"], 0);
+        gl::Uniform1f(u["lift"], lift);
+        let dark = adw::StyleManager::default().is_dark();
+        gl::Uniform1f(u["ground"], choices::scene_backdrop(dark)[1]);
         for part in model.parts.iter().filter(|part| shown(part)) {
             let j = part.joint;
             let Some(transform) = links[j] else {

@@ -3,9 +3,10 @@
 use crate::Shared;
 use adw::prelude::*;
 use gtk::{gio, glib};
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 use sweepersim_gui_shared::preferences::{Appearance, Frame, Preferences, Saver};
 use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::Session;
 
 /// The name of an appearance in the menu's action.
 fn id(appearance: Appearance) -> &'static str {
@@ -111,12 +112,46 @@ impl Scenes {
         };
         if let Some((path, name)) = found {
             let before = self.kept.borrow().clone();
-            self.kept.borrow_mut().remember(&path, name.as_deref());
+            let document = self.kept.borrow_mut().remember(&path, name.as_deref());
             if *self.kept.borrow() != before {
                 self.save();
+                if let Some(file) = document {
+                    self.note_recent(&file);
+                }
             }
         }
         self.show();
+    }
+
+    /// What the scene says before the first run ever, which is remembered
+    /// once it is over.
+    pub(crate) fn first_run(&self, run: &Session) -> Option<String> {
+        let mut used = self.kept.borrow().used;
+        if !used && run.ends_first_run() {
+            used = true;
+            self.kept.borrow_mut().used = true;
+            self.save();
+        }
+        run.first_run_hint(used)
+    }
+
+    /// Put a scene of the person's among the desktop's recent documents.
+    fn note_recent(&self, file: &Path) {
+        if self.saver.is_none() {
+            return;
+        }
+        let uri = gio::File::for_path(file).uri();
+        // Told in full, GTK has nothing to ask the disk about the file.
+        let data = gtk::RecentData::new(
+            None,
+            None,
+            "application/json",
+            "SweeperSim",
+            "sweepersim-gtk %f",
+            &[],
+            false,
+        );
+        gtk::RecentManager::default().add_full(&uri, &data);
     }
 
     /// Note the window as it is closed.

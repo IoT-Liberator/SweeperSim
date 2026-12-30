@@ -13,6 +13,7 @@ mod map_windows;
 mod mcu_page;
 mod menu;
 mod model_page;
+mod opened;
 mod physics_page;
 mod refresh;
 mod renderer;
@@ -33,7 +34,9 @@ use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::preferences::{Preferences, Saver};
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{physics, robot_model, Opened, Session, SessionHost, Settings};
+use sweepersim_gui_shared::{
+    physics, robot_model, Opened, OpenedFile, Session, SessionHost, Settings,
+};
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct State {
@@ -196,6 +199,8 @@ struct Asked {
     cfg: Settings,
     check: Option<String>,
     scene_named: bool,
+    /// A robot's description named without an option.
+    robot: Option<OpenedFile>,
 }
 
 fn parse() -> Result<Asked, String> {
@@ -203,6 +208,7 @@ fn parse() -> Result<Asked, String> {
     let mut cfg = Settings::default_scene();
     let mut check = None;
     let mut scene_named = false;
+    let mut robot = None;
     while let Some(key) = args.next() {
         let mut value = || {
             args.next()
@@ -236,6 +242,14 @@ fn parse() -> Result<Asked, String> {
                 cfg.start_at = Some(v);
             }
             "--self-test" => check = Some(value()?),
+            _ if !key.starts_with('-') => match OpenedFile::of(key.as_ref()) {
+                Some(OpenedFile::Scene(path)) => {
+                    cfg.scene = path;
+                    scene_named = true;
+                }
+                Some(file) => robot = Some(file),
+                None => return Err(format!("Unknown option {key}")),
+            },
             _ => return Err(format!("Unknown option {key}")),
         }
     }
@@ -256,6 +270,7 @@ fn parse() -> Result<Asked, String> {
         cfg,
         check,
         scene_named,
+        robot,
     })
 }
 /// Translations lie in `share/locale` of the prefix the program is installed in.
@@ -297,6 +312,7 @@ fn main() -> glib::ExitCode {
         let (app, saver) = (app.clone(), writer.clone());
         let mut cfg = asked.cfg.clone();
         let (check, scene_named) = (asked.check.clone(), asked.scene_named);
+        let robot = asked.robot.clone();
         widgets::off_thread(
             move || {
                 let kept = match &check {
@@ -309,7 +325,7 @@ fn main() -> glib::ExitCode {
                 (cfg, check, kept)
             },
             move |(cfg, check, kept)| {
-                window::build(&app, cfg, check, kept, saver);
+                window::build(&app, cfg, check, kept, saver, robot);
                 drop(held);
             },
         );

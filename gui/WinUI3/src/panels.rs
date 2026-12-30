@@ -242,7 +242,37 @@ impl Screen {
         self.show("MainLegend", view.main_brush)?;
         self.show("SideLegend", view.side_brush)
     }
+    /// A contrast theme of Windows is on.
+    pub fn contrast(&self) -> bool {
+        use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SystemParametersInfoW, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        };
+        let size = size_of::<HIGHCONTRASTW>() as u32;
+        let mut told = HIGHCONTRASTW {
+            cbSize: size,
+            ..Default::default()
+        };
+        // SAFETY: the call writes into a structure of the size it is told.
+        let read = unsafe {
+            SystemParametersInfoW(
+                SPI_GETHIGHCONTRAST,
+                size,
+                Some(std::ptr::from_mut(&mut told).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        read.is_ok() && told.dwFlags.contains(HCF_HIGHCONTRASTON)
+    }
+    /// The drawings lie on a dark window: by the app's theme, and under a
+    /// contrast theme by the colour it gives windows.
     pub fn dark(&self) -> bool {
+        if self.contrast() {
+            use windows::Win32::Graphics::Gdi::{GetSysColor, COLOR_WINDOW};
+            // SAFETY: reads a colour of the system.
+            let [r, g, b, _] = unsafe { GetSysColor(COLOR_WINDOW) }.to_le_bytes();
+            return sweepersim_gui_shared::drawing::dark_window([r, g, b]);
+        }
         self.root
             .ActualTheme()
             .is_ok_and(|t| t == ElementTheme::Dark)
@@ -250,6 +280,21 @@ impl Screen {
 }
 
 impl Screen {
+    /// The preview's brushes rest where Windows' animations are off, from the
+    /// start and whenever they are turned off; the reader can turn them on.
+    pub(crate) fn follow_motion(&mut self) -> Result<()> {
+        use windows::UI::ViewManagement::UISettings;
+        let still = !UISettings::new()
+            .and_then(|settings| settings.AnimationsEnabled())
+            .unwrap_or(true);
+        if still && !self.still {
+            self.set_checked("MainRoll", false)?;
+            self.set_checked("SideRoll", false)?;
+        }
+        self.still = still;
+        Ok(())
+    }
+
     /// The sensor drawing stands in the robot's card, and on MCU Focus where
     /// the scene is small.
     fn place_detail_drawing(&self) -> Result<()> {

@@ -6,6 +6,7 @@ use crate::map_windows::map_window_controls;
 use crate::mcu_page::{focus_page, Focus};
 use crate::menu::{menu, PartsMenu};
 use crate::model_page::{model_page, ModelPage};
+use crate::opened;
 use crate::physics_page::{physics_page, PhysicsPage};
 use crate::refresh::Choices;
 use crate::scenes::Scenes;
@@ -33,7 +34,7 @@ use sweepersim_gui_shared::refresh::{Due, Pace, Shown};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::Settings;
+use sweepersim_gui_shared::{OpenedFile, Settings};
 
 /// The monitors' sizes, in the units of a window's.
 fn screens() -> Vec<(f64, f64)> {
@@ -56,6 +57,7 @@ pub(super) fn build(
     check: Option<String>,
     kept: Preferences,
     saver: Option<Arc<Saver>>,
+    robot: Option<OpenedFile>,
 ) {
     let state = Rc::new(RefCell::new(State::new(opts)));
     let win = adw::ApplicationWindow::builder()
@@ -155,7 +157,12 @@ pub(super) fn build(
         scenes,
         stop_action,
     };
-    ui.run(state, win, check);
+    let pages = ui.shell.pages.clone();
+    opened::drop_target(&state, &win, &pages);
+    ui.run(state.clone(), win.clone(), check);
+    if let Some(file) = robot {
+        opened::open(&state, &win, &pages, file);
+    }
 }
 
 /// A pause in drawing, once a second while a run moves, for what GTK leaves for
@@ -276,6 +283,8 @@ impl Ui {
                 awake.hold(&app, &win, s.host.keeps_awake(s.run.as_ref()));
                 self.enable(&mut s);
                 self.pane.standing.show(&s);
+                let hint = s.run.as_ref().and_then(|run| self.scenes.first_run(run));
+                self.pane.tell(hint);
                 let moving = s.run.as_ref().is_some_and(|e| e.running() && !e.paused);
                 let due = if rest.wanted(moving, now) {
                     Due::default()

@@ -10,6 +10,7 @@ mod input;
 mod map_windows;
 mod mcu_page;
 mod model_page;
+mod opened;
 mod outside;
 mod panels;
 mod physics_page;
@@ -130,6 +131,8 @@ pub(crate) struct Screen {
     pub(crate) frames: usize,
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
+    /// The system asks for reduced motion.
+    pub(crate) still: bool,
     /// The model pictures drawn when the self-test last acted.
     pub(crate) frames_at_last_step: u64,
     /// The script of the bench, echo and board tests; none runs the native one.
@@ -270,8 +273,13 @@ impl Screen {
             return;
         }
         let dark = self.dark();
-        self.scene_canvas
-            .paint(p, s, self.scene_view, dark, density(&self.root));
+        self.scene_canvas.paint(
+            p,
+            s,
+            self.scene_view,
+            (dark, self.contrast()),
+            density(&self.root),
+        );
         self.frames += 1;
     }
     /// One tick of the timer: returns what is to be drawn, and nothing once
@@ -328,6 +336,8 @@ impl Screen {
         self.block("Status", &self.sim.status_line())?;
         self.block("Clock", &self.sim.clock_line())?;
         self.take_appearance()?;
+        self.follow_motion()?;
+        self.show_first_run()?;
         self.show_standing()
     }
     /// What went wrong, if anything did.

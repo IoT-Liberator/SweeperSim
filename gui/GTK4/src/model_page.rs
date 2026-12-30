@@ -82,15 +82,15 @@ pub(crate) fn model_page(
     bar.append(&inspector_action(state, win));
     bar.append(&flex());
     let rollers = bx(H, 2);
-    rollers.append(&check_button(
-        state,
-        &s::layer_main_brush(),
-        true,
-        |s, b| s.preview.enabled[0] = b,
-    ));
-    rollers.append(&check_button(state, &s::model_side(), true, |s, b| {
+    let main = check_button(state, &s::layer_main_brush(), true, |s, b| {
+        s.preview.enabled[0] = b
+    });
+    let side = check_button(state, &s::model_side(), true, |s, b| {
         s.preview.enabled[1] = b
-    }));
+    });
+    rollers.append(&main);
+    rollers.append(&side);
+    rest_when_still([main, side]);
     rollers.append(&check_button(state, "0.1×", false, |s, b| {
         s.preview.slow = b
     }));
@@ -160,6 +160,21 @@ pub(crate) fn model_page(
         percent,
         caption,
     }
+}
+
+/// The preview's brushes rest where the system asks for reduced motion, from
+/// the start and whenever it begins to; the reader can turn them on.
+fn rest_when_still(brushes: [gtk::CheckButton; 2]) {
+    let Some(settings) = gtk::Settings::default() else {
+        return;
+    };
+    let rest = move |settings: &gtk::Settings| {
+        if !settings.is_gtk_enable_animations() {
+            brushes.iter().for_each(|brush| brush.set_active(false));
+        }
+    };
+    rest(&settings);
+    settings.connect_gtk_enable_animations_notify(rest);
 }
 
 #[derive(Clone)]

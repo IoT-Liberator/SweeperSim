@@ -5,6 +5,7 @@ use super::gpu::{Part, Renderer, MAX_VERTICES};
 use naui_core::{Bitmap, Painter, Rect};
 use std::path::Path;
 use std::sync::Arc;
+use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::robot_model::Image;
 use sweepersim_gui_shared::scene::Display;
 use sweepersim_gui_shared::scene_overlay::Vertex;
@@ -14,14 +15,6 @@ use sweepersim_gui_shared::{
     Result, Session,
 };
 
-/// What a picture is cleared to.
-fn background(dark: bool) -> [f32; 4] {
-    if dark {
-        [0.14, 0.15, 0.17, 1.]
-    } else {
-        [0.96, 0.97, 0.98, 1.]
-    }
-}
 fn dx(e: windows_core::Error) -> String {
     s::error_graphics(&e.to_string())
 }
@@ -148,7 +141,7 @@ impl Stage {
             projection: frame.camera.to_cols_array(),
             joints: [[0.; 16]; 32],
             eye: frame.eye.extend(0.).to_array(),
-            background: background(dark),
+            background: choices::scene_backdrop(dark),
         };
         for (i, t) in frame.links.iter().enumerate() {
             if let Some(mat) = t {
@@ -267,7 +260,7 @@ impl Stage {
             projection: camera.to_cols_array(),
             joints: [Mat4::IDENTITY.to_cols_array(); 32],
             eye,
-            background: background(dark),
+            background: choices::scene_backdrop(dark),
         };
         // A robot that cannot be drawn leaves the house as it is.
         let joints = match run.map(|run| self.robot(run, iso)) {

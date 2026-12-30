@@ -19,7 +19,12 @@ impl Screen {
         let plot = self
             .sim
             .physics(self.physics_tick, physics::span_ticks(span), columns);
-        drawing::physics(&mut scene_canvas::Fluent(p, self.dark()), &plot, w, h)
+        drawing::physics(
+            &mut scene_canvas::Fluent(p, self.dark(), self.contrast()),
+            &plot,
+            w,
+            h,
+        )
     }
 
     /// The lanes scroll where they would get too low; no other view does.

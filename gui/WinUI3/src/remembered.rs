@@ -25,6 +25,19 @@ pub(crate) fn theme(appearance: Appearance) -> ElementTheme {
     }
 }
 
+/// Put a scene of the person's among Windows' recent documents, which also
+/// fills the app's jump list where the installer offers the app for scenes.
+fn note_recent(file: PathBuf) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::{SHAddToRecentDocs, SHARD_PATHW};
+    // The shell writes to the disk.
+    std::thread::spawn(move || {
+        let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: the path ends with a zero and lives through the call.
+        unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(path.as_ptr().cast())) };
+    });
+}
+
 impl Screen {
     /// Show what was remembered.
     pub(crate) fn show_preferences(&mut self) -> Result<()> {
@@ -43,6 +56,19 @@ impl Screen {
         if let Some(saver) = &self.saver {
             saver.save(&self.kept);
         }
+    }
+
+    /// What the scene says before the first run ever, which is remembered once
+    /// it is over.
+    pub(crate) fn show_first_run(&mut self) -> Result<()> {
+        if !self.kept.used && self.sim.ends_first_run() {
+            self.kept.used = true;
+            self.save_preferences();
+        }
+        let hint = self.sim.first_run_hint(self.kept.used);
+        let hint = hint.filter(|_| self.view == crate::panels::SIM);
+        self.show("FirstRun", hint.is_some())?;
+        self.block("FirstRunHint", hint.as_deref().unwrap_or(""))
     }
 
     /// Note the window as it is closed.
@@ -86,9 +112,13 @@ impl Screen {
         // What the settings applied for this session.
         self.kept.chosen.clone_from(&self.host.chosen);
         let (path, name) = (&self.sim.config.scene, self.sim.scene.name.as_deref());
-        self.kept.remember(path, name);
+        let document = self.kept.remember(path, name);
         if self.kept != before {
             self.save_preferences();
+            // A self-test leaves no trace.
+            if let (Some(_), Some(file)) = (&self.saver, document) {
+                note_recent(file);
+            }
         }
         self.list_scenes()
     }
