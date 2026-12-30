@@ -379,7 +379,7 @@ extension SessionChecks {
     libraries.choose(ap: .library)
     libraries.choose(mcu: .library)
     run.apply(libraries)
-    precondition(run.setup.usesFirmware && run.hasMCUViews && !run.hasAnalyzer && run.mcuFile != nil)
+    precondition(run.setup.usesFirmware && run.motorController && !run.hasAnalyzer && run.mcuFile != nil)
   }
 
   /// A robot with one processor takes a library or its image, and its run has
@@ -393,7 +393,7 @@ extension SessionChecks {
     var one = SessionSetup(robot: k10, bundled: full)
     precondition(one.usesFirmware)
     run.apply(one)
-    precondition(!run.motorController && !run.hasMCUViews && run.tellsMap && !run.consoleTakesInput)
+    precondition(!run.motorController && run.tellsMap && !run.consoleTakesInput)
     precondition(run.panelKeys.map(\.id) == ["start", "dock"])
     // Where this computer cannot run the processor, no image is offered.
     if let form = k10.linuxImages.first {
@@ -405,7 +405,7 @@ extension SessionChecks {
       let request = try one.request(scene: image, bundled: full)
       precondition(request.kind == .board && request.slots == [k10.linux!.slot: .flashImage(image)])
       run.apply(one)
-      precondition(run.hasBoard && !run.hasMCUViews && run.tellsMap && !run.consoleTakesInput)
+      precondition(run.hasBoard && !run.motorController && run.tellsMap && !run.consoleTakesInput)
     } else {
       precondition(k10.engine?.librariesOnly != nil && one.apOptions.count == 1)
     }

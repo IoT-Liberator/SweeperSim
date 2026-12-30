@@ -49,8 +49,8 @@ struct RobotWindow: View {
     .navigationSubtitle(sceneStatus(ui.sceneFile?.name, run.phase))
     .toolbar(removing: .title)
     .toolbar { RobotToolbar(ui: ui, run: run) }
-    .onChange(of: run.hasMCUViews) {
-      if !run.hasMCUViews && ui.screen == .mcuFocus { ui.screen = .simulation }
+    .onChange(of: run.motorController) {
+      if !run.motorController && ui.screen == .mcuFocus { ui.screen = .simulation }
     }
     .inspector(isPresented: columnBinding) {
       RobotColumn(ui: ui, run: run)
@@ -172,7 +172,7 @@ struct RobotToolbar: ToolbarContent {
     .sharedBackgroundVisibility(.hidden)
 
     ToolbarItem(placement: .principal) {
-      let screens = RobotScreen.offered(mcuViews: run.hasMCUViews)
+      let screens = RobotScreen.offered(mcuViews: run.motorController)
       Picker("", selection: $ui.screen) {
         ForEach(screens) { screen in
           Text(screen.title).tag(screen)

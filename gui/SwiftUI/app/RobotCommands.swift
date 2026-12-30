@@ -61,7 +61,7 @@ struct RobotCommands: Commands {
       ForEach(RobotScreen.allCases) { screen in
         Button(screen.title) { ui.screen = screen }
           .keyboardShortcut(KeyEquivalent(screen.shortcut), modifiers: .command)
-          .disabled(!RobotScreen.offered(mcuViews: run.hasMCUViews).contains(screen))
+          .disabled(!RobotScreen.offered(mcuViews: run.motorController).contains(screen))
       }
       Divider()
       Menu(L.layerGroup) { LayerToggles(ui: ui, run: run) }
