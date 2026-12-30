@@ -8,6 +8,7 @@
 //! stop), 2 configuration error, 3 run failure (backend failure, lost
 //! output).
 
+use sweepersim_error::Error;
 mod options;
 mod record;
 mod scene;
@@ -180,7 +181,7 @@ fn capabilities(args: &[String]) -> Exit {
         Ok(model) => model.id,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
-    let backends: [(&str, Result<Capabilities, String>); 2] = [("native", Ok(native)), ("emulated", emulated)];
+    let backends: [(&str, Result<Capabilities, Error>); 2] = [("native", Ok(native)), ("emulated", emulated)];
     if json_output {
         for (name, caps) in &backends {
             let record = json::Object::new()
@@ -189,7 +190,7 @@ fn capabilities(args: &[String]) -> Exit {
                 .str("robot", &robot);
             let record = match caps {
                 Ok(caps) => record.raw("capabilities", &json::capabilities(caps)),
-                Err(why) => record.raw("capabilities", "null").str("why", why),
+                Err(why) => record.raw("capabilities", "null").str("why", &why.to_string()),
             };
             println!("{}", record.finish());
         }

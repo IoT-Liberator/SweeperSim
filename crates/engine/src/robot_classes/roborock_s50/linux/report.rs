@@ -3,6 +3,7 @@
 //! tick at which the half made it; one that happened at another moment says
 //! when itself. Times in seconds or nanoseconds are the half's virtual time.
 
+use sweepersim_error::Error;
 use super::{HostCost, RaySample};
 
 /// How far the MCU's clock is ahead of the half's, in simulator ticks, given
@@ -19,7 +20,7 @@ pub(crate) fn moment(epochs: Option<(u64, u64)>, mcu: u64) -> Option<u64> {
 }
 
 /// Whoever listens to a run.
-pub(crate) type Listener<'a> = dyn FnMut(u64, Report) -> Result<(), String> + 'a;
+pub(crate) type Listener<'a> = dyn FnMut(u64, Report) -> Result<(), Error> + 'a;
 
 pub(crate) enum Report {
     /// How the run was set up: processors, images, the world's magnetic field.

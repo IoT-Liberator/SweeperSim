@@ -2,6 +2,7 @@
 //! The loop of a session: commands, pacing, inputs and faults at their times,
 //! and what the robot tells published, on the session's own thread.
 
+use sweepersim_error::Error;
 use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
 use crate::observe::readouts::Readouts;
 use crate::library_runner::stuck_library;
@@ -116,7 +117,7 @@ impl RobotPlan {
             crate::waits::follow(Some(shared.watch.clone()));
             match (class.open)(setup) {
                 Ok(robot) => Owner::new(&shared, &mut mailbox, robot, readouts, manner, pace, end).run(injections),
-                Err(error) => shared.fail(manner.backend, error, initial),
+                Err(error) => shared.fail(manner.backend, error.to_string(), initial),
             }
         })
     }
@@ -301,7 +302,7 @@ impl<'a> Owner<'a> {
     }
 
     /// An error: what the robot could not close.
-    fn close(&mut self) -> Result<(), String> {
+    fn close(&mut self) -> Result<(), Error> {
         let mut happened = Vec::new();
         let closed = self.robot.finish(&mut happened);
         self.emit(happened);
@@ -356,7 +357,7 @@ impl<'a> Owner<'a> {
     }
 
     /// Apply inputs, and end faults, that are due before the next step.
-    fn apply_due(&mut self) -> Result<(), String> {
+    fn apply_due(&mut self) -> Result<(), Error> {
         while self.pending.first().is_some_and(|p| p.at <= self.now) {
             let Pending { id, input, .. } = self.pending.remove(0);
             self.apply(id, input)?;
@@ -366,7 +367,7 @@ impl<'a> Owner<'a> {
 
     /// Apply `input` now; without an `id`, end it: its duration has run out.
     /// An error: the robot failed while it took it.
-    fn apply(&mut self, id: Option<u64>, input: Input) -> Result<(), String> {
+    fn apply(&mut self, id: Option<u64>, input: Input) -> Result<(), Error> {
         let ending = id.is_none();
         let at = time_of(self.now);
         let mut happened = Vec::new();
@@ -412,7 +413,7 @@ impl<'a> Owner<'a> {
         [target, self.end, next].into_iter().flatten().fold(asked, u64::min)
     }
 
-    fn advance(&mut self, steps: u64) -> Result<(), String> {
+    fn advance(&mut self, steps: u64) -> Result<(), Error> {
         self.apply_due()?;
         let mut happened = Vec::new();
         let advanced = self.robot.advance(self.until(steps), &mut happened);
@@ -531,13 +532,13 @@ impl<'a> Owner<'a> {
         true
     }
 
-    fn fail(&mut self, error: String) {
+    fn fail(&mut self, error: Error) {
         self.running = false;
         // The first failure is the one to report.
         let _ = self.close();
         let seen = self.robot.observe();
         self.shared.set_counters(seen.counters);
-        self.shared.fail(self.manner.backend, error, seen.observation.clock);
+        self.shared.fail(self.manner.backend, error.to_string(), seen.observation.clock);
     }
 
     /// Drive the robot until the session stops or nobody can observe it.

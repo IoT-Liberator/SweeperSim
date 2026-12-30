@@ -2,6 +2,7 @@
 //! `sweepersim mcp`: the simulator as a test bench for robot firmware, served
 //! over standard input and output. This module is the wire layer; `adapter`
 //! holds the tools and `worker` the process each session runs in.
+use sweepersim_error::Error;
 mod adapter;
 mod assert;
 mod artifact;
@@ -158,12 +159,12 @@ fn invalid_params(id: &Value, detail: &str) -> Value {
 
 /// The published schemas use only this subset of JSON Schema. Messages name
 /// the schema's own words, never the client's values.
-fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
+fn check(schema: &Value, value: &Value, at: &str) -> Result<(), Error> {
     let what = if at.is_empty() { "arguments" } else { at };
     if let Some(choices) = schema["enum"].as_array() {
         if !choices.contains(value) {
             let names: Vec<&str> = choices.iter().filter_map(Value::as_str).collect();
-            return Err(format!("{what} must be one of {}", names.join(", ")));
+            return Err(Error::refused(format!("{what} must be one of {}", names.join(", "))));
         }
     }
     let Some(kind) = schema["type"].as_str() else { return Ok(()) };
@@ -178,28 +179,28 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
     };
     if !fits {
         let kind = if kind == "integer" { "non-negative integer" } else { kind };
-        return Err(format!("{what} must be of type {kind}"));
+        return Err(Error::refused(format!("{what} must be of type {kind}")));
     }
     if let Some(n) = value.as_f64() {
         let low = schema["minimum"].as_f64();
         let high = schema["maximum"].as_f64();
         if low.is_some_and(|m| n < m) || high.is_some_and(|m| n > m) {
-            return Err(format!(
+            return Err(Error::refused(format!(
                 "{what} must lie in {}..{}",
                 low.map_or(String::new(), |v| v.to_string()),
                 high.map_or(String::new(), |v| v.to_string())
-            ));
+            )));
         }
     }
     if let (Some(text), Some(max)) = (value.as_str(), schema["maxLength"].as_u64()) {
         if text.len() as u64 > max {
-            return Err(format!("{what} is longer than {max} bytes"));
+            return Err(Error::refused(format!("{what} is longer than {max} bytes")));
         }
     }
     if let Some(object) = value.as_object() {
         for name in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             if !object.contains_key(name) {
-                return Err(format!("{what} lacks {name}"));
+                return Err(Error::refused(format!("{what} lacks {name}")));
             }
         }
         for (name, inner) in object {
@@ -210,7 +211,7 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
                 }
                 None if schema["additionalProperties"] == false => {
                     let known: Vec<&str> = schema["properties"].as_object().map_or(Vec::new(), |p| p.keys().map(String::as_str).collect());
-                    return Err(format!("{what} has an unknown member; allowed: {}", known.join(", ")));
+                    return Err(Error::refused(format!("{what} has an unknown member; allowed: {}", known.join(", "))));
                 }
                 None => {}
             }
@@ -220,7 +221,7 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
         let min = schema["minItems"].as_u64().unwrap_or(0);
         let max = schema["maxItems"].as_u64().unwrap_or(256);
         if (items.len() as u64) < min || items.len() as u64 > max {
-            return Err(format!("{what} must hold {min}..{max} items"));
+            return Err(Error::refused(format!("{what} must hold {min}..{max} items")));
         }
         for (i, item) in items.iter().enumerate() {
             check(&schema["items"], item, &format!("{what}[{i}]"))?;
@@ -342,7 +343,7 @@ impl Server {
             },
             "tools/call" => match self.call(p, id, output) {
                 Ok(v) => v,
-                Err(detail) => return Some(invalid_params(id, &detail)),
+                Err(detail) => return Some(invalid_params(id, &detail.to_string())),
             },
             _ => return Some(error(id, -32601)),
         };
@@ -353,21 +354,21 @@ impl Server {
         Some(reply)
     }
 
-    fn call(&mut self, params: &Value, id: &Value, output: &mut impl Write) -> Result<Value, String> {
-        let name = params["name"].as_str().ok_or("tools/call needs a tool name")?;
+    fn call(&mut self, params: &Value, id: &Value, output: &mut impl Write) -> Result<Value, Error> {
+        let name = params["name"].as_str().ok_or_else(|| Error::refused("tools/call needs a tool name"))?;
         let tool = self
             .tools
             .iter()
             .find(|t| t["name"] == name)
-            .ok_or("unknown tool; see tools/list")?;
+            .ok_or_else(|| Error::refused("unknown tool; see tools/list"))?;
         let empty = json!({});
         let args = params.get("arguments").unwrap_or(&empty);
         check(&tool["inputSchema"], args, "")?;
         if name == "session_status" && args.get("input_tickets").is_some() && args.get("session").is_none() {
-            return Err("input_tickets needs session".into());
+            return Err(Error::refused("input_tickets needs session"));
         }
         if args.get("generation").is_some_and(|v| v.as_str().unwrap_or("").parse::<u64>().is_err()) {
-            return Err("generation is the decimal string a session reply carries".into());
+            return Err(Error::refused("generation is the decimal string a session reply carries"));
         }
         let token = params["_meta"].get("progressToken").cloned();
         let mut reported = Instant::now();

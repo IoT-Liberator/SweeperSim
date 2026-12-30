@@ -2,6 +2,7 @@
 //! The simulator's side of the firmware interface: one library loaded for one
 //! processor, its private copy, what it is told of the robot, and its steps.
 
+use sweepersim_error::Error;
 use super::loaded::{self, read, Loaded};
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
@@ -130,7 +131,7 @@ fn sentence(error: &[u8; c::ERROR_BYTES]) -> String {
 impl Firmware {
     /// Loads a private copy of `path`, checks that it is for this robot and
     /// processor, and powers it up. `keep_in` receives the flash at the end.
-    pub(crate) fn start(path: &Path, seat: &Seat, keep_in: Option<PathBuf>) -> Result<Self, String> {
+    pub(crate) fn start(path: &Path, seat: &Seat, keep_in: Option<PathBuf>) -> Result<Self, Error> {
         let file = path.display();
         let loaded = loaded::take(path)?;
         let table = loaded.table;
@@ -141,7 +142,7 @@ impl Firmware {
             let board = seat.robot.board.as_deref().unwrap_or("");
             if !boards.split_whitespace().any(|b| b == board) {
                 let has = if board.is_empty() { "none" } else { board };
-                return Err(Message::LibraryBoard { file: &file.to_string(), boards: &boards, has }.text());
+                return Err(Error::fault(Message::LibraryBoard { file: &file.to_string(), boards: &boards, has }.text()));
             }
         }
         let processors = processors.unwrap_or_default();
@@ -149,10 +150,10 @@ impl Firmware {
         let alone = crate::description::lanes(&seat.robot.processors).len() == 1;
         if !processors.split_whitespace().any(|p| p == seat.processor || (alone && p == crate::description::ALL)) {
             let can = processors.split_whitespace().collect::<Vec<_>>().join(" or ");
-            return Err(Message::LibraryProcessor { file: &file.to_string(), can: &can, processor: seat.processor }.text());
+            return Err(Error::fault(Message::LibraryProcessor { file: &file.to_string(), can: &can, processor: seat.processor }.text()));
         }
         let (Some(start), Some(_), Some(_)) = (table.start, table.step, table.stop) else {
-            return Err(format!("{name} lacks a function: it needs start, step and stop."));
+            return Err(Error::fault(format!("{name} lacks a function: it needs start, step and stop.")));
         };
         let inputs = names::inputs(seat.robot, seat.role);
         let outputs = names::outputs(seat.robot, seat.role);
@@ -183,7 +184,7 @@ impl Firmware {
         };
         if state.is_null() || !said.is_empty() {
             let why = if said.is_empty() { "the firmware did not start" } else { &said };
-            return Err(format!("{}: {why}", seat.processor));
+            return Err(Error::fault(format!("{}: {why}", seat.processor)));
         }
         firmware.keep = keep_in;
         Ok(firmware)
@@ -200,7 +201,7 @@ impl Firmware {
         edges: &[IrEdge],
         wire: Wire,
         mut record: Option<(&mut Tape, u8)>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Error> {
         // The lidar is wired to the navigating processor.
         let rays = if self.role == Role::Motion { &[] } else { rays };
         self.changes.clear();
@@ -264,7 +265,7 @@ impl Firmware {
         // What it printed before an error is part of the story.
         self.ports.sent.clear();
         if console > send[0].capacity || (self.ports.count > 1 && to_wire > send[1].capacity) {
-            return Err(format!("{processor}: it sent more than the port takes."));
+            return Err(Error::fault(format!("{processor}: it sent more than the port takes.")));
         }
         self.ports.print(console as usize);
         if self.ports.count > 1 {
@@ -273,12 +274,12 @@ impl Firmware {
         if code != 0 {
             let said = sentence(&error);
             let why = if said.is_empty() { "the firmware ended the run" } else { &said };
-            return Err(format!("{processor}: {why}"));
+            return Err(Error::fault(format!("{processor}: {why}")));
         }
         for (value, output) in self.held.iter().zip(&self.outputs) {
             let [low, high] = output.range;
             if !(low..=high).contains(value) {
-                return Err(format!("{processor}: {} is {value}; it takes {low} to {high}.", output.name));
+                return Err(Error::fault(format!("{processor}: {} is {value}; it takes {low} to {high}.", output.name)));
             }
         }
         Ok(())

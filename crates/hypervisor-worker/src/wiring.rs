@@ -268,18 +268,16 @@ impl Wiring {
             Target::Pad(pin) => match value {
                 Value::Level(level) => chip.drive(pin, Some(*level)),
                 Value::Open => chip.drive(pin, None),
-                _ => return Err(Error::fault(refused())),
+                _ => return Err(refused()),
             },
             Target::Adc(channel) => match value {
                 Value::Share(share) => {
                     let millivolts = share.clamp(0.0, 1.0) * f64::from(ADC_REFERENCE_MV);
                     chip.set_adc(channel, millivolts.round() as u32);
                 }
-                _ => return Err(Error::fault(refused())),
+                _ => return Err(refused()),
             },
-            Target::Pwm(_) | Target::Serial(_) | Target::Waiting(_) => {
-                return Err(Error::fault(refused()))
-            }
+            Target::Pwm(_) | Target::Serial(_) | Target::Waiting(_) => return Err(refused()),
             Target::Accel(n) | Target::Gyro(n) => {
                 let values = three()?;
                 let motion = &mut self.motions[n];
@@ -308,7 +306,7 @@ impl Wiring {
             Target::Rate(n) => self.pulses[n].part().set_rate(numbers(1)?[0]),
             Target::Ranges(n) => match value {
                 Value::Numbers(all) => self.scanners[n].ranges.clone_from(all),
-                _ => return Err(Error::fault(refused())),
+                _ => return Err(refused()),
             },
         }
         Ok(())

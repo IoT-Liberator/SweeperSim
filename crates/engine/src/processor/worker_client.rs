@@ -6,6 +6,7 @@
 //! process, its shared-memory segment and its pipes; dropping it ends the
 //! worker. Nothing here links or loads an emulator.
 
+use sweepersim_error::{Context, Error};
 use sweepersim_worker_link::endpoint::SpawnOptions;
 use sweepersim_worker_link::proto::{
     caps, op, status, BoardStatus, BoardText, Envelope, PointValue, QuantumReply, QuantumRequest, Value,
@@ -20,7 +21,7 @@ use std::time::{Duration, Instant};
 /// Where a worker's program `name` is: `explicit`, then the environment
 /// variable `variable`, then next to the running executable (beside
 /// `sweepersim` in `target/release`; `Contents/MacOS` in the app bundle).
-pub(crate) fn locate(name: &str, explicit: Option<&Path>, variable: &str) -> Result<PathBuf, String> {
+pub(crate) fn locate(name: &str, explicit: Option<&Path>, variable: &str) -> Result<PathBuf, Error> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let path = if let Some(path) = explicit {
         path.to_owned()
@@ -33,8 +34,8 @@ pub(crate) fn locate(name: &str, explicit: Option<&Path>, variable: &str) -> Res
     let shown = path.display().to_string();
     match std::fs::metadata(&path) {
         Ok(meta) if meta.is_file() => Ok(path),
-        Ok(_) => Err(Message::WorkerNotAFile { file: &file, path: &shown }.text()),
-        Err(e) => Err(Message::WorkerMissing { file: &file, path: &shown, why: &e.to_string() }.text()),
+        Ok(_) => Err(Error::fault(Message::WorkerNotAFile { file: &file, path: &shown }.text())),
+        Err(e) => Err(Error::fault(Message::WorkerMissing { file: &file, path: &shown, why: &e.to_string() }.text())),
     }
 }
 
@@ -87,13 +88,13 @@ pub(crate) struct Client {
 impl Client {
     /// Start the worker, load `loads` into the guest's RAM, build the board
     /// `board` describes and look at the points of `watch`.
-    pub fn boot(start: Start, loads: Vec<(usize, Vec<u8>)>, board: &str, watch: Vec<u32>) -> Result<Self, String> {
+    pub fn boot(start: Start, loads: Vec<(usize, Vec<u8>)>, board: &str, watch: Vec<u32>) -> Result<Self, Error> {
         let mut text = BoardText::default();
         if !text.set(board) {
-            return Err("the board's description does not fit the worker's command".into());
+            return Err(Error::fault("the board's description does not fit the worker's command"));
         }
         if watch.len() > WATCHED_POINTS {
-            return Err(format!("a quantum watches at most {WATCHED_POINTS} points"));
+            return Err(Error::fault(format!("a quantum watches at most {WATCHED_POINTS} points")));
         }
         let program = start.program.display().to_string();
         let mut opts = SpawnOptions::new(start.program, start.profile);
@@ -104,7 +105,7 @@ impl Client {
         let call = waits::call(Message::WaitWorker { file: &file }.text());
         opts.give_up = call.give_up();
         let waiting = call.enter();
-        let host = Host::spawn(&opts).map_err(|e| format!("{program}: {e}"))?;
+        let host = Host::spawn(&opts).context(&program)?;
         drop(waiting);
         let mut client = Self {
             call,
@@ -126,21 +127,21 @@ impl Client {
     }
 
     /// Build the guest anew, as after a reset.
-    pub fn restart(&mut self) -> Result<(), String> {
+    pub fn restart(&mut self) -> Result<(), Error> {
         self.pending.clear();
         self.load_and_init()
     }
 
-    fn load_and_init(&mut self) -> Result<(), String> {
+    fn load_and_init(&mut self) -> Result<(), Error> {
         for (offset, bytes) in &self.loads {
             // Not through a slice: the K10+'s map is read from this memory meanwhile.
             if !self.host.load(*offset, bytes) {
-                return Err(format!("RAM load out of bounds at {offset:#x}"));
+                return Err(Error::fault(format!("RAM load out of bounds at {offset:#x}")));
             }
         }
         self.host.set_generation(self.host.generation() + 1);
         let waiting = self.call.enter();
-        let reply = self.host.call(op::INIT, &self.board).map_err(|e| e.to_string())?;
+        let reply = self.host.call(op::INIT, &self.board).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         self.status = Self::check(reply, "INIT")?.get();
         drop(waiting);
         // What stands on the watched points before the first quantum.
@@ -152,33 +153,33 @@ impl Client {
         Ok(())
     }
 
-    fn check<'a>(reply: &'a Envelope, what: &str) -> Result<&'a Envelope, String> {
+    fn check<'a>(reply: &'a Envelope, what: &str) -> Result<&'a Envelope, Error> {
         match reply.status {
             status::OK => Ok(reply),
-            status::ENGINE_ERROR | status::BAD_REQUEST | status::STALE_GENERATION => Err(reply.text()),
-            code => Err(format!("{what}: {}", status::name(code))),
+            status::ENGINE_ERROR | status::BAD_REQUEST | status::STALE_GENERATION => Err(Error::fault(reply.text())),
+            code => Err(Error::fault(format!("{what}: {}", status::name(code)))),
         }
     }
 
     /// Put on a point what a quantum cannot carry, such as a whole scan.
-    pub fn set_point(&mut self, point: u32, value: &Value) -> Result<(), String> {
+    pub fn set_point(&mut self, point: u32, value: &Value) -> Result<(), Error> {
         let _waiting = self.call.enter();
-        let reply = self.host.call(op::SET_POINT, &PointValue::new(point, value)).map_err(|e| e.to_string())?;
+        let reply = self.host.call(op::SET_POINT, &PointValue::new(point, value)).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         Self::check(reply, "SET_POINT").map(|_| ())
     }
 
-    fn get_point(&mut self, point: u32) -> Result<Value, String> {
+    fn get_point(&mut self, point: u32) -> Result<Value, Error> {
         let request = PointValue::new(point, &Value::Open);
         let _waiting = self.call.enter();
-        let reply = self.host.call(op::GET_POINT, &request).map_err(|e| e.to_string())?;
+        let reply = self.host.call(op::GET_POINT, &request).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         let value = Self::check(reply, "GET_POINT")?.get::<PointValue>().value();
-        value.ok_or_else(|| "GET_POINT: a value of an unknown kind".into())
+        value.ok_or_else(|| Error::fault("GET_POINT: a value of an unknown kind"))
     }
 
     /// Watch these points from the next quantum on.
-    pub fn watch(&mut self, points: &[u32]) -> Result<(), String> {
+    pub fn watch(&mut self, points: &[u32]) -> Result<(), Error> {
         if points.len() > WATCHED_POINTS {
-            return Err(format!("a quantum watches at most {WATCHED_POINTS} points"));
+            return Err(Error::fault(format!("a quantum watches at most {WATCHED_POINTS} points")));
         }
         if self.watch != points {
             self.watch.clear();
@@ -226,13 +227,13 @@ impl Client {
 
     /// Hand the chosen receive bytes over and start the quantum, which watches
     /// the client's points whatever `request` says.
-    pub fn begin(&mut self, request: &QuantumRequest) -> Result<(), String> {
+    pub fn begin(&mut self, request: &QuantumRequest) -> Result<(), Error> {
         let posted = self.post(request);
-        self.failed = posted.clone().err();
+        self.failed = posted.as_ref().err().map(ToString::to_string);
         posted
     }
 
-    fn post(&mut self, request: &QuantumRequest) -> Result<(), String> {
+    fn post(&mut self, request: &QuantumRequest) -> Result<(), Error> {
         let began = Instant::now();
         let mut start = 0;
         while start < self.pending.len() {
@@ -240,7 +241,7 @@ impl Client {
                 match self.host.rx().push(self.pending[start]) {
                     Ok(()) => start += 1,
                     Err(PushError::Full(_)) => break,
-                    Err(error) => return Err(format!("host-to-worker ring: {error}")),
+                    Err(error) => return Err(Error::fault(format!("host-to-worker ring: {error}"))),
                 }
             }
             if start < self.pending.len() {
@@ -249,7 +250,7 @@ impl Client {
                 // quantum exactly as if every byte had come at once.
                 self.stats.saturated += 1;
                 let _waiting = self.call.enter();
-                let reply = self.host.call_empty(op::DELIVER).map_err(|e| e.to_string())?;
+                let reply = self.host.call_empty(op::DELIVER).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
                 Self::check(reply, "DELIVER")?;
             }
         }
@@ -257,25 +258,25 @@ impl Client {
         let mut request = *request;
         request.watch_count = self.watch.len() as u32;
         request.watch[..self.watch.len()].copy_from_slice(&self.watch);
-        self.host.send(op::RUN_QUANTUM, &request).map_err(|e| e.to_string())?;
+        self.host.send(op::RUN_QUANTUM, &request).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         self.posted = Some(began);
         Ok(())
     }
 
     /// The worker's decision (slice or sleep) for a quantum begun with
     /// `NOTIFY_DECISION`; `None` if it replied without one.
-    pub fn decision(&mut self) -> Result<Option<u32>, String> {
+    pub fn decision(&mut self) -> Result<Option<u32>, Error> {
         let _waiting = self.call.enter();
-        self.host.wait_decision().map_err(|e| e.to_string())
+        self.host.wait_decision().map_err(|e| Error::fault(e.to_string()).caused_by(e))
     }
 
     /// Wait for the quantum's reply and collect what the guest transmitted.
-    pub fn finish(&mut self) -> Result<QuantumReply, String> {
+    pub fn finish(&mut self) -> Result<QuantumReply, Error> {
         if let Some(why) = self.failed.take() {
-            return Err(why);
+            return Err(Error::fault(why));
         }
         let _waiting = self.call.enter();
-        let reply = self.host.wait_reply().map_err(|e| e.to_string())?;
+        let reply = self.host.wait_reply().map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         let reply: QuantumReply = Self::check(reply, "RUN_QUANTUM")?.get();
         if let Some(began) = self.posted.take() {
             self.stats.quanta += 1;
@@ -284,13 +285,13 @@ impl Client {
         }
         self.status = reply.status;
         for (value, reading) in self.values.iter_mut().zip(reply.readings()) {
-            *value = reading.value().ok_or("a value of an unknown kind")?;
+            *value = reading.value().ok_or_else(|| Error::fault("a value of an unknown kind"))?;
         }
         self.sent.clear();
         // What did not fit in the ring during the quantum waits in the
         // worker; each DRAIN must hand over what it says it did.
         let sent = &mut self.sent;
-        let drains = self.host.collect_tx(reply.status.tx_overflow, |event| sent.push(event)).map_err(|e| e.to_string())?;
+        let drains = self.host.collect_tx(reply.status.tx_overflow, |event| sent.push(event)).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         self.stats.saturated += drains;
         self.status.tx_overflow = 0;
         Ok(reply)
@@ -303,7 +304,7 @@ mod tests {
 
     #[test]
     fn a_missing_worker_is_named_with_what_to_do() {
-        let why = locate("sweepersim-some-worker", Some(Path::new("/nowhere/x")), "UNSET").unwrap_err();
+        let why = locate("sweepersim-some-worker", Some(Path::new("/nowhere/x")), "UNSET").unwrap_err().to_string();
         assert!(why.starts_with("sweepersim-some-worker") && why.contains("/nowhere/x"), "{why}");
         assert!(why.contains("Install SweeperSim again"), "{why}");
     }

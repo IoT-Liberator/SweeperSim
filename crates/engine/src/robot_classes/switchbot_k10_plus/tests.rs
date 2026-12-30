@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The class with a scripted processor in the RK3308's place.
 
+use sweepersim_error::Error;
 use crate::{physics::disturbances::Disturbance, session::Removable};
 use super::*;
 use crate::processor::{Point, PointKind, ResetCause};
@@ -64,17 +65,17 @@ struct StandIn {
 }
 
 impl Processor for StandIn {
-    fn point(&self, name: &str, _: PointKind) -> Result<Point, String> {
+    fn point(&self, name: &str, _: PointKind) -> Result<Point, Error> {
         Ok(Point(self.script.at(name) as u32))
     }
     fn now(&self) -> u64 {
         self.now
     }
-    fn begin(&mut self, until: u64) -> Result<u64, String> {
+    fn begin(&mut self, until: u64) -> Result<u64, Error> {
         self.until = until;
         Ok(self.now)
     }
-    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String> {
+    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
         self.now = self.now.max(self.until);
         let port = Point(self.script.at("UART2") as u32);
         while self.sends.first().is_some_and(|&(at, _)| at <= self.now) {
@@ -87,7 +88,7 @@ impl Processor for StandIn {
         }
         Ok(self.now)
     }
-    fn reset(&mut self, _: ResetCause) -> Result<(), String> {
+    fn reset(&mut self, _: ResetCause) -> Result<(), Error> {
         Ok(())
     }
     fn set(&mut self, point: Point, value: Value) {
@@ -101,7 +102,7 @@ impl Processor for StandIn {
     fn get(&self, point: Point) -> Value {
         self.script.0.borrow().values[point.0 as usize].clone()
     }
-    fn send(&mut self, port: Point, byte: u8) -> Result<bool, String> {
+    fn send(&mut self, port: Point, byte: u8) -> Result<bool, Error> {
         self.script.0.borrow_mut().given.push((port, byte));
         Ok(true)
     }
@@ -114,8 +115,8 @@ impl Processor for StandIn {
     fn registers(&self) -> Vec<(&'static str, u64)> {
         Vec::new()
     }
-    fn read(&self, _: u64, _: usize) -> Result<Cow<'_, [u8]>, String> {
-        Err("no memory".into())
+    fn read(&self, _: u64, _: usize) -> Result<Cow<'_, [u8]>, Error> {
+        Err(Error::fault("no memory"))
     }
 }
 
@@ -545,7 +546,7 @@ fn a_command_goes_out_on_the_radio_port_and_its_answer_is_told() {
     let (mut class, script) = open();
     assert_eq!(class.command("clean").unwrap(), "to the robot: clean (04 ff ff 70 01)");
     assert_eq!(class.command("dock").unwrap(), "to the robot: dock (04 ff ff 70 02)");
-    assert_eq!(class.command("pause").unwrap_err(), "no command named pause");
+    assert_eq!(class.command("pause").unwrap_err().to_string(), "no command named pause");
     let radio = Point(script.at("UART0") as u32);
     let given = script.0.borrow().given.clone();
     assert!(given.iter().all(|&(port, _)| port == radio));

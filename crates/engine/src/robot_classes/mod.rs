@@ -4,6 +4,7 @@
 //! the two. [`class_of`] chooses the class by the board a description names; a
 //! session drives the robot it opens through [`RunningRobot`].
 
+use sweepersim_error::Error;
 mod board_run;
 mod custom;
 mod image_lock;
@@ -156,7 +157,7 @@ pub(crate) enum InputError {
     /// It is not taken, and nothing changed.
     Refused(SessionError),
     /// The robot failed while it took it: the run cannot go on.
-    Failed(String),
+    Failed(Error),
 }
 
 impl InputError {
@@ -190,7 +191,7 @@ pub(crate) trait RunningRobot {
     /// Go on, by one step at least and to `until` at most; a sleeping chip may
     /// pass `until`, never the end in [`Setup`]. `out` holds what happened,
     /// also when this fails.
-    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String>;
+    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, Error>;
     /// Apply `input` now, or with `ending` end one that had a duration; the
     /// tick at which it ends by itself, if it does. `out` holds what it made
     /// happen, also on failure.
@@ -207,10 +208,10 @@ pub(crate) trait RunningRobot {
     /// All values as they stand. Changes nothing.
     fn observe(&self) -> Observed;
     /// Read an emulated processor without changing it.
-    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String>;
+    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, Error>;
     /// The run is over or has failed: what was still under way. An error: what
     /// could not be closed, and with it the run failed.
-    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String>;
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), Error>;
 }
 
 /// An option of a session that only some of what can run takes. A session in
@@ -273,7 +274,7 @@ pub(crate) struct Class {
     /// and what fills its slots. Sessions of firmware libraries are alike
     /// on every board ([`library::TAKES`]).
     pub takes: fn(&Robot, &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption],
-    pub open: fn(Setup) -> Result<Box<dyn RunningRobot>, String>,
+    pub open: fn(Setup) -> Result<Box<dyn RunningRobot>, Error>,
     /// The command link of a robot of this description, if it has one.
     pub link: fn(&Robot) -> Option<CommandLink>,
     /// The names of the channels its pin rows number from 1, for this robot.

@@ -8,6 +8,7 @@
 //! time can delay a commit, never advance it, so a run is reproducible on any
 //! host.
 
+use sweepersim_error::{Context, Error};
 mod report_lines;
 mod half;
 mod inputs;
@@ -116,7 +117,7 @@ pub(crate) struct Config {
 }
 
 /// How the run was set up, as its first reports say it.
-fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSource, world: compass::WorldField) -> Result<(), String> {
+fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSource, world: compass::WorldField) -> Result<(), Error> {
     let source = if custom { "option" } else { "default" };
     out(0, Report::Setup(match boot {
         BootSource::Directory(_) => format!("Raw Image sha256={digest} source={source} · FEX · ATAGS · initramfs"),
@@ -127,10 +128,10 @@ fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSourc
 
 impl LinuxHalf {
     /// Publish the robot's map and the slam record, as `publish` asks.
-    pub(crate) fn publish(&mut self, config: &Config, publish: Publish) -> Result<(), String> {
+    pub(crate) fn publish(&mut self, config: &Config, publish: Publish) -> Result<(), Error> {
         self.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
         if let Some((path, scene)) = &publish.record_slam {
-            let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let file = std::fs::File::create(path).context(path.display())?;
             let mut header = slam_record::header_for(&config.robot, &config.robot.name, scene);
             header.push(self.compass.world.header());
             self.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
@@ -140,7 +141,7 @@ impl LinuxHalf {
     }
 
     /// Say how the run is set up, before anything runs.
-    pub(crate) fn announce(&self, config: &Config, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn announce(&self, config: &Config, out: &mut Listener) -> Result<(), Error> {
         // The host field stays last: comparisons of runs drop it.
         // The speed is always stated, so a log says which speed made it.
         if config.library.is_some() {

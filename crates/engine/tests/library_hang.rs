@@ -22,7 +22,7 @@ fn config(slot: &str, image: SlotImage) -> SessionConfig {
 }
 
 fn refusal_of(slot: &str, image: SlotImage) -> Option<String> {
-    AppSession::open(config(slot, image), HostSettings::default(), None).err()
+    AppSession::open(config(slot, image), HostSettings::default(), None).err().map(|e| e.to_string())
 }
 
 /// Told by the test instead of a hang, which not every system can be given.
@@ -37,7 +37,7 @@ fn after_a_stuck_library_every_start_is_refused_with_the_same_sentence() {
     let why = declare_stuck_library(Path::new("stuck.so"));
     assert!(why.starts_with("stuck.so is still loading") && why.ends_with("until SweeperSim is restarted."), "{why}");
     assert_eq!(declare_stuck_library(Path::new("another.so")), why);
-    assert_eq!(earlier.start().unwrap_err(), why);
+    assert_eq!(earlier.start().unwrap_err().to_string(), why);
     assert_eq!(refusal_of("mcu", raw).as_deref(), Some(why));
     let library = SlotImage::FirmwareLibrary { path: image };
     assert_eq!(refusal_of("all", library).as_deref(), Some(why));
@@ -122,10 +122,10 @@ mod hung {
             let hung = AppSession::open(config("all", slot.clone()), HostSettings::default(), Some(record)).unwrap();
             hung.record_events(Box::new(file("run.jsonl"))).unwrap();
             let why = hung.start().unwrap_err();
-            assert!(why.contains(&*hangs.to_string_lossy()) && why.contains("still loading"), "{why}");
+            assert!(why.to_string().contains(&*hangs.to_string_lossy()) && why.to_string().contains("still loading"), "{why}");
             assert_eq!(hung.stop().map(|ended| ended.state), Ok(SessionState::Failed));
-            assert_eq!(refusal_of("mcu", raw).as_deref(), Some(&*why));
-            assert_eq!(refusal_of("all", slot).as_deref(), Some(&*why));
+            assert_eq!(refusal_of("mcu", raw).as_deref(), Some(&*why.to_string()));
+            assert_eq!(refusal_of("all", slot).as_deref(), Some(&*why.to_string()));
         });
     }
 
@@ -163,7 +163,7 @@ __attribute__((destructor)) static void gone(void) { mark("unloaded"); }
             }
             // For what follows the constructor on the loader's thread.
             thread::sleep(Duration::from_secs(1));
-            assert_eq!(refusal_of("all", slot).as_deref(), Some(&*why));
+            assert_eq!(refusal_of("all", slot).as_deref(), Some(&*why.to_string()));
         });
     }
 }

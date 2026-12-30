@@ -83,7 +83,7 @@ impl Scene {
                 .hint(format!("This form takes: {}.", allowed.join(", "))));
         }
         if let Some(version) = object.get("version") {
-            sweepersim_engine::host::check_scene_version(&version.to_string()).map_err(invalid)?;
+            sweepersim_engine::host::check_scene_version(&version.to_string()).map_err(|e| invalid(e.to_string()))?;
         }
         let start = doc.get("start_pose").or_else(|| doc.get("dockApproach").filter(|_| gridded));
         if gridded && object.contains_key("start_pose") && object.contains_key("dockApproach") {
@@ -135,7 +135,7 @@ impl Scene {
             files.push(scene_features::dock_file());
         }
         let mut doc_out = Value::Object(clean);
-        let mut scene = Self::from_json(id, "Registered by the client.", "client", &doc_out).map_err(invalid)?;
+        let mut scene = Self::from_json(id, "Registered by the client.", "client", &doc_out).map_err(|e| invalid(e.to_string()))?;
         let plan = scene.plan();
         // Walls, then the openings cut through them.
         for (key, paint) in [("walls", b'#'), ("doors", b'.')] {

@@ -9,6 +9,7 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
+use sweepersim_error::Error;
 use crate::{scene::command::SceneSpec, physics, world::{Outputs, World}};
 use std::fmt::Write as _;
 
@@ -49,20 +50,20 @@ struct Line {
     text: String,
 }
 
-fn lines(trace: &str) -> Result<(u64, Vec<Line>), String> {
+fn lines(trace: &str) -> Result<(u64, Vec<Line>), Error> {
     let mut first = None;
     let mut out = Vec::new();
     for line in trace.lines() {
         if let Some(tick) = line.strip_prefix("DUTY_FIRST tick=") {
-            first = Some(tick.trim().parse().map_err(|_| format!("bad line {line:?}"))?);
+            first = Some(tick.trim().parse().map_err(|_| Error::fault(format!("bad line {line:?}")))?);
         }
         let Some(fields) = line.strip_prefix("S ") else { continue };
         let words: Vec<&str> = fields.split_ascii_whitespace().collect();
-        let num = |i: usize| -> Result<f64, String> {
-            words.get(i).and_then(|w| w.parse().ok()).ok_or_else(|| format!("bad line {line:?}"))
+        let num = |i: usize| -> Result<f64, Error> {
+            words.get(i).and_then(|w| w.parse().ok()).ok_or_else(|| Error::fault(format!("bad line {line:?}")))
         };
         out.push(Line {
-            start: words.first().and_then(|w| w.parse().ok()).ok_or_else(|| format!("bad line {line:?}"))?,
+            start: words.first().and_then(|w| w.parse().ok()).ok_or_else(|| Error::fault(format!("bad line {line:?}")))?,
             duty: [num(1)?, num(2)?],
             // Older traces use the mechanical reference law.
             supply_v: if words.len() > 9 { Some(num(9)?) } else { None },
@@ -70,7 +71,7 @@ fn lines(trace: &str) -> Result<(u64, Vec<Line>), String> {
             text: words[3..6].join(" "),
         });
     }
-    let first = first.ok_or("no DUTY_FIRST line: not a duty trace")?;
+    let first = first.ok_or_else(|| Error::fault("no DUTY_FIRST line: not a duty trace"))?;
     Ok((first, out))
 }
 
@@ -93,7 +94,7 @@ pub(crate) fn replay(
     trace: &str,
     scene: Option<&str>,
     robot: std::sync::Arc<crate::description::Robot>,
-) -> Result<Report, String> {
+) -> Result<Report, Error> {
     let (first, printed) = lines(trace)?;
     let mut world = World::new(robot);
     world.start(0, &Unpowered);
@@ -128,7 +129,7 @@ pub(crate) fn replay(
     };
     for line in &printed {
         if line.start < at || (line.start - first) % physics::SPAN != 0 {
-            return Err(format!("span at tick {} is off the grid or out of order", line.start));
+            return Err(Error::fault(format!("span at tick {} is off the grid or out of order", line.start)));
         }
         while at < line.start {
             let pose = step(phy, at, [0.0; 2], supply_v)?;
@@ -148,20 +149,20 @@ pub(crate) fn replay(
     Ok(report)
 }
 
-fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option<f64>) -> Result<[f64; 3], String> {
+fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option<f64>) -> Result<[f64; 3], Error> {
     match phy.send(physics::Request::Step { now, duty, illuminated: true, brushes: [false; 2], fan: false, supply_v }) {
         physics::Reply::Step(_) => {}
-        _ => return Err("the physics thread did not answer Step".into()),
+        _ => return Err(Error::fault("the physics thread did not answer Step")),
     }
     match phy.send(physics::Request::Pose) {
         physics::Reply::Pose(pose) => Ok(pose),
-        _ => Err("the physics thread did not answer Pose".into()),
+        _ => Err(Error::fault("the physics thread did not answer Pose")),
     }
 }
 
 /// Replay `trace` with the S50 on an empty floor: a line for each pose and one
 /// for the totals, and whether every pose matched the trace.
-pub fn replay_s50(trace: &str) -> Result<(String, bool), String> {
+pub fn replay_s50(trace: &str) -> Result<(String, bool), Error> {
     let robot = crate::description::resolve(&[], None)?.robot;
     let report = replay(trace, None, std::sync::Arc::new(robot))?;
     let mut lines = String::new();

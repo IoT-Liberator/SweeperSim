@@ -138,7 +138,7 @@ fn errors_name_the_line() {
     ];
     for (text, want) in cases {
         let e = read(&text).unwrap_err();
-        assert!(e.starts_with(want), "{e} / {want}");
+        assert!(e.to_string().starts_with(want), "{e} / {want}");
     }
 }
 

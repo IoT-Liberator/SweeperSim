@@ -3,6 +3,7 @@
 //! Only the latest committed physics observation reaches the AP worker.
 //! The field is uniform, so a sensor's translation cancels out.
 
+use sweepersim_error::Error;
 use crate::description::{rotation, Qmc, Robot, Role};
 use crate::scene::grid_boxes::MagneticField;
 use sweepersim_worker_link::circuit::Circuit;
@@ -18,7 +19,7 @@ pub(super) struct WorldField {
 }
 
 impl WorldField {
-    pub fn resolve(scene: &str, option: Option<MagneticField>) -> Result<Self, String> {
+    pub fn resolve(scene: &str, option: Option<MagneticField>) -> Result<Self, Error> {
         let (_, extras) = crate::scene::geometry_files::SceneExtras::split(scene)?;
         Ok(if let Some(value) = option {
             Self {
@@ -92,7 +93,7 @@ fn described(circuit: &Circuit, part: &Qmc) -> Circuit {
 impl Compass {
     /// The circuits `sim:circuits` puts beside the AP, and the mounts of the
     /// compasses among them.
-    pub fn new(robot: &Robot, world: WorldField) -> Result<Self, String> {
+    pub fn new(robot: &Robot, world: WorldField) -> Result<Self, Error> {
         let mut compass = Self {
             world,
             circuits: Vec::new(),
@@ -100,14 +101,14 @@ impl Compass {
             mounts: [None; 2],
             fields: [[0.0; 3]; 2],
         };
-        let ap = robot.slot(Role::Navigation).ok_or("the robot has no navigation processor")?;
+        let ap = robot.slot(Role::Navigation).ok_or_else(|| Error::fault("the robot has no navigation processor"))?;
         let model = &robot.model;
         for (_, circuit) in robot.circuits.iter().filter(|(slot, _)| slot == ap) {
             if circuit.part != "qmc" {
                 compass.others.push(circuit.clone());
                 continue;
             }
-            let refuse = |why: &str| format!("sim:circuits: {}: {why}", circuit.name);
+            let refuse = |why: &str| Error::damaged(format!("sim:circuits: {}: {why}", circuit.name));
             let sensor = model.sensors.iter().find(|s| s.name == circuit.name);
             let (sensor, part) = sensor
                 .and_then(|s| Some((s, s.qmc.as_ref()?)))
@@ -123,7 +124,7 @@ impl Compass {
             compass.circuits.push(described(circuit, part));
         }
         if let Some(loose) = model.sensors.iter().find(|s| s.qmc.is_some() && !compass.circuits.iter().any(|c| c.name == s.name)) {
-            return Err(format!("{}: a compass needs its sim:circuit beside the navigation processor", loose.name));
+            return Err(Error::fault(format!("{}: a compass needs its sim:circuit beside the navigation processor", loose.name)));
         }
         compass.observe([0.0; 3]);
         Ok(compass)

@@ -207,13 +207,13 @@ fn circuits_that_cannot_be_are_refused_with_a_sentence() {
         ("x bmi160 SPI4 PA4", "x: the STM32F103 has no SPI4 for it"),
         ("x bq24773 I2C1", "x: bq24773 needs more places"),
     ] {
-        assert_eq!(chip.attach(&circuit(line)).unwrap_err(), why);
+        assert_eq!(chip.attach(&circuit(line)).unwrap_err().to_string(), why);
     }
     // A second IMU on a select line of its own works.
     chip.attach(&circuit("second bmi160 SPI2 PB11")).unwrap();
     assert!(chip.point("second.accel", PointKind::Circuit).is_ok());
     for name in ["charger.charge_voltage", "imu.motion"] {
-        assert_eq!(chip.point(name, PointKind::Circuit).unwrap_err(), format!("no point called {name}"));
+        assert_eq!(chip.point(name, PointKind::Circuit).unwrap_err().to_string(), format!("no point called {name}"));
     }
 }
 
@@ -257,7 +257,7 @@ fn a_fault_keeps_its_time() {
     chip.boot(&image, 64);
     chip.begin(128).unwrap();
     let why = chip.finish(&mut Vec::new()).unwrap_err();
-    assert!(why.starts_with("CPU fault"), "{why}");
+    assert!(why.to_string().starts_with("CPU fault"), "{why}");
     assert!(chip.now() > 0 && chip.now() < 128, "{}", chip.now());
 }
 
@@ -289,7 +289,7 @@ fn places_that_cannot_be_are_refused_when_looked_up() {
         ("USART2", PointKind::Pin, "\"USART2\" is not a place for it"),
         ("GPIO4_D6", PointKind::Pin, "\"GPIO4_D6\" is not a place for it"),
     ] {
-        assert_eq!(chip.point(name, kind).unwrap_err(), why);
+        assert_eq!(chip.point(name, kind).unwrap_err().to_string(), why);
     }
 }
 
@@ -382,6 +382,6 @@ fn the_r16_says_that_its_worker_died_and_keeps_its_time() {
     assert!(std::process::Command::new(kill.0).args(kill.1).arg(pid).status().unwrap().success());
     // Posting may still succeed; the end of the slice cannot.
     let why = chip.begin(2 * PER_MS).err().or_else(|| chip.finish(&mut Vec::new()).err()).unwrap();
-    assert!(why.contains("exited unexpectedly"), "{why}");
+    assert!(why.to_string().contains("exited unexpectedly"), "{why}");
     assert_eq!(chip.now(), PER_MS);
 }

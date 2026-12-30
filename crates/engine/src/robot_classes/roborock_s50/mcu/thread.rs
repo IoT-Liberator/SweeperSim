@@ -2,6 +2,7 @@
 //! The MCU half on a thread of its own. The caller owns virtual time; this
 //! thread owns all board state and its separately joined physics worker.
 
+use sweepersim_error::{Context, Error};
 use crate::robot_classes::roborock_s50::link::{ApInputs, FromAp, FromMcu, Mcu};
 use crate::processor::allwinner_r16::AP_CLOCK;
 use crate::processor::{Inspect, Inspected};
@@ -34,7 +35,7 @@ enum Message {
 
 pub struct McuThread {
     tx: Option<SyncSender<Message>>,
-    rx: Receiver<Result<FromMcu, String>>,
+    rx: Receiver<Result<FromMcu, Error>>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -46,7 +47,7 @@ impl McuThread {
         scene: &str,
         recorder: Option<crate::observe::telemetry::Recorder>,
         readouts: std::sync::Arc<Readouts>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let library = library.map(Path::to_owned);
         let opts = Options {
             external: true,
@@ -117,7 +118,7 @@ impl McuThread {
                     }
                 }
             })
-            .map_err(|e| format!("failed to spawn sweepersim-stm32: {e}"))?;
+            .context("failed to spawn sweepersim-stm32")?;
         // Establish ownership before waiting so initialization failures also join.
         let peer = Self {
             tx: Some(tx),
@@ -126,66 +127,66 @@ impl McuThread {
         };
         started
             .recv()
-            .map_err(|_| "sweepersim-stm32 stopped during initialization".to_string())??;
+            .map_err(|_| Error::fault("sweepersim-stm32 stopped during initialization"))??;
         Ok(peer)
     }
 
-    fn send(&mut self, command: Command) -> Result<(), String> {
+    fn send(&mut self, command: Command) -> Result<(), Error> {
         self.dispatch(Message::Board(command))
     }
 
-    fn dispatch(&mut self, message: Message) -> Result<(), String> {
+    fn dispatch(&mut self, message: Message) -> Result<(), Error> {
         self.tx
             .as_ref()
-            .ok_or("sweepersim-stm32 closed")?
+            .ok_or_else(|| Error::fault("sweepersim-stm32 closed"))?
             .send(message)
-            .map_err(|_| "sweepersim-stm32 stopped".to_string())
+            .map_err(|_| Error::fault("sweepersim-stm32 stopped"))
     }
 
-    fn request(&mut self, command: Command) -> Result<FromMcu, String> {
+    fn request(&mut self, command: Command) -> Result<FromMcu, Error> {
         self.send(command)?;
         self.finish()
     }
 }
 
 impl Mcu for McuThread {
-    fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<FromMcu, String> {
+    fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<FromMcu, Error> {
         self.request(Command::Step { ticks, rx, table })
     }
 
-    fn begin(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<(), String> {
+    fn begin(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<(), Error> {
         self.send(Command::Step { ticks, rx, table })
     }
 
-    fn finish(&mut self) -> Result<FromMcu, String> {
+    fn finish(&mut self) -> Result<FromMcu, Error> {
         self.rx
             .recv()
-            .map_err(|_| "sweepersim-stm32 stopped before replying".to_string())?
+            .map_err(|_| Error::fault("sweepersim-stm32 stopped before replying"))?
     }
 
-    fn button(&mut self, key: char, ms: u32) -> Result<FromMcu, String> {
+    fn button(&mut self, key: char, ms: u32) -> Result<FromMcu, Error> {
         let index = match key.to_ascii_uppercase() {
             'A' => 0,
             'B' => 1,
             'C' => 2,
-            _ => return Err("expected panel key A, B or C".into()),
+            _ => return Err(Error::fault("expected panel key A, B or C")),
         };
         self.request(Command::Button { index, ms })
     }
 
-    fn compass(&mut self, at: u64, bus: u8, address: u8, record: Vec<u8>) -> Result<(), String> {
+    fn compass(&mut self, at: u64, bus: u8, address: u8, record: Vec<u8>) -> Result<(), Error> {
         self.dispatch(Message::Compass(at, bus, address, record))
     }
 
-    fn disturb(&mut self, change: crate::physics::disturbances::Disturbance) -> Result<(), String> {
+    fn disturb(&mut self, change: crate::physics::disturbances::Disturbance) -> Result<(), Error> {
         self.dispatch(Message::Disturb(change))
     }
 
-    fn configure(&mut self, battery_soc: Option<f64>, sense: bool) -> Result<(), String> {
+    fn configure(&mut self, battery_soc: Option<f64>, sense: bool) -> Result<(), Error> {
         self.dispatch(Message::Configure { battery_soc, sense })
     }
 
-    fn inspect(&mut self, query: Inspect) -> Result<FromMcu, String> {
+    fn inspect(&mut self, query: Inspect) -> Result<FromMcu, Error> {
         self.request(Command::Inspect(query))
     }
 }
@@ -202,8 +203,8 @@ impl Drop for McuThread {
 }
 
 /// Run the MCU for `ticks`, giving it what the AP wrote at its moments.
-fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Result<(), String> {
-    let end = bench.ticks.checked_add(ticks).ok_or("tick count overflow")?;
+fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Result<(), Error> {
+    let end = bench.ticks.checked_add(ticks).ok_or_else(|| Error::fault("tick count overflow"))?;
     if rx.has_edges() {
         let start = bench.ticks;
         // Advancing to a GPIO deadline may drain the FIFO in the
@@ -250,7 +251,7 @@ fn initialize(
     line: &str,
     robot: std::sync::Arc<crate::description::Robot>,
     readouts: std::sync::Arc<Readouts>,
-) -> Result<McuHalf, String> {
+) -> Result<McuHalf, Error> {
     let scene = SceneSpec::parse(line)?;
     let mut bench = if let Some(path) = processor {
         use crate::library_runner::register_library::{RegisterLibrary, MCU, S50};
@@ -262,7 +263,7 @@ fn initialize(
         b.start_mcu(opts, &[])?;
         b
     } else {
-        let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
+        let bytes = std::fs::read(&opts.image).context(opts.image.display())?;
         McuHalf::boot(opts, &bytes, robot)?
     };
     bench.world.publish_to(readouts);
@@ -278,10 +279,10 @@ fn named(registers: Vec<(&str, u64)>) -> Vec<(String, u64)> {
 }
 
 /// Read the emulated microcontroller without changing it.
-pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, String> {
+pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, Error> {
     let registers = chip.registers();
     if registers.is_empty() {
-        return Err("no processor is emulated in this slot".into());
+        return Err(Error::fault("no processor is emulated in this slot"));
     }
     match query {
         Inspect::Registers => Ok(Inspected::Registers(named(registers))),
@@ -289,7 +290,7 @@ pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected,
     }
 }
 
-fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<FromMcu, String> {
+fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<FromMcu, Error> {
     // A read changes nothing, not even the per-interval bookkeeping.
     if let Command::Inspect(query) = &command {
         return Ok(FromMcu { ticks: bench.ticks, inspected: Some(inspect(&bench.chip, *query)), ..FromMcu::default() });

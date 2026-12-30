@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use sweepersim_error::Error;
 use super::placement::body_band;
 use super::*;
 use std::f64::consts::FRAC_PI_2;
@@ -667,7 +668,7 @@ fn a_tilted_body_carries_lens_and_beam_with_it() {
 }
 
 // Load through the same file path as the bench and native scenes.
-fn soft_scene(grid: &str, body: &str, layers: Option<&str>, relief: Option<&str>) -> Result<Lidar, String> {
+fn soft_scene(grid: &str, body: &str, layers: Option<&str>, relief: Option<&str>) -> Result<Lidar, Error> {
     let dir = std::env::temp_dir().join(format!(
         "soft-scene-{}-{:?}", std::process::id(), std::thread::current().id()
     ));
@@ -686,7 +687,7 @@ fn soft_scene(grid: &str, body: &str, layers: Option<&str>, relief: Option<&str>
     let result = Lidar::new(3, 3, 1., grid, [0.5, 0.5, 0.7], 0, [0.; 3]).unwrap().with_ground(&spec);
     std::fs::remove_dir_all(dir).unwrap();
     if let Err(message) = &result {
-        assert!(message.contains("objects.xml") && message.contains("upholstery") && message.contains("overlap"), "{message}");
+        assert!(message.to_string().contains("objects.xml") && message.to_string().contains("upholstery") && message.to_string().contains("overlap"), "{message}");
     }
     result
 }
@@ -697,13 +698,13 @@ const PAD: &str = r#"<upholstery center="1.5 1.5 .2" size="1 1 .4"/>"#;
 fn soft_furniture_checks_grid_walls_unknown_space_and_the_support_plane() {
     for (grid, kind) in [("....#....", "Wall"), ("....?....", "Unknown")] {
         let error = soft_scene(grid, PAD, None, None).err().unwrap();
-        assert!(error.contains(kind), "{error}");
+        assert!(error.to_string().contains(kind), "{error}");
     }
     soft_scene("...#.....", PAD, None, None).unwrap(); // Tangent wall.
     for height in [".19", "-.5"] {
         let below = PAD.replace("1.5 .2", &format!("1.5 {height}"));
         let error = soft_scene(".........", &below, None, None).err().unwrap();
-        assert!(error.contains("grid floor"), "{error}");
+        assert!(error.to_string().contains("grid floor"), "{error}");
     }
 }
 
@@ -716,7 +717,7 @@ fn soft_furniture_checks_solids_in_rotated_grid_relief() {
     ] {
         let error = soft_scene(".........", PAD, None, Some(element)).err().unwrap();
         let kind = element[1..].split_whitespace().next().unwrap();
-        assert!(error.contains(kind), "{error}");
+        assert!(error.to_string().contains(kind), "{error}");
     }
 }
 
@@ -779,7 +780,7 @@ fn placement_in_a_mesh_scene_needs_floor_and_room_for_the_body() {
         regions: Vec::new(),
         glass: Vec::new(),
     };
-    assert!(away.attach_ground(Some(Arc::new(ground))).err().unwrap().contains("no floor under the robot"));
+    assert!(away.attach_ground(Some(Arc::new(ground))).err().unwrap().to_string().contains("no floor under the robot"));
 }
 
 #[test]

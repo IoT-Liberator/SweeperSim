@@ -3,6 +3,7 @@
 
 /// Code a slice of 0.5 ms of AP time buys at `--ap-speed 1`: the scale of
 /// [`ApSpeed`], not its default.
+use sweepersim_error::Error;
 const SLICE_BYTES: i64 = 400_000;
 
 /// The default AP speed, in thousandths: N = 4. The vendor's SLAM really runs
@@ -40,8 +41,8 @@ impl ApSpeed {
     const MAX_MILLI: u32 = 64_000;
 
     /// `4`, `1.5`, `0.25`, `2.125`: digits, then at most three decimals.
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let bad = || format!("--ap-speed {text}: expected a number in (0, 64] with at most three decimals");
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        let bad = || Error::refused(format!("--ap-speed {text}: expected a number in (0, 64] with at most three decimals"));
         let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
         let (whole, fraction) = match text.trim().split_once('.') {
             Some((whole, fraction)) if digits(fraction) && fraction.len() <= 3 => (whole, fraction),

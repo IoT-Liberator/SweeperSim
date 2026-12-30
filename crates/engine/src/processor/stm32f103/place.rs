@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The STM32F103's places by name, and how a [`Point`] holds one.
 
+use sweepersim_error::Error;
 use crate::processor::{Point, PointKind};
 use cortexsim_core::peripherals::gpio::parse_pin_name;
 
@@ -160,7 +161,7 @@ pub(crate) fn serial_base(number: u8) -> u32 {
 
 /// The point that `name` means, checked to be a place of this `kind`: see
 /// [`crate::processor::Processor::point`].
-pub(crate) fn point(name: &str, kind: PointKind) -> Result<Point, String> {
+pub(crate) fn point(name: &str, kind: PointKind) -> Result<Point, Error> {
     let place = Place::parse(name)
         .filter(|place| match kind {
             PointKind::Pin | PointKind::Analog => matches!(place, Place::Pin(_)),
@@ -170,10 +171,10 @@ pub(crate) fn point(name: &str, kind: PointKind) -> Result<Point, String> {
             // A chip knows its circuits, not its places.
             PointKind::Circuit => false,
         })
-        .ok_or_else(|| format!("{name:?} is not a place for it"))?;
+        .ok_or_else(|| Error::fault(format!("{name:?} is not a place for it")))?;
     match place {
-        Place::Pin(at) if kind == PointKind::Analog && !at.has_adc() => Err(format!("{at} has no ADC input")),
-        Place::PinTimer(at, out) if !out.reaches(at) => Err(format!("{out} does not reach {at}")),
+        Place::Pin(at) if kind == PointKind::Analog && !at.has_adc() => Err(Error::fault(format!("{at} has no ADC input"))),
+        Place::PinTimer(at, out) if !out.reaches(at) => Err(Error::fault(format!("{out} does not reach {at}"))),
         _ => Ok(place.point()),
     }
 }

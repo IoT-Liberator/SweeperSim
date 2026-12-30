@@ -2,6 +2,7 @@
 //! Private per-run telemetry. The producer owns the timeline, the file
 //! thread owns the descriptor. Only shutdown can wait for the writer.
 
+use sweepersim_error::{Context, Error};
 use crate::library_runner::stuck_library;
 use crate::{
     observe::physics_history::PhysicsV1,
@@ -70,19 +71,19 @@ pub(crate) struct Recorder {
 #[derive(Debug)]
 pub(crate) struct Writer(JoinHandle<io::Result<()>>);
 
-pub(crate) fn start(file: File, power: bool) -> Result<(Recorder, Writer), String> {
+pub(crate) fn start(file: File, power: bool) -> Result<(Recorder, Writer), Error> {
     let (tx, rx) = mpsc::sync_channel(16);
     let builder = thread::Builder::new().name("sweepersim-telemetry".into());
     let handle = stuck_library::spawn_beside_load(builder, move || write_stream(file, rx, power))
-        .map_err(|e| format!("Could not start telemetry writer: {e}"))?;
+        .context("Could not start telemetry writer")?;
     Ok((Recorder::new(tx, power), Writer(handle)))
 }
 
 impl Writer {
     /// Call after dropping the sole producer, including on an early stop.
-    pub(crate) fn finish(self) -> Result<(), String> {
+    pub(crate) fn finish(self) -> Result<(), Error> {
         let Some(written) = stuck_library::join(self.0) else { return Ok(()) };
-        written.map_err(|_| "Telemetry writer panicked")?.map_err(|e| format!("Incomplete telemetry: {e}"))
+        written.map_err(|_| Error::fault("Telemetry writer panicked"))?.context("Incomplete telemetry")
     }
 }
 

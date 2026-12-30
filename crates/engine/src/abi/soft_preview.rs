@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The soft bodies of a scene as they stand before a run, for the macOS app.
 
+use sweepersim_error::Error;
 use super::WriteFn;
 use std::{
     ffi::{c_char, c_int, c_void, CStr},
@@ -12,17 +13,17 @@ const MAX_PATH: usize = 4096;
 
 /// # Safety
 /// `p` is null or a NUL-terminated string that stays unchanged for `'a`.
-unsafe fn file<'a>(p: *const c_char) -> Result<&'a str, String> {
+unsafe fn file<'a>(p: *const c_char) -> Result<&'a str, Error> {
     if p.is_null() {
-        return Err("missing soft".into());
+        return Err(Error::refused("missing soft"));
     }
     // SAFETY: not null, and NUL-terminated and unchanged for 'a by the caller's
     // promise.
     let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
     if bytes.is_empty() || bytes.len() > MAX_PATH {
-        return Err(format!("invalid soft length (expected 1..={MAX_PATH} bytes)"));
+        return Err(Error::refused(format!("invalid soft length (expected 1..={MAX_PATH} bytes)")));
     }
-    std::str::from_utf8(bytes).map_err(|_| "soft is not UTF-8".into())
+    std::str::from_utf8(bytes).map_err(|_| Error::refused("soft is not UTF-8"))
 }
 
 /// Undeformed geometry of a soft XML file. Returns the triangle count (0 for
@@ -66,6 +67,7 @@ pub unsafe extern "C" fn sweepersim_native_soft_preview_v1(
             }
             Err(reason) => {
                 if let Some(callback) = error {
+                    let reason = reason.to_string();
                     // SAFETY: the caller's callback takes `user`; `reason` lives through the call.
                     unsafe { callback(user, reason.as_ptr(), reason.len()) };
                 }

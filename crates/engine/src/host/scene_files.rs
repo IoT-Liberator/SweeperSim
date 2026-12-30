@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A scene file, before there is a session: its `lidar` command, its station
 //! and whether its generated geometry would load.
+use sweepersim_error::Error;
 use super::*;
 
 /// Check a scene's generated geometry as a session would load it: the mesh
@@ -13,19 +14,19 @@ pub fn check_scene_geometry(
     mesh: Option<&str>,
     surface: Option<&str>,
     soft: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     let mesh = mesh.map(|text| crate::scene::mesh::MeshScene::parse(text, width, height, cell, grid)).transpose()?;
     if let Some(text) = surface {
         let surface = crate::scene::floor_relief::Surface::parse(text, width, height, cell, grid, start)?;
         for (i, region) in surface.regions.iter().enumerate() {
-            let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
+            let mesh = mesh.as_ref().ok_or_else(|| Error::fault("floor regions need a mesh"))?;
             crate::scene::geometry_files::Ground::region_triangles(mesh, i, region)?;
         }
     }
     if let Some(text) = soft {
         for (i, body) in crate::physics::soft::parse(text)?.iter().enumerate() {
             if let Some(mesh) = &mesh {
-                body.check_mesh(mesh).map_err(|e| format!("soft body {} {e}", i + 1))?;
+                body.check_mesh(mesh).map_err(|e| Error::fault(format!("soft body {} {e}", i + 1)).caused_by(e))?;
             }
         }
     }
@@ -67,9 +68,9 @@ pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> 
 /// Where the robot `robot` names stands seated in the scene's station, or in
 /// its own where the scene stands one, if the scene has a station and the robot
 /// has charging contacts.
-pub fn scene_berth(asset: &Path, robot: &str) -> Result<Option<Berth>, String> {
+pub fn scene_berth(asset: &Path, robot: &str) -> Result<Option<Berth>, Error> {
     let facts = robot_facts(robot)?;
-    let station = scene_station(asset).map_err(|e| e.to_string())?;
+    let station = scene_station(asset).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
     let berth = station.zip(facts.contacts_ahead_m).map(|((description, at), ahead)| {
         Berth::new(facts.station.unwrap_or(&description), at, ahead)
     });

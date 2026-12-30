@@ -11,6 +11,7 @@
 //! which has yet to do either when a load hangs is stopped for good. So whoever
 //! has to get on beside a load does both before the load begins.
 
+use sweepersim_error::Error;
 use crate::messages::Message;
 use std::{
     io,
@@ -58,8 +59,8 @@ pub fn stuck_library() -> Option<&'static str> {
 }
 
 /// Refuse what a stuck library rules out.
-pub(crate) fn check() -> Result<(), String> {
-    stuck_library().map_or(Ok(()), |why| Err(why.to_owned()))
+pub(crate) fn check() -> Result<(), Error> {
+    stuck_library().map_or(Ok(()), |why| Err(Error::fault(why.to_owned())))
 }
 
 /// End the process with `code` at once, without its exit handlers, if a library

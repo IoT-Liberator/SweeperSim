@@ -259,14 +259,14 @@ fn app_run(
 ) -> Result<(String, Option<String>), String> {
     let slots = slots.into_iter().map(|(slot, image)| (SlotId(slot.into()), image)).collect();
     let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
-    let mut config = AppSession::config(robot, scene, slots)?;
+    let mut config = AppSession::config(robot, scene, slots).map_err(|e| e.to_string())?;
     config.pace = Pace::Maximum;
     change(&mut config);
-    let run = AppSession::open(config, Default::default(), None)?;
+    let run = AppSession::open(config, Default::default(), None).map_err(|e| e.to_string())?;
     let events = Recording::default();
-    run.record_events(Box::new(events.clone()))?;
+    run.record_events(Box::new(events.clone())).map_err(|e| e.to_string())?;
     let driven = drive(&run);
-    let ended = run.stop()?;
+    let ended = run.stop().map_err(|e| e.to_string())?;
     driven?;
     let text = String::from_utf8(events.0.lock().unwrap().clone()).unwrap();
     Ok((text, ended.error))
@@ -285,9 +285,9 @@ fn until(length: u64) -> impl FnOnce(&mut SessionConfig) {
 }
 
 fn start_and_wait(run: &AppSession) -> Result<(), String> {
-    run.start()?;
-    run.resume()?;
-    while run.state()?.state == SessionState::Running {
+    run.start().map_err(|e| e.to_string())?;
+    run.resume().map_err(|e| e.to_string())?;
+    while run.state().map_err(|e| e.to_string())?.state == SessionState::Running {
         std::thread::sleep(Duration::from_millis(1));
     }
     Ok(())
@@ -342,8 +342,8 @@ fn firmware_without_a_banner_runs() {
     let image = temp.0.join("echo.bin");
     fs::write(&image, echo()).unwrap();
     let step = |run: &AppSession| {
-        run.start()?;
-        run.step(VirtualDuration(10_000_000))?;
+        run.start().map_err(|e| e.to_string())?;
+        run.step(VirtualDuration(10_000_000)).map_err(|e| e.to_string())?;
         ready(run)
     };
     let (_, error) = app_run("roborock_s50", vec![("mcu", own(&image))], |_| {}, step).unwrap();
@@ -537,12 +537,12 @@ fn a_press_that_fails_the_board_fails_the_run() {
     fs::write(&idle, [0x00, 0x00, 0x01, 0x20, 0x09, 0x00, 0x00, 0x08, 0xfe, 0xe7]).unwrap();
     let slots = vec![("ap", library("s50_ap_registers")), ("mcu", own(&idle))];
     let press = |run: &AppSession| {
-        run.start()?;
+        run.start().map_err(|e| e.to_string())?;
         let button = Input::Button { id: "start".into(), hold: VirtualDuration(250_000_000) };
         // Taken at once, which the board does not survive: nothing runs on.
-        run.input(button)?;
+        run.input(button).map_err(|e| e.to_string())?;
         let _ = run.resume();
-        while run.state()?.state == SessionState::Running {
+        while run.state().map_err(|e| e.to_string())?.state == SessionState::Running {
             std::thread::sleep(Duration::from_millis(1));
         }
         Ok(())

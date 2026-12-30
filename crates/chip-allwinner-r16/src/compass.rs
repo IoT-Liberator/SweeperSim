@@ -27,7 +27,7 @@ impl Compass {
     pub fn read(c: &Circuit) -> Result<Self, Error> {
         let bad = |what: &str| Error::damaged(format!("{}: {what}", c.name));
         if c.part != "qmc" {
-            return Err(Error::damaged(bad(&format!("there is no part called {} on the R16's buses", c.part))));
+            return Err(bad(&format!("there is no part called {} on the R16's buses", c.part)));
         }
         let bus = numbered(c.place(0)?, "TWI", 0..crate::BUSES).ok_or_else(|| bad("expected a bus, TWI0 to TWI2"))?;
         let address = c.place(1)?.strip_prefix("0x").and_then(|hex| u8::from_str_radix(hex, 16).ok());

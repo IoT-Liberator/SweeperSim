@@ -4,6 +4,7 @@
 //! The event consumer uses completed AP ticks. At each tick callers push
 //! events in delivery order, then call `advance_to` with that tick.
 
+use sweepersim_error::Error;
 pub mod record;
 mod grid;
 mod inputs;
@@ -94,11 +95,11 @@ pub enum Timing {
 /// A v1 recording may lack the sector constant; the built-in model supplies it.
 pub fn recorded_geometry(
     header: &std::collections::BTreeMap<String, String>,
-) -> Result<Geometry, String> {
+) -> Result<Geometry, Error> {
     use crate::{description, slam::record};
-    let id = header.get("model").ok_or("missing model")?;
+    let id = header.get("model").ok_or_else(|| Error::fault("missing model"))?;
     if !description::builtin_model_ids().contains(&id.as_str()) {
-        return Err(format!("unknown built-in model {id}"));
+        return Err(Error::fault(format!("unknown built-in model {id}")));
     }
     let model = description::resolve_value(id)?;
     let expected = record::header_for(&model.robot, id, "");
@@ -106,21 +107,21 @@ pub fn recorded_geometry(
         if key == "scene" || (key == "lds_sector_time_s" && !header.contains_key(key)) {
             continue;
         }
-        let actual = header.get(key).ok_or_else(|| format!("missing {key}"))?;
+        let actual = header.get(key).ok_or_else(|| Error::fault(format!("missing {key}")))?;
         let same = if let (Ok(a), Ok(b)) = (actual.parse::<f64>(), value.parse::<f64>()) {
             a.is_finite() && (a - b).abs() <= 1e-12
         } else {
             actual == value
         };
         if !same {
-            return Err(format!("header {key} differs from model"));
+            return Err(Error::fault(format!("header {key} differs from model")));
         }
     }
     let get = |key| {
         header
             .get(key)
             .and_then(|v| v.parse::<f64>().ok())
-            .ok_or_else(|| format!("missing or invalid {key}"))
+            .ok_or_else(|| Error::fault(format!("missing or invalid {key}")))
     };
     let sensor = model.robot.scanner();
     let metres_per_count = [
@@ -136,7 +137,7 @@ pub fn recorded_geometry(
             .iter()
             .find(|j| j.name == name)
             .and_then(|j| j.velocity)
-            .ok_or_else(|| format!("{name} has no declared velocity limit"))?;
+            .ok_or_else(|| Error::fault(format!("{name} has no declared velocity limit")))?;
         let radius = metres_per_count[i] * model.robot.model.encoder_ticks[i] / TAU;
         max_wheel_m_s[i] = rad_s * radius;
     }

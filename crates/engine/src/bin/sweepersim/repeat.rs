@@ -3,6 +3,7 @@
 //! are compared by their spread. Every figure comes from a run's recording,
 //! so a recording from elsewhere in the same format stands beside them.
 
+use sweepersim_error::{Context, Error};
 use super::scene::Scene;
 use super::record::Record;
 use super::{exit, Exit};
@@ -32,7 +33,7 @@ struct Figures {
     bumps: f64,
 }
 
-fn figures(recording: &str, scene: Arc<Scene>, robot: &RobotFacts, start: [f64; 3]) -> Result<Figures, String> {
+fn figures(recording: &str, scene: Arc<Scene>, robot: &RobotFacts, start: [f64; 3]) -> Result<Figures, Error> {
     let mut record = Record::new(scene, robot, start, Value::Null);
     let (mut last_ns, mut length_s) = (0, None);
     for line in recording.lines() {
@@ -58,7 +59,7 @@ fn figures(recording: &str, scene: Arc<Scene>, robot: &RobotFacts, start: [f64; 
         }
     }
     if record.samples.is_empty() {
-        return Err("no true poses: not a recording of `sweepersim run`".into());
+        return Err(Error::refused("no true poses: not a recording of `sweepersim run`"));
     }
     let length_s = length_s.unwrap_or(last_ns as f64 / 1e9);
     record.t_ns = (length_s * 1e9) as u64;
@@ -92,7 +93,7 @@ fn row(name: &str, values: [Option<f64>; 6], end: &str) -> String {
     for ((head, decimals, _), value) in COLUMNS.iter().zip(values) {
         // A median of two counts may fall between them.
         let decimals = if *decimals == 0 && value.is_some_and(|v| v.fract() != 0.0) { 1 } else { *decimals };
-        let text = value.map_or_else(|| "-".into(), |v| format!("{v:.decimals$}"));
+        let text = value.map_or_else(|| Error::refused("-"), |v| Error::refused(format!("{v:.decimals$}")));
         line += &format!(" {text:>width$}", width = head.len().max(8));
     }
     format!("{line}  {end}\n")
@@ -140,12 +141,12 @@ struct Options {
     run: Vec<String>,
 }
 
-fn options(args: &[String]) -> Result<Options, String> {
+fn options(args: &[String]) -> Result<Options, Error> {
     let mut o = Options { runs: 0, jobs: 1, keep: None, beside: Vec::new(), run: Vec::new() };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
-        let count = |text: &String| text.parse().ok().filter(|n| *n > 0).ok_or_else(|| format!("{arg}: expected a count"));
+        let mut value = || args.next().ok_or_else(|| Error::refused(format!("{arg} needs a value")));
+        let count = |text: &String| text.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::refused(format!("{arg}: expected a count")));
         match arg.as_str() {
             "--runs" => o.runs = count(value()?)?,
             "--jobs" => o.jobs = count(value()?)?,
@@ -154,20 +155,20 @@ fn options(args: &[String]) -> Result<Options, String> {
             // Each run has its own seed and recording, and none may hand
             // anything on to the next.
             "--seed" | "--output" | "--storage" | "--record-inputs" | "--record-slam" => {
-                return Err(format!("{arg} is not for repeated runs"))
+                return Err(Error::refused(format!("{arg} is not for repeated runs")))
             }
             _ => o.run.push(arg.clone()),
         }
     }
     if o.runs == 0 {
-        return Err("--runs N is required".into());
+        return Err(Error::refused("--runs N is required"));
     }
     Ok(o)
 }
 
 /// One run in a process of its own, as `sweepersim run` does it.
-fn child(run: &[String], seed: u64, output: &Path) -> Result<(i32, String), String> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+fn child(run: &[String], seed: u64, output: &Path) -> Result<(i32, String), Error> {
+    let program = std::env::current_exe().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
     let done = Command::new(program)
         .arg("run")
         .args(run)
@@ -176,7 +177,7 @@ fn child(run: &[String], seed: u64, output: &Path) -> Result<(i32, String), Stri
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .output()
-        .map_err(|e| format!("starting a run: {e}"))?;
+        .context("starting a run")?;
     // A run ended by a signal has no code: a failed run.
     Ok((done.status.code().unwrap_or(3), String::from_utf8_lossy(&done.stderr).into_owned()))
 }
@@ -188,23 +189,23 @@ pub fn run(args: &[String]) -> Exit {
     }
 }
 
-fn repeat(args: &[String]) -> Result<Exit, String> {
+fn repeat(args: &[String]) -> Result<Exit, Error> {
     let o = options(args)?;
     let spec = super::options::parse(&o.run)?;
     if spec.duration.is_none() {
-        return Err("--for is required: the runs are compared over the same time".into());
+        return Err(Error::refused("--for is required: the runs are compared over the same time"));
     }
-    let path = spec.scene.ok_or("--scene FILE is required")?;
-    let scene = Arc::new(Scene::from_file(&path).map_err(|e| format!("{}: {e}", path.display()))?);
+    let path = spec.scene.ok_or_else(|| Error::refused("--scene FILE is required"))?;
+    let scene = Arc::new(Scene::from_file(&path).context(path.display())?);
     let value = match spec.robot.or_else(super::environment_robot) {
         Some(value) => value,
         None => robot_model(None)?.id,
     };
     let robot = robot_facts(&value)?;
     let start = spec.start.unwrap_or(scene.start);
-    let read = |name: String, file: &Path| -> Result<(String, Figures), String> {
-        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let figures = figures(&text, scene.clone(), &robot, start).map_err(|e| format!("{}: {e}", file.display()))?;
+    let read = |name: String, file: &Path| -> Result<(String, Figures), Error> {
+        let text = std::fs::read_to_string(file).context(file.display())?;
+        let figures = figures(&text, scene.clone(), &robot, start).context(file.display())?;
         Ok((name, figures))
     };
     // Before the runs: a wrong file should not cost them.
@@ -215,13 +216,13 @@ fn repeat(args: &[String]) -> Result<Exit, String> {
         .collect::<Result<Vec<_>, _>>()?;
 
     let dir = o.keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("sweepersim-repeat-{}", std::process::id())));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).context(dir.display())?;
     let outputs: Vec<PathBuf> = (1..=o.runs).map(|seed| dir.join(format!("seed-{seed}.ndjson"))).collect();
     if let Some(taken) = outputs.iter().find(|file| file.exists()) {
-        return Err(format!("{} exists already", taken.display()));
+        return Err(Error::refused(format!("{} exists already", taken.display())));
     }
     let (next, refused) = (AtomicUsize::new(0), AtomicBool::new(false));
-    let done = Mutex::new(vec![None; outputs.len()]);
+    let done = Mutex::new(outputs.iter().map(|_| None).collect::<Vec<_>>());
     std::thread::scope(|scope| {
         for _ in 0..o.jobs.min(o.runs) {
             scope.spawn(|| {
@@ -237,7 +238,7 @@ fn repeat(args: &[String]) -> Result<Exit, String> {
         }
     });
 
-    let finish = || -> Result<Exit, String> {
+    let finish = || -> Result<Exit, Error> {
         let (mut runs, mut worst) = (Vec::new(), 0);
         for (index, result) in done.into_inner().expect("not poisoned").into_iter().enumerate() {
             let Some(result) = result else { continue };
@@ -247,7 +248,7 @@ fn repeat(args: &[String]) -> Result<Exit, String> {
             }
             // What one seed is refused, all are.
             if !matches!(code, 0 | 1 | 3) {
-                return Err("a run was refused".into());
+                return Err(Error::refused("a run was refused"));
             }
             worst = worst.max(code);
             let (name, mut figures) = match read(format!("seed {}", index + 1), &outputs[index]) {

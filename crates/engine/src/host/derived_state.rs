@@ -3,6 +3,7 @@
 //! the run as they come ([`Driven`]), so that no reader loses any; what only
 //! the reading needs of the scene is made when somebody asks ([`Derived`]).
 
+use sweepersim_error::Error;
 use super::{scene_berth, scene_command, rows::DerivedRow};
 use crate::{
     derived::{Berth, FloorPlan, Slip, Travel},
@@ -63,8 +64,8 @@ pub(super) struct Derived {
 }
 
 impl Derived {
-    pub(super) fn new(config: &SessionConfig, robot: &str) -> Result<Self, String> {
-        let command = scene_command(&config.scene.asset, &config.scene.start).map_err(|e| e.to_string())?;
+    pub(super) fn new(config: &SessionConfig, robot: &str) -> Result<Self, Error> {
+        let command = scene_command(&config.scene.asset, &config.scene.start).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         let spec = SceneSpec::parse(&command)?;
         let radius = crate::host::chosen(Some(robot))?.robot.radius;
         let floor = FloorPlan { width: spec.width, height: spec.height, cell: spec.cell, grid: spec.grid.as_bytes(), no_go: &[] };

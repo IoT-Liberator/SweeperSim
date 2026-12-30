@@ -118,7 +118,9 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                 Command::Resume => run.resume(),
                 Command::Pause => run.pause(),
                 Command::Stop => {
-                    let why = run.stop().map_or_else(Some, |state| state.error);
+                    let why = run
+                        .stop()
+                        .map_or_else(|e| Some(e.to_string()), |state| state.error);
                     let _ = told.send(Update::Ended(why));
                     return;
                 }
@@ -172,7 +174,7 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                     if run.state().is_ok_and(|s| {
                         !matches!(s.state, SessionState::Stopped | SessionState::Failed)
                     }) {
-                        let _ = told.send(Update::Refused(why));
+                        let _ = told.send(Update::Refused(why.to_string()));
                     }
                 }
             }
@@ -230,7 +232,8 @@ mod tests {
             power: false,
         };
         let run = AppSession::open(config, Default::default(), Some(record)).unwrap();
-        let run = EngineRun::start(Arc::new(run), |run| run.start()).unwrap();
+        let run =
+            EngineRun::start(Arc::new(run), |run| run.start().map_err(|e| e.to_string())).unwrap();
         run.send(Command::Stop);
         let why = loop {
             match run

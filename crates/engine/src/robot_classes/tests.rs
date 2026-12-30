@@ -140,7 +140,7 @@ fn every_model_has_its_class() {
             }
             let opened = (class.open)(setup);
             if let Err(why) = opened {
-                assert!(why.contains("/no/such/image") || why.contains("worker"), "{model} {set:?}: {why}");
+                assert!(why.to_string().contains("/no/such/image") || why.to_string().contains("worker"), "{model} {set:?}: {why}");
             }
         }
     }
@@ -154,5 +154,5 @@ fn an_inspection_reads_the_slot_it_names() {
     let processors = Processors::Images { robot: robot.clone(), images: images.into(), seed: 0 };
     let mut opened = (class_of(robot.board.as_deref()).open)(setup(processors)).unwrap();
     let why = opened.inspect(&SlotId("ap".into()), Inspect::Registers).unwrap_err();
-    assert!(why.contains("slot ap"), "{why}");
+    assert!(why.to_string().contains("slot ap"), "{why}");
 }

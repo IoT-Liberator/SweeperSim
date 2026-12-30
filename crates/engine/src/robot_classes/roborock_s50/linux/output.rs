@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the Linux half tells the host: maps, progress, console and totals.
 
+use sweepersim_error::{Context, Error};
 use super::*;
 
 impl LinuxHalf {
@@ -21,7 +22,7 @@ impl LinuxHalf {
     }
 
     /// Reports the robot's map when a period of [`RobotMap`] has ended.
-    pub(super) fn publish_robot_map(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn publish_robot_map(&mut self, out: &mut Listener) -> Result<(), Error> {
         // A firmware library has no guest memory to read.
         if self.chip.registers().is_empty() { return Ok(()); }
         let now = self.ticks();
@@ -53,7 +54,7 @@ impl LinuxHalf {
     /// Writes every map to the dump directory and reports, per map, its size,
     /// inode, FNV-1a hash and where the pages were found. With the helper in
     /// the image, the walk's frames are checked against its table.
-    pub(super) fn dump_maps(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn dump_maps(&mut self, out: &mut Listener) -> Result<(), Error> {
         let now = self.ticks();
         let Some(dump) = self.map_dump.as_mut().filter(|dump| now >= dump.next) else {
             return Ok(());
@@ -93,7 +94,7 @@ impl LinuxHalf {
             });
             files.push(MapFile { name, found: Some((bytes.len(), inode, hash)), source });
             let file = dir.join(format!("{name}-{:07.1}.bin", at));
-            std::fs::write(&file, &bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+            std::fs::write(&file, &bytes).context(file.display())?;
         }
         // The guest's own account at this exact virtual instant, as in `CORE`,
         // so that runs with and without the helper can be compared.
@@ -111,7 +112,7 @@ impl LinuxHalf {
         self.tail.make_contiguous().windows(marker.len()).any(|window| window == marker)
     }
 
-    pub(super) fn progress(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn progress(&mut self, out: &mut Listener) -> Result<(), Error> {
         let sync_gap_us = self.link.sample_sync(self.ticks());
         let cost = self.chip.report();
         let progress = Progress {
@@ -138,7 +139,7 @@ impl LinuxHalf {
     }
 
     /// Move what the guest wrote to UART0 into the observer's console.
-    pub(super) fn drain_uart0(&mut self, drained: bool, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn drain_uart0(&mut self, drained: bool, out: &mut Listener) -> Result<(), Error> {
         if drained {
             self.tell(out, Report::Uart0Drained)?;
         }
@@ -162,7 +163,7 @@ impl LinuxHalf {
     }
 
     /// Scan complete console lines for milestones and guest faults.
-    pub(crate) fn console(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn console(&mut self, out: &mut Listener) -> Result<(), Error> {
         let mut seen = 0;
         while let Some(length) = self.lines[seen..].iter().position(|&byte| byte == b'\n') {
             let text = printable(&self.lines[seen..seen + length]);
@@ -194,7 +195,7 @@ impl LinuxHalf {
         Ok(())
     }
 
-    pub(super) fn totals(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn totals(&mut self, out: &mut Listener) -> Result<(), Error> {
         if let Some(events) = self.tap.flush(0) {
             self.tell(out, events)?;
         }
@@ -209,7 +210,7 @@ impl LinuxHalf {
     }
 
     /// Account for the link even when the run failed.
-    pub(crate) fn summary(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn summary(&mut self, out: &mut Listener) -> Result<(), Error> {
         self.link.sample_sync(self.ticks());
         let link = &self.link;
         let totals = LinkTotals {
@@ -237,7 +238,7 @@ impl LinuxHalf {
     }
 
     /// Tell the listener, at the half's present time.
-    pub(crate) fn tell(&self, out: &mut Listener, report: Report) -> Result<(), String> {
+    pub(crate) fn tell(&self, out: &mut Listener, report: Report) -> Result<(), Error> {
         out(self.ticks, report)
     }
 }

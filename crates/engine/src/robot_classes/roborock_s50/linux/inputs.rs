@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What a run is given while it goes, applied to the Linux half as it stands.
 
+use sweepersim_error::Error;
 use super::*;
 use crate::{
     physics::disturbances::{record, Disturbance},
@@ -13,7 +14,7 @@ const CONSOLE_INPUT: usize = 65_536;
 impl LinuxHalf {
     /// Type on the guest's console; `false`: its queue has no room, and
     /// nothing was taken.
-    pub(crate) fn type_on_console(&mut self, bytes: &[u8], out: &mut Listener) -> Result<bool, String> {
+    pub(crate) fn type_on_console(&mut self, bytes: &[u8], out: &mut Listener) -> Result<bool, Error> {
         if self.chip.waiting(self.points.console) + bytes.len() > CONSOLE_INPUT {
             self.tell(out, Report::Refused { why: "UART0 input queue full".into() })?;
             return Ok(false);
@@ -28,20 +29,20 @@ impl LinuxHalf {
     }
 
     /// Whether the robot has the parts for [`Self::disturb`] to change.
-    pub(crate) fn check_fault(&self, spec: &FaultSpec, ending: bool) -> Result<(), String> {
+    pub(crate) fn check_fault(&self, spec: &FaultSpec, ending: bool) -> Result<(), Error> {
         self.disturbance(spec, ending).map(drop)
     }
 
     /// The change `spec` asks of the world or a part.
-    pub(crate) fn disturbance(&self, spec: &FaultSpec, ending: bool) -> Result<Disturbance, String> {
+    pub(crate) fn disturbance(&self, spec: &FaultSpec, ending: bool) -> Result<Disturbance, Error> {
         match Disturbance::from_spec(spec, ending, &[], &self.floors)? {
-            Disturbance::Part { part, .. } if !self.parts.contains(&part) => Err(part.absent()),
+            Disturbance::Part { part, .. } if !self.parts.contains(&part) => Err(Error::fault(part.absent())),
             change => Ok(change),
         }
     }
 
     /// Say that the change `spec` asked for was made.
-    pub(crate) fn disturbed(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn disturbed(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), Error> {
         let at_ns = tick::ns(AP_CLOCK.tick(self.ticks));
         self.tell(out, Report::Disturbance { record: record(spec, ending), at_ns })
     }
@@ -55,7 +56,7 @@ impl LinuxHalf {
 
     /// The run stands here: report the events gathered so far. The wall time
     /// until the next slice counts neither as run time nor for the pacing.
-    pub(crate) fn stand_still(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn stand_still(&mut self, out: &mut Listener) -> Result<(), Error> {
         if let Some(events) = self.tap.flush(0) {
             self.tell(out, events)?;
         }

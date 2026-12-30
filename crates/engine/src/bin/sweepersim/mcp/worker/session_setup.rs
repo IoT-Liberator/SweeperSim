@@ -65,7 +65,7 @@ pub(super) fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> R
         Ok(facts) => <[String; 2]>::try_from(facts.slots.clone())
             .unwrap_or_else(|_| [facts.slots.first().cloned().unwrap_or_default(), String::new()]),
         Err(message) => {
-            report(json!({"code":"invalid_argument","message":message}));
+            report(json!({"code":"invalid_argument","message":message.to_string()}));
             return Err(());
         }
     };

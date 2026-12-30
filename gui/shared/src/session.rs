@@ -170,7 +170,8 @@ impl Session {
         let geometry = geometry::read(value)?;
         let robot = catalog::robot(value)?;
         let mut asked =
-            AppSession::config(value, config.scene.clone(), launch::slots(&config, &robot)?)?;
+            AppSession::config(value, config.scene.clone(), launch::slots(&config, &robot)?)
+                .map_err(|e| e.to_string())?;
         asked.board.map_saving = board && config.map_saving;
         if bench {
             asked.recording.signal_interval = Some(BENCH_SAMPLE);
@@ -181,7 +182,7 @@ impl Session {
             Default::default()
         };
         let (mut capture, record) = Capture::create(&config)?;
-        let run = Arc::new(AppSession::open(asked, host, record)?);
+        let run = Arc::new(AppSession::open(asked, host, record).map_err(|e| e.to_string())?);
         let news = reading::start(run.clone(), scene.soft.is_some()).map_err(err)?;
         let cloud = PointCloud::of(run.clone()).map_err(err)?;
         let commands = run.commands();
@@ -197,19 +198,19 @@ impl Session {
         let engine = starting.during(beside, || {
             EngineRun::start(run, |run| {
                 if speed != 1. {
-                    run.set_pace(pace(speed))?;
+                    run.set_pace(pace(speed)).map_err(|e| e.to_string())?;
                 }
                 if !bench {
-                    run.set_trace(true)?;
+                    run.set_trace(true).map_err(|e| e.to_string())?;
                     if board {
                         run.tell_robot_map(Some(2.));
                     }
                 }
                 capture.record_events(run)?;
-                run.start()?;
+                run.start().map_err(|e| e.to_string())?;
                 // The bench waits at reset.
                 if !bench {
-                    run.resume()?;
+                    run.resume().map_err(|e| e.to_string())?;
                 }
                 Ok(())
             })

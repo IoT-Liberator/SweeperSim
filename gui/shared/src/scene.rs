@@ -94,7 +94,7 @@ pub fn mesh(file: &Path, scene: &Scene) -> Result<Display> {
         .unwrap_or(Path::new("."))
         .join(scene.view.clone().unwrap_or_else(|| format!("{mesh}.view")));
     if display.is_dir() || display.file_name().is_some_and(|n| n == "scene.json") {
-        let drawing = scene_drawing(&display)?;
+        let drawing = scene_drawing(&display).map_err(|e| e.to_string())?;
         let model = Model::new(0, drawing, None, Figures::default(), None);
         return Ok(Display::Drawing(Arc::new(model)));
     }

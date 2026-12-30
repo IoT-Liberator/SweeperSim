@@ -2,6 +2,7 @@
 //! The S50's motion half: its emulated MCU with the circuits wired to it and the
 //! body it drives, and the loop that runs it. No device access.
 
+use sweepersim_error::{Context, Error};
 #[cfg(test)]
 mod firmware_tests {
     mod clean;
@@ -108,15 +109,15 @@ impl Default for McuHalf {
 }
 
 impl McuHalf {
-    pub(crate) fn load(opts: &Options, robot: Arc<description::Robot>) -> Result<Self, String> {
+    pub(crate) fn load(opts: &Options, robot: Arc<description::Robot>) -> Result<Self, Error> {
         if opts.image.as_os_str().is_empty() {
-            return Err("no flash image is given for the MCU".into());
+            return Err(Error::fault("no flash image is given for the MCU"));
         }
-        let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
+        let bytes = std::fs::read(&opts.image).context(opts.image.display())?;
         Self::boot(opts, &bytes, robot)
     }
 
-    pub(crate) fn for_robot(robot: Arc<description::Robot>) -> Result<Self, String> {
+    pub(crate) fn for_robot(robot: Arc<description::Robot>) -> Result<Self, Error> {
         let mut bench = Self::unfitted(robot)?;
         // The IMU joins when the chip starts.
         for circuit in bench.pinout.circuits.iter().filter(|c| c.part != "bmi160") {
@@ -126,7 +127,7 @@ impl McuHalf {
         Ok(bench)
     }
 
-    fn unfitted(robot: Arc<description::Robot>) -> Result<Self, String> {
+    fn unfitted(robot: Arc<description::Robot>) -> Result<Self, Error> {
         let chip = F103::default();
         Ok(Self {
             points: Default::default(),
@@ -161,9 +162,9 @@ impl McuHalf {
         })
     }
 
-    pub(crate) fn boot(opts: &Options, bytes: &[u8], robot: Arc<description::Robot>) -> Result<Self, String> {
+    pub(crate) fn boot(opts: &Options, bytes: &[u8], robot: Arc<description::Robot>) -> Result<Self, Error> {
         if bytes.len() < 8 || bytes.len() > FLASH_SIZE as usize {
-            return Err("Expected STM32 flash image with reset vectors".into());
+            return Err(Error::fault("Expected STM32 flash image with reset vectors"));
         }
         let mut bench = Self::for_robot(robot)?;
         bench.start_mcu(opts, bytes)?;
@@ -172,7 +173,7 @@ impl McuHalf {
 
     /// Power the chip with an image, empty for library firmware, and put the
     /// board's inputs around it.
-    pub(crate) fn start_mcu(&mut self, opts: &Options, flash: &[u8]) -> Result<(), String> {
+    pub(crate) fn start_mcu(&mut self, opts: &Options, flash: &[u8]) -> Result<(), Error> {
         for circuit in self.pinout.circuits.iter().filter(|c| c.part == "bmi160") {
             self.chip.attach(circuit)?;
         }
@@ -193,7 +194,7 @@ impl McuHalf {
 
     // On the AP link the guest MCU owns its reset pin. Keep virtual time,
     // physical pose, bytes already on the wire and observer counters intact.
-    pub(crate) fn system_reset(&mut self, cause: ResetCause) -> Result<(), String> {
+    pub(crate) fn system_reset(&mut self, cause: ResetCause) -> Result<(), Error> {
         self.chip.reset(cause)?;
         self.drive_board();
         if let Some(r) = &mut self.recording { r.reset(self.ticks); }
@@ -215,7 +216,7 @@ impl McuHalf {
         self.rx.extend(bytes);
     }
 
-    pub(crate) fn inject(&mut self, opts: &Options) -> Result<(), String> {
+    pub(crate) fn inject(&mut self, opts: &Options) -> Result<(), Error> {
         self.advance_motion(opts.external);
         self.ask_version();
         self.service.inject(&mut self.chip, self.pinout.service_console, self.ticks)?;
@@ -355,7 +356,7 @@ impl McuHalf {
         self.chip.get(self.pinout.application_link.point).high()
     }
 
-    pub(crate) fn advance_batch(&mut self, opts: &Options, end: u64) -> Result<(), String> {
+    pub(crate) fn advance_batch(&mut self, opts: &Options, end: u64) -> Result<(), Error> {
         self.inject(opts)?;
         let deadline = self.deadline(end);
         let mut happened = std::mem::take(&mut self.happened);
@@ -377,7 +378,7 @@ impl McuHalf {
                 // set up.
                 Happened::Ready if self.ready.is_none() => {
                     if !self.serial_enabled() {
-                        return Err("processor declared ready with USART2 disabled".into());
+                        return Err(Error::fault("processor declared ready with USART2 disabled"));
                     }
                     self.processor_ready(opts, before);
                 }
@@ -408,7 +409,7 @@ impl McuHalf {
             if opts.external {
                 return self.system_reset(cause);
             }
-            return Err(format!("MCU reset {}", reset_name(cause)));
+            return Err(Error::fault(format!("MCU reset {}", reset_name(cause))));
         }
         Ok(())
     }

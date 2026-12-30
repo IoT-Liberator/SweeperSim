@@ -8,6 +8,7 @@
 //! into [`Shared`] at its barriers. Lock order: `Handle::control`, then
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
+use sweepersim_error::Error;
 use super::{pulse::Pulse, session_loop::RobotPlan, store::EventStore};
 use crate::library_runner::stuck_library;
 use crate::waits::Watch;
@@ -35,7 +36,7 @@ pub(crate) enum Command {
     SetPace(Pace),
     Trace(bool),
     /// Read an emulated processor while it is paused.
-    Inspect { slot: SlotId, query: Inspect, reply: mpsc::Sender<Result<Inspected, String>> },
+    Inspect { slot: SlotId, query: Inspect, reply: mpsc::Sender<Result<Inspected, Error>> },
 }
 
 /// What a backend needs to begin: choices made before `start`.
@@ -490,7 +491,7 @@ impl Handle {
         drop(control);
         match answer.recv_timeout(Duration::from_secs(10)) {
             Ok(Ok(inspected)) => Ok(inspected),
-            Ok(Err(detail)) => invalid(detail),
+            Ok(Err(detail)) => invalid(detail.to_string()),
             Err(_) => Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board did not answer".into() }),
         }
     }
@@ -707,7 +708,7 @@ impl Session for Handle {
 
     fn start(&self, key: SessionKey) -> SessionResult<SessionInfo> {
         self.supports(SessionOperation::Start, "start")?;
-        stuck_library::check().map_err(|detail| SessionError::BackendFailure { backend: format!("{:?}", self.mode), detail })?;
+        stuck_library::check().map_err(|e| SessionError::BackendFailure { backend: format!("{:?}", self.mode), detail: e.to_string() })?;
         // The caller has to hear of a load that hangs, and go on after it.
         stuck_library::ready_for_a_load();
         let mut control = lock(&self.control);
@@ -1016,7 +1017,7 @@ impl Session for Handle {
         }
         if let Input::Fault(spec) = &request.input {
             if let Err(detail) = crate::physics::disturbances::Disturbance::from_spec(spec, false, &self.lanes, &self.floors) {
-                return invalid(detail);
+                return invalid(detail.to_string());
             }
         }
         if let Input::Button { id, .. } = &request.input {

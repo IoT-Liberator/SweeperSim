@@ -23,7 +23,8 @@ pub enum Kind {
     Fault,
 }
 
-/// Shown to people as its sentence alone.
+/// Shown to people as its sentence alone. Two are equal when they are of one
+/// kind and say the same.
 #[derive(Debug)]
 pub struct Error {
     kind: Kind,
@@ -73,6 +74,14 @@ impl Error {
         self
     }
 }
+
+impl PartialEq for Error {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.sentence == other.sentence
+    }
+}
+
+impl Eq for Error {}
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -136,11 +145,5 @@ mod tests {
         assert_eq!(read.context("x").unwrap_err().kind(), Kind::Missing);
         let number = "x".parse::<u32>().context("seed").unwrap_err();
         assert_eq!(number.kind(), Kind::Damaged);
-    }
-}
-// TEMPORARY-SHIM
-impl From<Error> for String {
-    fn from(e: Error) -> String {
-        e.to_string()
     }
 }

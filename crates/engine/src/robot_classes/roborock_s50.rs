@@ -3,6 +3,7 @@
 //! navigates. Its places take firmware libraries, or its emulated chips run
 //! beside each other, with register libraries on their buses: [`linux`] around the R16, [`mcu`] around the STM32F103.
 
+use sweepersim_error::Error;
 mod alone;
 pub(crate) mod capabilities;
 pub(crate) mod events;
@@ -66,7 +67,7 @@ fn pin_channels(robot: &Robot) -> Vec<String> {
     PIN_CHANNELS.iter().map(|id| on_slots(id, &slots)).collect()
 }
 
-fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, String> {
+fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, Error> {
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
         Processors::Images { robot, images, .. } if !images.contains_key(&board_slots(robot)[0]) => {

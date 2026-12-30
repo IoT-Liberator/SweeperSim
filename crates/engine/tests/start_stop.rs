@@ -55,7 +55,7 @@ fn stops_a_start(session: AppSession, what: &str, wait_until_told: bool) {
     let why = ended.error.unwrap();
     assert!(why.contains(what) && why.contains("without it"), "{why}");
     let failed = start.join().unwrap().unwrap_err();
-    assert!(failed.contains(what), "{failed}");
+    assert!(failed.to_string().contains(what), "{failed}");
     // What an app still says to a stopped run is no fault of its.
     session.resume().unwrap();
     session.set_trace(true).unwrap();

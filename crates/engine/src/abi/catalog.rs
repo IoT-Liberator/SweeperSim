@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robots as JSON, for the apps.
 
+use sweepersim_error::Error;
 use super::{WriteFn, FAILED, OK, PANIC};
 use crate::host::{EngineHost, HostSettings};
 use crate::description::ImageKind;
@@ -31,17 +32,17 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
 ) -> c_int {
     catch_unwind(AssertUnwindSafe(|| {
         let Some(out) = out else { return FAILED };
-        let paths = |json: *const c_char| -> Result<Vec<PathBuf>, String> {
+        let paths = |json: *const c_char| -> Result<Vec<PathBuf>, Error> {
             if json.is_null() {
                 return Ok(Vec::new());
             }
             // SAFETY: not null, and NUL-terminated by the caller's promise.
-            let text = unsafe { CStr::from_ptr(json) }.to_str().map_err(|e| e.to_string())?;
-            serde_json::from_str(text).map_err(|e| e.to_string())
+            let text = unsafe { CStr::from_ptr(json) }.to_str().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+            serde_json::from_str(text).map_err(|e| Error::refused(e.to_string()).caused_by(e))
         };
         let extra = paths(extra_json);
         let examples = paths(examples_json);
-        let listed = extra.and_then(|extra| EngineHost::new(HostSettings::default()).catalog(&extra).map_err(|e| e.to_string()));
+        let listed = extra.and_then(|extra| EngineHost::new(HostSettings::default()).catalog(&extra).map_err(|e| Error::refused(e.to_string()).caused_by(e)));
         let (status, text) = match listed {
             Ok(robots) => {
                 match examples {
@@ -50,10 +51,10 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
                         let robots: Vec<Value> = robots.iter().map(|r| robot(r, &examples)).collect();
                         (OK, json!({"version": 1, "robots": robots}).to_string())
                     }
-                    Err(message) => (FAILED, message),
+                    Err(message) => (FAILED, message.to_string()),
                 }
             }
-            Err(message) => (FAILED, message),
+            Err(message) => (FAILED, message.to_string()),
         };
         // SAFETY: `out` is callable with `user`, by the caller's promise; `text` lives
         // through the call.

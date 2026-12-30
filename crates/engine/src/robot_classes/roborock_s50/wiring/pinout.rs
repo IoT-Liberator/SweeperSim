@@ -186,7 +186,7 @@ fn board_places(circuits: &[Circuit], wires: &BTreeMap<&str, (Point, Option<bool
         .collect();
     let mut claim = |circuit: &Circuit, at: &str, kind: PointKind| {
         let refuse = |why: String| Error::damaged(format!("sim:circuits: {}: {why}", circuit.name));
-        let point = stm32f103::point(at, kind).map_err(refuse)?;
+        let point = stm32f103::point(at, kind).map_err(|e| refuse(e.to_string()))?;
         for resource in stm32f103::resources(point) {
             if let Some(other) = taken.insert(resource.clone(), "a circuit") {
                 return Err(refuse(format!("{other} is already on {resource}")));
@@ -238,7 +238,7 @@ fn places(robot: &Robot) -> Result<BTreeMap<&str, (Point, Option<bool>)>, Error>
             Kind::PinTimer => PointKind::PwmPin,
             Kind::Serial => PointKind::Serial,
         };
-        let place = stm32f103::point(name, wanted).map_err(refuse)?;
+        let place = stm32f103::point(name, wanted).map_err(|e| refuse(e.to_string()))?;
         match (kind == Kind::Level, active_high) {
             (true, None) => return Err(refuse("expected active high or low".into())),
             (false, Some(_)) => return Err(refuse("active means nothing here".into())),

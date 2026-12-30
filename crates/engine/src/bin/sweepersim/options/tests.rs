@@ -108,11 +108,11 @@ fn flags_override_the_file_and_reject_unknown_names() {
 fn a_misspelt_option_names_the_nearest_one() {
     let said = |args: &[&str]| parse(&args.iter().map(ToString::to_string).collect::<Vec<_>>()).unwrap_err();
     let processor = "unknown option --proccessor; did you mean --processor?";
-    assert_eq!(said(&["--proccessor", "all=library:x"]), processor);
-    assert_eq!(said(&["--trce"]), "unknown option --trce; did you mean --trace?");
-    assert_eq!(said(&["--trce", "--for", "1s"]), "unknown option --trce; did you mean --trace?");
-    assert_eq!(said(&["--zzzzzzzz=1"]), "unknown option --zzzzzzzz");
-    assert_eq!(said(&["--for"]), "--for needs a value");
+    assert_eq!(said(&["--proccessor", "all=library:x"]), Error::refused(processor));
+    assert_eq!(said(&["--trce"]), Error::refused("unknown option --trce; did you mean --trace?"));
+    assert_eq!(said(&["--trce", "--for", "1s"]), Error::refused("unknown option --trce; did you mean --trace?"));
+    assert_eq!(said(&["--zzzzzzzz=1"]), Error::refused("unknown option --zzzzzzzz"));
+    assert_eq!(said(&["--for"]), Error::refused("--for needs a value"));
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn commands_come_from_the_flag_or_the_file_in_their_order() {
         assert!(parse(&args).is_err(), "{bad:?}");
     }
     let valued = parse(&["--command-at", "1s", "clean:room=2"].map(String::from)).unwrap_err();
-    assert!(valued.contains("the command clean takes no values"), "{valued}");
+    assert!(valued.to_string().contains("the command clean takes no values"), "{valued}");
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn a_run_file_that_nests_without_end_is_refused() {
     let objects = "{\"a\":".repeat(100_000);
     let table = format!("a = {}", "[".repeat(100_000));
     for text in [arrays, objects] {
-        assert!(json(&text).unwrap_err().contains("too deep"));
+        assert!(json(&text).unwrap_err().to_string().contains("too deep"));
     }
     assert!(toml(&table).is_err());
 }

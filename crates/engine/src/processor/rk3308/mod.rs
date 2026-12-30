@@ -8,6 +8,7 @@
 //! was opened with. A pad, PWM channel or port is read from the first slice
 //! after its point was asked for.
 
+use sweepersim_error::Error;
 use super::worker_client::{Client, Start};
 use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
@@ -27,7 +28,7 @@ use sweepersim_worker_link::Profile;
 const CLOCK: tick::Clock = tick::Clock::new(24_000_000);
 
 /// Where the worker is.
-pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, String> {
+pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, Error> {
     super::worker_client::locate("sweepersim-hypervisor-worker", explicit, "SWEEPERSIM_HYPERVISOR_WORKER")
 }
 
@@ -51,10 +52,10 @@ pub(crate) struct Config {
 }
 
 impl Config {
-    fn board(&self) -> Result<String, String> {
+    fn board(&self) -> Result<String, Error> {
         let file = |key: &str, path: &Path| {
             let text = path.to_str().filter(|text| !text.contains('\n'));
-            text.map(|text| format!("{key} {text}\n")).ok_or_else(|| format!("the {key}'s path is not one line of text"))
+            text.map(|text| format!("{key} {text}\n")).ok_or_else(|| Error::fault(format!("the {key}'s path is not one line of text")))
         };
         let mut board = String::new();
         if let Some((kernel, tree)) = &self.kernel {
@@ -92,7 +93,7 @@ pub(crate) struct Rk3308 {
 }
 
 impl Rk3308 {
-    pub(crate) fn open(config: Config) -> Result<Self, String> {
+    pub(crate) fn open(config: Config) -> Result<Self, Error> {
         let board = config.board()?;
         let start = Start {
             program: config.program,
@@ -125,12 +126,12 @@ impl Rk3308 {
         Some(CIRCUIT_POINTS + at as u32 * CIRCUIT_STRIDE + nth as u32)
     }
 
-    fn watch(&self, points: &[u32]) -> Result<(), String> {
+    fn watch(&self, points: &[u32]) -> Result<(), Error> {
         let mut asked = self.asked.borrow_mut();
         for &point in points {
             if !asked.contains(&point) {
                 if asked.len() == WATCHED_POINTS {
-                    return Err(format!("the RK3308 is read at {WATCHED_POINTS} points at most"));
+                    return Err(Error::fault(format!("the RK3308 is read at {WATCHED_POINTS} points at most")));
                 }
                 asked.push(point);
             }
@@ -144,7 +145,7 @@ impl Rk3308 {
 }
 
 impl Processor for Rk3308 {
-    fn point(&self, name: &str, kind: PointKind) -> Result<Point, String> {
+    fn point(&self, name: &str, kind: PointKind) -> Result<Point, Error> {
         let own = chip::point(name);
         let within = |base: u32, count: u32| own.filter(|n| (base..base + count).contains(n));
         let point = match kind {
@@ -154,7 +155,7 @@ impl Processor for Rk3308 {
             PointKind::Serial => within(SERIAL_POINTS, chip::SERIAL_PORTS),
             PointKind::Circuit => self.circuit_point(name),
         }
-        .ok_or_else(|| format!("{name:?} is not a place for it on the RK3308"))?;
+        .ok_or_else(|| Error::fault(format!("{name:?} is not a place for it on the RK3308")))?;
         match kind {
             // A part's own points are inputs, and so is a converter's.
             PointKind::Circuit | PointKind::Analog => {}
@@ -169,7 +170,7 @@ impl Processor for Rk3308 {
     }
 
     /// The guest's cores run on their own: nothing is promised beyond now.
-    fn begin(&mut self, until: u64) -> Result<u64, String> {
+    fn begin(&mut self, until: u64) -> Result<u64, Error> {
         let now = self.now();
         self.idle = until <= now;
         if self.idle {
@@ -191,7 +192,7 @@ impl Processor for Rk3308 {
         Ok(now)
     }
 
-    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String> {
+    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
         if std::mem::take(&mut self.idle) {
             return Ok(self.now());
         }
@@ -215,12 +216,12 @@ impl Processor for Rk3308 {
             }
         }
         if let Some(fault) = reply.fault() {
-            return Err(format!("{fault} PC={:016x}", reply.status.pc));
+            return Err(Error::fault(format!("{fault} PC={:016x}", reply.status.pc)));
         }
         Ok(now)
     }
 
-    fn reset(&mut self, _cause: ResetCause) -> Result<(), String> {
+    fn reset(&mut self, _cause: ResetCause) -> Result<(), Error> {
         let now = self.now();
         self.sets.clear();
         self.client.restart()?;
@@ -255,8 +256,8 @@ impl Processor for Rk3308 {
         }
     }
 
-    fn send(&mut self, port: Point, byte: u8) -> Result<bool, String> {
-        let port = Self::port(port).ok_or("not a serial port of the RK3308")?;
+    fn send(&mut self, port: Point, byte: u8) -> Result<bool, Error> {
+        let port = Self::port(port).ok_or_else(|| Error::fault("not a serial port of the RK3308"))?;
         // The FIFO takes a byte whether or not the program listens yet.
         self.client.queue_rx(port, byte);
         Ok(true)
@@ -279,14 +280,14 @@ impl Processor for Rk3308 {
         vec![("pc", self.client.status.pc), ("pstate", self.client.status.cpsr)]
     }
 
-    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String> {
+    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, Error> {
         // The RK3308's memory starts at address 0.
         let ram = self.client.ram();
         usize::try_from(from)
             .ok()
             .and_then(|at| ram.get(at..at.checked_add(bytes)?))
             .map(Cow::Borrowed)
-            .ok_or_else(|| format!("no memory at {from:#x}+{bytes}"))
+            .ok_or_else(|| Error::fault(format!("no memory at {from:#x}+{bytes}")))
     }
 }
 

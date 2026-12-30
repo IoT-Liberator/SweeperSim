@@ -34,18 +34,18 @@ fn a_library_that_cannot_run_is_refused_with_a_sentence() {
     let robot = crate::description::s50().clone();
     let file = test_library("counter");
     let refused = |processor| Firmware::start(&file, &seat(&robot, processor, Role::Motion), None).err().unwrap();
-    assert_eq!(refused("all"), format!("{} can be ap or mcu, not all.", file.display()));
+    assert_eq!(refused("all"), Error::refused(format!("{} can be ap or mcu, not all.", file.display())));
     let other = test_library("other_board");
     let said = Firmware::start(&other, &seat(&robot, "mcu", Role::Motion), None).err().unwrap();
     assert_eq!(
         said,
-        format!("{} is for the board g1_mainboard; this robot has s50_mainboard.", other.display())
+        Error::refused(format!("{} is for the board g1_mainboard; this robot has s50_mainboard.", other.display()))
     );
     let mut far = Firmware::start(&file, &seat(&robot, "mcu", Role::Motion), None).unwrap();
     // The eleventh step drives past the output's range.
     let (sensors, view) = (Sensors::default(), Board::default());
     let said = (0..11).find_map(|ms| far.step(&robot, ms * 1_000_000, &sensors, &view, &[], &[], Wire::default(), None).err()).unwrap();
-    assert_eq!(said, "mcu: wheel.left.duty is 1.1; it takes -1 to 1.");
+    assert_eq!(said, Error::refused("mcu: wheel.left.duty is 1.1; it takes -1 to 1."));
     std::fs::remove_file(file).unwrap();
     std::fs::remove_file(other).unwrap();
 }

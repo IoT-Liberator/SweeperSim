@@ -427,7 +427,7 @@ impl EngineHost {
             };
             let worker = match crate::processor::allwinner_r16::locate(self.settings.unicorn_worker.as_deref()) {
                 Ok(worker) => worker,
-                Err(error) => return invalid(error),
+                Err(error) => return invalid(error.to_string()),
             };
             (unicorn.clone(), shim.clone(), Some(worker))
         };
@@ -496,7 +496,7 @@ impl EngineHost {
         attach: Attach,
     ) -> SessionResult<Arc<Handle>> {
         crate::library_runner::stuck_library::check()
-            .map_err(|detail| SessionError::BackendFailure { backend: "robot".into(), detail })?;
+            .map_err(|e| SessionError::BackendFailure { backend: "robot".into(), detail: e.to_string() })?;
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -570,7 +570,7 @@ impl SessionHost for EngineHost {
         crate::description::builtin_model_ids().iter().map(|id| (*id).into()).chain(extra).map(|value| {
             match crate::description::resolve_value(&value) {
                 Ok(found) => Ok(describe(model_of(&found), &found.robot)),
-                Err(message) => invalid(message),
+                Err(message) => invalid(message.to_string()),
             }
         }).collect()
     }

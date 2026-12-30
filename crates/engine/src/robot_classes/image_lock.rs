@@ -7,6 +7,7 @@
 //! locked, and where that cannot be done the run goes on without a lock. The
 //! worker process reads and writes the image through its own handle.
 
+use sweepersim_error::Error;
 use crate::messages::Message;
 use std::{
     fs::{File, OpenOptions},
@@ -21,19 +22,19 @@ const LOCKED_BYTE: u64 = 1 << 62;
 pub(super) struct ImageLock(#[allow(dead_code)] File);
 
 impl ImageLock {
-    pub(super) fn take(image: &Path) -> Result<Self, String> {
+    pub(super) fn take(image: &Path) -> Result<Self, Error> {
         Self::take_with(image, lock)
     }
 
     /// `lock` answers false if another has the image.
-    fn take_with(image: &Path, lock: impl Fn(&File) -> io::Result<bool>) -> Result<Self, String> {
+    fn take_with(image: &Path, lock: impl Fn(&File) -> io::Result<bool>) -> Result<Self, Error> {
         let name = image.display().to_string();
         let file = OpenOptions::new().read(true).write(true).open(image).map_err(|e| match e.kind() {
-            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Message::ImageReadOnly { file: &name }.text(),
-            _ => format!("{name}: {e}"),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Error::refused(Message::ImageReadOnly { file: &name }.text()),
+            _ => Error::io(format!("{name}: {e}"), e),
         })?;
         if matches!(lock(&file), Ok(false)) {
-            return Err(Message::ImageInUse { file: &name }.text());
+            return Err(Error::fault(Message::ImageInUse { file: &name }.text()));
         }
         Ok(Self(file))
     }
@@ -126,7 +127,7 @@ mod tests {
         let image = Image::new("held");
         let first = ImageLock::take(&image.0).unwrap();
         let refused = ImageLock::take(&image.0).err().expect("two runs hold one image");
-        assert!(refused.contains(image.0.to_str().unwrap()), "{refused}");
+        assert!(refused.to_string().contains(image.0.to_str().unwrap()), "{refused}");
         // Whoever holds it, the run's own processes read and write it.
         std::fs::write(&image.0, [2; 16]).unwrap();
         assert_eq!(std::fs::read(&image.0).unwrap(), [2; 16]);
@@ -166,7 +167,7 @@ mod tests {
             return;
         }
         let refused = ImageLock::take(&image.0).err().expect("an image that cannot be written is taken");
-        assert!(refused.contains(image.0.to_str().unwrap()), "{refused}");
-        assert!(refused.contains("can only be read"), "{refused}");
+        assert!(refused.to_string().contains(image.0.to_str().unwrap()), "{refused}");
+        assert!(refused.to_string().contains("can only be read"), "{refused}");
     }
 }

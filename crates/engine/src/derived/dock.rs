@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Where a seated robot stands at a station, and how far a pose is from it.
 
+use sweepersim_error::Error;
 use super::wrap;
 use crate::dock::contacts_out;
 
@@ -29,7 +30,7 @@ impl Berth {
     /// `description` is the station's SDF, `station` its pose in the scene and
     /// `contacts_ahead_m` how far ahead of the axle the robot's contacts are.
     /// A seated robot has its contacts on the station's.
-    pub fn new(description: &str, station: [f64; 3], contacts_ahead_m: f64) -> Result<Self, String> {
+    pub fn new(description: &str, station: [f64; 3], contacts_ahead_m: f64) -> Result<Self, Error> {
         let [x, y, yaw] = station;
         let ahead = contacts_out(description)? + contacts_ahead_m.abs();
         let turn = if contacts_ahead_m < 0.0 { 0.0 } else { std::f64::consts::PI };

@@ -2,6 +2,7 @@
 //! The matcher: each turn of the scanner matched against the map built from
 //! the turns before it.
 
+use sweepersim_error::Error;
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -203,7 +204,7 @@ pub struct Matcher {
 }
 
 impl Matcher {
-    pub fn new(geometry: Geometry, config: Config) -> Result<Self, String> {
+    pub fn new(geometry: Geometry, config: Config) -> Result<Self, Error> {
         let s = geometry.sensor;
         let numeric = [
             s.forward,
@@ -242,7 +243,7 @@ impl Matcher {
                     || s.lens[0] < 0.0))
             || config.latency_ticks > AP_HZ / 2
         {
-            return Err("invalid matcher geometry or timing configuration".into());
+            return Err(Error::fault("invalid matcher geometry or timing configuration"));
         }
         let capability = if !s.enabled {
             State::Unavailable
@@ -276,18 +277,18 @@ impl Matcher {
         })
     }
 
-    pub(super) fn open_tick(&mut self, tick: u64) -> Result<(), String> {
+    pub(super) fn open_tick(&mut self, tick: u64) -> Result<(), Error> {
         if self.completed.is_some_and(|t| tick <= t) || self.latest_input.is_some_and(|t| tick < t)
         {
-            return Err(format!(
+            return Err(Error::fault(format!(
                 "tick {tick}: event delivered outside the open tick"
-            ));
+            )));
         }
         self.latest_input = Some(tick);
         Ok(())
     }
 
-    pub fn push(&mut self, tick: u64, event: Input<'_>) -> Result<(), String> {
+    pub fn push(&mut self, tick: u64, event: Input<'_>) -> Result<(), Error> {
         self.open_tick(tick)?;
         match event {
             Input::Motion(m) if m.gyro_z.is_finite() => self.odom.push(tick, m, self.geometry),
@@ -299,7 +300,7 @@ impl Matcher {
         Ok(())
     }
 
-    pub fn push_lds_bytes(&mut self, tick: u64, raw: &[u8; 22]) -> Result<(), String> {
+    pub fn push_lds_bytes(&mut self, tick: u64, raw: &[u8; 22]) -> Result<(), Error> {
         self.open_tick(tick)?;
         match Packet::decode(raw) {
             Ok(packet) => self.push_packet(tick, packet),

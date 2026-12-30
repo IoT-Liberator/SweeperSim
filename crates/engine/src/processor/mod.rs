@@ -5,6 +5,7 @@
 //! publish points too; everything else is the caller's business. All times are
 //! the simulator's ticks; a chip that counts another clock converts.
 
+use sweepersim_error::Error;
 pub(crate) mod allwinner_r16;
 pub(crate) mod rk3308;
 pub(crate) mod stm32f103;
@@ -123,7 +124,7 @@ pub(crate) trait Processor {
     /// such as `PB1`, `TIM3_CH4`, `PB10/TIM2_CH3` or `USART2` on an STM32, or
     /// `NAME.quantity` of a circuit beside the chip. Refused when the chip has
     /// no such place or circuit, or the place is not of this kind.
-    fn point(&self, name: &str, kind: PointKind) -> Result<Point, String>;
+    fn point(&self, name: &str, kind: PointKind) -> Result<Point, Error>;
     /// The chip's time: where its latest slice stopped, also a failed one.
     fn now(&self) -> u64;
     /// Start a slice towards `until` and return the tick before which nothing
@@ -133,16 +134,16 @@ pub(crate) trait Processor {
     /// once all have finished.
     ///
     /// [`now`]: Processor::now
-    fn begin(&mut self, until: u64) -> Result<u64, String>;
+    fn begin(&mut self, until: u64) -> Result<u64, Error>;
     /// End the slice and return where it stopped: at `until`, or past it, a
     /// few ticks for an emulated core and more for a chip that the host's
     /// hardware runs or one that its own timer woke from sleep. A slice towards a tick that is not after [`now`] runs
     /// nothing. `out` receives what happened, also when the slice failed.
     ///
     /// [`now`]: Processor::now
-    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String>;
+    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error>;
     /// Restart the chip. What survives a reset of the real one stays.
-    fn reset(&mut self, cause: ResetCause) -> Result<(), String>;
+    fn reset(&mut self, cause: ResetCause) -> Result<(), Error>;
     /// What the board puts at a point from now on; [`Value::Open`] takes it
     /// away. A point that takes no value ignores it.
     fn set(&mut self, point: Point, value: Value);
@@ -150,7 +151,7 @@ pub(crate) trait Processor {
     fn get(&self, point: Point) -> Value;
     /// Give a byte to a serial port now. `false`: the port was not receiving
     /// and the byte is lost.
-    fn send(&mut self, port: Point, byte: u8) -> Result<bool, String>;
+    fn send(&mut self, port: Point, byte: u8) -> Result<bool, Error>;
     /// Bytes given to a serial port that the program has not taken yet.
     fn waiting(&self, port: Point) -> usize;
     /// How long one byte takes at the rate the firmware has programmed.
@@ -158,7 +159,7 @@ pub(crate) trait Processor {
     /// The CPU's registers; none when no CPU is emulated.
     fn registers(&self) -> Vec<(&'static str, u64)>;
     /// Memory or peripheral registers, read without any effect on them.
-    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String>;
+    fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, Error>;
     /// The host's cost so far; nothing for a chip that does not count it.
     fn report(&self) -> HostCost {
         HostCost::default()

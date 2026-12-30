@@ -2,6 +2,7 @@
 //! The halves with no motion chip: a program in the R16's place and a script
 //! where the MCU would answer.
 
+use sweepersim_error::Error;
 use super::*;
 use super::super::linux::BootSource;
 use crate::processor::allwinner_r16::ApSpeed;
@@ -19,8 +20,8 @@ const UART2: u32 = 0x01c2_8800;
 struct Echo;
 
 impl Program for Echo {
-    fn step(&mut self, bus: &mut Port, ticks: u64, _budget: u32) -> Result<(), String> {
-        let failed = |e| format!("peripheral error {e}");
+    fn step(&mut self, bus: &mut Port, ticks: u64, _budget: u32) -> Result<(), Error> {
+        let failed = |e| Error::fault(format!("peripheral error {e}"));
         if ticks == 0 {
             bus.write(UART2 + 4, 4, 1).map_err(failed)?;
         }
@@ -31,7 +32,7 @@ impl Program for Echo {
         Ok(())
     }
 
-    fn reset(&mut self) -> Result<(), String> {
+    fn reset(&mut self) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -68,37 +69,37 @@ impl Scripted {
 }
 
 impl Mcu for Scripted {
-    fn step(&mut self, ticks: u64, rx: ApInputs, _: Table) -> Result<FromMcu, String> {
+    fn step(&mut self, ticks: u64, rx: ApInputs, _: Table) -> Result<FromMcu, Error> {
         Ok(self.run(ticks, rx))
     }
 
-    fn begin(&mut self, ticks: u64, rx: ApInputs, _: Table) -> Result<(), String> {
+    fn begin(&mut self, ticks: u64, rx: ApInputs, _: Table) -> Result<(), Error> {
         self.begun = Some(self.run(ticks, rx));
         Ok(())
     }
 
-    fn finish(&mut self) -> Result<FromMcu, String> {
-        self.begun.take().ok_or_else(|| "nothing was begun".into())
+    fn finish(&mut self) -> Result<FromMcu, Error> {
+        self.begun.take().ok_or_else(|| Error::fault("nothing was begun"))
     }
 
-    fn button(&mut self, _: char, _: u32) -> Result<FromMcu, String> {
-        Err("no key in this script".into())
+    fn button(&mut self, _: char, _: u32) -> Result<FromMcu, Error> {
+        Err(Error::fault("no key in this script"))
     }
 
-    fn compass(&mut self, _: u64, _: u8, _: u8, _: Vec<u8>) -> Result<(), String> {
+    fn compass(&mut self, _: u64, _: u8, _: u8, _: Vec<u8>) -> Result<(), Error> {
         Ok(())
     }
 
-    fn disturb(&mut self, _: Disturbance) -> Result<(), String> {
-        Err("no world in this script".into())
+    fn disturb(&mut self, _: Disturbance) -> Result<(), Error> {
+        Err(Error::fault("no world in this script"))
     }
 
-    fn configure(&mut self, _: Option<f64>, _: bool) -> Result<(), String> {
+    fn configure(&mut self, _: Option<f64>, _: bool) -> Result<(), Error> {
         Ok(())
     }
 
-    fn inspect(&mut self, _: Inspect) -> Result<FromMcu, String> {
-        Err("no processor in this script".into())
+    fn inspect(&mut self, _: Inspect) -> Result<FromMcu, Error> {
+        Err(Error::fault("no processor in this script"))
     }
 }
 

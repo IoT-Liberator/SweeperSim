@@ -196,7 +196,7 @@ impl Reader {
                 if let Some(ticket) = self.scheduled.take().and_then(NonZeroU64::new) {
                     match outcome {
                         Ok(_) => out.events.push(self.event(Event::InjectionApplied(InjectionId(ticket)))),
-                        Err(why) => out.refused = Some((ticket.get(), why.clone())),
+                        Err(why) => out.refused = Some((ticket.get(), why.to_string())),
                     }
                 }
             }

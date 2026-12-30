@@ -178,7 +178,7 @@ impl Devices {
                 Access::Read => bus.read(address, size, now).ok_or_else(unmapped)?,
                 Access::Write(value) => {
                     if !bus.write(address, size, value, now) {
-                        return Err(Error::fault(unmapped()));
+                        return Err(unmapped());
                     }
                     0
                 }

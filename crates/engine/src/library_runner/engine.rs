@@ -2,6 +2,7 @@
 //! The robot with libraries for processors, on the shared physics in 1 ms
 //! steps.
 
+use sweepersim_error::{Context, Error};
 use crate::{
     processor::allwinner_r16::AP_CLOCK,
     physics::{TickReply, SPAN},
@@ -52,9 +53,9 @@ pub(crate) struct LibrarySet {
 impl LibrarySet {
     /// A library in each processor's slot, or one in the slot `all`, as
     /// the engine's rules take them.
-    pub(crate) fn of(robot: Arc<crate::description::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, String> {
+    pub(crate) fn of(robot: Arc<crate::description::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, Error> {
         let filled = libraries.iter().map(|(slot, _)| (slot.as_str(), crate::description::ImageKind::FirmwareLibrary)).collect();
-        crate::description::check(&robot, &filled).map_err(|refusal| refusal.detail)?;
+        crate::description::check(&robot, &filled).map_err(|refusal| Error::refused(refusal.detail))?;
         let in_slot = |name: &str| libraries.iter().find(|(slot, _)| slot == name).map(|(_, file)| file.clone());
         let libraries = match in_slot(crate::description::ALL) {
             Some(file) => vec![(crate::description::ALL.to_string(), Role::Both, file)],
@@ -83,7 +84,7 @@ use crate::library_runner::{firmware::{self, Firmware, PORT_BYTES}, names::Sink}
 
 /// The header of a recording: what a replay must know and what identifies
 /// the run.
-fn header(library_set: &LibrarySet, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, String> {
+fn header(library_set: &LibrarySet, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, Error> {
     let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
     let link = library_set.link.as_ref().map_or_else(|| "off".into(), |l| {
         format!("baud={},latency_us={},jitter_us={},seed={}", l.baud, l.latency_us, l.jitter_us, l.seed)
@@ -100,7 +101,7 @@ fn header(library_set: &LibrarySet, spec: &crate::host::RecordInputs, soc: Optio
     ];
     let mut header: Vec<(String, String)> = fixed.into_iter().map(|(key, value)| (key.into(), value)).collect();
     for (name, _, path) in &library_set.libraries {
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = std::fs::read(path).context(path.display())?;
         header.push((format!("library.{name}"), hash(&bytes)));
     }
     if let Some(soc) = soc {
@@ -173,7 +174,7 @@ fn commands(of: impl Fn(Sink) -> Option<f64>) -> Decided {
 }
 
 /// Calls each processor's library, the navigating one first.
-fn cycle(processors: &mut [Firmware], wires: &mut Wires, sensors: &Sensors, view: &pins::Board) -> Result<Decided, String> {
+fn cycle(processors: &mut [Firmware], wires: &mut Wires, sensors: &Sensors, view: &pins::Board) -> Result<Decided, Error> {
     let robot = wires.robot;
     let mut link = wires.link.as_deref_mut();
     let alone = processors.len() == 1;
@@ -255,18 +256,18 @@ impl Engine {
         recorder: Option<crate::observe::telemetry::Recorder>,
         soc: Option<f64>,
         readouts: Arc<Readouts>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         // Two processors are wired to each other; one has nobody to talk to.
         let link = match library_set.libraries.len() {
             2 => Some(library_set.link.clone().unwrap_or_default()),
-            _ if library_set.link.is_some() => return Err("one processor has no processor link".into()),
+            _ if library_set.link.is_some() => return Err(Error::fault("one processor has no processor link")),
             _ => None,
         };
         let mut processors = Vec::new();
         for (slot, (processor, role, file)) in library_set.libraries.iter().enumerate() {
             let kept = library_set.storage.as_ref().map(|dir| dir.join(format!("{processor}.bin")));
             let initial = match &kept {
-                Some(kept) if kept.is_file() => std::fs::read(kept).map_err(|e| format!("persistent storage: {e}"))?,
+                Some(kept) if kept.is_file() => std::fs::read(kept).context("persistent storage")?,
                 _ => Vec::new(),
             };
             let seat = firmware::Seat {
@@ -300,12 +301,12 @@ impl Engine {
     fn assemble(
         robot: &Arc<crate::description::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
         processors: Vec<Firmware>, soc: Option<f64>, readouts: Arc<Readouts>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let mut world = World::new(robot.clone());
         world.publish_to(readouts);
         let room = world.survey(0, &scene.room())?;
         if !room.has_place_for(robot) {
-            return Err("scene start overlaps obstacle or boundary".into());
+            return Err(Error::fault("scene start overlaps obstacle or boundary"));
         }
         let mut board = crate::library_runner::io_board::IoBoard::new(robot.clone());
         let (mut first, changes) = world.open(room, soc, recorder.is_some(), &board);
@@ -396,11 +397,11 @@ impl Engine {
     }
 
     /// A change to the world or a fault, from this instant on.
-    pub(crate) fn disturb(&mut self, d: crate::physics::disturbances::Disturbance) -> Result<(), String> {
+    pub(crate) fn disturb(&mut self, d: crate::physics::disturbances::Disturbance) -> Result<(), Error> {
         use crate::physics::disturbances::Disturbance::{Cap, Part};
         match d {
             crate::physics::disturbances::Disturbance::Link { direction, kind, on } => {
-                let link = self.link.as_mut().ok_or("this session has no processor link")?;
+                let link = self.link.as_mut().ok_or_else(|| Error::fault("this session has no processor link"))?;
                 // Target 2 is both directions.
                 for d in 0..2 {
                     if direction == d || direction == 2 {
@@ -410,12 +411,12 @@ impl Engine {
             }
             crate::physics::disturbances::Disturbance::Halt { slot, on } => {
                 if slot == 1 && crate::description::lanes(&self.robot.processors).len() == 1 {
-                    return Err("this robot has one processor".into());
+                    return Err(Error::fault("this robot has one processor"));
                 }
                 self.halted[slot] = on;
             }
-            Part { part, .. } if !self.robot.has_removable(part) => return Err(part.absent()),
-            Part { part, .. } if !part.read_by_libraries() => return Err(part.unread_by_libraries()),
+            Part { part, .. } if !self.robot.has_removable(part) => return Err(Error::fault(part.absent())),
+            Part { part, .. } if !part.read_by_libraries() => return Err(Error::fault(part.unread_by_libraries())),
             Part { part, fitted } => {
                 self.world.switches.fit(part, fitted);
             }
@@ -477,11 +478,11 @@ impl Engine {
 
     /// Hold panel key `index` (0, 1, 2 = A, B, C; [`CAP_KEY`] = the turret cap switch) from the
     /// start of the next tick for `duration_ms`, replacing any hold.
-    pub(crate) fn press(&mut self, index: usize, duration_ms: u64) -> Result<(), String> {
+    pub(crate) fn press(&mut self, index: usize, duration_ms: u64) -> Result<(), Error> {
         let tick = self.ms * tick::PER_MS;
         let release = duration_ms.checked_mul(tick::PER_MS).and_then(|n| tick.checked_add(n))
-            .ok_or("key duration overflow")?;
-        *self.releases.get_mut(index).ok_or("no such key")? = release;
+            .ok_or_else(|| Error::fault("key duration overflow"))?;
+        *self.releases.get_mut(index).ok_or_else(|| Error::fault("no such key"))? = release;
         Ok(())
     }
 
@@ -497,7 +498,7 @@ impl Engine {
     /// the tick (2.5 and 7.5 ms on the 5 ms cycle) gets its own `Tick`
     /// at that instant; the `Tick` at the end of the tick steps when a
     /// boundary falls there, and reads the inputs of the next tick.
-    pub(crate) fn tick(&mut self) -> Result<TickReport<'_>, String> {
+    pub(crate) fn tick(&mut self) -> Result<TickReport<'_>, Error> {
         let ms = self.ms;
         let tick = ms * tick::PER_MS;
         let end = tick + tick::PER_MS;
@@ -576,11 +577,11 @@ fn beams(
     scanner: lidar::Sensor,
     rpm: f64,
     out: &mut Vec<sweepersim_firmware::c::Ray>,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     let spin = rpm.max(0.0) * std::f64::consts::TAU / 60.0;
     for ray in rays {
         if ray.bin >= scanner.bins || !(0.0..=scanner.range).contains(&ray.distance) {
-            return Err("invalid lidar measurement".into());
+            return Err(Error::fault("invalid lidar measurement"));
         }
         out.push(sweepersim_firmware::c::Ray {
             time_ns: tick::ns(ray.tick),
