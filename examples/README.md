@@ -77,3 +77,4 @@ The other folders:
 | [`sweep`](sweep) | Demo firmware for cleaning and docking, with a shared control core, targets for the S50 and K10+, and a recording replay test |
 | [`linux-s50`](linux-s50) | Your own Linux program on the S50's emulated application processor |
 | [`linux-k10plus`](linux-k10plus) | A minimal Linux guest for the hypervisor worker's generic virtual ARM64 board |
+| [`own-room`](own-room) | A small scene of your own, as [add a scene](../docs/add-a-scene.md) makes it |
