@@ -13,6 +13,8 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **The Bathroom** is corrected with scans of the real room: walls, the water station, the shower's glass, sill and slope. It has no rug any more.
 - **Glass** lets more of the lidar's beam through, and a scene can say how clear a pane is (`extinction`).
 - **Black things** are partly unseen by the SwitchBot K10+'s scanner, as on a real one, most of all close up: a scene says what is black ([`<finish>`](docs/scene-format.md#surface-xml)) and the robot's description what its scanner makes of it. The Bathroom's bin, legs, shower posts and water station have their finishes.
+- **Consoles** show a firmware's `@map` line by its size, without its cells.
+- **Telemetry files** that an app names itself are called `run-NUMBER-NUMBER.tlm`, as its logs are.
 - **Damaged files are refused, not fatal.** A description or a run file that nests without end, or a cut telemetry file, is refused.
 
 ## 0.2.1 — 2026-12-30
