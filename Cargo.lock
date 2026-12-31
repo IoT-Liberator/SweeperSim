@@ -754,6 +754,7 @@ dependencies = [
  "sweepersim-cpu",
  "sweepersim-error",
  "sweepersim-mutated-input",
+ "sweepersim-rockchip-nand",
 ]
 
 [[package]]

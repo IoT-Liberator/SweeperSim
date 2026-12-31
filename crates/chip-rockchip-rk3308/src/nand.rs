@@ -7,13 +7,14 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use sweepersim_rockchip_nand::Geometry;
 
-pub const DATA: usize = 2048;
-/// A page with its spare area.
-pub const PAGE: usize = DATA + 64;
-const PAGES_PER_BLOCK: u32 = 64;
-const PAGES: u32 = 2048 * PAGES_PER_BLOCK;
-const SIZE: u64 = PAGES as u64 * PAGE as u64;
+pub use sweepersim_rockchip_nand::{DATA, PAGE};
+/// The chip and its size are the flash layer's figures: four physical blocks a
+/// superblock.
+const CHIP: Geometry = Geometry::RK3308_256MIB;
+const PAGES_PER_BLOCK: u32 = CHIP.pages;
+const PAGES: u32 = CHIP.superblocks * 4 * PAGES_PER_BLOCK;
 const IDENTITY: [u8; 6] = [0x98, 0xda, 0x90, 0x15, 0xf6, 0x16];
 /// Ready and not write protected; bit 0 says the last operation failed.
 const READY: u8 = 0xe0;
@@ -43,8 +44,8 @@ impl Nand {
     /// The chip holding `file`, open for reading and writing.
     pub fn new(file: File) -> io::Result<Self> {
         let size = file.metadata()?.len();
-        if size != SIZE {
-            let why = format!("a NAND image of this chip is {SIZE} bytes, not {size}");
+        if size != CHIP.raw_bytes() {
+            let why = format!("a NAND image of this chip is {} bytes, not {size}", CHIP.raw_bytes());
             return Err(io::Error::new(io::ErrorKind::InvalidData, why));
         }
         Ok(Self {
@@ -179,7 +180,7 @@ mod tests {
     #[test]
     fn a_failed_read_does_not_hand_on_the_page_before() {
         let path = std::env::temp_dir().join(format!("sweepersim-nand-{}", std::process::id()));
-        File::create(&path).unwrap().set_len(SIZE).unwrap();
+        File::create(&path).unwrap().set_len(CHIP.raw_bytes()).unwrap();
         // Open for writing alone, so that every read fails.
         let mut nand = Nand::new(File::options().write(true).open(&path).unwrap()).unwrap();
         nand.register().fill(0x12);

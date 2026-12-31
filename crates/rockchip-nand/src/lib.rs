@@ -20,6 +20,11 @@ mod writer;
 pub use reader::{read, Report};
 pub use writer::write;
 
+/// The bytes of a page's data.
+pub const DATA: usize = 2048;
+/// A page with its spare area.
+pub const PAGE: usize = DATA + 64;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Geometry {
     /// Pages of a physical block.
@@ -43,6 +48,6 @@ impl Geometry {
     }
 
     pub fn raw_bytes(self) -> u64 {
-        u64::from(self.superblocks) * 4 * u64::from(self.pages) * (2048 + 64)
+        u64::from(self.superblocks) * 4 * u64::from(self.pages) * PAGE as u64
     }
 }

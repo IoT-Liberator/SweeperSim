@@ -1189,6 +1189,7 @@ version = "0.1.0"
 dependencies = [
  "sweepersim-cpu",
  "sweepersim-error",
+ "sweepersim-rockchip-nand",
 ]
 
 [[package]]
@@ -1273,6 +1274,10 @@ version = "0.1.0"
 dependencies = [
  "roxmltree",
 ]
+
+[[package]]
+name = "sweepersim-rockchip-nand"
+version = "0.1.0"
 
 [[package]]
 name = "sweepersim-s50-serial-link"
