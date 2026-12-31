@@ -18,7 +18,7 @@ impl Dynamics {
     }
 
     /// Drive the real wheel joints for one span. Return signed winding
-    /// amperes **at the start**, so the MCU never sees a future speed.
+    /// amperes **at the start**, so the electronics never see a future speed.
     /// The implicit motor constraint solves the same law at every substep:
     /// τ = Kt (duty Vpack − Ke ω) / R = damping (target − ω).
     /// At zero duty the powered bridge brakes. A disconnected bridge (0 V)

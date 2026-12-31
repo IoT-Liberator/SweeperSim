@@ -284,14 +284,14 @@ impl View {
         }
     }
 
-    /// The steps between two MCU ticks, every one.
+    /// The steps between two engine ticks, every one.
     pub fn steps(&self, start: u64, end: u64) -> impl Iterator<Item = &PhysicsV1> {
         let lo = self.rows.partition_point(|p| p.ticks < start);
         let hi = self.rows.partition_point(|p| p.ticks <= end).max(lo);
         self.rows.range(lo..hi)
     }
 
-    /// The newest step at or before the MCU tick, else the oldest held.
+    /// The newest step at or before the engine tick, else the oldest held.
     pub fn cursor(&self, tick: u64) -> Option<PhysicsRow> {
         self.at(tick).map(PhysicsRow::from)
     }
@@ -329,7 +329,7 @@ impl View {
         }
     }
 
-    /// The brush marks of one side up to the MCU tick: what is held and where
+    /// The brush marks of one side up to the engine tick: what is held and where
     /// the marks from `offset` on begin in it.
     fn span(&self, tick: u64, side: u32, offset: u64) -> (Range, usize) {
         let end = if side == 1 && self.sweeps.back().is_some_and(|p| p.2.is_none()) {
@@ -352,7 +352,7 @@ impl View {
     }
 
     /// The marks of `side` (0 left, 1 right) from the number `offset` on, up
-    /// to the MCU tick.
+    /// to the engine tick.
     pub fn sweeps(&self, tick: u64, side: u32, offset: u64) -> (Range, Vec<Sweep>) {
         let (range, start) = self.span(tick, side, offset);
         let end = (range.end - range.first) as usize;

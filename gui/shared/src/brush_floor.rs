@@ -23,7 +23,7 @@ const ARC_LIFT: f32 = 0.006;
 /// A quad of the band is left out where its every cell of this size is
 /// painted.
 const BAND_CELL: f64 = 0.005;
-/// Ink this much older than an arc, in MCU ticks, is another arc's.
+/// Ink this much older than an arc, in engine ticks, is another arc's.
 const OLDER: u64 = HZ as u64 / 10;
 
 #[repr(C)]

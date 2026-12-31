@@ -31,7 +31,7 @@ typedef struct {
 /* One handle per session on its own UI thread. All inputs are borrowed.
  * Write sizeof(element) to the first output element's size before each call.
  * Return -1 on invalid input, -2 on internal failure, 0 on success except
- * for queries documented as returning counts. Times are 72 MHz MCU ticks. */
+ * for queries documented as returning counts. Times are the engine's 72 MHz ticks. */
 void *sweepersim_native_view_create_v1(void);
 void sweepersim_native_view_free_v1(void *);
 int32_t sweepersim_native_view_reset_v1(void *);
@@ -62,7 +62,7 @@ typedef struct {
 int32_t sweepersim_native_view_telemetry_v1(void *, const uint8_t *bytes, uint32_t len);
 int32_t sweepersim_native_view_electrical_v1(void *, SweeperSimViewElectricalV1 *);
 
-/* The robot was at this pose at `seconds` of MCU time: the brushes whose
+/* The robot was at this pose at `seconds` of engine time: the brushes whose
  * motors are driven then mark the floor. A view made here paints the brushes of
  * the built-in robot that the steps' `model` names, and none for 0. */
 int32_t sweepersim_native_view_observe_3d_v1(void *, double seconds, double x_m, double y_m, double yaw,
