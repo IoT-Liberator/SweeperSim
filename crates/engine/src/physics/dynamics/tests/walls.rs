@@ -285,7 +285,11 @@ fn pressed_on_both_sides_the_shell_closes_both_switches() {
         s.bumper_contact
     );
     assert_eq!(both.map(|b| b.1), Some(Some(0.0)));
-    assert!(-s.bumper > 0.0045 && s.bumper_contact == Some(0.0), "{s:?}");
+    // The wheels stay driven and the robot creeps: a turn of a few
+    // hundredths of a degree lifts the shell off one post, which way and
+    // when hangs on the last bits of the floats (unoptimised builds do). The
+    // shell stays in, against a post.
+    assert!(-s.bumper > 0.0045 && s.bumper_contact.is_some() && s.attitude[2].abs() < 0.2 * DEG, "{s:?}");
 }
 
 /// How deep the robot's outline reaches into `blocks`, m: the shell's
