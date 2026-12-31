@@ -163,7 +163,7 @@ fn board_paths_are_saved_loaded_and_removed_as_jobs() {
 
 #[test]
 fn a_choice_that_cannot_be_kept_is_told() {
-    let flash = sweepersim_gui_shared::settings::fixture("echo")
+    let flash = sweepersim_gui_shared::self_test::fixture("echo")
         .unwrap()
         .flash;
     // A file where the folder of what is kept should be.

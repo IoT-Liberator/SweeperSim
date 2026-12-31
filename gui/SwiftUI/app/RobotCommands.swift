@@ -100,7 +100,10 @@ struct RobotCommands: Commands {
       }
       .keyboardShortcut(AppCommand.robotColumn.shortcut)
       .disabled(ui.screen == .mcuFocus)
-      Button(L.menuInspectorWindow) { openWindow(id: DetailsWindow.id) }
+      Button(L.menuInspectorWindow) {
+        ui.detailsPage = "motors"
+        openWindow(id: DetailsWindow.id)
+      }
         .keyboardShortcut(AppCommand.inspector.shortcut)
       Button(L.menuAnalyzerWindow) { openWindow(id: AnalyzerWindow.id) }
         .keyboardShortcut(AppCommand.analyzerWindow.shortcut)
@@ -183,7 +186,15 @@ enum RecordingViewer {
       alert.runModal()
       return
     }
-    NSWorkspace.shared.open(page)
+    openOutside(page)
+  }
+}
+
+/// Open `url` with the program the system has for it; why it cannot be is said.
+@MainActor private func openOutside(_ url: URL) {
+  NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+    guard let error else { return }
+    Task { @MainActor in _ = NSAlert(error: error).runModal() }
   }
 }
 
@@ -194,7 +205,7 @@ struct HelpCommands: Commands {
     CommandGroup(replacing: .help) {
       Button(L.menuGuide) {
         guard let guide = LibraryWords.bundled?.shell()?.guide, let url = URL(string: guide) else { return }
-        NSWorkspace.shared.open(url)
+        openOutside(url)
       }
     }
   }

@@ -98,9 +98,10 @@ struct RobotWindow: View {
       _ = urls.contains { ui.open($0) }
     }
     .onAppear { ui.loadScene() }
-    .onChange(of: run.running) { _, started in
-      guard started else { return }
+    // A new session, a reset one too, opens live.
+    .onChange(of: run.robotReadings) {
       ui.modelView.preview = nil
+      ui.modelView.camera = OrbitCamera()
       ui.analyzer.cursor = nil
       ui.physics.cursor = nil
     }

@@ -149,8 +149,7 @@ impl App {
             run.show_cloud(self.wants.cloud);
             run.poll();
             if self.wants.power {
-                // A recording that cannot be followed shows no power page.
-                let _ = run.electrical();
+                run.electrical();
             }
         }
         match self.host.take_opened() {
