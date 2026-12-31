@@ -27,6 +27,26 @@ use sweepersim_error::Error;
 /// How long a waiting host sleeps between checks that its worker lives.
 const LIVENESS: Duration = Duration::from_millis(20);
 
+/// How long a worker that stays awake spins for its next command before it
+/// sleeps. In a run the host posts it as soon as its microcontroller and
+/// physics have caught up, within a few milliseconds even on a slow machine;
+/// a longer wait is a pause, a stop, a debugger or a run held back to real
+/// time, and costs one bound of a core before the worker sleeps.
+const AWAKE: Duration = Duration::from_millis(5);
+/// Threads of a run that are busy at once: the application processor, the
+/// microcontroller, the physics and the user interface.
+const BUSY_THREADS: usize = 4;
+
+/// What a worker that may stay awake spins on a machine with `cores`: with
+/// fewer than the busy threads, spinning would take a core from one of them.
+fn awake_bound(cores: usize) -> Duration {
+    if cores >= BUSY_THREADS {
+        AWAKE
+    } else {
+        Duration::ZERO
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IpcError {
     Io(String),
@@ -873,6 +893,8 @@ pub struct Worker {
     command: Box<Envelope>,
     generation: u32,
     spin: Duration,
+    /// Spun for the next command where this is longer than `spin`.
+    awake: Duration,
     // Owns the memory every field above points into; dropped last.
     _map: Mapping,
 }
@@ -952,8 +974,17 @@ impl Worker {
             command: Box::new(Envelope::new(0)),
             generation: 0,
             spin: args.spin,
+            awake: Duration::ZERO,
             _map: map,
         })
+    }
+
+    /// From now on wait for each command awake: spin until it comes, and
+    /// sleep only when it takes longer than a run ever does. Costs a core
+    /// while a run goes; nothing changes on a machine with too few.
+    pub fn stay_awake(&mut self) {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        self.awake = awake_bound(cores);
     }
 
     pub fn profile(&self) -> crate::layout::Profile {
@@ -1003,6 +1034,7 @@ impl Worker {
                 self.seq
             )));
         }
+        let mut spin = self.spin.max(self.awake);
         loop {
             let latest = self.region.mailbox().worker_bell.value();
             if latest != self.seq {
@@ -1022,11 +1054,13 @@ impl Worker {
             }
             match self.region.mailbox().worker_bell.wait(
                 self.seq,
-                self.spin,
+                spin,
                 Some(Duration::from_secs(1)),
                 &self.channel,
             ) {
-                Wait::Changed(_) | Wait::TimedOut => {}
+                Wait::Changed(_) => {}
+                // An idle worker does not wake up to spin again.
+                Wait::TimedOut => spin = self.spin,
                 Wait::PeerGone => return Err(IpcError::HostGone),
             }
         }
@@ -1195,6 +1229,49 @@ mod tests {
         let command = worker.next().unwrap();
         assert_eq!((command.seq, command.opcode), (1, op::READ_REGS));
         let _ = shm::unlink(&CString::new(args.shm).unwrap());
+    }
+
+    #[test]
+    fn only_a_machine_with_a_core_for_each_busy_thread_stays_awake() {
+        assert_eq!(awake_bound(BUSY_THREADS), AWAKE);
+        assert_eq!(awake_bound(64), AWAKE);
+        assert_eq!(awake_bound(BUSY_THREADS - 1), Duration::ZERO);
+    }
+
+    /// Whether a worker that waits `awake` for its next command is asleep
+    /// after `patience`; it is then given the command and must take it.
+    fn asleep_after(tag: &str, awake: Duration, patience: Duration) -> bool {
+        let (_map, region, args) = segment(tag);
+        let (ready, attached) = std::sync::mpsc::channel();
+        let slept = std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| {
+                let mut worker = Worker::attach(&args, 0, |_| Ok(())).unwrap();
+                worker.awake = awake;
+                ready.send(()).unwrap();
+                worker.next().unwrap().seq
+            });
+            attached.recv().unwrap();
+            std::thread::sleep(patience);
+            let slept = region.mailbox().worker_bell.has_sleeper();
+            post(&region, 1, op::READ_REGS);
+            assert_eq!(waiter.join().unwrap(), 1);
+            slept
+        });
+        let _ = shm::unlink(&CString::new(args.shm.clone()).unwrap());
+        slept
+    }
+
+    #[test]
+    fn an_awake_worker_sleeps_only_past_its_bound() {
+        let long = Duration::from_secs(30);
+        assert!(!asleep_after("awake", long, Duration::from_millis(30)));
+        let bound = Duration::from_millis(1);
+        assert!(asleep_after("past", bound, Duration::from_millis(200)));
+        assert!(asleep_after(
+            "asleep",
+            Duration::ZERO,
+            Duration::from_millis(200)
+        ));
     }
 
     #[test]

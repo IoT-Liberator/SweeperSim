@@ -226,6 +226,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // The emulated processor is what a run waits for: it does not sleep between
+    // the slices of one.
+    worker.stay_awake();
     match serve(&mut worker, &opts) {
         Ok(()) | Err(IpcError::HostGone) => ExitCode::SUCCESS,
         Err(e) => {
