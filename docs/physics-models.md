@@ -34,6 +34,25 @@ coordinates of tens of metres, and the floor's boxes are longer than that.
   at the loaded pack voltage; zero duty brakes, a disconnected bridge coasts.
   Gear dry friction is separate.
 
+## From a duty written to a wheel's torque
+
+The physics steps in spans of 2.5 ms and holds one duty through each. A span
+starting at T is driven with the time-weighted mean of the duty over the 2.5 ms
+that ended a lead before T, so that the physics can compute the span while the
+processor runs on to T. The lead is `ACTUATION_LEAD` (`world/body.rs`),
+0.25 ms. The motor rail's voltage is the one the pack had then.
+
+So a duty written at time t acts from the first boundary that is more than the
+lead after t: between 0.25 and 2.75 ms later, and in full from 2.5 ms after
+that. Measured from the middle of the time a duty is averaged over to the
+middle of the span it drives, the delay is 2.75 ms. Without the lead it was
+0 to 2.5 ms and 2.5 ms. A calibration of an actuator's delay against a real
+robot has to count it.
+
+The duty is looked at where the processor stops, not when it is written: at
+most 128 of the engine's ticks later on an S50 (under 2 µs), and on a K10+,
+whose processor stops at each change of a pin, at most 1 ms later.
+
 ## Floor, walls and relief
 
 A grid scene has walls 0.5 m high on `#` and `?` cells and around the grid, and

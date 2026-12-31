@@ -4,6 +4,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ## Unreleased
 
+- **SwitchBot K10+ simulates faster**, by about a tenth on an M2 Max: the physics computes while the processor runs, and pin changes known ahead no longer stop it. On the S50 and the K10+ the wheels answer a duty 0.25 ms later ([the delay](docs/physics-models.md#from-a-duty-written-to-a-wheels-torque)), so runs of the emulated or register-library S50 record differently than before.
 - **Chip ID:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Linux Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
 - **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.
 - **S50 as measured.** Its inertial sensor shakes by axis and by what the robot does, and now turns too, and goes through the chip's low-pass filter; its scanner's range noise, post shadows and the sensor's place follow one real S50. That robot is `robots/s50/units/first.sdf`: its scanner's angle zero, its gyro's scale and clock, and its accelerometer's offsets.

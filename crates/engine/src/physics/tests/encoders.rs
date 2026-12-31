@@ -37,7 +37,7 @@ fn powered_encoder_counts_follow_each_rotor_even_when_the_body_cannot_translate(
     let start = w.dynamics.state().wheels;
     let mut rises = [0; 2];
     for i in 0..400 {
-        let (events, _) = w.integrate(i * SPAN, [1.; 2], Some(15.6));
+        let (events, ..) = w.integrate(i * SPAN, [1.; 2], Some(15.6));
         for e in events {
             if let Signal::Encoder { wheel, high: true } = e.signal {
                 rises[wheel] += 1;

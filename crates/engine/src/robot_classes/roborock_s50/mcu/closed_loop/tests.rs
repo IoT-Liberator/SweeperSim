@@ -4,6 +4,7 @@ mod currents;
 mod dock_station;
 mod duty_trace;
 mod inputs;
+use crate::world::ACTUATION_LEAD;
 use duty_trace::DutyTrace;
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
@@ -263,8 +264,10 @@ fn applied(at: u64, length: u64, spans: u64) -> Vec<[f64; 2]> {
 #[test]
 fn a_short_pulse_drives_by_its_length_wherever_it_falls_against_the_grid() {
     const PULSE: u64 = 43_200; // 0.6 ms
+                               // The times a span's duty is the mean over end a lead before its
+                               // boundaries: offsets are from such an end.
     let wanted = PULSE as f64 / physics::SPAN as f64;
-    let grid = 10 * physics::SPAN;
+    let grid = 10 * physics::SPAN - ACTUATION_LEAD;
     for offset in [
         0,
         1_000,
@@ -304,11 +307,13 @@ fn a_short_pulse_drives_by_its_length_wherever_it_falls_against_the_grid() {
 #[test]
 fn a_pulse_across_a_boundary_is_split_by_time_in_the_bench() {
     const PULSE: u64 = 43_200;
-    let before = 14_400; // 0.2 ms before the boundary at 11 spans
-    let seen = applied(11 * physics::SPAN - before, PULSE, 14);
+    // 0.2 ms before the end of the time that the span at 12 spans is the
+    // mean over.
+    let before = 14_400;
+    let seen = applied(11 * physics::SPAN - ACTUATION_LEAD - before, PULSE, 14);
     let part = |ticks: u64| ticks as f64 / physics::SPAN as f64;
-    // Spans start at boundary k; the pulse lies in spans 10 and 11 and
-    // is applied one span later.
+    // Spans start at boundary k; the pulse lies in the times averaged for
+    // spans 11 and 12 and is applied there.
     assert_eq!(seen[11][0], part(before));
     assert!((seen[12][0] - part(PULSE - before)).abs() < 1e-15);
     assert!(seen

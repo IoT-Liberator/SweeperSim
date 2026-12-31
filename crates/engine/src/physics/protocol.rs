@@ -165,7 +165,17 @@ pub struct Snapshot {
 pub enum Request {
     /// Enable recording from the first boundary, independent of UI readers.
     Record,
+    /// The duty and supply of the span that starts at the end of the current
+    /// one, given before the owner gets there so that the body is integrated
+    /// while the processor runs. It is not answered. Everything asked until
+    /// the span's [`Request::Step`] is answered as if the body had not moved
+    /// yet; a disturbance waits for that `Step` and acts from the span after.
+    Ahead {
+        duty: [f64; 2],
+        supply_v: Option<f64>,
+    },
     /// Integrate the span `[now, now + SPAN)` with the duties read at `now`
+    /// (those of its [`Request::Ahead`], where one was sent)
     /// and return its input changes. `brushes` says whether the main and the
     /// side brush motor and `fan` whether the fan's are driven at `now`.
     Step {

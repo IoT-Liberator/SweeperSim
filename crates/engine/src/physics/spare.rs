@@ -47,7 +47,11 @@ impl Waiting {
             loop {
                 let Ok(req) = requests.recv() else { break };
                 let shutdown = matches!(req, Request::Shutdown);
-                let _ = replies.send(worker.handle(req));
+                let posted = matches!(req, Request::Ahead { .. });
+                let reply = worker.handle(req);
+                if !posted {
+                    let _ = replies.send(reply);
+                }
                 if shutdown {
                     break;
                 }

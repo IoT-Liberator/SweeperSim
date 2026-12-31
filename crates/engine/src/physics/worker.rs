@@ -24,6 +24,18 @@ pub(super) struct Span {
     pub(super) wall: Option<f64>,
 }
 
+/// The body moved through a span whose changes are not yet worked out,
+/// with what that needs of the moment before.
+pub(super) struct Moved {
+    duty: [f64; 2],
+    supply_v: Option<f64>,
+    from: Body,
+    state: dynamics::State,
+    roller: Option<f64>,
+    pub(super) brush_contact: [f64; 2],
+    winding_a: Option<[f64; 2]>,
+}
+
 // ── worker state (lives on the physics thread) ─────────────────────
 
 /// Kept private to this worker until the controller supplies matching inputs.
@@ -92,6 +104,11 @@ pub(super) struct Worker {
     pub(super) lidar: Option<lidar::Lidar>,
     pub(super) edge: Option<[f64; 4]>,
     pub(super) span: Option<Span>,
+    /// The body moved through the next span already. While this is here, `span`, `reading`
+    /// and `touch` are still those before it.
+    pub(super) moved: Option<Moved>,
+    /// Disturbances that came after that.
+    pub(super) held_back: Vec<crate::physics::disturbances::Disturbance>,
     /// The latest instant a request named.
     pub(super) clock: u64,
     /// Sensor readings and contacts at the end of the integrated time.
@@ -161,6 +178,8 @@ impl Worker {
             lidar: None,
             edge: None,
             span: None,
+            moved: None,
+            held_back: Vec::new(),
             clock: 0,
             reading: Reading::default(),
             touch: Touch::default(),
@@ -390,12 +409,42 @@ impl Worker {
         self.integrate(now, duty, None).0
     }
 
+    /// Move the body through the next span.
+    pub(super) fn move_body(&mut self, duty: [f64; 2], supply_v: Option<f64>) -> Moved {
+        let from = self.body();
+        let state = *self.dynamics.state();
+        let roller = self.dynamics.roller_angle();
+        let brush_contact = self
+            .cleaning
+            .as_ref()
+            .map_or([0.; 2], |c| self.brush_contact(c));
+        let winding_a = match supply_v {
+            Some(v) => Some(self.dynamics.step_powered(duty, v)),
+            None => {
+                self.dynamics.step(duty);
+                None
+            }
+        };
+        Moved {
+            duty,
+            supply_v,
+            from,
+            state,
+            roller,
+            brush_contact,
+            winding_a,
+        }
+    }
+
+    /// Start the span at `now`: move the body through it, unless
+    /// [`Request::Ahead`] has done that, and work out what changes in it.
+    /// Returns the changes, the winding currents and the brush contact.
     pub(super) fn integrate(
         &mut self,
         now: u64,
         duty: [f64; 2],
         supply_v: Option<f64>,
-    ) -> (Vec<Event>, Option<[f64; 2]>) {
+    ) -> (Vec<Event>, Option<[f64; 2]>, [f64; 2]) {
         if let Some(span) = &self.span {
             assert_eq!(
                 now,
@@ -403,18 +452,25 @@ impl Worker {
                 "physics step off its 2.5 ms schedule"
             );
         }
+        let Moved {
+            from,
+            state,
+            roller,
+            brush_contact,
+            winding_a,
+            ..
+        } = match self.moved.take() {
+            Some(ahead) => {
+                debug_assert_eq!((ahead.duty, ahead.supply_v), (duty, supply_v));
+                ahead
+            }
+            None => self.move_body(duty, supply_v),
+        };
         self.flush(now);
-        let from = self.body();
         let dock = self.dock_input(now, &from);
-        self.publish_truth(now, &from);
+        self.publish_truth(now, &from, &state, roller);
         let before = self.reading;
         let (pulses, inputs, wall) = (self.pulses, (self.switches, self.missing), self.wall);
-        let winding_a = if let Some(v) = supply_v {
-            Some(self.dynamics.step_powered(duty, v))
-        } else {
-            self.dynamics.step(duty);
-            None
-        };
         if !self.dynamics.furnishings.is_empty() {
             self.update_skins(Some(now));
         }
@@ -474,7 +530,10 @@ impl Worker {
         self.reading = after;
         self.touch = self.touch();
         self.clock = now;
-        (events, winding_a)
+        for disturbance in std::mem::take(&mut self.held_back) {
+            self.disturb(disturbance);
+        }
+        (events, winding_a, brush_contact)
     }
 
     /// The IMU position in the model frame.

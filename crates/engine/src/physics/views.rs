@@ -6,7 +6,13 @@ use super::*;
 impl Worker {
     /// Publish the robot and the turntable at `now`, the start of the span
     /// about to be integrated, for a viewer in another thread.
-    pub(super) fn publish_truth(&mut self, now: u64, body: &Body) {
+    pub(super) fn publish_truth(
+        &mut self,
+        now: u64,
+        body: &Body,
+        state: &dynamics::State,
+        roller: Option<f64>,
+    ) {
         if self.truth.is_idle() {
             return;
         }
@@ -29,10 +35,10 @@ impl Worker {
             viewer.readouts.skin.publish(run, epoch, skins);
         }
         viewer.sequence += 1;
-        let before = viewer.velocity.replace(self.dynamics.state().velocity);
-        let row = self.history_row(now, body, &frame, before, &viewer);
+        let before = viewer.velocity.replace(state.velocity);
+        let row = self.history_row((now, body, state, roller), &frame, before, &viewer);
         viewer.readouts.history.publish(row);
-        let live = self.live_row(body, &frame, &row, viewer.sweep_start);
+        let live = self.live_row(body, state.velocity, &frame, &row, viewer.sweep_start);
         viewer.boundary = Some(live);
         if !viewer.bench && viewer.recording && record_step(row.sequence) {
             viewer.captured = Some(Box::new(Captured {
@@ -83,14 +89,11 @@ impl Worker {
     /// The step as the views keep it; `before` is the last step's velocity.
     fn history_row(
         &self,
-        now: u64,
-        body: &Body,
+        (now, body, s, roller): (u64, &Body, &dynamics::State, Option<f64>),
         frame: &true_pose::Frame,
         before: Option<[f64; 3]>,
         viewer: &Viewer,
     ) -> history::PhysicsV1 {
-        let s = self.dynamics.state();
-        let roller = self.dynamics.roller_angle();
         let turn = body.rotation();
         let mut force = match before {
             Some(before) => std::array::from_fn(|i| (s.velocity[i] - before[i]) / dynamics::DT),
@@ -138,6 +141,7 @@ impl Worker {
     fn live_row(
         &self,
         body: &Body,
+        velocity: [f64; 3],
         frame: &true_pose::Frame,
         row: &history::PhysicsV1,
         sweep_start: u64,
@@ -149,10 +153,7 @@ impl Worker {
             epoch: row.epoch,
             sequence: row.sequence,
             ticks: row.ticks,
-            velocity: [
-                unapply(&body.rotation(), self.dynamics.state().velocity)[0],
-                row.yaw_rate,
-            ],
+            velocity: [unapply(&body.rotation(), velocity)[0], row.yaw_rate],
             rim: row.rim,
             travel_mm: (-row.bumper).max(0.0) * 1000.0,
             pose: frame.pose,

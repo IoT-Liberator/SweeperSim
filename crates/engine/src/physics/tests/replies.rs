@@ -372,3 +372,127 @@ fn simulated_sampling_has_no_drift() {
         assert!(t >= target && t < target + SPAN);
     }
 }
+
+// ── Request::Ahead ──
+
+/// Two workers driving towards a wall with a viewer and a recording, as far as
+/// the boundary `SPAN * 100`.
+fn under_way() -> [Worker; 2] {
+    std::array::from_fn(|_| {
+        let mut w = in_room([3.4, 2.0, 0.0]);
+        let readouts = std::sync::Arc::new(Readouts::default());
+        start_viewer(&mut w, &readouts, false);
+        w.handle(Request::Record);
+        for k in 0..100 {
+            step_at(&mut w, k * SPAN, DUTY);
+        }
+        w
+    })
+}
+
+const DUTY: [f64; 2] = [0.8, 0.6];
+
+fn ahead(duty: [f64; 2]) -> Request {
+    Request::Ahead {
+        duty,
+        supply_v: Some(14.8),
+    }
+}
+
+fn step_at(w: &mut Worker, now: u64, duty: [f64; 2]) -> String {
+    let Reply::Step(mut s) = w.handle(Request::Step {
+        supply_v: Some(14.8),
+        now,
+        duty,
+        brushes: [true; 2],
+        fan: true,
+    }) else {
+        panic!()
+    };
+    // A viewer numbers its run: the two workers are given different ones.
+    if let Some(row) = &mut s.live {
+        row.run = 0;
+    }
+    if let Some(captured) = &mut s.captured {
+        (captured.live.run, captured.physics.run, captured.truth.run) = (0, 0, 0);
+    }
+    format!(
+        "{:?} {:?} {:?} {:?} {:?}",
+        s.events, s.winding_a, s.brush_contact, s.live, s.captured
+    )
+}
+
+/// What the owner may ask while the span before `boundary` still runs.
+fn asked(w: &mut Worker, boundary: u64) -> Vec<String> {
+    let mut log = Vec::new();
+    let imu = |w: &mut Worker, log: &mut Vec<String>| {
+        let Reply::Imu(sample) = w.handle(Request::Imu) else {
+            panic!()
+        };
+        log.push(format!("{sample:?}"));
+    };
+    imu(w, &mut log);
+    w.handle(Request::SetTable {
+        at: boundary - SPAN / 4,
+        table: lidar::Table {
+            driven: true,
+            rpm: 300.0,
+            start: None,
+        },
+    });
+    let Reply::Observation {
+        pose,
+        z_roll_pitch,
+        rays,
+    } = w.handle(Request::Observe(boundary - SPAN / 8))
+    else {
+        panic!()
+    };
+    log.push(format!("{pose:?} {z_roll_pitch:?} {rays:?}"));
+    let Reply::ContactUpdate(events) = w.handle(Request::ContactUpdate(boundary - SPAN / 16))
+    else {
+        panic!()
+    };
+    log.push(format!("{events:?}"));
+    let Reply::Snapshot(snap) = w.handle(Request::LidarFlushSnapshot(boundary - 1)) else {
+        panic!()
+    };
+    log.push(format!("{snap:?}"));
+    imu(w, &mut log);
+    log
+}
+
+#[test]
+fn what_is_asked_after_the_duty_is_given_ahead_is_answered_as_before() {
+    let [mut early, mut late] = under_way();
+    let next = [0.5, -0.5];
+    for k in 100..200 {
+        let now = k * SPAN;
+        early.handle(ahead(next));
+        assert_eq!(asked(&mut early, now), asked(&mut late, now), "span {k}");
+        assert_eq!(
+            step_at(&mut early, now, next),
+            step_at(&mut late, now, next),
+            "span {k}"
+        );
+    }
+}
+
+#[test]
+fn a_disturbance_after_the_duty_is_given_ahead_acts_from_the_span_after() {
+    use crate::physics::disturbances::Disturbance;
+    let [mut early, mut late] = under_way();
+    let now = 100 * SPAN;
+    early.handle(ahead(DUTY));
+    early.handle(Request::Disturb(Disturbance::Lift(true)));
+    let first = step_at(&mut early, now, DUTY);
+    assert_eq!(first, step_at(&mut late, now, DUTY));
+    late.handle(Request::Disturb(Disturbance::Lift(true)));
+    for k in 101..140 {
+        assert_eq!(
+            step_at(&mut early, k * SPAN, DUTY),
+            step_at(&mut late, k * SPAN, DUTY),
+            "span {k}"
+        );
+    }
+}
