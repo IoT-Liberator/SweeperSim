@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A file dropped on the window or named on the command line: a scene opens, a
 //! robot's description is offered in the session settings.
-use crate::controls::settings;
+use crate::setup::settings;
 use crate::widgets::off_thread;
 use crate::Shared;
 use adw::prelude::*;
@@ -38,10 +38,7 @@ pub(crate) fn open(
     match file {
         OpenedFile::Scene(path) => {
             pages.set_visible_child_name("sim");
-            let mut s = state.borrow_mut();
-            let mut cfg = s.host.settings.clone();
-            cfg.scene = path;
-            s.restart(cfg);
+            state.borrow_mut().open_scene(path);
         }
         OpenedFile::Robot(path) => {
             let value = path.to_string_lossy().into_owned();

@@ -387,7 +387,9 @@ impl Screen {
                 screen.off_thread(
                     move || kind.export(path, &csv()),
                     |screen, written| {
-                        screen.host.problem = written.err().unwrap_or_default();
+                        if let Err(why) = written {
+                            screen.host.problem = why;
+                        }
                         Ok(())
                     },
                 );

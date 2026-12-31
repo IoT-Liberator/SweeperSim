@@ -11,6 +11,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
+use sweepersim_gui_shared::timeline::Cursor;
 use sweepersim_gui_shared::{choices, consoles, drawing, Session};
 use windows::Foundation::IReference;
 use windows::Foundation::PropertyValue;
@@ -18,31 +19,21 @@ use windows_core::Interface;
 use windows_core::Result;
 use windows_core::HSTRING;
 
-/// The place of an analyzer's cursor. Its slider is coarser than a tick, so
-/// the tick is kept until the reader moves the slider.
-pub(crate) struct AnalyzerCursor {
-    pub(crate) tick: u64,
-    at: f64,
-}
-
-impl Default for AnalyzerCursor {
-    fn default() -> Self {
-        Self {
-            tick: u64::MAX,
-            at: 1000.,
-        }
-    }
-}
+/// The place of an analyzer's cursor. Its slider `Review` is coarser than a
+/// tick, so the tick is kept until the reader moves the slider.
+#[derive(Default)]
+pub(crate) struct AnalyzerCursor(Cursor);
 
 impl AnalyzerCursor {
-    /// Take up what the slider `Review` under `root` was moved to.
+    pub(crate) fn tick(&self) -> u64 {
+        self.0.tick
+    }
+    /// Take up what the slider under `root` was moved to.
     pub(crate) fn follow(&mut self, root: &Grid, sim: &Session) -> Result<u64> {
         let at = get::<Slider>(root, "Review")?.Value()?;
-        if at != self.at {
-            self.at = at;
-            self.tick = sim.review_tick(at / 1000.);
-        }
-        Ok(self.tick)
+        Ok(self
+            .0
+            .follow(at / 1000., |position| sim.review_tick(position)))
     }
     /// One window earlier or later.
     pub(crate) fn step(
@@ -52,18 +43,16 @@ impl AnalyzerCursor {
         span: f64,
         later: bool,
     ) -> Result<()> {
-        self.tick = sim.step_review(self.follow(root, sim)?, span, later);
+        let tick = sim.step_review(self.follow(root, sim)?, span, later);
         let slider = get::<Slider>(root, "Review")?;
-        slider.SetValue2(sim.review_position(self.tick) * 1000.)?;
-        self.at = slider.Value()?;
+        slider.SetValue2(sim.review_position(tick) * 1000.)?;
+        self.0.hold(slider.Value()? / 1000., tick);
         Ok(())
     }
     /// The newest again.
     pub(crate) fn live(&mut self, root: &Grid) -> Result<()> {
-        let slider = get::<Slider>(root, "Review")?;
-        slider.SetValue2(1000.)?;
-        self.tick = u64::MAX;
-        self.at = slider.Value()?;
+        get::<Slider>(root, "Review")?.SetValue2(1000.)?;
+        self.0 = Cursor::default();
         Ok(())
     }
 }

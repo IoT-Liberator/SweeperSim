@@ -6,7 +6,7 @@
     </Grid.RowDefinitions>
     <StackPanel Orientation="Horizontal" Spacing="8">
         <ComboBox x:Name="Channels" AutomationProperties.Name="$(analyzer.filter)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><ComboBoxItem Content="$(term.mcu)"/><ComboBoxItem Content="$(term.linux_cpu)"/></ComboBox>
-        <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><!-- SPANS --></ComboBox>
+        <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="%SPAN_AT_START%"><!-- SPANS --></ComboBox>
         <ComboBox x:Name="Channel" AutomationProperties.Name="$(analyzer.one_channel)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><!-- CHANNELS --></ComboBox>
     </StackPanel>
     <Grid Grid.Row="1" x:Name="Plot" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="8"/>

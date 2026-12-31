@@ -6,7 +6,7 @@ use crate::{
     board::Board,
     channels::{self, data, Row, Source, SOURCES},
     mcu_diagram::Hardware,
-    strings as s, text,
+    strings as s,
     transfers::Event,
     units, Session, HZ,
 };
@@ -548,15 +548,9 @@ impl Session {
                     (event.0, event.2)
                 }),
             lamp: self.lamp(),
-            line: self.consoles.stm.lines().last().map(|l| l.into_owned()),
+            line: self.consoles.mcu.lines().last().map(|l| l.into_owned()),
         }
     }
-    /// The register `name` in hexadecimal.
-    pub fn register(&self, name: &str) -> String {
-        let value = self.registers.iter().find(|row| text(&row.name) == name);
-        value.map_or_else(|| "—".into(), |row| format!("0x{:08X}", row.value))
-    }
-
     /// The CPU card's title: the core the board names.
     pub fn processor_title(&self) -> String {
         self.mcu_view().processor_title()

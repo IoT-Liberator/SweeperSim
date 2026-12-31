@@ -266,7 +266,10 @@ impl Ui {
             let now = Instant::now();
             if version != state.borrow().version {
                 version = state.borrow().version;
-                self.new_session(&state);
+                // A start that failed leaves the controls as they are.
+                if state.borrow().host.failure().is_none() {
+                    self.new_session(&state);
+                }
                 self.scenes.opened();
             }
             self.arrange(&win, &compact);
@@ -384,7 +387,11 @@ impl Ui {
             slots,
         } = &self.dock;
         let sidebar = &self.sidebar;
-        let widgets = [&self.consoles.lp, &self.consoles.mp, &self.analyzer.logic];
+        let widgets = [
+            &self.consoles.linux_panel,
+            &self.consoles.mcu_panel,
+            &self.analyzer.logic,
+        ];
         let small = win.width() < 1090;
         let homeless = self.analyzer.logic.parent().is_none();
         if compact.replace(Some(small)) != Some(small) || homeless {
@@ -530,7 +537,7 @@ impl Ui {
             narrow.page(&slots[i]).set_visible(shown);
             bins[i].set_visible(shown);
         }
-        self.consoles.mp.set_visible(parts.mcu_console);
+        self.consoles.mcu_panel.set_visible(parts.mcu_console);
         self.consoles.port.set_visible(motor);
         self.analyzer.logic.set_visible(analyzer);
         self.analyzer.mcu.set_visible(motor);
@@ -573,7 +580,7 @@ impl Ui {
         } = &self.model;
         let Consoles {
             linux,
-            stm,
+            mcu,
             typing,
             log_file,
             ..
@@ -650,7 +657,7 @@ impl Ui {
                 words.push(s::view_hint());
                 caption.set_label(&words.join("   ·   "));
             }
-            for (pane, linux) in [(linux, true), (stm, false)] {
+            for (pane, linux) in [(linux, true), (mcu, false)] {
                 pane.title.set_label(&e.console_title(linux));
                 pane.lines.set_label(&e.console_count(linux));
                 if pane.log.view.is_mapped() {
@@ -725,9 +732,14 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
         b.set_tooltip_text(Some(&title));
         header.pack_start(b);
     }
-    let speed = combo(state, &strs(&choices::speed_labels()), 2, |s, i| {
-        s.host.set_speed(i as usize, s.run.as_mut());
-    });
+    let speed = combo(
+        state,
+        &strs(&choices::speed_labels()),
+        choices::real_time() as u32,
+        |s, i| {
+            s.host.set_speed(i as usize, s.run.as_mut());
+        },
+    );
     header.pack_start(&speed);
     let root = adw::ToolbarView::new();
     root.add_top_bar(&header);

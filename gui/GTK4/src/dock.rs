@@ -4,7 +4,7 @@
 use crate::draw;
 use crate::widgets::{
     area, button, bx, check_button, combo, console, flex, horizontal, icon_button, label, pad,
-    scroll, slider, strs, Pane,
+    scroll, slider, strs, told, Pane,
 };
 use crate::Shared;
 use adw::prelude::*;
@@ -20,12 +20,12 @@ use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 
 pub(crate) struct Consoles {
-    pub(crate) lp: gtk::Box,
+    pub(crate) linux_panel: gtk::Box,
     pub(crate) linux: Pane,
-    pub(crate) mp: gtk::Box,
+    pub(crate) mcu_panel: gtk::Box,
     /// The MCU's port, which only its console has.
     pub(crate) port: gtk::Label,
-    pub(crate) stm: Pane,
+    pub(crate) mcu: Pane,
     /// The field to type into and its button.
     pub(crate) typing: gtk::Box,
     /// Shows the run's events file in the file manager.
@@ -34,12 +34,12 @@ pub(crate) struct Consoles {
 
 /// The two serial consoles.
 pub(crate) fn consoles(state: &Shared) -> Consoles {
-    let (lp, linux) = console(&s::panel_linux_console());
-    let (mp, stm) = console(&s::panel_mcu_console());
+    let (linux_panel, linux) = console(&s::panel_linux_console());
+    let (mcu_panel, mcu) = console(&s::panel_mcu_console());
     let readonly = label("", "caption");
     readonly.add_css_class("secondary");
     pad(&readonly, 12);
-    mp.append(&readonly);
+    mcu_panel.append(&readonly);
     let port = readonly;
     let log_file = icon_button("text-x-generic-symbolic", &s::console_show_log());
     let st = state.clone();
@@ -50,7 +50,7 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
         gtk::FileLauncher::new(Some(&gtk::gio::File::for_path(path))).open_containing_folder(
             window.as_ref(),
             gtk::gio::Cancellable::NONE,
-            |_| {},
+            told(&st),
         );
     });
     linux.head.append(&log_file);
@@ -73,13 +73,13 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
     tx.append(&uart);
     let ent = uart.clone();
     tx.append(&button(&s::console_send(), move || ent.emit_activate()));
-    lp.append(&tx);
+    linux_panel.append(&tx);
     Consoles {
-        lp,
+        linux_panel,
         linux,
-        mp,
+        mcu_panel,
         port,
-        stm,
+        mcu,
         typing: tx,
         log_file,
     }
@@ -140,9 +140,12 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     logic_header.append(&check_button(state, &s::term_linux_cpu(), true, |s, b| {
         s.linux = b
     }));
-    logic_header.append(&combo(state, &strs(&choices::span_labels()), 2, |s, i| {
-        s.analyzer_span = choices::span(i as usize)
-    }));
+    logic_header.append(&combo(
+        state,
+        &strs(&choices::span_labels()),
+        choices::SPAN_AT_START as u32,
+        |s, i| s.analyzer_span = choices::span(i as usize),
+    ));
     let expand = icon_button("view-fullscreen-symbolic", &s::analyzer_separate());
     let window_key = Command::AnalyzerWindow.label();
     expand.set_tooltip_text(Some(&s::cmd_tip(&s::analyzer_separate(), &window_key)));

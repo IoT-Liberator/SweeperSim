@@ -35,7 +35,7 @@
    </CommandBar.SecondaryCommands>
   </CommandBar>
   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-  <Border x:Name="SpeedBox"><ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox></Border>
+  <Border x:Name="SpeedBox"><ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="%SPEED_AT_START%"><!-- SPEEDS --></ComboBox></Border>
   <Border x:Name="SyncBadge" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6"><TextBlock x:Name="Sync" FontSize="12"/></Border>
   </StackPanel>
  </Grid>
@@ -57,7 +57,7 @@
     <Button x:Name="FullCpu" Content="$(mcu.all_registers)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
    </StackPanel>
    <StackPanel x:Name="BenchStep" Spacing="4">
-   <ComboBox x:Name="Duration" AutomationProperties.Name="$(bench.step_size)" SelectedIndex="3"><!-- STEPS --></ComboBox>
+   <ComboBox x:Name="Duration" AutomationProperties.Name="$(bench.step_size)" SelectedIndex="%STEP_AT_START%"><!-- STEPS --></ComboBox>
         <Button x:Name="UntilReply" Content="$(bench.next_reply)"/>
         <Button x:Name="UntilImu" Content="$(bench.next_imu)"/>
    </StackPanel>
@@ -286,7 +286,7 @@
 <RadioButton x:Name="BytesTab" Content="$(analyzer.bytes)" MinWidth="0" GroupName="SignalsView"/>
 <CheckBox MinWidth="0" x:Name="McuDomain" Content="$(term.mcu)" IsChecked="True"/>
 <CheckBox MinWidth="0" x:Name="LinuxDomain" Content="$(term.linux_cpu)" IsChecked="True"/>
-        <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><!-- SPANS --></ComboBox>
+        <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="%SPAN_AT_START%"><!-- SPANS --></ComboBox>
         <ComboBox x:Name="Channel" AutomationProperties.Name="$(analyzer.one_channel)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><!-- CHANNELS --></ComboBox>
       </StackPanel></ScrollViewer>
       <Grid Grid.Row="1" x:Name="Signals" AutomationProperties.Name="$(analyzer.title)"/>

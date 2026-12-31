@@ -90,7 +90,7 @@ impl SceneCanvas {
             return;
         }
         let projection = Projection::new(s, view, w, h);
-        let mesh = !self.mesh.is_empty() && matches!(view.map, 0 | 2);
+        let mesh = !self.mesh.is_empty() && view.takes_mesh();
         if mesh {
             let camera = projection.direct3d();
             let scale = density.min(3200. / w).min(2000. / h);
@@ -151,6 +151,7 @@ impl SceneCanvas {
                             key.clear();
                         }
                         self.cache = Some((key, bitmap));
+                        self.error.clear();
                         if let Some(why) = self.stage.problem.take() {
                             self.error = why;
                         }

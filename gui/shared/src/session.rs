@@ -188,7 +188,7 @@ impl Session {
         let commands = run.commands();
         let controls = run.controls();
         let consoles = Consoles {
-            mcu: run.mcu_console().map(String::from),
+            mcu_channel: run.mcu_console().map(String::from),
             processors: robot.processors.iter().map(|p| p.slot.clone()).collect(),
             ..Consoles::default()
         };
@@ -221,7 +221,7 @@ impl Session {
         capture.run_started();
         let of_the_robot = Parts::of(&robot, &config);
         let parts = Parts {
-            mcu_console: of_the_robot.mcu_console || consoles.mcu.is_some(),
+            mcu_console: of_the_robot.mcu_console || consoles.mcu_channel.is_some(),
             commands,
             ..of_the_robot
         };
@@ -752,12 +752,17 @@ impl Session {
         Ok(())
     }
 
-    /// Follow the electrical channels of the recording, without waiting.
-    pub fn electrical(&mut self) -> Result<()> {
-        if self.capture.power {
-            self.power.follow(&self.capture.path).map_err(err)?;
+    /// Follow the electrical channels of the recording, without waiting. A
+    /// recording that cannot be followed becomes the run's fault.
+    pub fn electrical(&mut self) {
+        if !self.capture.power {
+            return;
         }
-        Ok(())
+        if let Err(why) = self.power.follow(&self.capture.path) {
+            if self.error.is_empty() {
+                self.error = why.to_string();
+            }
+        }
     }
 
     /// Whether the run has taken this setpoint last.
@@ -830,7 +835,7 @@ impl Session {
         let console = if linux {
             &self.consoles.linux
         } else {
-            &self.consoles.stm
+            &self.consoles.mcu
         };
         if !console.is_empty() {
             return console.lines().collect::<Vec<_>>().join("\n");
@@ -839,7 +844,7 @@ impl Session {
             (true, true) => s::console_waiting_linux(),
             (true, false) if self.config.bench() => s::console_linux_inactive(),
             (true, false) => s::console_firmware_silent(),
-            (false, _) if self.consoles.mcu.is_none() => s::console_no_mcu_console(),
+            (false, _) if self.consoles.mcu_channel.is_none() => s::console_no_mcu_console(),
             (false, _) => s::console_waiting(),
         }
         .into()

@@ -109,6 +109,9 @@ pub(crate) fn filled(markup: String) -> String {
         .map(|i| format!("<ComboBoxItem x:Name=\"Lane{i}\"/>"))
         .collect();
     let mut markup = markup
+        .replace("%SPEED_AT_START%", &choices::real_time().to_string())
+        .replace("%SPAN_AT_START%", &choices::SPAN_AT_START.to_string())
+        .replace("%STEP_AT_START%", &choices::STEP_AT_START.to_string())
         .replace("<!-- PERIPHERALS -->", &peripherals)
         .replace("<!-- PAGES -->", &items(choices::inspector_pages()))
         .replace("<!-- CHANNELS -->", &channels)
@@ -209,6 +212,11 @@ struct Starting {
     startup: Startup,
     /// The window was asked to close: it does once the session is over.
     closing: bool,
+    /// A self-test, which ends where its session does not start.
+    test: bool,
+    /// Why the session asked for did not start; the built-in scene is opened
+    /// then.
+    refused: Option<String>,
     /// The window, which a message about the start belongs to.
     owner: HWND,
     win: Window,
@@ -231,8 +239,9 @@ fn place(win: &Window, owner: HWND, kept: &Preferences) -> Result<()> {
 }
 thread_local! {static STARTING: RefCell<Option<Starting>> = const{RefCell::new(None)};}
 
-/// Make the screen once the first session is there. Without one there is
-/// nothing to show: say why and end.
+/// Make the screen once the first session is there. Where the one asked for
+/// does not start, the built-in scene does and the window says why; without
+/// any there is nothing to show: say why and end.
 fn start() -> Result<()> {
     let taken = STARTING.with(|slot| {
         let mut slot = slot.borrow_mut();
@@ -248,15 +257,34 @@ fn start() -> Result<()> {
                 }
                 Err(why) => Err(why),
             },
-            Startup::Session(opening) => opening.take()?.1,
+            Startup::Session(opening) => match opening.take()?.1 {
+                Err(why) if starting.refused.is_none() && !starting.closing && !starting.test => {
+                    starting.refused = Some(why);
+                    starting.startup = Startup::Session(Opening::new(Settings::default_scene()));
+                    return None;
+                }
+                opened => opened,
+            },
         };
         let starting = slot.take()?;
         let (screen, kept) = (starting.screen, starting.kept);
-        Some((screen, kept, starting.closing, starting.owner, opened))
+        // With nothing to show, the first reason is the one to say.
+        let opened = match (opened, &starting.refused) {
+            (Err(_), Some(why)) => Err(why.clone()),
+            (opened, _) => opened,
+        };
+        let ways = (starting.closing, starting.refused);
+        Some((screen, kept, ways, starting.owner, opened))
     });
     match taken {
-        Some((screen, kept, closing, _, Ok(opened))) => {
+        Some((screen, kept, (closing, refused), _, Ok(opened))) => {
             screen(opened, kept)?;
+            if let Some(why) = refused {
+                access(|s| {
+                    s.host.problem = why;
+                    s.show_changes()
+                })?;
+            }
             if closing {
                 access(|s| {
                     s.host.close(Some(&mut s.sim));
@@ -265,8 +293,8 @@ fn start() -> Result<()> {
             }
             Ok(())
         }
-        Some((_, _, true, _, Err(_))) => exit(0),
-        Some((_, _, false, owner, Err(why))) => {
+        Some((_, _, (true, _), _, Err(_))) => exit(0),
+        Some((_, _, _, owner, Err(why))) => {
             report(owner, &why);
             exit(1)
         }
@@ -389,6 +417,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             naui_core::CloseResponse::Close
         }
     });
+    let testing = test.is_some();
     let test = test.map(str::to_owned);
     let mode = test.clone();
     let settings = Pending::run(move || session_settings(mode.as_deref()));
@@ -415,6 +444,8 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         slot.replace(Some(Starting {
             startup: Startup::Settings(settings),
             closing: false,
+            test: testing,
+            refused: None,
             owner,
             win: placed,
             kept: Default::default(),
@@ -506,14 +537,17 @@ fn show_screen(
         detail,
         tile_help: Default::default(),
         layer_help: Default::default(),
-        analyzer_range: (0., 0.02),
+        analyzer_range: (
+            0.,
+            sweepersim_gui_shared::choices::span(sweepersim_gui_shared::choices::SPAN_AT_START),
+        ),
         bus: default_row(),
         analyzer_cursor: Default::default(),
         lanes: Vec::new(),
         setup: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
-        physics_tick: u64::MAX,
+        physics_cursor: Default::default(),
         scene_view: SceneView::opening(),
         map_windows: Default::default(),
         compare_legend,
@@ -541,6 +575,7 @@ fn show_screen(
         followed: [crate::dock::Followed::START; 2],
         compare,
     };
+    screen.stage.counting = test.is_some();
     screen.scene_canvas.load(opened.mesh);
     screen.show_preferences()?;
     screen.drive_sliders()?;
@@ -699,7 +734,7 @@ fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settin
             (cfg, Preferences::default())
         }
         Some(mode) => (
-            sweepersim_gui_shared::settings::fixture(mode)?,
+            sweepersim_gui_shared::self_test::fixture(mode)?,
             Preferences::default(),
         ),
         // `--profile FILE` starts with saved board paths, its scene among them.

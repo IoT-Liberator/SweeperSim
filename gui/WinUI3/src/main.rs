@@ -21,6 +21,7 @@ mod self_test;
 mod setup;
 mod simulation_page;
 mod stage;
+mod standing;
 mod tool_windows;
 mod window;
 use crate::panels::{FOCUS, MODEL, PHYSICS};
@@ -121,8 +122,8 @@ pub(crate) struct Screen {
     pub(crate) setup_options: RefCell<[(String, Vec<String>); 3]>,
     /// The house last seen on the settings page.
     pub(crate) setup_house: std::cell::Cell<usize>,
-    /// The tick the physics history is shown at; `u64::MAX` for the newest.
-    pub(crate) physics_tick: u64,
+    /// The place the physics history is shown at.
+    pub(crate) physics_cursor: sweepersim_gui_shared::timeline::Cursor,
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
     /// When the panels were last shown.
@@ -191,12 +192,18 @@ impl Screen {
     }
     fn finish_jobs(&mut self) -> Result<()> {
         for mut job in std::mem::take(&mut self.jobs) {
-            if job(self)? {
-                self.show_changes()?;
-                self.drawing.again();
-            } else {
-                self.jobs.push(job);
+            // A job that fails is said and done with: an error returned from
+            // the timer would end the program.
+            match job(self) {
+                Ok(false) => {
+                    self.jobs.push(job);
+                    continue;
+                }
+                Ok(true) => {}
+                Err(why) => self.host.problem = why.message().to_string(),
             }
+            self.show_changes()?;
+            self.drawing.again();
         }
         Ok(())
     }
@@ -303,7 +310,7 @@ impl Screen {
         self.awake.hold(self.host.keeps_awake(Some(&self.sim)));
         // Read while the inspector is open; what arrives is a change.
         if self.inspector.is_some() && self.sim.config.power {
-            let _ = self.sim.electrical();
+            self.sim.electrical();
         }
         let Some(step) = self.test else {
             let due = self.due(Instant::now())?;
@@ -360,6 +367,7 @@ impl Screen {
         self.sim = opened.session;
         self.drawing.sessions += 1;
         self.show("Placement", false)?;
+        self.open_live()?;
         self.drive_sliders()?;
         self.scene_view = sweepersim_gui_shared::scene_view::SceneView::opening();
         self.scene_canvas.load(opened.mesh);
@@ -367,6 +375,23 @@ impl Screen {
             self.click("Focus")?;
         }
         self.scene_opened()
+    }
+    /// Nothing of the run before stays in view: the cursors at the newest, the
+    /// 3D Model and its preview as they open.
+    fn open_live(&mut self) -> Result<()> {
+        self.analyzer_cursor.live(&self.root)?;
+        if let Some(window) = &mut self.analyzer {
+            window.live()?;
+        }
+        get::<Slider>(&self.root, "Seek")?.SetValue2(1000.)?;
+        self.physics_cursor = Default::default();
+        if let Some(window) = &self.inspector {
+            window.seek_newest()?;
+        }
+        get::<ComboBox>(&self.root, "Models")?.SetSelectedIndex(0)?;
+        self.stage.camera = Default::default();
+        self.preview.reset();
+        Ok(())
     }
     /// Both setpoints at rest, within what the session's robot takes.
     pub(crate) fn drive_sliders(&self) -> Result<()> {

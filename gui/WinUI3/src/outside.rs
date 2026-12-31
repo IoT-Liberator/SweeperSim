@@ -3,7 +3,6 @@
 //! third-party notices.
 use crate::Screen;
 use std::path::PathBuf;
-use sweepersim_gui_shared::strings as s;
 
 impl Screen {
     /// Open the page that shows a recording, in the person's browser.
@@ -22,13 +21,7 @@ impl Screen {
     }
 
     fn open_file(&mut self, file: fn() -> PathBuf) {
-        self.open(move || {
-            let file = file();
-            if !file.is_file() {
-                return Err(s::error_missing_file(&file.display().to_string()));
-            }
-            Ok(file.into_os_string())
-        });
+        self.open(move || Ok(sweepersim_gui_shared::present(file())?.into_os_string()));
     }
 
     /// Hand what `found` finds to Explorer, off the window's thread.
