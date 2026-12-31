@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Keys, bumper switches, drop, bin and cap contacts at the S50's inputs.
-//! The panel keys are active low and stay undriven until the firmware is
-//! ready; the bumper switches read high when closed.
+//! The description's wires say the level of each. The panel keys stay
+//! undriven until the firmware is ready.
 
 use crate::{
     description::Robot,
@@ -25,8 +25,7 @@ pub(crate) fn apply(
         let (at, active_high) = match contact {
             // The board has no switch for a mop's parts.
             Contact::Part(Removable::MopCloth | Removable::WaterTank) => continue,
-            // The panel keys are active low.
-            Contact::Key(i) => (pinout.keys[i], false),
+            Contact::Key(i) => (pinout.keys[i].point, pinout.keys[i].active_high),
             Contact::Cap => (pinout.cap.point, pinout.cap.active_high),
             Contact::WheelDrop(i) => (pinout.wheel_drop[i].point, pinout.wheel_drop[i].active_high),
             Contact::Part(Removable::DustBin) => (pinout.bin_out.point, pinout.bin_out.active_high),
@@ -43,6 +42,11 @@ pub(crate) fn restore(
     robot: &Robot,
     keys: &SwitchesAndKeys,
 ) {
+    // An input that nothing drives reads low, which is closed to a switch
+    // that closes low.
+    for at in pinout.bumpers.into_iter().filter(|at| !at.active_high) {
+        set(chip, at.point, true);
+    }
     let mut all = keys.switches().into_iter();
     apply(chip, pinout, all.next()); // the cap
     drive_revision(chip, pinout, robot);
@@ -58,28 +62,29 @@ pub(crate) fn drive_revision(chip: &mut dyn Processor, pinout: &Pinout, robot: &
     }
 }
 
-/// All three panel key inputs idle (high).
+/// All three panel key inputs idle.
 pub(crate) fn idle_keys(chip: &mut dyn Processor, pinout: &Pinout) {
     for at in pinout.keys {
-        set(chip, at, true);
+        set(chip, at.point, !at.active_high);
     }
 }
 
 /// The pressed keys as their inputs show them: bit 0 Start.
 pub(crate) fn pressed_keys(chip: &dyn Processor, pinout: &Pinout) -> u8 {
     pinout.keys.iter().enumerate().fold(0, |mask, (i, &at)| {
-        mask | u8::from(!chip.get(at).high()) << i
+        mask | u8::from(chip.get(at.point).high() == at.active_high) << i
     })
 }
 
 pub(crate) fn set_bumper(chip: &mut dyn Processor, pinout: &Pinout, side: usize, closed: bool) {
-    set(chip, pinout.bumpers[side], closed);
+    let at = pinout.bumpers[side];
+    set(chip, at.point, closed == at.active_high);
 }
 
 /// The closed bumper switches as their inputs show them: bit 0 left.
 pub(crate) fn bumpers(chip: &dyn Processor, pinout: &Pinout) -> u8 {
     pinout.bumpers.iter().enumerate().fold(0, |mask, (i, &at)| {
-        mask | u8::from(chip.get(at).high()) << i
+        mask | u8::from(chip.get(at.point).high() == at.active_high) << i
     })
 }
 

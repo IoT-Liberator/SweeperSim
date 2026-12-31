@@ -52,13 +52,13 @@
       <sim:wire signal="cliff_side_left">mcu:PC4</sim:wire>
       <sim:wire signal="cliff_side_right">mcu:PA7</sim:wire>
       <sim:wire signal="floor_emitter">mcu:PD15/TIM4_CH4</sim:wire>
-      <sim:wire signal="bumper_left">mcu:PD8</sim:wire>
-      <sim:wire signal="bumper_right">mcu:PD10</sim:wire>
+      <sim:wire signal="bumper_left" active="high">mcu:PD8</sim:wire>
+      <sim:wire signal="bumper_right" active="high">mcu:PD10</sim:wire>
       <sim:wire signal="board_revision_0">mcu:PC10</sim:wire>
       <sim:wire signal="board_revision_1">mcu:PC11</sim:wire>
-      <sim:wire signal="key_start">mcu:PD7</sim:wire>
-      <sim:wire signal="key_home">mcu:PB4</sim:wire>
-      <sim:wire signal="key_spot">mcu:PE14</sim:wire>
+      <sim:wire signal="key_start" active="low">mcu:PD7</sim:wire>
+      <sim:wire signal="key_home" active="low">mcu:PB4</sim:wire>
+      <sim:wire signal="key_spot" active="low">mcu:PE14</sim:wire>
       <sim:wire signal="lamp_0">mcu:PB10/TIM2_CH3</sim:wire>
       <sim:wire signal="lamp_1">mcu:PB3/TIM2_CH2</sim:wire>
       <sim:wire signal="lamp_2">mcu:PC7/TIM8_CH2</sim:wire>

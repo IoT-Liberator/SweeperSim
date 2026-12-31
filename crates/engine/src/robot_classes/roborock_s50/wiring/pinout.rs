@@ -40,8 +40,8 @@ pub(crate) struct Pinout {
     /// The strobe's pin.
     pub floor_emitter: Point,
     /// Start, Home, Spot.
-    pub keys: [Point; 3],
-    pub bumpers: [Point; 2],
+    pub keys: [Level; 3],
+    pub bumpers: [Level; 2],
     pub wheel_drop: [Level; 2],
     pub cap: Level,
     pub bin_out: Level,
@@ -73,6 +73,9 @@ enum Kind {
     Pin,
     /// A pin with `active`.
     Level,
+    /// A bumper's or a panel key's pin, whose `active` may be left out: a
+    /// description made from an earlier s50/robot.sdf says none.
+    Switch,
     /// A pin with an ADC input.
     Analog,
     Timer,
@@ -92,11 +95,6 @@ const SIGNALS: &[(Kind, &[&str])] = &[
             "motor_power",
             "fan_power",
             "fan_tach",
-            "key_start",
-            "key_home",
-            "key_spot",
-            "bumper_left",
-            "bumper_right",
             "board_revision_0",
             "board_revision_1",
             "charger_contact",
@@ -117,6 +115,16 @@ const SIGNALS: &[(Kind, &[&str])] = &[
             "wheel_drop_right",
             "cap",
             "bin_out",
+        ],
+    ),
+    (
+        Kind::Switch,
+        &[
+            "key_start",
+            "key_home",
+            "key_spot",
+            "bumper_left",
+            "bumper_right",
         ],
     ),
     (
@@ -166,6 +174,14 @@ impl Pinout {
             Ok::<_, Error>(Level {
                 point: point(signal)?,
                 active_high: get(signal)?.1.expect("a level has active"),
+            })
+        };
+        // What a switch gives when operated, where the wire does not say: the
+        // S50's bumper switches close high, its panel keys low.
+        let switch = |signal: &str, unsaid: bool| {
+            Ok::<_, Error>(Level {
+                point: point(signal)?,
+                active_high: get(signal)?.1.unwrap_or(unsaid),
             })
         };
         // The recordings number the S50's ports as the chip does.
@@ -221,8 +237,12 @@ impl Pinout {
                 .map(|s| point(&s.name))
                 .collect::<Result<_, _>>()?,
             floor_emitter: stm32f103::pin_of(point("floor_emitter")?),
-            keys: [point("key_start")?, point("key_home")?, point("key_spot")?],
-            bumpers: [point("bumper_left")?, point("bumper_right")?],
+            keys: [
+                switch("key_start", false)?,
+                switch("key_home", false)?,
+                switch("key_spot", false)?,
+            ],
+            bumpers: [switch("bumper_left", true)?, switch("bumper_right", true)?],
             wheel_drop: [level("wheel_drop_left")?, level("wheel_drop_right")?],
             cap: level("cap")?,
             bin_out: level("bin_out")?,
@@ -360,7 +380,7 @@ fn places(robot: &Robot) -> Result<BTreeMap<&str, (Point, Option<bool>)>, Error>
             .and_then(|at| at.strip_prefix(':'))
             .ok_or_else(|| refuse(format!("expected {processor}:PLACE, not {at:?}")))?;
         let wanted = match kind {
-            Kind::Pin | Kind::Level => PointKind::Pin,
+            Kind::Pin | Kind::Level | Kind::Switch => PointKind::Pin,
             Kind::Analog => PointKind::Analog,
             Kind::Timer => PointKind::Pwm,
             Kind::PinTimer => PointKind::PwmPin,
@@ -369,7 +389,7 @@ fn places(robot: &Robot) -> Result<BTreeMap<&str, (Point, Option<bool>)>, Error>
         let place = stm32f103::point(name, wanted).map_err(|e| refuse(e.to_string()))?;
         match (kind == Kind::Level, active_high) {
             (true, None) => return Err(refuse("expected active high or low".into())),
-            (false, Some(_)) => return Err(refuse("active means nothing here".into())),
+            (false, Some(_)) if kind != Kind::Switch => return Err(refuse("active means nothing here".into())),
             _ => {}
         }
         for resource in stm32f103::resources(place) {

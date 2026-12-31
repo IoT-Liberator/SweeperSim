@@ -61,13 +61,13 @@ fn wrong_wiring_is_refused_and_named() {
             "floor_emitter: TIM2_CH1 does not reach PD15",
         ),
         (
-            "\"key_spot\">",
-            "\"cliff_middle\">mcu:PE5</sim:wire><sim:wire signal=\"key_spot\">",
+            "\"application_idle\">",
+            "\"cliff_middle\">mcu:PE5</sim:wire><sim:wire signal=\"application_idle\">",
             "cliff_middle: the board has no such signal",
         ),
         (
-            "\"key_spot\">",
-            "\"cap_contct\">mcu:PE5</sim:wire><sim:wire signal=\"key_spot\">",
+            "\"application_idle\">",
+            "\"cap_contct\">mcu:PE5</sim:wire><sim:wire signal=\"application_idle\">",
             "cap_contct: the board has no such signal",
         ),
         (
