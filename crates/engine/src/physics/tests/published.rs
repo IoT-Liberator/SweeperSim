@@ -11,20 +11,38 @@ fn the_true_state_is_published_at_every_step_and_changes_nothing() {
         if publish {
             w.truth = true_pose::Writer::begin(slot.clone());
         }
-        w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0, start: None } });
+        w.handle(Request::SetTable {
+            at: 0,
+            table: lidar::Table {
+                driven: true,
+                rpm: 300.0,
+                start: None,
+            },
+        });
         let (mut now, mut seen, mut heads) = (0, Vec::new(), Vec::new());
         for _ in 0..80 {
             w.step(now, [0.3, 0.3]);
             if let Some(t) = slot.read().filter(|_| publish) {
                 // The optical plane is where the model puts the scanner.
-                assert!((t.scanner_z - 0.088).abs() < 0.01 && t.floor_z == 0.0, "{} {}", t.scanner_z, t.floor_z);
+                assert!(
+                    (t.scanner_z - 0.088).abs() < 0.01 && t.floor_z == 0.0,
+                    "{} {}",
+                    t.scanner_z,
+                    t.floor_z
+                );
                 seen.push((t.sequence, t.ticks, t.pose, t.flags));
                 heads.push(t.head);
             }
             now += SPAN;
         }
-        let Reply::Snapshot(snap) = w.handle(Request::LidarFlushSnapshot(now)) else { panic!() };
-        (seen, heads, format!("{:?} {:?}", snap.pose, snap.rays.len()))
+        let Reply::Snapshot(snap) = w.handle(Request::LidarFlushSnapshot(now)) else {
+            panic!()
+        };
+        (
+            seen,
+            heads,
+            format!("{:?} {:?}", snap.pose, snap.rays.len()),
+        )
     };
     let (seen, heads, with) = run(true);
     let (_, _, without) = run(false);
@@ -37,7 +55,11 @@ fn the_true_state_is_published_at_every_step_and_changes_nothing() {
             assert!(pose[0] >= seen[i - 1].2[0], "driving forward");
         }
     }
-    assert!(seen[79].2[0] > seen[0].2[0] + 0.01 && seen[0].2[0] > 0.9, "scene coordinates: {:?}", seen[0].2);
+    assert!(
+        seen[79].2[0] > seen[0].2[0] + 0.01 && seen[0].2[0] > 0.9,
+        "scene coordinates: {:?}",
+        seen[0].2
+    );
     // 300 rpm: 1.8 degrees per millisecond, 4.5 degrees per step.
     let turned = |a: f64, b: f64| (b - a).rem_euclid(std::f64::consts::TAU);
     for pair in heads.windows(2) {
@@ -56,16 +78,36 @@ fn robot_live_counts_measured_bearings_across_drain_stop_and_restart() {
         let now = k * SPAN;
         if k == 81 || k == 83 {
             let rpm = if k == 81 { 0. } else { 300. };
-            w.handle(Request::SetTable { at: now, table: lidar::Table { driven: rpm > 0., rpm, start: None } });
+            w.handle(Request::SetTable {
+                at: now,
+                table: lidar::Table {
+                    driven: rpm > 0.,
+                    rpm,
+                    start: None,
+                },
+            });
             w.handle(Request::LidarClearDelta);
             rays = 0;
         }
-        let Reply::Step(step) = w.handle(Request::Step { supply_v: None, now, duty: [0.; 2], brushes: [false; 2], fan: false }) else { panic!() };
+        let Reply::Step(step) = w.handle(Request::Step {
+            supply_v: None,
+            now,
+            duty: [0.; 2],
+            brushes: [false; 2],
+            fan: false,
+        }) else {
+            panic!()
+        };
         let row = step.live.unwrap();
-        let Reply::Observation { rays: delta, .. } = w.handle(Request::Observe(now)) else { panic!() };
+        let Reply::Observation { rays: delta, .. } = w.handle(Request::Observe(now)) else {
+            panic!()
+        };
         rays += delta.len() as u64;
         assert_eq!(row.rays, rays.min(360));
-        assert_eq!(row.flags & true_pose::FLAG_SPINNING != 0, !(81..83).contains(&k));
+        assert_eq!(
+            row.flags & true_pose::FLAG_SPINNING != 0,
+            !(81..83).contains(&k)
+        );
         if k == 80 {
             assert_eq!(row.rays, 360);
         }
@@ -92,8 +134,14 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
         if ms % 5 == 3 {
             let at = end - crate::tick::PER_MS / 2;
             let inside = viewed.tick(at, duty, [false; 2], false, false);
-            assert_eq!(tick_state(&quiet.tick(at, duty, [false; 2], false, false)), tick_state(&inside));
-            assert!(inside.live.is_none(), "intermediate step leaked as an MCU sample");
+            assert_eq!(
+                tick_state(&quiet.tick(at, duty, [false; 2], false, false)),
+                tick_state(&inside)
+            );
+            assert!(
+                inside.live.is_none(),
+                "intermediate step leaked as an MCU sample"
+            );
         }
         let expected = quiet.tick(end, duty, [false; 2], false, true);
         let mut actual = viewed.tick(end, duty, [false; 2], false, true);
@@ -108,10 +156,20 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
             assert_eq!(row.pulses, actual.pulses);
             assert_eq!(row.rim, actual.wheels);
             assert_eq!(row.duty, duty);
-            assert_eq!((row.bumper, row.cliff), (actual.bumper.into(), actual.cliff.into()));
+            assert_eq!(
+                (row.bumper, row.cliff),
+                (actual.bumper.into(), actual.cliff.into())
+            );
             assert_eq!((row.raw_gyro, row.raw_accel), actual.imu.unwrap().raw);
             assert_eq!(row.imu_hz, 1000);
-            assert_eq!(row.flags, 0xf00 | latest_io::SIL | latest_io::IMU_VALID | true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING);
+            assert_eq!(
+                row.flags,
+                0xf00
+                    | latest_io::SIL
+                    | latest_io::IMU_VALID
+                    | true_pose::FLAG_HEAD
+                    | true_pose::FLAG_SPINNING
+            );
             assert!((row.rpm - 300.).abs() < 1e-9);
         }
         assert_eq!((row.sequence, row.epoch), (sequence, 0));
@@ -121,8 +179,13 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
     start_viewer(&mut quiet, &Default::default(), true);
     let Reply::Step(step) = quiet.handle(Request::Step {
         supply_v: None,
-        now: 21 * SPAN, duty: [0.; 2], brushes: [false; 2], fan: false,
-    }) else { panic!() };
+        now: 21 * SPAN,
+        duty: [0.; 2],
+        brushes: [false; 2],
+        fan: false,
+    }) else {
+        panic!()
+    };
     assert!(step.live.is_some());
     assert_eq!(readouts.live.read(), None);
 }
@@ -190,7 +253,14 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         if viewed {
             start_viewer(&mut w, &readouts, false);
         }
-        w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0, start: None } });
+        w.handle(Request::SetTable {
+            at: 0,
+            table: lidar::Table {
+                driven: true,
+                rpm: 300.0,
+                start: None,
+            },
+        });
         let mut replies = Vec::new();
         // Only the viewed run is handed a viewer's row.
         let unviewed = |mut tick: TickReply| {
@@ -201,7 +271,9 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
             let now = k * SPAN;
             replies.push(unviewed(w.tick(now, [0.25, 0.52], [false; 2], false, true)));
         }
-        let Reply::Snapshot(s) = w.handle(Request::LidarFlushSnapshot(160 * SPAN)) else { panic!() };
+        let Reply::Snapshot(s) = w.handle(Request::LidarFlushSnapshot(160 * SPAN)) else {
+            panic!()
+        };
         replies.push(format!("{s:?}"));
         replies
     };
@@ -211,9 +283,12 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         let reader = scope.spawn(|| {
             let mut count = 0;
             loop {
-                count += readouts.history.read(0, u64::MAX, 1, |_, t| {
-                    assert_eq!(t.ticks, (t.sequence - 1) * SPAN);
-                }).0;
+                count += readouts
+                    .history
+                    .read(0, u64::MAX, 1, |_, t| {
+                        assert_eq!(t.ticks, (t.sequence - 1) * SPAN);
+                    })
+                    .0;
                 if done.load(Ordering::Acquire) {
                     return count;
                 }

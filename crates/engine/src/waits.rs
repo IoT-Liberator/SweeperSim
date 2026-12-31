@@ -28,7 +28,9 @@ pub fn set_wait_limit(limit: Duration) {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// What the monitor last saw of a call.
@@ -96,13 +98,19 @@ impl Watch {
         for call in self.calls() {
             let count = call.count.load(Ordering::Acquire);
             let mut seen = lock(&call.seen);
-            let lasted = seen.since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+            let lasted = seen
+                .since
+                .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
             let (what, seconds) = (call.what.as_str(), lasted.as_secs());
             if count != seen.count {
                 if seen.told {
                     said.push(Message::WaitBack { what, seconds }.text());
                 }
-                *seen = Seen { count, since: Some(now), told: false };
+                *seen = Seen {
+                    count,
+                    since: Some(now),
+                    told: false,
+                };
             } else if count % 2 == 1 && !seen.told && lasted >= limit() {
                 seen.told = true;
                 said.push(Message::WaitOverdue { what, seconds }.text());
@@ -115,7 +123,13 @@ impl Watch {
     pub(crate) fn overdue(&self) -> Option<String> {
         let call = self.calls().into_iter().find(|call| call.overdue())?;
         let what = call.what.as_str();
-        Some(Message::WaitOverdue { what, seconds: limit().as_secs() }.text())
+        Some(
+            Message::WaitOverdue {
+                what,
+                seconds: limit().as_secs(),
+            }
+            .text(),
+        )
     }
 
     /// Stop waiting for what is overdue: a worker is ended, and the run's error
@@ -123,7 +137,10 @@ impl Watch {
     pub(crate) fn give_up(&self) -> Option<String> {
         let calls = self.calls();
         let overdue: Vec<_> = calls.iter().filter(|call| call.overdue()).collect();
-        let why = Message::WaitGivenUp { what: &overdue.first()?.what }.text();
+        let why = Message::WaitGivenUp {
+            what: &overdue.first()?.what,
+        }
+        .text();
         *lock(&self.given_up) = Some(why.clone());
         for call in overdue {
             call.give_up.store(true, Ordering::Relaxed);
@@ -156,7 +173,12 @@ pub(crate) fn follow(watch: Option<Arc<Watch>>) {
 
 /// A new thing to call into, watched by the session of this thread, if any.
 pub(crate) fn call(what: String) -> Arc<Call> {
-    let call = Arc::new(Call { what, count: AtomicU64::new(0), give_up: Arc::default(), seen: Mutex::default() });
+    let call = Arc::new(Call {
+        what,
+        count: AtomicU64::new(0),
+        give_up: Arc::default(),
+        seen: Mutex::default(),
+    });
     if let Some(watch) = current() {
         lock(&watch.calls).push(Arc::downgrade(&call));
     }
@@ -180,7 +202,10 @@ mod tests {
         assert_eq!(watch.look(later(11)).len(), 1);
         assert!(watch.look(later(30)).is_empty(), "once");
         assert!(watch.overdue().unwrap().contains("The thing"));
-        assert!(!call.give_up().load(Ordering::Relaxed), "nothing is ended for being slow");
+        assert!(
+            !call.give_up().load(Ordering::Relaxed),
+            "nothing is ended for being slow"
+        );
         drop(waiting);
         assert!(watch.overdue().is_none());
         let back = watch.look(later(31));

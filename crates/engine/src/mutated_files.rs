@@ -15,7 +15,8 @@ fn tree() -> PathBuf {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("sweepersim-mutated-{name}-{}", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("sweepersim-mutated-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&path).unwrap();
     path
 }
@@ -72,14 +73,21 @@ fn changed_floor_mesh_surface_and_soft_bodies() {
 
 #[test]
 fn changed_robot_descriptions() {
-    let robots = ["robots/s50/robot.sdf", "robots/k10-plus/robot.sdf", "examples/box-robot/robot.sdf"];
+    let robots = [
+        "robots/s50/robot.sdf",
+        "robots/k10-plus/robot.sdf",
+        "examples/box-robot/robot.sdf",
+    ];
     let robots = robots.map(|path| std::fs::read(tree().join(path)).unwrap());
     let good: Vec<&[u8]> = robots.iter().map(Vec::as_slice).collect();
     Fuzz::new("robot SDF").inputs(1500).run(&good, |input| {
         let text = text(input);
         let _ = Robot::parse(&text);
         if let Ok(document) = roxmltree::Document::parse(&text) {
-            let model = document.root_element().children().find(|n| n.has_tag_name("model"));
+            let model = document
+                .root_element()
+                .children()
+                .find(|n| n.has_tag_name("model"));
             model.map(crate::description::format::unread);
         }
     });
@@ -92,12 +100,19 @@ fn changed_station_descriptions() {
     let good: Vec<&[u8]> = stations.iter().map(Vec::as_slice).collect();
     let file = folder("station").join("dock.sdf");
     let spec = crate::scene::geometry_files::GroundSpec {
-        dock: Some(crate::dock::Placement { file: file.clone(), at: [1.0, 1.0, 0.0] }),
+        dock: Some(crate::dock::Placement {
+            file: file.clone(),
+            at: [1.0, 1.0, 0.0],
+        }),
         ..Default::default()
     };
     Fuzz::new("station SDF").inputs(1000).run(&good, |input| {
         std::fs::write(&file, input).unwrap();
-        let _ = crate::dock::Dock::load_for(&spec, rapier3d_f64::prelude::Pose::IDENTITY, crate::description::s50());
+        let _ = crate::dock::Dock::load_for(
+            &spec,
+            rapier3d_f64::prelude::Pose::IDENTITY,
+            crate::description::s50(),
+        );
     });
 }
 
@@ -107,7 +122,11 @@ fn png() -> Vec<u8> {
     let mut encoder = png::Encoder::new(&mut file, 2, 2);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header().unwrap().write_image_data(&[200; 16]).unwrap();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[200; 16])
+        .unwrap();
     file
 }
 
@@ -118,7 +137,11 @@ fn changed_drawings() {
     let manifest = manifest.replacen("\"texture\": null", "\"texture\": \"diffuse-0.png\"", 1);
     let data = std::fs::read(drawing.join("mesh.bin")).unwrap();
     let folder = folder("drawing");
-    let files = [("scene.json", manifest.into_bytes()), ("mesh.bin", data), ("diffuse-0.png", png())];
+    let files = [
+        ("scene.json", manifest.into_bytes()),
+        ("mesh.bin", data),
+        ("diffuse-0.png", png()),
+    ];
     for (name, good) in &files {
         std::fs::write(folder.join(name), good).unwrap();
     }

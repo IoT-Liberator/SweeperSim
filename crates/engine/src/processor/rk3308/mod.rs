@@ -8,7 +8,6 @@
 //! was opened with. A pad, PWM channel or port is read from the first slice
 //! after its point was asked for.
 
-use sweepersim_error::Error;
 use super::worker_client::{Client, Start};
 use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
@@ -16,20 +15,28 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use sweepersim_chip_rockchip_rk3308::{
-    self as chip, ADC_POINTS, CIRCUIT_POINTS, CIRCUIT_STRIDE, PWM_POINTS, SERIAL_POINTS, WAITING_POINTS,
+    self as chip, ADC_POINTS, CIRCUIT_POINTS, CIRCUIT_STRIDE, PWM_POINTS, SERIAL_POINTS,
+    WAITING_POINTS,
 };
+use sweepersim_error::Error;
 use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{power, QuantumRequest, ShortValue, QUANTUM_SETS, WATCHED_POINTS};
+use sweepersim_worker_link::proto::{
+    power, QuantumRequest, ShortValue, QUANTUM_SETS, WATCHED_POINTS,
+};
 use sweepersim_worker_link::ring::{GUEST_POWER, UART_TX};
-use sweepersim_worker_link::RamWords;
 use sweepersim_worker_link::Profile;
+use sweepersim_worker_link::RamWords;
 
 /// The counter the worker's protocol counts in.
 const CLOCK: tick::Clock = tick::Clock::new(24_000_000);
 
 /// Where the worker is.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, Error> {
-    super::worker_client::locate("sweepersim-hypervisor-worker", explicit, "SWEEPERSIM_HYPERVISOR_WORKER")
+    super::worker_client::locate(
+        "sweepersim-hypervisor-worker",
+        explicit,
+        "SWEEPERSIM_HYPERVISOR_WORKER",
+    )
 }
 
 /// The board and what it boots.
@@ -55,7 +62,8 @@ impl Config {
     fn board(&self) -> Result<String, Error> {
         let file = |key: &str, path: &Path| {
             let text = path.to_str().filter(|text| !text.contains('\n'));
-            text.map(|text| format!("{key} {text}\n")).ok_or_else(|| Error::fault(format!("the {key}'s path is not one line of text")))
+            text.map(|text| format!("{key} {text}\n"))
+                .ok_or_else(|| Error::fault(format!("the {key}'s path is not one line of text")))
         };
         let mut board = String::new();
         if let Some((kernel, tree)) = &self.kernel {
@@ -125,7 +133,9 @@ impl Rk3308 {
     fn circuit_point(&self, name: &str) -> Option<u32> {
         let (part, quantity) = name.split_once('.')?;
         let at = self.circuits.iter().position(|c| c.name == part)?;
-        let nth = sweepersim_parts::quantities(&self.circuits[at].part).iter().position(|q| *q == quantity)?;
+        let nth = sweepersim_parts::quantities(&self.circuits[at].part)
+            .iter()
+            .position(|q| *q == quantity)?;
         Some(CIRCUIT_POINTS + at as u32 * CIRCUIT_STRIDE + nth as u32)
     }
 
@@ -134,7 +144,9 @@ impl Rk3308 {
         for &point in points {
             if !asked.contains(&point) {
                 if asked.len() == WATCHED_POINTS {
-                    return Err(Error::fault(format!("the RK3308 is read at {WATCHED_POINTS} points at most")));
+                    return Err(Error::fault(format!(
+                        "the RK3308 is read at {WATCHED_POINTS} points at most"
+                    )));
                 }
                 asked.push(point);
             }
@@ -143,7 +155,11 @@ impl Rk3308 {
     }
 
     fn port(point: Point) -> Option<u8> {
-        point.0.checked_sub(SERIAL_POINTS).filter(|&n| n < chip::SERIAL_PORTS).map(|n| n as u8)
+        point
+            .0
+            .checked_sub(SERIAL_POINTS)
+            .filter(|&n| n < chip::SERIAL_PORTS)
+            .map(|n| n as u8)
     }
 }
 
@@ -186,7 +202,10 @@ impl Processor for Rk3308 {
         let mut request = QuantumRequest {
             // A time between two of the chip's cycles is reached by the next
             // one: a step of none would not move a guest of one core.
-            step: CLOCK.cycles(until - self.base).saturating_sub(self.client.status.ticks).max(u64::from(until > self.now())),
+            step: CLOCK
+                .cycles(until - self.base)
+                .saturating_sub(self.client.status.ticks)
+                .max(u64::from(until > self.now())),
             wake_limit: self.end,
             ..QuantumRequest::default()
         };
@@ -209,10 +228,18 @@ impl Processor for Rk3308 {
                 UART_TX => {
                     let port = Point(SERIAL_POINTS + u32::from(event.port));
                     let at = (self.base + CLOCK.tick(event.tick)).min(now);
-                    out.push(Happened::Byte { at, port, byte: event.value as u8 });
+                    out.push(Happened::Byte {
+                        at,
+                        port,
+                        byte: event.value as u8,
+                    });
                 }
                 GUEST_POWER => {
-                    let action = if event.port == power::RESET { "reset" } else { "power-off" };
+                    let action = if event.port == power::RESET {
+                        "reset"
+                    } else {
+                        "power-off"
+                    };
                     out.push(Happened::Notice {
                         line: format!("GUEST_POWER action={action} stopping"),
                         ends: Some(format!("guest requested {action}")),
@@ -263,14 +290,17 @@ impl Processor for Rk3308 {
     }
 
     fn send(&mut self, port: Point, byte: u8) -> Result<bool, Error> {
-        let port = Self::port(port).ok_or_else(|| Error::fault("not a serial port of the RK3308"))?;
+        let port =
+            Self::port(port).ok_or_else(|| Error::fault("not a serial port of the RK3308"))?;
         // The FIFO takes a byte whether or not the program listens yet.
         self.client.queue_rx(port, byte);
         Ok(true)
     }
 
     fn waiting(&self, port: Point) -> usize {
-        let Some(port) = Self::port(port) else { return 0 };
+        let Some(port) = Self::port(port) else {
+            return 0;
+        };
         let held = match self.client.value(WAITING_POINTS + u32::from(port)) {
             Value::Numbers(count) => count.first().map_or(0, |&n| n as usize),
             _ => 0,
@@ -283,7 +313,10 @@ impl Processor for Rk3308 {
     }
 
     fn registers(&self) -> Vec<(&'static str, u64)> {
-        vec![("pc", self.client.status.pc), ("pstate", self.client.status.cpsr)]
+        vec![
+            ("pc", self.client.status.pc),
+            ("pstate", self.client.status.cpsr),
+        ]
     }
 
     fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, Error> {
@@ -297,7 +330,10 @@ impl Processor for Rk3308 {
     }
 
     fn report(&self) -> HostCost {
-        HostCost { describe: self.client.describe(), ..self.client.stats.clone() }
+        HostCost {
+            describe: self.client.describe(),
+            ..self.client.stats.clone()
+        }
     }
 }
 

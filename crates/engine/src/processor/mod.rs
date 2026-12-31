@@ -9,9 +9,9 @@ use sweepersim_error::Error;
 pub(crate) mod allwinner_r16;
 pub(crate) mod rk3308;
 pub(crate) mod stm32f103;
-pub(crate) mod worker_client;
 #[cfg(test)]
 pub(crate) mod tests;
+pub(crate) mod worker_client;
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -92,11 +92,21 @@ pub(crate) enum Happened {
     Byte { at: u64, port: Point, byte: u8 },
     /// Words exchanged with a device on a synchronous bus of the chip.
     /// `since_reset`: ticks from the chip's latest reset to the exchange.
-    Transfer { since_reset: u64, bus: u8, sent: Vec<u8>, received: Vec<u8> },
+    Transfer {
+        since_reset: u64,
+        bus: u8,
+        sent: Vec<u8>,
+        received: Vec<u8>,
+    },
     /// A pin changed, or a value of a circuit, at a moment within the slice.
     Pin { at: u64, pin: Point, value: Value },
     /// A step of a transfer that a bus controller completed, for observers.
-    BusState { at: u64, bus: u8, status: u8, byte: u8 },
+    BusState {
+        at: u64,
+        bus: u8,
+        status: u8,
+        byte: u8,
+    },
     /// Something the chip says about itself. `ends`: why the run cannot go on.
     Notice { line: String, ends: Option<String> },
     /// Library firmware says that it has started.
@@ -190,7 +200,10 @@ pub(crate) trait Processor {
 pub(crate) enum Inspect {
     Registers,
     /// Flash, RAM or peripheral registers, as [`Processor::read`] reads them.
-    Memory { from: u64, bytes: u32 },
+    Memory {
+        from: u64,
+        bytes: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

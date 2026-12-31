@@ -4,7 +4,6 @@
 //! mesh may come from anybody: its sizes are limited before anything is read or
 //! allocated, and what the apps receive needs no further checks.
 
-use sweepersim_error::Error;
 use crate::messages::Message;
 use crate::session::Removable;
 use serde::{Deserialize, Serialize};
@@ -12,11 +11,28 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use sweepersim_error::Error;
 
 /// The bones a part may move with, in the order of `view-rig.h`.
 pub const BONES: [&str; 18] = [
-    "Case", "Bumper", "Cap", "Scanner", "Beam", "Left", "Right", "Fork", "Roller", "Main", "SideA", "SideB", "Dock",
-    "Ground", "StationGround", "Indicator", "ArmL", "ArmR",
+    "Case",
+    "Bumper",
+    "Cap",
+    "Scanner",
+    "Beam",
+    "Left",
+    "Right",
+    "Fork",
+    "Roller",
+    "Main",
+    "SideA",
+    "SideB",
+    "Dock",
+    "Ground",
+    "StationGround",
+    "Indicator",
+    "ArmL",
+    "ArmR",
 ];
 
 /// The largest `scene.json`, bytes.
@@ -88,7 +104,8 @@ impl Part {
     /// Whether the part is drawn while the removable parts are on the robot as
     /// `fitted` says, in the order of [`Removable::ALL`].
     pub fn drawn(&self, fitted: [bool; 3]) -> bool {
-        self.condition.is_none_or(|(part, on)| fitted[part as usize] == on)
+        self.condition
+            .is_none_or(|(part, on)| fitted[part as usize] == on)
     }
 }
 
@@ -141,18 +158,30 @@ pub struct Mesh {
 fn bytes(path: &Path, limit: u64) -> Result<Vec<u8>, Error> {
     let file = path.display().to_string();
     let unreadable = |why: std::io::Error| {
-        let sentence = Message::MeshUnreadable { file: &file, why: &why.to_string() }.text();
+        let sentence = Message::MeshUnreadable {
+            file: &file,
+            why: &why.to_string(),
+        }
+        .text();
         Error::io(sentence, why)
     };
     // Looked at before it is opened: opening a pipe would wait for its writer.
     let found = fs::metadata(path).map_err(unreadable)?;
     if !found.is_file() || found.len() > limit {
-        return Err(Error::damaged(Message::MeshTooLarge { file: &file, limit }.text()));
+        return Err(Error::damaged(
+            Message::MeshTooLarge { file: &file, limit }.text(),
+        ));
     }
     let mut data = Vec::with_capacity(found.len() as usize);
-    fs::File::open(path).map_err(unreadable)?.take(limit + 1).read_to_end(&mut data).map_err(unreadable)?;
+    fs::File::open(path)
+        .map_err(unreadable)?
+        .take(limit + 1)
+        .read_to_end(&mut data)
+        .map_err(unreadable)?;
     if data.len() as u64 > limit {
-        return Err(Error::damaged(Message::MeshTooLarge { file: &file, limit }.text()));
+        return Err(Error::damaged(
+            Message::MeshTooLarge { file: &file, limit }.text(),
+        ));
     }
     Ok(data)
 }
@@ -160,27 +189,62 @@ fn bytes(path: &Path, limit: u64) -> Result<Vec<u8>, Error> {
 fn png(path: PathBuf, pixels_left: u64) -> Result<Image, Error> {
     let name = path.display().to_string();
     let file = bytes(&path, TEXTURE_FILE_BYTES)?;
-    let unreadable = |why: png::DecodingError| Error::damaged(Message::MeshUnreadable { file: &name, why: &why.to_string() }.text()).caused_by(why);
-    let mut decoder = png::Decoder::new_with_limits(file.as_slice(), png::Limits { bytes: TEXTURE_FILE_BYTES as usize });
+    let unreadable = |why: png::DecodingError| {
+        Error::damaged(
+            Message::MeshUnreadable {
+                file: &name,
+                why: &why.to_string(),
+            }
+            .text(),
+        )
+        .caused_by(why)
+    };
+    let mut decoder = png::Decoder::new_with_limits(
+        file.as_slice(),
+        png::Limits {
+            bytes: TEXTURE_FILE_BYTES as usize,
+        },
+    );
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(unreadable)?;
     // The header's size, before a buffer of it is made.
     let (width, height) = reader.info().size();
-    if width > TEXTURE_SIDE || height > TEXTURE_SIDE || u64::from(width) * u64::from(height) > pixels_left {
-        return Err(Error::damaged(Message::MeshTextureSize { file: &name }.text()));
+    if width > TEXTURE_SIDE
+        || height > TEXTURE_SIDE
+        || u64::from(width) * u64::from(height) > pixels_left
+    {
+        return Err(Error::damaged(
+            Message::MeshTextureSize { file: &name }.text(),
+        ));
     }
     let mut data = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut data).map_err(unreadable)?;
     data.truncate(info.buffer_size());
     let pixels = match info.color_type {
         png::ColorType::Rgba => data,
-        png::ColorType::Rgb => data.chunks_exact(3).flat_map(|v| [v[0], v[1], v[2], 255]).collect(),
+        png::ColorType::Rgb => data
+            .chunks_exact(3)
+            .flat_map(|v| [v[0], v[1], v[2], 255])
+            .collect(),
         png::ColorType::Grayscale => data.iter().flat_map(|v| [*v, *v, *v, 255]).collect(),
-        png::ColorType::GrayscaleAlpha => data.chunks_exact(2).flat_map(|v| [v[0], v[0], v[0], v[1]]).collect(),
-        png::ColorType::Indexed => return Err(Error::damaged(Message::MeshTextureKind { file: &name }.text())),
+        png::ColorType::GrayscaleAlpha => data
+            .chunks_exact(2)
+            .flat_map(|v| [v[0], v[0], v[0], v[1]])
+            .collect(),
+        png::ColorType::Indexed => {
+            return Err(Error::damaged(
+                Message::MeshTextureKind { file: &name }.text(),
+            ))
+        }
     };
     drop(reader);
-    Ok(Image { path, width, height, pixels, file })
+    Ok(Image {
+        path,
+        width,
+        height,
+        pixels,
+        file,
+    })
 }
 
 /// The first number of the manifest that is not where it must be.
@@ -194,7 +258,10 @@ fn out_of_range(manifest: &Manifest) -> Option<&'static str> {
             ("emission", unit(&m.emission)),
             ("metalness", unit(&[m.metalness])),
             ("roughness", unit(&[m.roughness])),
-            ("specular, reflection, softbox", look.iter().flatten().all(|v| (0.0..=1.0).contains(v))),
+            (
+                "specular, reflection, softbox",
+                look.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
+            ),
             ("lamp", m.lamp.map_or(true, |v| unit(&v))),
         ];
         if let Some((field, _)) = checks.iter().find(|c| !c.1) {
@@ -203,9 +270,14 @@ fn out_of_range(manifest: &Manifest) -> Option<&'static str> {
     }
     if !manifest.pivots.values().all(|p| near(p)) {
         Some("pivots")
-    } else if !manifest.plate.map_or(true, |p| near(&p.center) && near(&p.size) && p.size.iter().all(|&v| v > 0.0)) {
+    } else if !manifest.plate.map_or(true, |p| {
+        near(&p.center) && near(&p.size) && p.size.iter().all(|&v| v > 0.0)
+    }) {
         Some("plate")
-    } else if !manifest.backdrop.map_or(true, |b| b.iter().all(|c| unit(c))) {
+    } else if !manifest
+        .backdrop
+        .map_or(true, |b| b.iter().all(|c| unit(c)))
+    {
         Some("backdrop")
     } else {
         None
@@ -217,7 +289,12 @@ impl Mesh {
     /// removable parts `removable`.
     pub fn read(folder: &Path, robot: u32, removable: &[Removable]) -> Result<Self, Error> {
         let manifest_file = folder.join("scene.json");
-        let manifest = Self::manifest(&manifest_file, &bytes(&manifest_file, MANIFEST_BYTES)?, robot, removable)?;
+        let manifest = Self::manifest(
+            &manifest_file,
+            &bytes(&manifest_file, MANIFEST_BYTES)?,
+            robot,
+            removable,
+        )?;
         let data_file = folder.join("mesh.bin");
         let wants = 32 * manifest.vertex_count as u64 + 4 * manifest.index_count as u64;
         let data = bytes(&data_file, wants)?;
@@ -228,21 +305,41 @@ impl Mesh {
     /// one would hold.
     pub(crate) fn made(manifest: &[u8], data: Vec<u8>, robot: u32) -> Result<Self, Error> {
         let name = Path::new("");
-        Self::checked(Self::manifest(name, manifest, robot, &[])?, data, name, name)
+        Self::checked(
+            Self::manifest(name, manifest, robot, &[])?,
+            data,
+            name,
+            name,
+        )
     }
 
     /// The manifest, with everything checked that does not need the data.
-    fn manifest(path: &Path, text: &[u8], robot: u32, removable: &[Removable]) -> Result<Manifest, Error> {
+    fn manifest(
+        path: &Path,
+        text: &[u8],
+        robot: u32,
+        removable: &[Removable],
+    ) -> Result<Manifest, Error> {
         let file = path.display().to_string();
         let file = file.as_str();
-        let mut manifest: Manifest = serde_json::from_slice(text)
-            .map_err(|why| Error::damaged(Message::MeshUnreadable { file, why: &why.to_string() }.text()).caused_by(why))?;
+        let mut manifest: Manifest = serde_json::from_slice(text).map_err(|why| {
+            Error::damaged(
+                Message::MeshUnreadable {
+                    file,
+                    why: &why.to_string(),
+                }
+                .text(),
+            )
+            .caused_by(why)
+        })?;
         if manifest.version != 1 {
             return Err(Error::newer(Message::MeshVersion { file }.text()));
         }
         if manifest.id != robot {
             let (id, own) = (u64::from(manifest.id), u64::from(robot));
-            return Err(Error::damaged(Message::MeshOtherRobot { file, id, own }.text()));
+            return Err(Error::damaged(
+                Message::MeshOtherRobot { file, id, own }.text(),
+            ));
         }
         let (vertices, indices) = (manifest.vertex_count, manifest.index_count);
         if vertices == 0 || vertices > VERTICES || indices == 0 || indices > INDICES {
@@ -254,17 +351,26 @@ impl Mesh {
         let mut covered = 0;
         for part in &mut manifest.parts {
             let bone = part.bone.as_str();
-            part.joint = BONES.iter().position(|b| *b == bone).ok_or_else(|| Error::damaged(Message::MeshBone { file, bone }.text()))?;
+            part.joint = BONES
+                .iter()
+                .position(|b| *b == bone)
+                .ok_or_else(|| Error::damaged(Message::MeshBone { file, bone }.text()))?;
             if !manifest.pivots.contains_key(bone) {
                 return Err(Error::damaged(Message::MeshPivot { file, bone }.text()));
             }
             let condition = match (&part.with, &part.without) {
-                (Some(_), Some(_)) => return Err(Error::damaged(Message::MeshWithAndWithout { file }.text())),
-                (with, without) => with.as_ref().map(|id| (id, true)).or(without.as_ref().map(|id| (id, false))),
+                (Some(_), Some(_)) => {
+                    return Err(Error::damaged(Message::MeshWithAndWithout { file }.text()))
+                }
+                (with, without) => with
+                    .as_ref()
+                    .map(|id| (id, true))
+                    .or(without.as_ref().map(|id| (id, false))),
             };
             if let Some((id, on)) = condition {
                 let found = removable.iter().find(|r| r.id() == id);
-                let &found = found.ok_or_else(|| Error::damaged(Message::MeshRemovable { file, id }.text()))?;
+                let &found = found
+                    .ok_or_else(|| Error::damaged(Message::MeshRemovable { file, id }.text()))?;
                 part.condition = Some((found, on));
             }
             if part.material >= manifest.materials.len() {
@@ -285,27 +391,49 @@ impl Mesh {
         Ok(manifest)
     }
 
-    fn checked(manifest: Manifest, data: Vec<u8>, path: &Path, folder: &Path) -> Result<Self, Error> {
+    fn checked(
+        manifest: Manifest,
+        data: Vec<u8>,
+        path: &Path,
+        folder: &Path,
+    ) -> Result<Self, Error> {
         let file = path.display().to_string();
         let file = file.as_str();
         let vertices = manifest.vertex_count;
         let wants = 32 * vertices as u64 + 4 * manifest.index_count as u64;
         if data.len() as u64 != wants {
-            return Err(Error::damaged(Message::MeshLength { file, has: data.len() as u64, wants }.text()));
+            return Err(Error::damaged(
+                Message::MeshLength {
+                    file,
+                    has: data.len() as u64,
+                    wants,
+                }
+                .text(),
+            ));
         }
         let (positions, indices) = data.split_at(32 * vertices);
         let word = |b: &[u8]| [b[0], b[1], b[2], b[3]];
-        if indices.chunks_exact(4).any(|b| u32::from_le_bytes(word(b)) as usize >= vertices)
-            || positions.chunks_exact(4).any(|b| !f32::from_le_bytes(word(b)).is_finite())
+        if indices
+            .chunks_exact(4)
+            .any(|b| u32::from_le_bytes(word(b)) as usize >= vertices)
+            || positions
+                .chunks_exact(4)
+                .any(|b| !f32::from_le_bytes(word(b)).is_finite())
         {
             return Err(Error::damaged(Message::MeshVertex { file }.text()));
         }
         let mut textures = BTreeMap::new();
         let mut pixels_left = TEXTURE_PIXELS;
         for material in &manifest.materials {
-            let Some(name) = material.texture.as_deref() else { continue };
-            if Path::new(name).file_name().and_then(|v| v.to_str()) != Some(name) || !name.ends_with(".png") {
-                return Err(Error::damaged(Message::MeshTextureName { file, name }.text()));
+            let Some(name) = material.texture.as_deref() else {
+                continue;
+            };
+            if Path::new(name).file_name().and_then(|v| v.to_str()) != Some(name)
+                || !name.ends_with(".png")
+            {
+                return Err(Error::damaged(
+                    Message::MeshTextureName { file, name }.text(),
+                ));
             }
             if !textures.contains_key(name) {
                 textures.insert(name.to_string(), png(folder.join(name), pixels_left)?);
@@ -313,11 +441,20 @@ impl Mesh {
             // Counted for every material: an app may hold a copy for each.
             let image: &Image = &textures[name];
             let size = u64::from(image.width) * u64::from(image.height);
-            pixels_left = pixels_left
-                .checked_sub(size)
-                .ok_or_else(|| Error::damaged(Message::MeshTextureSize { file: &image.path.display().to_string() }.text()))?;
+            pixels_left = pixels_left.checked_sub(size).ok_or_else(|| {
+                Error::damaged(
+                    Message::MeshTextureSize {
+                        file: &image.path.display().to_string(),
+                    }
+                    .text(),
+                )
+            })?;
         }
-        Ok(Self { manifest, data, textures })
+        Ok(Self {
+            manifest,
+            data,
+            textures,
+        })
     }
 
     pub fn vertices(&self) -> &[u8] {

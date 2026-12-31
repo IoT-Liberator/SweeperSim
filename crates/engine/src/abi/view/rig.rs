@@ -2,7 +2,10 @@
 //! Stateless, additive view ABI. All model/presentation transforms use neutral
 //! world-space vertices in millimetres. Layout and camera belong to the caller.
 use crate::host::PhysicsRow;
-use crate::observe::{physics_history::{self as history, PhysicsV1, SIZE}, true_pose};
+use crate::observe::{
+    physics_history::{self as history, PhysicsV1, SIZE},
+    true_pose,
+};
 use rapier3d_f64::glamx::{DMat4 as Mat, DVec3 as Vec3};
 use std::f64::consts::PI;
 
@@ -64,9 +67,17 @@ fn pose(f: &PhysicsV1, pivots: &Pivots, main: f64, side: f64) -> Output {
     m[Case as usize] = body;
     m[Indicator as usize] = body;
     m[Bumper as usize] = body * translate(Vec3::X * (1000. * f.bumper));
-    let cap = if f.flags & history::CAP != 0 { f.cap } else { 0. };
+    let cap = if f.flags & history::CAP != 0 {
+        f.cap
+    } else {
+        0.
+    };
     m[Cap as usize] = body * translate(Vec3::Z * (1000. * cap));
-    let head = if f.flags & true_pose::FLAG_HEAD != 0 { f.head } else { 0. };
+    let head = if f.flags & true_pose::FLAG_HEAD != 0 {
+        f.head
+    } else {
+        0.
+    };
     m[Scanner as usize] = body * pivot(Scanner, Mat::from_rotation_z(head));
     m[Beam as usize] = m[Scanner as usize];
     for (i, arm, wheel) in [(0, ArmL, Left), (1, ArmR, Right)] {
@@ -75,7 +86,11 @@ fn pose(f: &PhysicsV1, pivots: &Pivots, main: f64, side: f64) -> Output {
         m[wheel as usize] = hub * pivot(wheel, Mat::from_rotation_y(f.angle[i]));
     }
     let fork = body * pivot(Fork, Mat::from_rotation_z(f.swivel));
-    let roll = if f.flags & history::ROLLER != 0 { f.roller } else { 0. };
+    let roll = if f.flags & history::ROLLER != 0 {
+        f.roller
+    } else {
+        0.
+    };
     m[Fork as usize] = fork;
     m[Roller as usize] = fork * pivot(Roller, Mat::from_rotation_y(roll));
     m[Main as usize] = body * pivot(Main, Mat::from_rotation_y(main));
@@ -89,7 +104,14 @@ fn pose(f: &PhysicsV1, pivots: &Pivots, main: f64, side: f64) -> Output {
 
 /// The joints of `model` as `frame` has them, and whether its scanner's lamp
 /// is lit; identity without a frame of that model.
-fn posed(model: u32, frame: Option<&PhysicsV1>, live: bool, pivots: &Pivots, main: f64, side: f64) -> Option<(Output, bool)> {
+fn posed(
+    model: u32,
+    frame: Option<&PhysicsV1>,
+    live: bool,
+    pivots: &Pivots,
+    main: f64,
+    side: f64,
+) -> Option<(Output, bool)> {
     let mut light = false;
     let mut matrices = [Mat::IDENTITY.as_mat4().to_cols_array(); COUNT];
     if let Some(f) = frame {
@@ -100,10 +122,17 @@ fn posed(model: u32, frame: Option<&PhysicsV1>, live: bool, pivots: &Pivots, mai
             matrices = pose(f, pivots, main, side);
             // The lamp is on the LiDAR turret.
             let lamp = sweepersim_robot_catalog::by_id(model).is_none_or(|r| r.turret);
-            light = live && lamp && f.flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING) == true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING;
+            light = live
+                && lamp
+                && f.flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING)
+                    == true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING;
         }
     }
-    matrices.iter().flatten().all(|v| v.is_finite()).then_some((matrices, light))
+    matrices
+        .iter()
+        .flatten()
+        .all(|v| v.is_finite())
+        .then_some((matrices, light))
 }
 
 /// The joints of `model` in its own millimetres as the step `frame` has them,
@@ -121,7 +150,14 @@ pub fn rig_pose(
     if !main.is_finite() || !side.is_finite() {
         return None;
     }
-    posed(model, Some(&PhysicsV1::from(frame)), live, pivots, main, side)
+    posed(
+        model,
+        Some(&PhysicsV1::from(frame)),
+        live,
+        pivots,
+        main,
+        side,
+    )
 }
 
 /// Returns 1 when Beam/Indicator should light, 0 otherwise, or -1 on invalid
@@ -173,7 +209,9 @@ pub unsafe extern "C" fn sweepersim_native_view_rig_v1(
         // SAFETY: the header says a row of this version and size, all numbers.
         f = Some(unsafe { frame.read_unaligned() });
     }
-    let Some((matrices, light)) = posed(model, f.as_ref(), live == 1, &p, main, side) else { return -1 };
+    let Some((matrices, light)) = posed(model, f.as_ref(), live == 1, &p, main, side) else {
+        return -1;
+    };
     // SAFETY: `out` is not null and holds `capacity >= COUNT` matrices.
     unsafe { out.cast::<Output>().write_unaligned(matrices) };
     i32::from(light)

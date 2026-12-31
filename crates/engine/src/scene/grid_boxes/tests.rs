@@ -310,8 +310,7 @@ fn check_edge(edge: [f64; 4], slack: Option<f64>) -> Scene {
         let y = (cy + (rng.unit() * 2.0 - 1.0) * reach).clamp(0.06, 1.94);
         let want = unsupported(edge, x, y);
         inside += want as usize;
-        let got =
-            matches!(scene.surface_at(x, y), Some((top, Kind::Pit)) if top == -o.pit_depth);
+        let got = matches!(scene.surface_at(x, y), Some((top, Kind::Pit)) if top == -o.pit_depth);
         if want != got {
             let slack = slack.unwrap_or_else(|| panic!("mismatch at {x},{y}"));
             let s = ((x - ax) * u + (y - ay) * v) / len;
@@ -399,14 +398,20 @@ fn open_floor_has_the_pit_exactly_where_the_edge_leaves_no_floor() {
         [1.0, 0.6, 1.0 + 1.2 * 0.94, 0.6 + 1.2 * 0.342],
         [2.4, 1.4, 2.4 - 0.5, 1.4 - 0.9],
     ] {
-        let scene = Scene { slabs: open_floor(edge, o).unwrap() };
+        let scene = Scene {
+            slabs: open_floor(edge, o).unwrap(),
+        };
         assert_eq!(scene.slabs.len(), 5);
         let mut inside = 0;
         for _ in 0..2000 {
             let (x, y) = (rng.unit() * 3.0, rng.unit() * 2.0);
             let pit = unsupported(edge, x, y);
             inside += pit as usize;
-            let want = if pit { (-o.pit_depth, Kind::Pit) } else { (0.0, Kind::Floor { zone: 0 }) };
+            let want = if pit {
+                (-o.pit_depth, Kind::Pit)
+            } else {
+                (0.0, Kind::Floor { zone: 0 })
+            };
             let (top, kind) = scene.surface_at(x, y).unwrap();
             assert_eq!(kind, want.1, "at {x},{y}");
             assert!((top - want.0).abs() < 1e-12);
@@ -414,7 +419,10 @@ fn open_floor_has_the_pit_exactly_where_the_edge_leaves_no_floor() {
         }
         assert!(inside > 20, "{inside}");
         // Far from the edge there is still floor.
-        assert!(matches!(scene.surface_at(-200.0, 300.0), Some((_, Kind::Floor { .. }))));
+        assert!(matches!(
+            scene.surface_at(-200.0, 300.0),
+            Some((_, Kind::Floor { .. }))
+        ));
     }
     assert!(open_floor([1.0, 1.0, 1.0, 1.0], o).is_err());
 }
@@ -492,8 +500,14 @@ fn a_stair_edge_far_longer_than_the_floor_is_cut_over_the_floor_only() {
     let (w, h, cell, g) = floor_room();
     let o = Options::default();
     let scene = build(w, h, cell, &g, Some([0.0, 1.0, 1e15, 2e14]), o).unwrap();
-    assert!(matches!(scene.surface_at(1.0, 1.1), Some((_, Kind::Pit))), "beyond the edge");
-    assert!(matches!(scene.surface_at(1.0, 1.5), Some((_, Kind::Floor { .. }))), "on the floor");
+    assert!(
+        matches!(scene.surface_at(1.0, 1.1), Some((_, Kind::Pit))),
+        "beyond the edge"
+    );
+    assert!(
+        matches!(scene.surface_at(1.0, 1.5), Some((_, Kind::Floor { .. }))),
+        "on the floor"
+    );
 }
 
 #[test]

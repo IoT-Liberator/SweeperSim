@@ -60,7 +60,13 @@ impl DeviceIo {
     }
 
     /// A write that is not to the divisor latch; the port if it sent a byte.
-    pub(super) fn uart_store(&mut self, port: usize, base: u32, off: u32, value: u32) -> Option<usize> {
+    pub(super) fn uart_store(
+        &mut self,
+        port: usize,
+        base: u32,
+        off: u32,
+        value: u32,
+    ) -> Option<usize> {
         if !matches!(off, 0 | 4) {
             return None;
         }

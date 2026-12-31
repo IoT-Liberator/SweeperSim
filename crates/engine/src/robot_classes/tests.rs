@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
 use super::BoardRun;
+use super::*;
 use crate::{
-    library_runner::engine::LibrarySet, scene::command::SceneSpec,
     description::ImageKind,
+    library_runner::engine::LibrarySet,
+    scene::command::SceneSpec,
     session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotId, SlotImage, StartPose},
 };
 
@@ -29,8 +30,14 @@ fn setup(processors: Processors) -> Setup {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0 {grid}")).unwrap();
-    let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
-    let scene_state = std::sync::Arc::new(SceneState { revision: 0, config });
+    let config = SceneConfig {
+        asset: "unused".into(),
+        start: StartPose::Dock,
+    };
+    let scene_state = std::sync::Arc::new(SceneState {
+        revision: 0,
+        config,
+    });
     Setup {
         processors,
         scene,
@@ -52,7 +59,10 @@ fn setup(processors: Processors) -> Setup {
 fn options() -> BoardRun {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
-    BoardRun { scene: format!("lidar 80 60 0.05 2 1.5 0 {grid}"), ..Default::default() }
+    BoardRun {
+        scene: format!("lidar 80 60 0.05 2 1.5 0 {grid}"),
+        ..Default::default()
+    }
 }
 
 /// `model` with one test library as the whole robot.
@@ -79,7 +89,13 @@ fn a_library_robot_runs_alone() {
     }
     assert_eq!(opened.step(), crate::tick::PER_MS);
     assert!(shown && !happened.is_empty());
-    let sensors: Vec<String> = opened.observe().observation.sensors.iter().map(|s| s.sensor.0.clone()).collect();
+    let sensors: Vec<String> = opened
+        .observe()
+        .observation
+        .sensors
+        .iter()
+        .map(|s| s.sensor.0.clone())
+        .collect();
     assert!(sensors.contains(&"wheel.left.pulses".into()), "{sensors:?}");
 }
 
@@ -88,13 +104,18 @@ fn a_library_robot_runs_alone() {
 #[test]
 fn an_undescribed_sensor_is_absent() {
     let undescribed = |name: &str| {
-        (name.starts_with("cliff_") && (name.ends_with(".code") || name.ends_with(".adc"))) || name.ends_with(".current")
+        (name.starts_with("cliff_") && (name.ends_with(".code") || name.ends_with(".adc")))
+            || name.ends_with(".current")
     };
     for (model, has_them) in [("roborock_s50", true), ("roborock_s6_pure", false)] {
         let mut robot = library_robot(model);
         robot.advance(u64::MAX, &mut Vec::new()).unwrap();
         let seen = robot.observe();
-        let names = seen.signals.iter().map(|(n, _)| n.clone()).chain(seen.observation.sensors.iter().map(|s| s.sensor.0.clone()));
+        let names = seen
+            .signals
+            .iter()
+            .map(|(n, _)| n.clone())
+            .chain(seen.observation.sensors.iter().map(|s| s.sensor.0.clone()));
         let found: Vec<String> = names.filter(|n| undescribed(n)).collect();
         assert_eq!(!found.is_empty(), has_them, "{model}: {found:?}");
     }
@@ -103,16 +124,26 @@ fn an_undescribed_sensor_is_absent() {
 /// A library that `kind` asks for, in the place of the processor `slot`.
 fn image(slot: &str, kind: ImageKind) -> SlotImage {
     match kind {
-        ImageKind::FirmwareLibrary => {
-            SlotImage::FirmwareLibrary { path: crate::library_runner::firmware::test_library("set_once") }
-        }
+        ImageKind::FirmwareLibrary => SlotImage::FirmwareLibrary {
+            path: crate::library_runner::firmware::test_library("set_once"),
+        },
         ImageKind::RegisterLibrary => {
-            let name = if slot == "mcu" { "s50_mcu_registers" } else { "s50_ap_registers" };
-            SlotImage::RegisterLibrary { path: crate::test_files::built(&crate::test_files::build_dir(), name) }
+            let name = if slot == "mcu" {
+                "s50_mcu_registers"
+            } else {
+                "s50_ap_registers"
+            };
+            SlotImage::RegisterLibrary {
+                path: crate::test_files::built(&crate::test_files::build_dir(), name),
+            }
         }
         // The motion processor takes a raw image, a Linux one a flash image.
-        ImageKind::Image if slot == "mcu" => SlotImage::Vendor { artifacts: ImageArtifacts::Raw("/no/such/image".into()) },
-        ImageKind::Image => SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("/no/such/image".into()) },
+        ImageKind::Image if slot == "mcu" => SlotImage::Vendor {
+            artifacts: ImageArtifacts::Raw("/no/such/image".into()),
+        },
+        ImageKind::Image => SlotImage::Vendor {
+            artifacts: ImageArtifacts::FlashImage("/no/such/image".into()),
+        },
     }
 }
 
@@ -123,14 +154,20 @@ fn every_model_has_its_class() {
     for model in crate::description::builtin_model_ids() {
         let robot = std::sync::Arc::new(crate::description::resolve_value(model).unwrap().robot);
         for set in crate::description::choices(&robot) {
-            let images: std::collections::BTreeMap<String, SlotImage> =
-                set.iter().map(|(&slot, &kind)| (slot.to_string(), image(slot, kind))).collect();
+            let images: std::collections::BTreeMap<String, SlotImage> = set
+                .iter()
+                .map(|(&slot, &kind)| (slot.to_string(), image(slot, kind)))
+                .collect();
             let processors = match images.values().next() {
                 // One test library serves as the whole robot.
-                Some(SlotImage::FirmwareLibrary { path }) => {
-                    Processors::Libraries(LibrarySet::of(robot.clone(), &[("all".to_string(), path.clone())]).unwrap())
-                }
-                _ => Processors::Images { robot: robot.clone(), images, seed: 0 },
+                Some(SlotImage::FirmwareLibrary { path }) => Processors::Libraries(
+                    LibrarySet::of(robot.clone(), &[("all".to_string(), path.clone())]).unwrap(),
+                ),
+                _ => Processors::Images {
+                    robot: robot.clone(),
+                    images,
+                    seed: 0,
+                },
             };
             let class = class_of(robot.board.as_deref());
             let mut setup = setup(processors);
@@ -140,7 +177,11 @@ fn every_model_has_its_class() {
             }
             let opened = (class.open)(setup);
             if let Err(why) = opened {
-                assert!(why.to_string().contains("/no/such/image") || why.to_string().contains("worker"), "{model} {set:?}: {why}");
+                assert!(
+                    why.to_string().contains("/no/such/image")
+                        || why.to_string().contains("worker"),
+                    "{model} {set:?}: {why}"
+                );
             }
         }
     }
@@ -149,10 +190,21 @@ fn every_model_has_its_class() {
 /// A read names its processor: the S50's board reads the motion one only.
 #[test]
 fn an_inspection_reads_the_slot_it_names() {
-    let robot = std::sync::Arc::new(crate::description::resolve_value("roborock_s50").unwrap().robot);
-    let images = ["ap", "mcu"].map(|slot| (slot.to_string(), image(slot, ImageKind::RegisterLibrary)));
-    let processors = Processors::Images { robot: robot.clone(), images: images.into(), seed: 0 };
+    let robot = std::sync::Arc::new(
+        crate::description::resolve_value("roborock_s50")
+            .unwrap()
+            .robot,
+    );
+    let images =
+        ["ap", "mcu"].map(|slot| (slot.to_string(), image(slot, ImageKind::RegisterLibrary)));
+    let processors = Processors::Images {
+        robot: robot.clone(),
+        images: images.into(),
+        seed: 0,
+    };
     let mut opened = (class_of(robot.board.as_deref()).open)(setup(processors)).unwrap();
-    let why = opened.inspect(&SlotId("ap".into()), Inspect::Registers).unwrap_err();
+    let why = opened
+        .inspect(&SlotId("ap".into()), Inspect::Registers)
+        .unwrap_err();
     assert!(why.to_string().contains("slot ap"), "{why}");
 }

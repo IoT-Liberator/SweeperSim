@@ -16,9 +16,14 @@ fn room(boxes: &[[f64; 4]], panes: &str, mesh: bool) -> Lidar {
         .map(|k| {
             let (i, j) = (k % N, k / N);
             let p = [(i as f64 + 0.5) * 0.05, (j as f64 + 0.5) * 0.05];
-            let inside = |&[x0, y0, x1, y1]: &[f64; 4]| p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1;
+            let inside =
+                |&[x0, y0, x1, y1]: &[f64; 4]| p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1;
             let edge = i == 0 || j == 0 || i == N - 1 || j == N - 1;
-            if edge || boxes.iter().any(inside) { '#' } else { '.' }
+            if edge || boxes.iter().any(inside) {
+                '#'
+            } else {
+                '.'
+            }
         })
         .collect();
     let xml = format!(r#"<surface width="{N}" height="{N}" cell=".05">{panes}</surface>"#);
@@ -26,15 +31,27 @@ fn room(boxes: &[[f64; 4]], panes: &str, mesh: bool) -> Lidar {
     let mesh = mesh.then(|| {
         // The four walls' inner faces, 40 cm high.
         let wall = |[ax, ay]: [f64; 2], [bx, by]: [f64; 2]| {
-            [[ax, ay, 0., bx, by, 0., bx, by, 0.4], [ax, ay, 0., bx, by, 0.4, ax, ay, 0.4]]
+            [
+                [ax, ay, 0., bx, by, 0., bx, by, 0.4],
+                [ax, ay, 0., bx, by, 0.4, ax, ay, 0.4],
+            ]
         };
         let c = [[0.05, 0.05], [2.95, 0.05], [2.95, 2.95], [0.05, 2.95]];
         let walls: Vec<_> = (0..4).flat_map(|i| wall(c[i], c[(i + 1) % 4])).collect();
         let floor = patch(&crate::scene::mesh::tests::square(3., 0.));
         Arc::new(MeshScene::new(floor, Some(patch(&walls)), None))
     });
-    let ground = Ground { mesh, relief: None, regions: Vec::new(), glass: surface.glass, finishes: Vec::new() };
-    let sensor = Sensor { range: 8., ..Sensor::REFERENCE };
+    let ground = Ground {
+        mesh,
+        relief: None,
+        regions: Vec::new(),
+        glass: surface.glass,
+        finishes: Vec::new(),
+    };
+    let sensor = Sensor {
+        range: 8.,
+        ..Sensor::REFERENCE
+    };
     Lidar::new(N, N, 0.05, &grid, [0.; 3], 0, [0.; 3])
         .unwrap()
         .with_sensor(sensor)
@@ -46,7 +63,10 @@ fn room(boxes: &[[f64; 4]], panes: &str, mesh: bool) -> Lidar {
 fn way(ray: &Ray) -> f64 {
     let mut at = ray.origin;
     let places = &ray.bend.places[..=ray.bend.turns as usize];
-    places.iter().map(|&p| (p[0] - at[0]).hypot(p[1] - std::mem::replace(&mut at, p)[1])).sum()
+    places
+        .iter()
+        .map(|&p| (p[0] - at[0]).hypot(p[1] - std::mem::replace(&mut at, p)[1]))
+        .sum()
 }
 
 /// A pane along x = `x`, from y = `y0` to `y1`, 1 cm thick and 50 cm high.
@@ -57,7 +77,10 @@ fn pane(x: f64, y0: f64, y1: f64) -> String {
 /// The sample of a beam that leaves `from`, `degrees` from +X, 8 cm up.
 fn beam(map: &Lidar, from: [f64; 2], degrees: f64) -> Ray {
     let yaw = degrees.to_radians() + DEFAULT_PHASE;
-    let at = Placement { scanner_z: 0.08, ..Placement::default() };
+    let at = Placement {
+        scanner_z: 0.08,
+        ..Placement::default()
+    };
     map.sample(0, 0, [from[0], from[1], yaw], &at)
 }
 
@@ -71,7 +94,10 @@ fn head_on_the_pane_returns_the_beam_from_its_near_face() {
         let map = room(&[], &pane(2., 0.5, 2.5), mesh);
         close(beam(&map, [1., 1.5], 0.).distance, 0.995);
         // A few degrees off it still does, on a lobe narrower than ten.
-        close(beam(&map, [1., 1.5], 2.).distance, 0.995 / 2f64.to_radians().cos());
+        close(
+            beam(&map, [1., 1.5], 2.).distance,
+            0.995 / 2f64.to_radians().cos(),
+        );
         assert!(beam(&map, [1., 1.5], 10.).distance != 0.995 / 10f64.to_radians().cos());
     }
 }
@@ -80,9 +106,17 @@ fn head_on_the_pane_returns_the_beam_from_its_near_face() {
 fn obliquely_the_wall_behind_is_seen_at_its_true_distance() {
     for mesh in [false, true] {
         // A wall close behind the pane: the mesh's room has it at 2.95 m.
-        let (boxes, x): (&[[f64; 4]], f64) = if mesh { (&[], 2.6) } else { (&[[1.8, 0.5, 2.0, 2.5]], 1.5) };
+        let (boxes, x): (&[[f64; 4]], f64) = if mesh {
+            (&[], 2.6)
+        } else {
+            (&[[1.8, 0.5, 2.0, 2.5]], 1.5)
+        };
         let map = room(boxes, &pane(x, 0.5, 2.5), mesh);
-        let (from, wall) = if mesh { ([2.3, 1.2], 2.95) } else { ([1.0, 1.2], 1.8) };
+        let (from, wall) = if mesh {
+            ([2.3, 1.2], 2.95)
+        } else {
+            ([1.0, 1.2], 1.8)
+        };
         let ray = beam(&map, from, 30.);
         let distance = (wall - from[0]) / 30f64.to_radians().cos();
         close(ray.distance, distance);
@@ -101,7 +135,11 @@ fn a_mirror_image_stands_at_the_unfolded_distance_behind_the_pane() {
     close(ray.distance, distance);
     close(ray.end[0], from[0] + distance * a.cos());
     close(ray.end[1], 2.2);
-    assert!(ray.end[0] > 2.0, "the image lies behind the pane: {:?}", ray.end);
+    assert!(
+        ray.end[0] > 2.0,
+        "the image lies behind the pane: {:?}",
+        ray.end
+    );
     // The light turned at the pane's near face and ended on the block itself.
     assert_eq!(ray.bend.turns, 1);
     let [turn, real, ..] = ray.bend.places;
@@ -131,14 +169,21 @@ fn nothing_comes_back_when_every_path_is_too_weak() {
 fn a_beam_over_under_or_beside_the_pane_is_not_touched() {
     let high = r#"<glass x="2" y=".5" x2="2" y2="2.5" bottom=".2" height=".5" width=".01"/>"#;
     close(beam(&room(&[], high, false), [1., 1.5], 0.).distance, 1.95);
-    close(beam(&room(&[], &pane(2., 0.5, 1.0), false), [1., 1.5], 0.).distance, 1.95);
+    close(
+        beam(&room(&[], &pane(2., 0.5, 1.0), false), [1., 1.5], 0.).distance,
+        1.95,
+    );
 }
 
 #[test]
 fn a_scene_with_a_pane_leaves_every_other_beam_as_it_was() {
     let (glazed, open) = (room(&[], &pane(2., 0.5, 1.0), false), room(&[], "", false));
     for degrees in 90..270 {
-        assert_eq!(beam(&glazed, [1.5, 1.5], degrees as f64), beam(&open, [1.5, 1.5], degrees as f64), "{degrees}");
+        assert_eq!(
+            beam(&glazed, [1.5, 1.5], degrees as f64),
+            beam(&open, [1.5, 1.5], degrees as f64),
+            "{degrees}"
+        );
     }
 }
 
@@ -185,7 +230,11 @@ fn only_a_mirrored_reading_has_a_bend() {
 #[test]
 fn a_wide_beam_tells_the_path_of_its_strongest_ray() {
     let mut map = room(&[[1.6, 2.2, 1.95, 2.35]], &pane(2., 0.5, 2.5), false);
-    map.sensor.beam = Some(Beam { wavelength: 800., divergence: 0.004, merge: 0.2 });
+    map.sensor.beam = Some(Beam {
+        wavelength: 800.,
+        divergence: 0.004,
+        merge: 0.2,
+    });
     let ray = beam(&map, [1.8, 0.3], 80.);
     assert_eq!(ray.bend.turns, 1);
     assert!((ray.bend.places[1][1] - 2.2).abs() < 1e-6, "{:?}", ray.bend);
@@ -196,8 +245,14 @@ fn a_robot_cannot_start_in_a_pane() {
     let model = &crate::description::s50().model;
     for mesh in [false, true] {
         let map = room(&[], &pane(2., 0.5, 2.5), mesh);
-        assert!(!map.can_place_for([1.85, 1.5, 0.], 0.17, model), "mesh {mesh}");
-        assert!(map.can_place_for([1.8, 1.5, 0.], 0.17, model), "mesh {mesh}");
+        assert!(
+            !map.can_place_for([1.85, 1.5, 0.], 0.17, model),
+            "mesh {mesh}"
+        );
+        assert!(
+            map.can_place_for([1.8, 1.5, 0.], 0.17, model),
+            "mesh {mesh}"
+        );
     }
     // A pane above the body is passed under.
     let high = r#"<glass x="2" y=".5" x2="2" y2="2.5" bottom=".3" height=".5" width=".01"/>"#;
@@ -219,10 +274,15 @@ fn the_reflectance_of_two_faces_rises_from_eight_percent() {
 fn two_panes_one_behind_the_other_still_let_a_wall_two_metres_off_be_seen() {
     // A shower's fixed pane and its open door, 8 mm thick, 15 mm apart, as
     // measured on a real K10+: at 5 to 45 degrees most rays reach the wall.
-    let panes = |x: f64| format!(r#"<glass x="{x}" y=".3" x2="{x}" y2="2.7" bottom="0" height=".5" width=".008"/>"#);
+    let panes = |x: f64| {
+        format!(r#"<glass x="{x}" y=".3" x2="{x}" y2="2.7" bottom="0" height=".5" width=".008"/>"#)
+    };
     let map = room(&[], &(panes(2.0) + &panes(2.015)), false);
     for degrees in [10., 15., 20.] {
-        close(beam(&map, [1., 1.2], degrees).distance, 1.95 / f64::to_radians(degrees).cos());
+        close(
+            beam(&map, [1., 1.2], degrees).distance,
+            1.95 / f64::to_radians(degrees).cos(),
+        );
     }
 }
 

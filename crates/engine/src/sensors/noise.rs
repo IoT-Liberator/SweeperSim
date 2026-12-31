@@ -6,7 +6,10 @@
 
 /// Standard normal deviate: the Box-Muller transform of two uniforms.
 pub(crate) fn gaussian(seed: u64, stream: u64, n: u64, channel: u64) -> f64 {
-    let (u, v) = (uniform(seed, stream, n, channel, 0), uniform(seed, stream, n, channel, 1));
+    let (u, v) = (
+        uniform(seed, stream, n, channel, 0),
+        uniform(seed, stream, n, channel, 1),
+    );
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 

@@ -21,10 +21,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Not every engine crate is rustfmt clean yet; these are, and stay so.
       # crates/cortexsim-core is left out as code taken over from CortexSim.
       - name: Check formatting
         run: |
+          cargo fmt -p sweepersim-engine -p sweepersim-worker-link -p sweepersim-unicorn-worker -p sweepersim-chip-allwinner-r16 -p sweepersim-rockchip-nand -p sweepersim-strings --check
           cargo fmt -p sweepersim-s50-serial-link -p sweepersim-error -p sweepersim-robot-catalog -p sweepersim-compare-runs -p sweepersim-reference-firmware -p sweepersim-licences -p sweepersim-parts -p sweepersim-mutated-input --check
           cargo fmt -p sweepersim-firmware -p minimal-universal -p s50-driver -p s50-ap-registers -p s50-mcu-registers -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker -p sweepersim-mac --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-interface -p sweep-s50 -p sweep-k10plus -p sweep-client --check

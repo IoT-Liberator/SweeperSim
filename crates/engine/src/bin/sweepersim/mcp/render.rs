@@ -3,8 +3,8 @@
 //! the same views as SVG.
 
 use crate::record::{Record, Sample};
-use sweepersim_engine::derived::to_scene;
 use std::fmt::Write as _;
+use sweepersim_engine::derived::to_scene;
 
 const PALETTE: [[u8; 3]; 9] = [
     [255, 255, 255], // 0 floor
@@ -44,19 +44,37 @@ struct Picture {
 fn robot(record: &Record, dots: &mut Vec<Dot>, strokes: &mut Vec<Stroke>) {
     let [x, y, yaw] = record.samples.last().map_or(record.start, Sample::pose);
     let r = record.radius;
-    dots.push(Dot { colour: 6, at: [x, y], radius: r });
-    strokes.push(Stroke { colour: 1, points: vec![[x, y], [x + r * yaw.cos(), y + r * yaw.sin()]] });
+    dots.push(Dot {
+        colour: 6,
+        at: [x, y],
+        radius: r,
+    });
+    strokes.push(Stroke {
+        colour: 1,
+        points: vec![[x, y], [x + r * yaw.cos(), y + r * yaw.sin()]],
+    });
 }
 
 fn picture(record: &Record, view: &str) -> Picture {
     let scene = &record.scene;
     let mut p = Picture {
         min: [0.0; 2],
-        size: [scene.width as f64 * scene.cell, scene.height as f64 * scene.cell],
+        size: [
+            scene.width as f64 * scene.cell,
+            scene.height as f64 * scene.cell,
+        ],
         cell: scene.cell,
         columns: scene.width,
         rows: scene.height,
-        cells: scene.grid.iter().map(|c| match c { b'#' => 1, b'?' => 2, _ => 0 }).collect(),
+        cells: scene
+            .grid
+            .iter()
+            .map(|c| match c {
+                b'#' => 1,
+                b'?' => 2,
+                _ => 0,
+            })
+            .collect(),
         strokes: Vec::new(),
         dots: Vec::new(),
     };
@@ -72,7 +90,11 @@ fn picture(record: &Record, view: &str) -> Picture {
         p.cells = vec![0];
         for [angle, range] in record.scan.iter().flatten().filter(|r| r[1] > 0.0) {
             let a = yaw + angle;
-            p.dots.push(Dot { colour: 3, at: [x + range * a.cos(), y + range * a.sin()], radius: 0.04 });
+            p.dots.push(Dot {
+                colour: 3,
+                at: [x + range * a.cos(), y + range * a.sin()],
+                radius: 0.04,
+            });
         }
         robot(record, &mut p.dots, &mut p.strokes);
         return p;
@@ -93,9 +115,17 @@ fn picture(record: &Record, view: &str) -> Picture {
                         b'.' => 8,
                         _ => continue,
                     };
-                    let at = to_scene(record.start, map.origin[0] + (i as f64 + 0.5) * map.cell, map.origin[1] + (j as f64 + 0.5) * map.cell);
+                    let at = to_scene(
+                        record.start,
+                        map.origin[0] + (i as f64 + 0.5) * map.cell,
+                        map.origin[1] + (j as f64 + 0.5) * map.cell,
+                    );
                     let (x, y) = ((at[0] / scene.cell).floor(), (at[1] / scene.cell).floor());
-                    if x >= 0.0 && y >= 0.0 && (x as usize) < scene.width && (y as usize) < scene.height {
+                    if x >= 0.0
+                        && y >= 0.0
+                        && (x as usize) < scene.width
+                        && (y as usize) < scene.height
+                    {
                         let cell = &mut p.cells[y as usize * scene.width + x as usize];
                         // Truth walls stay visible under firmware floor.
                         if colour == 7 || *cell != 1 {
@@ -108,21 +138,40 @@ fn picture(record: &Record, view: &str) -> Picture {
     }
     let mut points: Vec<[f64; 2]> = Vec::new();
     for (_, x, y) in record.path() {
-        if points.last().is_none_or(|l| (l[0] - x).hypot(l[1] - y) >= scene.cell / 2.0) {
+        if points
+            .last()
+            .is_none_or(|l| (l[0] - x).hypot(l[1] - y) >= scene.cell / 2.0)
+        {
             points.push([x, y]);
         }
     }
     p.strokes.push(Stroke { colour: 3, points });
     if let Some(d) = scene.dock {
-        p.dots.push(Dot { colour: 7, at: [d[0], d[1]], radius: 0.08 });
+        p.dots.push(Dot {
+            colour: 7,
+            at: [d[0], d[1]],
+            radius: 0.08,
+        });
     }
-    p.dots.push(Dot { colour: 5, at: [record.start[0], record.start[1]], radius: 0.07 });
-    for e in record.events.iter().filter(|e| e["kind"] == "bumper" && e["active"] == true) {
+    p.dots.push(Dot {
+        colour: 5,
+        at: [record.start[0], record.start[1]],
+        radius: 0.07,
+    });
+    for e in record
+        .events
+        .iter()
+        .filter(|e| e["kind"] == "bumper" && e["active"] == true)
+    {
         let t = e["t_ns"].as_f64().unwrap_or(0.0) / 1e6;
         let i = record.samples.partition_point(|s| s.t_ms() <= t);
         if let Some(s) = record.samples.get(i.saturating_sub(1)) {
             let [x, y, _] = s.pose();
-            p.dots.push(Dot { colour: 4, at: [x, y], radius: 0.05 });
+            p.dots.push(Dot {
+                colour: 4,
+                at: [x, y],
+                radius: 0.05,
+            });
         }
     }
     robot(record, &mut p.dots, &mut p.strokes);
@@ -144,7 +193,12 @@ fn raster(p: &Picture, max_px: usize) -> (usize, usize, Vec<u8>) {
             pixels[py * width + px] = p.cells[j * p.columns + i];
         }
     }
-    let to_pixel = |at: [f64; 2]| [(at[0] - p.min[0]) * scale, (p.size[1] - (at[1] - p.min[1])) * scale];
+    let to_pixel = |at: [f64; 2]| {
+        [
+            (at[0] - p.min[0]) * scale,
+            (p.size[1] - (at[1] - p.min[1])) * scale,
+        ]
+    };
     let mut put = |x: f64, y: f64, colour: u8| {
         if x >= 0.0 && y >= 0.0 && (x as usize) < width && (y as usize) < height {
             pixels[y as usize * width + x as usize] = colour;
@@ -169,7 +223,11 @@ fn raster(p: &Picture, max_px: usize) -> (usize, usize, Vec<u8>) {
             let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0);
             for k in 0..=steps as usize {
                 let f = k as f64 / steps;
-                put(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, stroke.colour);
+                put(
+                    a[0] + (b[0] - a[0]) * f,
+                    a[1] + (b[1] - a[1]) * f,
+                    stroke.colour,
+                );
             }
         }
     }
@@ -219,7 +277,14 @@ pub fn svg(record: &Record, view: &str) -> String {
         }
     }
     for dot in &p.dots {
-        let _ = write!(out, "<circle cx=\"{}\" cy=\"{}\" r=\"{:.0}\" fill=\"{}\"/>", x(dot.at[0]), y(dot.at[1]), dot.radius * 100.0, hex(dot.colour));
+        let _ = write!(
+            out,
+            "<circle cx=\"{}\" cy=\"{}\" r=\"{:.0}\" fill=\"{}\"/>",
+            x(dot.at[0]),
+            y(dot.at[1]),
+            dot.radius * 100.0,
+            hex(dot.colour)
+        );
     }
     for stroke in &p.strokes {
         out.push_str("<polyline fill=\"none\" stroke-width=\"2\" points=\"");
@@ -256,12 +321,37 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     };
     put(1, 1, &mut out); // final block
     put(1, 2, &mut out); // fixed codes
-    // (first length, symbol, extra bits)
+                         // (first length, symbol, extra bits)
     const LENGTHS: [(usize, u32, u32); 29] = [
-        (3, 257, 0), (4, 258, 0), (5, 259, 0), (6, 260, 0), (7, 261, 0), (8, 262, 0), (9, 263, 0), (10, 264, 0),
-        (11, 265, 1), (13, 266, 1), (15, 267, 1), (17, 268, 1), (19, 269, 2), (23, 270, 2), (27, 271, 2), (31, 272, 2),
-        (35, 273, 3), (43, 274, 3), (51, 275, 3), (59, 276, 3), (67, 277, 4), (83, 278, 4), (99, 279, 4), (115, 280, 4),
-        (131, 281, 5), (163, 282, 5), (195, 283, 5), (227, 284, 5), (258, 285, 0),
+        (3, 257, 0),
+        (4, 258, 0),
+        (5, 259, 0),
+        (6, 260, 0),
+        (7, 261, 0),
+        (8, 262, 0),
+        (9, 263, 0),
+        (10, 264, 0),
+        (11, 265, 1),
+        (13, 266, 1),
+        (15, 267, 1),
+        (17, 268, 1),
+        (19, 269, 2),
+        (23, 270, 2),
+        (27, 271, 2),
+        (31, 272, 2),
+        (35, 273, 3),
+        (43, 274, 3),
+        (51, 275, 3),
+        (59, 276, 3),
+        (67, 277, 4),
+        (83, 278, 4),
+        (99, 279, 4),
+        (115, 280, 4),
+        (131, 281, 5),
+        (163, 282, 5),
+        (195, 283, 5),
+        (227, 284, 5),
+        (258, 285, 0),
     ];
     let mut i = 0;
     while i < data.len() {
@@ -272,7 +362,11 @@ fn deflate(data: &[u8]) -> Vec<u8> {
             }
         }
         if run >= 3 {
-            let (base, code, extra) = *LENGTHS.iter().rev().find(|l| l.0 <= run).expect("runs are at least 3");
+            let (base, code, extra) = *LENGTHS
+                .iter()
+                .rev()
+                .find(|l| l.0 <= run)
+                .expect("runs are at least 3");
             let (v, n) = symbol(code);
             put(v, n, &mut out);
             put((run - base) as u32, extra, &mut out);

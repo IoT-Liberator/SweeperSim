@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Replay a recorded sensor stream through the simulator's SLAM algorithm.
-use sweepersim_error::Error;
-use sweepersim_engine::{
-    encoding::base64,
-    slam::{self, Config, Estimate, GridView, Input, Matcher, Motion, AP_HZ, SIZE},
-    slam_record::{self, Record},
-};
 use std::{
     fs::{self, File},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
     time::Instant,
 };
+use sweepersim_engine::{
+    encoding::base64,
+    slam::{self, Config, Estimate, GridView, Input, Matcher, Motion, AP_HZ, SIZE},
+    slam_record::{self, Record},
+};
+use sweepersim_error::Error;
 
 const POSE_PERIOD: u64 = AP_HZ / 5;
 const CHECKPOINT: u64 = 60 * AP_HZ;
@@ -60,9 +60,16 @@ fn options() -> Result<Option<(PathBuf, Options)>, Box<dyn std::error::Error>> {
                 opts.config.latency_ticks = (ms * slam::MS as f64).round_ties_even() as u64;
                 continue;
             }
-            _ => return Err(Error::refused(format!("unknown option {}", arg.to_string_lossy())).into()),
+            _ => {
+                return Err(
+                    Error::refused(format!("unknown option {}", arg.to_string_lossy())).into(),
+                )
+            }
         };
-        *target = Some(PathBuf::from(args.next().ok_or_else(|| Error::refused("option requires a path"))?));
+        *target = Some(PathBuf::from(
+            args.next()
+                .ok_or_else(|| Error::refused("option requires a path"))?,
+        ));
     }
     Ok(Some((path, opts)))
 }

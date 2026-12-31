@@ -34,7 +34,10 @@ fn pilot_divider_is_optional_and_cannot_amplify() {
     let undivided = parse(&S50.replace(tag, "")).unwrap().unwrap();
     assert!(undivided.pilot_divider.is_none());
     for value in ["0", "0.5", "NaN"] {
-        let xml = S50.replace(tag, &format!("<sim:pilot_divider>{value}</sim:pilot_divider>"));
+        let xml = S50.replace(
+            tag,
+            &format!("<sim:pilot_divider>{value}</sim:pilot_divider>"),
+        );
         assert!(parse(&xml).is_err());
     }
 }
@@ -67,8 +70,7 @@ fn motor_load_causes_sag_heating_and_faster_discharge() {
     // Housekeeping also draws more current at the loaded voltage.
     assert!(idle.soc - running.soc > 150. / 5200.);
     let amps = (running.cfg.initial_soc - running.soc) * 5.2 * 12.;
-    let v =
-        running.cfg.open_circuit_v(running.cfg.initial_soc) - amps * running.cfg.resistance_ohm;
+    let v = running.cfg.open_circuit_v(running.cfg.initial_soc) - amps * running.cfg.resistance_ohm;
     assert!(((amps - 1.8) * v - running.cfg.idle_w).abs() < 1e-10);
     assert!(voltage < high && current > low && warm < cold);
 }
@@ -86,7 +88,8 @@ fn dock_supply_obeys_charge_inhibit_current_voltage_and_power() {
     let cc = pins(&b)[1];
     assert!((1495..=1505).contains(&(u32::from(cc) * 3300 / 4096 * 5)));
     let cv_mv = b.cfg.open_circuit_v(b.soc) * 1000. + 120.;
-    b.sample(0.,
+    b.sample(
+        0.,
         dock,
         0.,
         ChargeLimits {
@@ -179,7 +182,11 @@ fn board_profile_controls_the_curve_breakpoint() {
 fn a_pack_charges_without_a_chip() {
     let mut pack = pack();
     let before = pack.soc;
-    let limits = ChargeLimits { charge_a: 1.5, voltage_v: 16.480, input_a: None };
+    let limits = ChargeLimits {
+        charge_a: 1.5,
+        voltage_v: 16.480,
+        input_a: None,
+    };
     for _ in 0..1000 {
         pack.sample(1.0, Some([20.0, 2.0]), 0., limits);
     }

@@ -38,7 +38,10 @@ fn prose(page: &str) -> String {
 /// The sentences of a page long enough to be no coincidence; a paragraph, a
 /// list item and a table cell each end one.
 fn sentences(page: &str) -> Vec<String> {
-    let text = prose(page).replace("\n\n", "|").replace("\n- ", "|").replace('\n', " ");
+    let text = prose(page)
+        .replace("\n\n", "|")
+        .replace("\n- ", "|")
+        .replace('\n', " ");
     text.replace(". ", ".|")
         .split('|')
         .map(|sentence| sentence.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -48,15 +51,23 @@ fn sentences(page: &str) -> Vec<String> {
 
 fn broken(page: &str) -> Vec<String> {
     let mut found = Vec::new();
-    let first = page.lines().find(|line| !line.starts_with("<!--")).unwrap_or_default();
+    let first = page
+        .lines()
+        .find(|line| !line.starts_with("<!--"))
+        .unwrap_or_default();
     // A page may open with its banner.
     if !(first.starts_with("# ") || first.starts_with("![")) {
         found.push(format!("starts with no heading: {first}"));
     }
     // What stands between backticks is at every second place.
     for quoted in prose(page).split('`').skip(1).step_by(2) {
-        let address = quoted.strip_prefix("sweepersim:").map(|rest| rest.strip_prefix("//"));
-        let whole = |rest: &str| rest.chars().all(|c| c.is_ascii_alphanumeric() || "_./-<>".contains(c));
+        let address = quoted
+            .strip_prefix("sweepersim:")
+            .map(|rest| rest.strip_prefix("//"));
+        let whole = |rest: &str| {
+            rest.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_./-<>".contains(c))
+        };
         if address.is_some_and(|rest| !rest.is_some_and(whole)) {
             found.push(format!("broken address: {quoted}"));
         }
@@ -79,7 +90,9 @@ fn every_page_is_whole() {
         .iter()
         .flat_map(|path| {
             let name = path.strip_prefix(&root).unwrap().display().to_string();
-            broken(&fs::read_to_string(path).unwrap()).into_iter().map(move |what| format!("{name}: {what}"))
+            broken(&fs::read_to_string(path).unwrap())
+                .into_iter()
+                .map(move |what| format!("{name}: {what}"))
         })
         .collect();
     assert!(all.len() > 10 && found.is_empty(), "{found:#?}");

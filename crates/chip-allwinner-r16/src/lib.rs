@@ -11,11 +11,11 @@
 //! These models are our own work and `MIT OR Apache-2.0`, so that the
 //! GPL-2.0-only `sweepersim-unicorn-worker` may link them beside its CPU.
 
+use std::collections::{HashMap, VecDeque};
 use sweepersim_error::{Context, Error};
 use sweepersim_parts::Qmc;
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::Value;
-use std::collections::{HashMap, VecDeque};
 
 pub mod arisc;
 pub mod axp;
@@ -27,8 +27,8 @@ mod pio;
 #[cfg(test)]
 mod testing;
 pub mod timer;
-mod uart;
 pub mod twi;
+mod uart;
 
 use sweepersim_gic::Gic;
 
@@ -75,7 +75,10 @@ const SID_BASE: u32 = 0x01c2_3800;
 pub enum BoardOutput {
     Uart(u8),
     /// A pin changed: driven high or low, or no longer driven.
-    Pin { point: u32, level: Option<bool> },
+    Pin {
+        point: u32,
+        level: Option<bool>,
+    },
 }
 
 /// The number of the chip's own point `name`: a pin as `PG13`, a supply as
@@ -83,15 +86,23 @@ pub enum BoardOutput {
 /// `UART2.waiting`.
 pub fn point(name: &str) -> Option<u32> {
     if let Some(port) = name.strip_prefix("UART") {
-        let (port, base) = port.strip_suffix(".waiting").map_or((port, SERIAL_POINTS), |p| (p, WAITING_POINTS));
-        return port.parse::<u32>().ok().filter(|&n| n < SERIAL_PORTS).map(|n| base + n);
+        let (port, base) = port
+            .strip_suffix(".waiting")
+            .map_or((port, SERIAL_POINTS), |p| (p, WAITING_POINTS));
+        return port
+            .parse::<u32>()
+            .ok()
+            .filter(|&n| n < SERIAL_PORTS)
+            .map(|n| base + n);
     }
     if let Some(supply) = name.strip_prefix("pmic.dldo") {
         let n: u32 = supply.parse().ok().filter(|n| (1..5).contains(n))?;
         return Some(SUPPLY_POINTS + n - 1);
     }
     let mut pin = name.strip_prefix('P')?.chars();
-    let bank = u32::from(pin.next()?).checked_sub(u32::from('A')).filter(|bank| BANKS.contains(bank))?;
+    let bank = u32::from(pin.next()?)
+        .checked_sub(u32::from('A'))
+        .filter(|bank| BANKS.contains(bank))?;
     let number: u32 = pin.as_str().parse().ok().filter(|&n| n < 32)?;
     Some(bank * 32 + number)
 }
@@ -151,12 +162,21 @@ impl DeviceIo {
             return self.start_pmic(circuit);
         }
         let c = compass::Compass::read(circuit)?;
-        let taken = |(name, o): &(String, compass::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
+        let taken = |(name, o): &(String, compass::Compass)| {
+            *name == circuit.name || (o.bus, o.address) == (c.bus, c.address)
+        };
         if self.circuits.iter().any(taken) {
-            return Err(Error::damaged(format!("{}: its name or place is taken", circuit.name)));
+            return Err(Error::damaged(format!(
+                "{}: its name or place is taken",
+                circuit.name
+            )));
         }
         let bus = &mut self.twi[usize::from(c.bus)];
-        bus.attach(c.address, Qmc::new(TICKS_PER_SECOND, c.seed, c.trim, c.part), false);
+        bus.attach(
+            c.address,
+            Qmc::new(TICKS_PER_SECOND, c.seed, c.trim, c.part),
+            false,
+        );
         self.circuits.push((circuit.name.clone(), c));
         self.power(self.circuits.len() - 1);
         Ok(())
@@ -165,10 +185,16 @@ impl DeviceIo {
     /// The power controller's registers as the board's boot loader left them,
     /// one `0xNN=0xNN` each.
     fn start_pmic(&mut self, circuit: &Circuit) -> Result<(), Error> {
-        let byte = |text: &str| text.strip_prefix("0x").and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        let byte = |text: &str| {
+            text.strip_prefix("0x")
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        };
         for (reg, value) in &circuit.options {
             let (Some(reg), Some(value)) = (byte(reg), byte(value)) else {
-                return Err(Error::damaged(format!("{}: {reg}={value} is not a register and its value", circuit.name)));
+                return Err(Error::damaged(format!(
+                    "{}: {reg}={value} is not a register and its value",
+                    circuit.name
+                )));
             };
             self.arisc.axp.start_at(reg, value);
         }
@@ -180,7 +206,10 @@ impl DeviceIo {
     /// `NAME.field`.
     pub fn point(&self, name: &str) -> Result<u32, Error> {
         let part = name.strip_suffix(".field");
-        let at = self.circuits.iter().position(|(n, _)| Some(n.as_str()) == part);
+        let at = self
+            .circuits
+            .iter()
+            .position(|(n, _)| Some(n.as_str()) == part);
         at.map(|at| CIRCUIT_POINTS + at as u32)
             .or_else(|| point(name))
             .ok_or_else(|| Error::damaged(format!("no point called {name}")))
@@ -191,7 +220,12 @@ impl DeviceIo {
     /// serial port's receive interrupt is on and how many bytes wait in it. A
     /// part's own points are inputs and read open.
     pub fn value(&self, point: u32) -> Value {
-        let port = |base| point.checked_sub(base).filter(|&n| n < SERIAL_PORTS).map(|n| n as usize);
+        let port = |base| {
+            point
+                .checked_sub(base)
+                .filter(|&n| n < SERIAL_PORTS)
+                .map(|n| n as usize)
+        };
         if let Some(port) = port(SERIAL_POINTS) {
             return Value::Level(self.ier(port) & 1 != 0);
         }
@@ -199,7 +233,9 @@ impl DeviceIo {
             return Value::Numbers(vec![self.queues[port].len() as f64]);
         }
         if let Some(supply) = point.checked_sub(SUPPLY_POINTS).filter(|&n| n < 4) {
-            return Value::Numbers(vec![f64::from(self.dldo_outputs_mv()[supply as usize]) / 1000.0]);
+            return Value::Numbers(vec![
+                f64::from(self.dldo_outputs_mv()[supply as usize]) / 1000.0,
+            ]);
         }
         if point == PH0 {
             if let Some(share) = self.pwm0_high() {
@@ -226,8 +262,12 @@ impl DeviceIo {
     /// What a part measures, on its point and in its own axes: for a compass
     /// the field in microtesla.
     pub fn set(&mut self, point: u32, numbers: &[f64]) {
-        let part = point.checked_sub(CIRCUIT_POINTS).and_then(|at| self.circuits.get(at as usize));
-        let (Some((_, c)), Ok(field)) = (part, <[f64; 3]>::try_from(numbers)) else { return };
+        let part = point
+            .checked_sub(CIRCUIT_POINTS)
+            .and_then(|at| self.circuits.get(at as usize));
+        let (Some((_, c)), Ok(field)) = (part, <[f64; 3]>::try_from(numbers)) else {
+            return;
+        };
         if let Some(chip) = self.twi[usize::from(c.bus)].target(c.address) {
             chip.set_field(self.tick, field);
         }
@@ -236,11 +276,20 @@ impl DeviceIo {
     /// Called only after the guest fetched a DATA byte. No extra reads,
     /// latching, conversions, acknowledgements or clock advancement.
     pub fn completed_read(&mut self, addr: u32, result: u32) -> Option<Measured> {
-        let (bus, 8) = Self::twi_register(addr)? else { return None };
+        let (bus, 8) = Self::twi_register(addr)? else {
+            return None;
+        };
         let (address, chip) = self.twi[usize::from(bus)].receiver()?;
         let (meta, data) = chip.observed_byte(result as u8)?;
-        let circuit = self.circuits.iter().position(|(_, c)| (c.bus, c.address) == (bus, address))?;
-        Some(Measured { circuit: circuit as u8, meta, data })
+        let circuit = self
+            .circuits
+            .iter()
+            .position(|(_, c)| (c.bus, c.address) == (bus, address))?;
+        Some(Measured {
+            circuit: circuit as u8,
+            meta,
+            data,
+        })
     }
 
     /// The bus and register offset of an address in a TWI window.
@@ -315,17 +364,26 @@ impl DeviceIo {
     pub fn twi_ack(&self, addr: u32, result: u32) -> Option<TwiAck> {
         let bus = (result as usize).checked_sub(TWI_IRQ)?;
         let twi = self.twi.get(bus).filter(|_| addr == GIC_BASE + 0x100c)?;
-        Some(TwiAck { bus: bus as u8, status: twi.read(16) as u8, byte: twi.read(8) as u8 })
+        Some(TwiAck {
+            bus: bus as u8,
+            status: twi.read(16) as u8,
+            byte: twi.read(8) as u8,
+        })
     }
 
     pub fn with_sid_file(path: &std::path::Path) -> Result<Self, Error> {
         let bytes = std::fs::read(path).context("read R16 SID file")?;
-        let bytes: [u8; 16] = bytes.try_into().map_err(|_| Error::damaged("R16 SID file must contain 16 bytes"))?;
+        let bytes: [u8; 16] = bytes
+            .try_into()
+            .map_err(|_| Error::damaged("R16 SID file must contain 16 bytes"))?;
         let mut sid = [0; 4];
         for (i, word) in sid.iter_mut().enumerate() {
             *word = u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
         }
-        Ok(Self { sid: Some(sid), ..Self::default() })
+        Ok(Self {
+            sid: Some(sid),
+            ..Self::default()
+        })
     }
 
     pub fn sid_words(&self) -> Option<[u32; 4]> {
@@ -429,7 +487,9 @@ impl DeviceIo {
                     irq if (TWI_IRQ..TWI_IRQ + usize::from(BUSES)).contains(&irq) => {
                         self.gic.line(irq, self.twi[irq - TWI_IRQ].irq());
                     }
-                    mmc::IRQ => self.gic.line(mmc::IRQ, self.emmc.as_ref().is_some_and(|m| m.irq())),
+                    mmc::IRQ => self
+                        .gic
+                        .line(mmc::IRQ, self.emmc.as_ref().is_some_and(|m| m.irq())),
                     arisc::IRQ => self.gic.line(arisc::IRQ, self.arisc.irq()),
                     irq if (timer::IRQ..timer::IRQ + 2).contains(&irq) => self.update_timer_irqs(),
                     irq if (UART_IRQ..UART_IRQ + UART_PORTS).contains(&irq) => {
@@ -485,11 +545,15 @@ mod tests {
         const CTL: u32 = TWI1 + 12;
         const STATUS: u32 = TWI1 + 16;
         let part = qmc::Characteristics {
-            noise_rms_ut: [0.; 3], offset_limit_ut: 0., min_mv: 0, ..qmc::FAMILY_ESTIMATE
+            noise_rms_ut: [0.; 3],
+            offset_limit_ut: 0.,
+            min_mv: 0,
+            ..qmc::FAMILY_ESTIMATE
         };
         let mut io = DeviceIo::new();
         for (name, address, seed) in [("a", 44, 1), ("b", 45, 2)] {
-            io.wire(&testing::compass(name, 1, address, 3, seed, [0; 3], part)).unwrap();
+            io.wire(&testing::compass(name, 1, address, 3, seed, [0; 3], part))
+                .unwrap();
         }
         io.set_time(0);
         io.set(CIRCUIT_POINTS, &[10., -5., 1.]);
@@ -518,7 +582,9 @@ mod tests {
                 io.write_at(CTL, if last { 0x48 } else { 0x4c }, tick);
                 assert_eq!(io.read(STATUS), if last { 0x58 } else { 0x50 });
                 assert_eq!(io.completed_read(STATUS, 0), None);
-                if i == skip { continue; }
+                if i == skip {
+                    continue;
+                }
                 let result = io.read(DATA);
                 actual.push(result as u8);
                 if let Some(record) = io.completed_read(DATA, result) {
@@ -530,14 +596,22 @@ mod tests {
                 assert_eq!(io.completed_read(DATA, result), None);
             }
             io.write_at(CTL, 0x58, tick);
-            observed.map(|Measured { circuit, meta, data: bytes }| {
-                let xyz: [i16; 3] = std::array::from_fn(|i| i16::from_le_bytes([bytes[2*i], bytes[2*i+1]]));
-                (circuit, meta, xyz)
-            })
+            observed.map(
+                |Measured {
+                     circuit,
+                     meta,
+                     data: bytes,
+                 }| {
+                    let xyz: [i16; 3] = std::array::from_fn(|i| {
+                        i16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]])
+                    });
+                    (circuit, meta, xyz)
+                },
+            )
         };
-        assert_eq!(burst(120000, 44, 7, -1), Some((0, 0x29, [250,-125,25])));
-        assert_eq!(burst(120000, 45, 6, -1), Some((1, 0x21, [100,400,-700])));
-        assert_eq!(burst(120001, 44, 6, -1), Some((0, 0x28, [250,-125,25]))); // stale
+        assert_eq!(burst(120000, 44, 7, -1), Some((0, 0x29, [250, -125, 25])));
+        assert_eq!(burst(120000, 45, 6, -1), Some((1, 0x21, [100, 400, -700])));
+        assert_eq!(burst(120001, 44, 6, -1), Some((0, 0x28, [250, -125, 25]))); // stale
         assert_eq!(burst(240000, 44, 5, -1), None); // STOP before Z MSB
         assert_eq!(burst(240000, 45, 6, 2), None); // skipped a DATA read
         assert_eq!(burst(240001, 45, 6, 5), None); // fetched by controller only
@@ -554,12 +628,23 @@ mod tests {
         let mut io = DeviceIo::new();
         const PB_CFG0: u32 = 0x01c2_0824;
         const PB_DATA: u32 = 0x01c2_0834;
-        let pin = |name, level| BoardOutput::Pin { point: point(name).unwrap(), level };
-        assert_eq!(outputs(&mut io, PB_CFG0, 1 << 12), [pin("PB3", Some(false))]);
+        let pin = |name, level| BoardOutput::Pin {
+            point: point(name).unwrap(),
+            level,
+        };
+        assert_eq!(
+            outputs(&mut io, PB_CFG0, 1 << 12),
+            [pin("PB3", Some(false))]
+        );
         assert_eq!(outputs(&mut io, PB_DATA, 1 << 3), [pin("PB3", Some(true))]);
         assert_eq!(outputs(&mut io, PB_CFG0, 7 << 12), [pin("PB3", None)]);
-        assert_eq!((point("PH31"), point("pmic.dldo4")), (Some(255), Some(SUPPLY_POINTS + 3)));
-        assert!(["PA0", "PI0", "PB32", "pmic.dldo5", "P"].into_iter().all(|name| point(name).is_none()));
+        assert_eq!(
+            (point("PH31"), point("pmic.dldo4")),
+            (Some(255), Some(SUPPLY_POINTS + 3))
+        );
+        assert!(["PA0", "PI0", "PB32", "pmic.dldo5", "P"]
+            .into_iter()
+            .all(|name| point(name).is_none()));
     }
 
     #[test]
@@ -567,12 +652,18 @@ mod tests {
         let mut io = DeviceIo::new();
         const CFG: u32 = 0x01c2_08dc;
         const DAT: u32 = 0x01c2_08e8;
-        let pg = |n: u32, level| BoardOutput::Pin { point: 6 * 32 + n, level };
+        let pg = |n: u32, level| BoardOutput::Pin {
+            point: 6 * 32 + n,
+            level,
+        };
         assert_eq!(outputs(&mut io, DAT, 1 << 13), []);
         assert_eq!(outputs(&mut io, CFG, 2 << 20), []); // alternate function
         assert_eq!(outputs(&mut io, CFG, 1 << 20), [pg(13, Some(true))]);
         assert_eq!(outputs(&mut io, DAT, 3 << 13), []);
-        assert_eq!(outputs(&mut io, CFG, (1 << 20) | (1 << 16)), [pg(12, Some(false))]);
+        assert_eq!(
+            outputs(&mut io, CFG, (1 << 20) | (1 << 16)),
+            [pg(12, Some(false))]
+        );
         assert_eq!(outputs(&mut io, CFG, 0), [pg(12, None), pg(13, None)]);
         assert_eq!(io.read(DAT), 3 << 13);
         assert_eq!(io.uart_tx, [0; 5]);

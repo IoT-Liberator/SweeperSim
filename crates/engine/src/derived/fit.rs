@@ -91,7 +91,8 @@ impl PoseFit {
         if self.pairs.len() == HELD {
             self.pairs.pop_front();
         }
-        self.pairs.push_back([believed[0], believed[1], truth[0], truth[1]]);
+        self.pairs
+            .push_back([believed[0], believed[1], truth[0], truth[1]]);
         self.last = Some(t);
         if self.pairs.len() >= PAIRS {
             self.solve();
@@ -112,7 +113,9 @@ impl PoseFit {
         }
         self.fit = None;
         // Places too close together fix no turn.
-        if ((xx + yy + (xx - yy).hypot(2. * xy)) / (2. * n)).sqrt() < 0.25 || dot.hypot(cross) < 1e-12 {
+        if ((xx + yy + (xx - yy).hypot(2. * xy)) / (2. * n)).sqrt() < 0.25
+            || dot.hypot(cross) < 1e-12
+        {
             return;
         }
         let angle = cross.atan2(dot);
@@ -124,6 +127,12 @@ impl PoseFit {
             square += r * r;
             peak = peak.max(r);
         }
-        self.fit = Some(Fit { angle, tx, ty, rms: (square / n).sqrt(), peak });
+        self.fit = Some(Fit {
+            angle,
+            tx,
+            ty,
+            rms: (square / n).sqrt(),
+            peak,
+        });
     }
 }

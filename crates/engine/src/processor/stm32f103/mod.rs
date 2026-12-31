@@ -9,9 +9,9 @@ mod place;
 
 use circuits::Circuits;
 pub(crate) use circuits::VDDA;
-pub(crate) use place::{pin_of, point, resources, serial_base, serial_number, timer_channel};
-use place::Place;
 use outputs::peek;
+use place::Place;
+pub(crate) use place::{pin_of, point, resources, serial_base, serial_number, timer_channel};
 
 use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::{
@@ -43,7 +43,11 @@ pub(crate) fn board_names(chip: &str, link: Option<&str>) -> Vec<(&'static str, 
     ];
     // DMA1 serves USART2 with its channels 6 and 7.
     if link == Some("USART2") {
-        names.extend([("link_dma", "DMA".into()), ("link_rx", "CH6".into()), ("link_tx", "CH7".into())]);
+        names.extend([
+            ("link_dma", "DMA".into()),
+            ("link_rx", "CH6".into()),
+            ("link_tx", "CH7".into()),
+        ]);
     }
     names
 }
@@ -148,7 +152,10 @@ impl Processor for F103 {
     }
 
     fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
-        out.extend(self.notice.take().map(|line| Happened::Notice { line: line.into(), ends: None }));
+        out.extend(self.notice.take().map(|line| Happened::Notice {
+            line: line.into(),
+            ends: None,
+        }));
         if self.until <= self.now {
             return Ok(self.now);
         }
@@ -160,7 +167,12 @@ impl Processor for F103 {
         // Only the instruction source changes: the peripherals advance and
         // events leave the same way.
         let done = if let Some(node) = self.library.as_mut() {
-            match node.step(&mut Registers(&self.mcu), tick::PER_SECOND as u32, self.now, budget) {
+            match node.step(
+                &mut Registers(&self.mcu),
+                tick::PER_SECOND as u32,
+                self.now,
+                budget,
+            ) {
                 Ok(ready) => {
                     if ready {
                         out.push(Happened::Ready);
@@ -191,13 +203,25 @@ impl Processor for F103 {
             match event {
                 VmEvent::WdogReset { which: 1 } => cause = ResetCause::Watchdog,
                 VmEvent::WdogReset { which: 2 } => cause = ResetCause::WindowWatchdog,
-                VmEvent::UartTx { usart, byte } => {
-                    out.push(Happened::Byte { at: self.now, port: Place::Serial(usart).point(), byte })
-                }
+                VmEvent::UartTx { usart, byte } => out.push(Happened::Byte {
+                    at: self.now,
+                    port: Place::Serial(usart).point(),
+                    byte,
+                }),
                 VmEvent::ExtiEdge { line } => self.count_edge(line),
-                VmEvent::SpiTransfer { channel, tx, rx, stamp } => {
+                VmEvent::SpiTransfer {
+                    channel,
+                    tx,
+                    rx,
+                    stamp,
+                } => {
                     transfers[usize::from(channel).min(3)] = true;
-                    out.push(Happened::Transfer { since_reset: stamp, bus: channel, sent: tx, received: rx })
+                    out.push(Happened::Transfer {
+                        since_reset: stamp,
+                        bus: channel,
+                        sent: tx,
+                        received: rx,
+                    })
                 }
                 _ => {}
             }
@@ -266,7 +290,12 @@ impl Processor for F103 {
         // A pin has one source: a level or a voltage, and the other goes.
         match value {
             Value::Level(high) => {
-                self.mcu.sys().p.gpio.borrow_mut().set_analog(port, pin, 0xffff);
+                self.mcu
+                    .sys()
+                    .p
+                    .gpio
+                    .borrow_mut()
+                    .set_analog(port, pin, 0xffff);
                 self.mcu.gpio_set_input(at.port, at.pin, high);
             }
             Value::Share(share) => {
@@ -293,13 +322,17 @@ impl Processor for F103 {
             Place::Serial(number) => {
                 let base = serial_base(number);
                 let peek = |offset| peek(&self.mcu, base + offset);
-                Value::Level(clocked(&self.mcu, number) && peek(12) & 0x200c == 0x200c && peek(8) != 0)
+                Value::Level(
+                    clocked(&self.mcu, number) && peek(12) & 0x200c == 0x200c && peek(8) != 0,
+                )
             }
         }
     }
 
     fn send(&mut self, port: Point, byte: u8) -> Result<bool, Error> {
-        let Place::Serial(number) = Place::of(port) else { return Err(Error::fault("not a serial port")) };
+        let Place::Serial(number) = Place::of(port) else {
+            return Err(Error::fault("not a serial port"));
+        };
         let base = serial_base(number);
         // APB runs in ordinary sleep, not in STOP.
         let receiving = self.mcu.pwr_mode() < 2
@@ -312,27 +345,40 @@ impl Processor for F103 {
     }
 
     fn waiting(&self, port: Point) -> usize {
-        let Place::Serial(number) = Place::of(port) else { return 0 };
+        let Place::Serial(number) = Place::of(port) else {
+            return 0;
+        };
         // The receive register holds one byte: RXNE.
-        let status = self.mcu.periph_peek(serial_base(number)).unwrap_or_default();
+        let status = self
+            .mcu
+            .periph_peek(serial_base(number))
+            .unwrap_or_default();
         usize::from(status & 0x20 != 0)
     }
 
     fn frame_ticks(&self, port: Point) -> Option<u64> {
-        let Place::Serial(number) = Place::of(port) else { return None };
+        let Place::Serial(number) = Place::of(port) else {
+            return None;
+        };
         let brr = peek(&self.mcu, serial_base(number) + 8);
         let (_, hclk, pclk1, pclk2) = self.mcu.sys().p.rcc_clocks();
         let pclk = if number == 1 { pclk2 } else { pclk1 };
-        (brr != 0 && pclk != 0).then(|| (10 * u64::from(brr) * u64::from(hclk)).div_ceil(u64::from(pclk)))
+        (brr != 0 && pclk != 0)
+            .then(|| (10 * u64::from(brr) * u64::from(hclk)).div_ceil(u64::from(pclk)))
     }
 
     fn registers(&self) -> Vec<(&'static str, u64)> {
-        const NAMES: [&str; 23] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
-            "sp", "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri"];
+        const NAMES: [&str; 23] = [
+            "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp",
+            "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri",
+        ];
         if !self.runs_image() {
             return Vec::new();
         }
-        NAMES.into_iter().zip(self.mcu.live_regs().into_iter().map(u64::from)).collect()
+        NAMES
+            .into_iter()
+            .zip(self.mcu.live_regs().into_iter().map(u64::from))
+            .collect()
     }
 
     fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, Error> {
@@ -341,7 +387,9 @@ impl Processor for F103 {
         let memory = inside(FLASH.into(), FLASH_SIZE.into()) || inside(RAM.into(), 64 << 10);
         let registers = inside(0x4000_0000, 0x2_0000) || inside(0x4002_1000, 0x400);
         if bytes == 0 || bytes > 4096 || !(memory || registers) {
-            return Err(Error::fault("readable: up to 4096 bytes of flash, SRAM or peripheral registers"));
+            return Err(Error::fault(
+                "readable: up to 4096 bytes of flash, SRAM or peripheral registers",
+            ));
         }
         let (from, bytes) = (from as u32, bytes as u32);
         if memory && !self.runs_image() {
@@ -352,7 +400,10 @@ impl Processor for F103 {
         }
         (from..from + bytes)
             .map(|a| {
-                let word = self.mcu.periph_peek(a & !3).ok_or_else(|| Error::fault(format!("no readable register at {a:#010x}")))?;
+                let word = self
+                    .mcu
+                    .periph_peek(a & !3)
+                    .ok_or_else(|| Error::fault(format!("no readable register at {a:#010x}")))?;
                 Ok((word >> (8 * (a & 3))) as u8)
             })
             .collect::<Result<Vec<u8>, Error>>()

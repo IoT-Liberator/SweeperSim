@@ -53,7 +53,13 @@ impl Envelope {
         let n = value.used().min(size_of::<T>());
         // SAFETY: T is plain data of at most PAYLOAD_BYTES (asserted at
         // compile time above), and the payload array is that long.
-        unsafe { std::ptr::copy_nonoverlapping((value as *const T).cast::<u8>(), self.payload.as_mut_ptr().cast::<u8>(), n) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                (value as *const T).cast::<u8>(),
+                self.payload.as_mut_ptr().cast::<u8>(),
+                n,
+            )
+        };
         self.length = n as u32;
         self.version = T::VERSION;
     }
@@ -62,9 +68,17 @@ impl Envelope {
     pub fn get<T: Payload>(&self) -> T {
         const { assert!(size_of::<T>() <= PAYLOAD_BYTES) };
         let mut value = T::zeroed();
-        let n = (self.length as usize).min(size_of::<T>()).min(PAYLOAD_BYTES);
+        let n = (self.length as usize)
+            .min(size_of::<T>())
+            .min(PAYLOAD_BYTES);
         // SAFETY: every bit pattern is a valid T (trait contract).
-        unsafe { std::ptr::copy_nonoverlapping(self.payload.as_ptr().cast::<u8>(), (&mut value as *mut T).cast::<u8>(), n) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                self.payload.as_ptr().cast::<u8>(),
+                (&mut value as *mut T).cast::<u8>(),
+                n,
+            )
+        };
         value
     }
 
@@ -210,7 +224,13 @@ pub mod caps {
     /// watches.
     pub const POINTS: u64 = 1 << 11;
     /// What every worker that runs a board answers.
-    pub const BOARD: u64 = QUANTUM | DECISION_NOTIFY | REGS_READ | REINIT | RX_DELIVER_TX_DRAIN | POWER_EVENTS | POINTS;
+    pub const BOARD: u64 = QUANTUM
+        | DECISION_NOTIFY
+        | REGS_READ
+        | REINIT
+        | RX_DELIVER_TX_DRAIN
+        | POWER_EVENTS
+        | POINTS;
 }
 
 /// The `port` of a `GUEST_POWER` event: what the guest asked for. Its `value`
@@ -376,7 +396,13 @@ fn put(value: &Value, kind: &mut u32, count: &mut u32, into: &mut [u64]) {
 }
 
 fn taken(kind: u32, count: u32, numbers: &[u64]) -> Option<Value> {
-    Value::decode(kind, numbers.iter().take(count as usize).map(|&n| f64::from_bits(n)))
+    Value::decode(
+        kind,
+        numbers
+            .iter()
+            .take(count as usize)
+            .map(|&n| f64::from_bits(n)),
+    )
 }
 
 impl PointValue {
@@ -414,7 +440,10 @@ pub struct ShortValue {
 impl ShortValue {
     /// Numbers past the third are left out.
     pub fn new(point: u32, value: &Value) -> Self {
-        let mut all = Self { point, ..Self::default() };
+        let mut all = Self {
+            point,
+            ..Self::default()
+        };
         put(value, &mut all.kind, &mut all.count, &mut all.numbers);
         all
     }
@@ -632,10 +661,16 @@ mod tests {
     fn payloads_have_the_documented_sizes_and_no_padding() {
         // Sum of field sizes equals the struct size: nothing implicit.
         assert_eq!(size_of::<ShortValue>(), 4 * 4 + 3 * 8);
-        assert_eq!(size_of::<QuantumRequest>(), 8 + 8 + 4 * 4 + QUANTUM_SETS * 40 + WATCHED_POINTS * 4);
+        assert_eq!(
+            size_of::<QuantumRequest>(),
+            8 + 8 + 4 * 4 + QUANTUM_SETS * 40 + WATCHED_POINTS * 4
+        );
         assert_eq!(size_of::<BoardStatus>(), 6 * 8 + size_of::<Counters>());
         assert_eq!(size_of::<Counters>(), 8 * 18);
-        assert_eq!(size_of::<QuantumReply>(), 192 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256 + 4 + 4 + WATCHED_POINTS * 40);
+        assert_eq!(
+            size_of::<QuantumReply>(),
+            192 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256 + 4 + 4 + WATCHED_POINTS * 40
+        );
         assert_eq!(size_of::<Regs>(), 13 * 4 + 5 * 4 + 8 + 8 + 4 + 4);
         assert_eq!(size_of::<Text>(), 8 + 1024);
         assert!(size_of::<QuantumReply>() <= PAYLOAD_BYTES);
@@ -644,20 +679,45 @@ mod tests {
     #[test]
     fn only_what_is_used_crosses_and_the_rest_reads_zero() {
         let mut env = Envelope::new(op::RUN_QUANTUM);
-        let mut request = QuantumRequest { step: 12_000, set_count: 1, watch_count: 2, ..Default::default() };
+        let mut request = QuantumRequest {
+            step: 12_000,
+            set_count: 1,
+            watch_count: 2,
+            ..Default::default()
+        };
         request.sets[0] = ShortValue::new(7, &Value::Numbers(vec![1.0, -0.0, 0.5, 9.0]));
         request.watch[..2].copy_from_slice(&[3, 4]);
         env.put(&request);
         assert_eq!((env.version, env.length as usize), (3, 16 + 16 + 320 + 8));
         let got = env.get::<QuantumRequest>();
         assert_eq!((got.step, got.watched()), (12_000, &[3, 4][..]));
-        assert_eq!(got.sets()[0].value(), Some(Value::Numbers(vec![1.0, -0.0, 0.5])));
+        assert_eq!(
+            got.sets()[0].value(),
+            Some(Value::Numbers(vec![1.0, -0.0, 0.5]))
+        );
         let mut reply = QuantumReply::zeroed();
-        reply.read_points(&request, |point| if point == 3 { Value::Level(true) } else { Value::Open });
+        reply.read_points(&request, |point| {
+            if point == 3 {
+                Value::Level(true)
+            } else {
+                Value::Open
+            }
+        });
         env.put(&reply);
-        assert_eq!(env.length as usize, size_of::<QuantumReply>() - (WATCHED_POINTS - 2) * 40);
-        let readings: Vec<_> = env.get::<QuantumReply>().readings().iter().map(|r| (r.point, r.value())).collect();
-        assert_eq!(readings, [(3, Some(Value::Level(true))), (4, Some(Value::Open))]);
+        assert_eq!(
+            env.length as usize,
+            size_of::<QuantumReply>() - (WATCHED_POINTS - 2) * 40
+        );
+        let readings: Vec<_> = env
+            .get::<QuantumReply>()
+            .readings()
+            .iter()
+            .map(|r| (r.point, r.value()))
+            .collect();
+        assert_eq!(
+            readings,
+            [(3, Some(Value::Level(true))), (4, Some(Value::Open))]
+        );
         // An older peer sent only the first field.
         env.length = 8;
         assert_eq!(env.get::<QuantumReply>().readings(), []);
@@ -680,7 +740,10 @@ mod tests {
         unsafe { Envelope::read_shared(&*shared, &mut back) };
         assert_eq!((back.opcode, back.seq, back.generation), (op::INIT, 9, 2));
         assert_eq!(back.get::<BoardText>().as_string(), "compass qmc TWI1 0x2c");
-        assert_eq!(back.payload[505], 0, "unused payload is cleared, not left from before");
+        assert_eq!(
+            back.payload[505], 0,
+            "unused payload is cleared, not left from before"
+        );
         let mut text = Envelope::new(0);
         text.put_text("UNMAPPED 1 0x100000 4 0x40000010 — ok");
         assert_eq!(text.text(), "UNMAPPED 1 0x100000 4 0x40000010 — ok");

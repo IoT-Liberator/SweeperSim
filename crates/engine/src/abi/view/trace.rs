@@ -170,7 +170,11 @@ fn event_row(text: &mut String, format: u32, [tick, ch, a, b]: Event) -> bool {
         (0, 4) => "SPI2",
         _ => CHANNELS[ch as usize],
     };
-    let _ = write!(text, "{tick},{:.6},{name},", tick as f64 / tick::PER_MS as f64);
+    let _ = write!(
+        text,
+        "{tick},{:.6},{name},",
+        tick as f64 / tick::PER_MS as f64
+    );
     if ch == 0 {
         if a > 0 {
             let _ = write!(text, "{a}");

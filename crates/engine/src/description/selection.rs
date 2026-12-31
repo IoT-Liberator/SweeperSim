@@ -2,14 +2,17 @@
 //! Which robot: built-in ids, and what one value names, a built-in model or
 //! a description file.
 
-use sweepersim_error::{Context, Error};
 use super::*;
+use sweepersim_error::{Context, Error};
 
 impl Robot {
     /// What it is called: the registry's title of a built-in model, else the
     /// model's name.
     pub(crate) fn title(&self) -> &str {
-        sweepersim_robot_catalog::ROBOTS.iter().find(|r| r.name == self.name).map_or(&self.name, |r| r.title)
+        sweepersim_robot_catalog::ROBOTS
+            .iter()
+            .find(|r| r.name == self.name)
+            .map_or(&self.name, |r| r.title)
     }
 }
 
@@ -22,7 +25,10 @@ const fn built_ins() -> [(&'static str, &'static str); sweepersim_robot_catalog:
     let mut all = [("", ""); sweepersim_robot_catalog::ROBOTS.len()];
     let mut i = 0;
     while i < all.len() {
-        all[i] = (sweepersim_robot_catalog::ROBOTS[i].name, sweepersim_robot_catalog::ROBOTS[i].sdf);
+        all[i] = (
+            sweepersim_robot_catalog::ROBOTS[i].name,
+            sweepersim_robot_catalog::ROBOTS[i].sdf,
+        );
         i += 1;
     }
     all
@@ -80,7 +86,11 @@ pub(super) fn key(id: &str) -> String {
 
 pub(super) fn built_in(value: &str) -> Option<Result<Selected, Error>> {
     let (id, text) = BUILT_INS.iter().find(|(id, _)| key(id) == key(value))?;
-    Some(Robot::parse(text).map(|robot| Selected { robot, source: format!("builtin:{id}"), text: (*text).into() }))
+    Some(Robot::parse(text).map(|robot| Selected {
+        robot,
+        source: format!("builtin:{id}"),
+        text: (*text).into(),
+    }))
 }
 
 pub(super) fn from_file(value: &str) -> Option<Result<Selected, Error>> {
@@ -91,7 +101,13 @@ pub(super) fn from_file(value: &str) -> Option<Result<Selected, Error>> {
     Some(
         std::fs::read_to_string(path)
             .map_err(|e| Error::io(e.to_string(), e))
-            .and_then(|text| Robot::parse(&text).map(|robot| Selected { robot, source: value.into(), text }))
+            .and_then(|text| {
+                Robot::parse(&text).map(|robot| Selected {
+                    robot,
+                    source: value.into(),
+                    text,
+                })
+            })
             .context(format!("robot model {value}")),
     )
 }
@@ -108,7 +124,10 @@ pub fn resolve_value(value: &str) -> Result<Selected, Error> {
         built_in(value).or_else(|| from_file(value))
     };
     found.unwrap_or_else(|| {
-        Err(Error::damaged(format!("robot model {value}: not a built-in model ({}) and not an existing file", builtin_model_ids().join(", "))))
+        Err(Error::damaged(format!(
+            "robot model {value}: not a built-in model ({}) and not an existing file",
+            builtin_model_ids().join(", ")
+        )))
     })
 }
 
@@ -121,5 +140,7 @@ pub(crate) fn default_id() -> &'static str {
 #[cfg(test)]
 pub(crate) fn s50() -> &'static std::sync::Arc<Robot> {
     static S50: OnceLock<std::sync::Arc<Robot>> = OnceLock::new();
-    S50.get_or_init(|| std::sync::Arc::new(resolve_value(default_id()).expect("the built-in S50").robot))
+    S50.get_or_init(|| {
+        std::sync::Arc::new(resolve_value(default_id()).expect("the built-in S50").robot)
+    })
 }

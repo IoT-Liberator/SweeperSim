@@ -66,7 +66,10 @@ pub fn array(items: impl IntoIterator<Item = String>) -> String {
 
 impl Object {
     pub fn new() -> Self {
-        Self { out: String::from("{"), first: true }
+        Self {
+            out: String::from("{"),
+            first: true,
+        }
     }
 
     fn key(&mut self, key: &str) {
@@ -200,23 +203,40 @@ fn sensor_value(value: &SensorValue) -> String {
             .raw(
                 "rays",
                 &array(rays.iter().map(|ray| {
-                    array([ray.at.0.to_string(), number(ray.angle_rad), ray.range_m.map_or("null".into(), number)])
+                    array([
+                        ray.at.0.to_string(),
+                        number(ray.angle_rad),
+                        ray.range_m.map_or("null".into(), number),
+                    ])
                 })),
             )
             .finish(),
-        SensorValue::Imu { frame, accel_m_s2, gyro_rad_s } => Object::new()
+        SensorValue::Imu {
+            frame,
+            accel_m_s2,
+            gyro_rad_s,
+        } => Object::new()
             .str("kind", "imu")
             .str("frame", frame)
             .raw("accel_m_s2", &array(accel_m_s2.map(number)))
             .raw("gyro_rad_s", &array(gyro_rad_s.map(number)))
             .finish(),
-        SensorValue::EncoderCount { pulses, rim_speed_m_s } => Object::new()
+        SensorValue::EncoderCount {
+            pulses,
+            rim_speed_m_s,
+        } => Object::new()
             .str("kind", "encoder")
             .int("pulses", *pulses)
             .num("rim_speed_m_s", *rim_speed_m_s)
             .finish(),
-        SensorValue::Bumper(active) => Object::new().str("kind", "bumper").bool("active", *active).finish(),
-        SensorValue::Cliff(active) => Object::new().str("kind", "cliff").bool("active", *active).finish(),
+        SensorValue::Bumper(active) => Object::new()
+            .str("kind", "bumper")
+            .bool("active", *active)
+            .finish(),
+        SensorValue::Cliff(active) => Object::new()
+            .str("kind", "cliff")
+            .bool("active", *active)
+            .finish(),
     }
 }
 
@@ -234,11 +254,18 @@ pub fn truth(truth: &GroundTruth) -> String {
         .int("at_ns", truth.at.0)
         .raw("pose", &pose(&truth.pose))
         .opt("linear_velocity_m_s", vector(truth.linear_velocity_m_s))
-        .opt("angular_velocity_rad_s", vector(truth.angular_velocity_rad_s))
+        .opt(
+            "angular_velocity_rad_s",
+            vector(truth.angular_velocity_rad_s),
+        )
         .raw(
             "wheels",
             &array(truth.wheels.iter().map(|w| {
-                Object::new().str("wheel", &w.wheel).num("angle_rad", w.angle_rad).num("speed_rad_s", w.speed_rad_s).finish()
+                Object::new()
+                    .str("wheel", &w.wheel)
+                    .num("angle_rad", w.angle_rad)
+                    .num("speed_rad_s", w.speed_rad_s)
+                    .finish()
             })),
         )
         .raw("contacts", &array(truth.contacts.iter().map(contact)))
@@ -247,7 +274,10 @@ pub fn truth(truth: &GroundTruth) -> String {
 
 fn contact(contact: &Contact) -> String {
     Object::new()
-        .raw("colliders", &array(contact.colliders.iter().map(|c| quoted(c))))
+        .raw(
+            "colliders",
+            &array(contact.colliders.iter().map(|c| quoted(c))),
+        )
         .raw("point_m", &array(contact.point_m.map(number)))
         .bool("active", contact.active)
         .finish()
@@ -265,7 +295,10 @@ pub fn estimate(estimate: &FirmwareEstimate) -> String {
                     .str("name", &raw.name)
                     .int("bytes", raw.bytes)
                     .str("digest", &raw.digest)
-                    .opt("file", raw.file.as_ref().map(|f| quoted(&f.to_string_lossy())))
+                    .opt(
+                        "file",
+                        raw.file.as_ref().map(|f| quoted(&f.to_string_lossy())),
+                    )
                     .finish()
             })),
         )
@@ -293,11 +326,14 @@ pub fn event(entry: &EventEntry, seq: u64) -> String {
             object = object.str("type", "channel").str("channel", &id.0);
             match value {
                 ChannelValue::Bytes(bytes) => object.str("bytes", &hex(bytes)),
-                ChannelValue::SpiWords { bits, mosi, miso } => {
-                    object.int("bits", *bits).int("mosi", *mosi).int("miso", *miso)
-                }
+                ChannelValue::SpiWords { bits, mosi, miso } => object
+                    .int("bits", *bits)
+                    .int("mosi", *mosi)
+                    .int("miso", *miso),
                 ChannelValue::Digital(level) => object.bool("level", *level),
-                ChannelValue::Pwm { duty, frequency_hz } => object.num("duty", *duty).num("frequency_hz", *frequency_hz),
+                ChannelValue::Pwm { duty, frequency_hz } => {
+                    object.num("duty", *duty).num("frequency_hz", *frequency_hz)
+                }
                 ChannelValue::Analog { volts } => object.num("volts", *volts),
                 ChannelValue::Encoder { high } => object.bool("level", *high),
             }
@@ -306,7 +342,10 @@ pub fn event(entry: &EventEntry, seq: u64) -> String {
             .str("type", "console")
             .str("channel", &channel.0)
             .str("text", &String::from_utf8_lossy(bytes)),
-        Event::Signal { id, value } => object.str("type", "signal").str("signal", &id.0).num("value", *value),
+        Event::Signal { id, value } => object
+            .str("type", "signal")
+            .str("signal", &id.0)
+            .num("value", *value),
         Event::Contact(c) => object.str("type", "contact").raw("contact", &contact(c)),
         Event::Truth(t) => object.str("type", "truth").raw("truth", &truth(t)),
         Event::Sensor(s) => object.str("type", "sensor").raw("sensor", &sensor(s)),
@@ -318,10 +357,22 @@ pub fn event(entry: &EventEntry, seq: u64) -> String {
             .str("detail", detail),
         Event::Log(text) => object.str("type", "log").str("text", text),
         Event::Tracing(on) => object.str("type", "tracing").bool("on", *on),
-        Event::Key { button, acknowledged } => object.str("type", "key").str("button", button).bool("acknowledged", *acknowledged),
-        Event::InjectionApplied(id) => object.str("type", "input_applied").int("injection", id.0.get()),
+        Event::Key {
+            button,
+            acknowledged,
+        } => object
+            .str("type", "key")
+            .str("button", button)
+            .bool("acknowledged", *acknowledged),
+        Event::InjectionApplied(id) => object
+            .str("type", "input_applied")
+            .int("injection", id.0.get()),
         Event::State(s) => object.str("type", "state").str("state", state(*s)),
-        Event::Loss { source, channel, count } => object
+        Event::Loss {
+            source,
+            channel,
+            count,
+        } => object
             .str("type", "loss")
             .str("source", &format!("{source:?}").to_lowercase())
             .opt("channel", channel.as_ref().map(|c| quoted(&c.0)))
@@ -337,7 +388,13 @@ pub fn clock(clock: &Clock) -> String {
     };
     let mut slots = Object::new();
     for (slot, c) in &clock.slots {
-        slots = slots.raw(&slot.0, &Object::new().int("ticks", c.ticks).int("hz", c.ticks_per_second.get()).finish());
+        slots = slots.raw(
+            &slot.0,
+            &Object::new()
+                .int("ticks", c.ticks)
+                .int("hz", c.ticks_per_second.get())
+                .finish(),
+        );
     }
     Object::new()
         .int("committed_ns", clock.committed.0)
@@ -385,7 +442,11 @@ pub fn metrics(m: &MetricsInterval) -> String {
         .int("events", m.event_count)
         .raw(
             "losses",
-            &Object::new().int("producer", m.drops.producer).int("recorder", m.drops.recorder).int("subscriber", m.drops.subscriber).finish(),
+            &Object::new()
+                .int("producer", m.drops.producer)
+                .int("recorder", m.drops.recorder)
+                .int("subscriber", m.drops.subscriber)
+                .finish(),
         )
         .raw("counters", &counters.finish())
         .finish()
@@ -417,34 +478,58 @@ fn duration(ns: u64) -> String {
 }
 
 pub fn capabilities(caps: &Capabilities) -> String {
-    let operations = array(caps.operations.iter().map(|op| quoted(&format!("{op:?}").to_lowercase())));
+    let operations = array(
+        caps.operations
+            .iter()
+            .map(|op| quoted(&format!("{op:?}").to_lowercase())),
+    );
     let deadlines = match &caps.deadlines {
         DeadlineSupport::None => quoted("none"),
         DeadlineSupport::ConfiguredEnd => quoted("configured_end"),
-        DeadlineSupport::Any { resolution } => Object::new().raw("any", &duration(resolution.0)).finish(),
+        DeadlineSupport::Any { resolution } => {
+            Object::new().raw("any", &duration(resolution.0)).finish()
+        }
     };
     let landing = match &caps.input_landing {
         LandingSupport::None => quoted("none"),
         LandingSupport::NextBoundary { preloaded } => Object::new()
             .bool("next_boundary", true)
-            .raw("preloaded_ns", &array(preloaded.iter().map(|t| t.0.to_string())))
+            .raw(
+                "preloaded_ns",
+                &array(preloaded.iter().map(|t| t.0.to_string())),
+            )
             .finish(),
-        LandingSupport::Any { resolution } => Object::new().raw("any", &duration(resolution.0)).finish(),
+        LandingSupport::Any { resolution } => {
+            Object::new().raw("any", &duration(resolution.0)).finish()
+        }
     };
     let steps = array(
-        [("sync_boundary", caps.sync_step), ("native_tick", caps.native_tick)]
-            .into_iter()
-            .filter(|(_, on)| *on)
-            .map(|(name, _)| quoted(name)),
+        [
+            ("sync_boundary", caps.sync_step),
+            ("native_tick", caps.native_tick),
+        ]
+        .into_iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| quoted(name)),
     );
     let mut slots = Object::new();
     for (slot, s) in &caps.slots {
-        let operations = array(s.operations.iter().map(|op| quoted(&format!("{op:?}").to_lowercase())));
+        let operations = array(
+            s.operations
+                .iter()
+                .map(|op| quoted(&format!("{op:?}").to_lowercase())),
+        );
         let execution = match s.execution {
             Execution::Emulated => "emulated",
             Execution::Native => "native",
         };
-        slots = slots.raw(&slot.0, &Object::new().str("execution", execution).raw("operations", &operations).finish());
+        slots = slots.raw(
+            &slot.0,
+            &Object::new()
+                .str("execution", execution)
+                .raw("operations", &operations)
+                .finish(),
+        );
     }
     Object::new()
         .raw("operations", &operations)
@@ -457,8 +542,14 @@ pub fn capabilities(caps: &Capabilities) -> String {
         .raw("slots", &slots.finish())
         .opt("focus_mcu", caps.focus_mcu.as_ref().map(|s| quoted(&s.0)))
         .raw("buttons", &array(caps.buttons.iter().map(|b| quoted(b))))
-        .raw("commands", &array(caps.commands.iter().map(|c| quoted(c.id))))
-        .opt("mcu_console", caps.mcu_console.as_ref().map(|c| quoted(&c.0)))
+        .raw(
+            "commands",
+            &array(caps.commands.iter().map(|c| quoted(c.id))),
+        )
+        .opt(
+            "mcu_console",
+            caps.mcu_console.as_ref().map(|c| quoted(&c.0)),
+        )
         .raw(
             "channels",
             &array(caps.channels.iter().map(|c| {
@@ -473,7 +564,11 @@ pub fn capabilities(caps: &Capabilities) -> String {
         .raw(
             "signals",
             &array(caps.signals.iter().map(|s| {
-                Object::new().str("id", &s.id.0).str("layer", layer(s.layer)).str("unit", &s.unit).finish()
+                Object::new()
+                    .str("id", &s.id.0)
+                    .str("layer", layer(s.layer))
+                    .str("unit", &s.unit)
+                    .finish()
             })),
         )
         // Every recording starts with these two: no session replays or snapshots.
@@ -492,7 +587,12 @@ mod tests {
         assert_eq!(number(0.1), "0.1");
         assert_eq!(number(2.0), "2");
         assert_eq!(number(f64::NAN), "null");
-        let object = Object::new().str("a", "x").int("b", -3i64).bool("c", true).opt("d", None).finish();
+        let object = Object::new()
+            .str("a", "x")
+            .int("b", -3i64)
+            .bool("c", true)
+            .opt("d", None)
+            .finish();
         assert_eq!(object, r#"{"a":"x","b":-3,"c":true,"d":null}"#);
     }
 }

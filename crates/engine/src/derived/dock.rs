@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Where a seated robot stands at a station, and how far a pose is from it.
 
-use sweepersim_error::Error;
 use super::wrap;
 use crate::dock::contacts_out;
+use sweepersim_error::Error;
 
 /// A station in a scene and the pose a seated robot has in front of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,9 +33,21 @@ impl Berth {
     pub fn new(description: &str, station: [f64; 3], contacts_ahead_m: f64) -> Result<Self, Error> {
         let [x, y, yaw] = station;
         let ahead = contacts_out(description)? + contacts_ahead_m.abs();
-        let turn = if contacts_ahead_m < 0.0 { 0.0 } else { std::f64::consts::PI };
-        let seated = [x + ahead * yaw.cos(), y + ahead * yaw.sin(), wrap(yaw + turn)];
-        Ok(Self { station, seated, turn })
+        let turn = if contacts_ahead_m < 0.0 {
+            0.0
+        } else {
+            std::f64::consts::PI
+        };
+        let seated = [
+            x + ahead * yaw.cos(),
+            y + ahead * yaw.sin(),
+            wrap(yaw + turn),
+        ];
+        Ok(Self {
+            station,
+            seated,
+            turn,
+        })
     }
 
     pub fn error(&self, pose: [f64; 3]) -> DockError {
@@ -63,9 +75,16 @@ mod tests {
         let at = [1.0, 2.0, 0.5_f64];
         // The springs are 0.106 m from the station's origin: the axle of a
         // seated S50 is 0.136 m further out.
-        let pose = [at[0] + 0.242 * at[2].cos(), at[1] + 0.242 * at[2].sin(), at[2] + std::f64::consts::PI];
+        let pose = [
+            at[0] + 0.242 * at[2].cos(),
+            at[1] + 0.242 * at[2].sin(),
+            at[2] + std::f64::consts::PI,
+        ];
         let error = Berth::new(&moved, at, AHEAD_M).unwrap().error(pose);
-        assert!(error.distance_m < 1e-9 && error.heading_error_rad < 1e-9, "{error:?}");
+        assert!(
+            error.distance_m < 1e-9 && error.heading_error_rad < 1e-9,
+            "{error:?}"
+        );
     }
 
     #[test]
@@ -73,9 +92,16 @@ mod tests {
         let at = [1.0, 2.0, 0.5_f64];
         let berth = Berth::new(STATION, at, -0.095).unwrap();
         // The springs are 0.096 m from the S50 station's origin.
-        let pose = [at[0] + 0.191 * at[2].cos(), at[1] + 0.191 * at[2].sin(), at[2]];
+        let pose = [
+            at[0] + 0.191 * at[2].cos(),
+            at[1] + 0.191 * at[2].sin(),
+            at[2],
+        ];
         let error = berth.error(pose);
-        assert!(error.distance_m < 1e-9 && error.heading_error_rad < 1e-9, "{error:?}");
+        assert!(
+            error.distance_m < 1e-9 && error.heading_error_rad < 1e-9,
+            "{error:?}"
+        );
         assert_eq!(berth.seated[2], at[2]);
     }
 }

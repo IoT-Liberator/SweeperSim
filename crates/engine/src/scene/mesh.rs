@@ -5,9 +5,9 @@
 //! layer of its own so that contacts with it can be told apart. The file
 //! names the grid it belongs to; the grid stays the map's coordinate
 //! reference. See `docs/scene-format.md`, "Static mesh".
-use sweepersim_error::{Context, Error};
 use rapier3d_f64::prelude::*;
 use std::path::Path;
+use sweepersim_error::{Context, Error};
 
 /// Largest mesh file read, bytes.
 const MAX_FILE: u64 = 256 << 20;
@@ -42,7 +42,9 @@ fn layer(lines: &mut std::str::Lines<'_>, name: &str) -> Result<Option<SharedSha
             .collect::<Result<Vec<_>, _>>()
             .context(format!("{name} triangle {k}"))?;
         if v.len() != 9 || !v.iter().all(|x| x.is_finite()) {
-            return Err(Error::damaged(format!("{name} triangle {k}: expected nine finite coordinates")));
+            return Err(Error::damaged(format!(
+                "{name} triangle {k}: expected nine finite coordinates"
+            )));
         }
         let i = vertices.len() as u32;
         for p in v.chunks_exact(3) {
@@ -61,13 +63,23 @@ fn layer(lines: &mut std::str::Lines<'_>, name: &str) -> Result<Option<SharedSha
 
 impl MeshScene {
     /// Read a `mesh1` file. Its header must name exactly this grid.
-    pub fn load(path: &Path, width: usize, height: usize, cell: f64, grid: &str) -> Result<Self, Error> {
-        let file = std::fs::File::open(path).map_err(|e| Error::io(format!("mesh {}: {e}", path.display()), e))?;
+    pub fn load(
+        path: &Path,
+        width: usize,
+        height: usize,
+        cell: f64,
+        grid: &str,
+    ) -> Result<Self, Error> {
+        let file = std::fs::File::open(path)
+            .map_err(|e| Error::io(format!("mesh {}: {e}", path.display()), e))?;
         let mut text = String::new();
         std::io::Read::read_to_string(&mut std::io::Read::take(file, MAX_FILE + 1), &mut text)
             .map_err(|e| Error::io(format!("mesh {}: {e}", path.display()), e))?;
         if text.len() as u64 > MAX_FILE {
-            return Err(Error::damaged(format!("mesh {}: larger than {MAX_FILE} bytes", path.display())));
+            return Err(Error::damaged(format!(
+                "mesh {}: larger than {MAX_FILE} bytes",
+                path.display()
+            )));
         }
         Self::parse(&text, width, height, cell, grid).context(format!("mesh {}", path.display()))
     }
@@ -75,7 +87,13 @@ impl MeshScene {
     /// The text format: `mesh1 W H CELL GRID` on the first line (`CELL` as
     /// Rust prints the scene's cell size), then the floor, obstacle and trim
     /// layers. The floor may not be empty.
-    pub fn parse(text: &str, width: usize, height: usize, cell: f64, grid: &str) -> Result<Self, Error> {
+    pub fn parse(
+        text: &str,
+        width: usize,
+        height: usize,
+        cell: f64,
+        grid: &str,
+    ) -> Result<Self, Error> {
         let mut lines = text.lines();
         let header = lines.next().unwrap_or_default();
         if !header.starts_with("mesh1 ") {
@@ -84,7 +102,8 @@ impl MeshScene {
         if header != format!("mesh1 {width} {height} {cell} {grid}") {
             return Err(Error::damaged("made for another grid than the scene's"));
         }
-        let floor = layer(&mut lines, "floor")?.ok_or_else(|| Error::damaged("the floor layer is empty"))?;
+        let floor = layer(&mut lines, "floor")?
+            .ok_or_else(|| Error::damaged("the floor layer is empty"))?;
         let walls = layer(&mut lines, "obstacle layer")?;
         let trim = layer(&mut lines, "trim layer")?;
         if lines.any(|l| !l.trim().is_empty()) {
@@ -95,7 +114,12 @@ impl MeshScene {
 
     pub fn new(floor: SharedShape, walls: Option<SharedShape>, trim: Option<SharedShape>) -> Self {
         let aabb = floor.compute_local_aabb();
-        Self { floor, walls, trim, floor_span: [aabb.mins.z, aabb.maxs.z] }
+        Self {
+            floor,
+            walls,
+            trim,
+            floor_span: [aabb.mins.z, aabb.maxs.z],
+        }
     }
 
     /// Floor, obstacles and trim, in this order, the empty ones left out.
@@ -113,7 +137,9 @@ impl MeshScene {
         let [low, high] = self.floor_span;
         let top = if high < 1.0 { 1.0 } else { high + 1.0 };
         let ray = Ray::new(Vector::new(x, y, top), -Vector::Z);
-        self.floor.cast_local_ray(&ray, top - low + 1.0, false).map(|d| top - d)
+        self.floor
+            .cast_local_ray(&ray, top - low + 1.0, false)
+            .map(|d| top - d)
     }
 
     /// Whether a vertical cylinder of `radius` about `(x, y)`, from `band[0]`
@@ -172,22 +198,34 @@ pub(crate) mod tests {
 
     /// A square of floor from (0, 0) to (s, s) at height z.
     pub(crate) fn square(s: f64, z: f64) -> [[f64; 9]; 2] {
-        [[0., 0., z, s, 0., z, s, s, z], [0., 0., z, s, s, z, 0., s, z]]
+        [
+            [0., 0., z, s, 0., z, s, s, z],
+            [0., 0., z, s, s, z, 0., s, z],
+        ]
     }
 
     #[test]
     fn a_count_that_the_file_does_not_hold_is_refused() {
         let text = "1000000000000000000\n0 0 0 1 0 0 1 1 0";
         let refused = layer(&mut text.lines(), "floor").map(|_| ()).unwrap_err();
-        assert_eq!(refused.to_string(), "floor has fewer than 1000000000000000000 triangles");
+        assert_eq!(
+            refused.to_string(),
+            "floor has fewer than 1000000000000000000 triangles"
+        );
     }
 
     #[test]
     fn low_trim_is_below_a_level_laser_but_met_by_lower_rays_and_the_body() {
         let scene = MeshScene::new(
             patch(&square(3., 0.)),
-            Some(patch(&[[2., 0., 0., 2., 3., 0., 2., 3., 1.], [2., 0., 0., 2., 3., 1., 2., 0., 1.]])),
-            Some(patch(&[[1., 0., 0., 1., 3., 0., 1., 3., 0.02], [1., 0., 0., 1., 3., 0.02, 1., 0., 0.02]])),
+            Some(patch(&[
+                [2., 0., 0., 2., 3., 0., 2., 3., 1.],
+                [2., 0., 0., 2., 3., 1., 2., 0., 1.],
+            ])),
+            Some(patch(&[
+                [1., 0., 0., 1., 3., 0., 1., 3., 0.02],
+                [1., 0., 0., 1., 3., 0.02, 1., 0., 0.02],
+            ])),
         );
         let band = [0.009, 0.091];
         assert!(scene.clear(0.5, 1., 0.17, band));
@@ -215,17 +253,46 @@ pub(crate) mod tests {
         assert!(scene.walls.is_none() && scene.trim.is_none());
         assert_eq!(scene.layers().count(), 1);
         for (text, error) in [
-            (format!("mesh1 2 2 0.5 .#..\n{floor}\n0\n0\n"), "another grid"),
-            (format!("mesh1 2 2 0.50 {grid}\n{floor}\n0\n0\n"), "another grid"),
-            (format!("mesh2 2 2 0.5 {grid}\n{floor}\n0\n0\n"), "not a mesh1"),
-            (format!("mesh1 2 2 0.5 {grid}\n0\n0\n0\n"), "floor layer is empty"),
-            (format!("mesh1 2 2 0.5 {grid}\n{floor}\n0\n"), "missing trim"),
-            (format!("mesh1 2 2 0.5 {grid}\n3\n0 0 0 1 0 0 1 1 0\n"), "fewer than 3"),
-            (format!("mesh1 2 2 0.5 {grid}\n1\n0 0 0 1 0 0 1 1\n0\n0\n"), "nine finite"),
-            (format!("mesh1 2 2 0.5 {grid}\n1\n0 0 0 1 0 0 1 1 inf\n0\n0\n"), "nine finite"),
-            (format!("mesh1 2 2 0.5 {grid}\n{floor}\n0\n0\n1\n"), "after the trim"),
+            (
+                format!("mesh1 2 2 0.5 .#..\n{floor}\n0\n0\n"),
+                "another grid",
+            ),
+            (
+                format!("mesh1 2 2 0.50 {grid}\n{floor}\n0\n0\n"),
+                "another grid",
+            ),
+            (
+                format!("mesh2 2 2 0.5 {grid}\n{floor}\n0\n0\n"),
+                "not a mesh1",
+            ),
+            (
+                format!("mesh1 2 2 0.5 {grid}\n0\n0\n0\n"),
+                "floor layer is empty",
+            ),
+            (
+                format!("mesh1 2 2 0.5 {grid}\n{floor}\n0\n"),
+                "missing trim",
+            ),
+            (
+                format!("mesh1 2 2 0.5 {grid}\n3\n0 0 0 1 0 0 1 1 0\n"),
+                "fewer than 3",
+            ),
+            (
+                format!("mesh1 2 2 0.5 {grid}\n1\n0 0 0 1 0 0 1 1\n0\n0\n"),
+                "nine finite",
+            ),
+            (
+                format!("mesh1 2 2 0.5 {grid}\n1\n0 0 0 1 0 0 1 1 inf\n0\n0\n"),
+                "nine finite",
+            ),
+            (
+                format!("mesh1 2 2 0.5 {grid}\n{floor}\n0\n0\n1\n"),
+                "after the trim",
+            ),
         ] {
-            let got = MeshScene::parse(&text, 2, 2, 0.5, grid).err().map_or_else(String::new, |e| e.to_string());
+            let got = MeshScene::parse(&text, 2, 2, 0.5, grid)
+                .err()
+                .map_or_else(String::new, |e| e.to_string());
             assert!(got.contains(error), "{got:?} lacks {error:?}");
         }
     }

@@ -3,20 +3,28 @@
 //! lines, IRQ entry, the WFI idle jump and the execution of a slice. The order
 //! of these steps is what the vendor's system was seen to run with.
 
-use sweepersim_error::Error;
-use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
-use sweepersim_cpu::{CpuBackend, Limit};
-use sweepersim_chip_allwinner_r16::{arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo, SUPPLY_POINTS};
-use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{
-    path, power, stop, BoardStatus, Counters, Payload, QuantumReply, QuantumRequest, Regs, Value, TRACE_BUS, TRACE_READS,
+use crate::engine::{
+    Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2,
+    SP, SPSR,
 };
-use sweepersim_worker_link::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, GUEST_POWER, TWI_ACK, UART_RX};
-use sweepersim_worker_link::Event;
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::ffi::{c_int, c_void};
 use std::path::Path;
+use sweepersim_chip_allwinner_r16::{
+    arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo, SUPPLY_POINTS,
+};
+use sweepersim_cpu::{CpuBackend, Limit};
+use sweepersim_error::Error;
+use sweepersim_worker_link::circuit::Circuit;
+use sweepersim_worker_link::proto::{
+    path, power, stop, BoardStatus, Counters, Payload, QuantumReply, QuantumRequest, Regs, Value,
+    TRACE_BUS, TRACE_READS,
+};
+use sweepersim_worker_link::ring::{
+    Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, GUEST_POWER, TWI_ACK, UART_RX,
+};
+use sweepersim_worker_link::Event;
 
 /// Kernel virtual address of the first RAM byte.
 const LOWMEM: u32 = 0xc000_0000;
@@ -99,14 +107,20 @@ impl Dma {
 
 impl GuestMemory for Dma {
     fn read(&mut self, address: u32, into: &mut [u8]) -> bool {
-        let Some(at) = self.offset(address, into.len()) else { return false };
+        let Some(at) = self.offset(address, into.len()) else {
+            return false;
+        };
         // SAFETY: inside the mapping; the CPU is stopped in this store.
-        unsafe { std::ptr::copy_nonoverlapping(self.ram.host.add(at), into.as_mut_ptr(), into.len()) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.ram.host.add(at), into.as_mut_ptr(), into.len())
+        };
         true
     }
 
     fn write(&mut self, address: u32, from: &[u8]) -> bool {
-        let Some(at) = self.offset(address, from.len()) else { return false };
+        let Some(at) = self.offset(address, from.len()) else {
+            return false;
+        };
         // SAFETY: as for `read`.
         unsafe {
             std::ptr::copy_nonoverlapping(from.as_ptr(), self.ram.host.add(at), from.len());
@@ -133,12 +147,16 @@ unsafe extern "C" fn kernel_entry(uc: Uc, _pc: u64, _size: u32, context: *mut c_
 
 unsafe extern "C" fn seed_chipid(_uc: Uc, _pc: u64, _size: u32, context: *mut c_void) {
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
-    if hooks.sid_seeded { return; }
+    if hooks.sid_seeded {
+        return;
+    }
     if let Some(words) = hooks.io.sid_words() {
         for (i, word) in words.iter().enumerate() {
             unsafe {
                 std::ptr::copy_nonoverlapping(
-                    word.to_le_bytes().as_ptr(), hooks.sid_ram.host.add(CHIPID_RAM_OFFSET + i * 4), 4,
+                    word.to_le_bytes().as_ptr(),
+                    hooks.sid_ram.host.add(CHIPID_RAM_OFFSET + i * 4),
+                    4,
                 );
             }
         }
@@ -185,32 +203,55 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, size: u32, value: u64, contex
     // SAFETY: `timer` is the engine's `TimerState`, alive with it; read without making a reference.
     let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
     if hooks.io.emmc_handles(address) {
-        let invalidate = hooks.invalidate.expect("checked when the card was attached");
-        let mut memory = Dma { uc, ram: hooks.ram, invalidate };
+        let invalidate = hooks
+            .invalidate
+            .expect("checked when the card was attached");
+        let mut memory = Dma {
+            uc,
+            ram: hooks.ram,
+            invalidate,
+        };
         hooks.io.write_emmc(address, value as u32, &mut memory);
     } else if Arisc::handles(address) {
         let old = hooks.io.dldo_outputs_mv();
         // The worker is single-threaded. Unicorn is inside this callback
         // and cannot access SRAM while the message is being processed.
         // SAFETY: the engine's low memory; the CPU that shares it is stopped in this store.
-        let effects = hooks.io.write_arisc(address, value as u32, unsafe { &mut *hooks.low });
+        let effects = hooks
+            .io
+            .write_arisc(address, value as u32, unsafe { &mut *hooks.low });
         for (index, value) in hooks.io.dldo_outputs_mv().into_iter().enumerate() {
             if value != old[index] {
                 let volts = Value::Numbers(vec![f64::from(value) / 1000.0]);
-                hooks.sent.push(Event::pin(tick, SUPPLY_POINTS + index as u32, &volts));
+                hooks
+                    .sent
+                    .push(Event::pin(tick, SUPPLY_POINTS + index as u32, &volts));
             }
         }
         // These events are part of the run log even when tracing is off.
         if let Some((port, status)) = effects.service {
-            hooks.sent.push(Event::new(tick, ARISC_SERVICE, port, status.into()));
+            hooks
+                .sent
+                .push(Event::new(tick, ARISC_SERVICE, port, status.into()));
         }
         if let Some((port, value)) = effects.overflow {
-            hooks.sent.push(Event::new(tick, ARISC_OVERFLOW, port, value));
+            hooks
+                .sent
+                .push(Event::new(tick, ARISC_OVERFLOW, port, value));
         }
         if let Some((port, value)) = effects.power {
             // AXP restart, ARISC reboot mode 2; every other command ends in off.
-            let asked = if matches!((port, value), (0x31, _) | (0x58, 2)) { power::RESET } else { power::OFF };
-            hooks.sent.push(Event::new(tick, GUEST_POWER, asked, u32::from(port) << 8 | value));
+            let asked = if matches!((port, value), (0x31, _) | (0x58, 2)) {
+                power::RESET
+            } else {
+                power::OFF
+            };
+            hooks.sent.push(Event::new(
+                tick,
+                GUEST_POWER,
+                asked,
+                u32::from(port) << 8 | value,
+            ));
             // Return from this execution so the normal flush/DRAIN path
             // delivers the reason. The host ends the run at this reply.
             let stop = hooks.stop;
@@ -219,14 +260,16 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, size: u32, value: u64, contex
         }
     } else {
         let sent = &mut hooks.sent;
-        hooks.io.write_output_at(address, size as u8, value as u32, tick, &mut |output| {
-            sent.push(match output {
-                BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
-                BoardOutput::Pin { point, level } => {
-                    Event::pin(tick, point, &level.map_or(Value::Open, Value::Level))
-                }
+        hooks
+            .io
+            .write_output_at(address, size as u8, value as u32, tick, &mut |output| {
+                sent.push(match output {
+                    BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
+                    BoardOutput::Pin { point, level } => {
+                        Event::pin(tick, point, &level.map_or(Value::Open, Value::Level))
+                    }
+                });
             });
-        });
     }
 }
 
@@ -360,9 +403,14 @@ impl Board {
         let slice_bytes = match boot.slice_budget {
             0 => SLICE_BYTES,
             budget @ 1..=MAX_SLICE_BYTES => budget as i64,
-            budget => return Err(Error::fault(format!("slice budget {budget} bytes is above {MAX_SLICE_BYTES}"))),
+            budget => {
+                return Err(Error::fault(format!(
+                    "slice budget {budget} bytes is above {MAX_SLICE_BYTES}"
+                )))
+            }
         };
-        let offset = usize::try_from(boot.kernel_offset).map_err(|_| Error::fault("kernel offset"))?;
+        let offset =
+            usize::try_from(boot.kernel_offset).map_err(|_| Error::fault("kernel offset"))?;
         let len = usize::try_from(boot.kernel_len).map_err(|_| Error::fault("kernel length"))?;
         let generic = usize::try_from(u64::from(boot.r2).wrapping_sub(ram.base)).is_ok_and(|at| {
             at <= ram.size.saturating_sub(4)
@@ -377,7 +425,8 @@ impl Board {
             && unsafe { std::slice::from_raw_parts(ram.host.add(offset + 0x24), 4) } == ZIMAGE_MAGIC;
         let scan = if packed { 0 } else { len };
         // SAFETY: the caller keeps RAM valid until the board, and with it the engine, is dropped.
-        let mut engine = unsafe { Engine::open(unicorn_lib, shim_dir, ram, offset, scan, generic)? };
+        let mut engine =
+            unsafe { Engine::open(unicorn_lib, shim_dir, ram, offset, scan, generic)? };
         engine.set_reg(CPSR, boot.cpsr)?;
         engine.set_reg(R1, boot.r1)?;
         engine.set_reg(R2, boot.r2)?;
@@ -441,7 +490,17 @@ impl Board {
             }
         }
         let packed = packed.then_some(offset);
-        Ok(Self { engine, hooks, irq: 0, idle: 0, executed: 0, slice_bytes, overflow: VecDeque::new(), generic, packed })
+        Ok(Self {
+            engine,
+            hooks,
+            irq: 0,
+            idle: 0,
+            executed: 0,
+            slice_bytes,
+            overflow: VecDeque::new(),
+            generic,
+            packed,
+        })
     }
 
     fn io(&mut self) -> &mut DeviceIo {
@@ -454,8 +513,13 @@ impl Board {
         let pc = self.engine.reg(PC).unwrap_or(0);
         let cpsr = self.engine.reg(CPSR).unwrap_or(0);
         let may_sleep = self.after_wfi(pc).into();
-        let (ticks, idle, executed, irq, waiting) =
-            (self.engine.timer().value, self.idle, self.executed, self.irq, self.overflow.len() as u64);
+        let (ticks, idle, executed, irq, waiting) = (
+            self.engine.timer().value,
+            self.idle,
+            self.executed,
+            self.irq,
+            self.overflow.len() as u64,
+        );
         let hooks = self.hooks.get_mut();
         let io = &mut hooks.io;
         let mut uart_tx = [0; 8];
@@ -467,7 +531,12 @@ impl Board {
             cpsr: cpsr.into(),
             tx_overflow: waiting,
             may_sleep,
-            counters: Counters { executed, irq, exceptions: hooks.exceptions, uart_tx },
+            counters: Counters {
+                executed,
+                irq,
+                exceptions: hooks.exceptions,
+                uart_tx,
+            },
         }
     }
 
@@ -486,7 +555,9 @@ impl Board {
         })
         .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         match stray {
-            Some(event) => Err(Error::fault(format!("unexpected event in the receive ring: {event:?}"))),
+            Some(event) => Err(Error::fault(format!(
+                "unexpected event in the receive ring: {event:?}"
+            ))),
             None => Ok(()),
         }
     }
@@ -541,9 +612,15 @@ impl Board {
                 io.gic.line(UART_IRQ + port, true);
             }
         }
-        io.gic.line(TIMER_IRQ, timer.control == 1 && timer.value >= timer.deadline);
+        io.gic.line(
+            TIMER_IRQ,
+            timer.control == 1 && timer.value >= timer.deadline,
+        );
         if generic {
-            io.gic.line(VIRT_TIMER_IRQ, timer.virt_control == 1 && timer.value >= timer.virt_deadline);
+            io.gic.line(
+                VIRT_TIMER_IRQ,
+                timer.virt_control == 1 && timer.value >= timer.virt_deadline,
+            );
         }
         io.advance_timers(timer.value);
         let soc_timer = io.next_timer_interrupt();
@@ -563,9 +640,17 @@ impl Board {
             }
             if !deliverable {
                 let timer = self.engine.timer();
-                let next = if generic { next_deadline(&timer) } else { timer.deadline };
+                let next = if generic {
+                    next_deadline(&timer)
+                } else {
+                    timer.deadline
+                };
                 let next = soc_timer.map_or(next, |at| at.min(next));
-                let limit = if request.wake_limit == 0 { u64::MAX } else { request.wake_limit };
+                let limit = if request.wake_limit == 0 {
+                    u64::MAX
+                } else {
+                    request.wake_limit
+                };
                 let wake = next.min(limit).max(timer.value);
                 reply.idle_jump = wake - timer.value;
                 self.idle += reply.idle_jump;
@@ -631,13 +716,17 @@ impl Board {
     }
 
     fn after_wfi(&self, pc: u32) -> bool {
-        (LOWMEM + 4..LOWMEM + 0x80_0000).contains(&pc) && self.engine.ram_at((pc - LOWMEM - 4) as usize, 4) == WFI
+        (LOWMEM + 4..LOWMEM + 0x80_0000).contains(&pc)
+            && self.engine.ram_at((pc - LOWMEM - 4) as usize, 4) == WFI
     }
 
     fn execute(&mut self, budget: i64, reply: &mut QuantumReply) {
         let mut run = self.engine.run(Limit::CodeBytes(budget));
         let mut left = self.engine.code_left();
-        if run.is_ok() && self.packed.is_some() && std::mem::take(&mut self.hooks.get_mut().unpacked) {
+        if run.is_ok()
+            && self.packed.is_some()
+            && std::mem::take(&mut self.hooks.get_mut().unpacked)
+        {
             let offset = self.packed.take().expect("just checked");
             let window = UNPACKED_WINDOW.min(self.hooks.get_mut().ram.size - offset);
             run = self.engine.arm_timer(offset, window);
@@ -682,7 +771,8 @@ impl Board {
         regs.cpsr = self.engine.reg(CPSR)?;
         regs.spsr = self.engine.reg(SPSR)?;
         let timer = self.engine.timer();
-        (regs.timer_value, regs.timer_deadline, regs.timer_control) = (timer.value, timer.deadline, timer.control);
+        (regs.timer_value, regs.timer_deadline, regs.timer_control) =
+            (timer.value, timer.deadline, timer.control);
         Ok(regs)
     }
 }

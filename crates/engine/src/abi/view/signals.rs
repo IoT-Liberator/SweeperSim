@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Derived indicators for a single RobotLiveV1 sample. No new sensor reads.
-use crate::{host::LiveRow, sensors::imu, observe::latest_io::*};
+use crate::{host::LiveRow, observe::latest_io::*, sensors::imu};
 use std::mem::size_of;
 
 #[repr(C)]

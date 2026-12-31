@@ -13,7 +13,6 @@
 //! lie in a 2 MiB or 1 GiB block; a record in one is not found, as the search
 //! climbs from a record's page through tables of pages only.
 
-use sweepersim_error::{Context, Error};
 use super::pose;
 use crate::{
     host::{MapGrid, MapRead, MAP_EMPTY, MAP_NONE, MAP_OK, MAP_UNPLACED},
@@ -31,6 +30,7 @@ use std::{
     },
     time::Duration,
 };
+use sweepersim_error::{Context, Error};
 
 /// The processor's memory, from address 0, in words another program may be
 /// writing.
@@ -82,20 +82,31 @@ impl Record {
     fn parse(words: [u64; RECORD_WORDS]) -> Option<Self> {
         let [first, second, third, begin, end, room] = words;
         let (width, height) = (first >> 32, second & 0xffff_ffff);
-        let origin = [f32::from_bits((second >> 32) as u32), f32::from_bits(third as u32)];
+        let origin = [
+            f32::from_bits((second >> 32) as u32),
+            f32::from_bits(third as u32),
+        ];
         let sized = first as u32 == (CELL_M as f32).to_bits()
             && SIDES.contains(&width)
             && SIDES.contains(&height)
             && width * height <= MOST_CELLS;
         let placed = origin.iter().all(|v| v.is_finite() && v.abs() < 100.0);
-        let held = (1..1 << 39).contains(&begin) && end.checked_sub(begin) == Some(width * height) && room >= end;
-        (sized && placed && held).then_some(Self { width, height, origin, cells: begin })
+        let held = (1..1 << 39).contains(&begin)
+            && end.checked_sub(begin) == Some(width * height)
+            && room >= end;
+        (sized && placed && held).then_some(Self {
+            width,
+            height,
+            origin,
+            cells: begin,
+        })
     }
 }
 
 /// The word at the physical address `at`.
 fn word(ram: &Ram, at: u64) -> Option<u64> {
-    ram.get(usize::try_from(at / 8).ok()?).map(|word| word.load(Relaxed))
+    ram.get(usize::try_from(at / 8).ok()?)
+        .map(|word| word.load(Relaxed))
 }
 
 /// The physical address behind `address` of the program whose top table is in
@@ -124,8 +135,11 @@ fn copy(ram: &Ram, table: u64, from: u64, length: u64) -> Option<Vec<u8>> {
     while address < end {
         let at = translate(ram, table, address)?;
         let here = (PAGE - address % PAGE).min(end - address);
-        let words = ram.get(usize::try_from(at / 8).ok()?..usize::try_from((at + here).div_ceil(8)).ok()?)?;
-        let held = words.iter().flat_map(|word| word.load(Relaxed).to_le_bytes());
+        let words =
+            ram.get(usize::try_from(at / 8).ok()?..usize::try_from((at + here).div_ceil(8)).ok()?)?;
+        let held = words
+            .iter()
+            .flat_map(|word| word.load(Relaxed).to_le_bytes());
         bytes.extend(held.skip((at % 8) as usize).take(here as usize));
         address += here;
     }
@@ -135,7 +149,8 @@ fn copy(ram: &Ram, table: u64, from: u64, length: u64) -> Option<Vec<u8>> {
 /// The record at `place` and its cells.
 fn once(ram: &Ram, place: Place) -> Option<(Record, Vec<u8>)> {
     let bytes = copy(ram, place.table, place.address, RECORD_WORDS as u64 * 8)?;
-    let words = std::array::from_fn(|i| u64::from_le_bytes(std::array::from_fn(|j| bytes[i * 8 + j])));
+    let words =
+        std::array::from_fn(|i| u64::from_le_bytes(std::array::from_fn(|j| bytes[i * 8 + j])));
     let record = Record::parse(words)?;
     let cells = copy(ram, place.table, record.cells, record.width * record.height)?;
     Some((record, cells))
@@ -162,17 +177,26 @@ impl Snapshot {
     /// Its walls, then its known cells: more of them is more of a map.
     fn known(&self) -> (usize, usize) {
         let walls = self.cells.iter().filter(|&&cell| cell == 100).count();
-        (walls, self.cells.iter().filter(|&&cell| cell != 255).count())
+        (
+            walls,
+            self.cells.iter().filter(|&&cell| cell != 255).count(),
+        )
     }
 
     fn grid(&self) -> Option<MapGrid> {
         let origin = self.record.origin.map(f64::from);
-        MapGrid::of_known(origin, CELL_M, self.record.width as usize, &self.cells, |cell| match cell {
-            255 => 0,
-            100 => 1,
-            0 => 2,
-            _ => 3,
-        })
+        MapGrid::of_known(
+            origin,
+            CELL_M,
+            self.record.width as usize,
+            &self.cells,
+            |cell| match cell {
+                255 => 0,
+                100 => 1,
+                0 => 2,
+                _ => 3,
+            },
+        )
     }
 }
 
@@ -186,7 +210,10 @@ fn parents(ram: &Ram, pages: impl Iterator<Item = u64>) -> HashMap<u64, Vec<u64>
     for (index, word) in ram.iter().enumerate() {
         let entry = word.load(Relaxed);
         if entry & LEADS_ON == LEADS_ON {
-            if let Some(held) = parents.get_mut(&((entry & ADDRESS) / PAGE)).filter(|held| held.len() < PARENTS) {
+            if let Some(held) = parents
+                .get_mut(&((entry & ADDRESS) / PAGE))
+                .filter(|held| held.len() < PARENTS)
+            {
                 held.push(index as u64 * 8);
             }
         }
@@ -203,26 +230,43 @@ fn places(ram: &Ram) -> HashSet<Place> {
         .enumerate()
         .filter(|(_, pair)| pair[0].load(Relaxed) as u32 == start)
         .filter(|(_, pair)| {
-            let (width, height) = (pair[0].load(Relaxed) >> 32, pair[1].load(Relaxed) & 0xffff_ffff);
+            let (width, height) = (
+                pair[0].load(Relaxed) >> 32,
+                pair[1].load(Relaxed) & 0xffff_ffff,
+            );
             SIDES.contains(&width) && SIDES.contains(&height)
         })
         .map(|(index, _)| index as u64 * 8)
         .take(RECORDS)
         .collect();
-    let pages = |entries: &HashMap<u64, Vec<u64>>| entries.values().flatten().map(|at| at / PAGE).collect::<HashSet<_>>();
+    let pages = |entries: &HashMap<u64, Vec<u64>>| {
+        entries
+            .values()
+            .flatten()
+            .map(|at| at / PAGE)
+            .collect::<HashSet<_>>()
+    };
     let lowest = parents(ram, records.iter().map(|at| at / PAGE));
     let middle = parents(ram, pages(&lowest).into_iter());
     let top = parents(ram, pages(&middle).into_iter());
     // Which of a table's 512 entries it is.
     let index = |entry: u64| entry % PAGE / 8;
-    let above = |held: &'_ HashMap<u64, Vec<u64>>, at: u64| held.get(&(at / PAGE)).cloned().unwrap_or_default();
+    let above = |held: &'_ HashMap<u64, Vec<u64>>, at: u64| {
+        held.get(&(at / PAGE)).cloned().unwrap_or_default()
+    };
     let mut places = HashSet::new();
     for &record in &records {
         for third in above(&lowest, record) {
             for second in above(&middle, third) {
                 for first in above(&top, second) {
-                    let address = index(first) << 30 | index(second) << 21 | index(third) << 12 | record % PAGE;
-                    places.insert(Place { table: first / PAGE, address });
+                    let address = index(first) << 30
+                        | index(second) << 21
+                        | index(third) << 12
+                        | record % PAGE;
+                    places.insert(Place {
+                        table: first / PAGE,
+                        address,
+                    });
                 }
             }
         }
@@ -273,7 +317,11 @@ impl Finder {
                 snapshot
             }
         };
-        self.unchanged = if snapshot.cells == self.cells { self.unchanged + 1 } else { 0 };
+        self.unchanged = if snapshot.cells == self.cells {
+            self.unchanged + 1
+        } else {
+            0
+        };
         let grid = snapshot.grid();
         self.cells = snapshot.cells;
         Some(grid)
@@ -293,7 +341,13 @@ struct Reader {
 impl Default for Reader {
     fn default() -> Self {
         let status = MAP_NONE;
-        Self { grid: Default::default(), pose: Default::default(), track: Default::default(), status, placed: false }
+        Self {
+            grid: Default::default(),
+            pose: Default::default(),
+            track: Default::default(),
+            status,
+            placed: false,
+        }
     }
 }
 
@@ -359,11 +413,16 @@ pub(super) struct Reading {
 
 impl Reading {
     pub(super) fn start(
-        ram: impl Deref<Target = Ram> + Send + 'static, request: MapRequest, readouts: Arc<Readouts>,
+        ram: impl Deref<Target = Ram> + Send + 'static,
+        request: MapRequest,
+        readouts: Arc<Readouts>,
     ) -> Result<Self, Error> {
         let (due, reads) = sync_channel(1);
         // Another run's map and fit are not this one's.
-        readouts.posted.map(&MapRead { restarted: true, ..MapRead::state(0, MAP_NONE, MAP_UNPLACED) });
+        readouts.posted.map(&MapRead {
+            restarted: true,
+            ..MapRead::state(0, MAP_NONE, MAP_UNPLACED)
+        });
         let thread = std::thread::Builder::new().name("k10-map".into());
         let spawned = thread.spawn(move || {
             let mut reader = Reader::default();
@@ -374,7 +433,13 @@ impl Reading {
             }
         });
         spawned.context("the map's reader")?;
-        Ok(Self { request, every: None, next: 0, next_pose: 0, due })
+        Ok(Self {
+            request,
+            every: None,
+            next: 0,
+            next_pose: 0,
+            due,
+        })
     }
 
     /// The run stands at tick `now`, `ns` on its clock, and the robot truly at
@@ -384,7 +449,9 @@ impl Reading {
             self.every = period.map(|seconds| ((seconds * tick::PER_SECOND as f64) as u64).max(1));
             (self.next, self.next_pose) = (now, now);
         }
-        let Some(every) = self.every.filter(|_| now >= self.next_pose) else { return };
+        let Some(every) = self.every.filter(|_| now >= self.next_pose) else {
+            return;
+        };
         let grid = now >= self.next;
         // A read still under way stands for this one, but not for the grid.
         let sent = self.due.try_send(Due { ns, truth, grid }).is_ok();
@@ -415,7 +482,10 @@ mod tests {
     impl Guest {
         fn new() -> Self {
             let pages = 1024;
-            Self { ram: (0..pages * PAGE / 8).map(|_| AtomicU64::new(0)).collect(), free: pages - 1 }
+            Self {
+                ram: (0..pages * PAGE / 8).map(|_| AtomicU64::new(0)).collect(),
+                free: pages - 1,
+            }
         }
 
         fn page(&mut self) -> u64 {
@@ -459,7 +529,10 @@ mod tests {
             for (i, &byte) in bytes.iter().enumerate() {
                 let at = self.physical(address + i as u64);
                 let shift = at % 8 * 8;
-                self.set_word(at, self.word(at) & !(0xff << shift) | u64::from(byte) << shift);
+                self.set_word(
+                    at,
+                    self.word(at) & !(0xff << shift) | u64::from(byte) << shift,
+                );
             }
         }
 
@@ -473,7 +546,11 @@ mod tests {
             bytes.extend(origin[0].to_le_bytes());
             bytes.extend(origin[1].to_le_bytes());
             bytes.extend([0; 4]);
-            for address in [cells_at, cells_at + cells.len() as u64, cells_at + cells.len() as u64] {
+            for address in [
+                cells_at,
+                cells_at + cells.len() as u64,
+                cells_at + cells.len() as u64,
+            ] {
                 bytes.extend(address.to_le_bytes());
             }
             self.write(record, &bytes);
@@ -498,7 +575,10 @@ mod tests {
     }
 
     fn found(guest: &Guest, finder: &mut Finder) -> MapGrid {
-        finder.read(&guest.ram).expect("a grid").expect("known cells")
+        finder
+            .read(&guest.ram)
+            .expect("a grid")
+            .expect("known cells")
     }
 
     #[test]
@@ -517,7 +597,13 @@ mod tests {
     #[test]
     fn a_buffer_of_zeros_and_a_record_nothing_maps_are_not_the_map() {
         let mut guest = Guest::new();
-        guest.grid(0x6_0000_0000, 0x6_0100_0000, 100, [0.0; 2], &vec![0; 100 * 100]);
+        guest.grid(
+            0x6_0000_0000,
+            0x6_0100_0000,
+            100,
+            [0.0; 2],
+            &vec![0; 100 * 100],
+        );
         // A left-over copy of a record in a page no table points at.
         let lost = guest.page() * PAGE;
         guest.set_word(lost, u64::from(0.05f32.to_bits()) | 90 << 32);
@@ -526,7 +612,9 @@ mod tests {
         assert!(finder.read(&guest.ram).is_none());
         guest.grid(RECORD, CELLS, 90, [0.0; 2], &room());
         // The search that found nothing is not repeated at once.
-        let left_out = (0..).take_while(|_| finder.read(&guest.ram).is_none()).count();
+        let left_out = (0..)
+            .take_while(|_| finder.read(&guest.ram).is_none())
+            .count();
         assert_eq!(left_out, PAUSE as usize);
     }
 
@@ -577,13 +665,27 @@ mod tests {
             let held = 0x10_0000;
             guest.grid(RECORD, CELLS, 90, [0.0; 2], &room());
             for (at, eight) in (held..).step_by(8).zip(room().chunks(8)) {
-                guest.set_word(at, u64::from_le_bytes(std::array::from_fn(|i| eight.get(i).copied().unwrap_or(0))));
+                guest.set_word(
+                    at,
+                    u64::from_le_bytes(std::array::from_fn(|i| eight.get(i).copied().unwrap_or(0))),
+                );
             }
             let record = guest.physical(RECORD);
-            for (i, address) in [cells_at + held, cells_at + held + 9000, cells_at + held + 9000].iter().enumerate() {
+            for (i, address) in [
+                cells_at + held,
+                cells_at + held + 9000,
+                cells_at + held + 9000,
+            ]
+            .iter()
+            .enumerate()
+            {
                 guest.set_word(record + 24 + i as u64 * 8, *address);
             }
-            assert_eq!(found(&guest, &mut Finder::default()).width, 40, "block of 1 << {shift}");
+            assert_eq!(
+                found(&guest, &mut Finder::default()).width,
+                40,
+                "block of 1 << {shift}"
+            );
         }
     }
 
@@ -631,14 +733,26 @@ mod tests {
         let mut read = |guest: &mut Guest, step: u32, described: bool| {
             let believed = [step as f32 * 0.1, 0.0, 0.0];
             let mut bytes = Vec::new();
-            for word in [40f32.to_bits(), 40f32.to_bits(), 800 * u32::from(described), 800] {
+            for word in [
+                40f32.to_bits(),
+                40f32.to_bits(),
+                800 * u32::from(described),
+                800,
+            ] {
                 bytes.extend(word.to_le_bytes());
             }
             bytes.extend(believed.into_iter().flat_map(f32::to_le_bytes));
             guest.write(0x5_0200_004c, &bytes);
             let truth = [1.0 + f64::from(believed[0]), 2.0, 0.0];
             let ns = u64::from(step) * 500_000_000;
-            if let Some(read) = reader.read(&guest.ram, Due { ns, truth, grid: true }) {
+            if let Some(read) = reader.read(
+                &guest.ram,
+                Due {
+                    ns,
+                    truth,
+                    grid: true,
+                },
+            ) {
                 readouts.posted.map(&read);
             }
             let taken = readouts.posted.read_map(0, &mut block).unwrap();
@@ -648,12 +762,21 @@ mod tests {
             read(&mut guest, step, true);
         }
         let head = read(&mut guest, 12, true);
-        assert_eq!((head.status, head.width, head.pose_valid, head.fitted), (MAP_OK, 40, 1, 1));
-        assert!((head.tx - 1.0).abs() < 1e-6 && (head.ty - 2.0).abs() < 1e-6 && head.angle.abs() < 1e-6, "{head:?}");
+        assert_eq!(
+            (head.status, head.width, head.pose_valid, head.fitted),
+            (MAP_OK, 40, 1, 1)
+        );
+        assert!(
+            (head.tx - 1.0).abs() < 1e-6 && (head.ty - 2.0).abs() < 1e-6 && head.angle.abs() < 1e-6,
+            "{head:?}"
+        );
         assert!(head.why.starts_with(b"\0"));
         // The description is gone: no pose, and no fit of it left.
         let head = read(&mut guest, 13, false);
-        assert_eq!((head.width, head.pose_valid, head.pairs, head.fitted), (40, 0, 0, 0));
+        assert_eq!(
+            (head.width, head.pose_valid, head.pairs, head.fitted),
+            (40, 0, 0, 0)
+        );
         assert!(head.why.starts_with(b"unplaced\0"));
     }
 
@@ -667,13 +790,18 @@ mod tests {
         // that point anywhere, also back at themselves.
         let mut state = 1u64;
         for (i, word) in guest.ram.iter().enumerate() {
-            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            word.store(match i % 8 {
-                0 => u64::from(0.05f32.to_bits()) | 2000 << 32,
-                1 => 2000,
-                3 | 4 => u64::MAX - state % 3,
-                _ => (state >> 40) % 1100 * PAGE | 3,
-            }, Relaxed);
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            word.store(
+                match i % 8 {
+                    0 => u64::from(0.05f32.to_bits()) | 2000 << 32,
+                    1 => 2000,
+                    3 | 4 => u64::MAX - state % 3,
+                    _ => (state >> 40) % 1100 * PAGE | 3,
+                },
+                Relaxed,
+            );
         }
         assert!(finder.read(&guest.ram).is_none());
     }

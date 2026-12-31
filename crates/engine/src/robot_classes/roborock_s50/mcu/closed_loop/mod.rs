@@ -15,21 +15,18 @@
 #[cfg(test)]
 use crate::physics;
 use crate::{
-    observe::latest_io,
-    processor::stm32f103::F103,
-    robot_classes::roborock_s50::wiring,
-    McuHalf,
-    tick::PER_MS,
+    observe::latest_io, processor::stm32f103::F103, robot_classes::roborock_s50::wiring,
+    tick::PER_MS, McuHalf,
 };
 use sweepersim_s50_serial_link::Tlv7;
 
 #[cfg(test)]
 mod wall_tests;
 
-mod speed_command;
 mod drive;
 mod interventions;
 mod publish;
+mod speed_command;
 pub use crate::robot_classes::roborock_s50::wiring::wall::Wall;
 
 pub struct Motion {

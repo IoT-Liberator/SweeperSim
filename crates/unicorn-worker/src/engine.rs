@@ -4,18 +4,18 @@
 //! Guest RAM is not ours: it is the shared-memory region the host mapped,
 //! handed to Unicorn with `uc_mem_map_ptr`, so the host reads it with no copy.
 
-use sweepersim_error::{Context, Error};
-use sweepersim_cpu::{CpuBackend, Limit};
-use sweepersim_chip_allwinner_r16::arisc::LOW_SIZE;
-use sweepersim_worker_link::shm::Mapping;
 use std::ffi::{c_char, c_int, c_void, CStr};
 #[cfg(unix)]
-use std::{ffi::CString, os::unix::ffi::OsStrExt};
+use std::mem;
 use std::path::Path;
 use std::ptr::NonNull;
 #[cfg(unix)]
-use std::mem;
+use std::{ffi::CString, os::unix::ffi::OsStrExt};
 use std::{ptr, slice};
+use sweepersim_chip_allwinner_r16::arisc::LOW_SIZE;
+use sweepersim_cpu::{CpuBackend, Limit};
+use sweepersim_error::{Context, Error};
+use sweepersim_worker_link::shm::Mapping;
 
 pub const R0: c_int = 66;
 pub const R1: c_int = 67;
@@ -44,16 +44,21 @@ pub type Unmapped = unsafe extern "C" fn(Uc, c_int, u64, c_int, i64, *mut c_void
 pub type Invalid = unsafe extern "C" fn(Uc, *mut c_void) -> bool;
 pub type Code = unsafe extern "C" fn(Uc, u64, u32, *mut c_void);
 
-type HookAdd = unsafe extern "C" fn(
-    Uc, *mut usize, c_int, *mut c_void, *mut c_void, u64, u64, ...
-) -> c_int;
-type MmioMap = unsafe extern "C" fn(
-    Uc, u64, usize, MmioRead, *mut c_void, MmioWrite, *mut c_void,
-) -> c_int;
+type HookAdd =
+    unsafe extern "C" fn(Uc, *mut usize, c_int, *mut c_void, *mut c_void, u64, u64, ...) -> c_int;
+type MmioMap =
+    unsafe extern "C" fn(Uc, u64, usize, MmioRead, *mut c_void, MmioWrite, *mut c_void) -> c_int;
 pub type InvalidateCode = unsafe extern "C" fn(Uc, u64, u64);
 type InstallGenericTimer = unsafe extern "C" fn(Uc, *mut TimerState, u32) -> c_int;
 type InstallTimer = unsafe extern "C" fn(
-    Uc, *mut TimerState, *const u8, usize, c_int, c_int, c_int, *mut *mut c_void,
+    Uc,
+    *mut TimerState,
+    *const u8,
+    usize,
+    c_int,
+    c_int,
+    c_int,
+    *mut *mut c_void,
 ) -> c_int;
 
 /// Frequency of the board's counter.
@@ -109,7 +114,8 @@ struct Library(*mut c_void);
 impl Library {
     fn open(path: &Path, global: bool) -> Result<Self, Error> {
         let path = path.canonicalize().context(path.display())?;
-        let name = CString::new(path.as_os_str().as_bytes()).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
+        let name = CString::new(path.as_os_str().as_bytes())
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         // Unicorn must be global for the shims' imports. The Darwin bits
         // would select RTLD_DEEPBIND / RTLD_NOLOAD on Linux x86_64.
         #[cfg(target_os = "linux")]
@@ -125,7 +131,11 @@ impl Library {
         // ours.
         let handle = unsafe { dlopen(name.as_ptr(), flags) };
         if handle.is_null() {
-            Err(Error::fault(format!("{}: {}", path.display(), loader_error())))
+            Err(Error::fault(format!(
+                "{}: {}",
+                path.display(),
+                loader_error()
+            )))
         } else {
             Ok(Self(handle))
         }
@@ -155,7 +165,8 @@ impl Library {
     fn open(path: &Path, _: bool) -> Result<Self, Error> {
         let path = path.canonicalize().context(path.display())?;
         // SAFETY: the libraries are Unicorn and our shims; their initialisers are trusted.
-        unsafe { libloading::Library::new(&path) }.map(Self)
+        unsafe { libloading::Library::new(&path) }
+            .map(Self)
             .context(path.display())
     }
 
@@ -164,7 +175,8 @@ impl Library {
     /// drops.
     unsafe fn symbol<T: Copy>(&self, name: &str) -> Result<T, Error> {
         // SAFETY: the caller vouches for the signature `T`.
-        unsafe { self.0.get::<T>(name.as_bytes()) }.map(|s| *s)
+        unsafe { self.0.get::<T>(name.as_bytes()) }
+            .map(|s| *s)
             .context(name)
     }
 }
@@ -227,7 +239,9 @@ fn assert_page_aligned(name: &str, host: *mut u8, guest: u64, size: usize) -> Re
         info.dwPageSize as usize
     };
     if page == 0 || host as usize % page != 0 || guest % page as u64 != 0 || size % page != 0 {
-        return Err(Error::fault(format!("{name} mapping is not aligned to {page}-byte pages")));
+        return Err(Error::fault(format!(
+            "{name} mapping is not aligned to {page}-byte pages"
+        )));
     }
     Ok(())
 }
@@ -279,18 +293,23 @@ impl Engine {
         generic: bool,
     ) -> Result<Self, Error> {
         if image_offset > ram.size || image_len > ram.size - image_offset {
-            return Err(Error::fault(format!("kernel image out of RAM at {image_offset:#x}")));
+            return Err(Error::fault(format!(
+                "kernel image out of RAM at {image_offset:#x}"
+            )));
         }
         let lib = Library::open(unicorn_lib, true)?;
         // SAFETY: the symbol types are those of the pinned Unicorn (version checked first) and our
         // shims; pointers are live.
         unsafe {
-            let version: unsafe extern "C" fn(*mut u32, *mut u32) -> u32 = lib.symbol("uc_version")?;
+            let version: unsafe extern "C" fn(*mut u32, *mut u32) -> u32 =
+                lib.symbol("uc_version")?;
             let mut major = 0;
             let mut minor = 0;
             let packed = version(&mut major, &mut minor);
             if major != 2 || minor != 1 || packed >> 8 != 0x020104 {
-                return Err(Error::fault(format!("R16 requires Unicorn 2.1.4, got {packed:#010x}")));
+                return Err(Error::fault(format!(
+                    "R16 requires Unicorn 2.1.4, got {packed:#010x}"
+                )));
             }
             // The Windows build exports both C shims from the patched DLL
             // itself. The dispatch shim needs private ARM backend symbols.
@@ -300,8 +319,16 @@ impl Engine {
             let quantum = Library::open(&shim_dir.join("quantum.dylib"), false)?;
             #[cfg(unix)]
             let dispatch = Library::open(&shim_dir.join("dispatch.dylib"), false)?;
-            let timer = Library::open(&shim_dir.join(if cfg!(windows) { "timer.dll" } else { "timer.dylib" }), false)?;
-            let open: unsafe extern "C" fn(c_int, c_int, *mut Uc) -> c_int = lib.symbol("uc_open")?;
+            let timer = Library::open(
+                &shim_dir.join(if cfg!(windows) {
+                    "timer.dll"
+                } else {
+                    "timer.dylib"
+                }),
+                false,
+            )?;
+            let open: unsafe extern "C" fn(c_int, c_int, *mut Uc) -> c_int =
+                lib.symbol("uc_open")?;
             let ctl: unsafe extern "C" fn(Uc, u32, ...) -> c_int = lib.symbol("uc_ctl")?;
             let map_ptr: unsafe extern "C" fn(Uc, u64, usize, u32, *mut c_void) -> c_int =
                 lib.symbol("uc_mem_map_ptr")?;
@@ -309,9 +336,15 @@ impl Engine {
                 quantum.symbol("install_budget")?;
             let install_timer: InstallTimer = timer.symbol("install_timer")?;
             let install_generic = if generic {
-                Some(dispatch.symbol::<InstallGenericTimer>("install_generic_timer").map_err(|e| {
-                    Error::unsupported(format!("this guest needs the generic timer of the dispatch shim: {e}"))
-                })?)
+                Some(
+                    dispatch
+                        .symbol::<InstallGenericTimer>("install_generic_timer")
+                        .map_err(|e| {
+                            Error::unsupported(format!(
+                                "this guest needs the generic timer of the dispatch shim: {e}"
+                            ))
+                        })?,
+                )
             } else {
                 None
             };
@@ -347,12 +380,21 @@ impl Engine {
             engine.check("install_budget", err)?;
             assert_page_aligned("RAM", ram.host, ram.base, ram.size)?;
             assert_page_aligned("low memory", engine.low.as_ptr(), 0, LOW_SIZE)?;
-            engine.check("map RAM", map_ptr(uc, ram.base, ram.size, 7, ram.host.cast()))?;
-            engine.check("map low memory", map_ptr(uc, 0, LOW_SIZE, 7, engine.low.as_ptr().cast()))?;
+            engine.check(
+                "map RAM",
+                map_ptr(uc, ram.base, ram.size, 7, ram.host.cast()),
+            )?;
+            engine.check(
+                "map low memory",
+                map_ptr(uc, 0, LOW_SIZE, 7, engine.low.as_ptr().cast()),
+            )?;
             if let Some(install_generic) = install_generic {
                 let missing = install_generic(uc, engine.timer.ptr(), COUNTER_HZ);
                 if missing != 0 {
-                    return Err(Error::fault(format!("Unicorn lacks generic timer register {}", missing - 1)));
+                    return Err(Error::fault(format!(
+                        "Unicorn lacks generic timer register {}",
+                        missing - 1
+                    )));
                 }
             } else if image_len != 0 {
                 engine.arm_timer(image_offset, image_len)?;
@@ -366,12 +408,20 @@ impl Engine {
     /// 0xc0008000. A compressed kernel is scanned once it has unpacked.
     pub fn arm_timer(&mut self, offset: usize, len: usize) -> Result<(), Error> {
         if offset > self.ram.size || len > self.ram.size - offset {
-            return Err(Error::fault(format!("kernel image out of RAM at {offset:#x}")));
+            return Err(Error::fault(format!(
+                "kernel image out of RAM at {offset:#x}"
+            )));
         }
         // SAFETY: the range is inside RAM, and the hooks do not exist yet.
         let err = unsafe {
             (self.install_timer)(
-                self.uc, self.timer.ptr(), self.ram.host.add(offset), len, HOOK_CODE, R0, PC,
+                self.uc,
+                self.timer.ptr(),
+                self.ram.host.add(offset),
+                len,
+                HOOK_CODE,
+                R0,
+                PC,
                 &mut self.timer_hooks,
             )
         };
@@ -407,9 +457,18 @@ impl Engine {
     ) -> Result<(), Error> {
         // SAFETY: `uc` is open; the caller keeps `context` valid and the callbacks from unwinding.
         unsafe {
-            self.check("uc_mmio_map", (self.mmio_map)(
-                self.uc, mmio.0, mmio.1 as usize, read, context, write, context,
-            ))?;
+            self.check(
+                "uc_mmio_map",
+                (self.mmio_map)(
+                    self.uc,
+                    mmio.0,
+                    mmio.1 as usize,
+                    read,
+                    context,
+                    write,
+                    context,
+                ),
+            )?;
             // Unicorn keeps every store to an address covered by a memory
             // hook on its slow path. The invalid-access hook therefore
             // covers only what is not RAM; inside RAM it could never fire.
@@ -423,9 +482,10 @@ impl Engine {
                 (HOOK_INSN_INVALID, invalid as *mut c_void, all),
             ] {
                 let mut handle = 0;
-                self.check("uc_hook_add", (self.hook_add)(
-                    self.uc, &mut handle, kind, callback, context, begin, end,
-                ))?;
+                self.check(
+                    "uc_hook_add",
+                    (self.hook_add)(self.uc, &mut handle, kind, callback, context, begin, end),
+                )?;
             }
         }
         Ok(())
@@ -443,7 +503,9 @@ impl Engine {
         }
         let mut value = 0;
         // SAFETY: `uc` is open, and every register admitted above is 32 bits.
-        self.check("uc_reg_read", unsafe { (self.reg_read)(self.uc, reg, &mut value) })?;
+        self.check("uc_reg_read", unsafe {
+            (self.reg_read)(self.uc, reg, &mut value)
+        })?;
         Ok(value)
     }
 
@@ -452,11 +514,24 @@ impl Engine {
     /// # Safety
     /// `context` is what `callback` takes, stays valid until the engine closes, and `callback` does
     /// not unwind.
-    pub unsafe fn trace_pc(&mut self, pc: u64, callback: Code, context: *mut c_void) -> Result<(), Error> {
+    pub unsafe fn trace_pc(
+        &mut self,
+        pc: u64,
+        callback: Code,
+        context: *mut c_void,
+    ) -> Result<(), Error> {
         let mut handle = 0;
         // SAFETY: `uc` is open; the caller vouches for `callback` and `context`.
         self.check("code hook", unsafe {
-            (self.hook_add)(self.uc, &mut handle, HOOK_CODE, callback as *mut c_void, context, pc, pc)
+            (self.hook_add)(
+                self.uc,
+                &mut handle,
+                HOOK_CODE,
+                callback as *mut c_void,
+                context,
+                pc,
+                pc,
+            )
         })
     }
 
@@ -465,7 +540,9 @@ impl Engine {
             return Err(Error::fault(format!("unsupported ARM register {reg}")));
         }
         // SAFETY: `uc` is open, and every register admitted above is 32 bits.
-        self.check("uc_reg_write", unsafe { (self.reg_write)(self.uc, reg, &value) })
+        self.check("uc_reg_write", unsafe {
+            (self.reg_write)(self.uc, reg, &value)
+        })
     }
 
     /// The counter and timer registers, as the timer shim left them.
@@ -520,7 +597,8 @@ impl CpuBackend for Engine {
     }
 
     fn set_reg(&mut self, reg: c_int, value: u64) -> Result<(), Error> {
-        let value = u32::try_from(value).map_err(|_| Error::fault(format!("{value:#x} does not fit an AArch32 register")))?;
+        let value = u32::try_from(value)
+            .map_err(|_| Error::fault(format!("{value:#x} does not fit an AArch32 register")))?;
         Engine::set_reg(self, reg, value)
     }
 
@@ -534,7 +612,9 @@ impl CpuBackend for Engine {
 
     fn run(&mut self, limit: Limit) -> Result<(), Error> {
         let Limit::CodeBytes(budget) = limit else {
-            return Err(Error::fault("the emulator runs to a code budget, not to a counter deadline"));
+            return Err(Error::fault(
+                "the emulator runs to a code budget, not to a counter deadline",
+            ));
         };
         let pc = Engine::reg(self, PC)?;
         let thumb = (Engine::reg(self, CPSR)? >> 5) & 1;

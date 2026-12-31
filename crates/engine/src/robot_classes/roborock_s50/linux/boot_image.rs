@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What is put into guest memory before boot: kernel, device tree, initramfs.
 
-use sweepersim_error::{Context, Error};
 use super::*;
+use sweepersim_error::{Context, Error};
 
 pub(super) fn asset(root: &Path, name: &str) -> Result<Vec<u8>, Error> {
     std::fs::read(root.join(name)).context(format!("cannot read {name}"))
@@ -16,10 +16,14 @@ pub(super) const DIAGNOSTIC_STUB: [u8; 8] = 0xe12f_ff1e_e3e0_0012u64.to_le_bytes
 
 pub(super) fn check_stock_image(image: &[u8]) -> Result<(), Error> {
     let Some(slot) = image.get(PROBE..PROBE + DIAGNOSTIC_STUB.len()) else {
-        return Err(Error::fault("kernel Image is too short to be the sun8i build"));
+        return Err(Error::fault(
+            "kernel Image is too short to be the sun8i build",
+        ));
     };
     if slot == DIAGNOSTIC_STUB {
-        return Err(Error::fault("kernel Image contains the ARISC diagnostic stub; supply the original Image"));
+        return Err(Error::fault(
+            "kernel Image contains the ARISC diagnostic stub; supply the original Image",
+        ));
     }
     Ok(())
 }
@@ -44,7 +48,8 @@ fn sha256(data: &[u8]) -> [u8; 32] {
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
     ];
     let mut state: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
     let mut compress = |block: &[u8]| {
         let mut w = [0u32; 64];
@@ -54,12 +59,19 @@ fn sha256(data: &[u8]) -> [u8; 32] {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
         for (k, w) in K.iter().zip(w) {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let t1 = h.wrapping_add(s1).wrapping_add((e & f) ^ (!e & g)).wrapping_add(*k).wrapping_add(w);
+            let t1 = h
+                .wrapping_add(s1)
+                .wrapping_add((e & f) ^ (!e & g))
+                .wrapping_add(*k)
+                .wrapping_add(w);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let t2 = s0.wrapping_add((a & b) ^ (a & c) ^ (b & c));
             (a, b, c, d, e, f, g, h) = (t1.wrapping_add(t2), a, b, c, d.wrapping_add(t1), e, f, g);
@@ -159,7 +171,9 @@ pub(super) fn set_initrd_range(dtb: &mut [u8], start: u32, len: u32) -> Result<(
         }
     }
     if written != 2 {
-        return Err(Error::fault("the device tree needs linux,initrd-start and linux,initrd-end in /chosen (any value)"));
+        return Err(Error::fault(
+            "the device tree needs linux,initrd-start and linux,initrd-end in /chosen (any value)",
+        ));
     }
     Ok(())
 }
@@ -188,7 +202,9 @@ pub(super) fn initramfs(archive: &[u8], script: &[u8]) -> Result<Vec<u8>, Error>
         let data = (name_end + 3) & !3;
         let end = (data + field(offset + 54)? + 3) & !3;
         if name == b"init" || name == b"./init" {
-            let rest = archive.get(end..).ok_or_else(|| Error::fault("truncated newc member"))?;
+            let rest = archive
+                .get(end..)
+                .ok_or_else(|| Error::fault("truncated newc member"))?;
             let mut result = Vec::with_capacity(data + script.len() + 3 + rest.len());
             result.extend_from_slice(&archive[..data]);
             result[offset + 54..offset + 62]
@@ -212,7 +228,8 @@ pub(super) fn initramfs(archive: &[u8], script: &[u8]) -> Result<Vec<u8>, Error>
 /// services read it when they start, so it has to be there before them.
 pub(super) const DATA_MOUNT: &str = "mount -t tmpfs tmpfs /mnt/data";
 
-pub(super) const MAP_SAVING_SEED: &str = "mkdir -p /mnt/data/rockrobo\nprintf '1\\n' >/mnt/data/rockrobo/lab.cfg\n";
+pub(super) const MAP_SAVING_SEED: &str =
+    "mkdir -p /mnt/data/rockrobo\nprintf '1\\n' >/mnt/data/rockrobo/lab.cfg\n";
 
 /// The boot script with "Map saving" placed on the fresh data partition.
 pub(super) fn seed_map_saving(script: &[u8]) -> Result<Vec<u8>, Error> {
@@ -227,7 +244,9 @@ pub(super) fn seed_map_saving(script: &[u8]) -> Result<Vec<u8>, Error> {
             return Ok(seeded);
         }
     }
-    Err(Error::fault(format!("Map saving: the boot script app/start has no line \"{DATA_MOUNT}\"")))
+    Err(Error::fault(format!(
+        "Map saving: the boot script app/start has no line \"{DATA_MOUNT}\""
+    )))
 }
 
 /// The boot image of a directory with a kernel and its parts.

@@ -17,7 +17,11 @@ fn run() -> Result<(), String> {
         ("windows.rs".into(), table.windows_rs()),
         ("engine.rs".into(), table.engine_rs()),
     ];
-    files.extend(table.translations().map(|l| (format!("{l}.po"), table.po(l))));
+    files.extend(
+        table
+            .translations()
+            .map(|l| (format!("{l}.po"), table.po(l))),
+    );
     for (name, text) in files {
         std::fs::write(out.join(&name), text).map_err(|e| format!("{name}: {e}"))?;
     }

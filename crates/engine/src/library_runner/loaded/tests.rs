@@ -4,7 +4,8 @@ use super::*;
 use crate::library_runner::firmware::test_library;
 use crate::{
     host::{AppSession, HostSettings, RecordInputs},
-    library_runner::engine::{Engine, LibrarySet}, scene::command::SceneSpec,
+    library_runner::engine::{Engine, LibrarySet},
+    scene::command::SceneSpec,
     session::{SlotId, SlotImage, VirtualDuration},
 };
 
@@ -115,9 +116,15 @@ fn a_file_that_does_not_load_is_named_as_given() {
     let file = directory.join("inner").join("..").join("text");
     std::fs::write(&file, "not a library").unwrap();
     let said = open_library(&file, Path::new("notes.txt")).err().unwrap();
-    assert!(said.to_string().starts_with("notes.txt could not be loaded"), "{said}");
     assert!(
-        !said.to_string().contains(&format!("sweepersim-load-{}", std::process::id())),
+        said.to_string()
+            .starts_with("notes.txt could not be loaded"),
+        "{said}"
+    );
+    assert!(
+        !said
+            .to_string()
+            .contains(&format!("sweepersim-load-{}", std::process::id())),
         "{said}"
     );
     std::fs::remove_dir_all(directory).unwrap();
@@ -165,7 +172,9 @@ fn recorded(library: &Path, name: &str) -> Vec<u8> {
 
 /// What the command line does: the libraries in a world, with no app.
 fn started_without_an_app(library: &Path) {
-    let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
+    let robot = crate::description::resolve_value("roborock_s50")
+        .unwrap()
+        .robot;
     let libraries = [("all".to_string(), library.to_path_buf())];
     let library_set = LibrarySet::of(std::sync::Arc::new(robot), &libraries).unwrap();
     let scene = format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600));
@@ -201,7 +210,9 @@ fn in_a_process_of_its_own() {
     // The other order: unprepared after prepared.
     awaited(&AHEAD, &library, 1);
     AHEAD.held().clear();
-    let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
+    let robot = crate::description::resolve_value("roborock_s50")
+        .unwrap()
+        .robot;
     drop(crate::physics::SPARE.take(&robot.model));
     let before = cold();
     let again = recorded(&library, "again");

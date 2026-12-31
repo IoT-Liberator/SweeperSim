@@ -40,7 +40,13 @@ pub(crate) struct Spindle {
 
 impl Spindle {
     pub(crate) fn new() -> Self {
-        Self { rpm: 0.0, driven: false, drive: 0.0, turned: 0.0, at: 0 }
+        Self {
+            rpm: 0.0,
+            driven: false,
+            drive: 0.0,
+            turned: 0.0,
+            at: 0,
+        }
     }
 
     /// Moves the table to `now`. The drive seen at the last update held until

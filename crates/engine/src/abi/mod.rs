@@ -30,7 +30,11 @@ const PANICKED: &str = "the engine panicked";
 ///
 /// # Safety
 /// `write` is callable with `user`.
-unsafe fn answer(write: Option<WriteFn>, user: *mut c_void, run: impl FnOnce() -> Result<String, Error>) -> c_int {
+unsafe fn answer(
+    write: Option<WriteFn>,
+    user: *mut c_void,
+    run: impl FnOnce() -> Result<String, Error>,
+) -> c_int {
     let (status, text) = match catch_unwind(AssertUnwindSafe(run)) {
         Ok(Ok(text)) => (OK, text),
         Ok(Err(why)) => (FAILED, why.to_string()),

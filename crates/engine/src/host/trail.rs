@@ -93,7 +93,11 @@ mod tests {
     fn off_segment(p: Point, a: Point, b: Point) -> f64 {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let length = dx * dx + dy * dy;
-        let t = if length > 0. { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0., 1.) } else { 0. };
+        let t = if length > 0. {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0., 1.)
+        } else {
+            0.
+        };
         distance(p, [a[0] + dx * t, a[1] + dy * t])
     }
 
@@ -109,14 +113,20 @@ mod tests {
         }
         let kept = &trail.points;
         assert!(kept.len() <= LIMIT && kept.len() < distinct.len());
-        assert_eq!(kept[kept.len() - RECENT..], distinct[distinct.len() - RECENT..]);
+        assert_eq!(
+            kept[kept.len() - RECENT..],
+            distinct[distinct.len() - RECENT..]
+        );
         // Every position is near the segment that replaces it.
         let mut i = 0;
         for &p in &distinct {
             if kept.get(i + 1) == Some(&p) {
                 i += 1;
             }
-            assert!(off_segment(p, kept[i], kept[(i + 1).min(kept.len() - 1)]) <= 0.02 + 1e-9, "{p:?}");
+            assert!(
+                off_segment(p, kept[i], kept[(i + 1).min(kept.len() - 1)]) <= 0.02 + 1e-9,
+                "{p:?}"
+            );
         }
         for pair in kept[..kept.len() - RECENT].windows(2) {
             assert!(distance(pair[0], pair[1]) <= 1. + 1e-9);

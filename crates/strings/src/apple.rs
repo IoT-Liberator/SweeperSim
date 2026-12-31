@@ -12,7 +12,11 @@ fn name(key: &str) -> String {
                 upper = true;
                 return None;
             }
-            Some(if std::mem::take(&mut upper) { c.to_ascii_uppercase() } else { c })
+            Some(if std::mem::take(&mut upper) {
+                c.to_ascii_uppercase()
+            } else {
+                c
+            })
         })
         .collect()
 }
@@ -24,7 +28,9 @@ fn format(entry: &Entry, text: &str, counted: Option<&str>) -> String {
     }
     let mut out = text.replace('%', "%%");
     for used in placeholders(text).unwrap_or_default() {
-        let Some(at) = entry.args.iter().position(|a| a.0 == used) else { continue };
+        let Some(at) = entry.args.iter().position(|a| a.0 == used) else {
+            continue;
+        };
         let spec = match entry.args[at].1 {
             _ if counted == Some(used) => "%arg".into(),
             Kind::Int => format!("%{}$lld", at + 1),
@@ -55,12 +61,13 @@ impl Table {
                             .forms
                             .iter()
                             .zip(texts)
-                            .map(|(form, text)| (form.to_string(), unit(format(entry, text, Some(counted)))))
+                            .map(|(form, text)| {
+                                (form.to_string(), unit(format(entry, text, Some(counted))))
+                            })
                             .collect();
                         let at = entry.args.iter().position(|a| &a.0 == counted).unwrap_or(0);
                         let mut value = unit(format!("%#@{counted}@"));
-                        value["substitutions"][counted] =
-                            json!({"argNum": at + 1, "formatSpecifier": "lld", "variations": {"plural": variations}});
+                        value["substitutions"][counted] = json!({"argNum": at + 1, "formatSpecifier": "lld", "variations": {"plural": variations}});
                         value
                     }
                 };
@@ -72,7 +79,10 @@ impl Table {
             }
             strings.insert(key.clone(), string);
         }
-        format!("{:#}\n", json!({"sourceLanguage": "en", "strings": strings, "version": "1.0"}))
+        format!(
+            "{:#}\n",
+            json!({"sourceLanguage": "en", "strings": strings, "version": "1.0"})
+        )
     }
 
     pub fn swift(&self) -> String {
@@ -95,7 +105,9 @@ impl Table {
                 let parameters: Vec<_> = entry
                     .args
                     .iter()
-                    .map(|(a, k)| format!("{a}: {}", if *k == Kind::Int { "Int" } else { "String" }))
+                    .map(|(a, k)| {
+                        format!("{a}: {}", if *k == Kind::Int { "Int" } else { "String" })
+                    })
                     .collect();
                 let values: Vec<_> = entry.args.iter().map(|a| format!("`{}`", a.0)).collect();
                 out += &format!(
@@ -123,8 +135,16 @@ impl Table {
                         Kind::Term => format!("args[\"{a}\"].flatMap(term) != nil"),
                     })
                     .collect();
-                let guard = if has.is_empty() { String::new() } else { format!(" where {}", has.join(" && ")) };
-                let call = if values.is_empty() { function } else { format!("{function}({})", values.join(", ")) };
+                let guard = if has.is_empty() {
+                    String::new()
+                } else {
+                    format!(" where {}", has.join(" && "))
+                };
+                let call = if values.is_empty() {
+                    function
+                } else {
+                    format!("{function}({})", values.join(", "))
+                };
                 cases += &format!("    case {}{guard}: return {call}\n", quote(code));
             }
         }

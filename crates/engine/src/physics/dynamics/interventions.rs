@@ -17,7 +17,10 @@ impl Dynamics {
     /// The wheels hang and turn freely. `None` lets go.
     pub(crate) fn hand(&mut self, at: Option<[f64; 4]>) {
         self.held = at.map(|[x, y, yaw, z]| {
-            Pose::from_parts(Vector::new(x, y, z), Rotation::from_euler(EulerRot::ZYX, yaw, 0., 0.))
+            Pose::from_parts(
+                Vector::new(x, y, z),
+                Rotation::from_euler(EulerRot::ZYX, yaw, 0., 0.),
+            )
         });
     }
 
@@ -42,11 +45,19 @@ impl Dynamics {
             let frame = self.frame();
             let velocity = self.velocity_at(0, frame.translation);
             let spin = self.velocities[0].1;
-            let pull = STIFFNESS * STIFFNESS * (target.translation - frame.translation) - 2. * STIFFNESS * velocity;
+            let pull = STIFFNESS * STIFFNESS * (target.translation - frame.translation)
+                - 2. * STIFFNESS * velocity;
             force += mass * (pull + Vector::new(0., 0., GRAVITY));
             let (axis, angle) = (target.rotation * frame.rotation.inverse()).to_axis_angle();
-            let angle = if angle > std::f64::consts::PI { angle - std::f64::consts::TAU } else { angle };
-            torque += mass * GYRATION * GYRATION * (STIFFNESS * STIFFNESS * angle * axis - 2. * STIFFNESS * spin);
+            let angle = if angle > std::f64::consts::PI {
+                angle - std::f64::consts::TAU
+            } else {
+                angle
+            };
+            torque += mass
+                * GYRATION
+                * GYRATION
+                * (STIFFNESS * STIFFNESS * angle * axis - 2. * STIFFNESS * spin);
         }
         let chassis = &mut self.bodies[self.links[0]];
         chassis.reset_forces(true);
@@ -59,7 +70,10 @@ impl Dynamics {
     /// Set the robot at a level pose of its model frame with the chassis at
     /// rest, as a hand does. The wheels keep turning.
     pub(crate) fn hold(&mut self, x: f64, y: f64, yaw: f64, z: f64) {
-        let target = Pose::from_parts(Vector::new(x, y, z), Rotation::from_euler(EulerRot::ZYX, yaw, 0., 0.));
+        let target = Pose::from_parts(
+            Vector::new(x, y, z),
+            Rotation::from_euler(EulerRot::ZYX, yaw, 0., 0.),
+        );
         let shift = target * self.frame().inverse();
         for &handle in &self.links {
             let body = &mut self.bodies[handle];
@@ -67,9 +81,15 @@ impl Dynamics {
             body.set_linvel(Vector::ZERO, true);
             body.set_angvel(Vector::ZERO, true);
         }
-        let root = self.multibody_joints.rigid_body_link(self.links[0]).map(|r| r.multibody);
+        let root = self
+            .multibody_joints
+            .rigid_body_link(self.links[0])
+            .map(|r| r.multibody);
         if let Some(multibody) = root.and_then(|i| self.multibody_joints.get_multibody_mut(i)) {
-            multibody.generalized_velocity_mut().rows_mut(0, 6).fill(0.0);
+            multibody
+                .generalized_velocity_mut()
+                .rows_mut(0, 6)
+                .fill(0.0);
         }
         self.velocities.fill((Vector::ZERO, Vector::ZERO));
         self.state = self.state_with_contacts(yaw);
@@ -89,7 +109,12 @@ impl Dynamics {
     /// Two newtons exceed the S50 spring's force at the estimated trigger.
     #[cfg(test)]
     pub(crate) fn press_cap(&mut self, pressed: bool) {
-        let cap = crate::description::s50().model.links.iter().position(|l| l.name == "lds_cap").unwrap();
+        let cap = crate::description::s50()
+            .model
+            .links
+            .iter()
+            .position(|l| l.name == "lds_cap")
+            .unwrap();
         let body = &mut self.bodies[self.links[cap]];
         body.reset_forces(true);
         if pressed {

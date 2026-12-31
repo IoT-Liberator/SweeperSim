@@ -15,9 +15,13 @@ impl Worker {
     pub(super) fn run(&mut self, command: &Value, requests: &mpsc::Receiver<Value>) {
         let ms = command["ms"].as_u64();
         let conditions = command["until"].as_array().cloned().unwrap_or_default();
-        let Ok(info) = self.info() else { return self.done(json!({"error":{"code":"firmware_error","message":"session lost"}})) };
+        let Ok(info) = self.info() else {
+            return self.done(json!({"error":{"code":"firmware_error","message":"session lost"}}));
+        };
         if info.state != SessionState::Paused {
-            return self.done(json!({"error":{"code":"invalid_state","message":"a run needs a paused session"}}));
+            return self.done(
+                json!({"error":{"code":"invalid_state","message":"a run needs a paused session"}}),
+            );
         }
         let start = info.clock.committed.0;
         let target = ms.map(|ms| start.saturating_add(ms.saturating_mul(MS)));
@@ -50,19 +54,27 @@ impl Worker {
             }
             travel.to(now as f64 / MS as f64, self.pose[0], self.pose[1], None);
             let step_ms = u64::from(count.get());
-            still_ms = if self.wheels.iter().all(|w| w.abs() < 0.002) { still_ms + step_ms } else { 0 };
-            let hit = conditions.iter().position(|c| match c["type"].as_str().unwrap_or("") {
-                "contact" => chunk.bumper_rose,
-                "cliff" => chunk.cliff_rose,
-                "console" => chunk.console.contains(c["text"].as_str().unwrap_or("\0")),
-                "position" => {
-                    let at = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
-                    (self.pose[0] - at("x")).hypot(self.pose[1] - at("y")) <= at("radius_m")
-                }
-                "distance" => travel.distance_m >= c["meters"].as_f64().unwrap_or(f64::INFINITY),
-                "stationary" => still_ms >= c["for_ms"].as_u64().unwrap_or(u64::MAX),
-                _ => self.sense_holds(c),
-            });
+            still_ms = if self.wheels.iter().all(|w| w.abs() < 0.002) {
+                still_ms + step_ms
+            } else {
+                0
+            };
+            let hit = conditions
+                .iter()
+                .position(|c| match c["type"].as_str().unwrap_or("") {
+                    "contact" => chunk.bumper_rose,
+                    "cliff" => chunk.cliff_rose,
+                    "console" => chunk.console.contains(c["text"].as_str().unwrap_or("\0")),
+                    "position" => {
+                        let at = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
+                        (self.pose[0] - at("x")).hypot(self.pose[1] - at("y")) <= at("radius_m")
+                    }
+                    "distance" => {
+                        travel.distance_m >= c["meters"].as_f64().unwrap_or(f64::INFINITY)
+                    }
+                    "stationary" => still_ms >= c["for_ms"].as_u64().unwrap_or(u64::MAX),
+                    _ => self.sense_holds(c),
+                });
             if hit.is_some() {
                 return self.done(json!({"stop":"condition","matched":hit}));
             }
@@ -75,7 +87,8 @@ impl Worker {
             "charging" => on("charger.charging"),
             "docked" => on("dock.present"),
             "battery_soc" => self.sense.get("battery.soc").is_some_and(|soc| {
-                c["at_least"].as_f64().is_none_or(|v| *soc >= v) && c["at_most"].as_f64().is_none_or(|v| *soc <= v)
+                c["at_least"].as_f64().is_none_or(|v| *soc >= v)
+                    && c["at_most"].as_f64().is_none_or(|v| *soc <= v)
             }),
             _ => false,
         }
@@ -83,7 +96,13 @@ impl Worker {
 
     /// A board runs to a deadline and pauses itself there. With conditions it
     /// runs in chunks, so that where it stops depends on virtual time only.
-    fn run_board(&mut self, start: u64, target: Option<u64>, conditions: &[Value], requests: &mpsc::Receiver<Value>) {
+    fn run_board(
+        &mut self,
+        start: u64,
+        target: Option<u64>,
+        conditions: &[Value],
+        requests: &mpsc::Receiver<Value>,
+    ) {
         const BOARD_CHUNK_MS: u64 = 100;
         let end = self.end.map(|end| end.0);
         let target = match (target, end) {
@@ -97,7 +116,10 @@ impl Worker {
                 let next = now.saturating_add(BOARD_CHUNK_MS * MS);
                 deadline = Some(target.map_or(next, |t| t.min(next)));
             }
-            let request = RunUntil { deadline: deadline.map(VirtualTime), ..RunUntil::default() };
+            let request = RunUntil {
+                deadline: deadline.map(VirtualTime),
+                ..RunUntil::default()
+            };
             let ticket = match self.session.run_until(self.key, request) {
                 Ok(ticket) => ticket,
                 Err(e) => return self.done(json!({"error":failure(&e)})),

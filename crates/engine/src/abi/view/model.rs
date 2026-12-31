@@ -2,17 +2,17 @@
 //! What the apps draw a robot from: the mesh files beside its description,
 //! else a mesh made from the description's collision shapes. The apps read no
 //! mesh files themselves.
-use sweepersim_error::Error;
 use crate::abi::WriteFn;
-use crate::messages::Message;
-use crate::description::{self, mesh_from_shapes};
-use crate::session::Removable;
 pub use crate::description::mesh_file::{Image, Manifest, Material, Mesh, Part, Plate, BONES};
+use crate::description::{self, mesh_from_shapes};
+use crate::messages::Message;
+use crate::session::Removable;
 use serde_json::{json, Value};
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
+use sweepersim_error::Error;
 
 pub struct RobotModel {
     pub robot: Mesh,
@@ -37,20 +37,29 @@ pub struct RobotModel {
 /// stands one. A mesh file that cannot be drawn costs the files, not the robot:
 /// it is then made from the collision shapes, and `fault` says why.
 pub fn robot_model(description: &Path, station: Option<&Path>) -> Result<RobotModel, Error> {
-    let value = description.to_str().ok_or_else(|| Error::damaged("the path of the description is not text"))?;
+    let value = description
+        .to_str()
+        .ok_or_else(|| Error::damaged("the path of the description is not text"))?;
     let robot = description::resolve_value(value)?.robot;
     let profile = robot.model.profile;
     let removable: Vec<Removable> = robot.removable_parts().collect();
     let folder = description.parent().unwrap_or(Path::new(""));
     let described = |name: &str| {
         let mesh = folder.join(name);
-        mesh.join("scene.json").is_file().then(|| Mesh::read(&mesh, profile, &removable))
+        mesh.join("scene.json")
+            .is_file()
+            .then(|| Mesh::read(&mesh, profile, &removable))
     };
     let mut fault = None;
     let files = match described("robot") {
         Some(Ok(mesh)) => Some(mesh),
         Some(Err(why)) => {
-            fault = Some(Message::MeshRobotFromShapes { why: &why.to_string() }.text());
+            fault = Some(
+                Message::MeshRobotFromShapes {
+                    why: &why.to_string(),
+                }
+                .text(),
+            );
             None
         }
         None => None,
@@ -66,7 +75,12 @@ pub fn robot_model(description: &Path, station: Option<&Path>) -> Result<RobotMo
         Some(Ok(drawing)) => Some(drawing),
         broken => {
             if let Some(Err(why)) = broken {
-                fault.get_or_insert_with(|| Message::MeshStationDrawing { why: &why.to_string() }.text());
+                fault.get_or_insert_with(|| {
+                    Message::MeshStationDrawing {
+                        why: &why.to_string(),
+                    }
+                    .text()
+                });
             }
             // A robot with a station of its own meets that one.
             let made = shapes(robot.station, station, profile);
@@ -87,7 +101,8 @@ pub fn robot_model(description: &Path, station: Option<&Path>) -> Result<RobotMo
             geometry.main_brush.map_or(0.0, |b| b.rpm),
             geometry.side_brushes.first().map_or(0.0, |b| b.rpm_normal),
         ],
-        fitted_at_start: Removable::ALL.map(|part| robot.has_removable(part) && robot.fitted_at_start(part)),
+        fitted_at_start: Removable::ALL
+            .map(|part| robot.has_removable(part) && robot.fitted_at_start(part)),
         fault,
     })
 }
@@ -95,8 +110,15 @@ pub fn robot_model(description: &Path, station: Option<&Path>) -> Result<RobotMo
 /// A station made from its collision shapes: the robot's own, else the one the
 /// file `scene` describes.
 fn shapes(own: Option<&str>, scene: Option<&Path>, profile: u32) -> Result<Option<Mesh>, Error> {
-    let read = |file: &Path| std::fs::read_to_string(file).map_err(|e| Error::io(format!("dock {}: {e}", file.display()), e));
-    let Some(text) = own.map(|text| Ok(text.to_string())).or_else(|| scene.map(read)).transpose()? else {
+    let read = |file: &Path| {
+        std::fs::read_to_string(file)
+            .map_err(|e| Error::io(format!("dock {}: {e}", file.display()), e))
+    };
+    let Some(text) = own
+        .map(|text| Ok(text.to_string()))
+        .or_else(|| scene.map(read))
+        .transpose()?
+    else {
         return Ok(None);
     };
     let (manifest, data) = mesh_from_shapes::station(&text, profile)?;
@@ -107,7 +129,11 @@ fn shapes(own: Option<&str>, scene: Option<&Path>, profile: u32) -> Result<Optio
 /// `scene.json`. Its vertices are map metres.
 pub fn scene_drawing(path: &Path) -> Result<Mesh, Error> {
     let manifest = path.file_name().is_some_and(|name| name == "scene.json");
-    let folder = if manifest { path.parent().unwrap_or(Path::new("")) } else { path };
+    let folder = if manifest {
+        path.parent().unwrap_or(Path::new(""))
+    } else {
+        path
+    };
     Mesh::read(folder, 0, &[])
 }
 
@@ -139,7 +165,11 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
         }
         // SAFETY: both paths given to `text` are not null, and the caller passes C
         // strings.
-        let text = |path| unsafe { CStr::from_ptr(path) }.to_str().map_err(|e| Error::damaged(e.to_string()).caused_by(e));
+        let text = |path| {
+            unsafe { CStr::from_ptr(path) }
+                .to_str()
+                .map_err(|e| Error::damaged(e.to_string()).caused_by(e))
+        };
         let station = (!station.is_null()).then(|| text(station)).transpose()?;
         robot_model(Path::new(text(description)?), station.map(Path::new))
     }));
@@ -154,7 +184,9 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
             return 1;
         }
     };
-    let meshes: Vec<&Mesh> = std::iter::once(&model.robot).chain(&model.station).collect();
+    let meshes: Vec<&Mesh> = std::iter::once(&model.robot)
+        .chain(&model.station)
+        .collect();
     let described: Vec<Value> = meshes.iter().map(|mesh| described(mesh)).collect();
     let fitted: Vec<&str> = Removable::ALL
         .into_iter()
@@ -209,7 +241,9 @@ pub unsafe extern "C" fn sweepersim_native_view_drawing_v1(
             return Err(Error::damaged("no drawing is named"));
         }
         // SAFETY: not null, and the caller passes a C string.
-        let path = unsafe { CStr::from_ptr(path) }.to_str().map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
+        let path = unsafe { CStr::from_ptr(path) }
+            .to_str()
+            .map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         scene_drawing(Path::new(path))
     }));
     match read {

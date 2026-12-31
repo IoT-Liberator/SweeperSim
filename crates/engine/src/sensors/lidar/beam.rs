@@ -54,8 +54,13 @@ pub(super) fn received(echoes: &mut [Echo], merge: f64) -> Option<Echo> {
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .and_then(|(_, distance, spot)| {
-            let strongest = spot.iter().max_by(|a, b| a.strength.total_cmp(&b.strength))?;
-            Some(Echo { distance, ..*strongest })
+            let strongest = spot
+                .iter()
+                .max_by(|a, b| a.strength.total_cmp(&b.strength))?;
+            Some(Echo {
+                distance,
+                ..*strongest
+            })
         })
 }
 
@@ -89,11 +94,22 @@ impl Lidar {
         let read = received(&mut echoes[..count], beam.map_or(0.0, |b| b.merge));
         // The scanner takes every echo to come from straight ahead. A sample
         // without one ends where something stopped the light.
-        let extent = read.map_or_else(|| self.first_surface(ray.tick, origin, dir, range).0, |echo| echo.distance);
+        let extent = read.map_or_else(
+            || self.first_surface(ray.tick, origin, dir, range).0,
+            |echo| echo.distance,
+        );
         ray.origin = origin;
         ray.end = std::array::from_fn(|i| origin[i] + dir[i] * extent);
-        ray.distance = if read.is_some() && extent >= self.sensor.range_min { extent } else { 0.0 };
-        if read.is_some() && self.cap.returning(ray.bin, &self.sensor, self.spin(), extent) {
+        ray.distance = if read.is_some() && extent >= self.sensor.range_min {
+            extent
+        } else {
+            0.0
+        };
+        if read.is_some()
+            && self
+                .cap
+                .returning(ray.bin, &self.sensor, self.spin(), extent)
+        {
             (ray.blocked, ray.end, ray.distance) = (true, ray.origin, 0.0);
         }
         if let Some(echo) = read.filter(|echo| echo.bend.turns > 0 && ray.distance > 0.0) {

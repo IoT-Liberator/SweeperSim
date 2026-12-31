@@ -114,9 +114,18 @@ impl Hooks {
             return;
         }
         let (floor, part) = (&context.colliders[regions.floor], &context.colliders[part]);
-        let (rules, mu) = ((floor.friction_combine_rule(), part.friction_combine_rule()), part.friction());
-        let Some(rigid) = context.rigid_mut() else { return };
-        let triangle = if floor_first { rigid.manifold.subshape1 } else { rigid.manifold.subshape2 };
+        let (rules, mu) = (
+            (floor.friction_combine_rule(), part.friction_combine_rule()),
+            part.friction(),
+        );
+        let Some(rigid) = context.rigid_mut() else {
+            return;
+        };
+        let triangle = if floor_first {
+            rigid.manifold.subshape1
+        } else {
+            rigid.manifold.subshape2
+        };
         if let Some(&own) = regions.friction.get(&triangle) {
             *rigid.friction = CoefficientCombineRule::combine(own, mu, rules.0, rules.1);
         }
@@ -135,27 +144,46 @@ impl Hooks {
     pub(super) fn relieve(&self, context: &mut ContactModificationContext) {
         let Some(surface) = &self.surface else { return };
         let first = context.rigid_body1.is_none();
-        let floor = if first { context.collider1 } else { context.collider2 };
+        let floor = if first {
+            context.collider1
+        } else {
+            context.collider2
+        };
         let block = &context.colliders[floor];
-        if block.parent().is_some() || !block.active_hooks().contains(ActiveHooks::MODIFY_SOLVER_CONTACTS) {
+        if block.parent().is_some()
+            || !block
+                .active_hooks()
+                .contains(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+        {
             return;
         }
         let boxed = block.shape().as_cuboid().is_some();
         let sign = if first { 1.0 } else { -1.0 };
         let shift = self.shift;
-        let Some(rigid) = context.rigid_mut() else { return };
+        let Some(rigid) = context.rigid_mut() else {
+            return;
+        };
         let up = *rigid.normal * sign;
         if up.z <= crate::scene::floor_relief::LEVEL {
             return;
         }
         // The mesh face's own grade, added to the relief's.
-        let base = if boxed { [0.0; 2] } else { [-up.x / up.z, -up.y / up.z] };
+        let base = if boxed {
+            [0.0; 2]
+        } else {
+            [-up.x / up.z, -up.y / up.z]
+        };
         for (i, sc) in rigid.solver_contacts.iter_mut().enumerate() {
-            let p = if first { &mut sc.anchor1 } else { &mut sc.anchor2 };
+            let p = if first {
+                &mut sc.anchor1
+            } else {
+                &mut sc.anchor2
+            };
             let [z, dx, dy] = surface.profile(p.x, p.y);
             p.z = if boxed { z } else { p.z - shift + z };
             if i == 0 {
-                *rigid.normal = Vector::new(-(base[0] + dx), -(base[1] + dy), 1.0).normalize() * sign;
+                *rigid.normal =
+                    Vector::new(-(base[0] + dx), -(base[1] + dy), 1.0).normalize() * sign;
             }
             sc.dist = (sc.anchor2 - sc.anchor1).dot(*rigid.normal);
         }
@@ -188,7 +216,9 @@ impl PhysicsHooks for Hooks {
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
         self.relieve(context);
         self.grip(context);
-        let tread = [context.collider1, context.collider2].into_iter().find(|c| self.treads.contains(c));
+        let tread = [context.collider1, context.collider2]
+            .into_iter()
+            .find(|c| self.treads.contains(c));
         if let Some(tread) = tread {
             // Parry cylinders run along Y.
             let axis = context.colliders[tread].position().rotation * Vector::Y;
@@ -216,7 +246,14 @@ impl PhysicsHooks for Hooks {
         rigid.solver_contacts.retain(|contact| {
             // The low 31 bits index the manifold point.
             let point = &manifold.points[(contact.contact_id[0] & 0x7fff_ffff) as usize];
-            coverage.keeps(collider, if first { point.local_p1 } else { point.local_p2 })
+            coverage.keeps(
+                collider,
+                if first {
+                    point.local_p1
+                } else {
+                    point.local_p2
+                },
+            )
         });
         // The chassis and shell ride some 10 mm over the floor, inside the
         // contact prediction distance, so every triangle of a mesh floor
@@ -270,12 +307,15 @@ const KEPT: f64 = 0.25;
 /// box serves there.
 fn beside_an_edge(half: Vector, part: &Aabb, prediction: Real) -> Option<(Cuboid, Vector)> {
     let (half, mins, maxs) = (half.to_array(), part.mins.to_array(), part.maxs.to_array());
-    let reaches_out = |&i: &usize| mins[i] - prediction < -half[i] || maxs[i] + prediction > half[i];
+    let reaches_out =
+        |&i: &usize| mins[i] - prediction < -half[i] || maxs[i] + prediction > half[i];
     if (0..3).filter(reaches_out).count() < 2 {
         return None;
     }
-    let low: [f64; 3] = std::array::from_fn(|i| (((mins[i] / KEPT).floor() - 1.0) * KEPT).clamp(-half[i], half[i]));
-    let high: [f64; 3] = std::array::from_fn(|i| (((maxs[i] / KEPT).ceil() + 1.0) * KEPT).clamp(-half[i], half[i]));
+    let low: [f64; 3] =
+        std::array::from_fn(|i| (((mins[i] / KEPT).floor() - 1.0) * KEPT).clamp(-half[i], half[i]));
+    let high: [f64; 3] =
+        std::array::from_fn(|i| (((maxs[i] / KEPT).ceil() + 1.0) * KEPT).clamp(-half[i], half[i]));
     let (low, high) = (Vector::from(low), Vector::from(high));
     Some((Cuboid::new((high - low) / 2.0), (low + high) / 2.0))
 }
@@ -362,15 +402,24 @@ impl PersistentQueryDispatcher<ContactManifoldData, ContactData> for RobotContac
             (None, Some(whole)) => (false, whole, g1.compute_aabb(&pos12.inverse())),
             _ => return Err(Unsupported),
         };
-        let (piece, centre) = beside_an_edge(whole.half_extents, &part, prediction).ok_or(Unsupported)?;
+        let (piece, centre) =
+            beside_an_edge(whole.half_extents, &part, prediction).ok_or(Unsupported)?;
         let (g1, g2, pos12): (&dyn Geometry, &dyn Geometry, _) = if box_first {
             (&piece, g2, Pose::from_translation(-centre) * *pos12)
         } else {
             (g1, &piece, *pos12 * Pose::from_translation(centre))
         };
-        DefaultQueryDispatcher.contact_manifolds(&pos12, g1, g2, prediction, manifolds, workspace)?;
-        for point in manifolds.iter_mut().flat_map(|manifold| &mut manifold.points) {
-            *(if box_first { &mut point.local_p1 } else { &mut point.local_p2 }) += centre;
+        DefaultQueryDispatcher
+            .contact_manifolds(&pos12, g1, g2, prediction, manifolds, workspace)?;
+        for point in manifolds
+            .iter_mut()
+            .flat_map(|manifold| &mut manifold.points)
+        {
+            *(if box_first {
+                &mut point.local_p1
+            } else {
+                &mut point.local_p2
+            }) += centre;
         }
         Ok(())
     }

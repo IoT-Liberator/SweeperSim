@@ -19,7 +19,11 @@ fn stalls(temp: &Scratch, once: bool) -> PathBuf {
     let mut source = tests.join("firmware/stalls.c");
     if once {
         let once = temp.0.join("once.c");
-        std::fs::write(&once, format!("#define STALL_ONCE\n#include \"{}\"\n", source.display())).unwrap();
+        std::fs::write(
+            &once,
+            format!("#define STALL_ONCE\n#include \"{}\"\n", source.display()),
+        )
+        .unwrap();
         source = once;
     }
     let out = files::library(&temp.0, "stalls");
@@ -30,7 +34,11 @@ fn stalls(temp: &Scratch, once: bool) -> PathBuf {
 fn run(library: PathBuf) -> AppSession {
     sweepersim_engine::set_wait_limit(Duration::from_millis(500));
     let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
-    let slots = [(SlotId("all".into()), SlotImage::FirmwareLibrary { path: library })].into();
+    let slots = [(
+        SlotId("all".into()),
+        SlotImage::FirmwareLibrary { path: library },
+    )]
+    .into();
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();
     config.pace = Pace::Maximum;
     let session = AppSession::open(config, HostSettings::default(), None).unwrap();
@@ -44,14 +52,20 @@ fn console(session: &AppSession) -> String {
     let mut rows = vec![ConsoleRow::default(); 4096];
     let taken = session.console(0, &mut rows).unwrap();
     let rows = rows[..taken.count].iter();
-    let bytes: Vec<u8> = rows.flat_map(|row| row.bytes[..row.length as usize].to_vec()).collect();
+    let bytes: Vec<u8> = rows
+        .flat_map(|row| row.bytes[..row.length as usize].to_vec())
+        .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn until_said(session: &AppSession, words: &str) {
     let begun = Instant::now();
     while !console(session).contains(words) {
-        assert!(begun.elapsed() < Duration::from_secs(30), "{words:?} was not said: {}", console(session));
+        assert!(
+            begun.elapsed() < Duration::from_secs(30),
+            "{words:?} was not said: {}",
+            console(session)
+        );
         thread::sleep(Duration::from_millis(20));
     }
 }
@@ -65,13 +79,23 @@ fn a_library_that_stops_answering_is_named_once_and_stop_ends_the_run_without_it
     assert_eq!(console(&session).matches("has not answered").count(), 1);
     // A pause cannot be had, and says why instead of waiting.
     let why = session.pause().unwrap_err();
-    assert!(why.to_string().contains("stalls") && why.to_string().contains("Stop ends the run"), "{why}");
+    assert!(
+        why.to_string().contains("stalls") && why.to_string().contains("Stop ends the run"),
+        "{why}"
+    );
     let begun = Instant::now();
     let ended = session.stop().unwrap();
-    assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
+    assert!(
+        begun.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        begun.elapsed()
+    );
     assert_eq!(ended.state, SessionState::Failed);
     let why = ended.error.unwrap();
-    assert!(why.contains("stalls") && why.contains("without it"), "{why}");
+    assert!(
+        why.contains("stalls") && why.contains("without it"),
+        "{why}"
+    );
     drop(session);
 }
 

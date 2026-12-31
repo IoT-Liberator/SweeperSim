@@ -12,10 +12,22 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
     for (id, count, missing) in [("roborock_s50", 360, 21)] {
         let robot = crate::description::resolve_value(id).unwrap().robot;
         let scanner = robot.scanner();
-        let mut scan = lidar::Lidar::new(5,5,1.,"######...##...##...######",
-            [2.5,2.5,0.],0,[0.;3]).unwrap().with_sensor(scanner)
-            .with_ground_for(&crate::scene::geometry_files::GroundSpec::default(), &robot).unwrap();
-        scan.advance((72e6 / scanner.hz).ceil() as u64, |_| lidar::Placement::level([0.;3], scanner.forward));
+        let mut scan = lidar::Lidar::new(
+            5,
+            5,
+            1.,
+            "######...##...##...######",
+            [2.5, 2.5, 0.],
+            0,
+            [0.; 3],
+        )
+        .unwrap()
+        .with_sensor(scanner)
+        .with_ground_for(&crate::scene::geometry_files::GroundSpec::default(), &robot)
+        .unwrap();
+        scan.advance((72e6 / scanner.hz).ceil() as u64, |_| {
+            lidar::Placement::level([0.; 3], scanner.forward)
+        });
         let (_, rows) = scan.take_delta();
         assert_eq!(rows.len(), count);
         let mut given = Vec::new();
@@ -26,7 +38,9 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
             assert_eq!(given.len(), batch.len());
             for (src, delivered) in batch.iter().zip(&given) {
                 assert_eq!(crate::tick::ns(src.tick), delivered.time_ns);
-                if delivered.metres == 0. { misses += 1; }
+                if delivered.metres == 0. {
+                    misses += 1;
+                }
                 assert_eq!(src.blocked, delivered.metres == 0.);
             }
         }
@@ -38,9 +52,15 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
 fn a_ray_out_of_the_scanners_range_is_refused() {
     let ray = |bin: u64, distance: f64| lidar::Ray {
         blocked: false,
-        tick: 40_000 * (bin + 1), bin, origin: [0.0; 3], end: [1.0, 0.0, 0.0], distance, bend: Default::default(),
+        tick: 40_000 * (bin + 1),
+        bin,
+        origin: [0.0; 3],
+        end: [1.0, 0.0, 0.0],
+        distance,
+        bend: Default::default(),
     };
-    let beams = |rays: &[lidar::Ray]| super::beams(rays, lidar::Sensor::REFERENCE, 0.0, &mut Vec::new());
+    let beams =
+        |rays: &[lidar::Ray]| super::beams(rays, lidar::Sensor::REFERENCE, 0.0, &mut Vec::new());
     beams(&vec![ray(1, 1.0); 9]).unwrap();
     assert!(beams(&[ray(360, 1.0)]).is_err());
     assert!(beams(&[ray(1, 6.5)]).is_err());
@@ -51,12 +71,17 @@ fn a_ray_out_of_the_scanners_range_is_refused() {
 fn firmware_engine(name: &str) -> (Engine, Arc<crate::description::Robot>) {
     let mut robot = crate::description::s50().clone();
     // Exact ranges: what is asked is where the returns come from.
-    Arc::make_mut(&mut robot).lidar.as_mut().expect("the S50's scanner").noise = Default::default();
+    Arc::make_mut(&mut robot)
+        .lidar
+        .as_mut()
+        .expect("the S50's scanner")
+        .noise = Default::default();
     let library = crate::library_runner::firmware::test_library(name);
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let spec = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0.3 {grid}")).unwrap();
-    let library_set = LibrarySet::of(robot.clone(), &[("all".to_string(), library.clone())]).unwrap();
+    let library_set =
+        LibrarySet::of(robot.clone(), &[("all".to_string(), library.clone())]).unwrap();
     let engine = Engine::open(&library_set, &spec, None, None, Default::default()).unwrap();
     std::fs::remove_file(library).unwrap();
     (engine, robot)
@@ -81,7 +106,11 @@ fn the_live_row_has_the_boards_codes() {
     assert_eq!(f64::from(row.wall), pin("wall_follow.code"));
     let floor = ["front_left", "front_right", "side_left", "side_right"];
     for (code, sensor) in row.cliff_adc.into_iter().zip(floor) {
-        assert_eq!(f64::from(code), pin(&format!("cliff_{sensor}.code")), "{sensor}");
+        assert_eq!(
+            f64::from(code),
+            pin(&format!("cliff_{sensor}.code")),
+            "{sensor}"
+        );
     }
 }
 
@@ -98,15 +127,27 @@ fn a_ray_ends_on_the_wall() {
         for ray in engine.beams.iter().filter(|ray| ray.metres > 0.0) {
             let a = ray.angle;
             let lens = a + figure("lidar.lens_angle");
-            let x = figure("lidar.x") - figure("lidar.lens_offset") * lens.cos() + ray.metres * a.cos();
-            let y = figure("lidar.y") - figure("lidar.lens_offset") * lens.sin() + ray.metres * a.sin();
-            let (x, y) = (x0 + x * turn.cos() - y * turn.sin(), y0 + x * turn.sin() + y * turn.cos());
+            let x =
+                figure("lidar.x") - figure("lidar.lens_offset") * lens.cos() + ray.metres * a.cos();
+            let y =
+                figure("lidar.y") - figure("lidar.lens_offset") * lens.sin() + ray.metres * a.sin();
+            let (x, y) = (
+                x0 + x * turn.cos() - y * turn.sin(),
+                y0 + x * turn.sin() + y * turn.cos(),
+            );
             // The inner faces of the walls.
-            let off = (x - 0.05).abs().min((x - 3.95).abs()).min((y - 0.05).abs()).min((y - 2.95).abs());
+            let off = (x - 0.05)
+                .abs()
+                .min((x - 3.95).abs())
+                .min((y - 0.05).abs())
+                .min((y - 2.95).abs());
             (hits, worst) = (hits + 1, worst.max(off));
         }
     }
-    assert!(hits > 1000 && worst < 0.001, "{hits} returns, {worst} m off a wall");
+    assert!(
+        hits > 1000 && worst < 0.001,
+        "{hits} returns, {worst} m off a wall"
+    );
 }
 
 /// Outputs hold until changed; a halt drives nothing and then they are back.
@@ -114,9 +155,7 @@ fn a_ray_ends_on_the_wall() {
 fn a_halted_processor_drives_nothing_then_goes_on() {
     use crate::physics::disturbances::Disturbance::Halt;
     let (mut engine, _) = firmware_engine("set_once");
-    let duty = |engine: &mut Engine| {
-        (0..5).map(|_| engine.tick().unwrap().duty).last().unwrap()
-    };
+    let duty = |engine: &mut Engine| (0..5).map(|_| engine.tick().unwrap().duty).last().unwrap();
     assert_eq!(duty(&mut engine), [0.3, 0.3]);
     engine.disturb(Halt { slot: 0, on: true }).unwrap();
     assert_eq!(duty(&mut engine), [0.0, 0.0]);
@@ -139,15 +178,34 @@ fn pair(library: &std::path::Path) -> LibrarySet {
 fn two_libraries_talk_through_their_ports() {
     let library = crate::library_runner::firmware::test_library("talk");
     let library_set = pair(&library);
-    let mut engine = Engine::open(&library_set, &SceneSpec::parse(&room()).unwrap(), None, None, Default::default()).unwrap();
+    let mut engine = Engine::open(
+        &library_set,
+        &SceneSpec::parse(&room()).unwrap(),
+        None,
+        None,
+        Default::default(),
+    )
+    .unwrap();
     std::fs::remove_file(library).unwrap();
     let mut printed = Vec::new();
     for ms in 0..60 {
         engine.tick().unwrap();
-        printed.extend(engine.take_console(false).into_iter().map(|(who, line)| (ms, who, String::from_utf8(line).unwrap())));
+        printed.extend(
+            engine
+                .take_console(false)
+                .into_iter()
+                .map(|(who, line)| (ms, who, String::from_utf8(line).unwrap())),
+        );
     }
     // 300 bytes at 115200 baud take 26.04 ms.
-    assert_eq!(printed, [(27, "ap".to_string(), "@phase 300 bytes from mcu".to_string())]);
+    assert_eq!(
+        printed,
+        [(
+            27,
+            "ap".to_string(),
+            "@phase 300 bytes from mcu".to_string()
+        )]
+    );
 }
 
 /// What two libraries were given and answered replays into them, byte for byte.
@@ -156,17 +214,35 @@ fn a_recording_of_firmware_replays() {
     let library = crate::library_runner::firmware::test_library("talk");
     let file = library.with_extension("rec");
     let mut library_set = pair(&library);
-    library_set.record =
-        Some(crate::host::RecordInputs { path: file.clone(), from_ms: 0, to_ms: None, max_bytes: 1 << 20, slot: None });
-    let mut engine = Engine::open(&library_set, &SceneSpec::parse(&room()).unwrap(), None, None, Default::default()).unwrap();
+    library_set.record = Some(crate::host::RecordInputs {
+        path: file.clone(),
+        from_ms: 0,
+        to_ms: None,
+        max_bytes: 1 << 20,
+        slot: None,
+    });
+    let mut engine = Engine::open(
+        &library_set,
+        &SceneSpec::parse(&room()).unwrap(),
+        None,
+        None,
+        Default::default(),
+    )
+    .unwrap();
     for _ in 0..60 {
         engine.tick().unwrap();
     }
     drop(engine);
     let both = ["ap", "mcu"].map(|slot| (slot.to_string(), library.clone()));
     let report = replay::replay(&file, &both).unwrap();
-    assert_eq!((report.steps, report.compared, report.first, report.warnings), (60, 120, None, Vec::new()));
-    assert!(report.header.iter().any(|(key, value)| key == "slots" && value == "ap,mcu"));
+    assert_eq!(
+        (report.steps, report.compared, report.first, report.warnings),
+        (60, 120, None, Vec::new())
+    );
+    assert!(report
+        .header
+        .iter()
+        .any(|(key, value)| key == "slots" && value == "ap,mcu"));
     std::fs::remove_file(library).unwrap();
     std::fs::remove_file(file).unwrap();
 }
@@ -187,8 +263,18 @@ fn each_output_drives_its_own_field() {
     let driven = commands(|sink| Some(value(sink)));
     let board = driven.board;
     assert_eq!((driven.duty, driven.scanner), ([0.11, 0.12], Some(0.16)));
-    assert_eq!((board.main_brush, board.side_brush, board.fan), (0.13, 0.14, 0.15));
-    assert_eq!((board.flags, board.charge_current_a, board.led), (crate::pins::CHARGE_ENABLE, 1.7, std::array::from_fn(|i| value(Sink::Led(i)))));
+    assert_eq!(
+        (board.main_brush, board.side_brush, board.fan),
+        (0.13, 0.14, 0.15)
+    );
+    assert_eq!(
+        (board.flags, board.charge_current_a, board.led),
+        (
+            crate::pins::CHARGE_ENABLE,
+            1.7,
+            std::array::from_fn(|i| value(Sink::Led(i)))
+        )
+    );
 }
 
 /// The parts around the libraries are the world's, as on a board.
@@ -196,10 +282,23 @@ fn each_output_drives_its_own_field() {
 fn a_library_run_keeps_its_parts_in_the_world() {
     use crate::{physics::disturbances::Disturbance::Part, session::Removable};
     let (mut engine, _) = firmware_engine("set_once");
-    engine.disturb(Part { part: Removable::DustBin, fitted: false }).unwrap();
+    engine
+        .disturb(Part {
+            part: Removable::DustBin,
+            fitted: false,
+        })
+        .unwrap();
     assert!(!engine.world.switches.fitted(Removable::DustBin) && engine.world.charging.is_some());
-    let refused = engine.disturb(Part { part: Removable::MopCloth, fitted: true }).unwrap_err();
-    assert_eq!(refused.to_string(), "this robot has no switch for a mop cloth");
+    let refused = engine
+        .disturb(Part {
+            part: Removable::MopCloth,
+            fitted: true,
+        })
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "this robot has no switch for a mop cloth"
+    );
 }
 
 /// A press of 200 ms from 200 ms is read for exactly those steps.

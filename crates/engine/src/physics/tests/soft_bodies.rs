@@ -7,7 +7,8 @@ use super::*;
 fn no_soft_file_builds_the_same_ordered_grid_world() {
     // Compare with the static builder directly, bypassing the optional
     // furniture path. Both workers start from a freshly settled robot.
-    let scan = || lidar::Lidar::new(80, 80, 0.05, &room(80, 80), [1., 2., 0.4], 0, [0.; 3]).unwrap();
+    let scan =
+        || lidar::Lidar::new(80, 80, 0.05, &room(80, 80), [1., 2., 0.4], 0, [0.; 3]).unwrap();
     let mut before = Worker::new();
     before.lidar = Some(scan());
     before.build_static_scene();
@@ -20,7 +21,9 @@ fn no_soft_file_builds_the_same_ordered_grid_world() {
 
 fn room_with_sack() -> lidar::Lidar {
     let mut scan = sack_room();
-    scan.furnishings = crate::physics::soft::parse(r#"<soft><sack center="2 1.8 0.25" size="1 1 0.64" /></soft>"#).unwrap();
+    scan.furnishings =
+        crate::physics::soft::parse(r#"<soft><sack center="2 1.8 0.25" size="1 1 0.64" /></soft>"#)
+            .unwrap();
     scan
 }
 
@@ -30,8 +33,16 @@ fn soft_world_switches_and_scanner_follow_the_same_body_across_resets() {
     w.handle(Request::LoadLidar(Box::new(room_with_sack())));
     let ahead = |w: &Worker| w.lidar.as_ref().unwrap().ahead().end[1];
     let first = ahead(&w);
-    assert!((1.33..1.43).contains(&first), "wrong initial surface {first}");
-    let clear = |w: &Worker| w.lidar.as_ref().unwrap().ir_clear(w.clock, [0., 0., 0.25], [0.34, 0., 0.25]);
+    assert!(
+        (1.33..1.43).contains(&first),
+        "wrong initial surface {first}"
+    );
+    let clear = |w: &Worker| {
+        w.lidar
+            .as_ref()
+            .unwrap()
+            .ir_clear(w.clock, [0., 0., 0.25], [0.34, 0., 0.25])
+    };
     assert!(!clear(&w));
     let mut now = 0;
     let events = steps(&mut w, &mut now, 850, [0.65; 2]);
@@ -109,7 +120,10 @@ fn hammering_the_soft_view_leaves_identical_worker_state_bytes() {
             if let Some(reader) = reader {
                 let copies = reader.join().unwrap();
                 assert!(copies > 0);
-                println!("soft view: {copies} concurrent copies, {} worker bytes", bytes.len());
+                println!(
+                    "soft view: {copies} concurrent copies, {} worker bytes",
+                    bytes.len()
+                );
             }
             assert!(pressed);
             bytes

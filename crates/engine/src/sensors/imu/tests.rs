@@ -24,7 +24,11 @@ fn switched(noise: bool, vibration: bool) -> Option<crate::description::ImuNoise
     Some(f)
 }
 
-const ACTIVE: Activity = Activity { drive: true, brush: false, fan: false };
+const ACTIVE: Activity = Activity {
+    drive: true,
+    brush: false,
+    fan: false,
+};
 
 /// One tick of the 100 Hz DRDY, as the span grid has them.
 fn tick(n: u64) -> u64 {
@@ -36,13 +40,20 @@ fn tick(n: u64) -> u64 {
 #[test]
 fn the_chip_reads_the_body_as_it_is_turned() {
     let read = |text: &str| {
-        Mounting::of(&crate::description::Robot::parse(text).unwrap()).measures([1.0, 0.25, GRAVITY])
+        Mounting::of(&crate::description::Robot::parse(text).unwrap())
+            .measures([1.0, 0.25, GRAVITY])
     };
     assert_eq!(read(MODELS[0]), [1.0, 0.25, GRAVITY]);
     // A quarter turn to the left: what is ahead of the body is on the chip's -y.
-    let turned = MODELS[0].replace("<pose>0.11 0 0.077 0 0 0</pose>", "<pose>0.11 0 0.077 0 0 1.5707963267948966</pose>");
+    let turned = MODELS[0].replace(
+        "<pose>0.11 0 0.077 0 0 0</pose>",
+        "<pose>0.11 0 0.077 0 0 1.5707963267948966</pose>",
+    );
     let [x, y, z] = read(&turned);
-    assert!((x - 0.25).abs() < 1e-12 && (y + 1.0).abs() < 1e-12 && z == GRAVITY, "{x} {y} {z}");
+    assert!(
+        (x - 0.25).abs() < 1e-12 && (y + 1.0).abs() < 1e-12 && z == GRAVITY,
+        "{x} {y} {z}"
+    );
 }
 
 #[test]
@@ -50,7 +61,10 @@ fn every_model_ships_with_noise_bias_drift_and_vibration() {
     for text in MODELS {
         let f = figures_of(text);
         assert!(f.noise_enabled && f.vibration.enabled);
-        assert_eq!((f.gyro_bias_stddev, f.accel_bias_stddev), ([0.0087; 3], [0.1; 3]));
+        assert_eq!(
+            (f.gyro_bias_stddev, f.accel_bias_stddev),
+            ([0.0087; 3], [0.1; 3])
+        );
         assert_eq!((f.gyro_drift, f.gyro_drift_time), ([0.001; 3], [300.0; 3]));
         assert_eq!((f.accel_drift, f.accel_drift_time), ([0.01; 3], [300.0; 3]));
         assert_eq!(f.vibration.rest_rms, 0.0196133);
@@ -58,16 +72,32 @@ fn every_model_ships_with_noise_bias_drift_and_vibration() {
         let mut off = f;
         (off.noise_enabled, off.vibration.enabled) = (false, false);
         let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
-        assert_eq!(Noise::new(Some(off), 7).apply(tick(5), ACTIVE, sample.0, sample.1), sample);
+        assert_eq!(
+            Noise::new(Some(off), 7).apply(tick(5), ACTIVE, sample.0, sample.1),
+            sample
+        );
     }
 }
 
 #[test]
 fn a_running_k10_reads_the_measured_spread_of_vertical_acceleration() {
-    let k10 = MODELS.iter().find(|text| text.contains("imu icm43600")).unwrap();
+    let k10 = MODELS
+        .iter()
+        .find(|text| text.contains("imu icm43600"))
+        .unwrap();
     let noise = Noise::new(Some(figures_of(k10)), 0x5EED);
-    let z: Vec<f64> = (0..7030).map(|n| noise.apply(tick(n), ACTIVE, [0.0, 0.0, GRAVITY], [0.0; 3]).0[2]).collect();
-    let (low, high) = z.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| (l.min(v), h.max(v)));
+    let z: Vec<f64> = (0..7030)
+        .map(|n| {
+            noise
+                .apply(tick(n), ACTIVE, [0.0, 0.0, GRAVITY], [0.0; 3])
+                .0[2]
+        })
+        .collect();
+    let (low, high) = z
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| {
+            (l.min(v), h.max(v))
+        });
     // 9.1 to 11.0 about a mean of 10.0: about 1 m/s² either way.
     assert!((1.6..2.6).contains(&(high - low)), "{low} {high}");
 }
@@ -78,7 +108,11 @@ fn the_bias_drifts_slowly_by_the_described_spread() {
     f.gyro_stddev = [0.0; 3];
     f.gyro_bias_stddev = [0.0; 3];
     let noise = Noise::new(Some(f), 3);
-    let rate = |seconds: u64| noise.apply(tick(seconds * 100), Activity::default(), [0.0; 3], [0.0; 3]).1[2];
+    let rate = |seconds: u64| {
+        noise
+            .apply(tick(seconds * 100), Activity::default(), [0.0; 3], [0.0; 3])
+            .1[2]
+    };
     // Over one second almost nothing, over many correlation times its spread.
     assert!((rate(1000) - rate(1001)).abs() < 2e-5);
     let values: Vec<f64> = (0..4000).map(|n| rate(n * 300 + 150)).collect();
@@ -97,7 +131,10 @@ fn model_seed_defaults_to_0x5eed_and_accepts_unsigned_overrides() {
     assert_ne!(without, MODELS[0]);
     assert_eq!(figures_of(&without).seed, crate::description::IMU_SEED);
     for (text, seed) in [("1234", 1234), ("0xBEEF", 0xBEEF), (" 0 ", 0)] {
-        let model = MODELS[0].replace("24301</sim:noise_seed>", &format!("{text}</sim:noise_seed>"));
+        let model = MODELS[0].replace(
+            "24301</sim:noise_seed>",
+            &format!("{text}</sim:noise_seed>"),
+        );
         assert_eq!(figures_of(&model).seed, seed, "{text}");
     }
     for bad in ["-1", "1.5", "0x", "seed", ""] {
@@ -108,8 +145,14 @@ fn model_seed_defaults_to_0x5eed_and_accepts_unsigned_overrides() {
     let mut other = figures_of(MODELS[0]);
     other.seed = 99;
     let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
-    let (a, b) = (Noise::new(Some(other), other.seed), Noise::new(Some(figures_of(MODELS[0])), 0x5EED));
-    assert_ne!(a.apply(tick(3), ACTIVE, sample.0, sample.1), b.apply(tick(3), ACTIVE, sample.0, sample.1));
+    let (a, b) = (
+        Noise::new(Some(other), other.seed),
+        Noise::new(Some(figures_of(MODELS[0])), 0x5EED),
+    );
+    assert_ne!(
+        a.apply(tick(3), ACTIVE, sample.0, sample.1),
+        b.apply(tick(3), ACTIVE, sample.0, sample.1)
+    );
 }
 
 #[test]
@@ -132,7 +175,10 @@ fn the_flags_come_from_the_model_file() {
 fn noise_is_a_function_of_seed_tick_and_axis_only() {
     let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
     let ask = |noise: &Noise, n: u64| noise.apply(tick(n), ACTIVE, sample.0, sample.1);
-    let (a, b) = (Noise::new(switched(true, true), 7), Noise::new(switched(true, true), 7));
+    let (a, b) = (
+        Noise::new(switched(true, true), 7),
+        Noise::new(switched(true, true), 7),
+    );
     // Any order, any number of times, any instance: the same bits.
     let forward: Vec<_> = (0..50).map(|n| ask(&a, n)).collect();
     let backward: Vec<_> = (0..50).rev().map(|n| ask(&b, n)).collect();
@@ -142,7 +188,10 @@ fn noise_is_a_function_of_seed_tick_and_axis_only() {
     assert_ne!(ask(&a, 17), ask(&Noise::new(switched(true, true), 8), 17));
     // Each part on its own differs from the sample.
     for (noise, vibration) in [(true, false), (false, true)] {
-        assert_ne!(Noise::new(switched(noise, vibration), 7).apply(tick(3), ACTIVE, sample.0, sample.1), sample);
+        assert_ne!(
+            Noise::new(switched(noise, vibration), 7).apply(tick(3), ACTIVE, sample.0, sample.1),
+            sample
+        );
     }
 }
 
@@ -164,14 +213,20 @@ fn vibration_draws(activity: Activity, count: u64) -> [Vec<f64>; 3] {
 #[test]
 fn vibration_has_the_configured_rms_zero_mean_and_independent_axes() {
     let f = figures_of(MODELS[0]);
-    for (activity, rms) in [(ACTIVE, f.vibration.active_rms), (Activity::default(), f.vibration.rest_rms)] {
+    for (activity, rms) in [
+        (ACTIVE, f.vibration.active_rms),
+        (Activity::default(), f.vibration.rest_rms),
+    ] {
         let axes = vibration_draws(activity, 10_000);
         let n = axes[0].len() as f64;
         for (i, axis) in axes.iter().enumerate() {
             let mean = axis.iter().sum::<f64>() / n;
             let measured = (axis.iter().map(|v| v * v).sum::<f64>() / n).sqrt();
             println!("axis {i}, configured {rms:.6}: rms {measured:.6}, mean {mean:.2e}");
-            assert!((measured / rms - 1.0).abs() < 0.05, "rms {measured} vs {rms}");
+            assert!(
+                (measured / rms - 1.0).abs() < 0.05,
+                "rms {measured} vs {rms}"
+            );
             assert!(mean.abs() < 3.0 * rms / n.sqrt(), "mean {mean}");
         }
         for (i, j) in [(0, 1), (0, 2), (1, 2)] {
@@ -188,8 +243,16 @@ fn activity_is_any_actuator() {
     assert!(Activity::of_drive([0.0, 0.2], [0.0; 2]).any());
     assert!(Activity::of_drive([0.0; 2], [-0.0011, 0.0]).any());
     assert!(!Activity::of_drive([0.0; 2], [0.0009, -0.0009]).any());
-    assert!(Activity { brush: true, ..Activity::default() }.any());
-    assert!(Activity { fan: true, ..Activity::default() }.any());
+    assert!(Activity {
+        brush: true,
+        ..Activity::default()
+    }
+    .any());
+    assert!(Activity {
+        fan: true,
+        ..Activity::default()
+    }
+    .any());
 }
 
 #[test]

@@ -168,7 +168,10 @@ pub enum Event {
     /// Tracing was turned on or off during the run.
     Tracing(bool),
     /// A panel key was asked of the robot, and whether its firmware took it.
-    Key { button: String, acknowledged: bool },
+    Key {
+        button: String,
+        acknowledged: bool,
+    },
     Loss {
         source: DropSource,
         channel: Option<ChannelId>,

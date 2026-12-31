@@ -147,7 +147,11 @@ pub struct Slot {
 
 impl Slot {
     pub const fn new() -> Self {
-        Self { owner: AtomicU32::new(0), seq: AtomicU64::new(0), words: [const { AtomicU64::new(0) }; WORDS] }
+        Self {
+            owner: AtomicU32::new(0),
+            seq: AtomicU64::new(0),
+            words: [const { AtomicU64::new(0) }; WORDS],
+        }
     }
 
     /// Store a snapshot. Returns false, having stored nothing, when another
@@ -156,7 +160,10 @@ impl Slot {
         let s = self.seq.load(Ordering::Relaxed);
         if s & 1 == 1
             || self.owner.load(Ordering::Relaxed) > t.run
-            || self.seq.compare_exchange(s, s + 1, Ordering::Relaxed, Ordering::Relaxed).is_err()
+            || self
+                .seq
+                .compare_exchange(s, s + 1, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
         {
             return false;
         }
@@ -186,7 +193,8 @@ impl Slot {
                 let t = unpack(&copy);
                 // A new run hides an older one's row, also where its empty
                 // snapshot found the slot busy.
-                return (t.sequence > 0 && t.run >= self.owner.load(Ordering::Acquire)).then_some(t);
+                return (t.sequence > 0 && t.run >= self.owner.load(Ordering::Acquire))
+                    .then_some(t);
             }
         }
         None
@@ -233,15 +241,28 @@ pub struct Scanner {
 impl Writer {
     /// A writer that publishes nothing (the worker of a test).
     pub const fn idle() -> Self {
-        Self { run: 0, epoch: 0, sequence: 0, slot: None }
+        Self {
+            run: 0,
+            epoch: 0,
+            sequence: 0,
+            slot: None,
+        }
     }
 
     /// Take `slot` for a new run. The slot is emptied.
     pub fn begin(slot: Arc<Slot>) -> Self {
         let run = RUNS.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
         slot.owner.fetch_max(run, Ordering::Relaxed);
-        slot.publish(&TruthV1 { run, ..TruthV1::default() });
-        Self { run, epoch: 0, sequence: 0, slot: Some(slot) }
+        slot.publish(&TruthV1 {
+            run,
+            ..TruthV1::default()
+        });
+        Self {
+            run,
+            epoch: 0,
+            sequence: 0,
+            slot: Some(slot),
+        }
     }
 
     /// The history uses the same worker and world identifiers as this slot.
@@ -255,9 +276,19 @@ impl Writer {
 
     /// Return the producer's row even if a newer run now owns the slot.
     pub fn publish(&mut self, f: &Frame) -> TruthV1 {
-        if self.run == 0 { return TruthV1::default(); }
+        if self.run == 0 {
+            return TruthV1::default();
+        }
         let valid = f.scanner.is_some();
-        let s = f.scanner.unwrap_or(Scanner { at: [0.0; 2], head: 0.0, rpm: 0.0, spinning: false, bin: 0.0, bins: 0, z: 0.0 });
+        let s = f.scanner.unwrap_or(Scanner {
+            at: [0.0; 2],
+            head: 0.0,
+            rpm: 0.0,
+            spinning: false,
+            bin: 0.0,
+            bins: 0,
+            z: 0.0,
+        });
         self.sequence += 1;
         let row = TruthV1 {
             abi: ABI,

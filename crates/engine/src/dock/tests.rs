@@ -96,10 +96,7 @@ fn ir_envelopes_use_virtual_edges_and_dark_receivers_stay_high() {
     ir.drive(40001 * us);
     assert_eq!(ir.next, Some(ends));
     ir.drive(ends - 1);
-    assert_eq!(
-        ir.high,
-        [true, false, false]
-    );
+    assert_eq!(ir.high, [true, false, false]);
     ir.drive(ends);
     assert!(ir.high.into_iter().all(|v| v));
     // Entering an illuminated sector midway through a zero must not
@@ -146,7 +143,9 @@ fn attaching_mid_bit_waits_for_a_real_falling_edge() {
 
 #[test]
 fn no_pilot_or_no_divider_preserves_direct_supply() {
-    let mut dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
+    let mut dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY)
+        .unwrap()
+        .unwrap();
     for legacy_dock in [false, true] {
         let mut cfg = description::s50().charging.as_ref().unwrap().power.clone();
         if legacy_dock {
@@ -157,7 +156,11 @@ fn no_pilot_or_no_divider_preserves_direct_supply() {
         let mut b = Charging::new(cfg);
         b.place(Some(&dock));
         b.seated = true;
-        let limits = ChargeLimits { charge_a: 1.5, voltage_v: 16.480, input_a: None };
+        let limits = ChargeLimits {
+            charge_a: 1.5,
+            voltage_v: 16.480,
+            input_a: None,
+        };
         assert!(b.sample(0, 0., limits, false));
         assert_eq!((b.battery.detector_v, b.battery.input_v), (None, 20.0));
         assert!(b.battery.input_a > 0.);
@@ -215,7 +218,9 @@ fn a_robot_backs_onto_the_station_of_its_own() {
 fn k10_station() -> (Dock, std::sync::Arc<description::Robot>) {
     let text = include_str!("../../../../robots/k10-plus/robot.sdf");
     let robot = std::sync::Arc::new(description::Robot::parse(text).unwrap());
-    let station = Dock::load_for(&fixture([0.; 3]), Pose::IDENTITY, &robot).unwrap().unwrap();
+    let station = Dock::load_for(&fixture([0.; 3]), Pose::IDENTITY, &robot)
+        .unwrap()
+        .unwrap();
     (station, robot)
 }
 
@@ -229,9 +234,14 @@ fn the_k10_station_is_hollow_round_the_seated_robot() {
     // ray towards the station at the height of the scanner.
     let ray = |from: [f64; 2], towards: [f64; 2]| {
         use rapier3d_f64::prelude::{Cuboid, Ray, RayCast, Vector};
-        let ray = Ray::new([from[0], from[1], 0.083].into(), [towards[0], towards[1], 0.].into());
+        let ray = Ray::new(
+            [from[0], from[1], 0.083].into(),
+            [towards[0], towards[1], 0.].into(),
+        );
         let walls = station.walls.iter();
-        let hits = walls.filter_map(|b| Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, 2., true));
+        let hits = walls.filter_map(|b| {
+            Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, 2., true)
+        });
         hits.fold(f64::INFINITY, f64::min)
     };
     for (y, depth) in [(0., 0.144), (0.05, 0.154), (0.1, 0.189)] {
@@ -271,8 +281,16 @@ fn emitters_that_send_together_reach_a_receiver_as_one_frame() {
         }
         let mut expected = vec![[true; 3]; 140];
         for cell in 0..8 {
-            let long = long_cell.iter().any(|&(emitter, at)| mask & emitter != 0 && at == cell);
-            let low = if mask == 0 { 0 } else if long { 4 } else { 1 };
+            let long = long_cell
+                .iter()
+                .any(|&(emitter, at)| mask & emitter != 0 && at == cell);
+            let low = if mask == 0 {
+                0
+            } else if long {
+                4
+            } else {
+                1
+            };
             expected[cell * 5..][..low].fill([false; 3]);
         }
         assert_eq!(levels, expected, "emitters {mask:04b}");
@@ -302,9 +320,29 @@ fn receivers_that_see_different_emitters_end_their_pulses_each_at_its_time() {
 fn k10_sees(x: f64, y: f64, yaw: f64) -> [u8; 3] {
     let (station, robot) = k10_station();
     let receivers = robot.charging.as_ref().unwrap().receivers.clone();
-    let scene = crate::sensors::lidar::Lidar::new(100, 100, 0.05, &".".repeat(10000), [2.5, 2.5, 0.], 0, [0.; 3]).unwrap();
-    let body = Body { pose: [x - robot.shell_x * yaw.cos(), y - robot.shell_x * yaw.sin(), yaw], ..Body::default() };
-    station.beacon.as_ref().unwrap().visible(0, &receivers, &body, &scene)
+    let scene = crate::sensors::lidar::Lidar::new(
+        100,
+        100,
+        0.05,
+        &".".repeat(10000),
+        [2.5, 2.5, 0.],
+        0,
+        [0.; 3],
+    )
+    .unwrap();
+    let body = Body {
+        pose: [
+            x - robot.shell_x * yaw.cos(),
+            y - robot.shell_x * yaw.sin(),
+            yaw,
+        ],
+        ..Body::default()
+    };
+    station
+        .beacon
+        .as_ref()
+        .unwrap()
+        .visible(0, &receivers, &body, &scene)
 }
 
 /// Crossing in front of the station, each front receiver goes through the
@@ -334,10 +372,20 @@ fn a_robot_crossing_in_front_of_the_k10_station_sees_the_zones_in_order() {
 #[test]
 fn each_k10_receiver_sees_only_what_lies_in_its_field() {
     let [left, side, right] = k10_sees(0.45, 0., PI);
-    assert!(left != 0 && right != 0 && side == 0, "facing the station: {left} {side} {right}");
+    assert!(
+        left != 0 && right != 0 && side == 0,
+        "facing the station: {left} {side} {right}"
+    );
     assert_eq!(k10_sees(0.45, 0., 0.), [0; 3], "back to the station");
     // Turned so that the slot on its right faces the station.
     let [left, side, right] = k10_sees(0.45, 0., -PI + 1.151917);
-    assert!(left == 0 && side != 0 && right == 0, "side on: {left} {side} {right}");
-    assert_eq!(k10_sees(0.45, 0., PI / 2.), [0; 3], "left side to the station");
+    assert!(
+        left == 0 && side != 0 && right == 0,
+        "side on: {left} {side} {right}"
+    );
+    assert_eq!(
+        k10_sees(0.45, 0., PI / 2.),
+        [0; 3],
+        "left side to the station"
+    );
 }

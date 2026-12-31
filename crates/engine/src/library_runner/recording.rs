@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The session side of a recording: which steps to keep and the size limit.
-use sweepersim_error::{Context, Error};
 use crate::host::RecordInputs;
-use sweepersim_firmware::{c, recording};
 use std::fs::File;
+use sweepersim_error::{Context, Error};
+use sweepersim_firmware::{c, recording};
 
 pub(crate) struct Tape {
     writer: recording::Writer<File>,
@@ -20,13 +20,20 @@ pub(crate) struct Tape {
 impl Tape {
     /// A recording of firmware: one processor for each of `robots`, which is
     /// what its `start` is given.
-    pub fn open(spec: &RecordInputs, header: &[(String, String)], robots: &[&c::Robot]) -> Result<Self, Error> {
+    pub fn open(
+        spec: &RecordInputs,
+        header: &[(String, String)],
+        robots: &[&c::Robot],
+    ) -> Result<Self, Error> {
         let fail = |e: std::io::Error| {
             let sentence = format!("recording {}: {e}", spec.path.display());
             Error::io(sentence, e)
         };
         let file = File::create(&spec.path).map_err(fail)?;
-        let header: Vec<(&str, String)> = header.iter().map(|(key, value)| (key.as_str(), value.clone())).collect();
+        let header: Vec<(&str, String)> = header
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect();
         // SAFETY: the robots are those of loaded libraries.
         let writer = unsafe { recording::Writer::new(file, &header, robots) }.map_err(fail)?;
         Ok(Self {
@@ -50,7 +57,10 @@ impl Tape {
         let full = self.writer.written() >= self.max_bytes;
         if step >= self.to || full {
             self.closed = true;
-            return self.writer.finish(full && step < self.to).context("recording");
+            return self
+                .writer
+                .finish(full && step < self.to)
+                .context("recording");
         }
         self.step = Some(step);
         Ok(())
@@ -58,7 +68,8 @@ impl Tape {
 
     /// The step to record for this processor, if any.
     fn kept(&self, slot: u8) -> Option<u64> {
-        self.step.filter(|_| self.slot.is_none_or(|only| only == slot))
+        self.step
+            .filter(|_| self.slot.is_none_or(|only| only == slot))
     }
 
     /// A processor's flash at the start, kept whatever the range.
@@ -70,8 +81,15 @@ impl Tape {
     ///
     /// # Safety
     /// As [`recording::Writer::input`].
-    pub unsafe fn input(&mut self, slot: u8, input: &c::StepInput, send: *const c::Send) -> Result<(), Error> {
-        let Some(step) = self.kept(slot) else { return Ok(()) };
+    pub unsafe fn input(
+        &mut self,
+        slot: u8,
+        input: &c::StepInput,
+        send: *const c::Send,
+    ) -> Result<(), Error> {
+        let Some(step) = self.kept(slot) else {
+            return Ok(());
+        };
         // SAFETY: what the writer needs is what this function's caller promised.
         unsafe { self.writer.input(step, slot.into(), input, send) }.context("recording")
     }

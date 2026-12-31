@@ -142,7 +142,9 @@ mod tests {
         // A bad second triangle panics after the first overwrote live data.
         skin.pose.translation.x = 2.;
         Arc::make_mut(&mut skin.faces)[1][2] = 3;
-        assert!(std::panic::catch_unwind(|| slot.publish(1, 0, std::slice::from_ref(&skin))).is_err());
+        assert!(
+            std::panic::catch_unwind(|| slot.publish(1, 0, std::slice::from_ref(&skin))).is_err()
+        );
         assert_eq!(slot.read(1, 0, &mut out), -1);
         Arc::make_mut(&mut skin.faces)[1][2] = 2;
         slot.publish(1, 0, &[skin]);

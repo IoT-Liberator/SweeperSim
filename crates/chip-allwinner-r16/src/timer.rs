@@ -49,7 +49,8 @@ impl Channel {
 
     fn current(&self, now: u64) -> u64 {
         let (num, den) = self.rate();
-        self.expiry.map_or(self.left, |at| at.saturating_sub(now) * den / num)
+        self.expiry
+            .map_or(self.left, |at| at.saturating_sub(now) * den / num)
     }
 
     fn set_control(&mut self, value: u32, now: u64) {
@@ -70,7 +71,9 @@ impl Channel {
 
     /// Whether the counter reached zero up to `now`.
     fn advance(&mut self, now: u64) -> bool {
-        let Some(at) = self.expiry.filter(|&at| at <= now) else { return false };
+        let Some(at) = self.expiry.filter(|&at| at <= now) else {
+            return false;
+        };
         if self.control & SINGLE != 0 {
             self.control &= !ENABLE;
             self.left = 0;
@@ -94,7 +97,10 @@ impl Timers {
     /// The registers modelled here. The rest of the block (watchdog, AVS)
     /// stays with the caller.
     pub fn handles(addr: u32) -> bool {
-        matches!(addr.wrapping_sub(BASE), 0x00 | 0x04 | 0x10 | 0x14 | 0x18 | 0x20 | 0x24 | 0x28)
+        matches!(
+            addr.wrapping_sub(BASE),
+            0x00 | 0x04 | 0x10 | 0x14 | 0x18 | 0x20 | 0x24 | 0x28
+        )
     }
 
     /// Latch every expiry up to `now`.
@@ -113,7 +119,10 @@ impl Timers {
 
     /// Earliest expiry that will raise an interrupt.
     pub fn next_interrupt(&self) -> Option<u64> {
-        (0..2).filter(|&i| self.enable & (1 << i) != 0).filter_map(|i| self.channel[i].expiry).min()
+        (0..2)
+            .filter(|&i| self.enable & (1 << i) != 0)
+            .filter_map(|i| self.channel[i].expiry)
+            .min()
     }
 
     pub fn read(&mut self, addr: u32, now: u64) -> u32 {

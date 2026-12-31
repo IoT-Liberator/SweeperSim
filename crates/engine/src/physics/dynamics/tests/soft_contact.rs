@@ -6,7 +6,8 @@ use crate::physics::soft;
 
 // Synthetic unmeasured shapes, padding and wall friction.
 const BAG: &str = r#"<soft><sack center="0 0 0.25" size="1 1 0.64" floor="0" yaw="0"/></soft>"#;
-const SOFA: &str = r#"<soft><upholstery center="0 0 0.2" size="2 1 0.4" yaw="0" thickness="0.022"/></soft>"#;
+const SOFA: &str =
+    r#"<soft><upholstery center="0 0 0.2" size="2 1 0.4" yaw="0" thickness="0.022"/></soft>"#;
 
 struct Trial {
     material: Vec<soft::Spec>,
@@ -59,7 +60,11 @@ fn light_cap_press_hold_and_release_dissipates_without_chatter() {
     // A guided, freely accelerating cap at the SDF mass. No chassis or
     // joint solver to mask the sign of a one-step damping impulse.
     let model = model();
-    let cap = model.links.iter().position(|l| l.name == "lds_cap").unwrap();
+    let cap = model
+        .links
+        .iter()
+        .position(|l| l.name == "lds_cap")
+        .unwrap();
     let mut d = Dynamics::new(&model, model.floor_friction[0].1[0]);
     d.step([0.; 2]);
     for (i, parts) in d.parts.iter_mut().enumerate() {
@@ -125,7 +130,10 @@ fn light_cap_press_hold_and_release_dissipates_without_chatter() {
                 // chatter alternates sides on successive 400 Hz samples.
                 let error = f - preload;
                 let crossing = error * previous < -1e-12;
-                assert!(!(crossed && crossing), "{xml} {preload} N chatter at step {step}");
+                assert!(
+                    !(crossed && crossing),
+                    "{xml} {preload} N chatter at step {step}"
+                );
                 crossed = crossing;
                 previous = error;
                 v += (preload - f) * DT / mass;
@@ -236,7 +244,10 @@ fn vertical_drag(name: &str, faces: usize) -> f64 {
     // At either rim a vertical impulse has the full radius as its
     // moment arm about Y. Using the normal's mass would miss that term.
     let effective = (mass.recip() + radius.powi(2) / m.links[i].inertia[1]).recip();
-    assert!(gain > 0. && gain * DT <= effective + 1e-8, "{name}: slip gain {gain}");
+    assert!(
+        gain > 0. && gain * DT <= effective + 1e-8,
+        "{name}: slip gain {gain}"
+    );
     assert!(work > 0. && excess < 1e-12 && v.abs() < 1e-7 && (z - 0.2).abs() < 1e-7);
     gain
 }

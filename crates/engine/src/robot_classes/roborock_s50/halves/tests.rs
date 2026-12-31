@@ -2,17 +2,17 @@
 //! The halves with no motion chip: a program in the R16's place and a script
 //! where the MCU would answer.
 
-use sweepersim_error::Error;
-use super::*;
 use super::super::linux::BootSource;
+use super::*;
+use crate::library_runner::register_library::PeripheralBus;
+use crate::physics::disturbances::Disturbance;
 use crate::processor::allwinner_r16::ApSpeed;
+use crate::processor::allwinner_r16::{Port, Program};
+use crate::processor::Inspect;
 use crate::sensors::lidar::Table;
 use std::path::PathBuf;
-use crate::library_runner::register_library::PeripheralBus;
-use crate::processor::allwinner_r16::{Port, Program};
-use crate::physics::disturbances::Disturbance;
-use crate::processor::Inspect;
 use std::sync::{Arc, Mutex};
+use sweepersim_error::Error;
 
 const UART2: u32 = 0x01c2_8800;
 
@@ -59,13 +59,21 @@ impl Scripted {
         asked.bytes += rx.uart;
         self.ticks += ticks;
         let events = match asked.intervals.len() {
-            1 => b"ok\n".iter().map(|&byte| [self.ticks, 1, byte.into(), 0]).collect(),
+            1 => b"ok\n"
+                .iter()
+                .map(|&byte| [self.ticks, 1, byte.into(), 0])
+                .collect(),
             2 => vec![[self.ticks, 2, 0x5a, 0]],
             _ => Vec::new(),
         };
-        FromMcu { ticks: self.ticks, events, ready: true, pose: Some([1.0, 2.0, 0.5]), ..FromMcu::default() }
+        FromMcu {
+            ticks: self.ticks,
+            events,
+            ready: true,
+            pose: Some([1.0, 2.0, 0.5]),
+            ..FromMcu::default()
+        }
     }
-
 }
 
 impl Mcu for Scripted {
@@ -79,7 +87,9 @@ impl Mcu for Scripted {
     }
 
     fn finish(&mut self) -> Result<FromMcu, Error> {
-        self.begun.take().ok_or_else(|| Error::fault("nothing was begun"))
+        self.begun
+            .take()
+            .ok_or_else(|| Error::fault("nothing was begun"))
     }
 
     fn button(&mut self, _: char, _: u32) -> Result<FromMcu, Error> {
@@ -108,15 +118,29 @@ fn the_halves_run_without_a_motion_chip() {
     for parallel in [false, true] {
         let config = Config {
             robot: crate::description::s50().clone(),
-            library: Some("unused".into()), paced_link: true,
+            library: Some("unused".into()),
+            paced_link: true,
             boot: BootSource::Directory(PathBuf::new()),
-            kernel: None, scene: String::new(), magnetic_field_ut: None,
-            unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, end: None,
-            press_at: None, realtime: false, parallel, trace: false,
-            ap_speed: ApSpeed::default(), map_saving: false,
+            kernel: None,
+            scene: String::new(),
+            magnetic_field_ut: None,
+            unicorn_lib: PathBuf::new(),
+            shim_dir: PathBuf::new(),
+            worker: None,
+            end: None,
+            press_at: None,
+            realtime: false,
+            parallel,
+            trace: false,
+            ap_speed: ApSpeed::default(),
+            map_saving: false,
         };
         let asked = Arc::new(Mutex::new(Asked::default()));
-        let mcu = Scripted { asked: asked.clone(), ticks: 0, begun: None };
+        let mcu = Scripted {
+            asked: asked.clone(),
+            ticks: 0,
+            begun: None,
+        };
         let half = LinuxHalf::scripted(&config, Box::new(Echo)).unwrap();
         let mut halves = Halves::of(half, Box::new(mcu), parallel);
 
@@ -138,11 +162,17 @@ fn the_halves_run_without_a_motion_chip() {
         assert_eq!(lines, ["ok"]);
         assert_eq!(poses.first(), Some(&[1.0, 2.0, 0.5]));
         let asked = asked.lock().unwrap();
-        assert_eq!(asked.bytes, 1, "the byte comes back once, parallel {parallel}");
+        assert_eq!(
+            asked.bytes, 1,
+            "the byte comes back once, parallel {parallel}"
+        );
         assert_eq!(asked.intervals[0], MCU_BOOT);
         // Beside the AP the script is asked for an interval before the AP runs it.
         let linked: u64 = asked.intervals[1..].iter().sum();
         let now = halves.linux.now();
-        assert!(linked.abs_diff(now) <= AP_CLOCK.tick(PEER_QUANTUM), "{linked} against {now}");
+        assert!(
+            linked.abs_diff(now) <= AP_CLOCK.tick(PEER_QUANTUM),
+            "{linked} against {now}"
+        );
     }
 }

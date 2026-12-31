@@ -11,13 +11,20 @@ impl Lidar {
 
     /// Check a circular footprint centred on the world axle. The map edge,
     /// unknown cells and occupied cells exclude overlap. Tangency is allowed.
-    pub(crate) fn can_place_for(&self, pose: [f64; 3], radius: f64, model: &crate::description::Model) -> bool {
+    pub(crate) fn can_place_for(
+        &self,
+        pose: [f64; 3],
+        radius: f64,
+        model: &crate::description::Model,
+    ) -> bool {
         let [x, y, _] = map_pose(self.start, pose);
         if let Some(dock) = &self.dock {
             // The caster rides onto the plate. Only the walls block the
             // shell, so the seated pose remains a legal placement.
             for block in &dock.walls {
-                let p = block.pose.inverse_transform_point([pose[0], pose[1], 0.].into());
+                let p = block
+                    .pose
+                    .inverse_transform_point([pose[0], pose[1], 0.].into());
                 let dx = p.x.abs() - block.size[0] * 0.5;
                 let dy = p.y.abs() - block.size[1] * 0.5;
                 if dx.max(0.).hypot(dy.max(0.)) < radius || (dx < 0. && dy < 0.) {
@@ -28,7 +35,11 @@ impl Lidar {
         let band = body_band(model);
         if !self.furnishings.is_empty() {
             let z = self.mesh().and_then(|m| m.floor_height(x, y)).unwrap_or(0.);
-            if self.furnishings.iter().any(|b| b.overlaps(x, y, z, band, radius)) {
+            if self
+                .furnishings
+                .iter()
+                .any(|b| b.overlaps(x, y, z, band, radius))
+            {
                 return false;
             }
         }
@@ -44,7 +55,11 @@ impl Lidar {
         }
         // Low strips of a relief stop the body but not the laser.
         if let Some(surface) = self.ground.as_ref().and_then(|g| g.relief.as_ref()) {
-            if surface.fixtures.iter().any(|strip| overlaps_disc(strip, [pose[0], pose[1]], radius)) {
+            if surface
+                .fixtures
+                .iter()
+                .any(|strip| overlaps_disc(strip, [pose[0], pose[1]], radius))
+            {
                 return false;
             }
         }

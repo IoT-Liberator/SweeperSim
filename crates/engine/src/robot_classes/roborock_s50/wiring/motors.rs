@@ -2,8 +2,8 @@
 //! The motor bridges and switches read from the timers and pins. Readback uses
 //! peripheral state only.
 use crate::{
-    processor::{Processor, Reading, Value},
     processor::Level,
+    processor::{Processor, Reading, Value},
     robot_classes::roborock_s50::wiring::pinout::Pinout,
 };
 
@@ -44,8 +44,16 @@ pub(crate) fn read_drive(chip: &dyn Processor, pinout: &Pinout) -> [f64; 2] {
 pub(crate) fn cleaning(chip: &dyn Processor, pinout: &Pinout) -> [f64; 3] {
     let brushes = bridge_enabled(chip, pinout);
     let brush = |i: usize| {
-        let duty = if brushes { pwm(chip, pinout.brush_pwm[i]).unwrap_or(0.0) } else { 0.0 };
-        if forward(chip, pinout.brush_direction[i]) { duty } else { -duty }
+        let duty = if brushes {
+            pwm(chip, pinout.brush_pwm[i]).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        if forward(chip, pinout.brush_direction[i]) {
+            duty
+        } else {
+            -duty
+        }
     };
     [pwm(chip, pinout.fan_pwm).unwrap_or(0.0), brush(0), brush(1)]
 }

@@ -21,7 +21,9 @@ pub(crate) struct Cloud {
 /// The cell of a place as one number: 21 bits an axis, which repeat every
 /// 10 km.
 fn cell(place: [f64; 3]) -> u64 {
-    place.iter().fold(0, |key, &v| key << 21 | ((v / CELL).floor() as i64 as u64 & 0x1f_ffff))
+    place.iter().fold(0, |key, &v| {
+        key << 21 | ((v / CELL).floor() as i64 as u64 & 0x1f_ffff)
+    })
 }
 
 impl Cloud {
@@ -30,7 +32,11 @@ impl Cloud {
     pub(crate) fn add(&mut self, rays: &[Ray]) {
         for ray in rays.iter().filter(|ray| ray.distance > 0.0) {
             let turns = ray.bend.turns;
-            let place = if turns == 0 { ray.end } else { ray.bend.places[turns as usize] };
+            let place = if turns == 0 {
+                ray.end
+            } else {
+                ray.bend.places[turns as usize]
+            };
             if self.points.len() < CLOUD_POINTS && self.taken.insert(cell(place)) {
                 let [x, y, z] = place.map(|v| v as f32);
                 let kind = if turns == 0 { 0 } else { CLOUD_MIRRORED };
@@ -41,18 +47,28 @@ impl Cloud {
 
     /// Begin another cloud, empty.
     pub(crate) fn clear(&mut self) {
-        *self = Self { generation: self.generation.wrapping_add(1), ..Self::default() };
+        *self = Self {
+            generation: self.generation.wrapping_add(1),
+            ..Self::default()
+        };
     }
 
     /// The points from the cursor `after` on, as many as `out` holds and at
     /// most [`CLOUD_BATCH`]; from the first one where the cursor is of an
     /// earlier cloud. `None` for a cursor no read has given.
     pub(crate) fn read(&self, after: u64, out: &mut [CloudRow]) -> Option<Taken> {
-        let start = if (after >> 32) as u32 == self.generation { after as u32 as usize } else { 0 };
+        let start = if (after >> 32) as u32 == self.generation {
+            after as u32 as usize
+        } else {
+            0
+        };
         let rest = self.points.get(start..)?;
         let count = rest.len().min(out.len()).min(CLOUD_BATCH);
         out[..count].copy_from_slice(&rest[..count]);
-        Some(Taken { count, next: u64::from(self.generation) << 32 | (start + count) as u64 })
+        Some(Taken {
+            count,
+            next: u64::from(self.generation) << 32 | (start + count) as u64,
+        })
     }
 }
 
@@ -62,7 +78,15 @@ mod tests {
     use crate::sensors::lidar::Bend;
 
     fn ray(end: [f64; 3], distance: f64) -> Ray {
-        Ray { tick: 0, bin: 0, origin: [0.0, 0.0, 0.1], end, distance, bend: Bend::default(), blocked: false }
+        Ray {
+            tick: 0,
+            bin: 0,
+            origin: [0.0, 0.0, 0.1],
+            end,
+            distance,
+            bend: Bend::default(),
+            blocked: false,
+        }
     }
 
     /// The reader that lays one read after another.
@@ -84,12 +108,27 @@ mod tests {
     #[test]
     fn a_cell_keeps_its_first_point_and_only_echoes_count() {
         let mut cloud = Cloud::default();
-        cloud.add(&[ray([1.001, 2.001, 0.1], 1.0), ray([1.004, 2.004, 0.1], 1.0), ray([1.006, 2.001, 0.1], 1.0)]);
-        cloud.add(&[ray([1.001, 2.001, 0.1], 1.0), ray([3.0, 3.0, 0.1], 0.0), ray([-0.001, 0.0, 0.0], 1.0)]);
+        cloud.add(&[
+            ray([1.001, 2.001, 0.1], 1.0),
+            ray([1.004, 2.004, 0.1], 1.0),
+            ray([1.006, 2.001, 0.1], 1.0),
+        ]);
+        cloud.add(&[
+            ray([1.001, 2.001, 0.1], 1.0),
+            ray([3.0, 3.0, 0.1], 0.0),
+            ray([-0.001, 0.0, 0.0], 1.0),
+        ]);
         let (mut after, mut held) = (0, Vec::new());
         read(&cloud, &mut after, &mut held);
         let places: Vec<_> = held.iter().map(|p| (p.x, p.y, p.z, p.kind)).collect();
-        assert_eq!(places, [(1.001, 2.001, 0.1, 0), (1.006, 2.001, 0.1, 0), (-0.001, 0.0, 0.0, 0)]);
+        assert_eq!(
+            places,
+            [
+                (1.001, 2.001, 0.1, 0),
+                (1.006, 2.001, 0.1, 0),
+                (-0.001, 0.0, 0.0, 0)
+            ]
+        );
     }
 
     #[test]
@@ -101,13 +140,25 @@ mod tests {
         cloud.add(&[turned]);
         let (mut after, mut held) = (0, Vec::new());
         read(&cloud, &mut after, &mut held);
-        assert_eq!(held, [CloudRow { x: 2.0, y: 1.0, z: 0.1, kind: CLOUD_MIRRORED }]);
+        assert_eq!(
+            held,
+            [CloudRow {
+                x: 2.0,
+                y: 1.0,
+                z: 0.1,
+                kind: CLOUD_MIRRORED
+            }]
+        );
     }
 
     #[test]
     fn a_reader_is_told_that_the_cloud_began_anew() {
         let mut cloud = Cloud::default();
-        cloud.add(&[ray([1.0, 0.0, 0.1], 1.0), ray([2.0, 0.0, 0.1], 2.0), ray([3.0, 0.0, 0.1], 3.0)]);
+        cloud.add(&[
+            ray([1.0, 0.0, 0.1], 1.0),
+            ray([2.0, 0.0, 0.1], 2.0),
+            ray([3.0, 0.0, 0.1], 3.0),
+        ]);
         let (mut after, mut held) = (0, Vec::new());
         read(&cloud, &mut after, &mut held);
         assert_eq!(held.len(), 3);

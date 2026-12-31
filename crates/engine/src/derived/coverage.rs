@@ -41,7 +41,9 @@ impl FloorPlan<'_> {
             .collect();
         let inside = |x: isize, y: isize| x >= 0 && y >= 0 && x < w && y < h;
         let open = |x: isize, y: isize| {
-            inside(x, y) && Self::open(self.grid[(y * w + x) as usize]) && !self.no_go.get((y * w + x) as usize).is_some_and(|b| *b)
+            inside(x, y)
+                && Self::open(self.grid[(y * w + x) as usize])
+                && !self.no_go.get((y * w + x) as usize).is_some_and(|b| *b)
         };
         // Body centres that do not overlap anything.
         let fits: Vec<bool> = (0..h)
@@ -50,7 +52,10 @@ impl FloorPlan<'_> {
             .collect();
         let mut seen = vec![false; fits.len()];
         let mut queue = VecDeque::new();
-        let (sx, sy) = ((start[0] / self.cell) as isize, (start[1] / self.cell) as isize);
+        let (sx, sy) = (
+            (start[0] / self.cell) as isize,
+            (start[1] / self.cell) as isize,
+        );
         // The start may touch a wall; take every fitting centre next to it.
         for (dx, dy) in &disc {
             let (x, y) = (sx + dx, sy + dy);
@@ -79,7 +84,11 @@ impl FloorPlan<'_> {
 
     /// Cells within `radius` of the path `(t, x, y)`, and when each was first
     /// reached.
-    pub fn swept(&self, path: impl Iterator<Item = (f64, f64, f64)>, radius: f64) -> Vec<Option<f64>> {
+    pub fn swept(
+        &self,
+        path: impl Iterator<Item = (f64, f64, f64)>,
+        radius: f64,
+    ) -> Vec<Option<f64>> {
         let mut first = vec![None; self.width * self.height];
         let mut last = [f64::MAX; 2];
         for point in path {

@@ -185,7 +185,11 @@ pub fn reference_slice(
     grid: &str,
     scanner: f64,
 ) -> Option<(u32, u32, f64, Vec<u8>)> {
-    if !scanner.is_finite() || !cell.is_finite() || cell <= 0. || grid.len() as u64 != width as u64 * height as u64 {
+    if !scanner.is_finite()
+        || !cell.is_finite()
+        || cell <= 0.
+        || grid.len() as u64 != width as u64 * height as u64
+    {
         return None;
     }
     let (w, h) = dimensions(width, height, cell)?;
@@ -218,7 +222,9 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
         {
             return -1;
         }
-        let Some((w, h)) = dimensions(width, height, cell) else { return -1 };
+        let Some((w, h)) = dimensions(width, height, cell) else {
+            return -1;
+        };
         let n = w as u64 * h as u64;
         let spec = Reference {
             abi: 1,
@@ -244,7 +250,9 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
         let Ok(grid) = unsafe { CStr::from_ptr(grid) }.to_str() else {
             return -1;
         };
-        let Some((.., cells)) = reference_slice(Path::new(path), width, height, cell, grid, scanner) else {
+        let Some((.., cells)) =
+            reference_slice(Path::new(path), width, height, cell, grid, scanner)
+        else {
             return -1;
         };
         // SAFETY: `cells` is one byte for each of the `n` cells of `dimensions`, `out`
@@ -266,14 +274,38 @@ mod tests {
     fn a_reference_of_more_cells_than_a_scene_can_hold_is_refused() {
         // 4096 x 4096 map cells of the slice's own size are the most.
         assert_eq!(dimensions(4096, 4096, STEP), Some((4096, 4096)));
-        for (width, height, cell) in [(4097, 4096, STEP), (80, 60, 1e3), (1, 1, 1e300), (u32::MAX, u32::MAX, 0.05)] {
-            assert_eq!(dimensions(width, height, cell), None, "{width} {height} {cell}");
+        for (width, height, cell) in [
+            (4097, 4096, STEP),
+            (80, 60, 1e3),
+            (1, 1, 1e300),
+            (u32::MAX, u32::MAX, 0.05),
+        ] {
+            assert_eq!(
+                dimensions(width, height, cell),
+                None,
+                "{width} {height} {cell}"
+            );
         }
-        let mut info = Reference { abi: 0, size: size_of::<Reference>() as u32, width: 0, height: 0, cell: 0., scanner: 0. };
+        let mut info = Reference {
+            abi: 0,
+            size: size_of::<Reference>() as u32,
+            width: 0,
+            height: 0,
+            cell: 0.,
+            scanner: 0.,
+        };
         // SAFETY: a size query takes no strings and no cell buffer.
         let asked = unsafe {
             sweepersim_native_view_scan_v1(
-                std::ptr::null(), 80, 60, 1e3, std::ptr::null(), 0.1, &mut info, std::ptr::null_mut(), 0,
+                std::ptr::null(),
+                80,
+                60,
+                1e3,
+                std::ptr::null(),
+                0.1,
+                &mut info,
+                std::ptr::null_mut(),
+                0,
             )
         };
         assert_eq!(asked, -1);

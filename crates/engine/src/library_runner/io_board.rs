@@ -2,20 +2,23 @@
 //! What stands between the firmware libraries and the body: the board's circuit
 //! around the charger and the floor receivers, the outputs the firmware drives
 //! and what it reads of the parts.
+use crate::library_runner::names;
+use crate::observe::latest_io::{self, RobotLiveV1};
+use crate::pins::{self as io, IrEdge, Outputs};
 use crate::session::Removable;
 use crate::{
     description,
-    robot_classes::roborock_s50::wiring::{code, floor, power::{self, PowerCircuit}},
+    robot_classes::roborock_s50::wiring::{
+        code, floor,
+        power::{self, PowerCircuit},
+    },
     sensors::{
-        board_view::{self, ChargingSide, Readings, Switched},
         battery::ChargeLimits,
+        board_view::{self, ChargingSide, Readings, Switched},
     },
     world::{Change, Outputs as Driven, Timed, World},
 };
 use std::sync::Arc;
-use crate::pins::{self as io, IrEdge, Outputs};
-use crate::library_runner::names;
-use crate::observe::latest_io::{self, RobotLiveV1};
 
 /// The board's circuit around the charging side, and what it last showed.
 struct Charger {
@@ -35,7 +38,10 @@ impl Charger {
     fn request(&mut self, charge_a: f64) {
         self.limits = match self.circuit {
             Some(_) => power::charger_steps(charge_a, self.most.voltage_v),
-            None => ChargeLimits { charge_a: charge_a.clamp(0., self.most.charge_a), ..self.most },
+            None => ChargeLimits {
+                charge_a: charge_a.clamp(0., self.most.charge_a),
+                ..self.most
+            },
         };
     }
 }
@@ -61,7 +67,11 @@ pub(crate) struct IoBoard {
 /// A thousandth of full duty is the resolution of the interface.
 fn resolved(duty: f64) -> f64 {
     let magnitude = (f64::from((duty.abs() * 1000.).round() as u32) / 1000.).min(1.0);
-    if duty < 0.0 { -magnitude } else { magnitude }
+    if duty < 0.0 {
+        -magnitude
+    } else {
+        magnitude
+    }
 }
 
 impl IoBoard {
@@ -118,11 +128,18 @@ impl IoBoard {
                 Change::Supply { contact } => {
                     if let (Some(charger), Some(charging)) = (&mut self.charger, &world.charging) {
                         charger.contact = contact;
-                        charger.pack = charger.circuit.as_ref().map_or([0; 3], |c| c.pack(&charging.battery));
+                        charger.pack = charger
+                            .circuit
+                            .as_ref()
+                            .map_or([0; 3], |c| c.pack(&charging.battery));
                     }
                 }
                 Change::Receiver { side, high } => {
-                    self.edges.push(IrEdge { tick, receiver: side as u32, level: high.into() });
+                    self.edges.push(IrEdge {
+                        tick,
+                        receiver: side as u32,
+                        level: high.into(),
+                    });
                 }
                 _ => {}
             }
@@ -149,7 +166,10 @@ impl IoBoard {
             wall_adc: self.wall.unwrap_or(0),
             wheel_current_a: self.winding_a,
             fan_tach_hz: world.motors.fan_hz,
-            switched: Switched { bin_removed: !world.switches.fitted(Removable::DustBin), ..self.switched },
+            switched: Switched {
+                bin_removed: !world.switches.fitted(Removable::DustBin),
+                ..self.switched
+            },
             charging_side: side.map(|(charger, charging)| ChargingSide {
                 charging,
                 contact: charger.contact,
@@ -183,12 +203,19 @@ impl IoBoard {
 
     /// The receivers' codes with `missing` floor bits. The emitters stay lit.
     fn floor_codes(&self, missing: u32) -> [u16; 4] {
-        self.slots.map(|sensor| sensor.map_or(0, |i| floor::reading(missing & (1 << i) == 0, true)))
+        self.slots
+            .map(|sensor| sensor.map_or(0, |i| floor::reading(missing & (1 << i) == 0, true)))
     }
 
     pub(crate) fn signals(&self, world: &World) -> Vec<names::Published> {
         let pulses = world.charging.as_ref().map_or([0; 3], |c| c.ir.falls);
-        names::published(&self.robot, &self.view(world), world.motors.auxiliary, self.applied.led, pulses)
+        names::published(
+            &self.robot,
+            &self.view(world),
+            world.motors.auxiliary,
+            self.applied.led,
+            pulses,
+        )
     }
 }
 
@@ -201,7 +228,11 @@ impl Driven for IoBoard {
     }
     fn cleaning(&self) -> [f64; 3] {
         let out = &self.applied;
-        [resolved(out.fan).abs(), resolved(out.main_brush), resolved(out.side_brush)]
+        [
+            resolved(out.fan).abs(),
+            resolved(out.main_brush),
+            resolved(out.side_brush),
+        ]
     }
     fn fan_powered(&self) -> bool {
         self.applied.fan > 0.0
@@ -218,11 +249,20 @@ mod tests {
 
     #[test]
     fn a_library_gets_no_more_than_the_description_s_charger_gives() {
-        let robot = description::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf")).unwrap();
+        let robot =
+            description::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf"))
+                .unwrap();
         let mut board = IoBoard::new(Arc::new(robot));
         let flags = io::CHARGE_ENABLE;
         for (asked, given) in [(8.0, 1.3), (0.5, 0.5)] {
-            board.drive([0.0; 2], &Outputs { flags, charge_current_a: asked, ..Outputs::default() });
+            board.drive(
+                [0.0; 2],
+                &Outputs {
+                    flags,
+                    charge_current_a: asked,
+                    ..Outputs::default()
+                },
+            );
             assert_eq!(board.charger().0.charge_a, given);
         }
     }
@@ -230,7 +270,15 @@ mod tests {
     #[test]
     fn brush_and_fan_duty_is_resolved_to_a_thousandth() {
         let mut board = IoBoard::new(description::s50().clone());
-        board.drive([0.25, -0.25], &Outputs { fan: 0.4567, main_brush: -0.6124, side_brush: 1.7, ..Outputs::default() });
+        board.drive(
+            [0.25, -0.25],
+            &Outputs {
+                fan: 0.4567,
+                main_brush: -0.6124,
+                side_brush: 1.7,
+                ..Outputs::default()
+            },
+        );
         assert_eq!(board.cleaning(), [0.457, -0.612, 1.0]);
         assert_eq!((board.wheels(), board.fan_powered()), ([0.25, -0.25], true));
     }

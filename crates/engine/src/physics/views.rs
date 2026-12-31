@@ -16,11 +16,16 @@ impl Worker {
         // Independent of the latest-only slot: the desktop's standalone
         // bench may start while Linux or the example firmware is running.
         // The viewer is out of the worker while its rows are read from it.
-        let Some(mut viewer) = self.viewer.take() else { return };
+        let Some(mut viewer) = self.viewer.take() else {
+            return;
+        };
         let (run, epoch) = self.truth.identity();
         // Latest-only surface snapshots at 50 Hz of virtual time.
         if viewer.sequence % 8 == 0 {
-            let skins = self.lidar.as_ref().map_or(&[][..], |scan| scan.skins.as_slice());
+            let skins = self
+                .lidar
+                .as_ref()
+                .map_or(&[][..], |scan| scan.skins.as_slice());
             viewer.readouts.skin.publish(run, epoch, skins);
         }
         viewer.sequence += 1;
@@ -30,7 +35,11 @@ impl Worker {
         let live = self.live_row(body, &frame, &row, viewer.sweep_start);
         viewer.boundary = Some(live);
         if !viewer.bench && viewer.recording && record_step(row.sequence) {
-            viewer.captured = Some(Box::new(Captured { physics: row, truth: published, live }));
+            viewer.captured = Some(Box::new(Captured {
+                physics: row,
+                truth: published,
+                live,
+            }));
         }
         self.viewer = Some(viewer);
     }
@@ -140,7 +149,10 @@ impl Worker {
             epoch: row.epoch,
             sequence: row.sequence,
             ticks: row.ticks,
-            velocity: [unapply(&body.rotation(), self.dynamics.state().velocity)[0], row.yaw_rate],
+            velocity: [
+                unapply(&body.rotation(), self.dynamics.state().velocity)[0],
+                row.yaw_rate,
+            ],
             rim: row.rim,
             travel_mm: (-row.bumper).max(0.0) * 1000.0,
             pose: frame.pose,
@@ -148,9 +160,10 @@ impl Worker {
             // Sequential bins wrap once per turn, so the latest sweep
             // fills one bearing per sample until all have been seen.
             rays: match (&self.lidar, frame.scanner) {
-                (Some(scan), Some(head)) if head.spinning => {
-                    scan.sample_count().saturating_sub(sweep_start).min(u64::from(head.bins))
-                }
+                (Some(scan), Some(head)) if head.spinning => scan
+                    .sample_count()
+                    .saturating_sub(sweep_start)
+                    .min(u64::from(head.bins)),
                 _ => 0,
             },
             flags: (row.flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING))
@@ -192,11 +205,30 @@ impl Worker {
             pending: self
                 .span
                 .as_ref()
-                .map(|sp| sp.events.iter().filter(|e| e.tick >= tick).copied().collect())
+                .map(|sp| {
+                    sp.events
+                        .iter()
+                        .filter(|e| e.tick >= tick)
+                        .copied()
+                        .collect()
+                })
                 .unwrap_or_default(),
-            rays: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.delta().to_vec()).unwrap_or_default(),
-            preview: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.preview_rays()).unwrap_or_default(),
-            scene_pose: self.lidar.as_ref().map_or(body.pose, |scan| scan.to_scene(body.pose)),
+            rays: self
+                .lidar
+                .as_ref()
+                .filter(|_| describe)
+                .map(|scan| scan.delta().to_vec())
+                .unwrap_or_default(),
+            preview: self
+                .lidar
+                .as_ref()
+                .filter(|_| describe)
+                .map(|scan| scan.preview_rays())
+                .unwrap_or_default(),
+            scene_pose: self
+                .lidar
+                .as_ref()
+                .map_or(body.pose, |scan| scan.to_scene(body.pose)),
             scanner_hz: self.lidar.as_ref().map(|scan| scan.hz()),
         }
     }

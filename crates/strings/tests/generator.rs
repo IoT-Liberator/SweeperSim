@@ -30,7 +30,9 @@ no_emulator = "{processor} ({chip}) nu poate fi încă emulat."
 "#;
 
 fn error(en: &str, ro: &str) -> String {
-    Table::parse(&[("en", en), ("ro", ro)]).err().expect("the table must be refused")
+    Table::parse(&[("en", en), ("ro", ro)])
+        .err()
+        .expect("the table must be refused")
 }
 
 #[test]
@@ -38,15 +40,24 @@ fn a_missing_translation_is_named() {
     let ro = RO.replace("quit = \"Ieși\"\n", "");
     assert_eq!(error(EN, &ro), "ro.toml: `cmd.quit` has no translation.");
     let ro = RO.replace("few = \"{n} linii\", ", "");
-    assert_eq!(error(EN, &ro), "ro.toml: `panel.lines` lacks the plural form `few`.");
+    assert_eq!(
+        error(EN, &ro),
+        "ro.toml: `panel.lines` lacks the plural form `few`."
+    );
 }
 
 #[test]
 fn an_unknown_key_is_named() {
     let ro = RO.replace("[cmd]", "[cmd]\nfly = \"Zboară\"");
-    assert_eq!(error(EN, &ro), "ro.toml: `cmd.fly` is not a key of en.toml.");
+    assert_eq!(
+        error(EN, &ro),
+        "ro.toml: `cmd.fly` is not a key of en.toml."
+    );
     let en = EN.replace("title = \"Run Now\"", "tooltip = \"x\"");
-    assert_eq!(error(&en, RO), "en.toml: `cmd.run` has the unknown field `tooltip`.");
+    assert_eq!(
+        error(&en, RO),
+        "en.toml: `cmd.run` has the unknown field `tooltip`."
+    );
 }
 
 #[test]
@@ -60,21 +71,31 @@ fn a_wrong_placeholder_is_named() {
     let en = EN.replace("({core})\"", "({cor})\"");
     assert!(error(&en, RO).starts_with("en.toml: `panel.row` uses the placeholder `{cor}`"));
     let en = EN.replace("({core})\"", "({core}) {\"");
-    assert_eq!(error(&en, RO), "en.toml: `panel.row` has a brace that is not a placeholder.");
+    assert_eq!(
+        error(&en, RO),
+        "en.toml: `panel.row` has a brace that is not a placeholder."
+    );
 }
 
 #[test]
 fn title_case_changes_case_only() {
     let en = EN.replace("\"Run Now\"", "\"Run It\"");
-    assert_eq!(error(&en, RO), "en.toml: `cmd.run`: `title` differs from `text` in more than case.");
+    assert_eq!(
+        error(&en, RO),
+        "en.toml: `cmd.run`: `title` differs from `text` in more than case."
+    );
 }
 
 #[test]
 fn a_reference_to_a_missing_key_is_named() {
     let table = Table::parse(&[("en", EN)]).unwrap();
-    table.check_references("a.xaml", r#"<Button Content="$(cmd.run)"/>"#).unwrap();
+    table
+        .check_references("a.xaml", r#"<Button Content="$(cmd.run)"/>"#)
+        .unwrap();
     assert_eq!(
-        table.check_references("a.xaml", "x\n\"$(cmd.walk)\" \"$(panel.row)\"").unwrap_err(),
+        table
+            .check_references("a.xaml", "x\n\"$(cmd.walk)\" \"$(panel.row)\"")
+            .unwrap_err(),
         "a.xaml:2: `cmd.walk` is not a key of en.toml.\n\
          a.xaml:2: `panel.row` needs values, so markup cannot use it."
     );
@@ -86,15 +107,29 @@ fn each_platform_gets_its_variant() {
     let catalog = table.xcstrings();
     assert!(catalog.contains("Run Now") && !catalog.contains("Exit"));
     let po = table.po("ro");
-    assert!(po.contains("msgctxt \"cmd.run\"\nmsgid \"Run Now\"\nmsgstr \"Pornește\""), "{po}");
-    assert!(po.contains("msgid \"{n} line\"\nmsgid_plural \"{n} lines\"\nmsgstr[0] \"{n} linie\""), "{po}");
+    assert!(
+        po.contains("msgctxt \"cmd.run\"\nmsgid \"Run Now\"\nmsgstr \"Pornește\""),
+        "{po}"
+    );
+    assert!(
+        po.contains("msgid \"{n} line\"\nmsgid_plural \"{n} lines\"\nmsgstr[0] \"{n} linie\""),
+        "{po}"
+    );
 }
 
 fn rustc(dir: &std::path::Path, name: &str, source: &str, args: &[&str]) {
     std::fs::write(dir.join(name), source).unwrap();
     let status = std::process::Command::new(std::env::var_os("RUSTC").unwrap_or("rustc".into()))
         .current_dir(dir)
-        .args(["--edition", "2021", "-D", "warnings", "-A", "dead_code", name])
+        .args([
+            "--edition",
+            "2021",
+            "-D",
+            "warnings",
+            "-A",
+            "dead_code",
+            name,
+        ])
         .args(args)
         .status()
         .unwrap();
@@ -135,9 +170,17 @@ fn main() {
 }
 "#;
     rustc(dir, "main.rs", main, &["-o", "main"]);
-    assert!(std::process::Command::new(dir.join("main")).status().unwrap().success());
+    assert!(std::process::Command::new(dir.join("main"))
+        .status()
+        .unwrap()
+        .success());
     // Linking needs libintl; the run with it is a separate check.
-    rustc(dir, "gtk.rs", &table.gtk_rs(), &["--crate-type", "lib", "--emit", "metadata"]);
+    rustc(
+        dir,
+        "gtk.rs",
+        &table.gtk_rs(),
+        &["--crate-type", "lib", "--emit", "metadata"],
+    );
 }
 
 #[test]
@@ -146,7 +189,16 @@ fn the_shipped_table_is_sound_and_compiles() {
     let table = Table::load(&strings).unwrap();
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("shipped");
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, source) in [("windows.rs", table.windows_rs()), ("gtk.rs", table.gtk_rs()), ("engine.rs", table.engine_rs())] {
-        rustc(&dir, name, &source, &["--crate-type", "lib", "--emit", "metadata"]);
+    for (name, source) in [
+        ("windows.rs", table.windows_rs()),
+        ("gtk.rs", table.gtk_rs()),
+        ("engine.rs", table.engine_rs()),
+    ] {
+        rustc(
+            &dir,
+            name,
+            &source,
+            &["--crate-type", "lib", "--emit", "metadata"],
+        );
     }
 }

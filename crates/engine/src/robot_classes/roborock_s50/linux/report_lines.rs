@@ -2,9 +2,7 @@
 //! A [`Report`] as a line, for the events that log one.
 
 use super::{Report, Scanner, MCU_BOOT};
-use crate::{
-    tick,
-};
+use crate::tick;
 use std::fmt::Write as _;
 
 fn events(head: &str, rows: &[[u64; 4]]) -> String {
@@ -37,17 +35,30 @@ pub(crate) fn line(report: &Report) -> String {
         Report::MapRead(_) => String::new(),
         Report::Console(text) => format!("UART0 {text}"),
         Report::McuConsole { text, .. } => format!("STM32 {text}"),
-        Report::McuReset { source, ticks, count, .. } => {
-            format!("MCU_RESET {source} t_mcu={:.6}s count={count}", mcu_seconds(*ticks))
+        Report::McuReset {
+            source,
+            ticks,
+            count,
+            ..
+        } => {
+            format!(
+                "MCU_RESET {source} t_mcu={:.6}s count={count}",
+                mcu_seconds(*ticks)
+            )
         }
         Report::McuReadyAfterReset { ticks, inactive } => {
-            format!("MCU_READY_AFTER_RESET t_mcu={:.6}s UART2_RX_inactive={inactive}", mcu_seconds(*ticks))
+            format!(
+                "MCU_READY_AFTER_RESET t_mcu={:.6}s UART2_RX_inactive={inactive}",
+                mcu_seconds(*ticks)
+            )
         }
         Report::Panel { pct, mcu_ticks } => {
             let [a, b, c, d] = pct.map(|v| v.map_or_else(|| "-".into(), |n| format!("{n:.1}")));
             format!("PANEL_HIGH_PCT PB10={a} PB3={b} PC7={c} PB11={d} tick={mcu_ticks}")
         }
-        Report::Lamp { pct, mcu_ticks, .. } => format!("LED_PWM tim2_ch3_pct={pct:.1} tick={mcu_ticks}"),
+        Report::Lamp { pct, mcu_ticks, .. } => {
+            format!("LED_PWM tim2_ch3_pct={pct:.1} tick={mcu_ticks}")
+        }
         Report::McuEvents { rows, .. } => events("MCU_EVENTS", rows),
         Report::LinuxEvents(rows) => events("LINUX_EVENTS", rows),
         Report::Scanner { at, change } => match *change {
@@ -57,7 +68,12 @@ pub(crate) fn line(report: &Report) -> String {
             }
             Scanner::MotorOn { drive } => format!("LDS_MOTOR on t={at:.3} drive={drive:.3}"),
             Scanner::MotorOff { rpm } => format!("LDS_MOTOR off t={at:.3} rpm={rpm:.1}"),
-            Scanner::Speed { rpm, drive, sent, skipped } => {
+            Scanner::Speed {
+                rpm,
+                drive,
+                sent,
+                skipped,
+            } => {
                 format!("LDS_SPEED t={at:.3} rpm={rpm:.2} drive={drive:.4} sent={sent} skipped={skipped}")
             }
         },
@@ -70,23 +86,37 @@ pub(crate) fn line(report: &Report) -> String {
                 let _ = write!(
                     text,
                     "[{},{},{:.8},{:.8},{:.8},{:.8},{}]",
-                    ray.tick, ray.bin, ray.origin[0], ray.origin[1], ray.end[0], ray.end[1], ray.distance
+                    ray.tick,
+                    ray.bin,
+                    ray.origin[0],
+                    ray.origin[1],
+                    ray.end[0],
+                    ray.end[1],
+                    ray.distance
                 );
             }
             text.push(']');
             text
         }
-        Report::Sense { mcu_ticks, values, .. } => {
+        Report::Sense {
+            mcu_ticks, values, ..
+        } => {
             let mut line = format!("SENSE at_ns={}", tick::ns(*mcu_ticks));
             for (name, value) in values {
                 let _ = write!(line, " {name}={value}");
             }
             line
         }
-        Report::Pose { pose: [x, y, yaw], rays } => format!("POSE x={x:.4} y={y:.4} yaw={yaw:.4} rays={rays}"),
+        Report::Pose {
+            pose: [x, y, yaw],
+            rays,
+        } => format!("POSE x={x:.4} y={y:.4} yaw={yaw:.4} rays={rays}"),
         Report::Disturbance { record, at_ns } => format!("{record} at_ns={at_ns}"),
         // The field layout is the one that run checks hash.
-        Report::CleanPressed { at, outcome: Ok(keys) } => {
+        Report::CleanPressed {
+            at,
+            outcome: Ok(keys),
+        } => {
             let last = keys.last.map_or("None".into(), |key| format!("'{key}'"));
             format!(
                 "EXPLORE_BUTTON t_abs={at:.6} acked={} btn_field={{'anyPressed': {}, \
@@ -96,7 +126,10 @@ pub(crate) fn line(report: &Report) -> String {
                 keys.count,
             )
         }
-        Report::CleanPressed { at, outcome: Err(error) } => {
+        Report::CleanPressed {
+            at,
+            outcome: Err(error),
+        } => {
             format!("EXPLORE_BUTTON t_abs={at:.6} acked=False btn_field=None btn_error={error}")
         }
         Report::StartUnresolved => "START_UNRESOLVED".into(),
@@ -127,21 +160,38 @@ pub(crate) fn line(report: &Report) -> String {
             for file in &maps.files {
                 let _ = match file.found {
                     Some((bytes, inode, hash)) => {
-                        write!(line, " {}={bytes}@{inode}:{hash:016x}:{}", file.name, file.source)
+                        write!(
+                            line,
+                            " {}={bytes}@{inode}:{hash:016x}:{}",
+                            file.name, file.source
+                        )
                     }
                     None => write!(line, " {}=-:{}", file.name, file.source),
                 };
             }
-            let _ = write!(line, " busy={:.6} idle={:.6} host_us={}", maps.busy_s, maps.idle_s, maps.host_us);
+            let _ = write!(
+                line,
+                " busy={:.6} idle={:.6} host_us={}",
+                maps.busy_s, maps.idle_s, maps.host_us
+            );
             line
         }
-        Report::ScannerTotals { sent, skipped, rays } => format!("LIDAR_FINAL sent={sent} skipped={skipped} rays={rays}"),
+        Report::ScannerTotals {
+            sent,
+            skipped,
+            rays,
+        } => format!("LIDAR_FINAL sent={sent} skipped={skipped} rays={rays}"),
         Report::ExploreOk => "R16_OK explore".into(),
         Report::ExploreUnresolved(error) => {
             let error = error.as_deref().map_or("None".into(), |e| format!("'{e}'"));
             format!("R16_UNRESOLVED explore btn_error={error}")
         }
-        Report::CpuTotals { irq, svc, virtual_s, wall_s } => {
+        Report::CpuTotals {
+            irq,
+            svc,
+            virtual_s,
+            wall_s,
+        } => {
             format!("CPU IRQ={irq} SVC={svc} virtual={virtual_s:.3}s wall={wall_s:.3}s")
         }
         Report::LinkTotals(link) => format!(
@@ -166,7 +216,11 @@ pub(crate) fn line(report: &Report) -> String {
                  clocks start at the first AP link instant and actual MCU boot reply.\", \
                  \"maximum\": \"Peak absolute elapsed-clock gap sampled at AP commits and peer \
                  advances, including batching and WFI; prelink time excluded. Diagnostic only.\"",
-                if clocks.realtime { "realtime" } else { "legacy" },
+                if clocks.realtime {
+                    "realtime"
+                } else {
+                    "legacy"
+                },
                 of(clocks.epochs.map(|e| e.0)),
                 of(clocks.epochs.map(|e| e.1)),
                 of(clocks.epochs.map(|e| e.2)),
@@ -174,13 +228,23 @@ pub(crate) fn line(report: &Report) -> String {
                 clocks.sync_peak_us,
             );
             if clocks.realtime {
-                let _ = write!(line, ", \"sleep_gap_peak_us\": {}", clocks.sleep_gap_peak_us);
+                let _ = write!(
+                    line,
+                    ", \"sleep_gap_peak_us\": {}",
+                    clocks.sleep_gap_peak_us
+                );
             }
             line.push('}');
             line
         }
         Report::Worker(w) => w.line(),
-        Report::Coupling { slices, with_ap_bytes, caught_up, ap_waited_s, mcu_host_s } => format!(
+        Report::Coupling {
+            slices,
+            with_ap_bytes,
+            caught_up,
+            ap_waited_s,
+            mcu_host_s,
+        } => format!(
             "SYNC parallel slices={slices} with_ap_bytes={with_ap_bytes} caught_up={caught_up} \
              ap_waited={ap_waited_s:.3}s mcu_host={mcu_host_s:.3}s"
         ),

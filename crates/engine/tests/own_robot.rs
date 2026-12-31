@@ -47,7 +47,11 @@ fn a_box_for_a_bumper_is_named() {
     let round = "<cylinder><radius>0.155</radius><length>0.07</length></cylinder>";
     let text = fs::read_to_string(&file).unwrap();
     assert!(text.contains(round));
-    fs::write(&file, text.replace(round, "<box><size>0.3 0.3 0.07</size></box>")).unwrap();
+    fs::write(
+        &file,
+        text.replace(round, "<box><size>0.3 0.3 0.07</size></box>"),
+    )
+    .unwrap();
     let output = names(&folder);
     assert_eq!(output.status.code(), Some(2));
     let wants = "link front_bumper/collision shell/geometry: a box is not taken for the bumper's shell, only a cylinder";

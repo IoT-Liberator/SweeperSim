@@ -4,10 +4,10 @@
 //! that has none.
 //! Parts are told apart by the names descriptions give their links and shapes.
 
-use sweepersim_error::{Context, Error};
 use super::{rotate, rotation, Collision, Link, Model, Shape};
 use serde_json::{json, Value};
 use std::f64::consts::{PI, TAU};
+use sweepersim_error::{Context, Error};
 
 /// sRGB colours of the parts.
 const BODY: u32 = 0xd8dde3;
@@ -39,15 +39,23 @@ struct Frame {
 
 impl Frame {
     const fn at(centre: V) -> Self {
-        Self { centre, turn: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] }
+        Self {
+            centre,
+            turn: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }
     }
 
     fn of(link: &Link, shape: &Collision) -> Self {
         let [x, y, z, ..] = shape.pose;
         let (of_link, of_shape) = (rotation(link.pose), rotation(shape.pose));
-        let turn = std::array::from_fn(|i| std::array::from_fn(|k| (0..3).map(|j| of_link[i][j] * of_shape[j][k]).sum()));
+        let turn = std::array::from_fn(|i| {
+            std::array::from_fn(|k| (0..3).map(|j| of_link[i][j] * of_shape[j][k]).sum())
+        });
         let offset = rotate(&of_link, [x, y, z]);
-        Self { centre: add([link.pose[0], link.pose[1], link.pose[2]], offset), turn }
+        Self {
+            centre: add([link.pose[0], link.pose[1], link.pose[2]], offset),
+            turn,
+        }
     }
 }
 
@@ -67,7 +75,13 @@ impl Builder {
         for &(point, normal) in corners {
             let p = add(frame.centre, rotate(&frame.turn, point));
             let n = rotate(&frame.turn, normal);
-            self.vertices.push(std::array::from_fn(|i| if i < 3 { (p[i] * 1000.0) as f32 } else { n[i - 3] as f32 }));
+            self.vertices.push(std::array::from_fn(|i| {
+                if i < 3 {
+                    (p[i] * 1000.0) as f32
+                } else {
+                    n[i - 3] as f32
+                }
+            }));
         }
         let indices = self.parts.entry((bone, colour)).or_default();
         for i in 1..corners.len() as u32 - 1 {
@@ -77,28 +91,82 @@ impl Builder {
 
     /// A ring about the frame's Z axis between two angles: a full disc for an
     /// inner radius of zero and a whole turn.
-    fn ring(&mut self, bone: &'static str, colour: u32, frame: Frame, radius: [f64; 2], height: [f64; 2], arc: [f64; 2]) {
+    fn ring(
+        &mut self,
+        bone: &'static str,
+        colour: u32,
+        frame: Frame,
+        radius: [f64; 2],
+        height: [f64; 2],
+        arc: [f64; 2],
+    ) {
         let [inner, outer] = radius;
         let [low, high] = height;
         let steps = ((arc[1] - arc[0]) / TAU * SEGMENTS as f64).ceil().max(1.0) as usize;
         let at = |r: f64, a: f64, z: f64| [r * a.cos(), r * a.sin(), z];
         for step in 0..steps {
-            let [a, b] = [step, step + 1].map(|i| arc[0] + (arc[1] - arc[0]) * i as f64 / steps as f64);
+            let [a, b] =
+                [step, step + 1].map(|i| arc[0] + (arc[1] - arc[0]) * i as f64 / steps as f64);
             let [na, nb] = [a, b].map(|x| [x.cos(), x.sin(), 0.0]);
-            self.face(bone, colour, frame, &[(at(outer, a, low), na), (at(outer, b, low), nb), (at(outer, b, high), nb), (at(outer, a, high), na)]);
+            self.face(
+                bone,
+                colour,
+                frame,
+                &[
+                    (at(outer, a, low), na),
+                    (at(outer, b, low), nb),
+                    (at(outer, b, high), nb),
+                    (at(outer, a, high), na),
+                ],
+            );
             let (up, down) = ([0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
-            self.face(bone, colour, frame, &[(at(inner, a, high), up), (at(outer, a, high), up), (at(outer, b, high), up), (at(inner, b, high), up)]);
-            self.face(bone, colour, frame, &[(at(inner, a, low), down), (at(inner, b, low), down), (at(outer, b, low), down), (at(outer, a, low), down)]);
+            self.face(
+                bone,
+                colour,
+                frame,
+                &[
+                    (at(inner, a, high), up),
+                    (at(outer, a, high), up),
+                    (at(outer, b, high), up),
+                    (at(inner, b, high), up),
+                ],
+            );
+            self.face(
+                bone,
+                colour,
+                frame,
+                &[
+                    (at(inner, a, low), down),
+                    (at(inner, b, low), down),
+                    (at(outer, b, low), down),
+                    (at(outer, a, low), down),
+                ],
+            );
             if inner > 0.0 {
                 let [ia, ib] = [na, nb].map(|n| [-n[0], -n[1], 0.0]);
-                self.face(bone, colour, frame, &[(at(inner, a, low), ia), (at(inner, a, high), ia), (at(inner, b, high), ib), (at(inner, b, low), ib)]);
+                self.face(
+                    bone,
+                    colour,
+                    frame,
+                    &[
+                        (at(inner, a, low), ia),
+                        (at(inner, a, high), ia),
+                        (at(inner, b, high), ib),
+                        (at(inner, b, low), ib),
+                    ],
+                );
             }
         }
         // The two ends of an open arc.
         if arc[1] - arc[0] < TAU - 1e-6 {
             for (a, side) in [(arc[0], 1.0), (arc[1], -1.0)] {
                 let normal = [side * a.sin(), -side * a.cos(), 0.0];
-                let mut corners = [at(inner, a, low), at(outer, a, low), at(outer, a, high), at(inner, a, high)];
+                let mut corners = [
+                    at(inner, a, low),
+                    at(outer, a, low),
+                    at(outer, a, high),
+                    at(inner, a, high),
+                ];
                 if side < 0.0 {
                     corners.reverse();
                 }
@@ -107,8 +175,22 @@ impl Builder {
         }
     }
 
-    fn cylinder(&mut self, bone: &'static str, colour: u32, frame: Frame, radius: f64, length: f64) {
-        self.ring(bone, colour, frame, [0.0, radius], [-length / 2.0, length / 2.0], [0.0, TAU]);
+    fn cylinder(
+        &mut self,
+        bone: &'static str,
+        colour: u32,
+        frame: Frame,
+        radius: f64,
+        length: f64,
+    ) {
+        self.ring(
+            bone,
+            colour,
+            frame,
+            [0.0, radius],
+            [-length / 2.0, length / 2.0],
+            [0.0, TAU],
+        );
     }
 
     fn cuboid(&mut self, bone: &'static str, colour: u32, frame: Frame, at: V, size: V) {
@@ -117,13 +199,14 @@ impl Builder {
                 let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
                 let mut normal = [0.0; 3];
                 normal[axis] = side;
-                let mut corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[a, b]| {
-                    let mut p = at;
-                    p[axis] += side * size[axis] / 2.0;
-                    p[u] += a * size[u] / 2.0;
-                    p[v] += b * size[v] / 2.0;
-                    (p, normal)
-                });
+                let mut corners =
+                    [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[a, b]| {
+                        let mut p = at;
+                        p[axis] += side * size[axis] / 2.0;
+                        p[u] += a * size[u] / 2.0;
+                        p[v] += b * size[v] / 2.0;
+                        (p, normal)
+                    });
                 if side < 0.0 {
                     corners.reverse();
                 }
@@ -140,7 +223,17 @@ impl Builder {
         };
         for i in 0..24 {
             for j in 0..12 {
-                self.face(bone, colour, frame, &[point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)]);
+                self.face(
+                    bone,
+                    colour,
+                    frame,
+                    &[
+                        point(i, j),
+                        point(i + 1, j),
+                        point(i + 1, j + 1),
+                        point(i, j + 1),
+                    ],
+                );
             }
         }
     }
@@ -148,7 +241,9 @@ impl Builder {
     fn shape(&mut self, bone: &'static str, colour: u32, link: &Link, shape: &Collision) {
         let frame = Frame::of(link, shape);
         match shape.shape {
-            Shape::Cylinder { radius, length } => self.cylinder(bone, colour, frame, radius, length),
+            Shape::Cylinder { radius, length } => {
+                self.cylinder(bone, colour, frame, radius, length)
+            }
             Shape::Sphere { radius } => self.sphere(bone, colour, frame, radius),
             Shape::Box { size } => self.cuboid(bone, colour, frame, [0.0; 3], size),
         }
@@ -189,16 +284,31 @@ impl Builder {
 pub(crate) fn station(description: &str, profile: u32) -> Result<(Value, Vec<u8>), Error> {
     let document = roxmltree::Document::parse(description).context("dock")?;
     let mut mesh = Builder::default();
-    for collision in document.descendants().filter(|n| n.has_tag_name("collision")) {
-        let shape = collision.descendants().find(|n| n.has_tag_name("box")).ok_or_else(|| Error::damaged("expected dock box"))?;
+    for collision in document
+        .descendants()
+        .filter(|n| n.has_tag_name("collision"))
+    {
+        let shape = collision
+            .descendants()
+            .find(|n| n.has_tag_name("box"))
+            .ok_or_else(|| Error::damaged("expected dock box"))?;
         let pose = crate::dock::numbers(collision, "pose")?;
         let size = crate::dock::numbers(shape, "size")?;
         // The floor the robot drives onto is darker than what it meets.
-        let colour = if collision.attribute("name") == Some("plate") { BUMPER } else { BODY };
-        let frame = Frame { centre: [pose[0], pose[1], pose[2]], turn: rotation(pose) };
+        let colour = if collision.attribute("name") == Some("plate") {
+            BUMPER
+        } else {
+            BODY
+        };
+        let frame = Frame {
+            centre: [pose[0], pose[1], pose[2]],
+            turn: rotation(pose),
+        };
         mesh.cuboid("Dock", colour, frame, [0.0; 3], size);
     }
-    let pivots = [("Dock".to_string(), json!([0, 0, 0]))].into_iter().collect();
+    let pivots = [("Dock".to_string(), json!([0, 0, 0]))]
+        .into_iter()
+        .collect();
     Ok(mesh.finish(profile, pivots))
 }
 
@@ -223,7 +333,9 @@ impl Model {
         let mut mesh = Builder::default();
         let mut pivots = serde_json::Map::new();
         let mut pivot = |bone: &str, at: V| {
-            pivots.entry(bone.to_string()).or_insert_with(|| json!(at.map(|v| v * 1000.0)));
+            pivots
+                .entry(bone.to_string())
+                .or_insert_with(|| json!(at.map(|v| v * 1000.0)));
         };
         pivot("Case", [0.0; 3]);
         for link in &self.links {
@@ -241,24 +353,56 @@ impl Model {
                         let half = self.bumper_coverage / 2.0;
                         // A shade taller than the body, so that the arc shows from above.
                         let height = [-length / 2.0, length / 2.0 + 0.0015];
-                        mesh.ring("Bumper", BUMPER, frame, [radius - BUMPER_WIDTH, radius + 0.0003], height, [-half, half]);
+                        mesh.ring(
+                            "Bumper",
+                            BUMPER,
+                            frame,
+                            [radius - BUMPER_WIDTH, radius + 0.0003],
+                            height,
+                            [-half, half],
+                        );
                         if half < PI - 1e-6 {
                             let rear = [half, TAU - half];
-                            mesh.ring("Case", BODY, frame, [radius - 0.006, radius], [-length / 2.0, length / 2.0], rear);
+                            mesh.ring(
+                                "Case",
+                                BODY,
+                                frame,
+                                [radius - 0.006, radius],
+                                [-length / 2.0, length / 2.0],
+                                rear,
+                            );
                         }
                     }
                     (_, "turret", Shape::Cylinder { radius, length }) => {
                         pivot("Scanner", frame.centre);
                         mesh.cylinder("Scanner", SCANNER, frame, radius, length);
                         // A window on one side, which shows the head turning.
-                        mesh.cuboid("Scanner", TYRE, frame, [radius - 0.004, 0.0, 0.0], [0.01, radius * 0.6, length * 0.7]);
+                        mesh.cuboid(
+                            "Scanner",
+                            TYRE,
+                            frame,
+                            [radius - 0.004, 0.0, 0.0],
+                            [0.01, radius * 0.6, length * 0.7],
+                        );
                         pivot("Beam", frame.centre);
-                        mesh.cuboid("Beam", BEAM, frame, [radius * 2.2, 0.0, 0.0], [radius * 2.4, 0.002, 0.002]);
+                        mesh.cuboid(
+                            "Beam",
+                            BEAM,
+                            frame,
+                            [radius * 2.2, 0.0, 0.0],
+                            [radius * 2.4, 0.002, 0.002],
+                        );
                     }
                     ("Left" | "Right", _, Shape::Cylinder { radius, length }) => {
                         mesh.shape(of_link, TYRE, link, shape);
                         // A mark across both faces, which shows the wheel turning.
-                        mesh.cuboid(of_link, MARK, frame, [0.0, 0.0, 0.0], [radius * 1.4, radius * 0.18, length + 0.001]);
+                        mesh.cuboid(
+                            of_link,
+                            MARK,
+                            frame,
+                            [0.0, 0.0, 0.0],
+                            [radius * 1.4, radius * 0.18, length + 0.001],
+                        );
                     }
                     ("Cap", ..) => mesh.shape("Cap", CAP, link, shape),
                     ("Roller" | "Fork", ..) => mesh.shape(of_link, ROLLER, link, shape),
@@ -275,10 +419,20 @@ impl Model {
             let mirror = if side == 0 { 1.0 } else { -1.0 };
             for arm in 0..brush.blades {
                 let a = mirror * brush.blade_yaw + TAU * f64::from(arm) / f64::from(brush.blades);
-                let turn = [[a.cos(), -a.sin(), 0.0], [a.sin(), a.cos(), 0.0], [0.0, 0.0, 1.0]];
+                let turn = [
+                    [a.cos(), -a.sin(), 0.0],
+                    [a.sin(), a.cos(), 0.0],
+                    [0.0, 0.0, 1.0],
+                ];
                 let length = brush.sweep_radius;
                 let arm = Frame { centre: at, turn };
-                mesh.cuboid(bone, BRUSH, arm, [length / 2.0, 0.0, -0.002], [length, 0.006, 0.002]);
+                mesh.cuboid(
+                    bone,
+                    BRUSH,
+                    arm,
+                    [length / 2.0, 0.0, -0.002],
+                    [length, 0.006, 0.002],
+                );
             }
         }
         if let Some(brush) = &self.main_brush {
@@ -289,7 +443,13 @@ impl Model {
             let roller = Frame { centre: at, turn };
             let radius = (at[2] - 0.001).max(0.004);
             mesh.cylinder("Main", BRUSH, roller, radius, brush.width);
-            mesh.cuboid("Main", TYRE, roller, [0.0; 3], [radius * 1.6, radius * 0.3, brush.width + 0.001]);
+            mesh.cuboid(
+                "Main",
+                TYRE,
+                roller,
+                [0.0; 3],
+                [radius * 1.6, radius * 0.3, brush.width + 0.001],
+            );
         }
         mesh.finish(self.profile, pivots)
     }

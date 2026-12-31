@@ -37,7 +37,12 @@ impl Walls {
                 if at(i, j) != b'#' {
                     continue;
                 }
-                let (x0, y0, x1, y1) = (i as f64 * c, j as f64 * c, (i + 1) as f64 * c, (j + 1) as f64 * c);
+                let (x0, y0, x1, y1) = (
+                    i as f64 * c,
+                    j as f64 * c,
+                    (i + 1) as f64 * c,
+                    (j + 1) as f64 * c,
+                );
                 for (inside, open, segment) in [
                     (i > 0, (i.wrapping_sub(1), j), [x0, y0, x0, y1]),
                     (i + 1 < w, (i + 1, j), [x1, y0, x1, y1]),
@@ -50,7 +55,10 @@ impl Walls {
                 }
             }
         }
-        let (columns, rows) = ((w as f64 * c / REACH).ceil() as usize + 1, (h as f64 * c / REACH).ceil() as usize + 1);
+        let (columns, rows) = (
+            (w as f64 * c / REACH).ceil() as usize + 1,
+            (h as f64 * c / REACH).ceil() as usize + 1,
+        );
         let mut buckets = vec![Vec::new(); columns * rows];
         for (index, s) in segments.iter().enumerate() {
             let span = |a: f64, b: f64, n: usize| {
@@ -64,7 +72,12 @@ impl Walls {
                 }
             }
         }
-        Self { segments, buckets, columns, rows }
+        Self {
+            segments,
+            buckets,
+            columns,
+            rows,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -86,7 +99,12 @@ impl Walls {
 
     fn distance(&self, p: [f64; 2]) -> f64 {
         self.near(p).map_or_else(
-            || self.segments.iter().map(|s| to_segment(p, *s).0).fold(f64::MAX, f64::min),
+            || {
+                self.segments
+                    .iter()
+                    .map(|s| to_segment(p, *s).0)
+                    .fold(f64::MAX, f64::min)
+            },
             |n| n.0,
         )
     }
@@ -105,17 +123,27 @@ impl Walls {
     /// brings the points closest to the walls: a coarse search within 0.5 m
     /// and 15 degrees, then Gauss-Newton on the distances.
     pub fn align(&self, points: &[[f64; 2]], pivot: [f64; 2]) -> [f64; 3] {
-        let few: Vec<[f64; 2]> = points.iter().step_by(points.len().div_ceil(300).max(1)).copied().collect();
+        let few: Vec<[f64; 2]> = points
+            .iter()
+            .step_by(points.len().div_ceil(300).max(1))
+            .copied()
+            .collect();
         let cost = |o: [f64; 3]| {
             let (s, c) = o[2].sin_cos();
-            few.iter().map(|p| self.near(moved(*p, pivot, o, s, c)).map_or(REACH, |n| n.0)).sum::<f64>()
+            few.iter()
+                .map(|p| self.near(moved(*p, pivot, o, s, c)).map_or(REACH, |n| n.0))
+                .sum::<f64>()
         };
         let mut best = [0.0; 3];
         let mut least = cost(best);
         for turn in -5..=5 {
             for x in -5..=5 {
                 for y in -5..=5 {
-                    let o = [f64::from(x) * 0.1, f64::from(y) * 0.1, (f64::from(turn) * 3.0f64).to_radians()];
+                    let o = [
+                        f64::from(x) * 0.1,
+                        f64::from(y) * 0.1,
+                        (f64::from(turn) * 3.0f64).to_radians(),
+                    ];
                     let found = cost(o);
                     if found < least - 1e-9 {
                         (best, least) = (o, found);
@@ -128,7 +156,9 @@ impl Walls {
             let (mut a, mut b) = ([[0.0; 3]; 3], [0.0; 3]);
             for p in points {
                 let q = moved(*p, pivot, best, s, c);
-                let Some((d, on)) = self.near(q) else { continue };
+                let Some((d, on)) = self.near(q) else {
+                    continue;
+                };
                 if d < 1e-9 {
                     continue;
                 }
@@ -161,7 +191,10 @@ impl Walls {
 
 fn moved(p: [f64; 2], pivot: [f64; 2], o: [f64; 3], s: f64, c: f64) -> [f64; 2] {
     let (x, y) = (p[0] - pivot[0], p[1] - pivot[1]);
-    [pivot[0] + c * x - s * y + o[0], pivot[1] + s * x + c * y + o[1]]
+    [
+        pivot[0] + c * x - s * y + o[0],
+        pivot[1] + s * x + c * y + o[1],
+    ]
 }
 
 /// The points after an offset.
@@ -206,15 +239,30 @@ mod tests {
                 let (x, y) = (k % width, k / width);
                 let wall = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
                 let boxed = (20..=32).contains(&x) && (20..=26).contains(&y);
-                if wall || boxed { b'#' } else { b'.' }
+                if wall || boxed {
+                    b'#'
+                } else {
+                    b'.'
+                }
             })
             .collect();
-        let walls = Walls::new(&FloorPlan { width, height, cell: 0.05, grid: &grid, no_go: &[] });
+        let walls = Walls::new(&FloorPlan {
+            width,
+            height,
+            cell: 0.05,
+            grid: &grid,
+            no_go: &[],
+        });
         // Points on the true faces of the room and the box.
         let mut truth = Vec::new();
         for i in 0..60 {
             let t = f64::from(i) / 59.0;
-            truth.extend([[0.05 + 3.9 * t, 0.05], [0.05, 0.05 + 2.9 * t], [3.95, 0.05 + 2.9 * t], [0.05 + 3.9 * t, 2.95]]);
+            truth.extend([
+                [0.05 + 3.9 * t, 0.05],
+                [0.05, 0.05 + 2.9 * t],
+                [3.95, 0.05 + 2.9 * t],
+                [0.05 + 3.9 * t, 2.95],
+            ]);
             truth.push([1.0 + 0.6 * t, 1.0]);
         }
         let (rms, p95) = walls.error(&truth);

@@ -1,37 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The scanner, the other sensors and what each reads.
-use sweepersim_error::Error;
 use super::*;
 use crate::host::SCAN_RAYS;
+use sweepersim_error::Error;
 
 /// The scanner `lds`, `forward` of the drive axle. Its blind bins and posts and
 /// its cap go into `cap`, what it makes of finishes into `finishes`.
 pub(super) fn scanner(
-    sensor: &Element, forward: f64, cap: &mut lidar::Cover, finishes: &mut Vec<lidar::Answer>,
+    sensor: &Element,
+    forward: f64,
+    cap: &mut lidar::Cover,
+    finishes: &mut Vec<lidar::Answer>,
 ) -> Result<lidar::Sensor, Error> {
     let bins = sensor.num("lidar/scan/horizontal/samples")?;
     let hz = sensor.num("update_rate")?;
     if !(hz > 0.0) || bins < 1.0 || bins.fract() != 0.0 || bins > SCAN_RAYS as f64 {
-        return Err(Error::damaged(format!("LiDAR needs a positive scan rate and a whole sample count of at most {SCAN_RAYS}")));
+        return Err(Error::damaged(format!(
+            "LiDAR needs a positive scan rate and a whole sample count of at most {SCAN_RAYS}"
+        )));
     }
-    for e in sensor.elements().filter(|e| e.node.tag_name().namespace() == Some(SIM)) {
+    for e in sensor
+        .elements()
+        .filter(|e| e.node.tag_name().namespace() == Some(SIM))
+    {
         match e.node.tag_name().name() {
             "blind_bins" => {
                 let [first, last] = e.numbers()?;
-                if [first, last].iter().any(|b| b.fract() != 0. || !(0.0..bins).contains(b)) {
-                    return Err(Error::damaged(format!("{}: expected two sample indices in 0..{bins}", e.path)));
+                if [first, last]
+                    .iter()
+                    .any(|b| b.fract() != 0. || !(0.0..bins).contains(b))
+                {
+                    return Err(Error::damaged(format!(
+                        "{}: expected two sample indices in 0..{bins}",
+                        e.path
+                    )));
                 }
                 cap.fixed.push((first as u64, last as u64));
             }
             "blind_sector_deg" => {
                 let [centre, width] = e.numbers()?;
-                cap.posts.push((centre.to_radians(), 0.5 * width.to_radians()));
+                cap.posts
+                    .push((centre.to_radians(), 0.5 * width.to_radians()));
             }
             "cap_radius" => cap.radius = e.number()?,
             "finish" => {
                 let answer = finish(&e)?;
                 if finishes.iter().any(|a| a.name == answer.name) {
-                    return Err(Error::damaged(format!("{}: {} is given twice", e.path, answer.name)));
+                    return Err(Error::damaged(format!(
+                        "{}: {} is given twice",
+                        e.path, answer.name
+                    )));
                 }
                 finishes.push(answer);
             }
@@ -59,7 +77,10 @@ pub(super) fn scanner(
         Ok(e) => {
             let degrees = e.number()?;
             if !(-10.0..=10.0).contains(&degrees) {
-                return Err(Error::damaged(format!("{}: expected an angle from -10 to 10 degrees", e.path)));
+                return Err(Error::damaged(format!(
+                    "{}: expected an angle from -10 to 10 degrees",
+                    e.path
+                )));
             }
             degrees.to_radians()
         }
@@ -69,15 +90,22 @@ pub(super) fn scanner(
         Ok(e) => {
             let degrees = e.number()?;
             if !(-360.0..=360.0).contains(&degrees) {
-                return Err(Error::damaged(format!("{}: expected an angle from -360 to 360 degrees", e.path)));
+                return Err(Error::damaged(format!(
+                    "{}: expected an angle from -360 to 360 degrees",
+                    e.path
+                )));
             }
             degrees.to_radians()
         }
         Err(_) => lidar::DEFAULT_PHASE,
     };
-    if cap.fixed.is_empty() && !cap.posts.is_empty() &&
-        (cap.radius <= lens[0] || cap.receiver.is_some_and(|[x, y]| x.hypot(y) >= cap.radius)) {
-        return Err(Error::damaged("LiDAR transmitter and receiver must lie inside the support circle"));
+    if cap.fixed.is_empty()
+        && !cap.posts.is_empty()
+        && (cap.radius <= lens[0] || cap.receiver.is_some_and(|[x, y]| x.hypot(y) >= cap.radius))
+    {
+        return Err(Error::damaged(
+            "LiDAR transmitter and receiver must lie inside the support circle",
+        ));
     }
     let beam = sensor.sim("beam").ok().map(|e| {
         let beam = lidar::Beam {
@@ -104,11 +132,17 @@ pub(super) fn scanner(
                 let part = e.sim(tag)?;
                 let values: [f64; 2] = part.numbers()?;
                 if values.iter().any(|v| !(0.0..100.0).contains(v)) {
-                    return Err(Error::damaged(format!("{}: expected two figures from 0 to 100", part.path)));
+                    return Err(Error::damaged(format!(
+                        "{}: expected two figures from 0 to 100",
+                        part.path
+                    )));
                 }
                 Ok(values.map(|v| v / 1000.0))
             };
-            lidar::RangeNoise { ray: part("ray_mm")?, turn: part("turn_mm")? }
+            lidar::RangeNoise {
+                ray: part("ray_mm")?,
+                turn: part("turn_mm")?,
+            }
         }
         Err(_) => lidar::RangeNoise::default(),
     };
@@ -136,11 +170,16 @@ fn finish(element: &Element) -> Result<lidar::Answer, Error> {
     let mut incidences = Vec::new();
     let mut lost: Vec<(f64, Vec<f64>)> = Vec::new();
     let mut offset = 0.0;
-    for e in element.elements().filter(|e| e.node.tag_name().namespace() == Some(SIM)) {
+    for e in element
+        .elements()
+        .filter(|e| e.node.tag_name().namespace() == Some(SIM))
+    {
         match e.node.tag_name().name() {
             "incidence_deg" => {
                 incidences = e.list()?;
-                if !incidences.windows(2).all(|w| w[0] < w[1]) || incidences.iter().any(|a| !(0.0..=90.0).contains(a)) {
+                if !incidences.windows(2).all(|w| w[0] < w[1])
+                    || incidences.iter().any(|a| !(0.0..=90.0).contains(a))
+                {
                     return Err(damaged(&e, "rising angles from 0 to 90 degrees"));
                 }
             }
@@ -150,7 +189,8 @@ fn finish(element: &Element) -> Result<lidar::Answer, Error> {
                     && row[0] > lost.last().map_or(0.0, |r| r.0)
                     && row[1..].iter().all(|p| (0.0..=100.0).contains(p));
                 if incidences.is_empty() || !fits {
-                    let what = "after sim:incidence_deg a distance in metres beyond the row before, \
+                    let what =
+                        "after sim:incidence_deg a distance in metres beyond the row before, \
                                 then a share from 0 to 100 for each angle";
                     return Err(damaged(&e, what));
                 }
@@ -167,37 +207,64 @@ fn finish(element: &Element) -> Result<lidar::Answer, Error> {
         }
     }
     let incidences = incidences.into_iter().map(f64::to_radians).collect();
-    Ok(lidar::Answer { name, incidences, lost, offset })
+    Ok(lidar::Answer {
+        name,
+        incidences,
+        lost,
+        offset,
+    })
 }
 
 /// The `sim:position` of every `sim:docking_ir_system` receiver; none without
 /// one.
 pub(super) fn dock_receivers(model: &Element) -> Result<Vec<[f64; 3]>, Error> {
-    let Ok(list) = model.sim("sensors").and_then(|s| s.sim("docking_ir_system")).and_then(|s| s.sim("receivers")) else {
+    let Ok(list) = model
+        .sim("sensors")
+        .and_then(|s| s.sim("docking_ir_system"))
+        .and_then(|s| s.sim("receivers"))
+    else {
         return Ok(Vec::new());
     };
-    list.elements().map(|receiver| receiver.sim("position")?.numbers()).collect()
+    list.elements()
+        .map(|receiver| receiver.sim("position")?.numbers())
+        .collect()
 }
 
 impl Qmc {
     pub(super) fn parse(sensor: &Element, chip: &Element) -> Result<Self, Error> {
         let values = chip.sim("trim")?.numbers::<3>()?;
-        if values[0] != 0.0 || values.iter().any(|v| v.fract() != 0.0 || !(-32.0..=31.0).contains(v)) {
-            return Err(Error::damaged(format!("{}: expected zero and two signed six-bit coefficients", chip.path)));
+        if values[0] != 0.0
+            || values
+                .iter()
+                .any(|v| v.fract() != 0.0 || !(-32.0..=31.0).contains(v))
+        {
+            return Err(Error::damaged(format!(
+                "{}: expected zero and two signed six-bit coefficients",
+                chip.path
+            )));
         }
         let c = chip.sim("characteristics")?;
         let whole = |tag: &str| -> Result<u32, Error> {
             let e = c.sim(tag)?;
-            e.node.text().and_then(|s| s.trim().parse().ok()).filter(|&v| v > 0)
-                .ok_or_else(|| Error::damaged(format!("{}: expected a positive whole number", e.path)))
+            e.node
+                .text()
+                .and_then(|s| s.trim().parse().ok())
+                .filter(|&v| v > 0)
+                .ok_or_else(|| {
+                    Error::damaged(format!("{}: expected a positive whole number", e.path))
+                })
         };
         let noise_rms_ut = c.sim("noise_rms_ut")?.numbers()?;
         let counts_per_ut = c.sim("counts_per_ut")?.numbers()?;
         let offset_limit_ut = c.sim_num("offset_limit_ut")?;
-        if noise_rms_ut.iter().any(|&v| v <= 0.0) || counts_per_ut.iter().any(|&v| v <= 0.0)
+        if noise_rms_ut.iter().any(|&v| v <= 0.0)
+            || counts_per_ut.iter().any(|&v| v <= 0.0)
             || offset_limit_ut < 0.0
         {
-            return Err(Error::damaged(format!("{}: expected positive noise and gains and a nonnegative offset limit", c.path)));
+            return Err(Error::damaged(format!(
+                "{}: expected positive noise and gains and a nonnegative offset limit",
+                c.path
+            )));
         }
         Ok(Self {
             trim: values.map(|v| v as i8),
@@ -237,7 +304,9 @@ impl Sensor {
                 let axes = |group: &str, tag: &str| -> Result<[f64; 3], Error> {
                     let mut values = [0.0; 3];
                     for (value, axis) in values.iter_mut().zip(["x", "y", "z"]) {
-                        *value = imu.optional(&format!("{group}/{axis}/noise/{tag}"))?.unwrap_or(0.0);
+                        *value = imu
+                            .optional(&format!("{group}/{axis}/noise/{tag}"))?
+                            .unwrap_or(0.0);
                     }
                     Ok(values)
                 };
@@ -250,7 +319,10 @@ impl Sensor {
                         let rms = |tag: &str| -> Result<f64, Error> {
                             let value = block.sim_num(tag)?;
                             if value < 0.0 {
-                                return Err(Error::damaged(format!("{}/sim:{tag}: must not be negative", block.path)));
+                                return Err(Error::damaged(format!(
+                                    "{}/sim:{tag}: must not be negative",
+                                    block.path
+                                )));
                             }
                             Ok(value)
                         };
@@ -283,16 +355,28 @@ impl Sensor {
             Err(_) => None,
         };
         let sim = |tag: &str| sensor.sim(tag).ok().map(|e| e.number()).transpose();
-        let wall = sensor.sim("adc_response").ok().map(|e| WallResponse::parse(&e)).transpose()?;
+        let wall = sensor
+            .sim("adc_response")
+            .ok()
+            .map(|e| WallResponse::parse(&e))
+            .transpose()?;
         Ok(Self {
             name: sensor.name().to_string(),
-            kind: sensor.node.attribute("type").unwrap_or_default().to_string(),
+            kind: sensor
+                .node
+                .attribute("type")
+                .unwrap_or_default()
+                .to_string(),
             link,
             pose: sensor.pose()?,
             update_rate: sensor.optional("update_rate")?,
             lidar,
             imu,
-            qmc: sensor.sim("qmc").ok().map(|chip| Qmc::parse(sensor, &chip)).transpose()?,
+            qmc: sensor
+                .sim("qmc")
+                .ok()
+                .map(|chip| Qmc::parse(sensor, &chip))
+                .transpose()?,
             threshold: sim("threshold_trigger")?,
             fov: sim("fov_rad")?,
             wall,
@@ -306,18 +390,29 @@ impl WallResponse {
             let e = response.sim(tag)?;
             let n = e.number()?;
             if n < 0.0 || n > max || n.fract() != 0.0 {
-                return Err(Error::damaged(format!("{}: expected a whole number up to {max}", e.path)));
+                return Err(Error::damaged(format!(
+                    "{}: expected a whole number up to {max}",
+                    e.path
+                )));
             }
             Ok(n as u32)
         };
         let counts_element = response.sim("counts")?;
         let counts = counts_element.numbers::<12>()?;
-        if counts.windows(2).any(|p| p[0] <= p[1]) || counts.iter().any(|c| !(0.0..=4096.0).contains(c)) {
-            return Err(Error::damaged(format!("{}: expected falling counts within 0 to 4096", counts_element.path)));
+        if counts.windows(2).any(|p| p[0] <= p[1])
+            || counts.iter().any(|c| !(0.0..=4096.0).contains(c))
+        {
+            return Err(Error::damaged(format!(
+                "{}: expected falling counts within 0 to 4096",
+                counts_element.path
+            )));
         }
         let spacing = response.sim_num("knot_spacing_mm")?;
         if spacing <= 0.0 {
-            return Err(Error::damaged(format!("{}: must be positive", response.sim("knot_spacing_mm")?.path)));
+            return Err(Error::damaged(format!(
+                "{}: must be positive",
+                response.sim("knot_spacing_mm")?.path
+            )));
         }
         Ok(Self {
             counts,

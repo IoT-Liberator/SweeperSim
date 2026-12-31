@@ -21,7 +21,11 @@ pub(crate) struct History<T> {
 
 impl<T: Copy> History<T> {
     pub(crate) fn new(held: usize) -> Self {
-        Self { rows: VecDeque::new(), first: 0, held }
+        Self {
+            rows: VecDeque::new(),
+            first: 0,
+            held,
+        }
     }
 
     pub(crate) fn push(&mut self, row: T) {
@@ -46,11 +50,17 @@ impl<T: Copy> History<T> {
         }
         let start = after.max(self.first);
         let mut count = 0;
-        for (to, from) in out.iter_mut().zip(self.rows.range((start - self.first) as usize..)) {
+        for (to, from) in out
+            .iter_mut()
+            .zip(self.rows.range((start - self.first) as usize..))
+        {
             *to = *from;
             count += 1;
         }
-        Some(Taken { count, next: start + count as u64 })
+        Some(Taken {
+            count,
+            next: start + count as u64,
+        })
     }
 }
 
@@ -66,11 +76,17 @@ mod tests {
         assert_eq!(history.read(0, &mut out), Some(Taken { count: 3, next: 5 }));
         assert_eq!(out[..3], [3, 4, 5]);
         // A second reader has its own cursor, and a short buffer.
-        assert_eq!(history.read(3, &mut out[..1]), Some(Taken { count: 1, next: 4 }));
+        assert_eq!(
+            history.read(3, &mut out[..1]),
+            Some(Taken { count: 1, next: 4 })
+        );
         assert_eq!(history.read(5, &mut out), Some(Taken { count: 0, next: 5 }));
         assert_eq!(history.read(6, &mut out), None);
         history.lose(10);
         history.push(6);
-        assert_eq!(history.read(5, &mut out), Some(Taken { count: 1, next: 16 }));
+        assert_eq!(
+            history.read(5, &mut out),
+            Some(Taken { count: 1, next: 16 })
+        );
     }
 }

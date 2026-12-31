@@ -10,15 +10,27 @@ use super::*;
 /// Triangles of a closed prism wound outwards: the convex polygon `profile`
 /// in the plane of `u` (across the edge) and z, swept along `v` from `v[0]`
 /// to `v[1]`, in a frame turned by `yaw` about +Z through `c`.
-pub(crate) fn prism(rows: &mut Vec<[f64; 9]>, c: [f64; 2], yaw: f64, profile: &[[f64; 2]], v: [f64; 2]) {
+pub(crate) fn prism(
+    rows: &mut Vec<[f64; 9]>,
+    c: [f64; 2],
+    yaw: f64,
+    profile: &[[f64; 2]],
+    v: [f64; 2],
+) {
     let (s, k) = yaw.sin_cos();
     let at = |[u, z]: [f64; 2], v: f64| Vector::new(c[0] + u * k - v * s, c[1] + u * s + v * k, z);
     let n = profile.len();
-    let mid = profile.iter().fold([0.0; 2], |a, p| [a[0] + p[0] / n as f64, a[1] + p[1] / n as f64]);
+    let mid = profile.iter().fold([0.0; 2], |a, p| {
+        [a[0] + p[0] / n as f64, a[1] + p[1] / n as f64]
+    });
     let centre = at(mid, (v[0] + v[1]) / 2.0);
     let mut push = |a: Vector, b: Vector, d: Vector| {
         let normal = (b - a).cross(d - a);
-        let (b, d) = if normal.dot((a + b + d) / 3.0 - centre) < 0.0 { (d, b) } else { (b, d) };
+        let (b, d) = if normal.dot((a + b + d) / 3.0 - centre) < 0.0 {
+            (d, b)
+        } else {
+            (b, d)
+        };
         rows.push([a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z]);
     };
     for i in 0..n {
@@ -27,8 +39,16 @@ pub(crate) fn prism(rows: &mut Vec<[f64; 9]>, c: [f64; 2], yaw: f64, profile: &[
         push(at(p, v[0]), at(q, v[1]), at(p, v[1]));
     }
     for i in 1..n - 1 {
-        push(at(profile[0], v[0]), at(profile[i], v[0]), at(profile[i + 1], v[0]));
-        push(at(profile[0], v[1]), at(profile[i], v[1]), at(profile[i + 1], v[1]));
+        push(
+            at(profile[0], v[0]),
+            at(profile[i], v[0]),
+            at(profile[i + 1], v[0]),
+        );
+        push(
+            at(profile[0], v[1]),
+            at(profile[i], v[1]),
+            at(profile[i + 1], v[1]),
+        );
     }
 }
 
@@ -40,7 +60,10 @@ pub(crate) fn rug_profile(height: f64, width: f64, radius: f64) -> Vec<[f64; 2]>
         let steps = 8;
         for i in 0..=steps {
             let a = FRAC_PI_2 + FRAC_PI_2 * i as f64 / steps as f64;
-            p.push([radius + radius * a.cos(), height - radius + radius * a.sin()]);
+            p.push([
+                radius + radius * a.cos(),
+                height - radius + radius * a.sin(),
+            ]);
         }
     } else {
         p.push([0.0, height]);
@@ -76,7 +99,15 @@ struct Part {
 /// region (see [`Dynamics::set_floor_regions`]). Runs `seconds` and returns
 /// every step's centre: across the edge (from the edge, m) and height.
 #[allow(clippy::too_many_arguments)]
-fn wheel(part: Part, profile: &[[f64; 2]], floor_mu: f64, rug_mu: Option<f64>, speed: f64, start: f64, seconds: f64) -> Vec<[f64; 2]> {
+fn wheel(
+    part: Part,
+    profile: &[[f64; 2]],
+    floor_mu: f64,
+    rug_mu: Option<f64>,
+    speed: f64,
+    start: f64,
+    seconds: f64,
+) -> Vec<[f64; 2]> {
     let mut params = IntegrationParameters::default();
     // As `Dynamics::new`.
     params.dt = DT;
@@ -87,7 +118,13 @@ fn wheel(part: Part, profile: &[[f64; 2]], floor_mu: f64, rug_mu: Option<f64>, s
     let mut bodies = RigidBodySet::new();
     let mut colliders = ColliderSet::new();
     let mut rows = Vec::new();
-    prism(&mut rows, [0.0, 0.0], 0.0, &[[-5.0, -0.2], [5.0, -0.2], [5.0, 0.0], [-5.0, 0.0]], [-5.0, 5.0]);
+    prism(
+        &mut rows,
+        [0.0, 0.0],
+        0.0,
+        &[[-5.0, -0.2], [5.0, -0.2], [5.0, 0.0], [-5.0, 0.0]],
+        [-5.0, 5.0],
+    );
     let floor_triangles = rows.len() as u32;
     prism(&mut rows, [0.0, 0.0], 0.0, profile, [-5.0, 5.0]);
     let floor = colliders.insert(
@@ -102,26 +139,61 @@ fn wheel(part: Part, profile: &[[f64; 2]], floor_mu: f64, rug_mu: Option<f64>, s
     let dynamic = |mass: f64, inertia: Vector| {
         RigidBodyBuilder::dynamic()
             .translation(centre)
-            .additional_mass_properties(MassProperties::with_principal_inertia_frame(Vector::ZERO, mass, inertia, Rotation::IDENTITY))
+            .additional_mass_properties(MassProperties::with_principal_inertia_frame(
+                Vector::ZERO,
+                mass,
+                inertia,
+                Rotation::IDENTITY,
+            ))
             .can_sleep(false)
             .build()
     };
     let slider = bodies.insert(dynamic(1e-3, Vector::splat(1e-7)));
-    let carriage = bodies.insert(dynamic(part.load / GRAVITY - part.mass, Vector::splat(1e-6)));
-    let body = bodies.insert(dynamic(part.mass, Vector::new(part.spin_inertia, part.spin_inertia, part.spin_inertia)));
+    let carriage = bodies.insert(dynamic(
+        part.load / GRAVITY - part.mass,
+        Vector::splat(1e-6),
+    ));
+    let body = bodies.insert(dynamic(
+        part.mass,
+        Vector::new(part.spin_inertia, part.spin_inertia, part.spin_inertia),
+    ));
     let mut multibody_joints = MultibodyJointSet::new();
-    let mut joint = |parent: RigidBodyHandle, child: RigidBodyHandle, axis: Vector, locked: JointAxesMask, at: Vector| {
+    let mut joint = |parent: RigidBodyHandle,
+                     child: RigidBodyHandle,
+                     axis: Vector,
+                     locked: JointAxesMask,
+                     at: Vector| {
         let frame = Pose::from_parts(at, Rotation::from_rotation_arc(Vector::X, axis));
         let built = GenericJointBuilder::new(locked)
             .local_frame1(bodies[parent].position().inv_mul(&frame))
             .local_frame2(bodies[child].position().inv_mul(&frame))
             .contacts_enabled(false)
             .build();
-        multibody_joints.insert(parent, child, built, true).expect("a tree")
+        multibody_joints
+            .insert(parent, child, built, true)
+            .expect("a tree")
     };
-    joint(ground, slider, Vector::X, JointAxesMask::LOCKED_PRISMATIC_AXES, centre);
-    joint(slider, carriage, Vector::Z, JointAxesMask::LOCKED_PRISMATIC_AXES, centre);
-    let axle = joint(carriage, body, Vector::Y, JointAxesMask::LOCKED_REVOLUTE_AXES, centre);
+    joint(
+        ground,
+        slider,
+        Vector::X,
+        JointAxesMask::LOCKED_PRISMATIC_AXES,
+        centre,
+    );
+    joint(
+        slider,
+        carriage,
+        Vector::Z,
+        JointAxesMask::LOCKED_PRISMATIC_AXES,
+        centre,
+    );
+    let axle = joint(
+        carriage,
+        body,
+        Vector::Y,
+        JointAxesMask::LOCKED_REVOLUTE_AXES,
+        centre,
+    );
     {
         let (multibody, id) = multibody_joints.get_mut(axle).unwrap();
         let dof = multibody.link(id).unwrap().assembly_id();
@@ -133,39 +205,59 @@ fn wheel(part: Part, profile: &[[f64; 2]], floor_mu: f64, rug_mu: Option<f64>, s
     // with the side rule, the shoulders with the pair filter, and with a
     // floor region in the contact hook as well (`set_floor_regions`).
     let common = |b: ColliderBuilder| {
-        b.density(0.0).friction(part.mu).friction_combine_rule(CoefficientCombineRule::Min).collision_groups(ROBOT)
+        b.density(0.0)
+            .friction(part.mu)
+            .friction_combine_rule(CoefficientCombineRule::Min)
+            .collision_groups(ROBOT)
     };
     let tread = colliders.insert_with_parent(
-        common(ColliderBuilder::cylinder(part.width.min(TREAD) / 2.0, part.radius))
-            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
-            .build(),
+        common(ColliderBuilder::cylinder(
+            part.width.min(TREAD) / 2.0,
+            part.radius,
+        ))
+        .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+        .build(),
         body,
         &mut bodies,
     );
     let shoulder = colliders.insert_with_parent(
-        common(ColliderBuilder::cylinder(part.width / 2.0, part.radius - SHOULDER))
-            .active_hooks(if rug_mu.is_some() {
-                ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::MODIFY_SOLVER_CONTACTS
-            } else {
-                ActiveHooks::FILTER_CONTACT_PAIRS
-            })
-            .build(),
+        common(ColliderBuilder::cylinder(
+            part.width / 2.0,
+            part.radius - SHOULDER,
+        ))
+        .active_hooks(if rug_mu.is_some() {
+            ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::MODIFY_SOLVER_CONTACTS
+        } else {
+            ActiveHooks::FILTER_CONTACT_PAIRS
+        })
+        .build(),
         body,
         &mut bodies,
     );
     let hooks = Hooks {
-        coverage: Coverage { front: ColliderHandle::invalid(), rear: ColliderHandle::invalid(), half: PI, turn: Rotation::IDENTITY },
+        coverage: Coverage {
+            front: ColliderHandle::invalid(),
+            rear: ColliderHandle::invalid(),
+            half: PI,
+            turn: Rotation::IDENTITY,
+        },
         treads: vec![tread],
         shoulders: vec![shoulder],
         reach: part.radius.hypot(part.width / 2.0) + 0.005,
         surface: None,
         shift: 0.0,
-        regions: rug_mu.map(|mu| FloorRegions { floor, friction: (floor_triangles..rows.len() as u32).map(|t| (t, mu)).collect() }),
+        regions: rug_mu.map(|mu| FloorRegions {
+            floor,
+            friction: (floor_triangles..rows.len() as u32)
+                .map(|t| (t, mu))
+                .collect(),
+        }),
     };
     let mut pipeline = PhysicsPipeline::new();
     let mut islands = IslandManager::new();
     let mut broad_phase = DefaultBroadPhase::new();
-    let mut narrow_phase = NarrowPhase::with_query_dispatcher(RobotContacts.chain(DefaultQueryDispatcher));
+    let mut narrow_phase =
+        NarrowPhase::with_query_dispatcher(RobotContacts.chain(DefaultQueryDispatcher));
     let mut impulse_joints = ImpulseJointSet::new();
     let mut soft_bodies = SoftBodySet::new();
     let mut ccd = CCDSolver::new();
@@ -220,8 +312,14 @@ fn s50_tyre() -> Part {
     let s = *d.state();
     let link = model.links.iter().find(|l| l.name == "wheel_left").unwrap();
     let c = &link.collisions[0];
-    let Shape::Cylinder { radius, length } = c.shape else { panic!("wheel_left") };
-    let drive = model.joints.iter().find(|j| j.name == "drive_left").unwrap();
+    let Shape::Cylinder { radius, length } = c.shape else {
+        panic!("wheel_left")
+    };
+    let drive = model
+        .joints
+        .iter()
+        .find(|j| j.name == "drive_left")
+        .unwrap();
     Part {
         radius,
         width: length,
@@ -240,8 +338,18 @@ fn s50_tyre() -> Part {
 fn climbs(rug: Option<f64>) -> bool {
     let tyre = s50_tyre();
     let start = -(tyre.radius + 0.02);
-    let trace = wheel(tyre, &rug_profile(0.007, 2.0, 0.0), first_surface(), rug, 0.06, start, 6.0);
-    trace.iter().any(|&[u, z]| u > 0.03 && z > 0.007 + tyre.radius - SHOULDER - 0.004)
+    let trace = wheel(
+        tyre,
+        &rug_profile(0.007, 2.0, 0.0),
+        first_surface(),
+        rug,
+        0.06,
+        start,
+        6.0,
+    );
+    trace
+        .iter()
+        .any(|&[u, z]| u > 0.03 && z > 0.007 + tyre.radius - SHOULDER - 0.004)
 }
 
 /// The S50 model's first named floor surface's static coefficient, the
@@ -256,9 +364,21 @@ fn a_drive_wheel_held_at_a_rug_edge_climbs_when_the_rug_is_carpet() {
     // A 35 mm tyre on a 7 mm corner needs μ ≥ 0.75 to climb slowly; the
     // floor's laminate gives 0.70 and the model's low-pile carpet 0.88.
     let model = Model::parse(include_str!("../../../../../../robots/s50/robot.sdf")).unwrap();
-    let carpet = model.floor_friction.iter().find(|(name, _)| name == "low_pile_carpet").expect("the model lists carpet").1[0];
-    assert!(first_surface() < 0.75 && carpet > 0.75, "{} {carpet}", first_surface());
+    let carpet = model
+        .floor_friction
+        .iter()
+        .find(|(name, _)| name == "low_pile_carpet")
+        .expect("the model lists carpet")
+        .1[0];
+    assert!(
+        first_surface() < 0.75 && carpet > 0.75,
+        "{} {carpet}",
+        first_surface()
+    );
     assert!(!climbs(None), "held on the floor's own friction");
-    assert!(!climbs(Some(first_surface())), "a region of the floor's own surface changes nothing");
+    assert!(
+        !climbs(Some(first_surface())),
+        "a region of the floor's own surface changes nothing"
+    );
     assert!(climbs(Some(carpet)), "the carpet's grip takes it up");
 }

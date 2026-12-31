@@ -23,13 +23,29 @@ impl Scene {
     ) -> Scene {
         let mut doc: Value = serde_json::from_str(text).expect("packaged scene");
         edit(&mut doc);
-        let mut scene = Self::from_json(id, description, class, &doc).unwrap_or_else(|_| panic!("packaged scene {id}"));
+        let mut scene = Self::from_json(id, description, class, &doc)
+            .unwrap_or_else(|_| panic!("packaged scene {id}"));
         let [mesh, surfaces, soft] = beside.map(|file| file.map(|(_, text)| text));
-        let packaged = Packaged { doc: &doc, mesh, surfaces, soft };
-        let (form, marks) = scene_features::describe(scene.plan(), &scene.grid, scene.start, scene.dock, &packaged);
+        let packaged = Packaged {
+            doc: &doc,
+            mesh,
+            surfaces,
+            soft,
+        };
+        let (form, marks) = scene_features::describe(
+            scene.plan(),
+            &scene.grid,
+            scene.start,
+            scene.dock,
+            &packaged,
+        );
         scene.form = form;
         scene.marks = marks;
-        let mut files: Vec<_> = beside.into_iter().flatten().map(|(name, text)| (name, text.to_owned())).collect();
+        let mut files: Vec<_> = beside
+            .into_iter()
+            .flatten()
+            .map(|(name, text)| (name, text.to_owned()))
+            .collect();
         if let Some(object) = doc.as_object_mut() {
             object.remove("view");
         }
@@ -45,22 +61,45 @@ impl Scene {
     /// The packaged scenes, the default one also with its dock standing, and a
     /// room with a dock.
     pub fn builtins() -> Vec<Scene> {
-        let dock_room = "5 x 5 m walled room with a charging dock at the left wall; starts in front of it.";
-        let mut scenes = vec![Self::builtin("dock_room", dock_room, "synthetic", DOCK_ROOM, [None; 3], |_| {})];
+        let dock_room =
+            "5 x 5 m walled room with a charging dock at the left wall; starts in front of it.";
+        let mut scenes = vec![Self::builtin(
+            "dock_room",
+            dock_room,
+            "synthetic",
+            DOCK_ROOM,
+            [None; 3],
+            |_| {},
+        )];
         for (i, p) in PACKAGED_SCENES.iter().enumerate() {
             let beside = [p.mesh, p.surface, p.soft];
             let class = if i == 0 { "default_house" } else { "synthetic" };
-            scenes.push(Self::builtin(p.id, p.description, class, p.json, beside, |_| {}));
+            scenes.push(Self::builtin(
+                p.id,
+                p.description,
+                class,
+                p.json,
+                beside,
+                |_| {},
+            ));
             if i == 0 {
                 let id = format!("{}_dock", p.id);
                 let description = format!("{} With the charging dock standing.", p.description);
-                scenes.push(Self::builtin(&id, &description, class, p.json, beside, |doc| {
-                    doc["dockFile"] = json!("dock.sdf");
-                    // Clear of the dock body, on its axis.
-                    if let Some([x, y, yaw]) = pose(&doc["dock"]) {
-                        doc["dockApproach"] = json!([x + 0.232 * yaw.cos(), y + 0.232 * yaw.sin(), yaw]);
-                    }
-                }));
+                scenes.push(Self::builtin(
+                    &id,
+                    &description,
+                    class,
+                    p.json,
+                    beside,
+                    |doc| {
+                        doc["dockFile"] = json!("dock.sdf");
+                        // Clear of the dock body, on its axis.
+                        if let Some([x, y, yaw]) = pose(&doc["dock"]) {
+                            doc["dockApproach"] =
+                                json!([x + 0.232 * yaw.cos(), y + 0.232 * yaw.sin(), yaw]);
+                        }
+                    },
+                ));
             }
         }
         scenes
@@ -70,26 +109,55 @@ impl Scene {
     /// `world` adds. A member the engine has no use for is an error, so no
     /// path inside a scene can reach the file system.
     pub fn client(id: &str, doc: &Value, robot: Chassis) -> Answer<Scene> {
-        let object = doc.as_object().ok_or_else(|| invalid("scene is an object"))?;
+        let object = doc
+            .as_object()
+            .ok_or_else(|| invalid("scene is an object"))?;
         let gridded = object.contains_key("grid");
         let own: &[&str] = if gridded {
-            &["width", "height", "cell", "grid", "dockApproach", "start_pose", "drop", "dock"]
+            &[
+                "width",
+                "height",
+                "cell",
+                "grid",
+                "dockApproach",
+                "start_pose",
+                "drop",
+                "dock",
+            ]
         } else {
-            &["width_m", "height_m", "cell_m", "walls", "start_pose", "drop", "dock"]
+            &[
+                "width_m",
+                "height_m",
+                "cell_m",
+                "walls",
+                "start_pose",
+                "drop",
+                "dock",
+            ]
         };
-        let allowed: Vec<&str> = ["version"].iter().chain(own).chain(scene_features::FEATURES.iter()).copied().collect();
+        let allowed: Vec<&str> = ["version"]
+            .iter()
+            .chain(own)
+            .chain(scene_features::FEATURES.iter())
+            .copied()
+            .collect();
         if object.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(invalid("The scene has a member the engine has no use for.")
                 .hint(format!("This form takes: {}.", allowed.join(", "))));
         }
         if let Some(version) = object.get("version") {
-            sweepersim_engine::host::check_scene_version(&version.to_string()).map_err(|e| invalid(e.to_string()))?;
+            sweepersim_engine::host::check_scene_version(&version.to_string())
+                .map_err(|e| invalid(e.to_string()))?;
         }
-        let start = doc.get("start_pose").or_else(|| doc.get("dockApproach").filter(|_| gridded));
+        let start = doc
+            .get("start_pose")
+            .or_else(|| doc.get("dockApproach").filter(|_| gridded));
         if gridded && object.contains_key("start_pose") && object.contains_key("dockApproach") {
             return Err(invalid("Give start_pose or dockApproach, not both."));
         }
-        let start = start.cloned().ok_or_else(|| invalid("scene needs start_pose [x,y,yaw]"))?;
+        let start = start
+            .cloned()
+            .ok_or_else(|| invalid("scene needs start_pose [x,y,yaw]"))?;
         let mut clean = serde_json::Map::new();
         clean.insert("dockApproach".into(), start);
         for key in ["drop", "dock"] {
@@ -105,12 +173,24 @@ impl Scene {
             }
         } else {
             let metres = |k: &str, low: f64, high: f64| {
-                doc[k].as_f64().filter(|v| (low..=high).contains(v)).ok_or_else(|| invalid(format!("scene {k} must be {low}..{high}")))
+                doc[k]
+                    .as_f64()
+                    .filter(|v| (low..=high).contains(v))
+                    .ok_or_else(|| invalid(format!("scene {k} must be {low}..{high}")))
             };
-            let cell = if doc.get("cell_m").is_some() { metres("cell_m", 0.01, 0.5)? } else { 0.05 };
+            let cell = if doc.get("cell_m").is_some() {
+                metres("cell_m", 0.01, 0.5)?
+            } else {
+                0.05
+            };
             let width = (metres("width_m", 0.5, 50.0)? / cell).round() as usize;
             let height = (metres("height_m", 0.5, 50.0)? / cell).round() as usize;
-            if width == 0 || height == 0 || width > 2000 || height > 2000 || width * height > 1_000_000 {
+            if width == 0
+                || height == 0
+                || width > 2000
+                || height > 2000
+                || width * height > 1_000_000
+            {
                 return Err(invalid("scene is too large: at most 1,000,000 cells"));
             }
             let mut grid = vec![b'.'; width * height];
@@ -124,7 +204,10 @@ impl Scene {
             clean.insert("width".into(), json!(width));
             clean.insert("height".into(), json!(height));
             clean.insert("cell".into(), json!(cell));
-            clean.insert("grid".into(), json!(String::from_utf8(grid).expect("ascii")));
+            clean.insert(
+                "grid".into(),
+                json!(String::from_utf8(grid).expect("ascii")),
+            );
         }
         let mut files = Vec::new();
         if clean.contains_key("dock") {
@@ -135,18 +218,23 @@ impl Scene {
             files.push(scene_features::dock_file());
         }
         let mut doc_out = Value::Object(clean);
-        let mut scene = Self::from_json(id, "Registered by the client.", "client", &doc_out).map_err(|e| invalid(e.to_string()))?;
+        let mut scene = Self::from_json(id, "Registered by the client.", "client", &doc_out)
+            .map_err(|e| invalid(e.to_string()))?;
         let plan = scene.plan();
         // Walls, then the openings cut through them.
         for (key, paint) in [("walls", b'#'), ("doors", b'.')] {
             let Some(value) = doc.get(key) else { continue };
-            let items = value.as_array().ok_or_else(|| invalid(format!("scene {key} is a list of [x0,y0,x1,y1]")))?;
+            let items = value
+                .as_array()
+                .ok_or_else(|| invalid(format!("scene {key} is a list of [x0,y0,x1,y1]")))?;
             for item in items {
                 let r = scene_features::rect(plan, Some(item), key)?;
-                let index = |v: f64, n: usize| ((v / plan.cell).floor().max(0.0) as usize).min(n - 1);
+                let index =
+                    |v: f64, n: usize| ((v / plan.cell).floor().max(0.0) as usize).min(n - 1);
                 for y in index(r[1], plan.height)..=index(r[3], plan.height) {
                     for x in index(r[0], plan.width)..=index(r[2], plan.width) {
-                        let border = x == 0 || y == 0 || x + 1 == plan.width || y + 1 == plan.height;
+                        let border =
+                            x == 0 || y == 0 || x + 1 == plan.width || y + 1 == plan.height;
                         if paint == b'.' && border {
                             return Err(invalid("scene doors: the outer border cannot be opened"));
                         }
@@ -181,7 +269,11 @@ impl Scene {
     }
 
     pub fn plan(&self) -> Plan {
-        Plan { width: self.width, height: self.height, cell: self.cell }
+        Plan {
+            width: self.width,
+            height: self.height,
+            cell: self.cell,
+        }
     }
 
     /// The scene as structured data, with the legend of its members.
@@ -191,7 +283,8 @@ impl Scene {
         } else {
             "A description in the form scene_register takes. The built-in scene's mesh is more detailed: legs, overhangs and strips are bounding shapes of its parts, outlines are to the grid's cells and parts inside a soft body are left out, so registering this gives an approximation."
         };
-        json!({"id":self.id,"legend":scene_features::LEGEND,"note":note,"scene":self.form}).to_string()
+        json!({"id":self.id,"legend":scene_features::LEGEND,"note":note,"scene":self.form})
+            .to_string()
     }
 
     /// Write the scene under `dir` and return the file the engine opens.
@@ -216,7 +309,11 @@ impl Scene {
             self.id, self.description, k as f64 * self.cell
         );
         if !self.marks.is_empty() {
-            out.push_str(&format!("{}. Details: resource sweepersim://scene/{}.json\n", scene_features::MARKS, self.id));
+            out.push_str(&format!(
+                "{}. Details: resource sweepersim://scene/{}.json\n",
+                scene_features::MARKS,
+                self.id
+            ));
         }
         let mark = |x0: usize, y0: usize, p: [f64; 3]| {
             let (i, j) = ((p[0] / self.cell) as usize, (p[1] / self.cell) as usize);
@@ -226,8 +323,9 @@ impl Scene {
             let y0 = row * k;
             for col in 0..self.width.div_ceil(k) {
                 let x0 = col * k;
-                let cells = (y0..(y0 + k).min(self.height))
-                    .flat_map(|y| (x0..(x0 + k).min(self.width)).map(move |x| self.grid[y * self.width + x]));
+                let cells = (y0..(y0 + k).min(self.height)).flat_map(|y| {
+                    (x0..(x0 + k).min(self.width)).map(move |x| self.grid[y * self.width + x])
+                });
                 let mut c = '?';
                 for cell in cells {
                     if cell == b'#' {
@@ -239,10 +337,17 @@ impl Scene {
                     }
                 }
                 let size = k as f64 * self.cell;
-                let middle = [(x0 as f64 * self.cell) + size / 2.0, (y0 as f64 * self.cell) + size / 2.0];
+                let middle = [
+                    (x0 as f64 * self.cell) + size / 2.0,
+                    (y0 as f64 * self.cell) + size / 2.0,
+                ];
                 // Later marks win; thin things count if they touch the character.
                 for (symbol, area) in &self.marks {
-                    let reach = if matches!(symbol, 'o' | '=') { size / 2.0 } else { 0.0 };
+                    let reach = if matches!(symbol, 'o' | '=') {
+                        size / 2.0
+                    } else {
+                        0.0
+                    };
                     if area.holds(middle, reach) && (c != '#' || *symbol == 'o') && c != '?' {
                         c = *symbol;
                     }

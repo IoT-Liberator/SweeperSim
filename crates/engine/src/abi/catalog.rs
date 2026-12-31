@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robots as JSON, for the apps.
 
-use sweepersim_error::Error;
 use super::{answer, WriteFn, FAILED};
-use crate::host::{EngineHost, HostSettings};
 use crate::description::ImageKind;
+use crate::host::{EngineHost, HostSettings};
 use crate::session::{Geometry, RangerKind, RobotCommand, RobotDescriptor, SessionHost};
 use serde_json::{json, Value};
 use std::{
     ffi::{c_char, c_int, c_void, CStr},
     path::PathBuf,
 };
+use sweepersim_error::Error;
 
 /// Every built-in robot, then those of the description files in `extra_json`
 /// (a JSON array of paths or `--robot` values; null for none), passed to `out`
@@ -38,11 +38,15 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
                 return Ok(Vec::new());
             }
             // SAFETY: not null, and NUL-terminated by the caller's promise.
-            let text = unsafe { CStr::from_ptr(json) }.to_str().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+            let text = unsafe { CStr::from_ptr(json) }
+                .to_str()
+                .map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
             serde_json::from_str(text).map_err(|e| Error::refused(e.to_string()).caused_by(e))
         };
         let extra = paths(extra_json)?;
-        let robots = EngineHost::new(HostSettings::default()).catalog(&extra).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+        let robots = EngineHost::new(HostSettings::default())
+            .catalog(&extra)
+            .map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
         let examples = crate::host::read_firmware(&paths(examples_json)?);
         let robots: Vec<Value> = robots.iter().map(|r| robot(r, &examples)).collect();
         Ok(json!({"version": 1, "robots": robots}).to_string())
@@ -52,26 +56,33 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
 }
 
 fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Value {
-    let offered: serde_json::Map<String, Value> = crate::host::offered_firmware(&r.model.sdf.to_string_lossy(), examples)
-        .into_iter()
-        .map(|(slot, file)| (slot, Value::from(file.to_string_lossy())))
-        .collect();
+    let offered: serde_json::Map<String, Value> =
+        crate::host::offered_firmware(&r.model.sdf.to_string_lossy(), examples)
+            .into_iter()
+            .map(|(slot, file)| (slot, Value::from(file.to_string_lossy())))
+            .collect();
     let processors: Vec<Value> = r.processors.iter()
         .map(|p| json!({"slot": p.slot.0, "role": p.role, "chip": p.chip, "core": p.core, "linux": p.linux,
             "images": p.images.iter().map(|i| json!({"files": i.files, "warning": i.warning.as_ref().map(|w| w.text()),
                 "map_saving": i.map_saving, "robot_map": i.robot_map, "console_input": i.console_input}))
                 .collect::<Vec<_>>()}))
         .collect();
-    let choices: Vec<serde_json::Map<String, Value>> = r.choices.iter().map(|set| {
-        set.iter().map(|(slot, kind)| {
-            let kind = match kind {
-                ImageKind::Image => "image",
-                ImageKind::RegisterLibrary => "register_library",
-                ImageKind::FirmwareLibrary => "firmware_library",
-            };
-            (slot.0.clone(), Value::from(kind))
-        }).collect()
-    }).collect();
+    let choices: Vec<serde_json::Map<String, Value>> = r
+        .choices
+        .iter()
+        .map(|set| {
+            set.iter()
+                .map(|(slot, kind)| {
+                    let kind = match kind {
+                        ImageKind::Image => "image",
+                        ImageKind::RegisterLibrary => "register_library",
+                        ImageKind::FirmwareLibrary => "firmware_library",
+                    };
+                    (slot.0.clone(), Value::from(kind))
+                })
+                .collect()
+        })
+        .collect();
     let removable: Vec<Value> = r.removable.iter()
         .map(|&(part, fitted)| json!({"id": part.id(), "fitted": fitted, "libraries": part.read_by_libraries()}))
         .collect();
@@ -82,7 +93,10 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
 
 /// Commands as the apps list them, each with the key of its title.
 pub(super) fn commands(commands: &[RobotCommand]) -> Vec<Value> {
-    commands.iter().map(|c| json!({"id": c.id, "title": c.title.code()})).collect()
+    commands
+        .iter()
+        .map(|c| json!({"id": c.id, "title": c.title.code()}))
+        .collect()
 }
 
 fn geometry(g: &Geometry) -> Value {

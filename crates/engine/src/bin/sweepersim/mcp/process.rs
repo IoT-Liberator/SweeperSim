@@ -6,7 +6,6 @@ use super::fail::Fail;
 use super::workspace::TempDir;
 use crate::record::Record;
 use serde_json::{json, Value};
-use sweepersim_engine::host::LIBRARY_LOAD_LIMIT;
 use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -14,6 +13,7 @@ use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError},
     time::{Duration, Instant},
 };
+use sweepersim_engine::host::LIBRARY_LOAD_LIMIT;
 
 /// Strings that must not reach a client, with their replacements.
 #[derive(Clone, Default)]
@@ -28,7 +28,11 @@ impl Scrub {
             if rooted(location) {
                 let (path, rest) = location.split_at(location.find('\n').unwrap_or(location.len()));
                 let name = path.rsplit(['/', '\\']).next().unwrap_or("");
-                return format!("{}panicked at <path>/{name}{}", self.replace(head), self.replace(rest));
+                return format!(
+                    "{}panicked at <path>/{name}{}",
+                    self.replace(head),
+                    self.replace(rest)
+                );
             }
         }
         self.replace(text)
@@ -54,8 +58,14 @@ impl Scrub {
         let mut text = self.replace(text);
         // The loader lists every place it searched; its first reason is enough.
         if let (Some(at), Some(end)) = (text.find("dlopen("), text.find("tried: ")) {
-            let reason = text[end..].split_once('(').and_then(|(_, r)| r.split_once(')')).map_or("unknown reason", |r| r.0);
-            text = format!("{}the dynamic loader rejected the file: {reason}", &text[..at]);
+            let reason = text[end..]
+                .split_once('(')
+                .and_then(|(_, r)| r.split_once(')'))
+                .map_or("unknown reason", |r| r.0);
+            text = format!(
+                "{}the dynamic loader rejected the file: {reason}",
+                &text[..at]
+            );
         }
         let mut out = String::new();
         let (mut done, mut before) = (0, None);
@@ -66,7 +76,8 @@ impl Scrub {
                     let end = rest.find(|c: char| c.is_whitespace() || "'\"),`".contains(c));
                     let token = &rest[..end.unwrap_or(rest.len())];
                     // A lone `/name` is a device or a unit, not a file of this computer.
-                    if rooted(token) && (!token.starts_with('/') || token.matches('/').count() > 1) {
+                    if rooted(token) && (!token.starts_with('/') || token.matches('/').count() > 1)
+                    {
                         out.push_str("<path>");
                         if token.ends_with(':') {
                             out.push(':');
@@ -87,8 +98,11 @@ impl Scrub {
 
 /// Whether `text` starts like an absolute path: `/`, a drive, or a share.
 fn rooted(text: &str) -> bool {
-    let drive = matches!(text.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
-    let share = text.strip_prefix(r"\\").is_some_and(|share| share.contains('\\'));
+    let drive =
+        matches!(text.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    let share = text
+        .strip_prefix(r"\\")
+        .is_some_and(|share| share.contains('\\'));
     text.starts_with('/') || drive || share
 }
 
@@ -119,7 +133,12 @@ pub struct Process {
 
 impl Process {
     /// Start a worker in `dir` and hand it `init`.
-    pub fn spawn(dir: TempDir, mut init: Value, scrub: Scrub, limit: Duration) -> Result<Self, Fail> {
+    pub fn spawn(
+        dir: TempDir,
+        mut init: Value,
+        scrub: Scrub,
+        limit: Duration,
+    ) -> Result<Self, Fail> {
         let failed = || Fail::new("backend_failure", "Cannot start the worker process.");
         let console = dir.0.join("console.log");
         let file = std::fs::File::create(&console).map_err(|_| failed())?;
@@ -132,7 +151,12 @@ impl Process {
                 command.env(key, value);
             }
         }
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(file)).spawn().map_err(|_| failed())?;
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(file))
+            .spawn()
+            .map_err(|_| failed())?;
         let stdout = child.stdout.take().ok_or_else(failed)?;
         let (tx, messages) = mpsc::channel();
         std::thread::spawn(move || {
@@ -148,7 +172,18 @@ impl Process {
         });
         let stdin = child.stdin.take();
         let progress = (Instant::now(), 0);
-        let mut process = Self { child, stdin, messages, console, console_sent: 0, scrub, limit, allowed: limit, progress, _dir: dir };
+        let mut process = Self {
+            child,
+            stdin,
+            messages,
+            console,
+            console_sent: 0,
+            scrub,
+            limit,
+            allowed: limit,
+            progress,
+            _dir: dir,
+        };
         process.send(&init);
         Ok(process)
     }
@@ -164,7 +199,11 @@ impl Process {
             self.progress.0 = Instant::now();
             // The libraries are loaded at the start, which the engine gives its
             // own limit and its own sentence.
-            let loading = if command["op"] == "start" { LIBRARY_LOAD_LIMIT } else { Duration::ZERO };
+            let loading = if command["op"] == "start" {
+                LIBRARY_LOAD_LIMIT
+            } else {
+                Duration::ZERO
+            };
             self.allowed = self.limit + loading;
         }
         if let Some(stdin) = &mut self.stdin {
@@ -213,7 +252,11 @@ impl Process {
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     // The watchdog of a run nobody is waiting on.
-                    return if self.progress.0.elapsed() > self.allowed { Err(self.hung(record)) } else { Ok(None) };
+                    return if self.progress.0.elapsed() > self.allowed {
+                        Err(self.hung(record))
+                    } else {
+                        Ok(None)
+                    };
                 }
                 Err(mpsc::TryRecvError::Disconnected) => return Err(self.died(record)),
             }
@@ -222,7 +265,11 @@ impl Process {
 
     /// Wait for the reply of the command in progress. `tick` runs a few times
     /// a second and may ask for a pause.
-    pub fn wait(&mut self, record: &mut Record, tick: &mut dyn FnMut(&Record) -> bool) -> Result<Value, Fail> {
+    pub fn wait(
+        &mut self,
+        record: &mut Record,
+        tick: &mut dyn FnMut(&Record) -> bool,
+    ) -> Result<Value, Fail> {
         let mut paused = false;
         let mut ticked = Instant::now();
         loop {
@@ -261,17 +308,34 @@ impl Process {
             self.console_sent = end;
         }
         let scrub = self.scrub.clone();
-        record.console(record.t_ns as f64 / 1e6, &String::from_utf8_lossy(&bytes), &|t| scrub.known(t));
+        record.console(
+            record.t_ns as f64 / 1e6,
+            &String::from_utf8_lossy(&bytes),
+            &|t| scrub.known(t),
+        );
         record.finish_console(&|t| scrub.known(t));
     }
 
-    fn crash(&mut self, record: &mut Record, code: &'static str, message: String, mut details: Value) -> Fail {
+    fn crash(
+        &mut self,
+        record: &mut Record,
+        code: &'static str,
+        message: String,
+        mut details: Value,
+    ) -> Fail {
         self.rest_of_console(record);
         // The panic message may lie above a long tail: keep it in view.
         let from = record.lines.len().saturating_sub(16);
-        let panic = record.lines[..from].iter().position(|(_, l)| l.contains("panicked at"));
-        let above = panic.into_iter().flat_map(|i| record.lines[i..from].iter().take(4));
-        let tail: Vec<&str> = above.chain(&record.lines[from..]).map(|(_, l)| &l[..floor(l, 400)]).collect();
+        let panic = record.lines[..from]
+            .iter()
+            .position(|(_, l)| l.contains("panicked at"));
+        let above = panic
+            .into_iter()
+            .flat_map(|i| record.lines[i..from].iter().take(4));
+        let tail: Vec<&str> = above
+            .chain(&record.lines[from..])
+            .map(|(_, l)| &l[..floor(l, 400)])
+            .collect();
         details["last_committed_ns"] = json!(record.t_ns.to_string());
         details["console_tail"] = json!(tail);
         let hint = if code == "firmware_hung" {
@@ -300,10 +364,15 @@ impl Process {
             Some(10) => "signal SIGBUS".to_owned(),
             Some(11) => "signal SIGSEGV".to_owned(),
             Some(n) => format!("signal {n}"),
-            None => format!("exit status {}", status.and_then(|s| s.code()).unwrap_or(-1)),
+            None => format!(
+                "exit status {}",
+                status.and_then(|s| s.code()).unwrap_or(-1)
+            ),
         };
         let at = record.t_ns as f64 / 1e9;
-        let message = format!("The process running the firmware ended ({cause}) after {at:.3} s of virtual time.");
+        let message = format!(
+            "The process running the firmware ended ({cause}) after {at:.3} s of virtual time."
+        );
         self.crash(record, "firmware_crashed", message, json!({"cause":cause}))
     }
 
@@ -343,18 +412,31 @@ mod tests {
     fn a_path_of_this_computer_does_not_reach_a_client() {
         let scrub = Scrub::default();
         for (said, told) in [
-            ("cannot read /home/a/fw.so: gone", "cannot read <path>: gone"),
-            (r"cannot read C:\Users\a\fw.dll: gone", "cannot read <path>: gone"),
+            (
+                "cannot read /home/a/fw.so: gone",
+                "cannot read <path>: gone",
+            ),
+            (
+                r"cannot read C:\Users\a\fw.dll: gone",
+                "cannot read <path>: gone",
+            ),
             ("cannot read c:/Users/a/fw.dll", "cannot read <path>"),
             (r"open '\\server\share\fw.dll'", "open '<path>'"),
             (r"open (\\?\D:\a\fw.dll)", "open (<path>)"),
             (r"file=C:\a/b\fw.rs:12:5:", "file=<path>:"),
             // Not paths.
-            ("1 m/s at /dev, a\\b, e:g, see sweepersim:x", "1 m/s at /dev, a\\b, e:g, see sweepersim:x"),
+            (
+                "1 m/s at /dev, a\\b, e:g, see sweepersim:x",
+                "1 m/s at /dev, a\\b, e:g, see sweepersim:x",
+            ),
         ] {
             assert_eq!(scrub.error(said), told);
         }
-        for location in ["/home/a b/src/fw.rs", r"C:\a b\src/fw.rs", r"\\?\C:\a\fw.rs"] {
+        for location in [
+            "/home/a b/src/fw.rs",
+            r"C:\a b\src/fw.rs",
+            r"\\?\C:\a\fw.rs",
+        ] {
             assert_eq!(
                 scrub.known(&format!("panicked at {location}:7:3:\nplanned / panic")),
                 "panicked at <path>/fw.rs:7:3:\nplanned / panic"

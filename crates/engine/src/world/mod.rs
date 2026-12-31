@@ -19,10 +19,10 @@ pub(crate) use stepped::Timed;
 
 use crate::session::Removable;
 use crate::{
+    description::Robot,
     dock::Charging,
     observe::{latest_io, readouts::Readouts},
     physics::{self, ImuSample, PhysicsHandle, Reply, Request},
-    description::Robot,
     scene::geometry_files::GroundSpec,
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
 };
@@ -108,7 +108,8 @@ impl Surveyed {
     /// The robot's body, at the room's origin of its own frame, overlaps
     /// nothing.
     pub(crate) fn has_place_for(&self, robot: &Robot) -> bool {
-        self.scan.can_place_for(robot.shell([0.0; 3]), robot.radius, &robot.model)
+        self.scan
+            .can_place_for(robot.shell([0.0; 3]), robot.radius, &robot.model)
     }
 }
 
@@ -210,12 +211,17 @@ impl World {
     pub(crate) fn due(&self) -> Due {
         let charging = self.charging.as_ref();
         let body = self.body.as_ref();
-        let physics = body.and_then(|b| b.next)
+        let physics = body
+            .and_then(|b| b.next)
             .into_iter()
             .chain(body.and_then(|b| b.pending.front()).map(|e| e.tick))
             .chain(self.ahead.front().map(|e| e.tick))
             .chain(charging.and_then(|c| c.ir.next))
-            .chain(charging.filter(|_| body.is_none()).map(Charging::next_sample))
+            .chain(
+                charging
+                    .filter(|_| body.is_none())
+                    .map(Charging::next_sample),
+            )
             .min();
         let never = |tick: Option<u64>| tick.unwrap_or(u64::MAX);
         Due {
@@ -231,7 +237,11 @@ impl World {
         let mut changes = Vec::new();
         if self.body.is_some() {
             self.advance(now, out, &mut changes);
-        } else if self.charging.as_ref().is_some_and(|c| now >= c.next_sample()) {
+        } else if self
+            .charging
+            .as_ref()
+            .is_some_and(|c| now >= c.next_sample())
+        {
             self.integrate_charging(now, 0., out, &mut changes);
         }
         // A physical edge of the cap applies before a press that expires with it.
@@ -248,11 +258,22 @@ impl World {
 
     /// The sense circuits can be connected between physics boundaries: the
     /// drive levels of `now` are at the inputs before the first conversion.
-    fn connect_motors(&self, now: u64, out: &dyn Outputs, changes: &mut Readings) -> motors::Feedback {
+    fn connect_motors(
+        &self,
+        now: u64,
+        out: &dyn Outputs,
+        changes: &mut Readings,
+    ) -> motors::Feedback {
         let mut feedback = motors::Feedback::new(self.robot.clone(), now);
         if self.robot.motor_feedback.is_some() {
             changes.push(Change::Tach(false));
-            sample_motors(&mut feedback, out, out.wheels(), motors::Load::default(), changes);
+            sample_motors(
+                &mut feedback,
+                out,
+                out.wheels(),
+                motors::Load::default(),
+                changes,
+            );
         }
         feedback
     }
@@ -261,7 +282,11 @@ impl World {
     pub(crate) fn start(&mut self, now: u64, out: &dyn Outputs) -> Readings {
         if self.physics.is_none() {
             let readouts = self.readouts.get_or_insert_default().clone();
-            self.physics = Some(PhysicsHandle::with_robot(self.robot.clone(), readouts, self.standalone));
+            self.physics = Some(PhysicsHandle::with_robot(
+                self.robot.clone(),
+                readouts,
+                self.standalone,
+            ));
         }
         let mut changes = Vec::new();
         self.motors = self.connect_motors(now, out, &mut changes);
@@ -282,7 +307,12 @@ impl World {
             self.motors.rotor_speed = rotor_speed;
             body.take_over(old);
             let parts = Removable::ALL.map(|part| self.switches.part_state(part));
-            changes.extend(parts.into_iter().filter(|c| c.asserted).map(Change::Contact));
+            changes.extend(
+                parts
+                    .into_iter()
+                    .filter(|c| c.asserted)
+                    .map(Change::Contact),
+            );
             if self.switches.cap() {
                 changes.push(Change::Contact(self.switches.cap_state()));
             }
@@ -313,16 +343,27 @@ impl World {
             yaw,
         ];
         let robot = &self.robot;
-        let scan = lidar::Lidar::new(room.width, room.height, room.cell, room.grid, transform, now, pose)?
-            .with_sensor(robot.scanner())
-            .with_ground_for(room.ground, robot)?;
+        let scan = lidar::Lidar::new(
+            room.width,
+            room.height,
+            room.cell,
+            room.grid,
+            transform,
+            now,
+            pose,
+        )?
+        .with_sensor(robot.scanner())
+        .with_ground_for(room.ground, robot)?;
         // In a room with a mesh the body needs space where the scene puts it.
         if (scan.dock.is_some() || scan.mesh_frame().is_some() || !scan.furnishings.is_empty())
             && !scan.can_place_for(robot.shell(pose), robot.radius, &robot.model)
         {
             return Err(Error::fault("scene start overlaps obstacle or boundary"));
         }
-        Ok(Surveyed { scan, edge: room.edge })
+        Ok(Surveyed {
+            scan,
+            edge: room.edge,
+        })
     }
 
     /// Move the moving body into a surveyed room.
@@ -330,12 +371,19 @@ impl World {
         let mut changes = Vec::new();
         let body = self.body.as_mut().expect("a body that moves");
         body.pending.retain(|e| {
-            !matches!(e.signal, physics::Signal::Dock { .. } | physics::Signal::DockIr { .. })
+            !matches!(
+                e.signal,
+                physics::Signal::Dock { .. } | physics::Signal::DockIr { .. }
+            )
         });
         let load = self.motors.load_ma;
         body.edge = room.edge;
         self.integrate_charging(now, load, out, &mut changes);
-        if self.charging.as_mut().is_some_and(|c| c.place(room.scan.dock.as_ref())) {
+        if self
+            .charging
+            .as_mut()
+            .is_some_and(|c| c.place(room.scan.dock.as_ref()))
+        {
             self.idle_receivers(&mut changes);
         }
         self.integrate_charging(now, load, out, &mut changes);
@@ -348,7 +396,9 @@ impl World {
         }
         // The new room may change what the sensors see right now.
         match physics.send(Request::ContactUpdate(now)) {
-            Reply::ContactUpdate(events) => self.body.as_mut().expect("a moving body").queue(events),
+            Reply::ContactUpdate(events) => {
+                self.body.as_mut().expect("a moving body").queue(events)
+            }
             _ => unreachable!(),
         }
         self.room = true;
@@ -383,7 +433,10 @@ impl World {
     /// robot without one; none for a description without a wheel motor model.
     fn supply_v(&self) -> Option<f64> {
         let terminal = self.charging.as_ref().map(|c| c.battery.terminal_v);
-        self.robot.model.wheel_motor.map(|motor| terminal.unwrap_or(motor.reference_v))
+        self.robot
+            .model
+            .wheel_motor
+            .map(|motor| terminal.unwrap_or(motor.reference_v))
     }
 
     /// The motor rail of a span driven with `duty`. A pulse that just ended
@@ -398,8 +451,16 @@ impl World {
     }
 
     /// Bring the charging side to `now`, under the motors' load.
-    pub(crate) fn integrate_charging(&mut self, now: u64, load_ma: f64, out: &dyn Outputs, changes: &mut Readings) {
-        let Some(charging) = &mut self.charging else { return };
+    pub(crate) fn integrate_charging(
+        &mut self,
+        now: u64,
+        load_ma: f64,
+        out: &dyn Outputs,
+        changes: &mut Readings,
+    ) {
+        let Some(charging) = &mut self.charging else {
+            return;
+        };
         let (limits, supply_on) = out.charger();
         let contact = charging.sample(now, load_ma, limits, supply_on);
         changes.push(Change::Supply { contact });
@@ -416,11 +477,20 @@ impl World {
     }
 
     /// Put a removable part on or take it off, at this exact tick.
-    pub(crate) fn fit(&mut self, now: u64, part: Removable, fitted: bool, out: &dyn Outputs) -> Readings {
+    pub(crate) fn fit(
+        &mut self,
+        now: u64,
+        part: Removable,
+        fitted: bool,
+        out: &dyn Outputs,
+    ) -> Readings {
         let mut changes = Vec::new();
         match &mut self.body {
             Some(body) => {
-                body.queue([physics::Event { tick: now, signal: physics::Signal::Part { part, fitted } }]);
+                body.queue([physics::Event {
+                    tick: now,
+                    signal: physics::Signal::Part { part, fitted },
+                }]);
                 self.deliver(now, out, &mut changes);
             }
             None => changes.push(Change::Contact(self.switches.fit(part, fitted))),
@@ -430,18 +500,30 @@ impl World {
 
     /// Hold the scanner's cap contact closed for `ms`.
     pub(crate) fn press_cap(&mut self, now: u64, ms: u64) -> Readings {
-        self.switches.press(now, ms).map(Change::Contact).into_iter().collect()
+        self.switches
+            .press(now, ms)
+            .map(Change::Contact)
+            .into_iter()
+            .collect()
     }
 
     /// End a timed press of the cap now.
     pub(crate) fn release_cap(&mut self, now: u64) -> Readings {
         self.switches.release_at = Some(now);
-        self.switches.advance(now).into_iter().map(Change::Contact).collect()
+        self.switches
+            .advance(now)
+            .into_iter()
+            .map(Change::Contact)
+            .collect()
     }
 
     /// Hold panel key `index` for `ms`.
     pub(crate) fn press_key(&mut self, index: usize, now: u64, ms: u64) -> Readings {
-        self.switches.press_key(index, now, ms).map(Change::Contact).into_iter().collect()
+        self.switches
+            .press_key(index, now, ms)
+            .map(Change::Contact)
+            .into_iter()
+            .collect()
     }
 
     /// Something physical: a fault or a hand. Switches are set through their own
@@ -454,7 +536,10 @@ impl World {
 
     /// The noise of a session's seed, from now on.
     pub(crate) fn reseed(&mut self, seed: u64) {
-        self.physics.as_ref().expect("an open world").send(Request::Reseed(seed));
+        self.physics
+            .as_ref()
+            .expect("an open world")
+            .send(Request::Reseed(seed));
     }
 
     /// The scanner's turntable from `now` on.
@@ -469,9 +554,21 @@ impl World {
 
     /// Bring the scanner to `at` and take what changed since the last look: the
     /// axle pose in the room, its height, roll and pitch, and the new rays.
-    pub(crate) fn observe(&mut self, at: u64) -> (Option<[f64; 3]>, Option<[f64; 3]>, Vec<lidar::Ray>) {
-        match self.physics.as_ref().expect("a moving body").send(Request::Observe(at)) {
-            Reply::Observation { pose, z_roll_pitch, rays } => (pose, z_roll_pitch, rays),
+    pub(crate) fn observe(
+        &mut self,
+        at: u64,
+    ) -> (Option<[f64; 3]>, Option<[f64; 3]>, Vec<lidar::Ray>) {
+        match self
+            .physics
+            .as_ref()
+            .expect("a moving body")
+            .send(Request::Observe(at))
+        {
+            Reply::Observation {
+                pose,
+                z_roll_pitch,
+                rays,
+            } => (pose, z_roll_pitch, rays),
             _ => unreachable!(),
         }
     }
@@ -486,7 +583,12 @@ impl World {
     /// Everything the moving body shows at `at`, inside the span under way.
     pub(crate) fn snapshot(&mut self, at: u64) -> physics::Snapshot {
         let body = self.body.as_mut().expect("a moving body");
-        match self.physics.as_ref().expect("a moving body").send(Request::LidarFlushSnapshot(at)) {
+        match self
+            .physics
+            .as_ref()
+            .expect("a moving body")
+            .send(Request::LidarFlushSnapshot(at))
+        {
             Reply::Snapshot(snap) => {
                 body.observe(&snap);
                 snap
@@ -497,7 +599,10 @@ impl World {
 
     /// Keep the physics thread's samples for a recording.
     pub(crate) fn record(&mut self) {
-        self.physics.as_ref().expect("a moving body").send(Request::Record);
+        self.physics
+            .as_ref()
+            .expect("a moving body")
+            .send(Request::Record);
     }
 
     /// One IMU sample of the current span.
@@ -517,16 +622,25 @@ impl World {
     pub(crate) fn take_captured(&mut self) -> Option<Box<physics::Captured>> {
         self.body.as_mut()?.captured.take()
     }
-
 }
 
 /// The motors' sense with the wheels at `wheels` and the other outputs as they
 /// stand.
 fn sample_motors(
-    feedback: &mut motors::Feedback, out: &dyn Outputs, wheels: [f64; 2], load: motors::Load, changes: &mut Readings,
+    feedback: &mut motors::Feedback,
+    out: &dyn Outputs,
+    wheels: [f64; 2],
+    load: motors::Load,
+    changes: &mut Readings,
 ) {
-    let drive = motors::Drive { wheels, cleaning: out.cleaning(), fan_powered: out.fan_powered() };
-    let Some(sampled) = feedback.sample(&drive, &load) else { return };
+    let drive = motors::Drive {
+        wheels,
+        cleaning: out.cleaning(),
+        fan_powered: out.fan_powered(),
+    };
+    let Some(sampled) = feedback.sample(&drive, &load) else {
+        return;
+    };
     changes.push(Change::MotorSense(sampled.sense));
     changes.extend(sampled.tach.map(Change::Tach));
 }

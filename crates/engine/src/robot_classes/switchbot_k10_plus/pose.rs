@@ -55,7 +55,8 @@ fn parse(ram: &Ram, at: u64) -> Option<Pose> {
     }
     let pose = [word(4)?, word(5)?, word(6)?].map(|v| f64::from(f32::from_bits(v)));
     let [x, y, heading] = pose;
-    let inside = x.abs() <= f64::from(metres) && y.abs() <= f64::from(metres) && heading.abs() <= PI + 0.01;
+    let inside =
+        x.abs() <= f64::from(metres) && y.abs() <= f64::from(metres) && heading.abs() <= PI + 0.01;
     inside.then_some(pose)
 }
 
@@ -65,7 +66,10 @@ fn search(ram: &Ram) -> Vec<u64> {
     for (index, pair) in ram.windows(2).enumerate() {
         let (first, second) = (pair[0].load(Relaxed), pair[1].load(Relaxed));
         // The two sides are looked at first: almost nothing passes them.
-        for (at, sides_alike) in [(0, first as u32 == (first >> 32) as u32), (4, (first >> 32) as u32 == second as u32)] {
+        for (at, sides_alike) in [
+            (0, first as u32 == (first >> 32) as u32),
+            (4, (first >> 32) as u32 == second as u32),
+        ] {
             let at = index as u64 * 8 + at;
             if sides_alike && found.len() < MOST && parse(ram, at).is_some() {
                 found.push(at);
@@ -119,7 +123,11 @@ impl Finder {
             self.at = Some(first);
         }
         let pose = twice(ram, self.at?)?;
-        self.unchanged = if self.last == Some(pose) { self.unchanged + 1 } else { 0 };
+        self.unchanged = if self.last == Some(pose) {
+            self.unchanged + 1
+        } else {
+            0
+        };
         self.last = Some(pose);
         Some(Some(pose))
     }
@@ -161,7 +169,9 @@ impl Track {
         if restarted {
             (self.told, self.path) = (None, Vec::new());
         }
-        let still = self.told.is_some_and(|told| way(told, believed) < STILL_M && turn(told[2], believed[2]).abs() < STILL_RAD);
+        let still = self.told.is_some_and(|told| {
+            way(told, believed) < STILL_M && turn(told[2], believed[2]).abs() < STILL_RAD
+        });
         let moved = (!still).then(|| {
             self.told = Some(believed);
             library_map::drive(&mut self.path, [believed[0], believed[1]]);
@@ -188,7 +198,10 @@ mod tests {
 
     fn describe(ram: &Ram, at: u64, side: f32, cells: u32, pose: [f32; 3]) {
         let [x, y, heading] = pose.map(f32::to_bits);
-        for (i, word) in [side.to_bits(), side.to_bits(), cells, cells, x, y, heading].into_iter().enumerate() {
+        for (i, word) in [side.to_bits(), side.to_bits(), cells, cells, x, y, heading]
+            .into_iter()
+            .enumerate()
+        {
             put(ram, at + i as u64 * 4, word);
         }
     }
@@ -258,10 +271,17 @@ mod tests {
     fn a_robot_that_drives_is_not_placed_anew() {
         let mut track = Track::default();
         for step in 0..20 {
-            let truth = [1.0 + f64::from(step) * 0.1, 1.0, 3.0 + f64::from(step) * 0.05];
+            let truth = [
+                1.0 + f64::from(step) * 0.1,
+                1.0,
+                3.0 + f64::from(step) * 0.05,
+            ];
             let told = track.take(believed(truth), truth);
             assert!(!told.restarted);
-            assert_eq!(told.moved.map(|(_, path)| path.len()), Some(step as usize + 1));
+            assert_eq!(
+                told.moved.map(|(_, path)| path.len()),
+                Some(step as usize + 1)
+            );
         }
         let truth = [2.9, 1.0, 3.95];
         assert!(track.take(believed(truth), truth).moved.is_none());
@@ -284,7 +304,10 @@ mod tests {
             track.take(believed(start), start);
             let step = track.take(believed_then, truth_then);
             assert!(step.restarted);
-            assert_eq!(step.moved.unwrap().1, [[believed_then[0], believed_then[1]]]);
+            assert_eq!(
+                step.moved.unwrap().1,
+                [[believed_then[0], believed_then[1]]]
+            );
         }
     }
 }

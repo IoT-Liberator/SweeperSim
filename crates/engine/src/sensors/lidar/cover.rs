@@ -30,10 +30,16 @@ impl Cover {
         // A combined measurement already includes both optical paths.
         if !self.fixed.is_empty() {
             return self.fixed.iter().any(|&(first, last)| {
-                if first <= last { (first..=last).contains(&bin) } else { bin >= first || bin <= last }
+                if first <= last {
+                    (first..=last).contains(&bin)
+                } else {
+                    bin >= first || bin <= last
+                }
             });
         }
-        if self.posts.is_empty() { return false; }
+        if self.posts.is_empty() {
+            return false;
+        }
         // In the rotating head frame TX points along +X. Its intersection
         // with the support circle is at y = TX.y on the positive half.
         let tx = sensor.lens_offset(0.);
@@ -41,15 +47,21 @@ impl Cover {
     }
 
     pub(super) fn returning(&self, bin: u64, sensor: &Sensor, spin: f64, distance: f64) -> bool {
-        if !self.fixed.is_empty() || self.posts.is_empty() { return false; }
-        let Some([x, y]) = self.receiver else { return false; };
+        if !self.fixed.is_empty() || self.posts.is_empty() {
+            return false;
+        }
+        let Some([x, y]) = self.receiver else {
+            return false;
+        };
         // Reverse the return path. P is the actual hit on the outgoing ray,
         // not an assumed far-field direction or a second range measurement.
         // Work in the head plane, before body tilt and the world's yaw.
         let [tx, ty] = sensor.lens_offset(0.);
         let (dx, dy) = (tx + distance - x, ty - y);
         let a = dx * dx + dy * dy;
-        if a == 0. { return false; }
+        if a == 0. {
+            return false;
+        }
         let b = x * dx + y * dy;
         let c = x * x + y * y - self.radius * self.radius;
         let t = ((b * b - a * c).sqrt() - b) / a;

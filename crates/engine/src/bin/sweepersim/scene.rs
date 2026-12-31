@@ -2,9 +2,9 @@
 //! A scene as a run is scored in it: its floor plan, start and station mark.
 //! `mcp` builds its own scenes and the ones a client registers on top.
 
-use sweepersim_error::Error;
 use serde_json::Value;
 use sweepersim_engine::derived::FloorPlan;
+use sweepersim_error::Error;
 
 /// The station of a scene that brings none.
 pub const DOCK: &str = include_str!("../../../../../robots/s50/dock.sdf");
@@ -48,7 +48,12 @@ impl Area {
     /// Whether `p` is inside, grown by `margin`.
     pub fn holds(&self, p: [f64; 2], margin: f64) -> bool {
         match *self {
-            Area::Rect([x0, y0, x1, y1]) => p[0] >= x0 - margin && p[0] <= x1 + margin && p[1] >= y0 - margin && p[1] <= y1 + margin,
+            Area::Rect([x0, y0, x1, y1]) => {
+                p[0] >= x0 - margin
+                    && p[0] <= x1 + margin
+                    && p[1] >= y0 - margin
+                    && p[1] <= y1 + margin
+            }
             Area::Turned(c, h, yaw) => {
                 let (s, k) = yaw.sin_cos();
                 let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
@@ -57,7 +62,8 @@ impl Area {
             Area::Disc(c, r) => (p[0] - c[0]).hypot(p[1] - c[1]) <= r + margin,
             Area::Strip(a, b, half) => {
                 let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
-                let t = (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
+                let t = (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey))
+                    .clamp(0.0, 1.0);
                 (a[0] + t * ex - p[0]).hypot(a[1] + t * ey - p[1]) <= half + margin
             }
         }
@@ -74,29 +80,70 @@ pub(crate) fn pose(value: &Value) -> Option<[f64; 3]> {
 impl Scene {
     /// The floor plan and start of a scene file, to evaluate a run in it.
     pub fn from_file(path: &std::path::Path) -> Result<Scene, Error> {
-        let text = std::fs::read_to_string(path).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
-        let doc: Value = serde_json::from_str(&text).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+        let doc: Value =
+            serde_json::from_str(&text).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
         Self::from_json("file", "", "client", &doc)
     }
 
-    pub(crate) fn from_json(id: &str, description: &str, class: &'static str, doc: &Value) -> Result<Scene, Error> {
-        let size = |k: &str| doc[k].as_u64().filter(|v| (1..=2000).contains(v)).ok_or_else(|| Error::refused(format!("scene {k} must be 1..2000")));
+    pub(crate) fn from_json(
+        id: &str,
+        description: &str,
+        class: &'static str,
+        doc: &Value,
+    ) -> Result<Scene, Error> {
+        let size = |k: &str| {
+            doc[k]
+                .as_u64()
+                .filter(|v| (1..=2000).contains(v))
+                .ok_or_else(|| Error::refused(format!("scene {k} must be 1..2000")))
+        };
         let (width, height) = (size("width")? as usize, size("height")? as usize);
-        let cell = doc["cell"].as_f64().filter(|c| (0.01..=0.5).contains(c)).ok_or_else(|| Error::refused("scene cell must be 0.01..0.5 metres"))?;
+        let cell = doc["cell"]
+            .as_f64()
+            .filter(|c| (0.01..=0.5).contains(c))
+            .ok_or_else(|| Error::refused("scene cell must be 0.01..0.5 metres"))?;
         let grid = doc["grid"].as_str().unwrap_or("").as_bytes().to_vec();
-        if grid.len() != width * height || !grid.iter().all(|c| matches!(c, b'#' | b'?' | b'.' | b'A'..=b'J')) {
-            return Err(Error::refused("scene grid must hold width*height characters out of # ? . A-J, rows bottom-up"));
+        if grid.len() != width * height
+            || !grid
+                .iter()
+                .all(|c| matches!(c, b'#' | b'?' | b'.' | b'A'..=b'J'))
+        {
+            return Err(Error::refused(
+                "scene grid must hold width*height characters out of # ? . A-J, rows bottom-up",
+            ));
         }
-        let start = pose(&doc["dockApproach"]).ok_or_else(|| Error::refused("scene needs a start pose [x,y,yaw]"))?;
+        let start = pose(&doc["dockApproach"])
+            .ok_or_else(|| Error::refused("scene needs a start pose [x,y,yaw]"))?;
         // A scene may mark the station's place without standing a dock there.
         let dock = pose(&doc["dock"]);
-        Ok(Scene { id: id.into(), description: description.into(), class, width, height, cell, grid, start, dock, files: Vec::new(),
-            form: Value::Null, no_go: Vec::new(), marks: Vec::new() })
+        Ok(Scene {
+            id: id.into(),
+            description: description.into(),
+            class,
+            width,
+            height,
+            cell,
+            grid,
+            start,
+            dock,
+            files: Vec::new(),
+            form: Value::Null,
+            no_go: Vec::new(),
+            marks: Vec::new(),
+        })
     }
 
     /// The floor plan the run is evaluated against.
     pub fn floor(&self) -> FloorPlan<'_> {
-        FloorPlan { width: self.width, height: self.height, cell: self.cell, grid: &self.grid, no_go: &self.no_go }
+        FloorPlan {
+            width: self.width,
+            height: self.height,
+            cell: self.cell,
+            grid: &self.grid,
+            no_go: &self.no_go,
+        }
     }
 
     pub fn at(&self, x: f64, y: f64) -> u8 {
@@ -109,12 +156,16 @@ impl Scene {
 
     /// The scene's station mark, where a station stands there.
     pub fn station_at(&self) -> Option<[f64; 3]> {
-        self.dock.filter(|_| self.files.iter().any(|file| file.0 == "dock.sdf"))
+        self.dock
+            .filter(|_| self.files.iter().any(|file| file.0 == "dock.sdf"))
     }
 
     /// The description of the station that stands, or would stand, at the
     /// scene's mark.
     pub fn station(&self) -> &str {
-        self.files.iter().find(|file| file.0 == "dock.sdf").map_or(DOCK, |file| file.1.as_str())
+        self.files
+            .iter()
+            .find(|file| file.0 == "dock.sdf")
+            .map_or(DOCK, |file| file.1.as_str())
     }
 }

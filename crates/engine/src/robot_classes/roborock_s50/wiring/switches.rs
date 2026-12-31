@@ -4,11 +4,11 @@
 //! ready; the bumper switches read high when closed.
 
 use crate::{
-    processor::{Point, Processor, Reading, Value},
     description::Robot,
+    processor::{Point, Processor, Reading, Value},
     robot_classes::roborock_s50::wiring::pinout::Pinout,
+    sensors::switches_and_keys::{Contact, ContactState, SwitchesAndKeys},
     session::Removable,
-    sensors::switches_and_keys::{SwitchesAndKeys, ContactState, Contact},
 };
 
 fn set(chip: &mut dyn Processor, at: Point, high: bool) {
@@ -16,7 +16,11 @@ fn set(chip: &mut dyn Processor, at: Point, high: bool) {
 }
 
 /// Show these contacts at the inputs.
-pub(crate) fn apply(chip: &mut dyn Processor, pinout: &Pinout, changes: impl IntoIterator<Item = ContactState>) {
+pub(crate) fn apply(
+    chip: &mut dyn Processor,
+    pinout: &Pinout,
+    changes: impl IntoIterator<Item = ContactState>,
+) {
     for ContactState { contact, asserted } in changes {
         let (at, active_high) = match contact {
             // The board has no switch for a mop's parts.
@@ -33,7 +37,12 @@ pub(crate) fn apply(chip: &mut dyn Processor, pinout: &Pinout, changes: impl Int
 
 /// Explicit levels on every switch input and on the board revision straps,
 /// after power-up or a reset.
-pub(crate) fn restore(chip: &mut dyn Processor, pinout: &Pinout, robot: &Robot, keys: &SwitchesAndKeys) {
+pub(crate) fn restore(
+    chip: &mut dyn Processor,
+    pinout: &Pinout,
+    robot: &Robot,
+    keys: &SwitchesAndKeys,
+) {
     let mut all = keys.switches().into_iter();
     apply(chip, pinout, all.next()); // the cap
     drive_revision(chip, pinout, robot);
@@ -58,9 +67,9 @@ pub(crate) fn idle_keys(chip: &mut dyn Processor, pinout: &Pinout) {
 
 /// The pressed keys as their inputs show them: bit 0 Start.
 pub(crate) fn pressed_keys(chip: &dyn Processor, pinout: &Pinout) -> u8 {
-    pinout.keys.iter()
-        .enumerate()
-        .fold(0, |mask, (i, &at)| mask | u8::from(!chip.get(at).high()) << i)
+    pinout.keys.iter().enumerate().fold(0, |mask, (i, &at)| {
+        mask | u8::from(!chip.get(at).high()) << i
+    })
 }
 
 pub(crate) fn set_bumper(chip: &mut dyn Processor, pinout: &Pinout, side: usize, closed: bool) {
@@ -69,9 +78,9 @@ pub(crate) fn set_bumper(chip: &mut dyn Processor, pinout: &Pinout, side: usize,
 
 /// The closed bumper switches as their inputs show them: bit 0 left.
 pub(crate) fn bumpers(chip: &dyn Processor, pinout: &Pinout) -> u8 {
-    pinout.bumpers.iter()
-        .enumerate()
-        .fold(0, |mask, (i, &at)| mask | u8::from(chip.get(at).high()) << i)
+    pinout.bumpers.iter().enumerate().fold(0, |mask, (i, &at)| {
+        mask | u8::from(chip.get(at).high()) << i
+    })
 }
 
 #[cfg(test)]

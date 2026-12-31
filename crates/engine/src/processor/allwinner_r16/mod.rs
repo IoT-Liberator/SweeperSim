@@ -25,20 +25,23 @@ use super::worker_client::{Client, Start};
 use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
-use std::path::Path;
 use std::collections::BTreeMap;
+use std::path::Path;
 use sweepersim_chip_allwinner_r16::{
-    self as chip, compass, CIRCUIT_POINTS, SERIAL_POINTS, SERIAL_PORTS, SUPPLY_POINTS, WAITING_POINTS,
+    self as chip, compass, CIRCUIT_POINTS, SERIAL_POINTS, SERIAL_PORTS, SUPPLY_POINTS,
+    WAITING_POINTS,
 };
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::layout::{R16_RAM_BASE, R16_RAM_SIZE};
 use sweepersim_worker_link::proto::{
-    path, power, BoardStatus, QuantumReply, QuantumRequest, ShortValue, NOTIFY_DECISION, QUANTUM_SETS, TRACE_BUS,
-    TRACE_READS,
+    path, power, BoardStatus, QuantumReply, QuantumRequest, ShortValue, NOTIFY_DECISION,
+    QUANTUM_SETS, TRACE_BUS, TRACE_READS,
 };
-use sweepersim_worker_link::Profile;
-use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, BUS_READ, GUEST_POWER, PIN, TWI_ACK, UART_TX};
+use sweepersim_worker_link::ring::{
+    ARISC_OVERFLOW, ARISC_SERVICE, BUS_READ, GUEST_POWER, PIN, TWI_ACK, UART_TX,
+};
 use sweepersim_worker_link::Event;
+use sweepersim_worker_link::Profile;
 
 /// What a view of a board names of this chip, as `stm32f103::board_names` does.
 pub(crate) fn board_names(chip: &str) -> Option<(&'static str, String)> {
@@ -78,7 +81,10 @@ pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, Erro
 /// [`Processor::waiting`] answer from, beside the pins' reports.
 fn watched() -> Vec<u32> {
     let ports = (0..UARTS).flat_map(|n| [SERIAL_POINTS + n, WAITING_POINTS + n]);
-    ports.chain([PH0.0]).chain(SUPPLY_POINTS..SUPPLY_POINTS + 4).collect()
+    ports
+        .chain([PH0.0])
+        .chain(SUPPLY_POINTS..SUPPLY_POINTS + 4)
+        .collect()
 }
 
 /// The worker's program and what it runs on.
@@ -219,18 +225,40 @@ impl R16 {
             .map(|(at, circuit)| {
                 let part = compass::Compass::read(circuit)?;
                 // A part's point number follows its place in the wiring.
-                let field = ShortValue::new(CIRCUIT_POINTS + at as u32, &Value::Numbers(vec![0.0; 3]));
-                Ok(Wired { name: circuit.name.clone(), bus: part.bus, address: part.address, field })
+                let field =
+                    ShortValue::new(CIRCUIT_POINTS + at as u32, &Value::Numbers(vec![0.0; 3]));
+                Ok(Wired {
+                    name: circuit.name.clone(),
+                    bus: part.bus,
+                    address: part.address,
+                    field,
+                })
             })
             .collect::<Result<Vec<Wired>, Error>>()?;
         if compasses.len() > QUANTUM_SETS {
-            return Err(Error::fault(format!("a slice carries the fields of at most {QUANTUM_SETS} compasses")));
+            return Err(Error::fault(format!(
+                "a slice carries the fields of at most {QUANTUM_SETS} compasses"
+            )));
         }
-        Ok(Self { core, options, trace: false, compasses, driven: BTreeMap::new(), base: 0, slept: None, idle: false })
+        Ok(Self {
+            core,
+            options,
+            trace: false,
+            compasses,
+            driven: BTreeMap::new(),
+            base: 0,
+            slept: None,
+            idle: false,
+        })
     }
 
     /// The emulated chip, booting as `boot` says with `circuits` on its board.
-    pub(crate) fn emulated(worker: &WorkerConfig, boot: Boot, circuits: &[Circuit], options: Options) -> Result<Self, Error> {
+    pub(crate) fn emulated(
+        worker: &WorkerConfig,
+        boot: Boot,
+        circuits: &[Circuit],
+        options: Options,
+    ) -> Result<Self, Error> {
         let mut args: Vec<std::ffi::OsString> = vec![
             "--unicorn-library".into(),
             worker.unicorn_lib.clone().into(),
@@ -242,14 +270,25 @@ impl R16 {
         }
         let mut board = format!(
             "entry {:#x} {:#x} {:#x} {:#x}\nkernel {:#x} {:#x}\nbudget {}\n",
-            boot.pc, boot.r1, boot.r2, boot.cpsr, boot.kernel_offset, boot.kernel_len, boot.slice_budget,
+            boot.pc,
+            boot.r1,
+            boot.r2,
+            boot.cpsr,
+            boot.kernel_offset,
+            boot.kernel_len,
+            boot.slice_budget,
         );
         for circuit in circuits {
             board += &format!("{circuit}\n");
         }
         if let Some(image) = &worker.flash {
             let image = image.to_str().filter(|path| !path.contains('\n'));
-            board += &format!("flash {}\n", image.ok_or_else(|| Error::fault("the flash image's path is not one line of text"))?);
+            board += &format!(
+                "flash {}\n",
+                image.ok_or_else(|| Error::fault(
+                    "the flash image's path is not one line of text"
+                ))?
+            );
         }
         let start = Start {
             program: worker.program.clone(),
@@ -262,7 +301,11 @@ impl R16 {
     }
 
     /// The firmware library at `path` in the chip's place.
-    pub(crate) fn library(path: &Path, circuits: &[Circuit], options: Options) -> Result<Self, Error> {
+    pub(crate) fn library(
+        path: &Path,
+        circuits: &[Circuit],
+        options: Options,
+    ) -> Result<Self, Error> {
         // SAFETY: the user names this library as the processor to run.
         let library = unsafe { library::Library::load(path, circuits)? };
         Self::new(Box::new(library), options, circuits)
@@ -270,19 +313,36 @@ impl R16 {
 
     /// `program` in the chip's place, as a firmware library is.
     #[cfg(test)]
-    pub(crate) fn running(program: Box<dyn Program>, circuits: &[Circuit], options: Options) -> Result<Self, Error> {
-        Self::new(Box::new(library::Library::running(program, circuits)?), options, circuits)
+    pub(crate) fn running(
+        program: Box<dyn Program>,
+        circuits: &[Circuit],
+        options: Options,
+    ) -> Result<Self, Error> {
+        Self::new(
+            Box::new(library::Library::running(program, circuits)?),
+            options,
+            circuits,
+        )
     }
 
     /// A bare program where a kernel is loaded, 32 KiB into RAM, entered in
     /// supervisor mode.
     #[cfg(test)]
     pub(crate) fn program(
-        worker: std::path::PathBuf, unicorn_lib: std::path::PathBuf, shim_dir: std::path::PathBuf, program: Vec<u8>,
+        worker: std::path::PathBuf,
+        unicorn_lib: std::path::PathBuf,
+        shim_dir: std::path::PathBuf,
+        program: Vec<u8>,
         options: Options,
     ) -> Result<Self, Error> {
         const PROGRAM: u32 = 0x8000;
-        let config = WorkerConfig { program: worker, unicorn_lib, shim_dir, sid_file: None, flash: None };
+        let config = WorkerConfig {
+            program: worker,
+            unicorn_lib,
+            shim_dir,
+            sid_file: None,
+            flash: None,
+        };
         let boot = Boot {
             pc: RAM + PROGRAM,
             r1: 0,
@@ -298,18 +358,29 @@ impl R16 {
     }
 
     fn uart(port: Point) -> Option<usize> {
-        port.0.checked_sub(UART).filter(|&n| n < UARTS).map(|n| n as usize)
+        port.0
+            .checked_sub(UART)
+            .filter(|&n| n < UARTS)
+            .map(|n| n as usize)
     }
 
     /// One event of the ring as the chip's caller sees it.
     fn happened(&mut self, event: Event) -> Option<Happened> {
         let at = self.base + AP_CLOCK.tick(event.tick);
         Some(match event.kind {
-            UART_TX => Happened::Byte { at, port: Point(UART + u32::from(event.port)), byte: event.value as u8 },
+            UART_TX => Happened::Byte {
+                at,
+                port: Point(UART + u32::from(event.port)),
+                byte: event.value as u8,
+            },
             PIN => {
                 let value = event.pin_value()?;
                 self.driven.insert(event.value, value.clone());
-                Happened::Pin { at, pin: Point(event.value), value }
+                Happened::Pin {
+                    at,
+                    pin: Point(event.value),
+                    value,
+                }
             }
             BUS_READ => {
                 let part = self.compasses.get(usize::from(event.port))?;
@@ -320,7 +391,12 @@ impl R16 {
                     received: event.bytes().to_vec(),
                 }
             }
-            TWI_ACK => Happened::BusState { at, bus: event.data[0], status: event.port, byte: event.value as u8 },
+            TWI_ACK => Happened::BusState {
+                at,
+                bus: event.data[0],
+                status: event.port,
+                byte: event.value as u8,
+            },
             ARISC_SERVICE | ARISC_OVERFLOW | GUEST_POWER => return notice(&event),
             _ => return None,
         })
@@ -337,7 +413,11 @@ fn counter(name: &str) -> Option<Point> {
         "cpu.slept" => SLEPT,
         "bus.trace" => TRACE,
         _ => {
-            let port = name.strip_prefix("UART")?.strip_suffix(".sent")?.parse::<u32>().ok()?;
+            let port = name
+                .strip_prefix("UART")?
+                .strip_suffix(".sent")?
+                .parse::<u32>()
+                .ok()?;
             Point(SENT + (port < UARTS).then_some(port)?)
         }
     })
@@ -360,9 +440,18 @@ fn notice(event: &Event) -> Option<Happened> {
                 (0x58, 0) => ("ARISC", "power-off"),
                 (0x58, 1) => ("ARISC", "IR-wait"),
                 (0x58, 2) => ("ARISC", "reset"),
-                _ => ("unknown", if port == power::RESET { "reset" } else { "power-off" }),
+                _ => (
+                    "unknown",
+                    if port == power::RESET {
+                        "reset"
+                    } else {
+                        "power-off"
+                    },
+                ),
             };
-            ends = Some(format!("guest requested {action} via {source} at AP tick {tick}"));
+            ends = Some(format!(
+                "guest requested {action} via {source} at AP tick {tick}"
+            ));
             format!("GUEST_POWER {time} source={source} command={command:#04x} value={value:#x} action={action} stopping")
         }
         _ => return None,
@@ -373,9 +462,7 @@ fn notice(event: &Event) -> Option<Happened> {
 impl Processor for R16 {
     fn point(&self, name: &str, kind: PointKind) -> Result<Point, Error> {
         match kind {
-            PointKind::Pin => chip::point(name)
-                .filter(|&n| n < SUPPLY_POINTS)
-                .map(Point),
+            PointKind::Pin => chip::point(name).filter(|&n| n < SUPPLY_POINTS).map(Point),
             PointKind::Pwm | PointKind::PwmPin => (name == "PH0").then_some(PH0_SHARE),
             PointKind::Serial => name
                 .strip_prefix("UART")
@@ -387,7 +474,10 @@ impl Processor for R16 {
                 .or_else(|| counter(name).map(|point| point.0))
                 .or_else(|| {
                     let part = name.strip_suffix(".field")?;
-                    self.compasses.iter().find(|c| c.name == part).map(|c| c.field.point)
+                    self.compasses
+                        .iter()
+                        .find(|c| c.name == part)
+                        .map(|c| c.field.point)
                 })
                 .map(Point),
             PointKind::Analog => None,
@@ -408,7 +498,9 @@ impl Processor for R16 {
         }
         let certain = self.core.status().may_sleep == 0;
         let ask = self.options.beside && !certain;
-        let step = AP_CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
+        let step = AP_CLOCK
+            .cycles(until - self.base)
+            .saturating_sub(self.core.status().ticks);
         let mut sets = [ShortValue::default(); QUANTUM_SETS];
         for (set, compass) in sets.iter_mut().zip(&self.compasses) {
             *set = compass.field;
@@ -418,7 +510,11 @@ impl Processor for R16 {
             wake_limit: self.options.end.unwrap_or(0),
             flags: (if ask { NOTIFY_DECISION } else { 0 })
                 | (if self.trace { TRACE_BUS } else { 0 })
-                | (if self.options.trace_reads { TRACE_READS } else { 0 }),
+                | (if self.options.trace_reads {
+                    TRACE_READS
+                } else {
+                    0
+                }),
             set_count: self.compasses.len() as u32,
             sets,
             ..QuantumRequest::default()
@@ -438,9 +534,16 @@ impl Processor for R16 {
             let event = self.core.sent()[at];
             out.extend(self.happened(event));
         }
-        let cause: Vec<String> = [reply.run_error(), reply.fault()].into_iter().flatten().collect();
+        let cause: Vec<String> = [reply.run_error(), reply.fault()]
+            .into_iter()
+            .flatten()
+            .collect();
         if !cause.is_empty() {
-            return Err(Error::fault(format!("{} PC={:08x}", cause.join(": "), reply.status.pc)));
+            return Err(Error::fault(format!(
+                "{} PC={:08x}",
+                cause.join(": "),
+                reply.status.pc
+            )));
         }
         Ok(self.now())
     }
@@ -460,7 +563,8 @@ impl Processor for R16 {
         let compass = self.compasses.iter_mut().find(|c| c.field.point == point.0);
         if let (Some(compass), Value::Numbers(field)) = (compass, value) {
             if let Ok(field) = <[f64; 3]>::try_from(field) {
-                compass.field = ShortValue::new(compass.field.point, &Value::Numbers(field.to_vec()));
+                compass.field =
+                    ShortValue::new(compass.field.point, &Value::Numbers(field.to_vec()));
             }
         }
     }
@@ -475,7 +579,9 @@ impl Processor for R16 {
             IDLE => count(status.idle),
             SLEPT => self.slept.map_or(Value::Open, count),
             TRACE => Value::Level(self.trace),
-            Point(n) if n >= SENT && n < SENT + UARTS => count(status.counters.uart_tx[(n - SENT) as usize]),
+            Point(n) if n >= SENT && n < SENT + UARTS => {
+                count(status.counters.uart_tx[(n - SENT) as usize])
+            }
             PH0_SHARE => match self.core.value(PH0.0) {
                 Value::Level(high) => Value::Share(f64::from(u8::from(high))),
                 driven => driven,
@@ -494,7 +600,9 @@ impl Processor for R16 {
     }
 
     fn waiting(&self, port: Point) -> usize {
-        let Some(port) = Self::uart(port) else { return 0 };
+        let Some(port) = Self::uart(port) else {
+            return 0;
+        };
         let held = match self.core.value(WAITING_POINTS + port as u32) {
             Value::Numbers(count) => count.first().map_or(0, |&n| n as usize),
             _ => 0,
@@ -524,7 +632,10 @@ impl Processor for R16 {
     }
 
     fn report(&self) -> HostCost {
-        HostCost { describe: self.core.describe(), ..self.core.cost() }
+        HostCost {
+            describe: self.core.describe(),
+            ..self.core.cost()
+        }
     }
 }
 
@@ -537,7 +648,9 @@ mod tests {
         let mut lines = Vec::new();
         let mut said = |kind, port, value| {
             let event = Event::new(HZ / 2, kind, port, value);
-            let Some(Happened::Notice { line, ends }) = notice(&event) else { panic!("no notice") };
+            let Some(Happened::Notice { line, ends }) = notice(&event) else {
+                panic!("no notice")
+            };
             lines.push(line);
             ends
         };
@@ -545,17 +658,37 @@ mod tests {
         assert_eq!(said(ARISC_SERVICE, 0xff, 95), None);
         assert_eq!(said(ARISC_OVERFLOW, 5, 0x13200), None);
         for (port, value, source, action) in [
-            (0x32, 0xc3, "AXP", "power-off"), (0x31, 0x43, "AXP", "reset"),
-            (0x19, 0, "ARISC", "fake-power-off"), (0x58, 0, "ARISC", "power-off"),
-            (0x58, 1, "ARISC", "IR-wait"), (0x58, 2, "ARISC", "reset"),
+            (0x32, 0xc3, "AXP", "power-off"),
+            (0x31, 0x43, "AXP", "reset"),
+            (0x19, 0, "ARISC", "fake-power-off"),
+            (0x58, 0, "ARISC", "power-off"),
+            (0x58, 1, "ARISC", "IR-wait"),
+            (0x58, 2, "ARISC", "reset"),
         ] {
-            let asked = if (port, value) == (0x31, 0x43) || (port, value) == (0x58, 2) { power::RESET } else { power::OFF };
-            assert_eq!(said(GUEST_POWER, asked, u32::from(port as u8) << 8 | value),
-                Some(format!("guest requested {action} via {source} at AP tick 12000000")));
+            let asked = if (port, value) == (0x31, 0x43) || (port, value) == (0x58, 2) {
+                power::RESET
+            } else {
+                power::OFF
+            };
+            assert_eq!(
+                said(GUEST_POWER, asked, u32::from(port as u8) << 8 | value),
+                Some(format!(
+                    "guest requested {action} via {source} at AP tick 12000000"
+                ))
+            );
         }
-        assert_eq!(lines[0], "ARISC_SERVICE ap_tick=12000000 t_abs=0.500000000s opcode=0x53 status=61");
-        assert_eq!(lines[1], "ARISC_SERVICE ap_tick=12000000 t_abs=0.500000000s opcode=0xff status=95");
-        assert_eq!(lines[2], "ARISC_OVERFLOW ap_tick=12000000 t_abs=0.500000000s queue=5 dropped=0x13200");
+        assert_eq!(
+            lines[0],
+            "ARISC_SERVICE ap_tick=12000000 t_abs=0.500000000s opcode=0x53 status=61"
+        );
+        assert_eq!(
+            lines[1],
+            "ARISC_SERVICE ap_tick=12000000 t_abs=0.500000000s opcode=0xff status=95"
+        );
+        assert_eq!(
+            lines[2],
+            "ARISC_OVERFLOW ap_tick=12000000 t_abs=0.500000000s queue=5 dropped=0x13200"
+        );
         assert_eq!(lines[3], "GUEST_POWER ap_tick=12000000 t_abs=0.500000000s source=AXP command=0x32 value=0xc3 action=power-off stopping");
         assert_eq!(lines.len(), 9);
     }

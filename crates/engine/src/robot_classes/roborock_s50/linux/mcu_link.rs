@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The serial link between the two processors, as the AP side holds it.
 
-use sweepersim_error::Error;
-use crate::tick;
 use super::*;
+use crate::tick;
+use sweepersim_error::Error;
 
 /// The AP side of ttyS2: what has crossed the link and how far the two
 /// clocks have been committed.
@@ -36,7 +36,9 @@ pub(super) struct Link {
 
 impl Link {
     pub(super) fn next_byte(&mut self) -> Option<u8> {
-        if self.queue.front()?.0 > self.mcu_ticks { return None; }
+        if self.queue.front()?.0 > self.mcu_ticks {
+            return None;
+        }
         self.queue.pop_front().map(|(_, byte)| byte)
     }
 
@@ -64,7 +66,12 @@ impl Link {
     }
 
     /// Bookkeeping common to every MCU reply.
-    pub(super) fn note(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), Error> {
+    pub(super) fn note(
+        &mut self,
+        frame: &FromMcu,
+        now: u64,
+        out: &mut Listener,
+    ) -> Result<(), Error> {
         self.mcu_ticks = frame.ticks;
         self.inactive = frame.rx_inactive;
         for line in &frame.notices {
@@ -74,16 +81,35 @@ impl Link {
             self.resets += 1;
             self.booting = true;
             let at = self.moment(*tick);
-            out(now, Report::McuReset { source, ticks: *tick, count: self.resets, at })?;
+            out(
+                now,
+                Report::McuReset {
+                    source,
+                    ticks: *tick,
+                    count: self.resets,
+                    at,
+                },
+            )?;
         }
         if self.booting && frame.ready {
             self.booting = false;
-            out(now, Report::McuReadyAfterReset { ticks: frame.ticks, inactive: self.inactive })?;
+            out(
+                now,
+                Report::McuReadyAfterReset {
+                    ticks: frame.ticks,
+                    inactive: self.inactive,
+                },
+            )?;
         }
         Ok(())
     }
 
-    pub(super) fn relay(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), Error> {
+    pub(super) fn relay(
+        &mut self,
+        frame: &FromMcu,
+        now: u64,
+        out: &mut Listener,
+    ) -> Result<(), Error> {
         for event in frame.events.iter().filter(|event| event[1] == 1) {
             if let Some(text) = self.console.push(event[2] as u8) {
                 let at = self.moment(event[0]);
@@ -94,13 +120,20 @@ impl Link {
     }
 
     /// Show the MCU console and queue its UART2 bytes for the AP.
-    pub(super) fn receive(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), Error> {
+    pub(super) fn receive(
+        &mut self,
+        frame: &FromMcu,
+        now: u64,
+        out: &mut Listener,
+    ) -> Result<(), Error> {
         self.relay(frame, now, out)?;
         for event in frame.events.iter().filter(|event| event[1] == 2) {
             let due = if let Some(free) = &mut self.wire {
                 *free = (*free).max(event[0]) + crate::CHAR_TICKS;
                 *free
-            } else { 0 };
+            } else {
+                0
+            };
             self.queue.push_back((due, event[2] as u8));
             self.rx += 1;
         }

@@ -22,7 +22,9 @@ fn config(slot: &str, image: SlotImage) -> SessionConfig {
 }
 
 fn refusal_of(slot: &str, image: SlotImage) -> Option<String> {
-    AppSession::open(config(slot, image), HostSettings::default(), None).err().map(|e| e.to_string())
+    AppSession::open(config(slot, image), HostSettings::default(), None)
+        .err()
+        .map(|e| e.to_string())
 }
 
 /// Told by the test instead of a hang, which not every system can be given.
@@ -31,11 +33,18 @@ fn after_a_stuck_library_every_start_is_refused_with_the_same_sentence() {
     let temp = Scratch::new();
     let image = temp.0.join("mcu.bin");
     std::fs::write(&image, [0; 8]).unwrap();
-    let raw = SlotImage::Custom { artifacts: ImageArtifacts::Raw(image.clone()) };
-    let earlier = AppSession::open(config("mcu", raw.clone()), HostSettings::default(), None).unwrap();
+    let raw = SlotImage::Custom {
+        artifacts: ImageArtifacts::Raw(image.clone()),
+    };
+    let earlier =
+        AppSession::open(config("mcu", raw.clone()), HostSettings::default(), None).unwrap();
 
     let why = declare_stuck_library(Path::new("stuck.so"));
-    assert!(why.starts_with("stuck.so is still loading") && why.ends_with("until SweeperSim is restarted."), "{why}");
+    assert!(
+        why.starts_with("stuck.so is still loading")
+            && why.ends_with("until SweeperSim is restarted."),
+        "{why}"
+    );
     assert_eq!(declare_stuck_library(Path::new("another.so")), why);
     assert_eq!(earlier.start().unwrap_err().to_string(), why);
     assert_eq!(refusal_of("mcu", raw).as_deref(), Some(why));
@@ -62,7 +71,11 @@ mod hung {
     const LEFT: i32 = 42;
 
     fn library(directory: &Path) -> PathBuf {
-        directory.join(if cfg!(target_os = "macos") { "hangs.dylib" } else { "hangs.so" })
+        directory.join(if cfg!(target_os = "macos") {
+            "hangs.dylib"
+        } else {
+            "hangs.so"
+        })
     }
 
     /// Run the ignored test `child` on a library of `source`, in a process
@@ -74,7 +87,12 @@ mod hung {
         compile_c_library(&file, &library(&temp.0));
         std::fs::write(temp.0.join("mcu.bin"), answering()).unwrap();
         let mut process = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &format!("hung::{child}"), "--ignored", "--nocapture"])
+            .args([
+                "--exact",
+                &format!("hung::{child}"),
+                "--ignored",
+                "--nocapture",
+            ])
             .env(DIRECTORY, &temp.0)
             .spawn()
             .unwrap();
@@ -97,7 +115,9 @@ mod hung {
     /// Do `work` in the child and leave, however it went: an exit would wait for
     /// the loader.
     fn child(work: impl FnOnce(&Path)) {
-        let Some(directory) = std::env::var_os(DIRECTORY).map(PathBuf::from) else { return };
+        let Some(directory) = std::env::var_os(DIRECTORY).map(PathBuf::from) else {
+            return;
+        };
         set_library_load_limit(Duration::from_millis(500));
         let went = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&directory)));
         leave_if_library_stuck(if went.is_ok() { LEFT } else { 1 });
@@ -115,15 +135,34 @@ mod hung {
     fn hangs_for_ever() {
         child(|directory| {
             let hangs = library(directory);
-            let raw = SlotImage::Custom { artifacts: ImageArtifacts::Raw(directory.join("mcu.bin")) };
-            let slot = SlotImage::FirmwareLibrary { path: hangs.clone() };
+            let raw = SlotImage::Custom {
+                artifacts: ImageArtifacts::Raw(directory.join("mcu.bin")),
+            };
+            let slot = SlotImage::FirmwareLibrary {
+                path: hangs.clone(),
+            };
             let file = |name: &str| File::create(directory.join(name)).unwrap();
-            let record = Recording { file: file("run.tlm"), power: false };
-            let hung = AppSession::open(config("all", slot.clone()), HostSettings::default(), Some(record)).unwrap();
+            let record = Recording {
+                file: file("run.tlm"),
+                power: false,
+            };
+            let hung = AppSession::open(
+                config("all", slot.clone()),
+                HostSettings::default(),
+                Some(record),
+            )
+            .unwrap();
             hung.record_events(Box::new(file("run.jsonl"))).unwrap();
             let why = hung.start().unwrap_err();
-            assert!(why.to_string().contains(&*hangs.to_string_lossy()) && why.to_string().contains("still loading"), "{why}");
-            assert_eq!(hung.stop().map(|ended| ended.state), Ok(SessionState::Failed));
+            assert!(
+                why.to_string().contains(&*hangs.to_string_lossy())
+                    && why.to_string().contains("still loading"),
+                "{why}"
+            );
+            assert_eq!(
+                hung.stop().map(|ended| ended.state),
+                Ok(SessionState::Failed)
+            );
             assert_eq!(refusal_of("mcu", raw).as_deref(), Some(&*why.to_string()));
             assert_eq!(refusal_of("all", slot).as_deref(), Some(&*why.to_string()));
         });
@@ -144,15 +183,22 @@ __attribute__((destructor)) static void gone(void) { mark("unloaded"); }
 "#;
         let temp = in_its_own_process("loads_late", source);
         assert!(temp.0.join("loaded").exists(), "the library never returned");
-        assert!(!temp.0.join("unloaded").exists(), "the library was unloaded");
+        assert!(
+            !temp.0.join("unloaded").exists(),
+            "the library was unloaded"
+        );
     }
 
     #[test]
     #[ignore = "the child process of a test"]
     fn loads_late() {
         child(|directory| {
-            let slot = SlotImage::FirmwareLibrary { path: library(directory) };
-            let session = AppSession::open(config("all", slot.clone()), HostSettings::default(), None).unwrap();
+            let slot = SlotImage::FirmwareLibrary {
+                path: library(directory),
+            };
+            let session =
+                AppSession::open(config("all", slot.clone()), HostSettings::default(), None)
+                    .unwrap();
             let why = session.start().unwrap_err();
             let loaded = directory.join("loaded");
             for _ in 0..600 {

@@ -9,7 +9,19 @@ use sweepersim_engine::derived::wrap;
 
 /// The event kinds of a record: what `events_read` filters by.
 pub const EVENT_KINDS: [&str; 14] = [
-    "bumper", "cliff", "key", "board", "disturbance", "input_applied", "console", "uart", "bus", "fault", "estimate", "log", "link",
+    "bumper",
+    "cliff",
+    "key",
+    "board",
+    "disturbance",
+    "input_applied",
+    "console",
+    "uart",
+    "bus",
+    "fault",
+    "estimate",
+    "log",
+    "link",
     "loss",
 ];
 
@@ -37,15 +49,26 @@ const KINDS: [(&str, &[&str]); 8] = [
 /// The kind of an assertion; an error for none, two or a member the kind has
 /// no use for.
 fn kind(a: &Value) -> Answer<&'static str> {
-    let object = a.as_object().ok_or_else(|| invalid("an assertion is an object"))?;
+    let object = a
+        .as_object()
+        .ok_or_else(|| invalid("an assertion is an object"))?;
     let names: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
     let found: Vec<&(&str, &[&str])> = KINDS.iter().filter(|k| object.contains_key(k.0)).collect();
     let [(name, takes)] = found[..] else {
-        return Err(invalid("an assertion needs exactly one of its kinds").hint(format!("Kinds: {}.", names.join(", "))));
+        return Err(invalid("an assertion needs exactly one of its kinds")
+            .hint(format!("Kinds: {}.", names.join(", "))));
     };
-    if object.keys().any(|k| k != name && !takes.contains(&k.as_str())) {
-        return Err(invalid(format!("a {name} assertion does not take all of these members"))
-            .hint(format!("It takes: {}.", [&[*name], *takes].concat().join(", "))));
+    if object
+        .keys()
+        .any(|k| k != name && !takes.contains(&k.as_str()))
+    {
+        return Err(invalid(format!(
+            "a {name} assertion does not take all of these members"
+        ))
+        .hint(format!(
+            "It takes: {}.",
+            [&[*name], *takes].concat().join(", ")
+        )));
     }
     Ok(name)
 }
@@ -58,14 +81,19 @@ pub fn validate(asserts: &[Value]) -> Answer<()> {
                 return Err(invalid("a metric assertion needs op and value"))
             }
             "event" if !counted_kinds().any(|kind| a["event"] == kind) => {
-                return Err(invalid("no such event kind").hint(format!("Events: {}.", counted_kinds().collect::<Vec<_>>().join(", "))))
+                return Err(invalid("no such event kind").hint(format!(
+                    "Events: {}.",
+                    counted_kinds().collect::<Vec<_>>().join(", ")
+                )))
             }
             "console" if a["console"].as_str().is_none_or(str::is_empty) => {
                 return Err(invalid("a console assertion needs the text to look for"))
             }
             "pose_within" => {
                 let p = &a["pose_within"];
-                if ["x", "y", "radius_m"].iter().any(|k| p.get(k).is_none()) || p.get("yaw").is_some() != p.get("yaw_tolerance_rad").is_some() {
+                if ["x", "y", "radius_m"].iter().any(|k| p.get(k).is_none())
+                    || p.get("yaw").is_some() != p.get("yaw_tolerance_rad").is_some()
+                {
                     return Err(invalid("pose_within needs x, y and radius_m; yaw and yaw_tolerance_rad go together"));
                 }
             }
@@ -91,7 +119,11 @@ fn holds(op: &str, x: f64, value: f64) -> bool {
 
 fn metric_names(metrics: &Value, at: &str, names: &mut Vec<String>) {
     for (k, v) in metrics.as_object().into_iter().flatten() {
-        let path = if at.is_empty() { k.clone() } else { format!("{at}.{k}") };
+        let path = if at.is_empty() {
+            k.clone()
+        } else {
+            format!("{at}.{k}")
+        };
         match v {
             Value::Object(_) => metric_names(v, &path, names),
             Value::Number(_) | Value::Bool(_) => names.push(path),
@@ -111,10 +143,16 @@ fn counted(a: &Value, count: usize, result: &mut Map<String, Value>) -> bool {
 }
 
 fn window(a: &Value, t_ms: f64) -> bool {
-    a["from_ms"].as_f64().is_none_or(|from| t_ms >= from) && a["to_ms"].as_f64().is_none_or(|to| t_ms <= to)
+    a["from_ms"].as_f64().is_none_or(|from| t_ms >= from)
+        && a["to_ms"].as_f64().is_none_or(|to| t_ms <= to)
 }
 
-fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String, Value>) -> Answer<(bool, String)> {
+fn evaluate(
+    record: &Record,
+    metrics: &Value,
+    a: &Value,
+    result: &mut Map<String, Value>,
+) -> Answer<(bool, String)> {
     let end = record.t_ns as f64 / 1e6;
     let pose = record.samples.last().map_or(record.start, Sample::pose);
     Ok(match kind(a)? {
@@ -128,13 +166,18 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
                 _ => {
                     let mut names = Vec::new();
                     metric_names(metrics, "", &mut names);
-                    return Err(invalid("an assertion names no number in the metrics").hint(format!("Metrics: {}.", names.join(", "))));
+                    return Err(invalid("an assertion names no number in the metrics")
+                        .hint(format!("Metrics: {}.", names.join(", "))));
                 }
             };
-            let value = a["value"].as_f64().ok_or_else(|| invalid("an assertion needs a numeric value"))?;
+            let value = a["value"]
+                .as_f64()
+                .ok_or_else(|| invalid("an assertion needs a numeric value"))?;
             let pass = actual.is_some_and(|x| holds(a["op"].as_str().unwrap_or(""), x, value));
             result.insert("actual".into(), json!(actual));
-            let seen = actual.map_or(format!("{metric} has no value in this run"), |x| format!("{metric} = {x}"));
+            let seen = actual.map_or(format!("{metric} has no value in this run"), |x| {
+                format!("{metric} = {x}")
+            });
             (pass, seen)
         }
         "event" => {
@@ -156,7 +199,10 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
             let pass = counted(a, found.len(), result);
             let mut seen = format!("{} {wanted} events", found.len());
             if let Some(first) = found.first() {
-                seen.push_str(&format!(", first at {first} ms, last at {} ms", found[found.len() - 1]));
+                seen.push_str(&format!(
+                    ", first at {first} ms, last at {} ms",
+                    found[found.len() - 1]
+                ));
             }
             if record.events_dropped > 0 {
                 seen.push_str(&format!(" ({} events were dropped)", record.events_dropped));
@@ -165,14 +211,30 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
         }
         "console" => {
             let text = a["console"].as_str().unwrap_or("");
-            let found: Vec<f64> = record.lines.iter().filter(|(t, l)| l.contains(text) && window(a, *t)).map(|(t, _)| *t).collect();
+            let found: Vec<f64> = record
+                .lines
+                .iter()
+                .filter(|(t, l)| l.contains(text) && window(a, *t))
+                .map(|(t, _)| *t)
+                .collect();
             let pass = counted(a, found.len(), result);
             let mut seen = format!("{} console lines hold the text", found.len());
             if let Some(first) = found.first() {
                 seen.push_str(&format!(", first at {first} ms"));
             } else {
-                let last: Vec<String> = record.lines.iter().rev().take(3).rev().map(|(_, l)| l.chars().take(100).collect()).collect();
-                seen.push_str(&format!("; the last of {} lines: {}", record.lines.len(), last.join(" | ")));
+                let last: Vec<String> = record
+                    .lines
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .rev()
+                    .map(|(_, l)| l.chars().take(100).collect())
+                    .collect();
+                seen.push_str(&format!(
+                    "; the last of {} lines: {}",
+                    record.lines.len(),
+                    last.join(" | ")
+                ));
             }
             (pass, seen)
         }
@@ -194,10 +256,20 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
                         }
                     }
                     result.insert("actual".into(), json!(round(moved)));
-                    let seen = format!("after {from} ms it moved at most {} m and turned at most {} rad", round(moved), round(turned));
-                    (when.is_none(), when.map_or(seen.clone(), |w| format!("{seen}; first moved at {w} ms")))
+                    let seen = format!(
+                        "after {from} ms it moved at most {} m and turned at most {} rad",
+                        round(moved),
+                        round(turned)
+                    );
+                    (
+                        when.is_none(),
+                        when.map_or(seen.clone(), |w| format!("{seen}; first moved at {w} ms")),
+                    )
                 }
-                _ => (false, format!("the run ended at {end} ms, not after {from} ms")),
+                _ => (
+                    false,
+                    format!("the run ended at {end} ms, not after {from} ms"),
+                ),
             }
         }
         "pose_within" => {
@@ -209,10 +281,23 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
             if p.get("yaw").is_some() {
                 pass &= wrap(pose[2] - n("yaw")).abs() <= n("yaw_tolerance_rad");
             }
-            (pass, format!("ended at ({}, {}) yaw {}, {} m from the point", round(pose[0]), round(pose[1]), round(wrap(pose[2])), round(away)))
+            (
+                pass,
+                format!(
+                    "ended at ({}, {}) yaw {}, {} m from the point",
+                    round(pose[0]),
+                    round(pose[1]),
+                    round(wrap(pose[2])),
+                    round(away)
+                ),
+            )
         }
         name @ ("docked" | "charging") => {
-            let key = if name == "docked" { "dock.present" } else { "charger.charging" };
+            let key = if name == "docked" {
+                "dock.present"
+            } else {
+                "charger.charging"
+            };
             let wanted = a[name] == true;
             match record.observation["board"][key].as_f64() {
                 Some(v) => {
@@ -230,7 +315,12 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
             }
         }
         _ => {
-            let wanted: Vec<&str> = a["phase_order"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let wanted: Vec<&str> = a["phase_order"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
             let seen: Vec<&str> = record.phases.iter().map(|p| p.1.as_str()).collect();
             let mut next = 0;
             for name in &seen {
@@ -239,14 +329,22 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
                 }
             }
             result.insert("actual".into(), json!(seen));
-            let text = if seen.is_empty() { "no @phase line was printed".into() } else { format!("phases in order: {}", seen.join(", ")) };
+            let text = if seen.is_empty() {
+                "no @phase line was printed".into()
+            } else {
+                format!("phases in order: {}", seen.join(", "))
+            };
             (next == wanted.len(), text)
         }
     })
 }
 
 /// Check every assertion against a run and its metrics.
-pub fn assertions(record: &Record, metrics: &Value, asserts: &[Value]) -> Answer<(bool, Vec<Value>)> {
+pub fn assertions(
+    record: &Record,
+    metrics: &Value,
+    asserts: &[Value],
+) -> Answer<(bool, Vec<Value>)> {
     validate(asserts)?;
     let mut all = true;
     let mut results = Vec::new();

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{
-    Milestone,
-    ChannelDescriptor, ChannelId, ChannelKind, Direction, RobotCommand, SignalDescriptor, SlotId, StampTiming,
-    StepUnit, VirtualDuration, VirtualTime,
+    ChannelDescriptor, ChannelId, ChannelKind, Direction, Milestone, RobotCommand,
+    SignalDescriptor, SlotId, StampTiming, StepUnit, VirtualDuration, VirtualTime,
 };
 use std::collections::{BTreeMap, BTreeSet};
 

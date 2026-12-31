@@ -19,16 +19,24 @@ struct Language {
 }
 
 const LANGUAGES: [Language; 2] = [
-    Language { name: "en", forms: &["one", "other"], rust_rule: "usize::from(n != 1)", gettext_rule: "(n != 1)" },
+    Language {
+        name: "en",
+        forms: &["one", "other"],
+        rust_rule: "usize::from(n != 1)",
+        gettext_rule: "(n != 1)",
+    },
     Language {
         name: "ro",
         forms: &["one", "few", "other"],
-        rust_rule: "if n == 1 { 0 } else if n == 0 || (1..20).contains(&(n % 100)) { 1 } else { 2 }",
+        rust_rule:
+            "if n == 1 { 0 } else if n == 0 || (1..20).contains(&(n % 100)) { 1 } else { 2 }",
         gettext_rule: "(n==1 ? 0 : (n==0 || (n%100>0 && n%100<20)) ? 1 : 2)",
     },
 ];
-const FIELDS: [&str; 11] =
-    ["args", "comment", "linux", "macos", "plural", "text", "title", "windows", "one", "few", "other"];
+const FIELDS: [&str; 11] = [
+    "args", "comment", "linux", "macos", "plural", "text", "title", "windows", "one", "few",
+    "other",
+];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Platform {
@@ -71,7 +79,9 @@ impl Entry {
             Platform::Linux => "linux",
         };
         let variant = text.variants.get(own).or_else(|| {
-            text.variants.get("title").filter(|_| platform != Platform::Windows)
+            text.variants
+                .get("title")
+                .filter(|_| platform != Platform::Windows)
         });
         match variant {
             Some(one) => vec![one],
@@ -106,9 +116,19 @@ fn placeholders(text: &str) -> Option<Vec<&str>> {
 /// Every entry of a file under its dotted key: a string, or a table with a text.
 fn flatten<'a>(prefix: &str, table: &'a toml::Table, out: &mut BTreeMap<String, &'a Value>) {
     for (name, value) in table {
-        let key = if prefix.is_empty() { name.clone() } else { format!("{prefix}.{name}") };
+        let key = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}.{name}")
+        };
         match value {
-            Value::Table(inner) if !["text", "plural", "other", "args"].iter().any(|f| inner.contains_key(*f)) => flatten(&key, inner, out),
+            Value::Table(inner)
+                if !["text", "plural", "other", "args"]
+                    .iter()
+                    .any(|f| inner.contains_key(*f)) =>
+            {
+                flatten(&key, inner, out)
+            }
             _ => {
                 out.insert(key, value);
             }
@@ -126,7 +146,10 @@ fn text(
     english: bool,
     errors: &mut Vec<String>,
 ) -> Text {
-    let mut out = Text { forms: Vec::new(), variants: BTreeMap::new() };
+    let mut out = Text {
+        forms: Vec::new(),
+        variants: BTreeMap::new(),
+    };
     let mut given: Vec<(&str, &str)> = Vec::new();
     match value {
         Value::String(s) => given.push(("text", s)),
@@ -138,19 +161,29 @@ fn text(
                     _ => FIELDS.contains(&name),
                 };
                 match value {
-                    _ if !allowed => errors.push(format!("{file}: `{key}` has the unknown field `{name}`.")),
-                    Value::String(s) if !["args", "plural", "comment"].contains(&name) => given.push((name, s)),
+                    _ if !allowed => {
+                        errors.push(format!("{file}: `{key}` has the unknown field `{name}`."))
+                    }
+                    Value::String(s) if !["args", "plural", "comment"].contains(&name) => {
+                        given.push((name, s))
+                    }
                     _ => {}
                 }
             }
         }
         _ => errors.push(format!("{file}: `{key}` is neither a string nor a table.")),
     }
-    let wanted: &[&str] = if entry.plural.is_some() { forms } else { &["text"] };
+    let wanted: &[&str] = if entry.plural.is_some() {
+        forms
+    } else {
+        &["text"]
+    };
     for form in wanted {
         match given.iter().find(|(name, _)| name == form) {
             Some((_, s)) => out.forms.push(s.to_string()),
-            None if entry.plural.is_some() => errors.push(format!("{file}: `{key}` lacks the plural form `{form}`.")),
+            None if entry.plural.is_some() => {
+                errors.push(format!("{file}: `{key}` lacks the plural form `{form}`."))
+            }
             None => errors.push(format!("{file}: `{key}` has no `text`.")),
         }
     }
@@ -163,7 +196,9 @@ fn text(
     }
     if let (Some(title), Some(plain)) = (out.variants.get("title"), out.forms.first()) {
         if title.to_lowercase() != plain.to_lowercase() {
-            errors.push(format!("{file}: `{key}`: `title` differs from `text` in more than case."));
+            errors.push(format!(
+                "{file}: `{key}`: `title` differs from `text` in more than case."
+            ));
         }
     }
     // The English `other` form fixes the order of the arguments.
@@ -176,7 +211,9 @@ fn text(
     let variants = out.variants.values();
     for (index, s) in out.forms.iter().chain(variants).enumerate() {
         let Some(used) = placeholders(s) else {
-            errors.push(format!("{file}: `{key}` has a brace that is not a placeholder."));
+            errors.push(format!(
+                "{file}: `{key}` has a brace that is not a placeholder."
+            ));
             continue;
         };
         for name in &used {
@@ -188,7 +225,9 @@ fn text(
             // "one line" may leave the counted number out; the last form may not.
             let optional = entry.plural.as_ref() == Some(arg) && index + 1 < out.forms.len();
             if !optional && !used.contains(&arg.as_str()) {
-                errors.push(format!("{file}: `{key}` does not use the placeholder `{{{arg}}}`."));
+                errors.push(format!(
+                    "{file}: `{key}` does not use the placeholder `{{{arg}}}`."
+                ));
             }
         }
     }
@@ -197,7 +236,12 @@ fn text(
 
 /// What the English file says about a key, besides its text.
 fn declaration(key: &str, value: &Value, errors: &mut Vec<String>) -> Entry {
-    let mut entry = Entry { args: Vec::new(), plural: None, comment: String::new(), texts: Vec::new() };
+    let mut entry = Entry {
+        args: Vec::new(),
+        plural: None,
+        comment: String::new(),
+        texts: Vec::new(),
+    };
     let field = |name| value.get(name).and_then(Value::as_str);
     entry.comment = field("comment").unwrap_or_default().into();
     if let Some(args) = value.get("args").and_then(Value::as_table) {
@@ -207,7 +251,9 @@ fn declaration(key: &str, value: &Value, errors: &mut Vec<String>) -> Entry {
                 Some("int") => Kind::Int,
                 Some("term") => Kind::Term,
                 _ => {
-                    errors.push(format!("en.toml: `{key}`: `{name}` must be \"str\", \"int\" or \"term\"."));
+                    errors.push(format!(
+                        "en.toml: `{key}`: `{name}` must be \"str\", \"int\" or \"term\"."
+                    ));
                     Kind::Str
                 }
             };
@@ -216,7 +262,9 @@ fn declaration(key: &str, value: &Value, errors: &mut Vec<String>) -> Entry {
     }
     if let Some(name) = field("plural") {
         if !entry.args.iter().any(|(n, k)| n == name && *k == Kind::Int) {
-            errors.push(format!("en.toml: `{key}`: the plural argument `{name}` is not an \"int\" argument."));
+            errors.push(format!(
+                "en.toml: `{key}`: the plural argument `{name}` is not an \"int\" argument."
+            ));
         }
         entry.plural = Some(name.into());
     }
@@ -227,7 +275,10 @@ impl Table {
     /// `sources` are `(language, TOML)`; one of them is `en`.
     pub fn parse(sources: &[(&str, &str)]) -> Result<Table, String> {
         let mut errors = Vec::new();
-        let mut table = Table { languages: Vec::new(), entries: BTreeMap::new() };
+        let mut table = Table {
+            languages: Vec::new(),
+            entries: BTreeMap::new(),
+        };
         let mut ordered: Vec<_> = sources.to_vec();
         ordered.sort_by_key(|(language, _)| (*language != "en", *language));
         if ordered.first().map(|s| s.0) != Some("en") {
@@ -236,7 +287,9 @@ impl Table {
         for (language, source) in ordered {
             let file = format!("{language}.toml");
             let Some(known) = LANGUAGES.iter().find(|l| l.name == language) else {
-                return Err(format!("{file}: add the plural rule of `{language}` to the generator first."));
+                return Err(format!(
+                    "{file}: add the plural rule of `{language}` to the generator first."
+                ));
             };
             let parsed: toml::Table = source.parse().map_err(|e| format!("{file}: {e}"))?;
             let mut values = BTreeMap::new();
@@ -251,7 +304,8 @@ impl Table {
             for (key, entry) in &mut table.entries {
                 match values.remove(key) {
                     Some(value) => {
-                        let read = text(&file, key, value, known.forms, entry, english, &mut errors);
+                        let read =
+                            text(&file, key, value, known.forms, entry, english, &mut errors);
                         entry.texts.push(read);
                     }
                     None => errors.push(format!("{file}: `{key}` has no translation.")),
@@ -265,7 +319,9 @@ impl Table {
         let mut names = BTreeSet::new();
         for key in table.entries.keys() {
             if !names.insert(key.replace('.', "_")) {
-                errors.push(format!("en.toml: `{key}` gets the same function name as another key."));
+                errors.push(format!(
+                    "en.toml: `{key}` gets the same function name as another key."
+                ));
             }
         }
         if errors.is_empty() {
@@ -282,11 +338,18 @@ impl Table {
         for item in std::fs::read_dir(directory).map_err(fail)? {
             let path = item.map_err(fail)?.path();
             if path.extension().is_some_and(|e| e == "toml") {
-                let language = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                let language = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
                 files.push((language, std::fs::read_to_string(&path).map_err(fail)?));
             }
         }
-        let sources: Vec<_> = files.iter().map(|(l, s)| (l.as_str(), s.as_str())).collect();
+        let sources: Vec<_> = files
+            .iter()
+            .map(|(l, s)| (l.as_str(), s.as_str()))
+            .collect();
         Table::parse(&sources)
     }
 
@@ -304,7 +367,9 @@ impl Table {
                 let at = format!("{file}:{}: `{key}`", line + 1);
                 match self.entries.get(key) {
                     None => errors.push(format!("{at} is not a key of en.toml.")),
-                    Some(e) if !e.args.is_empty() => errors.push(format!("{at} needs values, so markup cannot use it.")),
+                    Some(e) if !e.args.is_empty() => {
+                        errors.push(format!("{at} needs values, so markup cannot use it."))
+                    }
                     _ => {}
                 }
             }

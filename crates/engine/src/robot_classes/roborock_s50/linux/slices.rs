@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The application processor's part of a scheduling slice.
 
-use sweepersim_error::Error;
 use super::*;
+use sweepersim_error::Error;
 
 impl LinuxHalf {
     /// Only emulation advances virtual time. Work for the MCU already costs
@@ -70,18 +70,36 @@ impl LinuxHalf {
                 Happened::Pin { at, pin, value } if pin == self.points.mcu_idle => {
                     if value.high() != self.mcu_idle {
                         self.mcu_idle = value.high();
-                        self.ap_link.idle(AP_CLOCK.cycles(at) + phase, self.mcu_idle);
+                        self.ap_link
+                            .idle(AP_CLOCK.cycles(at) + phase, self.mcu_idle);
                     }
                 }
-                Happened::Pin { at, pin, value: Value::Numbers(volts) } => {
+                Happened::Pin {
+                    at,
+                    pin,
+                    value: Value::Numbers(volts),
+                } => {
                     let volts = volts.first().copied().unwrap_or(0.0);
                     let supply = self.points.supply(pin);
-                    self.linux_tap.peripheral(AP_CLOCK.cycles(at), 14, supply, (volts * 1000.0).round() as u64);
+                    self.linux_tap.peripheral(
+                        AP_CLOCK.cycles(at),
+                        14,
+                        supply,
+                        (volts * 1000.0).round() as u64,
+                    );
                 }
-                Happened::BusState { at, status, byte, .. } => {
-                    self.linux_tap.peripheral(AP_CLOCK.cycles(at), 13, status.into(), byte.into());
+                Happened::BusState {
+                    at, status, byte, ..
+                } => {
+                    self.linux_tap
+                        .peripheral(AP_CLOCK.cycles(at), 13, status.into(), byte.into());
                 }
-                Happened::Transfer { since_reset, bus, sent, received } => {
+                Happened::Transfer {
+                    since_reset,
+                    bus,
+                    sent,
+                    received,
+                } => {
                     compass(AP_CLOCK.cycles(since_reset), bus, sent[0], received)?;
                 }
                 Happened::Notice { line, ends } => {
@@ -96,11 +114,19 @@ impl LinuxHalf {
         self.console_pending &= !drained;
         self.drain_uart0(drained, out)?;
         finished?;
-        Ok(self.chip.get(self.points.slept).number().map(|ticks| ticks as u64))
+        Ok(self
+            .chip
+            .get(self.points.slept)
+            .number()
+            .map(|ticks| ticks as u64))
     }
 
     /// What is due before a slice; `false` when the run is over.
-    pub(crate) fn begin_turn(&mut self, next_progress: &mut Instant, out: &mut Listener) -> Result<bool, Error> {
+    pub(crate) fn begin_turn(
+        &mut self,
+        next_progress: &mut Instant,
+        out: &mut Listener,
+    ) -> Result<bool, Error> {
         if self.quit || self.stop.is_some() {
             return Ok(false);
         }
@@ -142,7 +168,10 @@ impl LinuxHalf {
 
     /// The motion half runs once the link is in use.
     pub(crate) fn mcu_in_use(&mut self) -> bool {
-        self.press_at.is_none() || self.link.last.is_some() || self.tail_has(b"MCU_READY") || self.ap_link.uart != 0
+        self.press_at.is_none()
+            || self.link.last.is_some()
+            || self.tail_has(b"MCU_READY")
+            || self.ap_link.uart != 0
     }
 
     /// Hand the guest what the MCU sent, while its receive queue has room, in
@@ -150,7 +179,9 @@ impl LinuxHalf {
     pub(crate) fn receive_from_mcu(&mut self, step: u64) -> Result<(), Error> {
         if self.chip.get(self.points.mcu) == Value::Level(true) {
             while self.chip.waiting(self.points.mcu) < 32 {
-                let Some(byte) = self.link.next_byte() else { break };
+                let Some(byte) = self.link.next_byte() else {
+                    break;
+                };
                 self.chip.send(self.points.mcu, byte)?;
                 if let Some(slam) = self.slam.as_mut() {
                     slam.mcu_byte(self.ticks - step, byte);
@@ -166,11 +197,20 @@ impl LinuxHalf {
     pub(crate) fn receive_from_scanner(&mut self, step: u64) -> Result<(), Error> {
         if self.chip.get(self.points.scanner) == Value::Level(true) {
             while self.chip.waiting(self.points.scanner) < 16 {
-                let Some(byte) = self.scene.frames.pop_front() else { break };
+                let Some(byte) = self.scene.frames.pop_front() else {
+                    break;
+                };
                 self.chip.send(self.points.scanner, byte)?;
                 self.linux_tap.scanner(self.ticks - step, step, byte);
                 if let Some(slam) = self.slam.as_mut() {
-                    slam.lds_byte(self.ticks - step, byte, Epochs { ap: self.link.ap_epoch, mcu: self.link.mcu_epoch });
+                    slam.lds_byte(
+                        self.ticks - step,
+                        byte,
+                        Epochs {
+                            ap: self.link.ap_epoch,
+                            mcu: self.link.mcu_epoch,
+                        },
+                    );
                 }
             }
         }
@@ -184,7 +224,11 @@ impl LinuxHalf {
 
     /// After the last slice, once `landed` says how the MCU's last interval
     /// went: the totals and, after an automatic press, how the run came out.
-    pub(crate) fn land(&mut self, landed: Result<(), Error>, out: &mut Listener) -> Result<(), Error> {
+    pub(crate) fn land(
+        &mut self,
+        landed: Result<(), Error>,
+        out: &mut Listener,
+    ) -> Result<(), Error> {
         if let Some(stop) = self.stop.take() {
             return Err(Error::fault(format!("{stop} PC={:08x}", self.pc())));
         }
@@ -194,12 +238,19 @@ impl LinuxHalf {
             return self.progress(out);
         };
         self.progress(out)?;
-        let totals = Report::ScannerTotals { sent: self.scene.sent, skipped: self.scene.skipped, rays: self.scene.pose_rays };
+        let totals = Report::ScannerTotals {
+            sent: self.scene.sent,
+            skipped: self.scene.skipped,
+            rays: self.scene.pose_rays,
+        };
         self.tell(out, totals)?;
         self.totals(out)?;
         self.progress(out)?;
         if self.target.is_some_and(|target| target >= press_at) && self.clean.is_none() {
-            return Err(Error::fault(format!("the Start/Clean press at {} s was never sent", press_at as f64 / HZ as f64)));
+            return Err(Error::fault(format!(
+                "the Start/Clean press at {} s was never sent",
+                press_at as f64 / HZ as f64
+            )));
         }
         if self.clean != Some(true) {
             let error = self.clean_error.clone();
@@ -207,7 +258,10 @@ impl LinuxHalf {
         }
         let missing = (0..MILESTONES.len()).find(|i| self.milestones & (1 << i) == 0);
         if let Some(missing) = missing.filter(|_| self.scripted) {
-            return Err(Error::fault(format!("Missing milestone {}", MILESTONES[missing])));
+            return Err(Error::fault(format!(
+                "Missing milestone {}",
+                MILESTONES[missing]
+            )));
         }
         self.tell(out, Report::ExploreOk)
     }

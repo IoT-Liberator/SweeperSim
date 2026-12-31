@@ -17,9 +17,15 @@ pub(super) struct MapDump {
 impl MapDump {
     pub(super) fn from_env() -> Option<Self> {
         let dir = PathBuf::from(std::env::var_os("SWEEPERSIM_MAP_DUMP")?);
-        let seconds = std::env::var("SWEEPERSIM_MAP_EVERY").ok().and_then(|s| s.parse::<f64>().ok());
+        let seconds = std::env::var("SWEEPERSIM_MAP_EVERY")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok());
         let every = (seconds.filter(|s| *s >= 0.001).unwrap_or(30.0) * HZ as f64) as u64;
-        Some(Self { dir, every, next: every })
+        Some(Self {
+            dir,
+            every,
+            next: every,
+        })
     }
 }
 
@@ -131,10 +137,18 @@ impl MapRead {
             map.why = (*reason).into();
         }
         let (grid, info) = match read {
-            Ok((grid, info)) if grid.len() == GRID * GRID && info.len() >= INFO_PATH => (grid, info),
+            Ok((grid, info)) if grid.len() == GRID * GRID && info.len() >= INFO_PATH => {
+                (grid, info)
+            }
             Err((_, "absent")) => {
                 let (pose, path) = (Some((false, [0.0; 3])), Some(Vec::new()));
-                return Self { status: MAP_NONE, pose, path, restarted: true, ..map };
+                return Self {
+                    status: MAP_NONE,
+                    pose,
+                    path,
+                    restarted: true,
+                    ..map
+                };
             }
             _ => return map,
         };
@@ -143,19 +157,39 @@ impl MapRead {
         if let Some([x0, x1, y0, y1]) = known_box(grid) {
             (map.status, map.restarted) = (MAP_OK, false);
             let segmented = info.get(ROOMS_VALID).is_some_and(|&valid| valid != 0);
-            let plane = info.get(ROOMS_PLANE..ROOMS_PLANE + GRID * GRID).filter(|_| segmented);
+            let plane = info
+                .get(ROOMS_PLANE..ROOMS_PLANE + GRID * GRID)
+                .filter(|_| segmented);
             let cells = (y0..=y1)
                 .flat_map(|y| (x0..=x1).map(move |x| y * GRID + x))
-                .flat_map(|at| [class(grid[at]), plane.map_or(0, |plane| room(grid, plane, at))])
+                .flat_map(|at| {
+                    [
+                        class(grid[at]),
+                        plane.map_or(0, |plane| room(grid, plane, at)),
+                    ]
+                })
                 .collect();
             let edge = |cell: usize| (cell as f64 - (GRID / 2) as f64) * CELL;
             let (width, height) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
-            map.grid = Some(MapGrid { left: edge(x0), bottom: edge(y0), cell: CELL, width, height, cells });
+            map.grid = Some(MapGrid {
+                left: edge(x0),
+                bottom: edge(y0),
+                cell: CELL,
+                width,
+                height,
+                cells,
+            });
         }
         let (valid, [x, y], yaw, count) = believed(info);
         map.pose = Some((valid, [f64::from(x) / 1e3, f64::from(y) / 1e3, yaw]));
-        let points = info[INFO_PATH..INFO_PATH + 4 * count].chunks_exact(4).map(point);
-        map.path = Some(points.map(|[x, y]| [f64::from(x) / 1e3, f64::from(y) / 1e3]).collect());
+        let points = info[INFO_PATH..INFO_PATH + 4 * count]
+            .chunks_exact(4)
+            .map(point);
+        map.path = Some(
+            points
+                .map(|[x, y]| [f64::from(x) / 1e3, f64::from(y) / 1e3])
+                .collect(),
+        );
         map
     }
 }
@@ -166,19 +200,30 @@ fn believed(info: &[u8]) -> (bool, [i16; 2], f64, usize) {
     let half = |at: usize| i16::from_le_bytes([info[at], info[at + 1]]);
     let yaw = f32::from_le_bytes([info[8], info[9], info[10], info[11]]);
     let count = u32::from_le_bytes([info[0x18], info[0x19], info[0x1a], info[0x1b]]) as usize;
-    (info[0] != 0, [half(4), half(6)], f64::from(yaw), count.min((info.len() - INFO_PATH) / 4))
+    (
+        info[0] != 0,
+        [half(4), half(6)],
+        f64::from(yaw),
+        count.min((info.len() - INFO_PATH) / 4),
+    )
 }
 
 /// A point of the path, mm.
 fn point(bytes: &[u8]) -> [i16; 2] {
-    [i16::from_le_bytes([bytes[0], bytes[1]]), i16::from_le_bytes([bytes[2], bytes[3]])]
+    [
+        i16::from_le_bytes([bytes[0], bytes[1]]),
+        i16::from_le_bytes([bytes[2], bytes[3]]),
+    ]
 }
 
 /// The columns and rows of the first and last known cells: `[x0, x1, y0, y1]`.
 fn known_box(grid: &[u8]) -> Option<[usize; 4]> {
     let (mut x0, mut x1, mut y0, mut y1) = (GRID, 0, GRID, 0);
     for (y, row) in grid.chunks_exact(GRID).enumerate() {
-        if let (Some(first), Some(last)) = (row.iter().position(|&c| c != 0), row.iter().rposition(|&c| c != 0)) {
+        if let (Some(first), Some(last)) = (
+            row.iter().position(|&c| c != 0),
+            row.iter().rposition(|&c| c != 0),
+        ) {
             (x0, x1, y0, y1) = (x0.min(first), x1.max(last), y0.min(y), y);
         }
     }
@@ -197,7 +242,11 @@ fn class(cell: u8) -> u8 {
 
 /// The room of the floor cell `at`; 0 for none, and for what is not floor.
 fn room(grid: &[u8], plane: &[u8], at: usize) -> u8 {
-    if grid[at] > 1 { plane[at] & 31 } else { 0 }
+    if grid[at] > 1 {
+        plane[at] & 31
+    } else {
+        0
+    }
 }
 
 /// Host time spent publishing the robot's map. Diagnostic only.
@@ -212,12 +261,23 @@ impl RobotMap {
     pub(super) fn new(seconds: f64, now: u64) -> Self {
         let every = ((seconds * HZ as f64) as u64).max(1);
         let next = (now / every + 1) * every;
-        Self { every, next, status: String::new(), grid: String::new(), path: Vec::new(), rooms: String::new() }
+        Self {
+            every,
+            next,
+            status: String::new(),
+            grid: String::new(),
+            path: Vec::new(),
+            rooms: String::new(),
+        }
     }
 
     /// The lines of one period. `read` is the grid and the pose file, or the
     /// name of the file that could not be read and the reader's word.
-    pub(super) fn lines(&mut self, at: f64, read: Result<(Vec<u8>, Vec<u8>), (&str, &str)>) -> Vec<String> {
+    pub(super) fn lines(
+        &mut self,
+        at: f64,
+        read: Result<(Vec<u8>, Vec<u8>), (&str, &str)>,
+    ) -> Vec<String> {
         let mut lines = Vec::new();
         let mut status = |words: String, lines: &mut Vec<String>| {
             if words != self.status {
@@ -226,10 +286,19 @@ impl RobotMap {
             }
         };
         let (grid, info) = match read {
-            Ok((grid, info)) if grid.len() == GRID * GRID && info.len() >= INFO_PATH => (grid, info),
+            Ok((grid, info)) if grid.len() == GRID * GRID && info.len() >= INFO_PATH => {
+                (grid, info)
+            }
             Ok((grid, _)) => {
-                let name = if grid.len() != GRID * GRID { "GridMap" } else { "SharedMapInfo" };
-                status(format!("state=unreadable file={name} reason=size"), &mut lines);
+                let name = if grid.len() != GRID * GRID {
+                    "GridMap"
+                } else {
+                    "SharedMapInfo"
+                };
+                status(
+                    format!("state=unreadable file={name} reason=size"),
+                    &mut lines,
+                );
                 return lines;
             }
             Err((name, "absent")) => {
@@ -240,7 +309,10 @@ impl RobotMap {
                 return lines;
             }
             Err((name, word)) => {
-                status(format!("state=unreadable file={name} reason={word}"), &mut lines);
+                status(
+                    format!("state=unreadable file={name} reason={word}"),
+                    &mut lines,
+                );
                 return lines;
             }
         };
@@ -285,7 +357,11 @@ impl RobotMap {
         ));
         let path = &info[INFO_PATH..INFO_PATH + 4 * count];
         if path != self.path.as_slice() {
-            let from = if path.starts_with(&self.path) { self.path.len() / 4 } else { 0 };
+            let from = if path.starts_with(&self.path) {
+                self.path.len() / 4
+            } else {
+                0
+            };
             let mut line = format!("ROBOT_MAP_PATH t={at:.3} from={from} to={count} pts=");
             for (i, [x, y]) in path[4 * from..].chunks_exact(4).map(point).enumerate() {
                 let _ = write!(line, "{}{x},{y}", if i == 0 { "" } else { ";" });

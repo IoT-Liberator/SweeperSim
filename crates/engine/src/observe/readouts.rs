@@ -34,20 +34,41 @@ impl Readouts {
     /// The physics steps after the cursor (`run`, `after`), each with its
     /// contact forces: how many
     /// rows were copied and how many were lost before the first.
-    pub fn forces(&self, run: u32, after: u64, capacity: usize, copy: impl FnMut(usize, PhysicsV1)) -> (usize, u64) {
+    pub fn forces(
+        &self,
+        run: u32,
+        after: u64,
+        capacity: usize,
+        copy: impl FnMut(usize, PhysicsV1),
+    ) -> (usize, u64) {
         self.history.read(run, after, capacity, copy)
     }
 
     /// The soft bodies' triangles of the newest step, if published since the
     /// revision `after`.
-    pub(crate) fn soft_skin_since(&self, after: u64, out: &mut [[f32; 10]]) -> Option<crate::host::Taken> {
-        let unchanged = crate::host::Taken { count: 0, next: after };
+    pub(crate) fn soft_skin_since(
+        &self,
+        after: u64,
+        out: &mut [[f32; 10]],
+    ) -> Option<crate::host::Taken> {
+        let unchanged = crate::host::Taken {
+            count: 0,
+            next: after,
+        };
         let revision = self.skin.revision();
-        let Some(truth) = self.truth().filter(|_| revision != after) else { return Some(unchanged) };
-        match self.skin.read(truth.run, truth.epoch, out.as_flattened_mut()) {
+        let Some(truth) = self.truth().filter(|_| revision != after) else {
+            return Some(unchanged);
+        };
+        match self
+            .skin
+            .read(truth.run, truth.epoch, out.as_flattened_mut())
+        {
             -2 => None,
             count if count < 0 => Some(unchanged),
-            count => Some(crate::host::Taken { count: count as usize, next: revision }),
+            count => Some(crate::host::Taken {
+                count: count as usize,
+                next: revision,
+            }),
         }
     }
 }

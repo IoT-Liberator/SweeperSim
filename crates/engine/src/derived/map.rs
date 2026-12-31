@@ -35,7 +35,12 @@ pub enum FirmwareLine {
 pub fn firmware_line(t_ms: f64, line: &str) -> Option<FirmwareLine> {
     let mut words = line.split_ascii_whitespace();
     let kind = words.next()?;
-    let mut number = || words.next().and_then(|w| w.parse::<f64>().ok()).filter(|v| v.is_finite());
+    let mut number = || {
+        words
+            .next()
+            .and_then(|w| w.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+    };
     match kind {
         "@pose" => Some(FirmwareLine::Pose([number()?, number()?, number()?])),
         "@map" => {
@@ -46,7 +51,16 @@ pub fn firmware_line(t_ms: f64, line: &str) -> Option<FirmwareLine> {
             }
             let cells = words.next()?.as_bytes();
             let whole = w * h == cells.len() && (0.005..=1.0).contains(&cell);
-            whole.then(|| FirmwareLine::Map(FirmwareMap { t_ms, width: w, height: h, cell, origin, cells: cells.to_vec() }))
+            whole.then(|| {
+                FirmwareLine::Map(FirmwareMap {
+                    t_ms,
+                    width: w,
+                    height: h,
+                    cell,
+                    origin,
+                    cells: cells.to_vec(),
+                })
+            })
         }
         _ => None,
     }
@@ -70,7 +84,11 @@ pub struct PoseError {
 
 /// `reports` are `(t_ms, [x, y, yaw])`; `truth_at` gives the true pose at a
 /// time. None without a report.
-pub fn pose_error(start: [f64; 3], reports: &[(f64, [f64; 3])], truth_at: impl Fn(f64) -> [f64; 3]) -> Option<PoseError> {
+pub fn pose_error(
+    start: [f64; 3],
+    reports: &[(f64, [f64; 3])],
+    truth_at: impl Fn(f64) -> [f64; 3],
+) -> Option<PoseError> {
     if reports.is_empty() {
         return None;
     }
@@ -83,7 +101,13 @@ pub fn pose_error(start: [f64; 3], reports: &[(f64, [f64; 3])], truth_at: impl F
         sum += last * last;
         max = max.max(last);
     }
-    Some(PoseError { reports: reports.len(), final_m: last, rms_m: (sum / reports.len() as f64).sqrt(), max_m: max, final_yaw_rad: yaw })
+    Some(PoseError {
+        reports: reports.len(),
+        final_m: last,
+        rms_m: (sum / reports.len() as f64).sqrt(),
+        max_m: max,
+        final_yaw_rad: yaw,
+    })
 }
 
 /// Distances of the map's occupied cells from the true wall faces.
@@ -118,13 +142,23 @@ pub struct MapError {
 
 /// `reachable` is the floor the robot's body can sweep, from
 /// [`FloorPlan::reachable`].
-pub fn map_error(floor: &FloorPlan, reachable: &[bool], map: &FirmwareMap, start: [f64; 3]) -> MapError {
+pub fn map_error(
+    floor: &FloorPlan,
+    reachable: &[bool],
+    map: &FirmwareMap,
+    start: [f64; 3],
+) -> MapError {
     // A truth wall within one truth cell (or one map cell) of a point.
     let reach = floor.cell.max(map.cell);
     let near_wall = |p: [f64; 2]| {
-        [-1.0, 0.0, 1.0].iter().any(|dx| [-1.0, 0.0, 1.0].iter().any(|dy| floor.at(p[0] + dx * reach, p[1] + dy * reach) == b'#'))
+        [-1.0, 0.0, 1.0].iter().any(|dx| {
+            [-1.0, 0.0, 1.0]
+                .iter()
+                .any(|dy| floor.at(p[0] + dx * reach, p[1] + dy * reach) == b'#')
+        })
     };
-    let (mut occupied, mut occupied_right, mut free, mut free_right, mut known) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut occupied, mut occupied_right, mut free, mut free_right, mut known) =
+        (0u64, 0u64, 0u64, 0u64, 0u64);
     let mut marked = vec![false; floor.width * floor.height];
     let mut points = Vec::new();
     let spread = (reach / floor.cell).round() as i64;
@@ -135,15 +169,26 @@ pub fn map_error(floor: &FloorPlan, reachable: &[bool], map: &FirmwareMap, start
                 continue;
             }
             known += 1;
-            let p = to_scene(start, map.origin[0] + (i as f64 + 0.5) * map.cell, map.origin[1] + (j as f64 + 0.5) * map.cell);
+            let p = to_scene(
+                start,
+                map.origin[0] + (i as f64 + 0.5) * map.cell,
+                map.origin[1] + (j as f64 + 0.5) * map.cell,
+            );
             if c == b'#' {
                 points.push(p);
                 occupied += 1;
                 occupied_right += u64::from(near_wall(p));
-                let (cx, cy) = ((p[0] / floor.cell).floor() as i64, (p[1] / floor.cell).floor() as i64);
+                let (cx, cy) = (
+                    (p[0] / floor.cell).floor() as i64,
+                    (p[1] / floor.cell).floor() as i64,
+                );
                 for y in cy - spread..=cy + spread {
                     for x in cx - spread..=cx + spread {
-                        if x >= 0 && y >= 0 && (x as usize) < floor.width && (y as usize) < floor.height {
+                        if x >= 0
+                            && y >= 0
+                            && (x as usize) < floor.width
+                            && (y as usize) < floor.height
+                        {
                             marked[y as usize * floor.width + x as usize] = true;
                         }
                     }
@@ -160,9 +205,14 @@ pub fn map_error(floor: &FloorPlan, reachable: &[bool], map: &FirmwareMap, start
     for (index, cell) in floor.grid.iter().enumerate() {
         let (x, y) = (index % w, index / w);
         let borders = *cell == b'#'
-            && [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)]
-                .iter()
-                .any(|&(i, j)| i < w && j < floor.height && reachable[j * w + i]);
+            && [
+                (x.wrapping_sub(1), y),
+                (x + 1, y),
+                (x, y.wrapping_sub(1)),
+                (x, y + 1),
+            ]
+            .iter()
+            .any(|&(i, j)| i < w && j < floor.height && reachable[j * w + i]);
         if borders {
             walls_seen += 1;
             found += u64::from(marked[index]);
@@ -179,7 +229,16 @@ pub fn map_error(floor: &FloorPlan, reachable: &[bool], map: &FirmwareMap, start
         if fitted.0 > rms_m {
             (offset, fitted) = ([0.0; 3], (rms_m, p95_m));
         }
-        (WallError { rms_m, p95_m }, Alignment { walls: WallError { rms_m: fitted.0, p95_m: fitted.1 }, offset })
+        (
+            WallError { rms_m, p95_m },
+            Alignment {
+                walls: WallError {
+                    rms_m: fitted.0,
+                    p95_m: fitted.1,
+                },
+                offset,
+            },
+        )
     });
     MapError {
         known_cells: known,
@@ -202,13 +261,30 @@ mod tests {
             _ => None,
         };
         assert_eq!(pose("@pose 1.5 -2 0.25"), Some([1.5, -2.0, 0.25]));
-        assert_eq!((pose("@pose 1 2"), pose("@pose 1 2 nan"), pose("pose 1 2 3")), (None, None, None));
-        let Some(FirmwareLine::Map(map)) = firmware_line(7.0, "@map 3 2 0.1 -0.2 0.4 #.??.#") else { panic!() };
-        assert_eq!((map.t_ms, map.width, map.height, map.cell, map.origin), (7.0, 3, 2, 0.1, [-0.2, 0.4]));
+        assert_eq!(
+            (pose("@pose 1 2"), pose("@pose 1 2 nan"), pose("pose 1 2 3")),
+            (None, None, None)
+        );
+        let Some(FirmwareLine::Map(map)) = firmware_line(7.0, "@map 3 2 0.1 -0.2 0.4 #.??.#")
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (map.t_ms, map.width, map.height, map.cell, map.origin),
+            (7.0, 3, 2, 0.1, [-0.2, 0.4])
+        );
         assert_eq!(map.cells, b"#.??.#");
-        for line in ["@map 3 2 0.1 0 0 #.??", "@map 0 2 0.1 0 0", "@map 1 1 2.0 0 0 #", "@phase go"] {
+        for line in [
+            "@map 3 2 0.1 0 0 #.??",
+            "@map 0 2 0.1 0 0",
+            "@map 1 1 2.0 0 0 #",
+            "@phase go",
+        ] {
             assert!(firmware_line(0.0, line).is_none(), "{line}");
         }
-        assert!(matches!(firmware_line(0.0, "@map 1001 1000 0.05 0 0 #"), Some(FirmwareLine::MapTooLarge)));
+        assert!(matches!(
+            firmware_line(0.0, "@map 1001 1000 0.05 0 0 #"),
+            Some(FirmwareLine::MapTooLarge)
+        ));
     }
 }

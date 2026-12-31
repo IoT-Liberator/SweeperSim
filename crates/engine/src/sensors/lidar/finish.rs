@@ -34,7 +34,11 @@ fn between(count: usize, node: impl Fn(usize) -> f64, x: f64) -> (usize, usize, 
         let end = above.min(count - 1);
         return (end, end, 0.0);
     }
-    (above - 1, above, (x - node(above - 1)) / (node(above) - node(above - 1)))
+    (
+        above - 1,
+        above,
+        (x - node(above - 1)) / (node(above) - node(above - 1)),
+    )
 }
 
 impl Answer {
@@ -100,7 +104,15 @@ impl Lidar {
                 let (s, c) = aside.sin_cos();
                 let turned = [c * dir[0] - s * dir[1], s * dir[0] + c * dir[1], dir[2]];
                 let (far, hit) = self.first_surface(tick, from, turned, self.sensor.range);
-                hit.then(|| (far, [from[0] + turned[0] * far - end[0], from[1] + turned[1] * far - end[1]]))
+                hit.then(|| {
+                    (
+                        far,
+                        [
+                            from[0] + turned[0] * far - end[0],
+                            from[1] + turned[1] * far - end[1],
+                        ],
+                    )
+                })
             })
             .min_by(|a, b| (a.0 - length).abs().total_cmp(&(b.0 - length).abs()))
             .map_or(0.0, |(_, [x, y])| {

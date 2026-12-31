@@ -32,10 +32,17 @@ fn command_silence_and_separate_receive_deadlines() {
     for port in [USART1, USART2] {
         assert_eq!(b.chip.mcu.uart_rx_pending(port), 0);
     }
-    assert!(b.service.enqueue(&b.chip, b.pinout.service_console, tick, vec![1]).is_err());
+    assert!(b
+        .service
+        .enqueue(&b.chip, b.pinout.service_console, tick, vec![1])
+        .is_err());
     b.chip.mcu.periph_write(USART1 + 8, 4, 78);
-    b.service.enqueue(&b.chip, b.pinout.service_console, tick, vec![11]).unwrap();
-    b.service.enqueue(&b.chip, b.pinout.service_console, tick, vec![22]).unwrap();
+    b.service
+        .enqueue(&b.chip, b.pinout.service_console, tick, vec![11])
+        .unwrap();
+    b.service
+        .enqueue(&b.chip, b.pinout.service_console, tick, vec![22])
+        .unwrap();
     b.enqueue(tick, [33, 44]);
     b.inject(&opts).unwrap();
     assert_eq!(b.chip.mcu.periph_read(USART2 + 4, 4), 33);
@@ -59,7 +66,9 @@ fn command_divisor_and_disabled_receivers_do_not_replay_stale_bytes() {
     let (mut b, opts) = setup();
     b.chip.mcu.periph_write(0x4002_1004, 4, 4 << 11); // APB2 prescaler /2
     b.chip.mcu.periph_write(USART1 + 8, 4, 625);
-    b.service.enqueue(&b.chip, b.pinout.service_console, 0, vec![1]).unwrap();
+    b.service
+        .enqueue(&b.chip, b.pinout.service_console, 0, vec![1])
+        .unwrap();
     assert_eq!(b.service.deadline(), Some(12_500));
     b.enqueue(12_500, [2]);
     b.ticks = 12_500;
@@ -81,12 +90,17 @@ fn stopped_usarts_cannot_replay_bytes_from_the_sleep_interval() {
     let (mut b, opts) = setup();
     b.chip.mcu.periph_write(USART1 + 8, 4, 78);
     // Keep one byte already received, then send through STOP and wake.
-    b.service.enqueue(&b.chip, b.pinout.service_console, 0, vec![1, 2, 3]).unwrap();
+    b.service
+        .enqueue(&b.chip, b.pinout.service_console, 0, vec![1, 2, 3])
+        .unwrap();
     b.enqueue(CHAR_TICKS, [4, 5, 6]);
     for (i, (sleeping, deep)) in [(false, true), (true, true), (true, false)]
-        .into_iter().enumerate()
+        .into_iter()
+        .enumerate()
     {
-        b.chip.mcu.periph_write(0xe000_ed10, 4, if deep { 4 } else { 0 });
+        b.chip
+            .mcu
+            .periph_write(0xe000_ed10, 4, if deep { 4 } else { 0 });
         b.chip.mcu.sys().cpu_sleeping.set(sleeping);
         // The service and AP cables have different baud rates.
         let until = (i as u64 + 1) * 780;
@@ -109,7 +123,9 @@ fn stopped_usarts_cannot_replay_bytes_from_the_sleep_interval() {
 fn both_receive_buffers_hold_sixteen_then_overrun_without_host_retries() {
     let (mut b, opts) = setup();
     b.chip.mcu.periph_write(USART1 + 8, 4, 78);
-    b.service.enqueue(&b.chip, b.pinout.service_console, 0, (0..17).collect()).unwrap();
+    b.service
+        .enqueue(&b.chip, b.pinout.service_console, 0, (0..17).collect())
+        .unwrap();
     b.enqueue(0, 0..17);
     while b.next_rx.is_some() || b.service.deadline().is_some() {
         b.ticks = b.deadline(u64::MAX);

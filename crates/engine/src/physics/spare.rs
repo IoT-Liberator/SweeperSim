@@ -30,28 +30,28 @@ impl Waiting {
         let of = model.clone();
         let builder = thread::Builder::new().name("sweepersim-physics".into());
         let thread = stuck_library::spawn_beside_load(builder, move || {
-                let mut worker = Worker::with_model(&of);
-                let Ok(Run {
-                    robot,
-                    readouts,
-                    bench,
-                    requests,
-                    replies,
-                }) = given.recv()
-                else {
-                    return;
-                };
-                worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
-                worker.truth = true_pose::Writer::begin(readouts.truth.clone());
-                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, bench));
-                loop {
-                    let Ok(req) = requests.recv() else { break };
-                    let shutdown = matches!(req, Request::Shutdown);
-                    let _ = replies.send(worker.handle(req));
-                    if shutdown {
-                        break;
-                    }
+            let mut worker = Worker::with_model(&of);
+            let Ok(Run {
+                robot,
+                readouts,
+                bench,
+                requests,
+                replies,
+            }) = given.recv()
+            else {
+                return;
+            };
+            worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
+            worker.truth = true_pose::Writer::begin(readouts.truth.clone());
+            worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, bench));
+            loop {
+                let Ok(req) = requests.recv() else { break };
+                let shutdown = matches!(req, Request::Shutdown);
+                let _ = replies.send(worker.handle(req));
+                if shutdown {
+                    break;
                 }
+            }
         })?;
         Ok(Self { model, run, thread })
     }

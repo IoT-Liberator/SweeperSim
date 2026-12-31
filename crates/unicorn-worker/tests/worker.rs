@@ -3,28 +3,39 @@
 //! instead of the OEM image. Needs the patched Unicorn and its three shims:
 //! `SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos cargo test -p sweepersim-unicorn-worker -- --ignored`.
 
+use std::path::PathBuf;
 use sweepersim_worker_link::endpoint::SpawnOptions;
 use sweepersim_worker_link::proto::{
-    op, path, status, stop, BoardStatus, DrainReply, BoardText, QuantumReply, QuantumRequest, Regs,
+    op, path, status, stop, BoardStatus, BoardText, DrainReply, QuantumReply, QuantumRequest, Regs,
 };
 use sweepersim_worker_link::{Event, Host, IpcError, Profile};
-use std::path::PathBuf;
 
 const RAM: u32 = 0x4000_0000;
 
 fn unicorn_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR to the patched Unicorn and shims"))
+    PathBuf::from(
+        std::env::var_os("SWEEPERSIM_UNICORN_DIR")
+            .expect("set SWEEPERSIM_UNICORN_DIR to the patched Unicorn and shims"),
+    )
 }
 
 fn spawn(capacity: u32) -> Host {
     let dir = unicorn_dir();
-    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(), Profile::allwinner_r16());
+    let mut opts = SpawnOptions::new(
+        env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(),
+        Profile::allwinner_r16(),
+    );
     opts.required_caps = sweepersim_worker_link::proto::caps::BOARD;
     opts.tx_capacity = capacity;
     opts.rx_capacity = capacity;
     opts.args = vec![
         "--unicorn-library".into(),
-        dir.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" }).into(),
+        dir.join(if cfg!(windows) {
+            "unicorn.dll"
+        } else {
+            "libunicorn.2.dylib"
+        })
+        .into(),
         "--shim-dir".into(),
         dir.into(),
     ];
@@ -44,10 +55,17 @@ fn init_with_budget(host: &mut Host, generation: u32, slice_budget: u64) -> Boar
     init_with_board(host, generation, slice_budget, "")
 }
 
-fn init_with_board(host: &mut Host, generation: u32, slice_budget: u64, board: &str) -> BoardStatus {
+fn init_with_board(
+    host: &mut Host,
+    generation: u32,
+    slice_budget: u64,
+    board: &str,
+) -> BoardStatus {
     host.set_generation(generation);
     let budget = format!("budget {slice_budget}\n");
-    let reply = host.call(op::INIT, &board_text(0, &format!("{budget}{board}"))).unwrap();
+    let reply = host
+        .call(op::INIT, &board_text(0, &format!("{budget}{board}")))
+        .unwrap();
     assert_eq!(reply.status, status::OK, "{}", reply.text());
     reply.get()
 }
@@ -75,7 +93,11 @@ fn queue(host: &mut Host, port: u8, bytes: &[u8]) -> usize {
 /// One quantum, then everything the guest sent, draining the worker's
 /// overflow as the host does.
 fn quantum(host: &mut Host) -> (QuantumReply, Vec<Event>, usize) {
-    let request = QuantumRequest { step: 12_000, wake_limit: u64::MAX, ..QuantumRequest::default() };
+    let request = QuantumRequest {
+        step: 12_000,
+        wake_limit: u64::MAX,
+        ..QuantumRequest::default()
+    };
     let reply = host.call(op::RUN_QUANTUM, &request).unwrap();
     assert_eq!(reply.status, status::OK, "{}", reply.text());
     let reply: QuantumReply = reply.get();
@@ -87,7 +109,11 @@ fn quantum(host: &mut Host) -> (QuantumReply, Vec<Event>, usize) {
             break;
         }
         drains += 1;
-        waiting = host.call_empty(op::DRAIN).unwrap().get::<DrainReply>().waiting;
+        waiting = host
+            .call_empty(op::DRAIN)
+            .unwrap()
+            .get::<DrainReply>()
+            .waiting;
     }
     (reply, sent, drains)
 }
@@ -101,17 +127,20 @@ const HANG: u32 = 0xEAFF_FFFE; // b .
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_slice_transmits_in_order_through_a_full_ring() {
     let mut host = spawn(64);
-    load(&mut host, &[
-        UART0_LO,
-        UART0_HI,
-        0xE300_33E8, // movw r3, #1000
-        0xE3A0_0000, // mov r0, #0
-        0xE581_0000, // loop: str r0, [r1]
-        0xE280_0001, // add r0, r0, #1
-        0xE253_3001, // subs r3, r3, #1
-        0x1AFF_FFFB, // bne loop
-        HANG,
-    ]);
+    load(
+        &mut host,
+        &[
+            UART0_LO,
+            UART0_HI,
+            0xE300_33E8, // movw r3, #1000
+            0xE3A0_0000, // mov r0, #0
+            0xE581_0000, // loop: str r0, [r1]
+            0xE280_0001, // add r0, r0, #1
+            0xE253_3001, // subs r3, r3, #1
+            0x1AFF_FFFB, // bne loop
+            HANG,
+        ],
+    );
     let status = init(&mut host, 1);
     assert_eq!((status.pc, status.ticks), (RAM.into(), 0));
 
@@ -121,20 +150,32 @@ fn a_slice_transmits_in_order_through_a_full_ring() {
     assert_eq!(reply.status.ticks, 12_000);
     assert_eq!(reply.status.counters.uart_tx[0], 1000);
     assert_eq!(reply.status.tx_overflow, 1000 - 64);
-    assert!(drains >= 1000 / 64 - 1, "the overflow path ran ({drains} drains)");
+    assert!(
+        drains >= 1000 / 64 - 1,
+        "the overflow path ran ({drains} drains)"
+    );
     assert_eq!(sent.len(), 1000, "nothing lost or duplicated");
     for (n, event) in sent.iter().enumerate() {
         assert_eq!((event.port, event.value), (0, (n % 256) as u32));
     }
 
     let regs: Regs = host.call_empty(op::READ_REGS).unwrap().get();
-    assert_eq!((regs.r[0], regs.r[1], regs.r[3], regs.pc), (1000, 0x01c2_8000, 0, RAM + 0x20));
+    assert_eq!(
+        (regs.r[0], regs.r[1], regs.r[3], regs.pc),
+        (1000, 0x01c2_8000, 0, RAM + 0x20)
+    );
     assert_eq!(regs.timer_value, 12_000);
 
     // Reserved and unknown opcodes are answered, never fatal.
     assert_eq!(host.call_empty(0x0103).unwrap().status, status::UNSUPPORTED); // reserved for debugging
-    assert_eq!(host.call_empty(0x0dead).unwrap().status, status::UNSUPPORTED);
-    assert_eq!(host.shutdown().unwrap(), std::process::ExitStatus::default().to_string());
+    assert_eq!(
+        host.call_empty(0x0dead).unwrap().status,
+        status::UNSUPPORTED
+    );
+    assert_eq!(
+        host.shutdown().unwrap(),
+        std::process::ExitStatus::default().to_string()
+    );
 }
 
 #[test]
@@ -146,26 +187,39 @@ fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
     quantum(&mut host);
 
     // Generation 2: an echo loop on UART0.
-    load(&mut host, &[
-        UART0_LO,
-        UART0_HI,
-        0xE591_2014, // loop: ldr r2, [r1, #0x14]   (LSR)
-        0xE312_0001, // tst r2, #1
-        0x0AFF_FFFC, // beq loop
-        0xE591_0000, // ldr r0, [r1]            (RBR)
-        0xE581_0000, // str r0, [r1]            (THR)
-        0xEAFF_FFF9, // b loop
-    ]);
+    load(
+        &mut host,
+        &[
+            UART0_LO,
+            UART0_HI,
+            0xE591_2014, // loop: ldr r2, [r1, #0x14]   (LSR)
+            0xE312_0001, // tst r2, #1
+            0x0AFF_FFFC, // beq loop
+            0xE591_0000, // ldr r0, [r1]            (RBR)
+            0xE581_0000, // str r0, [r1]            (THR)
+            0xEAFF_FFF9, // b loop
+        ],
+    );
     let status = init(&mut host, 2);
-    assert_eq!((status.ticks, status.counters.uart_tx[0]), (0, 0), "a new generation starts from scratch");
+    assert_eq!(
+        (status.ticks, status.counters.uart_tx[0]),
+        (0, 0),
+        "a new generation starts from scratch"
+    );
     // A command of the old generation is refused.
     host.set_generation(1);
-    assert_eq!(host.call_empty(op::READ_REGS).unwrap().status, status::STALE_GENERATION);
+    assert_eq!(
+        host.call_empty(op::READ_REGS).unwrap().status,
+        status::STALE_GENERATION
+    );
     host.set_generation(2);
 
     let text: Vec<u8> = (0..200u32).map(|n| b'a' + (n % 26) as u8).collect();
     let delivers = queue(&mut host, 0, &text);
-    assert!(delivers >= 2, "the receive ring filled ({delivers} delivers)");
+    assert!(
+        delivers >= 2,
+        "the receive ring filled ({delivers} delivers)"
+    );
     let (_, sent, _) = quantum(&mut host);
     let echoed: Vec<u8> = sent.iter().map(|event| event.value as u8).collect();
     assert_eq!(echoed, text);
@@ -176,19 +230,22 @@ fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_byte_stored_in_the_interrupt_controller_leaves_its_neighbours() {
     let mut host = spawn(64);
-    load(&mut host, &[
-        0xE301_1420, // movw r1, #0x1420
-        0xE340_11C8, // movt r1, #0x01c8: r1 = priorities of interrupts 32..36
-        0xE304_2040, // movw r2, #0x4040
-        0xE344_2040, // movt r2, #0x4040
-        0xE581_2000, // str r2, [r1]
-        0xE581_2004, // str r2, [r1, #4]
-        0xE3A0_3080, // mov r3, #0x80
-        0xE5C1_3001, // strb r3, [r1, #1]
-        0xE591_4000, // ldr r4, [r1]
-        0xE591_5004, // ldr r5, [r1, #4]
-        HANG,
-    ]);
+    load(
+        &mut host,
+        &[
+            0xE301_1420, // movw r1, #0x1420
+            0xE340_11C8, // movt r1, #0x01c8: r1 = priorities of interrupts 32..36
+            0xE304_2040, // movw r2, #0x4040
+            0xE344_2040, // movt r2, #0x4040
+            0xE581_2000, // str r2, [r1]
+            0xE581_2004, // str r2, [r1, #4]
+            0xE3A0_3080, // mov r3, #0x80
+            0xE5C1_3001, // strb r3, [r1, #1]
+            0xE591_4000, // ldr r4, [r1]
+            0xE591_5004, // ldr r5, [r1, #4]
+            HANG,
+        ],
+    );
     init(&mut host, 1);
     quantum(&mut host);
     let regs: Regs = host.call_empty(op::READ_REGS).unwrap().get();
@@ -199,44 +256,94 @@ fn a_byte_stored_in_the_interrupt_controller_leaves_its_neighbours() {
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_guest_fault_is_reported_with_its_address_and_registers() {
     let mut host = spawn(1 << 10);
-    load(&mut host, &[
-        0xE3A0_1601, // mov r1, #0x100000 (neither RAM nor MMIO)
-        0xE591_0000, // ldr r0, [r1]
-        HANG,
-    ]);
+    load(
+        &mut host,
+        &[
+            0xE3A0_1601, // mov r1, #0x100000 (neither RAM nor MMIO)
+            0xE591_0000, // ldr r0, [r1]
+            HANG,
+        ],
+    );
     init(&mut host, 1);
     let (reply, _, _) = quantum(&mut host);
-    eprintln!("FAULT {:?} / {:?} pc={:#x}", reply.fault(), reply.run_error(), reply.status.pc);
+    eprintln!(
+        "FAULT {:?} / {:?} pc={:#x}",
+        reply.fault(),
+        reply.run_error(),
+        reply.status.pc
+    );
     assert_eq!(reply.stop, stop::ENGINE_ERROR);
     // Access 19 is UC_MEM_READ_UNMAPPED.
-    assert!(reply.fault().unwrap().starts_with("UNMAPPED 19 0x100000 4 0x4000000"), "{:?}", reply.fault());
-    assert!(reply.run_error().unwrap().starts_with("uc_emu_start: "), "{:?}", reply.run_error());
+    assert!(
+        reply
+            .fault()
+            .unwrap()
+            .starts_with("UNMAPPED 19 0x100000 4 0x4000000"),
+        "{:?}",
+        reply.fault()
+    );
+    assert!(
+        reply.run_error().unwrap().starts_with("uc_emu_start: "),
+        "{:?}",
+        reply.run_error()
+    );
 }
 
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_wrong_library_path_is_an_engine_error_not_a_crash() {
-    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(), Profile::allwinner_r16());
-    opts.args = vec!["--unicorn-library".into(), "/nonexistent/libunicorn.2.dylib".into(), "--shim-dir".into(), "/nonexistent".into()];
+    let mut opts = SpawnOptions::new(
+        env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(),
+        Profile::allwinner_r16(),
+    );
+    opts.args = vec![
+        "--unicorn-library".into(),
+        "/nonexistent/libunicorn.2.dylib".into(),
+        "--shim-dir".into(),
+        "/nonexistent".into(),
+    ];
     let mut host = Host::spawn(&opts).unwrap();
     host.set_generation(1);
     let reply = host.call(op::INIT, &BoardText::default()).unwrap();
     assert_eq!(reply.status, status::ENGINE_ERROR);
-    assert!(reply.text().contains("/nonexistent/libunicorn.2.dylib"), "{}", reply.text());
-    assert_eq!(host.call_empty(op::RUN_QUANTUM).unwrap().status, status::NOT_INITIALIZED);
+    assert!(
+        reply.text().contains("/nonexistent/libunicorn.2.dylib"),
+        "{}",
+        reply.text()
+    );
+    assert_eq!(
+        host.call_empty(op::RUN_QUANTUM).unwrap().status,
+        status::NOT_INITIALIZED
+    );
 }
 
 /// Refused at attach, so no Unicorn is needed: a header with the R16 id but
 /// other geometry, which INIT would have mapped over address zero.
 #[test]
 fn a_profile_with_the_allwinner_r16_id_but_other_geometry_is_refused_before_ready() {
-    let bad_ram = Profile { ram_base: 0, ..Profile::allwinner_r16() };
-    let bad_mmio = Profile { mmio_size: 0x1000, ..Profile::allwinner_r16() };
+    let bad_ram = Profile {
+        ram_base: 0,
+        ..Profile::allwinner_r16()
+    };
+    let bad_mmio = Profile {
+        mmio_size: 0x1000,
+        ..Profile::allwinner_r16()
+    };
     for (profile, what) in [(bad_ram, "RAM 0x0+"), (bad_mmio, "MMIO 0x1000000+0x1000")] {
-        let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(), profile);
-        opts.args = vec!["--unicorn-library".into(), "/unused".into(), "--shim-dir".into(), "/unused".into()];
+        let mut opts = SpawnOptions::new(
+            env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(),
+            profile,
+        );
+        opts.args = vec![
+            "--unicorn-library".into(),
+            "/unused".into(),
+            "--shim-dir".into(),
+            "/unused".into(),
+        ];
         match Host::spawn(&opts) {
-            Err(IpcError::Refused(why)) => assert!(why.contains("geometry") && why.contains(what), "{why}"),
+            Err(IpcError::Refused(why)) => {
+                assert!(why.contains("geometry") && why.contains(what), "{why}")
+            }
             Err(other) => panic!("{other}"),
             Ok(_) => panic!("the worker became READY with {what}"),
         }
@@ -253,8 +360,15 @@ fn a_slice_spends_the_code_budget_the_host_set() {
     for (generation, budget, expect) in [(1, 0u64, 400_000u64), (2, 1_600_000, 1_600_000)] {
         init_with_budget(&mut host, generation, budget);
         let (reply, _, _) = quantum(&mut host);
-        assert_eq!((reply.path, reply.stop, reply.status.ticks), (path::SLICE, stop::BUDGET, 12_000));
-        assert!(reply.consumed >= expect && reply.consumed < expect + 64, "{} for a budget of {expect}", reply.consumed);
+        assert_eq!(
+            (reply.path, reply.stop, reply.status.ticks),
+            (path::SLICE, stop::BUDGET, 12_000)
+        );
+        assert!(
+            reply.consumed >= expect && reply.consumed < expect + 64,
+            "{} for a budget of {expect}",
+            reply.consumed
+        );
     }
     // Above 64 times the default is refused at INIT.
     host.set_generation(3);
@@ -270,26 +384,46 @@ fn pg13_edges_and_uart2_keep_order_across_a_full_ring() {
     // All writes have the same emulated timer value. The final GPIO level
     // alone cannot distinguish this sequence from a single rising edge.
     let mut host = spawn(2);
-    load(&mut host, &[
-        0xE300_18E8, 0xE340_11C2, // r1 = PG_DATA
-        0xE308_2800, 0xE340_21C2, // r2 = UART2
-        0xE302_0000, 0xE581_0000, // high latch while PG13 is still an input
-        0xE3A0_0601, 0xE501_000C, // PG_CFG1 selects output for PG13
-        0xE3A0_3055, 0xE582_3000, // first UART2 byte
-        0xE3A0_0000, 0xE581_0000, // PG13 low
-        0xE581_0000,              // unchanged, no edge
-        0xE3A0_3066, 0xE582_3000, // second UART2 byte
-        0xE302_0000, 0xE581_0000, // PG13 high
-        HANG,
-    ]);
+    load(
+        &mut host,
+        &[
+            0xE300_18E8,
+            0xE340_11C2, // r1 = PG_DATA
+            0xE308_2800,
+            0xE340_21C2, // r2 = UART2
+            0xE302_0000,
+            0xE581_0000, // high latch while PG13 is still an input
+            0xE3A0_0601,
+            0xE501_000C, // PG_CFG1 selects output for PG13
+            0xE3A0_3055,
+            0xE582_3000, // first UART2 byte
+            0xE3A0_0000,
+            0xE581_0000, // PG13 low
+            0xE581_0000, // unchanged, no edge
+            0xE3A0_3066,
+            0xE582_3000, // second UART2 byte
+            0xE302_0000,
+            0xE581_0000, // PG13 high
+            HANG,
+        ],
+    );
     init(&mut host, 1);
     let (reply, events, drains) = quantum(&mut host);
     assert_eq!(reply.status.counters.uart_tx[2], 2);
     let pg13 = sweepersim_chip_allwinner_r16::point("PG13").unwrap();
-    let edge = |high| Event::pin(12_000, pg13, &sweepersim_worker_link::proto::Value::Level(high));
+    let edge = |high| {
+        Event::pin(
+            12_000,
+            pg13,
+            &sweepersim_worker_link::proto::Value::Level(high),
+        )
+    };
     let byte = |byte| Event::uart_tx(12_000, 2, byte);
     // Configured as an output while its latch is high: that is the first edge.
-    assert_eq!(events, [edge(true), byte(0x55), edge(false), byte(0x66), edge(true)]);
+    assert_eq!(
+        events,
+        [edge(true), byte(0x55), edge(false), byte(0x66), edge(true)]
+    );
     assert!(drains > 0);
     host.shutdown().unwrap();
 }
@@ -303,8 +437,13 @@ fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
     const TMR: u32 = 0x01c2_0c00;
     let mut guest = Vec::new();
     for (addr, word) in [
-        (GIC, 1), (GIC + 0x1000, 1), (GIC + 0x104, 1 << 19),
-        (TMR + 0x24, 1500), (TMR + 0x20, 0x46), (TMR + 0x20, 0x47), (TMR, 2),
+        (GIC, 1),
+        (GIC + 0x1000, 1),
+        (GIC + 0x104, 1 << 19),
+        (TMR + 0x24, 1500),
+        (TMR + 0x20, 0x46),
+        (TMR + 0x20, 0x47),
+        (TMR, 2),
     ] {
         for (reg, value) in [(1, addr), (0, word)] {
             for (opcode, half) in [(0xe300_0000u32, value & 0xffff), (0xe340_0000, value >> 16)] {
@@ -314,10 +453,11 @@ fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
         guest.push(0xe581_0000); // str r0,[r1]
     }
     guest.extend([
-        0xE302_100C, 0xE340_11C8, // r1 = GICC_IAR
-        0xE591_4000,              // ldr r4,[r1]
-        0xE354_0033,              // cmp r4,#51
-        0x1AFF_FFFC,              // bne back to the ldr
+        0xE302_100C,
+        0xE340_11C8, // r1 = GICC_IAR
+        0xE591_4000, // ldr r4,[r1]
+        0xE354_0033, // cmp r4,#51
+        0x1AFF_FFFC, // bne back to the ldr
         HANG,
     ]);
     let mut host = spawn(64);
@@ -341,9 +481,11 @@ fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
-    use sweepersim_worker_link::proto::{caps, power, Payload, PointValue, ShortValue, Text, TRACE_BUS};
     use sweepersim_chip_allwinner_r16::SUPPLY_POINTS;
     use sweepersim_worker_link::proto::Value;
+    use sweepersim_worker_link::proto::{
+        caps, power, Payload, PointValue, ShortValue, Text, TRACE_BUS,
+    };
     let field = |point, field: [f64; 3]| ShortValue::new(point, &Value::Numbers(field.to_vec()));
     use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, GUEST_POWER, PIN, TWI_ACK};
 
@@ -403,14 +545,16 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     put(g, GIC + 0x1000, 1);
     put(g, GIC + 0x104, 1 << 7);
     twi(g, 0xe0); // START
-    for byte in [0x58, 9, 0xdd] { // 0x2c W, control, continuous 200 Hz, range 1
+    for byte in [0x58, 9, 0xdd] {
+        // 0x2c W, control, continuous 200 Hz, range 1
         put(g, DATA, byte);
         twi(g, 0xc8);
     }
     put(g, CTL, 0xd8); // STOP
     wait(g, 0x1000); // host advances the counter to the first conversion
     twi(g, 0xe0);
-    for byte in [0x58, 0] { // pointer to X LSB
+    for byte in [0x58, 0] {
+        // pointer to X LSB
         put(g, DATA, byte);
         twi(g, 0xc8);
     }
@@ -479,8 +623,21 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
         let reply = host.call(op::RUN_QUANTUM, &request).unwrap();
         assert_eq!(reply.status, status::OK, "{}", reply.text());
         let reply: QuantumReply = reply.get();
-        assert_eq!(reply.stop, stop::BUDGET, "{:?} {:?}", reply.fault(), reply.run_error());
-        assert_eq!((reply.status.ticks, reply.status.counters.irq, reply.status.tx_overflow), (slice * 12_000, 0, 0));
+        assert_eq!(
+            reply.stop,
+            stop::BUDGET,
+            "{:?} {:?}",
+            reply.fault(),
+            reply.run_error()
+        );
+        assert_eq!(
+            (
+                reply.status.ticks,
+                reply.status.counters.irq,
+                reply.status.tx_overflow
+            ),
+            (slice * 12_000, 0, 0)
+        );
         host.tx().drain(|event| trace.push(event)).unwrap();
     }
     let regs: Regs = host.call_empty(op::READ_REGS).unwrap().get();
@@ -489,25 +646,40 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     let x = i16::from_le_bytes([regs.r[7] as u8, regs.r[8] as u8]);
     // The first conversion is 5 ms after enable (5.5 ms AP time), exactly at the +30 µT change.
     assert!((i32::from(x) - 600).abs() < 45, "X = {x} counts");
-    assert_eq!((trace[0].kind, trace[0].value, trace[0].tick), (PIN, SUPPLY_POINTS + 2, 12_000));
+    assert_eq!(
+        (trace[0].kind, trace[0].value, trace[0].tick),
+        (PIN, SUPPLY_POINTS + 2, 12_000)
+    );
     assert_eq!(trace[0].pin_value(), Some(Value::Numbers(vec![3.3])));
-    let states = trace[1..].iter().map(|event| {
-        assert_eq!(event.kind, TWI_ACK);
-        event.port
-    }).collect::<Vec<_>>();
-    assert_eq!(states, [8, 0x18, 0x28, 0x28, 8, 0x18, 0x28, 0x10, 0x40, 0x50, 0x58]);
+    let states = trace[1..]
+        .iter()
+        .map(|event| {
+            assert_eq!(event.kind, TWI_ACK);
+            event.port
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        states,
+        [8, 0x18, 0x28, 0x28, 8, 0x18, 0x28, 0x10, 0x40, 0x50, 0x58]
+    );
     assert!(trace[5..].iter().all(|e| e.tick == 132_000));
 
     // Diagnostics and terminal requests must cross the ring with tracing off.
     host.ram_mut()[0x1004] = 1;
     let (reply, events, _) = quantum(&mut host);
     assert_eq!(reply.stop, stop::REQUESTED);
-    let power = events.iter().map(|e| (e.tick, e.kind, e.port, e.value)).collect::<Vec<_>>();
-    assert_eq!(power, [
-        (144_000, ARISC_SERVICE, 0x53, 61),
-        (144_000, ARISC_OVERFLOW, 0, OFFSET + 8 * 64),
-        (144_000, GUEST_POWER, power::OFF, 0x32c3),
-    ]);
+    let power = events
+        .iter()
+        .map(|e| (e.tick, e.kind, e.port, e.value))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        power,
+        [
+            (144_000, ARISC_SERVICE, 0x53, 61),
+            (144_000, ARISC_OVERFLOW, 0, OFFSET + 8 * 64),
+            (144_000, GUEST_POWER, power::OFF, 0x32c3),
+        ]
+    );
     host.shutdown().unwrap();
 }
 
@@ -557,12 +729,24 @@ fn every_generic_timer_encoding_works_with_any_register_and_in_generated_code() 
     keep(c, &[4], &mut at);
     for (crm, wide) in [(2, 0), (3, 1)] {
         // TVAL, CTL: armed for 1000 ticks, then in the past.
-        c.extend([movw(5, 1000), mcr(5, crm, 0), movw(6, 1), mcr(6, crm, 1), mrc(7, crm, 1), mrc(8, crm, 0)]);
+        c.extend([
+            movw(5, 1000),
+            mcr(5, crm, 0),
+            movw(6, 1),
+            mcr(6, crm, 1),
+            mrc(7, crm, 1),
+            mrc(8, crm, 0),
+        ]);
         keep(c, &[7, 8], &mut at);
         c.extend([0xe3e0_9000, mcr(9, crm, 0), mrc(10, crm, 1)]); // mvn r9, #0
         keep(c, &[10], &mut at);
         // CVAL and the counter, both 64 bit.
-        c.extend([movw(5, 0x1234), movw(6, 7), mcrr(2 + wide, 5, 6), mrrc(2 + wide, 11, 12)]);
+        c.extend([
+            movw(5, 0x1234),
+            movw(6, 7),
+            mcrr(2 + wide, 5, 6),
+            mrrc(2 + wide, 11, 12),
+        ]);
         keep(c, &[11, 12], &mut at);
         c.extend([mrrc(wide, 9, 10), mrrc(wide, 11, 12)]);
         keep(c, &[9, 10, 11], &mut at);
@@ -572,7 +756,11 @@ fn every_generic_timer_encoding_works_with_any_register_and_in_generated_code() 
     let read = mrc(7, 0, 0);
     c.extend([movw(1, 0x3000), movt(1, 0x4000)]);
     for (offset, word) in [read, 0xe12f_ff1e_u32].into_iter().enumerate() {
-        c.extend([movw(0, word & 0xffff), movt(0, word >> 16), 0xe581_0000 | (offset as u32 * 4)]);
+        c.extend([
+            movw(0, word & 0xffff),
+            movt(0, word >> 16),
+            0xe581_0000 | (offset as u32 * 4),
+        ]);
     }
     c.push(0xe12f_ff31); // blx r1
     keep(c, &[7], &mut at);
@@ -582,7 +770,12 @@ fn every_generic_timer_encoding_works_with_any_register_and_in_generated_code() 
     load(&mut host, &code);
     init_generic(&mut host);
     let (reply, _, _) = quantum(&mut host);
-    assert_eq!((reply.stop, reply.fault()), (stop::BUDGET, None), "{:?}", reply.run_error());
+    assert_eq!(
+        (reply.stop, reply.fault()),
+        (stop::BUDGET, None),
+        "{:?}",
+        reply.run_error()
+    );
     let words: Vec<u32> = host.ram()[0x2000..at as usize]
         .chunks_exact(4)
         .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
@@ -590,13 +783,22 @@ fn every_generic_timer_encoding_works_with_any_register_and_in_generated_code() 
     assert_eq!(words[0], 24_000_000, "CNTFRQ");
     let mut counter = 12_000;
     for (n, block) in words[1..17].chunks_exact(8).enumerate() {
-        let &[armed, tval, fired, cval_lo, cval_hi, first_lo, first_hi, second_lo] = block else { unreachable!() };
+        let &[armed, tval, fired, cval_lo, cval_hi, first_lo, first_hi, second_lo] = block else {
+            unreachable!()
+        };
         assert_eq!((armed, fired), (1, 5), "CTL of timer {n}");
         // One tick read of TVAL has passed since it was written.
         assert_eq!(tval, 1000 - 48, "TVAL of timer {n}");
         assert_eq!((cval_lo, cval_hi), (0x1234, 7), "CVAL of timer {n}");
-        assert!(u64::from(first_lo) > counter && first_hi == 0, "counter of timer {n}: {first_lo}");
-        assert_eq!(second_lo - first_lo, 48, "the counter advances by reading it");
+        assert!(
+            u64::from(first_lo) > counter && first_hi == 0,
+            "counter of timer {n}: {first_lo}"
+        );
+        assert_eq!(
+            second_lo - first_lo,
+            48,
+            "the counter advances by reading it"
+        );
         counter = second_lo.into();
     }
     assert_eq!(words[17], 24_000_000, "CNTFRQ read by generated code");
@@ -608,10 +810,16 @@ fn every_generic_timer_encoding_works_with_any_register_and_in_generated_code() 
 fn a_masked_idle_loop_takes_the_virtual_timer_interrupt() {
     // As an idle loop does: IRQs off, WFI, on for one instruction, off again.
     let mut code = Vec::new();
-    for (address, value) in [(0x01c8_1000u32, 1u32), (0x01c8_1100, 1 << 27), (0x01c8_2000, 1)] {
+    for (address, value) in [
+        (0x01c8_1000u32, 1u32),
+        (0x01c8_1100, 1 << 27),
+        (0x01c8_2000, 1),
+    ] {
         code.extend([
-            movw(1, address & 0xffff), movt(1, address >> 16),
-            movw(0, value & 0xffff), movt(0, value >> 16),
+            movw(1, address & 0xffff),
+            movt(1, address >> 16),
+            movw(0, value & 0xffff),
+            movt(0, value >> 16),
             0xe581_0000, // str r0, [r1]
         ]);
     }
@@ -629,7 +837,11 @@ fn a_masked_idle_loop_takes_the_virtual_timer_interrupt() {
     for _ in 0..12 {
         let (reply, _, _) = quantum(&mut host);
         if let Some(fault) = reply.fault() {
-            taken = Some((fault.to_owned(), reply.status.counters.irq, reply.status.ticks));
+            taken = Some((
+                fault.to_owned(),
+                reply.status.counters.irq,
+                reply.status.ticks,
+            ));
             break;
         }
     }
@@ -651,7 +863,10 @@ fn code_written_by_the_emmc_dma_replaces_its_translation() {
     let movt = |rd: u32, value: u32| movw(rd, value >> 16) | 0x0040_0000;
     let routine = |value| [movw(0, value), 0xE12F_FF1E]; // movw r0, #value; bx lr
 
-    let image = std::env::temp_dir().join(format!("sweepersim-unicorn-worker-emmc-{}", std::process::id()));
+    let image = std::env::temp_dir().join(format!(
+        "sweepersim-unicorn-worker-emmc-{}",
+        std::process::id()
+    ));
     let mut sector: Vec<u8> = routine(2).iter().flat_map(|w| w.to_le_bytes()).collect();
     sector.resize(512, 0);
     std::fs::write(&image, &sector).unwrap();
@@ -659,7 +874,12 @@ fn code_written_by_the_emmc_dma_replaces_its_translation() {
 
     // r1 = UART0, r4 = controller 2, r6 = the routine.
     let mut code = vec![UART0_LO, UART0_HI];
-    code.extend([movw(4, 0x1000), movt(4, 0x01c1_0000), movw(6, ROUTINE), movt(6, ROUTINE)]);
+    code.extend([
+        movw(4, 0x1000),
+        movt(4, 0x01c1_0000),
+        movw(6, ROUTINE),
+        movt(6, ROUTINE),
+    ]);
     let call = [0xE12F_FF36, 0xE581_0000]; // blx r6; str r0, [r1]
     code.extend(call);
     let mut store = |offset: u32, value: u32| {
@@ -667,11 +887,23 @@ fn code_written_by_the_emmc_dma_replaces_its_translation() {
     };
     const START: u32 = 1 << 31;
     const RESPONSE: u32 = 1 << 6;
-    for (command, argument) in [(0, 0), (RESPONSE | 1, 0x4000_0000), (RESPONSE | 2, 0), (RESPONSE | 3, 1 << 16), (RESPONSE | 7, 1 << 16)] {
+    for (command, argument) in [
+        (0, 0),
+        (RESPONSE | 1, 0x4000_0000),
+        (RESPONSE | 2, 0),
+        (RESPONSE | 3, 1 << 16),
+        (RESPONSE | 7, 1 << 16),
+    ] {
         store(0x1c, argument);
         store(0x18, START | command);
     }
-    for (offset, value) in [(0x00, 0x30), (0x10, 512), (0x14, 512), (0x84, TABLE), (0x1c, 0)] {
+    for (offset, value) in [
+        (0x00, 0x30),
+        (0x10, 512),
+        (0x14, 512),
+        (0x84, TABLE),
+        (0x1c, 0),
+    ] {
         store(offset, value);
     }
     store(0x18, START | 1 << 9 | RESPONSE | 17); // one block, with data
@@ -700,10 +932,24 @@ fn code_written_by_the_emmc_dma_replaces_its_translation() {
 fn the_yield_and_wfe_hints_carry_on() {
     let mut host = spawn(64);
     // yield; wfe; mov r0, #7; str r0, [r1]
-    load(&mut host, &[UART0_LO, UART0_HI, 0xE320_F001, 0xE320_F002, 0xE3A0_0007, 0xE581_0000, HANG]);
+    load(
+        &mut host,
+        &[
+            UART0_LO,
+            UART0_HI,
+            0xE320_F001,
+            0xE320_F002,
+            0xE3A0_0007,
+            0xE581_0000,
+            HANG,
+        ],
+    );
     init(&mut host, 1);
     let (_, sent, _) = quantum(&mut host);
-    assert_eq!(sent.iter().map(|event| event.value).collect::<Vec<_>>(), [7]);
+    assert_eq!(
+        sent.iter().map(|event| event.value).collect::<Vec<_>>(),
+        [7]
+    );
 }
 
 #[test]
@@ -712,7 +958,10 @@ fn points_are_looked_up_set_read_and_watched() {
     use sweepersim_worker_link::proto::{Payload, PointValue, Text, Value};
     let mut host = spawn(64);
     // r1 = UART0: enable its receive interrupt, then wait.
-    load(&mut host, &[UART0_LO, UART0_HI, 0xE3A0_0001, 0xE581_0004, HANG]);
+    load(
+        &mut host,
+        &[UART0_LO, UART0_HI, 0xE3A0_0001, 0xE581_0004, HANG],
+    );
     init(&mut host, 1);
     let mut point = |name: &str| {
         let mut text = Text::zeroed();
@@ -720,20 +969,40 @@ fn points_are_looked_up_set_read_and_watched() {
         let reply = host.call(op::POINT, &text).unwrap();
         (reply.status == status::OK).then(|| reply.get::<PointValue>().point)
     };
-    let [listening, waiting, pin] = ["UART0", "UART0.waiting", "PG13"].map(|name| point(name).unwrap());
+    let [listening, waiting, pin] =
+        ["UART0", "UART0.waiting", "PG13"].map(|name| point(name).unwrap());
     assert_eq!(point("GPIO0_A0"), None);
     let get = |host: &mut Host, point| {
-        let reply = host.call(op::GET_POINT, &PointValue::new(point, &Value::Open)).unwrap();
+        let reply = host
+            .call(op::GET_POINT, &PointValue::new(point, &Value::Open))
+            .unwrap();
         reply.get::<PointValue>().value().unwrap()
     };
     assert_eq!(get(&mut host, listening), Value::Level(false));
-    let refused = host.call(op::SET_POINT, &PointValue::new(pin, &Value::Level(true))).unwrap();
+    let refused = host
+        .call(op::SET_POINT, &PointValue::new(pin, &Value::Level(true)))
+        .unwrap();
     assert_eq!(refused.status, status::BAD_REQUEST);
     queue(&mut host, 0, b"ab");
-    let mut request = QuantumRequest { step: 12_000, watch_count: 3, ..QuantumRequest::default() };
+    let mut request = QuantumRequest {
+        step: 12_000,
+        watch_count: 3,
+        ..QuantumRequest::default()
+    };
     request.watch[..3].copy_from_slice(&[listening, waiting, pin]);
     let reply: QuantumReply = host.call(op::RUN_QUANTUM, &request).unwrap().get();
-    let read: Vec<_> = reply.readings().iter().map(|r| (r.point, r.value().unwrap())).collect();
-    assert_eq!(read, [(listening, Value::Level(true)), (waiting, Value::Numbers(vec![2.0])), (pin, Value::Open)]);
+    let read: Vec<_> = reply
+        .readings()
+        .iter()
+        .map(|r| (r.point, r.value().unwrap()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (listening, Value::Level(true)),
+            (waiting, Value::Numbers(vec![2.0])),
+            (pin, Value::Open)
+        ]
+    );
     host.shutdown().unwrap();
 }

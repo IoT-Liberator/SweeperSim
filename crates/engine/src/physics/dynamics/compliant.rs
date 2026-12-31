@@ -61,14 +61,17 @@ impl Dynamics {
         for (link, parts) in self.parts.iter().enumerate() {
             for &handle in parts {
                 let c = &self.colliders[handle];
-                let part = *self.bodies[self.links[link]].position() * *c.position_wrt_parent().unwrap();
+                let part =
+                    *self.bodies[self.links[link]].position() * *c.position_wrt_parent().unwrap();
                 if !bounds.intersects(&c.shape().compute_aabb(&part)) {
                     continue;
                 }
                 let Some(shape) = c.shape().as_support_map() else {
                     continue;
                 };
-                let Some(hit) = contact_support_map_support_map(&pose.inv_mul(&part), &body.spec, shape, 0.) else {
+                let Some(hit) =
+                    contact_support_map_support_map(&pose.inv_mul(&part), &body.spec, shape, 0.)
+                else {
                     continue;
                 };
                 if hit.dist >= 0. || !self.hooks.coverage.keeps(handle, hit.point2) {
@@ -97,9 +100,14 @@ impl Dynamics {
                     }
                     let height = (body.spec.half.z - cut) * 0.5;
                     let bed = Cylinder::new(height, r);
-                    let axis =
-                        *pose * Pose::from_parts(Vector::Z * (cut + height), Rotation::from_rotation_x(FRAC_PI_2));
-                    let Some(b) = contact_support_map_support_map(&axis.inv_mul(&part), &bed, shape, 0.) else {
+                    let axis = *pose
+                        * Pose::from_parts(
+                            Vector::Z * (cut + height),
+                            Rotation::from_rotation_x(FRAC_PI_2),
+                        );
+                    let Some(b) =
+                        contact_support_map_support_map(&axis.inv_mul(&part), &bed, shape, 0.)
+                    else {
                         continue;
                     };
                     if b.dist >= 0. || !self.hooks.coverage.keeps(handle, b.point2) {
@@ -132,7 +140,11 @@ impl Dynamics {
         self.soft_contacts.clear();
         // Divide each link's damping budget among all its simultaneous
         // contact points, including the bed and any other furnishing.
-        let patches: Vec<_> = self.furnishings.iter().map(|b| self.impressions(b)).collect();
+        let patches: Vec<_> = self
+            .furnishings
+            .iter()
+            .map(|b| self.impressions(b))
+            .collect();
         let mut per_link = vec![0usize; self.links.len()];
         for h in patches.iter().flatten() {
             per_link[h.link] += 1;
@@ -165,7 +177,11 @@ impl Dynamics {
                 let set = if h.bed {
                     0.
                 } else {
-                    body.press(h.site, body.skin.pose.rotation.inverse() * h.normal, h.depth)
+                    body.press(
+                        h.site,
+                        body.skin.pose.rotation.inverse() * h.normal,
+                        h.depth,
+                    )
                 };
                 let rb = &mut self.bodies[self.links[h.link]];
                 let (v, omega) = self.velocities[h.link];
@@ -182,25 +198,29 @@ impl Dynamics {
                 // witnesses, including the sack's horizontal mobility.
                 let inverse_mass = |axis: Vector| {
                     let arm = (h.at - rb.translation()).cross(axis);
-                    let inverse = rb.mass().recip() + arm.dot(rb.mass_properties().effective_world_inv_inertia * arm);
+                    let inverse = rb.mass().recip()
+                        + arm.dot(rb.mass_properties().effective_world_inv_inertia * arm);
                     let bulk = match body.spec.material {
                         Material::Sack { mass, .. } => axis.with_z(0.).length_squared() / mass,
                         Material::Foam { .. } => 0.,
                     };
                     per_link[h.link] as f64 * inverse + hits.len() as f64 * bulk
                 };
-                let load = body.spec.damped(spring * share, closing, inverse_mass(h.normal));
+                let load = body
+                    .spec
+                    .damped(spring * share, closing, inverse_mass(h.normal));
                 if load <= 0. {
                     continue;
                 }
                 let tangent = relative + closing * h.normal;
                 // Keep the unmeasured 0.02 m/s regularisation unless the
                 // Coulomb gain would exceed 1 / (DT * inverse_mass).
-                let stop_speed = body.spec.friction * load * DT * inverse_mass(tangent.normalize_or_zero());
+                let stop_speed =
+                    body.spec.friction * load * DT * inverse_mass(tangent.normalize_or_zero());
                 let scale = (tangent.length() + 0.02).max(stop_speed);
                 let force = (h.normal - body.spec.friction * tangent / scale) * load;
-                let previous =
-                    (!self.soft_contacts.iter().any(|c| c.link == h.link)).then(|| (rb.user_force(), rb.user_torque()));
+                let previous = (!self.soft_contacts.iter().any(|c| c.link == h.link))
+                    .then(|| (rb.user_force(), rb.user_torque()));
                 rb.add_force_at_point(force, h.at, true);
                 reaction -= force;
                 self.soft_contacts.push(Reaction {
@@ -220,7 +240,8 @@ impl Dynamics {
                 #[cfg(test)]
                 {
                     body.stats.load += load;
-                    body.stats.compression = body.stats.compression.max(h.depth.min(body.spec.limit()));
+                    body.stats.compression =
+                        body.stats.compression.max(h.depth.min(body.spec.limit()));
                     body.stats.energy += _elastic * share;
                     if h.shell.is_some() {
                         body.stats.bumper += load;
@@ -236,7 +257,8 @@ impl Dynamics {
             if let Material::Sack { mass, pull, .. } = body.spec.material {
                 let free = body.velocity + reaction.with_z(0.) * (DT / mass);
                 let friction = pull * (1. - reaction.z / (mass * GRAVITY)).max(0.);
-                body.velocity = free.normalize_or_zero() * (free.length() - friction * DT / mass).max(0.);
+                body.velocity =
+                    free.normalize_or_zero() * (free.length() - friction * DT / mass).max(0.);
                 self.slide(index);
             }
         }

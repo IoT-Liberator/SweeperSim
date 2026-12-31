@@ -40,7 +40,9 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn nothing_speaks_in_lines() {
     let root = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
     let mut all = Vec::new();
-    for top in [".github", "crates", "docs", "examples", "gui", "robots", "tools"] {
+    for top in [
+        ".github", "crates", "docs", "examples", "gui", "robots", "tools",
+    ] {
         files(&root.join(top), &mut all);
     }
     for top in ["README.md", "CONTRIBUTING.md"] {
@@ -49,7 +51,9 @@ fn nothing_speaks_in_lines() {
     let found: Vec<&PathBuf> = all
         .iter()
         .filter(|path| !path.ends_with("tests/text_lines.rs"))
-        .filter(|path| fs::read_to_string(path).is_ok_and(|text| NAMES.iter().any(|name| text.contains(name))))
+        .filter(|path| {
+            fs::read_to_string(path).is_ok_and(|text| NAMES.iter().any(|name| text.contains(name)))
+        })
         .collect();
     assert!(found.is_empty(), "these speak in lines: {found:#?}");
 }

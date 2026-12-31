@@ -20,7 +20,12 @@ impl Adapter {
         self.live(args)?;
         if let Some(wait) = args["wait_ms"].as_u64() {
             let until = std::time::Instant::now() + Duration::from_millis(wait.min(60_000));
-            while self.current.as_ref().is_some_and(|l| l.running_from.is_some()) && std::time::Instant::now() < until {
+            while self
+                .current
+                .as_ref()
+                .is_some_and(|l| l.running_from.is_some())
+                && std::time::Instant::now() < until
+            {
                 std::thread::sleep(Duration::from_millis(20));
                 self.pump();
             }
@@ -31,7 +36,16 @@ impl Adapter {
             let mut inputs = Vec::new();
             for id in ids {
                 let ticket = live.tickets.iter().find(|t| t["ticket"] == *id);
-                inputs.push(ticket.ok_or_else(|| Fail::new("unknown_ticket", "Input ticket does not belong to this session."))?.clone());
+                inputs.push(
+                    ticket
+                        .ok_or_else(|| {
+                            Fail::new(
+                                "unknown_ticket",
+                                "Input ticket does not belong to this session.",
+                            )
+                        })?
+                        .clone(),
+                );
             }
             reply["inputs"] = Value::Array(inputs);
         }
@@ -84,12 +98,18 @@ impl Adapter {
             "next":"Read resource sweepersim://guide, sweepersim://firmware-interface and sweepersim://firmware-names (resource_read works too). firmware_template writes a starter crate; build it, firmware_register it, session_create, input_send start, sim_run, run_evaluate."
         });
         if model.facts.direct {
-            reply["slot_roles"] = roles(&model.facts.slots, ["the one processor: everything is wired to it", ""]);
+            reply["slot_roles"] = roles(
+                &model.facts.slots,
+                ["the one processor: everything is wired to it", ""],
+            );
             reply["not_modelled"] = json!(not_modelled(&model.facts));
             reply["link"] = json!({"modes":[]});
             // Its Linux is virtualised and needs neither of the owner's options.
             reply["permissions"]["emulated_linux"] = json!(true);
-            let own = sweepersim_robot_catalog::ROBOTS.iter().filter_map(|r| r.station).find(|s| Some(s.sdf) == model.facts.station);
+            let own = sweepersim_robot_catalog::ROBOTS
+                .iter()
+                .filter_map(|r| r.station)
+                .find(|s| Some(s.sdf) == model.facts.station);
             reply["docks"] = json!(own.map(|s| s.resource_uri).into_iter().collect::<Vec<_>>());
         }
         Ok(reply)
@@ -119,7 +139,10 @@ impl Adapter {
                 Some(id) => self.scenes.get(id).map(|s| ("application/json", s.json())),
                 None => self.scenes.get(id).map(|s| ("text/plain", s.ascii())),
             })
-            .ok_or_else(|| Fail::new("not_found", "No such resource.").hint("resources/list or sim_catalog name what exists."))
+            .ok_or_else(|| {
+                Fail::new("not_found", "No such resource.")
+                    .hint("resources/list or sim_catalog name what exists.")
+            })
     }
 
     pub(super) fn inspect(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
@@ -131,16 +154,28 @@ impl Adapter {
         let motion = self.processor_slots().get(1).cloned();
         let live = self.idle(args)?;
         if !live.board {
-            return Err(Fail::new("unsupported", "A session of firmware libraries emulates no processor."));
+            return Err(Fail::new(
+                "unsupported",
+                "A session of firmware libraries emulates no processor.",
+            ));
         }
-        let image = motion.and_then(|slot| live.recipe.slots.get(&slot)).cloned().unwrap_or_default();
-        let owned = self.artifacts.get(&image).is_some_and(|a| a.kind == "mcu_image" && own.contains(&a.path));
+        let image = motion
+            .and_then(|slot| live.recipe.slots.get(&slot))
+            .cloned()
+            .unwrap_or_default();
+        let owned = self
+            .artifacts
+            .get(&image)
+            .is_some_and(|a| a.kind == "mcu_image" && own.contains(&a.path));
         if !owned {
             return Err(Fail::new("permission_denied", "This image may not be read back.").hint(
                 "Only an MCU image the owner declared as their own at launch (--own-mcu-image FILE) can be inspected; vendor images never.",
             ));
         }
-        let done = self.exchange(json!({"op":"inspect","what":what,"address":args["address"],"bytes":args["bytes"]}), tick)?;
+        let done = self.exchange(
+            json!({"op":"inspect","what":what,"address":args["address"],"bytes":args["bytes"]}),
+            tick,
+        )?;
         let mut reply = envelope(self.current.as_ref().expect("open"));
         for (key, value) in done["inspected"].as_object().into_iter().flatten() {
             reply[key] = value.clone();
@@ -152,9 +187,16 @@ impl Adapter {
         let record = self.record(args)?;
         let after = args["after"].as_u64().unwrap_or(0) as usize;
         let limit = args["limit"].as_u64().unwrap_or(100) as usize;
-        let kinds: Vec<&str> = args["kinds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let kinds: Vec<&str> = args["kinds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
         if kinds.iter().any(|k| !EVENT_KINDS.contains(k)) {
-            return Err(invalid("No such event kind.").hint(format!("Kinds: {}.", EVENT_KINDS.join(", "))));
+            return Err(
+                invalid("No such event kind.").hint(format!("Kinds: {}.", EVENT_KINDS.join(", ")))
+            );
         }
         let mut items = Vec::new();
         let mut next = after;
@@ -171,7 +213,9 @@ impl Adapter {
             items.push(event.clone());
             next = i + 1;
         }
-        Ok(json!({"events":items,"next":next,"more":more,"total":record.events.len(),"dropped":record.events_dropped}))
+        Ok(
+            json!({"events":items,"next":next,"more":more,"total":record.events.len(),"dropped":record.events_dropped}),
+        )
     }
 
     pub(super) fn console(&self, args: &Value) -> Answer<Value> {
@@ -183,14 +227,32 @@ impl Adapter {
         let base = record.lines_dropped as usize;
         let matching = |(_, (_, l)): &(usize, &(f64, String))| needle.is_none_or(|n| l.contains(n));
         let lines: Vec<(usize, &(f64, String))> = match args["after"].as_u64() {
-            Some(after) => record.lines.iter().enumerate().skip((after as usize).saturating_sub(base)).filter(matching).take(limit).collect(),
+            Some(after) => record
+                .lines
+                .iter()
+                .enumerate()
+                .skip((after as usize).saturating_sub(base))
+                .filter(matching)
+                .take(limit)
+                .collect(),
             None => {
-                let mut tail: Vec<_> = record.lines.iter().enumerate().rev().filter(matching).take(limit).collect();
+                let mut tail: Vec<_> = record
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(matching)
+                    .take(limit)
+                    .collect();
                 tail.reverse();
                 tail
             }
         };
-        let next = lines.last().map_or(args["after"].as_u64().unwrap_or(0) as usize, |(i, _)| i + base + 1);
+        let next = lines
+            .last()
+            .map_or(args["after"].as_u64().unwrap_or(0) as usize, |(i, _)| {
+                i + base + 1
+            });
         let shown: Vec<Value> = lines
             .iter()
             .map(|(i, (t, line))| {
@@ -209,16 +271,29 @@ impl Adapter {
         let record = self.record(args)?;
         let names: Vec<&str> = match args["fields"].as_array() {
             Some(list) => list.iter().filter_map(Value::as_str).collect(),
-            None => vec!["x", "y", "yaw", "wheel.left.speed", "wheel.right.speed", "bumper"],
+            None => vec![
+                "x",
+                "y",
+                "yaw",
+                "wheel.left.speed",
+                "wheel.right.speed",
+                "bumper",
+            ],
         };
         let columns: Vec<usize> = names
             .iter()
             .map(|n| COLUMNS.iter().position(|c| c == n))
             .collect::<Option<_>>()
-            .ok_or_else(|| invalid("Unknown field.").hint(format!("Fields: {}.", COLUMNS.join(", "))))?;
+            .ok_or_else(|| {
+                invalid("Unknown field.").hint(format!("Fields: {}.", COLUMNS.join(", ")))
+            })?;
         let from = args["from_ms"].as_f64().unwrap_or(0.0);
         let to = args["to_ms"].as_f64().unwrap_or(f64::MAX);
-        let selected: Vec<&Sample> = record.samples.iter().filter(|s| s.t_ms() >= from && s.t_ms() <= to).collect();
+        let selected: Vec<&Sample> = record
+            .samples
+            .iter()
+            .filter(|s| s.t_ms() >= from && s.t_ms() <= to)
+            .collect();
         let max = args["max_points"].as_u64().unwrap_or(100) as usize;
         let stride = selected.len().div_ceil(max).max(1);
         let rows: Vec<Value> = selected
@@ -228,14 +303,20 @@ impl Adapter {
             .filter(|(i, _)| i % stride == 0 || i + 1 == selected.len())
             .map(|(_, s)| {
                 let mut row = vec![json!(s.t_ms())];
-                row.extend(columns.iter().filter(|c| **c != 0).map(|c| s.values().get(*c).map_or(Value::Null, |v| json!(record::round(*v)))));
+                row.extend(columns.iter().filter(|c| **c != 0).map(|c| {
+                    s.values()
+                        .get(*c)
+                        .map_or(Value::Null, |v| json!(record::round(*v)))
+                }));
                 Value::Array(row)
             })
             .collect();
         let mut header = vec!["t_ms"];
         header.extend(names.iter().filter(|n| **n != "t_ms"));
-        Ok(json!({"columns":header,"rows":rows,"samples":selected.len(),"stride":stride,
-            "layers":"x, y, yaw are ground truth; wheel.*.speed, wheel.*.pulses, imu.*, bumper, cliff are what the firmware was given; wheel.*.duty is what it commanded"}))
+        Ok(
+            json!({"columns":header,"rows":rows,"samples":selected.len(),"stride":stride,
+            "layers":"x, y, yaw are ground truth; wheel.*.speed, wheel.*.pulses, imu.*, bumper, cliff are what the firmware was given; wheel.*.duty is what it commanded"}),
+        )
     }
 
     pub(super) fn render(&self, args: &Value) -> Answer<Value> {
@@ -263,11 +344,15 @@ impl Adapter {
         }
         if let Some(name) = args["save_as"].as_str() {
             let target = self.workspace.target(name)?;
-            std::fs::write(target, &bytes).map_err(|_| Fail::new("io_error", "Cannot write the file."))?;
+            std::fs::write(target, &bytes)
+                .map_err(|_| Fail::new("io_error", "Cannot write the file."))?;
             reply["saved"] = json!(name);
         } else if format == "svg" {
             if bytes.len() > 200_000 {
-                return Err(Fail::new("limit_exceeded", "The SVG is too large to return.").hint("Give save_as, or use format png."));
+                return Err(
+                    Fail::new("limit_exceeded", "The SVG is too large to return.")
+                        .hint("Give save_as, or use format png."),
+                );
             }
             reply["svg"] = json!(String::from_utf8_lossy(&bytes));
         } else {
@@ -287,7 +372,8 @@ impl Adapter {
         if !record.observation["link"].is_null() {
             metrics["link"] = record.observation["link"].clone();
         }
-        let mut reply = json!({"metrics":metrics,"digest":digest_of(record),"artifacts":record.artifacts});
+        let mut reply =
+            json!({"metrics":metrics,"digest":digest_of(record),"artifacts":record.artifacts});
         if let Some(asserts) = args["assert"].as_array() {
             let (passed, results) = assert::assertions(record, &reply["metrics"], asserts)?;
             reply["passed"] = json!(passed);
@@ -316,19 +402,41 @@ impl Adapter {
         }
         let (ma, mb) = (a.evaluate(a.radius), b.evaluate(b.radius));
         let mut table = Map::new();
-        for name in ["duration_s", "distance_m", "collisions.count", "cliff_events", "coverage.fraction", "from_start_m",
-            "stationary_s", "odometry.final_m", "map.occupied_precision", "map.wall_recall", "dock.distance_m", "crashed"]
-        {
-            let get = |m: &Value| name.split('.').try_fold(m, |v, k| v.get(k)).cloned().unwrap_or(Value::Null);
+        for name in [
+            "duration_s",
+            "distance_m",
+            "collisions.count",
+            "cliff_events",
+            "coverage.fraction",
+            "from_start_m",
+            "stationary_s",
+            "odometry.final_m",
+            "map.occupied_precision",
+            "map.wall_recall",
+            "dock.distance_m",
+            "crashed",
+        ] {
+            let get = |m: &Value| {
+                name.split('.')
+                    .try_fold(m, |v, k| v.get(k))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            };
             table.insert(name.into(), json!({"a":get(&ma),"b":get(&mb)}));
         }
-        Ok(json!({"comparison":table,"identical":digest_of(a) == digest_of(b),"first_divergence_ms":diverged,
+        Ok(
+            json!({"comparison":table,"identical":digest_of(a) == digest_of(b),"first_divergence_ms":diverged,
             "max_separation_m":record::round(apart),"artifacts":{"a":a.artifacts,"b":b.artifacts},
-            "scenes":[a.scene.id, b.scene.id]}))
+            "scenes":[a.scene.id, b.scene.id]}),
+        )
     }
 
     pub(super) fn export(&self, args: &Value) -> Answer<Value> {
-        only_without(args, &["slot", "from_ms", "to_ms"], "what=record writes the whole run")?;
+        only_without(
+            args,
+            &["slot", "from_ms", "to_ms"],
+            "what=record writes the whole run",
+        )?;
         let record = self.record(args)?;
         let name = args["path"].as_str().unwrap_or("");
         let target = self.workspace.target(name)?;
@@ -337,8 +445,10 @@ impl Adapter {
             out.push_str(&v.to_string());
             out.push('\n');
         };
-        line(json!({"record":"run","scene":record.scene.id,"start_pose":record.start,"artifacts":record.artifacts,
-            "t_ns":record.t_ns,"columns":COLUMNS}));
+        line(
+            json!({"record":"run","scene":record.scene.id,"start_pose":record.start,"artifacts":record.artifacts,
+            "t_ns":record.t_ns,"columns":COLUMNS}),
+        );
         for s in &record.samples {
             line(json!({"record":"sample","v":s.values()}));
         }
@@ -348,13 +458,22 @@ impl Adapter {
         for (t, text) in &record.lines {
             line(json!({"record":"console","t_ms":t,"text":text}));
         }
-        line(json!({"record":"summary","metrics":record.evaluate(record.radius),"digest":digest_of(record),"failure":record.crash}));
-        std::fs::write(target, &out).map_err(|_| Fail::new("io_error", "Cannot write the file."))?;
+        line(
+            json!({"record":"summary","metrics":record.evaluate(record.radius),"digest":digest_of(record),"failure":record.crash}),
+        );
+        std::fs::write(target, &out)
+            .map_err(|_| Fail::new("io_error", "Cannot write the file."))?;
         Ok(json!({"saved":name,"bytes":out.len(),"lines":out.lines().count()}))
     }
 }
 
 /// What each slot of a robot is, in the order of its slots.
 fn roles(slots: &[String], texts: [&str; 2]) -> Value {
-    Value::Object(slots.iter().zip(texts).map(|(slot, text)| (slot.clone(), json!(text))).collect())
+    Value::Object(
+        slots
+            .iter()
+            .zip(texts)
+            .map(|(slot, text)| (slot.clone(), json!(text)))
+            .collect(),
+    )
 }

@@ -10,11 +10,15 @@ fn synthetic_board() -> (McuHalf, Options) {
     // A hand-assembled Thumb loop that samples GPIOA_IDR into r1.
     let mut program = 0x2001_0000u32.to_le_bytes().to_vec();
     program.extend_from_slice(&(crate::FLASH + 9).to_le_bytes());
-    for op in [0x4801u16, 0x6801, 0xe7fd, 0xbf00] { // ldr r0, =IDR; ldr r1, [r0]; b -6; nop
+    for op in [0x4801u16, 0x6801, 0xe7fd, 0xbf00] {
+        // ldr r0, =IDR; ldr r1, [r0]; b -6; nop
         program.extend_from_slice(&op.to_le_bytes());
     }
     program.extend_from_slice(&0x4001_0808u32.to_le_bytes());
-    (McuHalf::boot(&opts, &program, crate::description::s50().clone()).unwrap(), opts)
+    (
+        McuHalf::boot(&opts, &program, crate::description::s50().clone()).unwrap(),
+        opts,
+    )
 }
 
 #[test]
@@ -34,7 +38,9 @@ fn pg13_same_tick_pulse_latches_exti_and_held_level_survives_reset() {
     assert_eq!(bench.ticks, 0);
     assert!(bench.chip.mcu.gpio_read_input(0, 12));
     assert_ne!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
-    bench.system_reset(crate::processor::ResetCause::Software).unwrap();
+    bench
+        .system_reset(crate::processor::ResetCause::Software)
+        .unwrap();
     assert!(bench.chip.mcu.gpio_read_input(0, 12));
     assert_eq!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
     ap.idle(400, false);
@@ -56,7 +62,10 @@ fn pg13_preserves_timer_offsets_and_uart_order_in_both_transport_phases() {
         assert_eq!(ap.uart, 2);
         advance(ap.take(12_000 + phase), &mut bench, &opts, 1200).unwrap();
         assert!(ap.is_empty());
-        assert_eq!(bench.events, [[144, 3, 41, 0], [144 + crate::CHAR_TICKS, 3, 42, 0]]);
+        assert_eq!(
+            bench.events,
+            [[144, 3, 41, 0], [144 + crate::CHAR_TICKS, 3, 42, 0]]
+        );
         assert!(!bench.chip.mcu.gpio_read_input(0, 12));
     }
 }
@@ -84,7 +93,10 @@ fn pg13_uart_only_keeps_existing_interval_start_and_backlog_deadline() {
     ap.byte(24_096, 42);
     assert!(!ap.has_edges());
     advance(ap.take(24_000), &mut bench, &opts, 1440).unwrap();
-    assert_eq!(bench.events, [[36, 3, 40, 0], [661, 3, 41, 0], [1286, 3, 42, 0]]);
+    assert_eq!(
+        bench.events,
+        [[36, 3, 40, 0], [661, 3, 41, 0], [1286, 3, 42, 0]]
+    );
 }
 
 #[path = "../../../../../tests/common/echo.rs"]
@@ -99,13 +111,32 @@ fn the_mcu_half_echoes_alone() {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
-    let mut half = McuThread::open(&image, None, crate::description::s50().clone(), &scene, None, Default::default()).unwrap();
+    let mut half = McuThread::open(
+        &image,
+        None,
+        crate::description::s50().clone(),
+        &scene,
+        None,
+        Default::default(),
+    )
+    .unwrap();
     std::fs::remove_file(image).unwrap();
-    let still = Table { driven: false, rpm: 0.0, start: None };
+    let still = Table {
+        driven: false,
+        rpm: 0.0,
+        start: None,
+    };
     half.step(72_000, ApInputs::default(), still).unwrap();
     let mut sent = ApInputs::default();
     sent.byte(0, b'x');
     let report = half.step(720_000, sent.take(0), still).unwrap();
-    assert!(report.events.iter().any(|&[_, channel, byte, _]| (channel, byte) == (2, b'x'.into())), "{:?}", report.events);
+    assert!(
+        report
+            .events
+            .iter()
+            .any(|&[_, channel, byte, _]| (channel, byte) == (2, b'x'.into())),
+        "{:?}",
+        report.events
+    );
     assert_eq!(report.ticks, 792_000);
 }

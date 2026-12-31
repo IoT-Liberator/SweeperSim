@@ -19,7 +19,13 @@ pub struct Resource {
 
 macro_rules! resource {
     ($uri:literal, $name:literal, $mime:literal, $description:literal, $text:expr) => {
-        Resource { uri: $uri, name: $name, mime: $mime, description: $description, text: $text }
+        Resource {
+            uri: $uri,
+            name: $name,
+            mime: $mime,
+            description: $description,
+            text: $text,
+        }
     };
 }
 
@@ -111,15 +117,42 @@ pub const TEMPLATE: &[(&str, &str)] = &[
     ("Cargo.toml", TEMPLATE_CARGO),
     ("src/lib.rs", text!("examples/minimal-universal/src/lib.rs")),
     ("minimal.c", text!("examples/minimal-universal/minimal.c")),
-    ("crates/firmware/Cargo.toml", text!("crates/firmware/Cargo.toml")),
-    ("crates/firmware/src/lib.rs", text!("crates/firmware/src/lib.rs")),
-    ("crates/firmware/src/c.rs", text!("crates/firmware/src/c.rs")),
-    ("crates/firmware/src/recording/mod.rs", text!("crates/firmware/src/recording/mod.rs")),
-    ("crates/firmware/src/recording/replay.rs", text!("crates/firmware/src/recording/replay.rs")),
-    ("crates/firmware/src/recording/write.rs", text!("crates/firmware/src/recording/write.rs")),
-    ("crates/firmware/src/registers.rs", text!("crates/firmware/src/registers.rs")),
-    ("crates/firmware/include/sweepersim_firmware.h", text!("crates/firmware/include/sweepersim_firmware.h")),
-    ("crates/firmware/include/sweepersim_registers.h", text!("crates/firmware/include/sweepersim_registers.h")),
+    (
+        "crates/firmware/Cargo.toml",
+        text!("crates/firmware/Cargo.toml"),
+    ),
+    (
+        "crates/firmware/src/lib.rs",
+        text!("crates/firmware/src/lib.rs"),
+    ),
+    (
+        "crates/firmware/src/c.rs",
+        text!("crates/firmware/src/c.rs"),
+    ),
+    (
+        "crates/firmware/src/recording/mod.rs",
+        text!("crates/firmware/src/recording/mod.rs"),
+    ),
+    (
+        "crates/firmware/src/recording/replay.rs",
+        text!("crates/firmware/src/recording/replay.rs"),
+    ),
+    (
+        "crates/firmware/src/recording/write.rs",
+        text!("crates/firmware/src/recording/write.rs"),
+    ),
+    (
+        "crates/firmware/src/registers.rs",
+        text!("crates/firmware/src/registers.rs"),
+    ),
+    (
+        "crates/firmware/include/sweepersim_firmware.h",
+        text!("crates/firmware/include/sweepersim_firmware.h"),
+    ),
+    (
+        "crates/firmware/include/sweepersim_registers.h",
+        text!("crates/firmware/include/sweepersim_registers.h"),
+    ),
 ];
 
 #[cfg(test)]
@@ -132,7 +165,10 @@ mod tests {
         for (name, text) in TEMPLATE {
             for header in ["sweepersim_firmware.h", "sweepersim_registers.h"] {
                 let path = format!("crates/firmware/include/{header}");
-                assert!(!text.contains(header) || TEMPLATE.iter().any(|(n, _)| *n == path), "{name} names {header}");
+                assert!(
+                    !text.contains(header) || TEMPLATE.iter().any(|(n, _)| *n == path),
+                    "{name} names {header}"
+                );
             }
         }
     }

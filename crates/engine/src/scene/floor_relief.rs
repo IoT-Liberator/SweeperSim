@@ -2,8 +2,8 @@
 //! Optional wheel-scale relief, and floor regions with a surface of their
 //! own (their friction, see `scene::geometry_files`). SI units in the same
 //! frame as the lidar grid. See `docs/scene-format.md`.
-use sweepersim_error::{Context, Error};
 use std::{f64::consts::TAU, path::Path};
+use sweepersim_error::{Context, Error};
 
 /// Distance from the robot within which the floor colliders track the upper
 /// bound of the relief, m. See [`Surface::envelope`].
@@ -25,7 +25,11 @@ struct Element<'a, 'i>(roxmltree::Node<'a, 'i>);
 
 impl Element<'_, '_> {
     fn number(&self, key: &str) -> Result<f64, Error> {
-        finite(self.0.attribute(key).ok_or_else(|| Error::damaged(format!("missing {key}")))?)
+        finite(
+            self.0
+                .attribute(key)
+                .ok_or_else(|| Error::damaged(format!("missing {key}")))?,
+        )
     }
 
     fn positive(&self, key: &str) -> Result<f64, Error> {
@@ -40,7 +44,10 @@ impl Element<'_, '_> {
     fn platform(&self, origin: [f64; 2]) -> Result<Platform, Error> {
         Ok(Platform {
             min: origin,
-            max: [origin[0] + self.positive("width")?, origin[1] + self.positive("height")?],
+            max: [
+                origin[0] + self.positive("width")?,
+                origin[1] + self.positive("height")?,
+            ],
             rise: self.positive("rise")?,
         })
     }
@@ -140,12 +147,15 @@ impl Region {
         for i in 0..n {
             let (a, b) = (self.outline[i], self.outline[(i + 1) % n]);
             // Crossings of a ray towards +X.
-            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            if (a[1] > p[1]) != (b[1] > p[1])
+                && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+            {
                 inside = !inside;
             }
             // Distance to the edge a-b.
             let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
+            let t =
+                (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
             if (a[0] + t * ex - p[0]).hypot(a[1] + t * ey - p[1]) <= tolerance {
                 return true;
             }
@@ -153,18 +163,34 @@ impl Region {
         inside
     }
 
-    fn parse(n: roxmltree::Node, finite: impl Fn(&str) -> Result<f64, Error>) -> Result<Self, Error> {
-        let surface = n.attribute("surface").filter(|s| !s.trim().is_empty()).ok_or_else(|| Error::damaged("region needs a surface name"))?;
+    fn parse(
+        n: roxmltree::Node,
+        finite: impl Fn(&str) -> Result<f64, Error>,
+    ) -> Result<Self, Error> {
+        let surface = n
+            .attribute("surface")
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| Error::damaged("region needs a surface name"))?;
         let outline: Vec<[f64; 2]> = match n.attribute("polygon") {
             Some(text) => {
-                let p = text.split_whitespace().map(&finite).collect::<Result<Vec<_>, _>>()?;
+                let p = text
+                    .split_whitespace()
+                    .map(&finite)
+                    .collect::<Result<Vec<_>, _>>()?;
                 if p.len() < 6 || p.len() % 2 != 0 {
-                    return Err(Error::damaged("region polygon needs at least three x y pairs"));
+                    return Err(Error::damaged(
+                        "region polygon needs at least three x y pairs",
+                    ));
                 }
                 p.chunks(2).map(|c| [c[0], c[1]]).collect()
             }
             None => {
-                let get = |k: &str| finite(n.attribute(k).ok_or_else(|| Error::damaged(format!("region needs a polygon or {k}")))?);
+                let get =
+                    |k: &str| {
+                        finite(n.attribute(k).ok_or_else(|| {
+                            Error::damaged(format!("region needs a polygon or {k}"))
+                        })?)
+                    };
                 let [x, y, w, h] = [get("x")?, get("y")?, get("width")?, get("height")?];
                 if w <= 0. || h <= 0. {
                     return Err(Error::damaged("region needs a positive width and height"));
@@ -181,7 +207,10 @@ impl Region {
         if area == 0. {
             return Err(Error::damaged("region outline encloses no area"));
         }
-        Ok(Self { surface: surface.trim().to_string(), outline })
+        Ok(Self {
+            surface: surface.trim().to_string(),
+            outline,
+        })
     }
 }
 
@@ -207,7 +236,10 @@ pub const FINISHES: [&str; 3] = ["black_gloss", "black_matt", "black_window"];
 /// The name of [`FINISHES`] that `name` is.
 pub(crate) fn finish_name(name: &str) -> Result<&'static str, Error> {
     FINISHES.into_iter().find(|&f| f == name).ok_or_else(|| {
-        Error::damaged(format!("unknown finish {name:?} (the finishes are {})", FINISHES.join(", ")))
+        Error::damaged(format!(
+            "unknown finish {name:?} (the finishes are {})",
+            FINISHES.join(", ")
+        ))
     })
 }
 
@@ -268,7 +300,8 @@ impl Surface {
         grid: &str,
         start: [f64; 3],
     ) -> Result<Self, Error> {
-        let xml = std::fs::read_to_string(path).map_err(|e| Error::io(format!("surface {}: {e}", path.display()), e))?;
+        let xml = std::fs::read_to_string(path)
+            .map_err(|e| Error::io(format!("surface {}: {e}", path.display()), e))?;
         Self::parse(&xml, w, h, cell, grid, start).context(format!("surface {}", path.display()))
     }
 
@@ -315,7 +348,13 @@ impl Surface {
         let mut out = Vec::new();
         if let Some(rug) = &self.rug {
             let [x, y] = rug.origin;
-            out.push(("rug", [[x - grow, y - grow], [x + rug.width + grow, y + rug.height + grow]]));
+            out.push((
+                "rug",
+                [
+                    [x - grow, y - grow],
+                    [x + rug.width + grow, y + rug.height + grow],
+                ],
+            ));
         }
         if let Some(bounds) = &self.drain_bounds {
             let [[x0, y0], [x1, y1]] = *bounds;
@@ -332,7 +371,8 @@ impl Surface {
         grid: &str,
         start: [f64; 3],
     ) -> Result<Self, Error> {
-        let doc = roxmltree::Document::parse(xml).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
+        let doc = roxmltree::Document::parse(xml)
+            .map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         let root = doc.root_element();
         let whole = Element(root);
         if !root.has_tag_name("surface")
@@ -398,9 +438,18 @@ impl Surface {
         let pane = n.has_tag_name("glass");
         let finish = n
             .has_tag_name("finish")
-            .then(|| finish_name(n.attribute("name").ok_or_else(|| Error::damaged("missing name"))?))
+            .then(|| {
+                finish_name(
+                    n.attribute("name")
+                        .ok_or_else(|| Error::damaged("missing name"))?,
+                )
+            })
             .transpose()?;
-        let bottom = if pane || finish.is_some() { element.number("bottom")? } else { 0. };
+        let bottom = if pane || finish.is_some() {
+            element.number("bottom")?
+        } else {
+            0.
+        };
         if bottom < 0. {
             return Err(Error::damaged("negative bottom"));
         }
@@ -408,7 +457,11 @@ impl Surface {
             center: [cos * x + sin * y, cos * y - sin * x, bottom + height / 2.],
             half: [len / 2., element.positive("width")? / 2., height / 2.],
             yaw: dy.atan2(dx) - start[2],
-            friction: if pane || finish.is_some() { crate::physics::WALL_FRICTION } else { element.positive("friction")? },
+            friction: if pane || finish.is_some() {
+                crate::physics::WALL_FRICTION
+            } else {
+                element.positive("friction")?
+            },
         };
         if let Some(name) = finish {
             self.finishes.push(Finish { name, block: strip });
@@ -420,7 +473,10 @@ impl Surface {
             if extinction < 0. {
                 return Err(Error::damaged("negative extinction"));
             }
-            self.glass.push(Pane { block: strip, extinction });
+            self.glass.push(Pane {
+                block: strip,
+                extinction,
+            });
         } else if n.has_tag_name("threshold") {
             let run = element.positive("bevel")?;
             if run >= strip.half[1] {
@@ -439,7 +495,12 @@ impl Surface {
     }
 
     fn add_tiles(&mut self, element: &Element, origin: [f64; 2]) -> Result<(), Error> {
-        for zone in element.0.attribute("zones").ok_or_else(|| Error::damaged("missing zones"))?.bytes() {
+        for zone in element
+            .0
+            .attribute("zones")
+            .ok_or_else(|| Error::damaged("missing zones"))?
+            .bytes()
+        {
             if !(b'A'..=b'J').contains(&zone) {
                 return Err(Error::damaged("unknown tile zone"));
             }
@@ -469,8 +530,14 @@ impl Surface {
         }
         let (xs, ys) = (p.iter().step_by(2), p.iter().skip(1).step_by(2));
         self.drain_bounds = Some([
-            [xs.clone().copied().fold(f64::INFINITY, f64::min), ys.clone().copied().fold(f64::INFINITY, f64::min)],
-            [xs.copied().fold(f64::NEG_INFINITY, f64::max), ys.copied().fold(f64::NEG_INFINITY, f64::max)],
+            [
+                xs.clone().copied().fold(f64::INFINITY, f64::min),
+                ys.clone().copied().fold(f64::INFINITY, f64::min),
+            ],
+            [
+                xs.copied().fold(f64::NEG_INFINITY, f64::max),
+                ys.copied().fold(f64::NEG_INFINITY, f64::max),
+            ],
         ]);
         for i in (0..p.len()).step_by(2) {
             let nx = p[(i + 3) % p.len()] - p[i + 1];
@@ -493,7 +560,11 @@ impl Surface {
         let mut glass = std::mem::take(&mut self.glass);
         let mut finishes = std::mem::take(&mut self.finishes);
         let panes = glass.iter_mut().map(|p| &mut p.block);
-        for strip in fixtures.iter_mut().chain(panes).chain(finishes.iter_mut().map(|f| &mut f.block)) {
+        for strip in fixtures
+            .iter_mut()
+            .chain(panes)
+            .chain(finishes.iter_mut().map(|f| &mut f.block))
+        {
             let [u, v, _] = strip.center;
             let (x, y) = self.map(u, v);
             strip.center[2] += self.level(x, y, 0.);
@@ -659,28 +730,59 @@ mod glass_tests {
         )
         .unwrap();
         let pane = &s.glass[0].block;
-        assert_eq!((pane.center, pane.half), ([2., 0.5, 0.53], [1., 0.005, 0.5]));
+        assert_eq!(
+            (pane.center, pane.half),
+            ([2., 0.5, 0.53], [1., 0.005, 0.5])
+        );
         assert_eq!(s.solids(), ["platform"]);
-        let alone = parse(r#"<glass x="1" y=".5" x2="3" y2=".5" bottom="0" height="1" width=".01"/>"#).unwrap();
+        let alone =
+            parse(r#"<glass x="1" y=".5" x2="3" y2=".5" bottom="0" height="1" width=".01"/>"#)
+                .unwrap();
         assert!(!alone.has_relief() && alone.solids().is_empty() && alone.fixtures.is_empty());
     }
 
     #[test]
     fn a_malformed_pane_is_refused() {
-        let good = [("x", "1"), ("y", "0"), ("x2", "3"), ("y2", "0"), ("bottom", "0"), ("height", "1"), ("width", ".01")];
+        let good = [
+            ("x", "1"),
+            ("y", "0"),
+            ("x2", "3"),
+            ("y2", "0"),
+            ("bottom", "0"),
+            ("height", "1"),
+            ("width", ".01"),
+        ];
         let element = |key: &str, value: Option<&str>| {
             let attributes: String = good
                 .iter()
-                .filter_map(|&(k, v)| if k == key { value.map(|v| (k, v)) } else { Some((k, v)) })
+                .filter_map(|&(k, v)| {
+                    if k == key {
+                        value.map(|v| (k, v))
+                    } else {
+                        Some((k, v))
+                    }
+                })
                 .map(|(k, v)| format!(r#" {k}="{v}""#))
                 .collect();
             format!("<glass{attributes}/>")
         };
         for (key, _) in good {
-            assert!(parse(&element(key, None)).err().unwrap().to_string().contains(key), "{key}");
+            assert!(
+                parse(&element(key, None))
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains(key),
+                "{key}"
+            );
             assert!(parse(&element(key, Some("nan"))).is_err(), "{key}");
         }
-        for (key, value) in [("height", "0"), ("width", "-1"), ("bottom", "-.1"), ("x2", "1")] {
+        for (key, value) in [
+            ("height", "0"),
+            ("width", "-1"),
+            ("bottom", "-.1"),
+            ("x2", "1"),
+        ] {
             assert!(parse(&element(key, Some(value))).is_err(), "{key}={value}");
         }
     }

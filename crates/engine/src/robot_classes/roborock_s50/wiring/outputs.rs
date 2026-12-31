@@ -28,6 +28,7 @@ impl Outputs for Driven<'_> {
         self.chip.get(self.pinout.fan_power).high()
     }
     fn charger(&self) -> (ChargeLimits, bool) {
-        self.power.map_or_else(Default::default, |power| power.charger(self.chip))
+        self.power
+            .map_or_else(Default::default, |power| power.charger(self.chip))
     }
 }

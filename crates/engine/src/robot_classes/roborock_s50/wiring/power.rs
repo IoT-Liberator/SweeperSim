@@ -2,7 +2,6 @@
 //! The S50's power section: the BQ24773 on its I²C bus, the clock that runs
 //! from the pack, the sense lines, the analog switch and the dock receivers.
 
-use sweepersim_error::Error;
 use crate::{
     dock,
     observe::telemetry::Supply,
@@ -10,8 +9,9 @@ use crate::{
     robot_classes::roborock_s50::wiring::{circuits::ChargerPoints, code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
 };
-use roxmltree::Node;
 use cortexsim_core::peripherals::rtc::BackupDomain;
+use roxmltree::Node;
+use sweepersim_error::Error;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PowerCircuit {
@@ -33,7 +33,8 @@ pub(crate) struct PowerCircuit {
 impl PowerCircuit {
     /// Of a description whose pack has a `battery_feedback`.
     pub(crate) fn parse(model: Node<'_, '_>) -> Result<Self, Error> {
-        let missing = |name| Error::damaged(format!("power_and_battery/{name}: missing or invalid"));
+        let missing =
+            |name| Error::damaged(format!("power_and_battery/{name}: missing or invalid"));
         let under = |n, name| battery::child(n, name).ok_or_else(|| missing(name));
         let e = under(under(model, "power_and_battery")?, "battery_feedback")?;
         let integer = |tag: &str| {
@@ -55,7 +56,9 @@ impl PowerCircuit {
         let figure = |tag| {
             let [value] = dock::numbers::<1>(e, tag)?;
             if value <= 0. {
-                return Err(Error::damaged(format!("battery_feedback/{tag}: must be positive")));
+                return Err(Error::damaged(format!(
+                    "battery_feedback/{tag}: must be positive"
+                )));
             }
             Ok::<_, Error>(value)
         };
@@ -66,12 +69,22 @@ impl PowerCircuit {
             charge_a_per_v: figure("charge_a_per_v")?,
             input_scale_v: figure("input_scale_v")?,
             input_scale_a: figure("input_scale_a")?,
-            rtc_marker: integer("rtc_marker")?.try_into().map_err(|_| Error::damaged("invalid rtc_marker"))?,
-            phases: [phase("id_phase")?, phase("current_phase")?, phase("voltage_phase")?],
+            rtc_marker: integer("rtc_marker")?
+                .try_into()
+                .map_err(|_| Error::damaged("invalid rtc_marker"))?,
+            phases: [
+                phase("id_phase")?,
+                phase("current_phase")?,
+                phase("voltage_phase")?,
+            ],
             rtc_epoch: integer("rtc_epoch")?,
             rtc_hz: integer("rtc_hz")?,
         };
-        if circuit.phases.iter().enumerate().any(|(i, v)| circuit.phases[..i].contains(v))
+        if circuit
+            .phases
+            .iter()
+            .enumerate()
+            .any(|(i, v)| circuit.phases[..i].contains(v))
             || circuit.rtc_hz == 0
         {
             return Err(Error::damaged("battery_feedback: invalid mux or RTC rate"));
@@ -81,7 +94,11 @@ impl PowerCircuit {
 
     /// The pack current that one code of the current input stands for.
     pub(crate) fn amps_per_code(&self, supplied: bool) -> f64 {
-        let gain = if supplied { self.charge_a_per_v } else { self.discharge_a_per_v };
+        let gain = if supplied {
+            self.charge_a_per_v
+        } else {
+            self.discharge_a_per_v
+        };
         self.adc_v * gain / 4096.0
     }
 
@@ -89,7 +106,11 @@ impl PowerCircuit {
     /// different current gains on and off a supply; the thermistor's pull-up
     /// equals its resistance at 25 °C.
     pub(crate) fn pack(&self, battery: &battery::Battery) -> [u16; 3] {
-        let gain = if battery.input_v > 0. { self.charge_a_per_v } else { self.discharge_a_per_v };
+        let gain = if battery.input_v > 0. {
+            self.charge_a_per_v
+        } else {
+            self.discharge_a_per_v
+        };
         let ntc = battery.thermistor_ratio();
         [
             code(battery.terminal_v / self.pack_scale_v),
@@ -177,10 +198,14 @@ impl PowerSection {
     ) -> Result<Self, Error> {
         let [id, current, voltage] = circuit.phases;
         if cfg.pack_id_v > circuit.adc_v {
-            return Err(Error::damaged("battery_feedback: pack_id_v is above the converter's reference"));
+            return Err(Error::damaged(
+                "battery_feedback: pack_id_v is above the converter's reference",
+            ));
         }
         if circuit.phases.contains(&pinout.wall_phase) {
-            return Err(Error::damaged("battery_feedback: the wall shares a select phase"));
+            return Err(Error::damaged(
+                "battery_feedback: the wall shares a select phase",
+            ));
         }
         Ok(Self {
             points,
@@ -195,7 +220,12 @@ impl PowerSection {
 
     /// The clock that runs from the pack, as it stands when the pack is fitted.
     pub(crate) fn fit_clock(&self, chip: &mut F103) {
-        let PowerCircuit { rtc_epoch, rtc_marker, rtc_hz, .. } = self.circuit;
+        let PowerCircuit {
+            rtc_epoch,
+            rtc_marker,
+            rtc_hz,
+            ..
+        } = self.circuit;
         chip.keep_backup(BackupDomain::powered(rtc_epoch, rtc_marker, rtc_hz));
     }
 
@@ -219,7 +249,11 @@ impl PowerSection {
     /// stands at the contacts, and the pack's sense lines.
     pub(crate) fn show(&self, chip: &mut dyn Processor, charging: &dock::Charging, contact: bool) {
         chip.set(self.contact, Value::Level(contact));
-        for (at, level) in self.sense.into_iter().zip(self.circuit.pack(&charging.battery)) {
+        for (at, level) in self
+            .sense
+            .into_iter()
+            .zip(self.circuit.pack(&charging.battery))
+        {
             set_code(chip, at, level);
         }
     }
@@ -244,7 +278,10 @@ impl PowerSection {
     }
 
     pub(crate) fn supply(&self, chip: &dyn Processor) -> Supply {
-        Supply { rated: self.contact(chip), gate: self.supply_on(chip) }
+        Supply {
+            rated: self.contact(chip),
+            gate: self.supply_on(chip),
+        }
     }
 
     /// The pack's sense lines as they stand: voltage, current, temperature.
@@ -262,7 +299,12 @@ impl PowerSection {
 
     /// What the analog switch passes on in one select phase other than the
     /// wall's, before or behind the supply switch.
-    pub(crate) fn switched(&self, battery: &battery::Battery, phase: [bool; 2], behind_gate: bool) -> Option<u16> {
+    pub(crate) fn switched(
+        &self,
+        battery: &battery::Battery,
+        phase: [bool; 2],
+        behind_gate: bool,
+    ) -> Option<u16> {
         let [_, id, current, voltage] = self.phases;
         if phase == id {
             Some(self.circuit.pack_id(battery))

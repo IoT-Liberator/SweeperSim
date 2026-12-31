@@ -3,9 +3,9 @@
 //! Only the latest committed physics observation reaches the AP worker.
 //! The field is uniform, so a sensor's translation cancels out.
 
-use sweepersim_error::Error;
 use crate::description::{rotation, Qmc, Robot, Role};
 use crate::scene::geometry_files::MagneticField;
+use sweepersim_error::Error;
 use sweepersim_worker_link::circuit::Circuit;
 
 type Matrix = [[f64; 3]; 3];
@@ -101,14 +101,17 @@ impl Compass {
             mounts: [None; 2],
             fields: [[0.0; 3]; 2],
         };
-        let ap = robot.slot(Role::Navigation).ok_or_else(|| Error::fault("the robot has no navigation processor"))?;
+        let ap = robot
+            .slot(Role::Navigation)
+            .ok_or_else(|| Error::fault("the robot has no navigation processor"))?;
         let model = &robot.model;
         for (_, circuit) in robot.circuits.iter().filter(|(slot, _)| slot == ap) {
             if circuit.part != "qmc" {
                 compass.others.push(circuit.clone());
                 continue;
             }
-            let refuse = |why: &str| Error::damaged(format!("sim:circuits: {}: {why}", circuit.name));
+            let refuse =
+                |why: &str| Error::damaged(format!("sim:circuits: {}: {why}", circuit.name));
             let sensor = model.sensors.iter().find(|s| s.name == circuit.name);
             let (sensor, part) = sensor
                 .and_then(|s| Some((s, s.qmc.as_ref()?)))
@@ -123,8 +126,15 @@ impl Compass {
             *mount = Some(rotation(sensor.pose));
             compass.circuits.push(described(circuit, part));
         }
-        if let Some(loose) = model.sensors.iter().find(|s| s.qmc.is_some() && !compass.circuits.iter().any(|c| c.name == s.name)) {
-            return Err(Error::fault(format!("{}: a compass needs its sim:circuit beside the navigation processor", loose.name)));
+        if let Some(loose) = model
+            .sensors
+            .iter()
+            .find(|s| s.qmc.is_some() && !compass.circuits.iter().any(|c| c.name == s.name))
+        {
+            return Err(Error::fault(format!(
+                "{}: a compass needs its sim:circuit beside the navigation processor",
+                loose.name
+            )));
         }
         compass.observe([0.0; 3]);
         Ok(compass)
@@ -151,7 +161,8 @@ mod tests {
 
     #[test]
     fn compass_mounts_rotate_with_all_three_physics_angles() {
-        let mut robot = Robot::parse(include_str!("../../../../../../robots/s50/robot.sdf")).unwrap();
+        let mut robot =
+            Robot::parse(include_str!("../../../../../../robots/s50/robot.sdf")).unwrap();
         let mut sensors = robot.model.sensors.iter_mut().filter(|s| s.qmc.is_some());
         assert!(sensors.next().unwrap().pose[1] < 0.0);
         let left = sensors.next().unwrap();
@@ -160,8 +171,18 @@ mod tests {
         let world =
             WorldField::resolve("lidar 1 1 1 0 0 0 . magneticFieldUt=10,20,-40", None).unwrap();
         let mut c = Compass::new(&robot, world).unwrap();
-        let wired: Vec<_> = c.circuits.iter().map(|c| CompassPart::read(c).unwrap()).collect();
-        assert_eq!(wired.iter().map(|w| (w.bus, w.address, w.supply)).collect::<Vec<_>>(), [(1, 0x2c, 3), (1, 0x2d, 3)]);
+        let wired: Vec<_> = c
+            .circuits
+            .iter()
+            .map(|c| CompassPart::read(c).unwrap())
+            .collect();
+        assert_eq!(
+            wired
+                .iter()
+                .map(|w| (w.bus, w.address, w.supply))
+                .collect::<Vec<_>>(),
+            [(1, 0x2c, 3), (1, 0x2d, 3)]
+        );
         assert_eq!(wired[0].part.min_mv, 2400);
         assert_eq!(wired[1].part.noise_rms_ut, [0.2, 0.2, 2.0]);
         assert_eq!([wired[0].trim, wired[1].trim], [[0, 1, 0], [0, -3, 15]]);
@@ -234,16 +255,30 @@ mod tests {
         const TWI1: u32 = 0x01c2_b000;
         // The right compass declared on TWI0, and both behind a supply that is on.
         let sdf = include_str!("../../../../../../robots/s50/robot.sdf")
-            .replacen("qmc TWI1 0x2c supply=DLDO3", "qmc TWI0 0x2c supply=DLDO1", 1)
-            .replacen("qmc TWI1 0x2d supply=DLDO3", "qmc TWI1 0x2d supply=DLDO1", 1);
+            .replacen(
+                "qmc TWI1 0x2c supply=DLDO3",
+                "qmc TWI0 0x2c supply=DLDO1",
+                1,
+            )
+            .replacen(
+                "qmc TWI1 0x2d supply=DLDO3",
+                "qmc TWI1 0x2d supply=DLDO1",
+                1,
+            );
         let world = WorldField::resolve("lidar 1 1 1 0 0 0 .", None).unwrap();
         let compass = Compass::new(&Robot::parse(&sdf).unwrap(), world).unwrap();
         let mut io = DeviceIo::new();
         for circuit in compass.circuits.iter().chain(&compass.others) {
             io.wire(circuit).unwrap();
         }
-        assert!(!answers(&mut io, TWI1, 0x2c), "the right compass answers on TWI1");
-        assert!(answers(&mut io, TWI0, 0x2c), "the right compass is silent on TWI0");
+        assert!(
+            !answers(&mut io, TWI1, 0x2c),
+            "the right compass answers on TWI1"
+        );
+        assert!(
+            answers(&mut io, TWI0, 0x2c),
+            "the right compass is silent on TWI0"
+        );
         assert!(answers(&mut io, TWI1, 0x2d));
     }
 }

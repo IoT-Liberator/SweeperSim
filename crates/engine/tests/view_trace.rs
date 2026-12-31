@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ABI checks for the shared recorder. Synthetic data only.
 extern crate sweepersim_engine;
-use std::{
-    ffi::c_void,
-    ptr, slice,
-};
+use std::{ffi::c_void, ptr, slice};
 
 type Event = [u64; 4];
 type Handle = *mut c_void;
@@ -74,7 +71,15 @@ fn batch_larger_than_retention_same_tick_console_and_two_sessions() {
             [99, 1, 66, 0],
         ];
         assert_eq!(
-            sweepersim_native_view_trace_push_v1(a, events.as_mut_ptr(), 5, 0x1ffe, 4, 2, &mut span),
+            sweepersim_native_view_trace_push_v1(
+                a,
+                events.as_mut_ptr(),
+                5,
+                0x1ffe,
+                4,
+                2,
+                &mut span
+            ),
             5
         );
         assert_eq!((span.first, span.end), (3, 5));
@@ -144,19 +149,35 @@ fn both_existing_csv_dialects() {
     };
     assert!(render(0).ends_with("72000,1.000000,SPI2,02,FF\n144000,2.000000,Bumper,03,\n216000,3.000000,LiDAR UART,F9,204\n"));
     assert!(render(1).ends_with("72000,1.000000,SPI2 MOSI / MISO,2,255\n144000,2.000000,Bumper,3,0\n216000,3.000000,LiDAR UART,249,204\n"));
-    let spans: [Event; 3] = [[72_000, 0, 144_000, 0], [144_000, 8, 1, 0], [216_000, 0, 0, 0]];
+    let spans: [Event; 3] = [
+        [72_000, 0, 144_000, 0],
+        [144_000, 8, 1, 0],
+        [216_000, 0, 0, 0],
+    ];
     for format in [0, 1] {
         let text = sweepersim_engine::view::events_csv(spans.into_iter()).unwrap();
         let mut out = Vec::<u8>::new();
         // SAFETY: `spans` holds the 3 rows, and `collect` gets the vector at `write`.
         unsafe {
             let write = ptr::addr_of_mut!(out).cast();
-            assert_eq!(sweepersim_native_view_trace_csv_v1(format, spans.as_ptr().cast(), 3, collect, write), 0);
+            assert_eq!(
+                sweepersim_native_view_trace_csv_v1(
+                    format,
+                    spans.as_ptr().cast(),
+                    3,
+                    collect,
+                    write
+                ),
+                0
+            );
         }
         for said in [text, String::from_utf8(out).unwrap()] {
             let lines: Vec<_> = said.lines().skip(1).collect();
             assert_eq!(lines[0], "72000,1.000000,Not recorded,144000,");
-            assert!(lines[1].starts_with("144000,2.000000,Buttons A·B·C,"), "{said}");
+            assert!(
+                lines[1].starts_with("144000,2.000000,Buttons A·B·C,"),
+                "{said}"
+            );
             assert_eq!(lines[2], "216000,3.000000,Not recorded,,");
         }
     }

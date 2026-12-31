@@ -4,9 +4,22 @@
 use super::*;
 
 /// A scan of the grid with a relief from `xml`.
-fn with_relief(scan: lidar::Lidar, xml: &str, (w, h, cell): (usize, usize, f64), grid: &str, start: [f64; 3]) -> lidar::Lidar {
+fn with_relief(
+    scan: lidar::Lidar,
+    xml: &str,
+    (w, h, cell): (usize, usize, f64),
+    grid: &str,
+    start: [f64; 3],
+) -> lidar::Lidar {
     let relief = Surface::parse(xml, w, h, cell, grid, start).unwrap();
-    scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() }))).unwrap()
+    scan.attach_ground(Some(Arc::new(Ground {
+        mesh: None,
+        relief: Some(Arc::new(relief)),
+        regions: Vec::new(),
+        glass: Vec::new(),
+        finishes: Vec::new(),
+    })))
+    .unwrap()
 }
 
 #[test]
@@ -21,8 +34,17 @@ fn one_way_ramp_joins_a_raised_floor_without_a_second_drop() {
     let scan = with_relief(scan, xml, (80, 80, 0.05), &grid, start);
     let mut w = Worker::new();
     w.handle(Request::LoadLidar(Box::new(scan)));
-    for (y, level) in [(0.03, 0.), (0.015, 0.005), (0.006, 0.01), (-0.021, 0.01), (-0.04, 0.01)] {
-        let d = w.dynamics.floor_ray([0., y, 0.05], [0., 0., -1.], 0.1).unwrap();
+    for (y, level) in [
+        (0.03, 0.),
+        (0.015, 0.005),
+        (0.006, 0.01),
+        (-0.021, 0.01),
+        (-0.04, 0.01),
+    ] {
+        let d = w
+            .dynamics
+            .floor_ray([0., y, 0.05], [0., 0., -1.], 0.1)
+            .unwrap();
         assert!((0.05 - d - level).abs() < 1e-7, "y={y} range={d}");
     }
 }
@@ -45,20 +67,30 @@ fn surface_contacts_reach_bosch_words() {
         (r.samples, s.origin[2])
     };
     let (flat, z) = run("");
-    let tile = r#"<tiles zones="A" x=".3" y="0" dx=".6" dy=".6" depth=".00006" span=".018" stagger="0"/>"#;
+    let tile =
+        r#"<tiles zones="A" x=".3" y="0" dx=".6" dy=".6" depth=".00006" span=".018" stagger="0"/>"#;
     let (tiles, _) = run(tile);
-    let (rug, high) = run(r#"<rug x="1.3" y=".5" width="1.5" height="1" rise=".007" edge=".025" texture=".0014"/>"#);
+    let (rug, high) = run(
+        r#"<rug x="1.3" y=".5" width="1.5" height="1" rise=".007" edge=".025" texture=".0014"/>"#,
+    );
     let (_, low) = run(r#"<drain x="2" y="1" drop=".03" polygon=".8 0 3.2 0 3.2 2 .8 2"/>"#);
     assert!(high - z > 0.004 && low - z < -0.024);
     assert_eq!(fingerprint(&tiles), fingerprint(&run(tile).0));
     for series in [&tiles, &rug] {
         assert_eq!(fingerprint(&series[..50]), fingerprint(&flat[..50]));
         let delta = |i: usize| {
-            series[120..].iter().zip(&flat[120..]).map(|(a, b)| (a.accel[i] - b.accel[i]).abs()).fold(0., f64::max)
+            series[120..]
+                .iter()
+                .zip(&flat[120..])
+                .map(|(a, b)| (a.accel[i] - b.accel[i]).abs())
+                .fold(0., f64::max)
         };
         println!("peak delta Z {}", delta(2));
         assert!(delta(2) > 0.01);
-        assert!(series[120..].iter().zip(&flat[120..]).any(|(a, b)| a.raw.1[2] != b.raw.1[2]));
+        assert!(series[120..]
+            .iter()
+            .zip(&flat[120..])
+            .any(|(a, b)| a.raw.1[2] != b.raw.1[2]));
     }
 }
 
@@ -79,7 +111,9 @@ fn angle_profile(x: f64, y: [f64; 2], leg: f64, thick: f64) -> Vec<[f64; 9]> {
         (leg * s, thick * s),
     ];
     let at = |i: usize, y: f64| [x + section[i % 6].0, y, section[i % 6].1];
-    let tri = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]];
+    let tri = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| {
+        [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]
+    };
     let mut rows = Vec::new();
     for i in 0..6 {
         let (a, b, c, d) = (at(i, y[0]), at(i + 1, y[0]), at(i + 1, y[1]), at(i, y[1]));
@@ -103,10 +137,22 @@ fn over_the_profile(profile: bool) -> (f64, f64, f64) {
     r.w.noise = imu_noise(false, false);
     let grid = ".".repeat(60 * 40);
     let start = [0.5, 1.0, 0.0];
-    let floor = [[0., 0., 0., 3., 0., 0., 3., 2., 0.], [0., 0., 0., 3., 2., 0., 0., 2., 0.]];
-    let trim = if profile { angle_profile(1.25, [0.2, 1.8], 0.030, 0.003) } else { Vec::new() };
+    let floor = [
+        [0., 0., 0., 3., 0., 0., 3., 2., 0.],
+        [0., 0., 0., 3., 2., 0., 0., 2., 0.],
+    ];
+    let trim = if profile {
+        angle_profile(1.25, [0.2, 1.8], 0.030, 0.003)
+    } else {
+        Vec::new()
+    };
     let scan = lidar::Lidar::new(60, 40, 0.05, &grid, start, 0, [0.0; 3]).unwrap();
-    r.w.handle(Request::LoadLidar(Box::new(with_mesh(scan, &floor, &[], &trim))));
+    r.w.handle(Request::LoadLidar(Box::new(with_mesh(
+        scan,
+        &floor,
+        &[],
+        &trim,
+    ))));
     r.run_duty(0.5, [0.0; 2]);
     r.run_pi(4.0, 0.305, 0.0);
     let before = r.w.dynamics.state().axle[0];
@@ -125,7 +171,10 @@ fn an_angle_profile_edge_up_stalls_the_drive_that_bare_floor_lets_pass() {
     let (bare, bare_last, _) = over_the_profile(false);
     let (held, held_last, slip) = over_the_profile(true);
     println!("bare floor: {bare:.4} m, {bare_last:.4} m in the last second");
-    println!("profile: {held:.4} m, {held_last:.4} m in the last second, slipping {:.0} %", slip * 100.0);
+    println!(
+        "profile: {held:.4} m, {held_last:.4} m in the last second, slipping {:.0} %",
+        slip * 100.0
+    );
     // Without the profile the robot runs on well past where it lies.
     assert!(bare > 0.75 + 0.3, "{bare}");
     // With it, the axle stays short of the edge and stops advancing
@@ -153,22 +202,38 @@ fn a_mesh_scene_replaces_the_grids_floor_walls_and_stair_edge() {
         floor.push([x0, y0, z, x1, y1, z, x0, y1, z]);
     }
     // The wall's face towards the robot, wound to face it.
-    let wall = [[1.6, 0.0, 0.0, 1.6, 4.0, 1.0, 1.6, 4.0, 0.0], [1.6, 0.0, 0.0, 1.6, 0.0, 1.0, 1.6, 4.0, 1.0]];
+    let wall = [
+        [1.6, 0.0, 0.0, 1.6, 4.0, 1.0, 1.6, 4.0, 0.0],
+        [1.6, 0.0, 0.0, 1.6, 0.0, 1.0, 1.6, 4.0, 1.0],
+    ];
     let scan = lidar::Lidar::new(80, 80, 0.05, &grid, start, 0, [0.0; 3])
         .unwrap()
         .with_sensor(description::s50().scanner());
     let mut w = Worker::new();
     w.handle(Request::SetEdge(Some([1.5, 0.5, 1.5, 3.5])));
-    w.handle(Request::LoadLidar(Box::new(with_mesh(scan, &floor, &wall, &[]))));
+    w.handle(Request::LoadLidar(Box::new(with_mesh(
+        scan,
+        &floor,
+        &wall,
+        &[],
+    ))));
     // The floor under the robot is the mesh's, at world z = 0, and the
     // grid's walls and stair edge are gone: the floor rays see the pit.
     assert_eq!(w.walls.len(), 0);
-    let down = |w: &Worker, x: f64, y: f64| w.dynamics.floor_ray([x, y, 0.05], [0.0, 0.0, -1.0], 0.2);
+    let down =
+        |w: &Worker, x: f64, y: f64| w.dynamics.floor_ray([x, y, 0.05], [0.0, 0.0, -1.0], 0.2);
     assert!((down(&w, 0.0, 0.0).unwrap() - 0.05).abs() < 1e-12);
     assert!((down(&w, 0.3, 0.45).unwrap() - 0.075).abs() < 1e-12);
     assert!((down(&w, 0.7, 0.0).unwrap() - 0.05).abs() < 1e-12);
     // A floor ray meets the mesh's obstacles too.
-    assert!((w.dynamics.floor_ray([0.5, 0.0, 0.05], [1.0, 0.0, 0.0], 0.2).unwrap() - 0.1).abs() < 1e-12);
+    assert!(
+        (w.dynamics
+            .floor_ray([0.5, 0.0, 0.05], [1.0, 0.0, 0.0], 0.2)
+            .unwrap()
+            - 0.1)
+            .abs()
+            < 1e-12
+    );
     // Driving straight, the bumper meets the mesh wall at 0.6 m, where
     // the grid has open floor.
     let mut now = 0;
@@ -179,7 +244,11 @@ fn a_mesh_scene_replaces_the_grids_floor_walls_and_stair_edge() {
     });
     assert!(bumps.iter().any(|b| b.1), "no bumper contact");
     let s = w.dynamics.state();
-    assert!(s.axle[0] < 0.6 - 0.15 && s.axle[0] > 0.6 - 0.25, "{:?}", s.axle);
+    assert!(
+        s.axle[0] < 0.6 - 0.15 && s.axle[0] > 0.6 - 0.25,
+        "{:?}",
+        s.axle
+    );
     assert!(s.touching);
 }
 
@@ -187,8 +256,10 @@ fn a_mesh_scene_replaces_the_grids_floor_walls_and_stair_edge() {
 fn a_relief_over_a_mesh_floor_is_felt_as_over_the_grid_floor() {
     let grid = "A".repeat(80 * 40);
     let start = [0.5, 1.0, 0.0];
-    let rug = r#"<rug x="1.3" y=".5" width="1.5" height="1" rise=".007" edge=".025" texture=".0014"/>"#;
-    let tile = r#"<tiles zones="A" x=".3" y="0" dx=".6" dy=".6" depth=".00006" span=".018" stagger="0"/>"#;
+    let rug =
+        r#"<rug x="1.3" y=".5" width="1.5" height="1" rise=".007" edge=".025" texture=".0014"/>"#;
+    let tile =
+        r#"<tiles zones="A" x=".3" y="0" dx=".6" dy=".6" depth=".00006" span=".018" stagger="0"/>"#;
     let run = |mesh: bool, elements: &str| {
         let mut r = Rig::new();
         r.w.noise = imu_noise(false, false);
@@ -196,32 +267,60 @@ fn a_relief_over_a_mesh_floor_is_felt_as_over_the_grid_floor() {
         let xml = format!(r#"<surface width="80" height="40" cell=".05">{elements}</surface>"#);
         let relief = Arc::new(Surface::parse(&xml, 80, 40, 0.05, &grid, start).unwrap());
         let floor = mesh.then(|| {
-            let rows = [[0., 0., 0., 4., 0., 0., 4., 2., 0.], [0., 0., 0., 4., 2., 0., 0., 2., 0.]];
+            let rows = [
+                [0., 0., 0., 4., 0., 0., 4., 2., 0.],
+                [0., 0., 0., 4., 2., 0., 0., 2., 0.],
+            ];
             Arc::new(MeshScene::new(patch(&rows), None, None))
         });
-        let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: floor, relief: Some(relief.clone()), regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() }))).unwrap();
+        let scan = scan
+            .attach_ground(Some(Arc::new(Ground {
+                mesh: floor,
+                relief: Some(relief.clone()),
+                regions: Vec::new(),
+                glass: Vec::new(),
+                finishes: Vec::new(),
+            })))
+            .unwrap();
         r.w.handle(Request::LoadLidar(Box::new(scan)));
         r.run_duty(0.5, [0.; 2]);
         r.run_pi(5., 0.305, 0.);
         // A floor ray down onto the rug, 0.2 m off the robot's path.
         let at = [1.0, 0.3];
-        let ray = r.w.dynamics.floor_ray([at[0], at[1], 0.05], [0., 0., -1.], 0.1).unwrap();
-        (r.w.dynamics.state().origin[2], r.samples, 0.05 - ray - relief.profile(at[0], at[1])[0])
+        let ray =
+            r.w.dynamics
+                .floor_ray([at[0], at[1], 0.05], [0., 0., -1.], 0.1)
+                .unwrap();
+        (
+            r.w.dynamics.state().origin[2],
+            r.samples,
+            0.05 - ray - relief.profile(at[0], at[1])[0],
+        )
     };
     let (grid_flat, _, _) = run(false, "");
     let (mesh_flat, mesh_samples, _) = run(true, "");
     let (grid_rug, _, grid_ray) = run(false, rug);
     let (mesh_rug, rug_samples, mesh_ray) = run(true, rug);
     let (_, tile_samples, _) = run(true, tile);
-    println!("rise on the rug: grid {:.6} m, mesh {:.6} m", grid_rug - grid_flat, mesh_rug - mesh_flat);
+    println!(
+        "rise on the rug: grid {:.6} m, mesh {:.6} m",
+        grid_rug - grid_flat,
+        mesh_rug - mesh_flat
+    );
     // The rug lifts the robot by about its 7 mm over either floor, and a
     // floor ray meets its surface.
     assert!(grid_rug - grid_flat > 0.004 && mesh_rug - mesh_flat > 0.004);
     assert!(((grid_rug - grid_flat) - (mesh_rug - mesh_flat)).abs() < 0.001);
-    assert!(grid_ray.abs() < 1e-9 && mesh_ray.abs() < 1e-9, "{grid_ray} {mesh_ray}");
+    assert!(
+        grid_ray.abs() < 1e-9 && mesh_ray.abs() < 1e-9,
+        "{grid_ray} {mesh_ray}"
+    );
     // Over the mesh too, the relief reaches the IMU words.
     for series in [&rug_samples, &tile_samples] {
-        assert!(series[120..].iter().zip(&mesh_samples[120..]).any(|(a, b)| a.raw.1[2] != b.raw.1[2]));
+        assert!(series[120..]
+            .iter()
+            .zip(&mesh_samples[120..])
+            .any(|(a, b)| a.raw.1[2] != b.raw.1[2]));
     }
 }
 
@@ -242,20 +341,43 @@ fn slab_room(slabs: &[[f64; 4]], regions: &str) -> lidar::Lidar {
     let mut floor = crate::scene::mesh::tests::square(4.0, 0.0).to_vec();
     for &[x0, y0, x1, y1] in slabs {
         let half = (y1 - y0) / 2.0;
-        prism(&mut floor, [x0, y0 + half], 0.0, &rug_profile(0.007, x1 - x0, 0.0), [-half, half]);
+        prism(
+            &mut floor,
+            [x0, y0 + half],
+            0.0,
+            &rug_profile(0.007, x1 - x0, 0.0),
+            [-half, half],
+        );
     }
     let mesh = MeshScene::new(patch(&floor), None, None);
     let xml = format!(r#"<surface width="80" height="80" cell=".05">{regions}</surface>"#);
     let surface = Surface::parse(&xml, 80, 80, 0.05, &grid, start).unwrap();
-    let regions = Ground::resolve_regions(&mesh, &surface.regions, &description::s50().model.floor_friction).unwrap();
-    let ground = Ground { mesh: Some(Arc::new(mesh)), relief: None, regions, glass: Vec::new(), finishes: Vec::new() };
-    let scan = lidar::Lidar::new(80, 80, 0.05, &grid, start, 0, [0.0; 3]).unwrap().with_sensor(description::s50().scanner());
+    let regions = Ground::resolve_regions(
+        &mesh,
+        &surface.regions,
+        &description::s50().model.floor_friction,
+    )
+    .unwrap();
+    let ground = Ground {
+        mesh: Some(Arc::new(mesh)),
+        relief: None,
+        regions,
+        glass: Vec::new(),
+        finishes: Vec::new(),
+    };
+    let scan = lidar::Lidar::new(80, 80, 0.05, &grid, start, 0, [0.0; 3])
+        .unwrap()
+        .with_sensor(description::s50().scanner());
     scan.attach_ground(Some(Arc::new(ground))).unwrap()
 }
 
 /// A region of `surface` on the slab `[x0, y0, x1, y1]`, drawn by its edges.
 fn region(surface: &str, [x0, y0, x1, y1]: [f64; 4]) -> String {
-    format!(r#"<region surface="{surface}" x="{x0}" y="{y0}" width="{}" height="{}"/>"#, x1 - x0, y1 - y0)
+    format!(
+        r#"<region surface="{surface}" x="{x0}" y="{y0}" width="{}" height="{}"/>"#,
+        x1 - x0,
+        y1 - y0
+    )
 }
 
 /// The robot in `scan`, at rest for 0.5 s, then driven straight at
@@ -271,7 +393,16 @@ fn drive_straight(scan: lidar::Lidar, seconds: f64) -> (Vec<[f64; 8]>, Rig) {
         r.run_pi(0.0025, 0.06, 0.0);
         let s = r.w.dynamics.state();
         let [roll, pitch, yaw] = s.attitude;
-        trace.push([s.axle[0], s.axle[1], s.origin[2], roll, pitch, yaw, s.wheels[0].speed, s.wheels[1].speed]);
+        trace.push([
+            s.axle[0],
+            s.axle[1],
+            s.origin[2],
+            roll,
+            pitch,
+            yaw,
+            s.wheels[0].speed,
+            s.wheels[1].speed,
+        ]);
     }
     (trace, r)
 }
@@ -285,11 +416,22 @@ fn a_robot_held_at_a_rug_edge_climbs_when_the_rug_is_carpet() {
     // up and carries on.
     let (held, _) = drive_straight(slab_room(&[RUG], ""), 8.0);
     let [end, _, z, ..] = *held.last().unwrap();
-    assert!(end < 0.2 - 0.015 && z < 0.001, "held at the edge: axle x {end:.3} z {z:.4}");
-    assert!(held[held.len() - 1200..].iter().all(|r| (r[0] - end).abs() < 0.002), "and stays there");
+    assert!(
+        end < 0.2 - 0.015 && z < 0.001,
+        "held at the edge: axle x {end:.3} z {z:.4}"
+    );
+    assert!(
+        held[held.len() - 1200..]
+            .iter()
+            .all(|r| (r[0] - end).abs() < 0.002),
+        "and stays there"
+    );
     let (up, _) = drive_straight(slab_room(&[RUG], &region("low_pile_carpet", RUG)), 8.0);
     let [end, _, z, ..] = *up.last().unwrap();
-    assert!(end > 0.45 && (z - 0.007).abs() < 0.001, "on the rug: axle x {end:.3} z {z:.4}");
+    assert!(
+        end > 0.45 && (z - 0.007).abs() < 0.001,
+        "on the rug: axle x {end:.3} z {z:.4}"
+    );
 }
 
 #[test]
@@ -300,13 +442,33 @@ fn a_floor_region_acts_inside_its_outline_only() {
     // without regions, step for step; the rug declared carpet does not.
     let away = [3.2, 0.1, 3.7, 0.6];
     let (plain, _) = drive_straight(slab_room(&[RUG, away], ""), 6.0);
-    let (beside, _) = drive_straight(slab_room(&[RUG, away], &region("low_pile_carpet", away)), 6.0);
-    assert!(plain == beside, "a region away from the robot changes nothing");
+    let (beside, _) = drive_straight(
+        slab_room(&[RUG, away], &region("low_pile_carpet", away)),
+        6.0,
+    );
+    assert!(
+        plain == beside,
+        "a region away from the robot changes nothing"
+    );
     let (laminate, _) = drive_straight(slab_room(&[RUG, away], &region("laminate_wood", RUG)), 6.0);
-    assert!(plain == laminate, "a region of the floor's own surface changes nothing");
-    let (carpet, _) = drive_straight(slab_room(&[RUG, away], &region("low_pile_carpet", RUG)), 6.0);
-    let first = plain.iter().zip(&carpet).position(|(a, b)| a != b).expect("the rug's own surface acts");
-    assert!(plain[first][0] > 0.15, "first apart with the wheels at the rug: axle x {:.3}", plain[first][0]);
+    assert!(
+        plain == laminate,
+        "a region of the floor's own surface changes nothing"
+    );
+    let (carpet, _) = drive_straight(
+        slab_room(&[RUG, away], &region("low_pile_carpet", RUG)),
+        6.0,
+    );
+    let first = plain
+        .iter()
+        .zip(&carpet)
+        .position(|(a, b)| a != b)
+        .expect("the rug's own surface acts");
+    assert!(
+        plain[first][0] > 0.15,
+        "first apart with the wheels at the rug: axle x {:.3}",
+        plain[first][0]
+    );
 }
 
 #[test]
@@ -323,8 +485,17 @@ fn the_floor_sensors_read_the_same_on_a_floor_region() {
     assert_eq!(plain.w.reading.floor, carpet.w.reading.floor);
     for w in [&plain.w, &carpet.w] {
         // World z = 0 is the slab's top under the robot.
-        let down = |x: f64| w.dynamics.floor_ray([x, 0.0, 0.05], [0.0, 0.0, -1.0], 0.2).unwrap();
-        assert!((down(0.3) - 0.05).abs() < 1e-9 && (down(0.8) - 0.057).abs() < 1e-9, "{} {}", down(0.3), down(0.8));
+        let down = |x: f64| {
+            w.dynamics
+                .floor_ray([x, 0.0, 0.05], [0.0, 0.0, -1.0], 0.2)
+                .unwrap()
+        };
+        assert!(
+            (down(0.3) - 0.05).abs() < 1e-9 && (down(0.8) - 0.057).abs() < 1e-9,
+            "{} {}",
+            down(0.3),
+            down(0.8)
+        );
     }
 }
 
@@ -336,10 +507,20 @@ fn a_pane_of_glass_stops_the_bumper_and_is_no_wall_to_the_wall_sensor() {
     let xml = r#"<surface width="80" height="40" cell=".05">
             <glass x="1.2" y=".5" x2="1.2" y2="1.5" bottom="0" height=".5" width=".01"/>
         </surface>"#;
-    let glass = Surface::parse(xml, 80, 40, 0.05, &grid, start).unwrap().glass;
+    let glass = Surface::parse(xml, 80, 40, 0.05, &grid, start)
+        .unwrap()
+        .glass;
     let pane = glass[0].block.center;
-    let ground = Ground { mesh: None, relief: None, regions: Vec::new(), glass, finishes: Vec::new() };
-    r.w.handle(Request::LoadLidar(Box::new(scan.attach_ground(Some(Arc::new(ground))).unwrap())));
+    let ground = Ground {
+        mesh: None,
+        relief: None,
+        regions: Vec::new(),
+        glass,
+        finishes: Vec::new(),
+    };
+    r.w.handle(Request::LoadLidar(Box::new(
+        scan.attach_ground(Some(Arc::new(ground))).unwrap(),
+    )));
     // The pane's near face, 0.695 m ahead of the start in the world.
     assert!(r.w.dynamics.obstacle_distance([0.695, 0.0, 0.05]) < 1e-9);
     assert!(r.w.walls.iter().all(|wall| wall.center != pane));

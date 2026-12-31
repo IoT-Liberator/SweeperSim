@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{allwinner_r16::{Options, R16}, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
+use super::{
+    allwinner_r16::{Options, R16},
+    stm32f103::F103,
+    Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value,
+};
 use crate::{processor::stm32f103::VDDA, tick::PER_MS};
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
@@ -21,7 +25,15 @@ pub(crate) fn guest() -> Vec<u8> {
     ] {
         image.extend(op.to_le_bytes());
     }
-    for word in [0x4002_101cu32, 1 << 17, 0x4002_1018, 0x4001_0c00, 0x4001_0c0c, 0x4000_4400, 0x200c] {
+    for word in [
+        0x4002_101cu32,
+        1 << 17,
+        0x4002_1018,
+        0x4001_0c00,
+        0x4001_0c0c,
+        0x4000_4400,
+        0x200c,
+    ] {
         image.extend(word.to_le_bytes());
     }
     image
@@ -64,7 +76,12 @@ fn run(chip: &mut dyn Processor, now: &mut u64, ticks: u64, slice: u64, out: &mu
     }
 }
 
-pub(super) fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, slice: u64, port: &str, pin: &str) {
+pub(super) fn any_chip_echoes_and_toggles(
+    chip: &mut dyn Processor,
+    slice: u64,
+    port: &str,
+    pin: &str,
+) {
     let port = chip.point(port, PointKind::Serial).unwrap();
     let pin = chip.point(pin, PointKind::Pin).unwrap();
     let mut out = Vec::new();
@@ -78,9 +95,12 @@ pub(super) fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, slice: u64, 
             out.clear();
             run(chip, &mut now, PER_MS, slice, &mut out);
             assert_eq!(chip.waiting(port), 0);
-            let echoed: Vec<u8> = out.iter()
+            let echoed: Vec<u8> = out
+                .iter()
                 .filter_map(|h| match h {
-                    Happened::Byte { port: from, byte, .. } if *from == port => Some(*byte),
+                    Happened::Byte {
+                        port: from, byte, ..
+                    } if *from == port => Some(*byte),
                     _ => None,
                 })
                 .collect();
@@ -99,11 +119,19 @@ fn the_f103_echoes_and_toggles() {
     chip.boot(&guest(), 64);
     any_chip_echoes_and_toggles(&mut chip, 128, "USART2", "PB0");
     // Its receiver is off after the reset: the byte is lost.
-    assert!(!chip.send(chip.point("USART2", PointKind::Serial).unwrap(), 1).unwrap());
+    assert!(!chip
+        .send(chip.point("USART2", PointKind::Serial).unwrap(), 1)
+        .unwrap());
     assert_eq!(chip.registers().len(), 23);
     // An address, without the Thumb bit that a vector carries.
-    assert!(chip.registers().iter().any(|&(name, pc)| name == "pc" && pc % 2 == 0 && pc >= 0x0800_0000));
-    assert_eq!(&*chip.read(0x0800_0000, 4).unwrap(), 0x2001_0000u32.to_le_bytes());
+    assert!(chip
+        .registers()
+        .iter()
+        .any(|&(name, pc)| name == "pc" && pc % 2 == 0 && pc >= 0x0800_0000));
+    assert_eq!(
+        &*chip.read(0x0800_0000, 4).unwrap(),
+        0x2001_0000u32.to_le_bytes()
+    );
     assert!(chip.read(0x1000_0000, 4).is_err());
 }
 
@@ -123,7 +151,11 @@ fn program_charger(chip: &F103) {
     mcu.periph_write(0x4000_5410, 4, 0x6a << 1);
     mcu.periph_read(0x4000_5414, 4);
     mcu.periph_read(0x4000_5418, 4);
-    for byte in [10].into_iter().chain(1472_u16.to_le_bytes()).chain(16480_u16.to_le_bytes()) {
+    for byte in [10]
+        .into_iter()
+        .chain(1472_u16.to_le_bytes())
+        .chain(16480_u16.to_le_bytes())
+    {
         mcu.periph_write(0x4000_5410, 4, u32::from(byte));
     }
     mcu.periph_write(0x4000_5400, 4, 1 | (1 << 9));
@@ -170,7 +202,11 @@ fn a_circuit_answers_however_early_it_was_attached_and_after_a_reset() {
     let switch = circuit("switch 4052 PA0 select=PB5,PB6");
     for before in [true, false] {
         let mut chip = F103::default();
-        let parts = [circuit("imu bmi160 SPI2 PB12 int=PA15"), circuit("charger bq24773 I2C1 0x6a"), switch.clone()];
+        let parts = [
+            circuit("imu bmi160 SPI2 PB12 int=PA15"),
+            circuit("charger bq24773 I2C1 0x6a"),
+            switch.clone(),
+        ];
         if !before {
             chip.boot(&guest(), 64);
         }
@@ -181,13 +217,19 @@ fn a_circuit_answers_however_early_it_was_attached_and_after_a_reset() {
         let source = chip.point("switch.in0", PointKind::Circuit).unwrap();
         chip.set(source, Value::Numbers(vec![VDDA / 2.]));
         let output = chip.point("PA0", PointKind::Analog).unwrap();
-        let current = chip.point("charger.charge_current", PointKind::Circuit).unwrap();
+        let current = chip
+            .point("charger.charge_current", PointKind::Circuit)
+            .unwrap();
         for round in 0..2 {
             assert_eq!(imu_identity(&chip), 0xd1, "{before} {round}");
             program_charger(&chip);
             assert_eq!(chip.get(current).number(), Some(1.472));
             // The select lines as outputs, both low: the first input.
-            chip.mcu.periph_write(0x4002_1018, 4, chip.mcu.periph_read(0x4002_1018, 4) | (1 << 3));
+            chip.mcu.periph_write(
+                0x4002_1018,
+                4,
+                chip.mcu.periph_read(0x4002_1018, 4) | (1 << 3),
+            );
             chip.mcu.periph_write(0x4001_0c00, 4, 0x4224_4444);
             assert_eq!(chip.get(output), Value::Share(0.5), "{before} {round}");
             chip.reset(ResetCause::Software).unwrap();
@@ -213,7 +255,12 @@ fn circuits_that_cannot_be_are_refused_with_a_sentence() {
     chip.attach(&circuit("second bmi160 SPI2 PB11")).unwrap();
     assert!(chip.point("second.accel", PointKind::Circuit).is_ok());
     for name in ["charger.charge_voltage", "imu.motion"] {
-        assert_eq!(chip.point(name, PointKind::Circuit).unwrap_err().to_string(), format!("no point called {name}"));
+        assert_eq!(
+            chip.point(name, PointKind::Circuit)
+                .unwrap_err()
+                .to_string(),
+            format!("no point called {name}")
+        );
     }
 }
 
@@ -252,7 +299,11 @@ fn a_fault_keeps_its_time() {
     // The reset vector leads to an undefined instruction.
     let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
     image.extend(0x0800_0009u32.to_le_bytes());
-    image.extend([0xbf00u16, 0xbf00, 0xffff, 0xffff].into_iter().flat_map(u16::to_le_bytes));
+    image.extend(
+        [0xbf00u16, 0xbf00, 0xffff, 0xffff]
+            .into_iter()
+            .flat_map(u16::to_le_bytes),
+    );
     let mut chip = F103::default();
     chip.boot(&image, 64);
     chip.begin(128).unwrap();
@@ -277,17 +328,30 @@ fn a_reset_the_program_asks_for_leaves_the_slice() {
     chip.begin(128).unwrap();
     let mut out = Vec::new();
     chip.finish(&mut out).unwrap();
-    assert_eq!(out, [Happened::Reset { cause: ResetCause::Software }]);
+    assert_eq!(
+        out,
+        [Happened::Reset {
+            cause: ResetCause::Software
+        }]
+    );
 }
 
 #[test]
 fn places_that_cannot_be_are_refused_when_looked_up() {
     let chip = F103::default();
     for (name, kind, why) in [
-        ("PB5/TIM2_CH1", PointKind::PwmPin, "TIM2_CH1 does not reach PB5"),
+        (
+            "PB5/TIM2_CH1",
+            PointKind::PwmPin,
+            "TIM2_CH1 does not reach PB5",
+        ),
         ("PE0", PointKind::Analog, "PE0 has no ADC input"),
         ("USART2", PointKind::Pin, "\"USART2\" is not a place for it"),
-        ("GPIO4_D6", PointKind::Pin, "\"GPIO4_D6\" is not a place for it"),
+        (
+            "GPIO4_D6",
+            PointKind::Pin,
+            "\"GPIO4_D6\" is not a place for it",
+        ),
     ] {
         assert_eq!(chip.point(name, kind).unwrap_err().to_string(), why);
     }
@@ -296,14 +360,22 @@ fn places_that_cannot_be_are_refused_when_looked_up() {
 /// An R16 running `program`, on the worker as cargo builds it beside this test
 /// and the patched Unicorn of `SWEEPERSIM_UNICORN_DIR`.
 fn r16(program: Vec<u8>, options: Options) -> R16 {
-    let worker = std::env::var_os("SWEEPERSIM_UNICORN_WORKER").map(Into::into).unwrap_or_else(|| {
-        let name = format!("sweepersim-unicorn-worker{}", std::env::consts::EXE_SUFFIX);
-        let file = crate::test_files::build_dir().join(name);
-        assert!(file.is_file(), "build the worker first");
-        file
+    let worker = std::env::var_os("SWEEPERSIM_UNICORN_WORKER")
+        .map(Into::into)
+        .unwrap_or_else(|| {
+            let name = format!("sweepersim-unicorn-worker{}", std::env::consts::EXE_SUFFIX);
+            let file = crate::test_files::build_dir().join(name);
+            assert!(file.is_file(), "build the worker first");
+            file
+        });
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR"),
+    );
+    let library = dir.join(if cfg!(windows) {
+        "unicorn.dll"
+    } else {
+        "libunicorn.2.dylib"
     });
-    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR"));
-    let library = dir.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" });
     R16::program(worker, library, dir, program, options).unwrap()
 }
 
@@ -313,7 +385,10 @@ fn the_r16_echoes_and_toggles() {
     let mut chip = r16(linux_guest(), Options::default());
     any_chip_echoes_and_toggles(&mut chip, PER_MS, "UART2", "PG13");
     assert_eq!(chip.registers().len(), 2);
-    assert_eq!(&*chip.read(0x4000_8000, 4).unwrap(), 0xE308_1800u32.to_le_bytes());
+    assert_eq!(
+        &*chip.read(0x4000_8000, 4).unwrap(),
+        0xE308_1800u32.to_le_bytes()
+    );
     assert!(chip.read(0x1000_0000, 4).is_err());
 }
 
@@ -355,7 +430,10 @@ fn idle_guest() -> Vec<u8> {
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims, and the built worker"]
 fn the_r16_promises_nothing_while_its_guest_may_sleep() {
     for beside in [false, true] {
-        let options = Options { beside, ..Options::default() };
+        let options = Options {
+            beside,
+            ..Options::default()
+        };
         let mut chip = r16(idle_guest(), options);
         let mut out = Vec::new();
         assert_eq!(chip.begin(PER_MS / 2).unwrap(), PER_MS / 2, "it runs code");
@@ -367,7 +445,10 @@ fn the_r16_promises_nothing_while_its_guest_may_sleep() {
         let stopped = chip.finish(&mut out).unwrap();
         // The timer wakes it, 2 ms after it was armed in the first 0.5 ms.
         assert!(stopped > 2 * PER_MS && stopped < 3 * PER_MS, "{stopped}");
-        assert!(chip.get(slept).number().is_some_and(|skipped| skipped > 0.0));
+        assert!(chip
+            .get(slept)
+            .number()
+            .is_some_and(|skipped| skipped > 0.0));
     }
 }
 
@@ -377,11 +458,33 @@ fn the_r16_says_that_its_worker_died_and_keeps_its_time() {
     let mut chip = r16(linux_guest(), Options::default());
     chip.begin(PER_MS).unwrap();
     chip.finish(&mut Vec::new()).unwrap();
-    let pid = chip.report().describe.split_once("pid=").unwrap().1.split(' ').next().unwrap().to_owned();
-    let kill = if cfg!(windows) { ("taskkill", ["/F", "/PID"]) } else { ("kill", ["-9", "--"]) };
-    assert!(std::process::Command::new(kill.0).args(kill.1).arg(pid).status().unwrap().success());
+    let pid = chip
+        .report()
+        .describe
+        .split_once("pid=")
+        .unwrap()
+        .1
+        .split(' ')
+        .next()
+        .unwrap()
+        .to_owned();
+    let kill = if cfg!(windows) {
+        ("taskkill", ["/F", "/PID"])
+    } else {
+        ("kill", ["-9", "--"])
+    };
+    assert!(std::process::Command::new(kill.0)
+        .args(kill.1)
+        .arg(pid)
+        .status()
+        .unwrap()
+        .success());
     // Posting may still succeed; the end of the slice cannot.
-    let why = chip.begin(2 * PER_MS).err().or_else(|| chip.finish(&mut Vec::new()).err()).unwrap();
+    let why = chip
+        .begin(2 * PER_MS)
+        .err()
+        .or_else(|| chip.finish(&mut Vec::new()).err())
+        .unwrap();
     assert!(why.to_string().contains("exited unexpectedly"), "{why}");
     assert_eq!(chip.now(), PER_MS);
 }

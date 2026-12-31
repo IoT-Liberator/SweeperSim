@@ -57,7 +57,13 @@ pub struct Event {
 impl Event {
     /// An event that carries one number.
     pub fn new(tick: u64, kind: u8, port: u8, value: u32) -> Self {
-        Self { tick, kind, port, value, ..Self::default() }
+        Self {
+            tick,
+            kind,
+            port,
+            value,
+            ..Self::default()
+        }
     }
 
     /// Up to eight bytes of a [`BUS_READ`].
@@ -75,7 +81,8 @@ impl Event {
 
     /// A [`PIN`] event. A value of several numbers carries its first.
     pub fn pin(tick: u64, point: u32, value: &Value) -> Self {
-        let (kind, number) = value.encode(|kind, numbers| (kind, numbers.first().copied().unwrap_or(0.0)));
+        let (kind, number) =
+            value.encode(|kind, numbers| (kind, numbers.first().copied().unwrap_or(0.0)));
         let mut event = Self::new(tick, PIN, kind as u8, point);
         event.len = 8;
         event.data = number.to_bits().to_le_bytes();
@@ -133,7 +140,10 @@ impl fmt::Display for RingError {
         match self {
             Self::Shape => write!(f, "ring capacity is not a power of two or does not fit"),
             Self::Claimed => write!(f, "ring end already claimed"),
-            Self::Corrupt { head, tail } => write!(f, "ring counters are inconsistent (head {head}, tail {tail})"),
+            Self::Corrupt { head, tail } => write!(
+                f,
+                "ring counters are inconsistent (head {head}, tail {tail})"
+            ),
         }
     }
 }
@@ -194,7 +204,9 @@ impl RingPtr {
         Ok(Self {
             header,
             // SAFETY: the slots follow the header, inside `bytes` (checked above).
-            slots: unsafe { base.add(HEADER_BYTES) }.cast::<UnsafeCell<Event>>().cast_const(),
+            slots: unsafe { base.add(HEADER_BYTES) }
+                .cast::<UnsafeCell<Event>>()
+                .cast_const(),
             capacity: capacity.into(),
         })
     }
@@ -215,10 +227,18 @@ impl RingPtr {
     /// The memory must stay mapped for the lifetime `'a` the caller picks.
     pub unsafe fn producer<'a>(self) -> Result<Producer<'a>, RingError> {
         let header = self.header();
-        header.producer.compare_exchange(0, 1, AcqRel, Acquire).map_err(|_| RingError::Claimed)?;
+        header
+            .producer
+            .compare_exchange(0, 1, AcqRel, Acquire)
+            .map_err(|_| RingError::Claimed)?;
         let head = header.head.load(Acquire);
         let tail = header.tail.load(Acquire);
-        Ok(Producer { ring: self, head, tail, _life: PhantomData })
+        Ok(Producer {
+            ring: self,
+            head,
+            tail,
+            _life: PhantomData,
+        })
     }
 
     /// Claim the consuming end.
@@ -227,9 +247,17 @@ impl RingPtr {
     /// As for [`RingPtr::producer`].
     pub unsafe fn consumer<'a>(self) -> Result<Consumer<'a>, RingError> {
         let header = self.header();
-        header.consumer.compare_exchange(0, 1, AcqRel, Acquire).map_err(|_| RingError::Claimed)?;
+        header
+            .consumer
+            .compare_exchange(0, 1, AcqRel, Acquire)
+            .map_err(|_| RingError::Claimed)?;
         let tail = header.tail.load(Acquire);
-        Ok(Consumer { ring: self, tail, head: tail, _life: PhantomData })
+        Ok(Consumer {
+            ring: self,
+            tail,
+            head: tail,
+            _life: PhantomData,
+        })
     }
 }
 
@@ -281,7 +309,10 @@ impl Producer<'_> {
             let tail = self.ring.header().tail.load(Acquire);
             let used = self.head.wrapping_sub(tail);
             if used > self.ring.capacity {
-                return Err(PushError::Corrupt(RingError::Corrupt { head: self.head, tail }));
+                return Err(PushError::Corrupt(RingError::Corrupt {
+                    head: self.head,
+                    tail,
+                }));
             }
             self.tail = tail;
             if used == self.ring.capacity {
@@ -298,7 +329,9 @@ impl Producer<'_> {
     /// Room left, as of the consumer's last published position.
     pub fn free(&mut self) -> usize {
         self.tail = self.ring.header().tail.load(Acquire);
-        self.ring.capacity.saturating_sub(self.head.wrapping_sub(self.tail)) as usize
+        self.ring
+            .capacity
+            .saturating_sub(self.head.wrapping_sub(self.tail)) as usize
     }
 
     /// Events pushed since the ring was created.
@@ -332,7 +365,10 @@ impl Consumer<'_> {
             let used = head.wrapping_sub(self.tail);
             if used > self.ring.capacity {
                 // Keep our last good view, so a later call checks again.
-                return Err(RingError::Corrupt { head, tail: self.tail });
+                return Err(RingError::Corrupt {
+                    head,
+                    tail: self.tail,
+                });
             }
             self.head = head;
             if used == 0 {
@@ -437,9 +473,15 @@ mod tests {
         tx.push(Event::pin(9, 205, &Value::Level(true))).unwrap();
         assert_eq!(tx.push(second), Err(PushError::Full(second)));
         let a = rx.pop().unwrap().unwrap();
-        assert_eq!((a.tick, a.kind, a.port, a.bytes()), (8, BUS_READ, 0, &[1, 2, 3, 4, 5, 6, 7][..]));
+        assert_eq!(
+            (a.tick, a.kind, a.port, a.bytes()),
+            (8, BUS_READ, 0, &[1, 2, 3, 4, 5, 6, 7][..])
+        );
         tx.push(second).unwrap();
-        assert_eq!(rx.pop().unwrap(), Some(Event::pin(9, 205, &Value::Level(true))));
+        assert_eq!(
+            rx.pop().unwrap(),
+            Some(Event::pin(9, 205, &Value::Level(true)))
+        );
         assert_eq!(rx.pop().unwrap(), Some(second));
         assert_eq!(rx.pop().unwrap(), None);
     }
@@ -487,9 +529,15 @@ mod tests {
         let ring = OwnedRing::new(4).unwrap();
         let (tx, rx) = ring.split().unwrap();
         // SAFETY: `ring` owns the memory and outlives the result.
-        assert!(matches!(unsafe { ring.ptr().producer() }, Err(RingError::Claimed)));
+        assert!(matches!(
+            unsafe { ring.ptr().producer() },
+            Err(RingError::Claimed)
+        ));
         // SAFETY: `ring` owns the memory and outlives the result.
-        assert!(matches!(unsafe { ring.ptr().consumer() }, Err(RingError::Claimed)));
+        assert!(matches!(
+            unsafe { ring.ptr().consumer() },
+            Err(RingError::Claimed)
+        ));
         drop((tx, rx));
         let (mut tx, mut rx) = ring.split().unwrap();
         tx.push(Event::default()).unwrap();
@@ -506,7 +554,10 @@ mod tests {
         assert!(matches!(tx.push(Event::default()), Err(PushError::Full(_))));
         // A consumer that claims one event more than was ever produced.
         ring.ptr().header().tail.store(5, Release);
-        assert_eq!(tx.push(Event::default()), Err(PushError::Corrupt(RingError::Corrupt { head: 4, tail: 5 })));
+        assert_eq!(
+            tx.push(Event::default()),
+            Err(PushError::Corrupt(RingError::Corrupt { head: 4, tail: 5 }))
+        );
         assert_eq!((HEAD_OFFSET, TAIL_OFFSET), (0, 64));
     }
 
@@ -516,7 +567,13 @@ mod tests {
         let (_tx, mut rx) = ring.split().unwrap();
         // Another process scribbles on the producer's counter.
         ring.ptr().header().head.store(1000, Release);
-        assert_eq!(rx.pop(), Err(RingError::Corrupt { head: 1000, tail: 0 }));
+        assert_eq!(
+            rx.pop(),
+            Err(RingError::Corrupt {
+                head: 1000,
+                tail: 0
+            })
+        );
     }
 
     #[test]

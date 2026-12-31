@@ -2,13 +2,15 @@
 //! A firmware library in the R16's place: it sees the chip's mapped
 //! peripherals and nothing else, no guest memory, operating system or emulator.
 
-use sweepersim_error::Error;
 use super::{Core, HostCost, HZ};
-use crate::library_runner::register_library::{RegisterLibrary, PeripheralBus, AP, S50};
+use crate::library_runner::register_library::{PeripheralBus, RegisterLibrary, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
+use sweepersim_error::Error;
 use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{path, BoardStatus, Payload, QuantumReply, QuantumRequest, Value, TRACE_READS};
+use sweepersim_worker_link::proto::{
+    path, BoardStatus, Payload, QuantumReply, QuantumRequest, Value, TRACE_READS,
+};
 use sweepersim_worker_link::Event;
 
 /// What runs in the chip's place: one bounded step at a time.
@@ -76,7 +78,12 @@ impl Port {
         for circuit in circuits {
             io.wire(circuit)?;
         }
-        Ok(Self { io, tick: 0, sent: Vec::new(), trace_reads: false })
+        Ok(Self {
+            io,
+            tick: 0,
+            sent: Vec::new(),
+            trace_reads: false,
+        })
     }
 }
 
@@ -88,7 +95,8 @@ impl PeripheralBus for Port {
             if let Some(read) = self.io.completed_read(addr, value) {
                 let mut bytes = [read.meta; 7];
                 bytes[1..].copy_from_slice(&read.data);
-                self.sent.push(Event::bus_read(self.tick, read.circuit, &bytes));
+                self.sent
+                    .push(Event::bus_read(self.tick, read.circuit, &bytes));
             }
         }
         Ok(value & Self::mask(width))
@@ -97,12 +105,15 @@ impl PeripheralBus for Port {
         Self::address(addr, width)?;
         let value = value & Self::mask(width);
         let (tick, sent) = (self.tick, &mut self.sent);
-        self.io.write_output_at(addr, width as u8, value, tick, &mut |output| {
-            sent.push(match output {
-                BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
-                BoardOutput::Pin { point, level } => Event::pin(tick, point, &level.map_or(Value::Open, Value::Level)),
+        self.io
+            .write_output_at(addr, width as u8, value, tick, &mut |output| {
+                sent.push(match output {
+                    BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
+                    BoardOutput::Pin { point, level } => {
+                        Event::pin(tick, point, &level.map_or(Value::Open, Value::Level))
+                    }
+                });
             });
-        });
         Ok(())
     }
 }
@@ -118,7 +129,13 @@ impl Library {
 
     pub(super) fn running(program: Box<dyn Program>, circuits: &[Circuit]) -> Result<Self, Error> {
         let port = Port::wired(circuits)?;
-        Ok(Self { program, circuits: circuits.to_vec(), status: BoardStatus::default(), port, reply: None })
+        Ok(Self {
+            program,
+            circuits: circuits.to_vec(),
+            status: BoardStatus::default(),
+            port,
+            reply: None,
+        })
     }
 }
 
@@ -178,7 +195,9 @@ impl Core for Library {
     }
 
     fn finish(&mut self) -> Result<QuantumReply, Error> {
-        self.reply.take().ok_or_else(|| Error::fault("no pending processor step"))
+        self.reply
+            .take()
+            .ok_or_else(|| Error::fault("no pending processor step"))
     }
 
     fn restart(&mut self) -> Result<(), Error> {
@@ -200,7 +219,10 @@ impl Core for Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::processor::{allwinner_r16::{Options, R16}, tests::any_chip_echoes_and_toggles};
+    use crate::processor::{
+        allwinner_r16::{Options, R16},
+        tests::any_chip_echoes_and_toggles,
+    };
     use crate::processor::{Happened, PointKind, Processor, Value};
     use crate::tick::PER_MS;
 
@@ -247,7 +269,9 @@ mod tests {
             chip.finish(&mut out).unwrap();
             assert!(!out.is_empty() || until > PER_MS);
             for happened in &out {
-                let (Happened::Pin { at, .. } | Happened::Byte { at, .. }) = happened else { panic!("{happened:?}") };
+                let (Happened::Pin { at, .. } | Happened::Byte { at, .. }) = happened else {
+                    panic!("{happened:?}")
+                };
                 assert!(*at >= until, "{at} is before {until}");
             }
             let port = chip.point("UART2", PointKind::Serial).unwrap();
@@ -299,7 +323,12 @@ mod tests {
     }
     #[test]
     fn processor_ap_uses_registers_not_memory_or_automatic_power() {
-        let mut port = Port { io: DeviceIo::new(), tick: 123, sent: Vec::new(), trace_reads: false };
+        let mut port = Port {
+            io: DeviceIo::new(),
+            tick: 123,
+            sent: Vec::new(),
+            trace_reads: false,
+        };
         assert_eq!(port.io.dldo3_mv(), 0);
         const UART2: u32 = 0x01c2_8800;
         assert!(port.write(UART2 + 1, 1, 1).is_err());

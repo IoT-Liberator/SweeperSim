@@ -5,16 +5,30 @@
 
 use super::scene::Scene;
 use serde_json::{json, Value};
-use sweepersim_engine::derived::{firmware_line, map_error, pose_error, Berth, FirmwareLine, FirmwareMap, Travel};
-use sweepersim_engine::host::RobotFacts;
 use std::sync::Arc;
+use sweepersim_engine::derived::{
+    firmware_line, map_error, pose_error, Berth, FirmwareLine, FirmwareMap, Travel,
+};
+use sweepersim_engine::host::RobotFacts;
 
 /// Columns of a sample row, in the worker's order. Board sessions fill the
 /// first four only.
 pub const COLUMNS: [&str; 15] = [
-    "t_ms", "x", "y", "yaw", "wheel.left.duty", "wheel.right.duty", "wheel.left.speed", "wheel.right.speed",
-    "wheel.left.pulses", "wheel.right.pulses",
-    "bumper", "cliff", "imu.gyro.z", "imu.accel.x", "imu.accel.y",
+    "t_ms",
+    "x",
+    "y",
+    "yaw",
+    "wheel.left.duty",
+    "wheel.right.duty",
+    "wheel.left.speed",
+    "wheel.right.speed",
+    "wheel.left.pulses",
+    "wheel.right.pulses",
+    "bumper",
+    "cliff",
+    "imu.gyro.z",
+    "imu.accel.x",
+    "imu.accel.y",
 ];
 
 /// One row of [`COLUMNS`]: at least the time and the pose.
@@ -117,7 +131,10 @@ pub struct Record {
 impl Record {
     pub fn new(scene: Arc<Scene>, robot: &RobotFacts, start: [f64; 3], artifacts: Value) -> Self {
         let station = robot.station.unwrap_or(scene.station());
-        let berth = scene.dock.zip(robot.contacts_ahead_m).and_then(|(at, ahead)| Berth::new(station, at, ahead).ok());
+        let berth = scene
+            .dock
+            .zip(robot.contacts_ahead_m)
+            .and_then(|(at, ahead)| Berth::new(station, at, ahead).ok());
         Self {
             scene,
             start,
@@ -147,7 +164,12 @@ impl Record {
         self.slip_s = chunk["slip"].as_f64().unwrap_or(self.slip_s);
         let t_ms = self.t_ns as f64 / 1e6;
         for row in chunk["s"].as_array().into_iter().flatten() {
-            let row: Vec<f64> = row.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+            let row: Vec<f64> = row
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_f64)
+                .collect();
             if row.len() >= 4 {
                 self.sample(row);
             }
@@ -158,7 +180,9 @@ impl Record {
             }
         }
         for ray in chunk["r"].as_array().into_iter().flatten() {
-            let (Some(angle), Some(range)) = (ray[0].as_f64(), ray[1].as_f64()) else { continue };
+            let (Some(angle), Some(range)) = (ray[0].as_f64(), ray[1].as_f64()) else {
+                continue;
+            };
             let degree = angle.to_degrees().round().rem_euclid(360.0) as usize % 360;
             self.scan[degree] = Some([angle, range]);
         }
@@ -174,12 +198,17 @@ impl Record {
 
     /// A line the firmware printed.
     pub fn console_line(&mut self, t_ns: u64, text: &str) {
-        self.event(json!({"kind":"console","text":text,"t_ns":t_ns}), &|text| text.into());
+        self.event(json!({"kind":"console","text":text,"t_ns":t_ns}), &|text| {
+            text.into()
+        });
     }
 
     /// A bumper switch that closed or opened.
     pub fn bumper(&mut self, t_ns: u64, active: bool) {
-        self.event(json!({"kind":"bumper","active":active,"t_ns":t_ns}), &|text| text.into());
+        self.event(
+            json!({"kind":"bumper","active":active,"t_ns":t_ns}),
+            &|text| text.into(),
+        );
     }
 
     /// A row of [`COLUMNS`], at least the time and pose.
@@ -239,7 +268,9 @@ impl Record {
         }
         let line = without_thread_id(line);
         match firmware_line(t_ms, &line) {
-            Some(FirmwareLine::Pose(pose)) if self.poses.len() < MAX_REPORTS => self.poses.push((t_ms, pose)),
+            Some(FirmwareLine::Pose(pose)) if self.poses.len() < MAX_REPORTS => {
+                self.poses.push((t_ms, pose))
+            }
             Some(FirmwareLine::Map(map)) => self.map = Some(map),
             _ => {}
         }
@@ -261,7 +292,8 @@ impl Record {
     /// The true pose at or just before a time.
     fn truth_at(&self, t_ms: f64) -> [f64; 3] {
         let i = self.samples.partition_point(|s| s.t_ms() <= t_ms + 1e-9);
-        i.checked_sub(1).map_or(self.start, |i| self.samples[i].pose())
+        i.checked_sub(1)
+            .map_or(self.start, |i| self.samples[i].pose())
     }
 
     /// Positions the robot has been at, starting pose first.
@@ -281,15 +313,24 @@ impl Record {
     fn pose_error(&self) -> Value {
         match pose_error(self.start, &self.poses, |t| self.truth_at(t)) {
             None => Value::Null,
-            Some(e) => json!({"reports":e.reports,"final_m":round(e.final_m),"rms_m":round(e.rms_m),
-                "max_m":round(e.max_m),"final_yaw_rad":round(e.final_yaw_rad)}),
+            Some(e) => {
+                json!({"reports":e.reports,"final_m":round(e.final_m),"rms_m":round(e.rms_m),
+                "max_m":round(e.max_m),"final_yaw_rad":round(e.final_yaw_rad)})
+            }
         }
     }
 
     fn map_error(&self) -> Value {
-        let Some(map) = &self.map else { return Value::Null };
+        let Some(map) = &self.map else {
+            return Value::Null;
+        };
         let floor = self.scene.floor();
-        let e = map_error(&floor, &floor.reachable(self.scene.start, self.radius), map, self.start);
+        let e = map_error(
+            &floor,
+            &floor.reachable(self.scene.start, self.radius),
+            map,
+            self.start,
+        );
         let mut out = json!({"at_ms":map.t_ms,"known_cells":e.known_cells,"occupied_precision":e.occupied_precision.map(round),
             "free_accuracy":e.free_accuracy.map(round),"wall_recall":e.wall_recall.map(round),"tolerance_m":round(e.tolerance_m)});
         let Some((walls, fit)) = e.walls else {
@@ -325,7 +366,11 @@ impl Record {
         let reachable = scene.floor().reachable(scene.start, radius);
         let swept = self.swept(radius);
         let total = reachable.iter().filter(|r| **r).count();
-        let covered = reachable.iter().zip(&swept).filter(|(r, s)| **r && s.is_some()).count();
+        let covered = reachable
+            .iter()
+            .zip(&swept)
+            .filter(|(r, s)| **r && s.is_some())
+            .count();
         let area = scene.cell * scene.cell;
         let mut travel = Travel::from(self.start);
         for s in &self.samples {
@@ -337,10 +382,17 @@ impl Record {
         let dock = self.dock_error(pose);
         let mut phases = Vec::new();
         for (i, (from, name)) in self.phases.iter().enumerate() {
-            let to = self.phases.get(i + 1).map_or(self.t_ns as f64 / 1e6, |p| p.0);
+            let to = self
+                .phases
+                .get(i + 1)
+                .map_or(self.t_ns as f64 / 1e6, |p| p.0);
             let mut length = 0.0;
             let mut last: Option<(f64, f64)> = None;
-            for s in self.samples.iter().filter(|s| s.t_ms() >= *from && s.t_ms() <= to) {
+            for s in self
+                .samples
+                .iter()
+                .filter(|s| s.t_ms() >= *from && s.t_ms() <= to)
+            {
                 let [at_x, at_y, _] = s.pose();
                 if let Some((x, y)) = last {
                     length += (at_x - x).hypot(at_y - y);
@@ -400,7 +452,9 @@ fn backtrace_frame(line: &str) -> bool {
     }
     let numbered = text.split_once(':').is_some_and(|(n, rest)| {
         let rest = rest.trim_start();
-        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && (rest.starts_with("0x") || rest.contains("::") || rest.starts_with('_'))
+        !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+            && (rest.starts_with("0x") || rest.contains("::") || rest.starts_with('_'))
     });
     numbered || (text.starts_with("at ") && text.contains(".rs:"))
 }
@@ -431,7 +485,11 @@ mod tests {
 
     #[test]
     fn the_figures_count_events_that_are_no_longer_kept() {
-        let scene = Scene::from_file(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes/bathroom/bathroom.json"))).unwrap();
+        let scene = Scene::from_file(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scenes/bathroom/bathroom.json"
+        )))
+        .unwrap();
         let robot = sweepersim_engine::host::robot_facts("switchbot_k10_plus").unwrap();
         let mut record = Record::new(Arc::new(scene), &robot, [1.0, 1.0, 0.0], Value::Null);
         for _ in 0..MAX_EVENTS {

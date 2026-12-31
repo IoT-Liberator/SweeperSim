@@ -22,10 +22,15 @@ impl World {
     /// Stand in `room` from time zero, with the pack at `charge` when given,
     /// and take the first span with everything off.
     pub(crate) fn open(
-        &mut self, room: Surveyed, charge: Option<f64>, record: bool, out: &dyn Outputs,
+        &mut self,
+        room: Surveyed,
+        charge: Option<f64>,
+        record: bool,
+        out: &dyn Outputs,
     ) -> (Box<TickReply>, Timed) {
         let mut timed = Timed::new();
-        self.motors.sample(&motors::Drive::default(), &motors::Load::default());
+        self.motors
+            .sample(&motors::Drive::default(), &motors::Load::default());
         self.fit_battery();
         let mut changes = Readings::new();
         if let Some(charging) = &mut self.charging {
@@ -48,7 +53,9 @@ impl World {
         }
         physics.send(Request::LoadLidar(Box::new(room.scan)));
         physics.send(Request::SetEdge(room.edge));
-        let Reply::ContactUpdate(events) = physics.send(Request::ContactUpdate(0)) else { unreachable!() };
+        let Reply::ContactUpdate(events) = physics.send(Request::ContactUpdate(0)) else {
+            unreachable!()
+        };
         physics.send(Request::LidarClearDelta);
         self.room = true;
         self.expect(events);
@@ -66,7 +73,12 @@ impl World {
 
     /// Bring the body to `now`, under the drive that `out` has held since the
     /// previous call. A physics span starts there when `now` is on the grid.
-    pub(crate) fn tick(&mut self, now: u64, out: &dyn Outputs, imu: bool) -> (Box<TickReply>, Timed) {
+    pub(crate) fn tick(
+        &mut self,
+        now: u64,
+        out: &dyn Outputs,
+        imu: bool,
+    ) -> (Box<TickReply>, Timed) {
         let mut timed = Timed::new();
         let sampled = out.wheels();
         self.mean.sample(self.seen_at, sampled);
@@ -81,7 +93,10 @@ impl World {
             at(now, changes, &mut timed);
             duty = self.mean.boundary(now, sampled).mean.unwrap_or(sampled);
             let supply = self.span_supply(duty, out);
-            self.physics.as_ref().expect("an open world").send(Request::Supply(supply));
+            self.physics
+                .as_ref()
+                .expect("an open world")
+                .send(Request::Supply(supply));
         }
         let mut reply = self.physics_tick(now, duty, out, imu);
         // The row tells the command at its tick, as under `step`; the mean
@@ -95,10 +110,22 @@ impl World {
         (reply, timed)
     }
 
-    fn physics_tick(&mut self, now: u64, duty: [f64; 2], out: &dyn Outputs, imu: bool) -> Box<TickReply> {
+    fn physics_tick(
+        &mut self,
+        now: u64,
+        duty: [f64; 2],
+        out: &dyn Outputs,
+        imu: bool,
+    ) -> Box<TickReply> {
         let physics = self.physics.as_ref().expect("an open world");
         let (brushes, fan) = (out.brushes_driven(), out.fan_driven());
-        let request = Request::Tick { now, duty, brushes, fan, imu };
+        let request = Request::Tick {
+            now,
+            duty,
+            brushes,
+            fan,
+            imu,
+        };
         match physics.send(request) {
             Reply::Tick(reply) => reply,
             _ => unreachable!("the physics thread answers Tick with Tick"),
@@ -114,7 +141,11 @@ impl World {
         self.switches.lifted = step.wheel_drop;
         self.wall = step.wall;
         let pack_v = self.charging.as_ref().map(|c| c.battery.terminal_v);
-        let load = motors::Load { winding_a: step.winding_a, pack_v, brush_contact: step.brush_contact };
+        let load = motors::Load {
+            winding_a: step.winding_a,
+            pack_v,
+            brush_contact: step.brush_contact,
+        };
         let mut changes = Readings::new();
         sample_motors(&mut self.motors, out, duty, load, &mut changes);
         self.integrate_charging(now, self.motors.load_ma, out, &mut changes);
@@ -125,7 +156,10 @@ impl World {
     /// Keep the station's and the cap's events for their ticks.
     fn expect(&mut self, events: impl IntoIterator<Item = physics::Event>) {
         self.ahead.extend(events.into_iter().filter(|e| {
-            matches!(e.signal, Signal::Dock { .. } | Signal::DockIr { .. } | Signal::Cap { .. })
+            matches!(
+                e.signal,
+                Signal::Dock { .. } | Signal::DockIr { .. } | Signal::Cap { .. }
+            )
         }));
         self.ahead.make_contiguous().sort_by_key(|e| e.tick);
     }
@@ -137,9 +171,16 @@ impl World {
         loop {
             let event = self.ahead.front().map(|e| e.tick);
             let pulse = self.charging.as_ref().and_then(|c| c.ir.next);
-            let releases = [self.switches.next_cap_release(), self.switches.next_key_release()];
-            let next = [event, pulse, self.motors.tach_due()].into_iter().chain(releases);
-            let Some(tick) = next.flatten().min().filter(|&t| t <= now) else { break };
+            let releases = [
+                self.switches.next_cap_release(),
+                self.switches.next_key_release(),
+            ];
+            let next = [event, pulse, self.motors.tach_due()]
+                .into_iter()
+                .chain(releases);
+            let Some(tick) = next.flatten().min().filter(|&t| t <= now) else {
+                break;
+            };
             let mut changes = Readings::new();
             if event == Some(tick) {
                 let signal = self.ahead.pop_front().expect("peeked").signal;

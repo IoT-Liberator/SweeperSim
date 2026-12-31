@@ -3,9 +3,9 @@
 //! elements the format has. An element the list does not hold is read by
 //! nothing, which is said rather than refused.
 
-use sweepersim_error::Error;
 use crate::messages::Message;
 use roxmltree::Node;
+use sweepersim_error::Error;
 
 /// The version of the descriptions this program reads.
 pub(crate) const VERSION: u64 = 1;
@@ -22,19 +22,27 @@ pub(crate) enum Described {
 /// Refuses a `model` whose `sim:version` is newer than this program. One
 /// without it is the first version.
 pub(crate) fn check_version(model: Node<'_, '_>, kind: Described) -> Result<(), Error> {
-    let mut found = model.children().filter(|n| n.has_tag_name((SIM, "version")));
-    let Some(first) = found.next() else { return Ok(()) };
+    let mut found = model
+        .children()
+        .filter(|n| n.has_tag_name((SIM, "version")));
+    let Some(first) = found.next() else {
+        return Ok(());
+    };
     if found.next().is_some() {
         return Err(Error::damaged("sim:version: given twice"));
     }
     match first.text().and_then(|t| t.trim().parse::<u64>().ok()) {
         Some(VERSION) => Ok(()),
-        Some(version) if version > VERSION => Err(Error::newer(match kind {
-            Described::Robot => Message::FormatRobotNewer { version },
-            Described::Station => Message::FormatStationNewer { version },
-        }
-        .text())),
-        _ => Err(Error::damaged("sim:version: expected a whole number from 1")),
+        Some(version) if version > VERSION => Err(Error::newer(
+            match kind {
+                Described::Robot => Message::FormatRobotNewer { version },
+                Described::Station => Message::FormatStationNewer { version },
+            }
+            .text(),
+        )),
+        _ => Err(Error::damaged(
+            "sim:version: expected a whole number from 1",
+        )),
     }
 }
 
@@ -105,7 +113,9 @@ const ELEMENTS: &[(&str, &str)] = &[
 const NAMED_BY_THE_FILE: [&str; 2] = ["sim:floor_friction", "sim:power_consumption_watts"];
 
 fn has(parent: &str, child: &str) -> bool {
-    ELEMENTS.iter().any(|(name, list)| *name == parent && list.split_ascii_whitespace().any(|e| e == child))
+    ELEMENTS
+        .iter()
+        .any(|(name, list)| *name == parent && list.split_ascii_whitespace().any(|e| e == child))
 }
 
 /// No description nests this deep; what lies below is not looked at.
@@ -115,14 +125,20 @@ const MOST: usize = 100;
 
 /// An element and its ancestors up to `model`, as `tag name/sim:tag`.
 fn path(element: Node<'_, '_>, model: Node<'_, '_>) -> String {
-    let steps = element.ancestors().take_while(|node| *node != model).map(|node| {
-        let tag = node.tag_name().name();
-        match (node.tag_name().namespace() == Some(SIM), node.attribute("name")) {
-            (true, _) => format!("sim:{tag}"),
-            (false, Some(own)) => format!("{tag} {own}"),
-            (false, None) => tag.to_string(),
-        }
-    });
+    let steps = element
+        .ancestors()
+        .take_while(|node| *node != model)
+        .map(|node| {
+            let tag = node.tag_name().name();
+            match (
+                node.tag_name().namespace() == Some(SIM),
+                node.attribute("name"),
+            ) {
+                (true, _) => format!("sim:{tag}"),
+                (false, Some(own)) => format!("{tag} {own}"),
+                (false, None) => tag.to_string(),
+            }
+        });
     let mut steps: Vec<String> = steps.collect();
     steps.reverse();
     steps.join("/")
@@ -161,7 +177,11 @@ pub(crate) fn unread(model: Node<'_, '_>) -> Vec<String> {
         }
     }
     found.sort_by_key(|node| node.range().start);
-    found.into_iter().take(MOST).map(|node| path(node, model)).collect()
+    found
+        .into_iter()
+        .take(MOST)
+        .map(|node| path(node, model))
+        .collect()
 }
 
 #[cfg(test)]
@@ -170,7 +190,11 @@ mod tests {
 
     #[test]
     fn a_description_that_nests_without_end_takes_no_more_than_it_holds() {
-        let text = format!("<m>{}{}<sim:x xmlns:sim=\"{SIM}\"/></m>", "<a>".repeat(20_000), "</a>".repeat(20_000));
+        let text = format!(
+            "<m>{}{}<sim:x xmlns:sim=\"{SIM}\"/></m>",
+            "<a>".repeat(20_000),
+            "</a>".repeat(20_000)
+        );
         let document = roxmltree::Document::parse(&text).unwrap();
         let (named, peak) = sweepersim_mutated_input::peak(|| unread(document.root_element()));
         assert_eq!(named, ["sim:x"]);

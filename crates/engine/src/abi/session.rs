@@ -2,10 +2,10 @@
 //! Open, command, read and close: a session as a program drives it through C,
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
-use sweepersim_error::Error;
 use super::{
+    answer,
     asked::{self, Command},
-    answer, WriteFn,
+    WriteFn,
 };
 use crate::{
     host::{AppSession, HostSettings, Recording, RunState, Taken},
@@ -19,6 +19,7 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     ptr,
 };
+use sweepersim_error::Error;
 
 const READ_POSES: u32 = 2;
 const READ_TRAIL: u32 = 3;
@@ -49,33 +50,47 @@ unsafe fn parse(text: *const c_char) -> Result<Value, Error> {
         return Err(Error::refused("nothing was asked"));
     }
     // SAFETY: not null, and NUL-terminated by the caller's promise.
-    let text = unsafe { CStr::from_ptr(text) }.to_str().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+    let text = unsafe { CStr::from_ptr(text) }
+        .to_str()
+        .map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
     serde_json::from_str(text).map_err(|e| Error::refused(e.to_string()).caused_by(e))
 }
 
 /// The caller's file of `descriptor`, where one is given.
 fn file(descriptor: Option<i32>) -> Result<Option<File>, Error> {
-    let Some(descriptor) = descriptor else { return Ok(None) };
+    let Some(descriptor) = descriptor else {
+        return Ok(None);
+    };
     #[cfg(unix)]
     {
         use std::os::fd::BorrowedFd;
         // SAFETY: the caller lends an open descriptor for this call.
-        let file = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+        let file = unsafe { BorrowedFd::borrow_raw(descriptor) }
+            .try_clone_to_owned()
+            .map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
         Ok(Some(file.into()))
     }
     #[cfg(not(unix))]
     {
         let _ = descriptor;
-        Err(Error::refused("this system takes no descriptor to record into"))
+        Err(Error::refused(
+            "this system takes no descriptor to record into",
+        ))
     }
 }
 
 /// The telemetry file, where one is given.
-fn recording(record_power: bool, descriptor: Option<i32>, board: bool) -> Result<Option<Recording>, Error> {
+fn recording(
+    record_power: bool,
+    descriptor: Option<i32>,
+    board: bool,
+) -> Result<Option<Recording>, Error> {
     // Power is recorded from an emulated board when asked for: by `record_power`,
     // the way in for a program that writes the configuration, or by the variable,
     // for whoever starts the macOS app from a shell (docs/telemetry.md).
-    let power = board && (record_power || std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1"));
+    let power = board
+        && (record_power
+            || std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1"));
     Ok(file(descriptor)?.map(|file| Recording { file, power }))
 }
 
@@ -181,7 +196,8 @@ pub unsafe extern "C" fn sweepersim_command_v1(
 ) -> c_int {
     let run = || {
         // SAFETY: a live session, by the caller's promise.
-        let open = unsafe { session.cast::<AppSession>().as_ref() }.ok_or_else(|| Error::refused("no session"))?;
+        let open = unsafe { session.cast::<AppSession>().as_ref() }
+            .ok_or_else(|| Error::refused("no session"))?;
         // SAFETY: `command_json` is null or NUL-terminated, by the caller's promise.
         Ok(command(open, &unsafe { parse(command_json) }?)?.to_string())
     };
@@ -220,7 +236,9 @@ pub unsafe extern "C" fn sweepersim_read_v1(
 ) -> c_int {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: a live session, by the caller's promise.
-        let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else { return -1 };
+        let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else {
+            return -1;
+        };
         if rows.is_null() || next.is_null() || capacity == 0 || capacity > i32::MAX as u32 {
             return -1;
         }
@@ -252,7 +270,9 @@ pub unsafe extern "C" fn sweepersim_read_v1(
                 _ => None,
             }
         };
-        let Some((count, after)) = read else { return -1 };
+        let Some((count, after)) = read else {
+            return -1;
+        };
         // SAFETY: `next` is not null, and writable by the caller's promise.
         unsafe { next.write(after) };
         count as c_int
@@ -265,10 +285,16 @@ pub unsafe extern "C" fn sweepersim_read_v1(
 /// # Safety
 /// `session` is a live result of open; `now` is writable.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_wait_v1(session: *mut c_void, after: u64, now: *mut u64) -> c_int {
+pub unsafe extern "C" fn sweepersim_wait_v1(
+    session: *mut c_void,
+    after: u64,
+    now: *mut u64,
+) -> c_int {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: a live session, by the caller's promise.
-        let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else { return -1 };
+        let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else {
+            return -1;
+        };
         if now.is_null() {
             return -1;
         }

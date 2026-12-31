@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A scene file (JSON) as the `lidar ...` command the engine takes.
 
-use sweepersim_error::{Context, Error};
 use std::{
     fs::File,
     io::Read,
     path::{Path, PathBuf},
 };
+use sweepersim_error::{Context, Error};
 
 /// The most bytes a scene file or its command may hold.
 const MAX_SCENE: usize = 16 * 1024 * 1024;
@@ -14,11 +14,15 @@ const MAX_SCENE: usize = 16 * 1024 * 1024;
 /// `value` as one `lidar ...` command.
 fn scene_command(value: &str) -> Result<String, Error> {
     if value.len() > MAX_SCENE {
-        return Err(Error::damaged(format!("scene command exceeds {MAX_SCENE} bytes")));
+        return Err(Error::damaged(format!(
+            "scene command exceeds {MAX_SCENE} bytes"
+        )));
     }
     let line = value.trim_end_matches(['\r', '\n']);
     if line.contains(['\r', '\n', '\0']) || line.split_ascii_whitespace().next() != Some("lidar") {
-        return Err(Error::damaged("scene command must be a single line that starts with lidar"));
+        return Err(Error::damaged(
+            "scene command must be a single line that starts with lidar",
+        ));
     }
     Ok(line.to_owned())
 }
@@ -30,7 +34,10 @@ pub(crate) fn read_bounded(path: &PathBuf) -> Result<String, Error> {
         .read_to_string(&mut text)
         .context(path.display())?;
     if text.len() > MAX_SCENE {
-        return Err(Error::damaged(format!("{}: a scene file may hold {MAX_SCENE} bytes", path.display())));
+        return Err(Error::damaged(format!(
+            "{}: a scene file may hold {MAX_SCENE} bytes",
+            path.display()
+        )));
     }
     Ok(text)
 }
@@ -107,7 +114,9 @@ pub(crate) fn json_string(raw: &str) -> Option<String> {
     let mut chars = inner.chars();
     let hex = |chars: &mut std::str::Chars| -> Option<u32> {
         let digits: String = chars.by_ref().take(4).collect();
-        (digits.len() == 4).then(|| u32::from_str_radix(&digits, 16).ok()).flatten()
+        (digits.len() == 4)
+            .then(|| u32::from_str_radix(&digits, 16).ok())
+            .flatten()
     };
     while let Some(c) = chars.next() {
         if c != '\\' {
@@ -162,17 +171,24 @@ pub(crate) fn scene_from_json_in(text: &str, base: &Path) -> Result<String, Erro
     let raw = |key: &str| members.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
     let number = |key: &str| -> Result<&str, Error> {
         let value = raw(key).ok_or_else(|| Error::damaged(format!("scene has no {key}")))?;
-        value.parse::<f64>().map(|_| value).map_err(|_| Error::damaged(format!("scene {key} is not a number")))
+        value
+            .parse::<f64>()
+            .map(|_| value)
+            .map_err(|_| Error::damaged(format!("scene {key} is not a number")))
     };
     let list = |key: &str| -> Result<Option<Vec<&str>>, Error> {
-        let Some(value) = raw(key) else { return Ok(None) };
+        let Some(value) = raw(key) else {
+            return Ok(None);
+        };
         let inner = value
             .strip_prefix('[')
             .and_then(|v| v.strip_suffix(']'))
             .ok_or_else(|| Error::damaged(format!("scene {key} is not a list")))?;
         let items: Vec<&str> = inner.split(',').map(str::trim).collect();
         if items.iter().any(|item| item.parse::<f64>().is_err()) {
-            return Err(Error::damaged(format!("scene {key} is not a list of numbers")));
+            return Err(Error::damaged(format!(
+                "scene {key} is not a list of numbers"
+            )));
         }
         Ok(Some(items))
     };
@@ -184,28 +200,57 @@ pub(crate) fn scene_from_json_in(text: &str, base: &Path) -> Result<String, Erro
     let dock = list("dockApproach")?.unwrap_or_else(|| vec!["0"; 3]);
     let drop = list("drop")?.unwrap_or_else(|| vec!["0"; 4]);
     if dock.len() != 3 || !matches!(drop.len(), 2 | 4) {
-        return Err(Error::damaged("scene dock approach or step edge has the wrong length"));
+        return Err(Error::damaged(
+            "scene dock approach or step edge has the wrong length",
+        ));
     }
-    let (bx, by) = if drop.len() == 4 { (drop[2], drop[3]) } else { (drop[0], drop[1]) };
+    let (bx, by) = if drop.len() == 4 {
+        (drop[2], drop[3])
+    } else {
+        (drop[0], drop[1])
+    };
     let path = |key: &str| -> Result<Option<PathBuf>, Error> {
-        let Some(value) = raw(key) else { return Ok(None) };
-        let text = json_string(value).filter(|t| !t.is_empty()).ok_or_else(|| Error::damaged(format!("scene {key} is not a path")))?;
+        let Some(value) = raw(key) else {
+            return Ok(None);
+        };
+        let text = json_string(value)
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| Error::damaged(format!("scene {key} is not a path")))?;
         Ok(Some(PathBuf::from(text)))
     };
     // A `dock` pose alone is only a marker: a `dockFile` makes it a station.
     let station = if let Some(file) = path("dockFile")? {
-        let coords = list("dock")?.ok_or_else(|| Error::damaged("dockFile requires a dock pose"))?;
-        let [x, y, yaw] = coords.as_slice() else { return Err(Error::damaged("expected dock [x,y,yaw]")) };
+        let coords =
+            list("dock")?.ok_or_else(|| Error::damaged("dockFile requires a dock pose"))?;
+        let [x, y, yaw] = coords.as_slice() else {
+            return Err(Error::damaged("expected dock [x,y,yaw]"));
+        };
         let at = [x, y, yaw].map(|v| v.parse::<f64>().expect("validated by list"));
-        if !at.into_iter().all(f64::is_finite) { return Err(Error::damaged("invalid dock pose")); }
+        if !at.into_iter().all(f64::is_finite) {
+            return Err(Error::damaged("invalid dock pose"));
+        }
         Some(crate::dock::Placement { file, at })
-    } else { None };
-    if members.iter().filter(|(k, _)| *k == "magneticFieldUt").count() > 1 {
+    } else {
+        None
+    };
+    if members
+        .iter()
+        .filter(|(k, _)| *k == "magneticFieldUt")
+        .count()
+        > 1
+    {
         return Err(Error::damaged("the scene names its magneticFieldUt twice"));
     }
     let extras = crate::scene::geometry_files::SceneExtras {
-        ground: crate::scene::geometry_files::GroundSpec { mesh: path("mesh")?, surface: path("surface")?, soft: path("soft")?, dock: station },
-        magnetic_field_ut: list("magneticFieldUt")?.map(|items| items.join(",").parse()).transpose()?,
+        ground: crate::scene::geometry_files::GroundSpec {
+            mesh: path("mesh")?,
+            surface: path("surface")?,
+            soft: path("soft")?,
+            dock: station,
+        },
+        magnetic_field_ut: list("magneticFieldUt")?
+            .map(|items| items.join(",").parse())
+            .transpose()?,
     };
     scene_command(&format!(
         "lidar {} {} {} {} {} {} {grid} {} {} {bx} {by}{}",
@@ -230,7 +275,8 @@ pub(crate) fn scene_file(path: &Path) -> Result<String, Error> {
     let at = path.display();
     if text.trim_start().starts_with("lidar ") {
         let line = scene_command(text.trim()).context(&at)?;
-        let (line, extras) = crate::scene::geometry_files::SceneExtras::split(&line).context(&at)?;
+        let (line, extras) =
+            crate::scene::geometry_files::SceneExtras::split(&line).context(&at)?;
         Ok(format!("{line}{}", extras.words_in(base).context(&at)?))
     } else {
         scene_from_json_in(&text, base).context(at)

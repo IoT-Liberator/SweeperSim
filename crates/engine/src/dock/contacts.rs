@@ -19,11 +19,19 @@ pub(crate) struct Contact {
 impl Contact {
     /// `x y z` for a flat contact, `x y z yaw` for an upright one.
     pub(crate) fn parse(text: &str) -> Option<Self> {
-        let values: Option<Vec<f64>> =
-            text.split_ascii_whitespace().map(|w| w.parse().ok().filter(|n: &f64| n.is_finite())).collect();
+        let values: Option<Vec<f64>> = text
+            .split_ascii_whitespace()
+            .map(|w| w.parse().ok().filter(|n: &f64| n.is_finite()))
+            .collect();
         match values?[..] {
-            [x, y, z] => Some(Self { at: [x, y, z], facing: None }),
-            [x, y, z, yaw] => Some(Self { at: [x, y, z], facing: Some(yaw) }),
+            [x, y, z] => Some(Self {
+                at: [x, y, z],
+                facing: None,
+            }),
+            [x, y, z, yaw] => Some(Self {
+                at: [x, y, z],
+                facing: Some(yaw),
+            }),
             _ => None,
         }
     }
@@ -39,7 +47,8 @@ impl Contact {
 
     /// The way a station's face looks.
     fn normal(&self) -> Vector {
-        self.facing.map_or(Vector::Z, |yaw| Vector::new(yaw.cos(), yaw.sin(), 0.))
+        self.facing
+            .map_or(Vector::Z, |yaw| Vector::new(yaw.cos(), yaw.sin(), 0.))
     }
 
     /// How far back from a station's origin along +X a robot's contact stands

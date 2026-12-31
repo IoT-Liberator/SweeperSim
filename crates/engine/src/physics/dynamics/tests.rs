@@ -86,8 +86,17 @@ fn rest() {
         "creep {creep:.3e} m/s, jitter {:.2e} m/s, turned {:.1e} rad at up to {:.1e} rad/s, wheels {:.1e} {:.1e} rad",
         still.jitter, still.turned, still.spin, still.wheels[0], still.wheels[1]
     );
-    assert!(creep < 1e-6 && still.jitter < 1e-4, "creep {creep:e} m/s, jitter {:e} m/s", still.jitter);
-    assert!(still.turned < 1e-6 && still.spin < 1e-4, "{} {}", still.turned, still.spin);
+    assert!(
+        creep < 1e-6 && still.jitter < 1e-4,
+        "creep {creep:e} m/s, jitter {:e} m/s",
+        still.jitter
+    );
+    assert!(
+        still.turned < 1e-6 && still.spin < 1e-4,
+        "{} {}",
+        still.turned,
+        still.spin
+    );
     assert!(still.wheels.iter().all(|a| *a < 1e-5), "{:?}", still.wheels);
 }
 
@@ -115,7 +124,8 @@ fn kinetic(d: &Dynamics, model: &Model) -> f64 {
             let (v, w) = d.velocities[i];
             let local = d.bodies[d.links[i]].rotation().inverse() * w;
             let [a, b, c] = link.inertia;
-            0.5 * link.mass * v.length_squared() + 0.5 * (a * local.x.powi(2) + b * local.y.powi(2) + c * local.z.powi(2))
+            0.5 * link.mass * v.length_squared()
+                + 0.5 * (a * local.x.powi(2) + b * local.y.powi(2) + c * local.z.powi(2))
         })
         .sum()
 }
@@ -150,10 +160,13 @@ fn held_still(d: &mut Dynamics, model: &Model, settle: f64, seconds: f64) -> Sti
         d.step([0.0; 2]);
         let s = d.state();
         for i in 0..2 {
-            still.wheels[i] = still.wheels[i].max((s.wheels[i].angle - start.wheels[i].angle).abs());
+            still.wheels[i] =
+                still.wheels[i].max((s.wheels[i].angle - start.wheels[i].angle).abs());
         }
         still.spin = still.spin.max(Vector::from(s.angular_velocity).length());
-        still.moved = still.moved.max((Vector::from(s.axle) - Vector::from(start.axle)).length());
+        still.moved = still
+            .moved
+            .max((Vector::from(s.axle) - Vector::from(start.axle)).length());
         still.jitter = still.jitter.max(Vector::from(s.velocity).length());
         let [w, x, y, z] = s.orientation;
         let [w0, x0, y0, z0] = start.orientation;
@@ -209,13 +222,22 @@ fn flat(model: &Model, mesh: Option<&crate::scene::mesh::MeshScene>) -> Flat {
         swivel.push(s.swivel);
     }
     let s = *d.state();
-    let pivot = [s.angular_velocity[2], wander, s.swivel, (swivel[1199] - swivel[999]) / (200.0 * DT)];
+    let pivot = [
+        s.angular_velocity[2],
+        wander,
+        s.swivel,
+        (swivel[1199] - swivel[999]) / (200.0 * DT),
+    ];
     let mut d = fresh();
     let start = *d.state();
     run(&mut d, 3.0, [0.5; 2]);
     let s = *d.state();
     let travel = s.axle[0] - start.axle[0];
-    let straight = [forward(&s), (s.axle[1] - start.axle[1]) / travel, s.attitude[2] - start.attitude[2]];
+    let straight = [
+        forward(&s),
+        (s.axle[1] - start.axle[1]) / travel,
+        s.attitude[2] - start.attitude[2],
+    ];
     let mut d = fresh();
     run(&mut d, 1.0, [0.0; 2]);
     let mut rest = [0.0_f64; 3];
@@ -225,11 +247,15 @@ fn flat(model: &Model, mesh: Option<&crate::scene::mesh::MeshScene>) -> Flat {
             *p = p.max(w.abs());
         }
     }
-    Flat { pivot, straight, rest }
+    Flat {
+        pivot,
+        straight,
+        rest,
+    }
 }
 
 mod drive;
-mod walls;
-mod rest;
 mod floor;
 mod repeatability;
+mod rest;
+mod walls;

@@ -10,10 +10,32 @@ type Write = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 extern "C" {
     #[allow(dead_code)]
-    fn sweepersim_catalog_v1(extra: *const c_char, examples: *const c_char, out: Option<Write>, user: *mut c_void) -> c_int;
-    fn sweepersim_open_v1(config: *const c_char, session: *mut *mut c_void, refusal: Option<Write>, user: *mut c_void) -> c_int;
-    fn sweepersim_command_v1(session: *mut c_void, command: *const c_char, reply: Option<Write>, user: *mut c_void) -> c_int;
-    fn sweepersim_read_v1(session: *mut c_void, kind: u32, after: u64, rows: *mut c_void, capacity: u32, next: *mut u64) -> c_int;
+    fn sweepersim_catalog_v1(
+        extra: *const c_char,
+        examples: *const c_char,
+        out: Option<Write>,
+        user: *mut c_void,
+    ) -> c_int;
+    fn sweepersim_open_v1(
+        config: *const c_char,
+        session: *mut *mut c_void,
+        refusal: Option<Write>,
+        user: *mut c_void,
+    ) -> c_int;
+    fn sweepersim_command_v1(
+        session: *mut c_void,
+        command: *const c_char,
+        reply: Option<Write>,
+        user: *mut c_void,
+    ) -> c_int;
+    fn sweepersim_read_v1(
+        session: *mut c_void,
+        kind: u32,
+        after: u64,
+        rows: *mut c_void,
+        capacity: u32,
+        next: *mut u64,
+    ) -> c_int;
     fn sweepersim_wait_v1(session: *mut c_void, after: u64, now: *mut u64) -> c_int;
     fn sweepersim_close_v1(session: *mut c_void);
 }
@@ -106,7 +128,14 @@ impl Session {
         // SAFETY: `raw` is the open session, `next` is writable, and every caller
         // passes as `T` the row of `kind`, `rows.len()` of them.
         let count = unsafe {
-            sweepersim_read_v1(self.raw, kind, after, rows.as_mut_ptr().cast(), rows.len() as u32, &mut next)
+            sweepersim_read_v1(
+                self.raw,
+                kind,
+                after,
+                rows.as_mut_ptr().cast(),
+                rows.len() as u32,
+                &mut next,
+            )
         };
         usize::try_from(count).ok().map(|count| (count, next))
     }

@@ -5,16 +5,19 @@
 //! session publishes have these names. A published name never changes meaning.
 
 use crate::description::{Robot, Role};
-use crate::session::Removable;
-use std::collections::BTreeMap;
 use crate::pins::{self as io, Board, Sensors};
 use crate::robot_classes::roborock_s50::wiring::floor;
+use crate::session::Removable;
+use std::collections::BTreeMap;
 
 /// Name, unit and value of one published signal.
 pub(crate) type Published = (std::sync::Arc<str>, &'static str, f64);
 
 /// The values of `now` that differ from the ones `seen` last, which it keeps.
-pub(crate) fn changed(seen: &mut BTreeMap<std::sync::Arc<str>, f64>, now: &[Published]) -> Vec<(std::sync::Arc<str>, f64)> {
+pub(crate) fn changed(
+    seen: &mut BTreeMap<std::sync::Arc<str>, f64>,
+    now: &[Published],
+) -> Vec<(std::sync::Arc<str>, f64)> {
     now.iter()
         .filter(|(name, _, value)| seen.insert(name.clone(), *value) != Some(*value))
         .map(|(name, _, value)| (name.clone(), *value))
@@ -97,8 +100,18 @@ struct Row<K: 'static> {
     kinds: &'static [K],
 }
 
-const fn row<K>(pattern: &'static str, unit: &'static str, kinds: &'static [K], meaning: &'static str) -> Row<K> {
-    Row { pattern, unit, meaning, kinds }
+const fn row<K>(
+    pattern: &'static str,
+    unit: &'static str,
+    kinds: &'static [K],
+    meaning: &'static str,
+) -> Row<K> {
+    Row {
+        pattern,
+        unit,
+        meaning,
+        kinds,
+    }
 }
 
 use Source::*;
@@ -129,35 +142,184 @@ const INPUTS: &[Row<Source>] = &[
 
 /// Outputs, with their ranges.
 const OUTPUTS: &[(Row<Sink>, [f64; 2])] = &[
-    (row("wheel.{left,right}.duty", "1", &[Sink::WheelDuty(0), Sink::WheelDuty(1)], "positive drives forward; **0 brakes**"), [-1.0, 1.0]),
-    (row("main_brush.duty", "1", &[Sink::MainBrush], "positive is the cleaning direction; 0 lets it run out"), [-1.0, 1.0]),
-    (row("side_brush.duty", "1", &[Sink::SideBrush], "positive is the cleaning direction; 0 lets it run out"), [-1.0, 1.0]),
-    (row("fan.duty", "1", &[Sink::Fan], "0 lets it run out"), [0.0, 1.0]),
-    (row("lidar.duty", "1", &[Sink::Lidar], "the turret's motor: turns above 0.25, about 300 rpm at 0.7 (S50)"), [0.0, 1.0]),
-    (row("charger.gate", "bool", &[Sink::ChargerGate], "1 connects the station's supply"), [0.0, 1.0]),
-    (row("charger.current", "A", &[Sink::ChargerCurrent], "charging current; needs the gate"), [0.0, 8.0]),
-    (row("led.{0,1,2,3}", "1", &[Sink::Led(0), Sink::Led(1), Sink::Led(2), Sink::Led(3)], "the panel's four light outputs, recorded only. Which light is which is not known"), [0.0, 1.0]),
+    (
+        row(
+            "wheel.{left,right}.duty",
+            "1",
+            &[Sink::WheelDuty(0), Sink::WheelDuty(1)],
+            "positive drives forward; **0 brakes**",
+        ),
+        [-1.0, 1.0],
+    ),
+    (
+        row(
+            "main_brush.duty",
+            "1",
+            &[Sink::MainBrush],
+            "positive is the cleaning direction; 0 lets it run out",
+        ),
+        [-1.0, 1.0],
+    ),
+    (
+        row(
+            "side_brush.duty",
+            "1",
+            &[Sink::SideBrush],
+            "positive is the cleaning direction; 0 lets it run out",
+        ),
+        [-1.0, 1.0],
+    ),
+    (
+        row("fan.duty", "1", &[Sink::Fan], "0 lets it run out"),
+        [0.0, 1.0],
+    ),
+    (
+        row(
+            "lidar.duty",
+            "1",
+            &[Sink::Lidar],
+            "the turret's motor: turns above 0.25, about 300 rpm at 0.7 (S50)",
+        ),
+        [0.0, 1.0],
+    ),
+    (
+        row(
+            "charger.gate",
+            "bool",
+            &[Sink::ChargerGate],
+            "1 connects the station's supply",
+        ),
+        [0.0, 1.0],
+    ),
+    (
+        row(
+            "charger.current",
+            "A",
+            &[Sink::ChargerCurrent],
+            "charging current; needs the gate",
+        ),
+        [0.0, 8.0],
+    ),
+    (
+        row(
+            "led.{0,1,2,3}",
+            "1",
+            &[Sink::Led(0), Sink::Led(1), Sink::Led(2), Sink::Led(3)],
+            "the panel's four light outputs, recorded only. Which light is which is not known",
+        ),
+        [0.0, 1.0],
+    ),
 ];
 
 const FIGURES: &[Row<Figure>] = &[
-    row("wheel.track", "m", &[Figure::Track], "between the wheels' middles"),
-    row("wheel.radius", "m", &[Figure::WheelRadius], "tyre radius under load"),
-    row("wheel.pulses_per_turn", "1", &[Figure::PulsesPerTurn], "encoder pulses in one turn of a wheel"),
-    row("body.radius", "m", &[Figure::BodyRadius], "outline with the bumper released"),
-    row("body.x", "m", &[Figure::BodyX], "the outline's centre ahead of the axle"),
-    row("cliff_*.x", "m", &[Figure::FloorPlace(0)], "where that floor sensor sits, ahead of the axle"),
-    row("cliff_*.y", "m", &[Figure::FloorPlace(1)], "where that floor sensor sits, left of the middle"),
-    row("lidar.{x,y}", "m", &[Figure::LidarPosition(0), Figure::LidarPosition(1)], "turret axis in the body frame"),
-    row("lidar.lens_offset", "m", &[Figure::LensOffset], "from the turret axis to the lens; used as in the header's formula"),
-    row("lidar.lens_angle", "rad", &[Figure::LensAngle], "used as in the header's formula"),
-    row("lidar.range_min", "m", &[Figure::RangeMin], "what lies nearer gives `metres` 0"),
-    row("lidar.range_max", "m", &[Figure::RangeMax], "what lies farther gives `metres` 0"),
-    row("lidar.rays_per_turn", "1", &[Figure::RaysPerTurn], "measurements in a turn"),
-    row("lidar.turns_per_second", "1/s", &[Figure::TurnsPerSecond], "the intended speed"),
-    row("port.NAME.baud", "1/s", &[Figure::Baud], "speed of that port, 10 bits for each byte"),
-    row("battery.current.charge", "A", &[Figure::ChargeAmpsPerCode], "for one code"),
-    row("battery.current.discharge", "A", &[Figure::DischargeAmpsPerCode], "for one code"),
-    row("battery.temperature.beta", "K", &[Figure::Beta], "of the NTC"),
+    row(
+        "wheel.track",
+        "m",
+        &[Figure::Track],
+        "between the wheels' middles",
+    ),
+    row(
+        "wheel.radius",
+        "m",
+        &[Figure::WheelRadius],
+        "tyre radius under load",
+    ),
+    row(
+        "wheel.pulses_per_turn",
+        "1",
+        &[Figure::PulsesPerTurn],
+        "encoder pulses in one turn of a wheel",
+    ),
+    row(
+        "body.radius",
+        "m",
+        &[Figure::BodyRadius],
+        "outline with the bumper released",
+    ),
+    row(
+        "body.x",
+        "m",
+        &[Figure::BodyX],
+        "the outline's centre ahead of the axle",
+    ),
+    row(
+        "cliff_*.x",
+        "m",
+        &[Figure::FloorPlace(0)],
+        "where that floor sensor sits, ahead of the axle",
+    ),
+    row(
+        "cliff_*.y",
+        "m",
+        &[Figure::FloorPlace(1)],
+        "where that floor sensor sits, left of the middle",
+    ),
+    row(
+        "lidar.{x,y}",
+        "m",
+        &[Figure::LidarPosition(0), Figure::LidarPosition(1)],
+        "turret axis in the body frame",
+    ),
+    row(
+        "lidar.lens_offset",
+        "m",
+        &[Figure::LensOffset],
+        "from the turret axis to the lens; used as in the header's formula",
+    ),
+    row(
+        "lidar.lens_angle",
+        "rad",
+        &[Figure::LensAngle],
+        "used as in the header's formula",
+    ),
+    row(
+        "lidar.range_min",
+        "m",
+        &[Figure::RangeMin],
+        "what lies nearer gives `metres` 0",
+    ),
+    row(
+        "lidar.range_max",
+        "m",
+        &[Figure::RangeMax],
+        "what lies farther gives `metres` 0",
+    ),
+    row(
+        "lidar.rays_per_turn",
+        "1",
+        &[Figure::RaysPerTurn],
+        "measurements in a turn",
+    ),
+    row(
+        "lidar.turns_per_second",
+        "1/s",
+        &[Figure::TurnsPerSecond],
+        "the intended speed",
+    ),
+    row(
+        "port.NAME.baud",
+        "1/s",
+        &[Figure::Baud],
+        "speed of that port, 10 bits for each byte",
+    ),
+    row(
+        "battery.current.charge",
+        "A",
+        &[Figure::ChargeAmpsPerCode],
+        "for one code",
+    ),
+    row(
+        "battery.current.discharge",
+        "A",
+        &[Figure::DischargeAmpsPerCode],
+        "for one code",
+    ),
+    row(
+        "battery.temperature.beta",
+        "K",
+        &[Figure::Beta],
+        "of the NTC",
+    ),
 ];
 
 /// What the simulator knows about the pack and the receivers beyond what any
@@ -168,13 +330,22 @@ pub(crate) const TRUE_BATTERY: [(&str, &str); 4] = [
     ("battery.cell.current", "A"),
     ("battery.cell.temperature", "degC"),
 ];
-pub(crate) const RECEIVED_PULSES: [&str; 3] =
-    ["dock_ir.left.pulses", "dock_ir.top.pulses", "dock_ir.right.pulses"];
+pub(crate) const RECEIVED_PULSES: [&str; 3] = [
+    "dock_ir.left.pulses",
+    "dock_ir.top.pulses",
+    "dock_ir.right.pulses",
+];
 
 /// The names a pattern stands for; `*` is left as it is.
 fn expand(pattern: &str) -> Vec<String> {
-    match pattern.split_once('{').and_then(|(head, rest)| Some((head, rest.split_once('}')?))) {
-        Some((head, (parts, tail))) => parts.split(',').map(|part| format!("{head}{part}{tail}")).collect(),
+    match pattern
+        .split_once('{')
+        .and_then(|(head, rest)| Some((head, rest.split_once('}')?)))
+    {
+        Some((head, (parts, tail))) => parts
+            .split(',')
+            .map(|part| format!("{head}{part}{tail}"))
+            .collect(),
         None => vec![pattern.to_string()],
     }
 }
@@ -182,10 +353,12 @@ fn expand(pattern: &str) -> Vec<String> {
 /// Whether a session's signal of this name belongs to the robot's board.
 pub fn is_board_signal(name: &str) -> bool {
     let of_table = |pattern: &str| {
-        expand(pattern).iter().any(|full| match full.split_once('*') {
-            Some((head, tail)) => name.starts_with(head) && name.ends_with(tail),
-            None => name == full,
-        })
+        expand(pattern)
+            .iter()
+            .any(|full| match full.split_once('*') {
+                Some((head, tail)) => name.starts_with(head) && name.ends_with(tail),
+                None => name == full,
+            })
     };
     TRUE_BATTERY.iter().any(|(n, _)| *n == name)
         || RECEIVED_PULSES.contains(&name)
@@ -204,7 +377,11 @@ pub(crate) fn has_receivers(robot: &Robot) -> bool {
 }
 
 pub(crate) fn has_wall_sensor(robot: &Robot) -> bool {
-    robot.model.sensors.iter().any(|s| s.name == "wall_follow" && s.wall.is_some())
+    robot
+        .model
+        .sensors
+        .iter()
+        .any(|s| s.name == "wall_follow" && s.wall.is_some())
 }
 
 pub(crate) fn has_imu(robot: &Robot) -> bool {
@@ -218,7 +395,9 @@ fn has(robot: &Robot, source: Source) -> bool {
         Gyro(_) | Accel(_) => has_imu(robot),
         // The code at a pin is known only for a board that is wired here, and
         // for the receivers it has.
-        FloorCode(i) => crate::description::board_wired(robot) && floor::receivers(robot).contains(&Some(i)),
+        FloorCode(i) => {
+            crate::description::board_wired(robot) && floor::receivers(robot).contains(&Some(i))
+        }
         WallCode => has_wall_sensor(robot),
         Cap => robot.model.lds_cap_trigger.is_some(),
         Bin => robot.has_removable(Removable::DustBin),
@@ -272,23 +451,37 @@ pub(crate) fn inputs(robot: &Robot, role: Role) -> Vec<Input> {
     }
     for row in INPUTS {
         let named: Vec<(String, Source)> = match row.kinds[0] {
-            FloorDrop(_) | FloorCode(_) => robot.floor_sensors().map(|s| s.name.as_str())
+            FloorDrop(_) | FloorCode(_) => robot
+                .floor_sensors()
+                .map(|s| s.name.as_str())
                 .enumerate()
                 .map(|(i, sensor)| {
-                    let source = if matches!(row.kinds[0], FloorDrop(_)) { FloorDrop(i) } else { FloorCode(i) };
+                    let source = if matches!(row.kinds[0], FloorDrop(_)) {
+                        FloorDrop(i)
+                    } else {
+                        FloorCode(i)
+                    };
                     (row.pattern.replace("cliff_*", sensor), source)
                 })
                 .collect(),
-            _ => expand(row.pattern).into_iter().zip(row.kinds.iter().copied()).collect(),
+            _ => expand(row.pattern)
+                .into_iter()
+                .zip(row.kinds.iter().copied())
+                .collect(),
         };
-        all.extend(named.into_iter().filter(|(_, source)| has(robot, *source)).map(|(name, source)| Input {
-            name: name.into(),
-            unit: row.unit,
-            source,
-            range: range(source),
-            scale: scale(robot, source),
-            pose: pose(robot, source),
-        }));
+        all.extend(
+            named
+                .into_iter()
+                .filter(|(_, source)| has(robot, *source))
+                .map(|(name, source)| Input {
+                    name: name.into(),
+                    unit: row.unit,
+                    source,
+                    range: range(source),
+                    scale: scale(robot, source),
+                    pose: pose(robot, source),
+                }),
+        );
     }
     all
 }
@@ -305,7 +498,12 @@ pub(crate) fn outputs(robot: &Robot, role: Role) -> Vec<Output> {
                 Sink::WheelDuty(_) | Sink::MainBrush | Sink::SideBrush | Sink::Fan => true,
             };
             if has && wired_to(role, Some(sink)) {
-                all.push(Output { name: name.into(), unit: row.unit, sink, range: *range });
+                all.push(Output {
+                    name: name.into(),
+                    unit: row.unit,
+                    sink,
+                    range: *range,
+                });
             }
         }
     }
@@ -320,7 +518,9 @@ fn at_pin(robot: &Robot, source: Source, view: &Board) -> Option<(f64, f64)> {
         Current(side) => view.wheel_current_a[side],
         Hanging(side) => flag([io::WHEEL_DROP_LEFT, io::WHEEL_DROP_RIGHT][side]),
         // The board view holds the four receivers in its own order.
-        FloorCode(i) => f64::from(view.cliff_adc[floor::receivers(robot).iter().position(|&s| s == Some(i))?]),
+        FloorCode(i) => {
+            f64::from(view.cliff_adc[floor::receivers(robot).iter().position(|&s| s == Some(i))?])
+        }
         WallCode => f64::from(view.wall_adc),
         Cap => flag(io::CAP_PRESSED),
         Bin => flag(io::BIN_REMOVED),
@@ -343,7 +543,10 @@ fn at_pin(robot: &Robot, source: Source, view: &Board) -> Option<(f64, f64)> {
 
 fn scale(robot: &Robot, source: Source) -> f64 {
     match source {
-        BatteryVoltage => robot.power_circuit.as_ref().map_or(1.0, |c| c.pack_scale_v / 4096.0),
+        BatteryVoltage => robot
+            .power_circuit
+            .as_ref()
+            .map_or(1.0, |c| c.pack_scale_v / 4096.0),
         Gyro(_) => crate::sensors::imu::GYRO_PER_COUNT,
         Accel(_) => crate::sensors::imu::ACCEL_PER_COUNT,
         _ => 1.0,
@@ -353,8 +556,11 @@ fn scale(robot: &Robot, source: Source) -> f64 {
 /// The values an input can take.
 fn range(source: Source) -> [f64; 2] {
     match source {
-        Hanging(_) | Bumper(_) | FloorDrop(_) | Cap | Bin | Key(_) | IrLevel(_) | Pilot | Present | Charging => [0.0, 1.0],
-        FloorCode(_) | WallCode | BatteryVoltage | BatteryCurrent | BatteryTemperature => [0.0, 4095.0],
+        Hanging(_) | Bumper(_) | FloorDrop(_) | Cap | Bin | Key(_) | IrLevel(_) | Pilot
+        | Present | Charging => [0.0, 1.0],
+        FloorCode(_) | WallCode | BatteryVoltage | BatteryCurrent | BatteryTemperature => {
+            [0.0, 4095.0]
+        }
         Gyro(_) | Accel(_) => [i16::MIN.into(), i16::MAX.into()],
         Pulses(_) | FanTach | AdapterVoltage => [0.0, f64::INFINITY],
         Current(_) | AdapterCurrent => [f64::NEG_INFINITY, f64::INFINITY],
@@ -365,19 +571,28 @@ fn range(source: Source) -> [f64; 2] {
 /// below the middle of the wheel axle.
 fn pose(robot: &Robot, source: Source) -> [f64; 6] {
     let name = match source {
-        Gyro(_) | Accel(_) => robot.model.sensors.iter().find(|s| s.kind == "imu").map(|s| s.name.as_str()),
+        Gyro(_) | Accel(_) => robot
+            .model
+            .sensors
+            .iter()
+            .find(|s| s.kind == "imu")
+            .map(|s| s.name.as_str()),
         FloorDrop(i) | FloorCode(i) => robot.floor_sensors().map(|s| s.name.as_str()).nth(i),
         WallCode => Some("wall_follow"),
         _ => None,
     };
-    let Some(sensor) = name.and_then(|name| robot.model.sensors.iter().find(|s| s.name == name)) else {
+    let Some(sensor) = name.and_then(|name| robot.model.sensors.iter().find(|s| s.name == name))
+    else {
         return [f64::NAN; 6];
     };
     let link = robot.model.links[sensor.link].pose;
     let turn = crate::description::rotation(link);
     let own = crate::description::rotation(sensor.pose);
-    let at: [f64; 3] = std::array::from_fn(|i| link[i] + (0..3).map(|k| turn[i][k] * sensor.pose[k]).sum::<f64>());
-    let m: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| turn[i][k] * own[k][j]).sum()));
+    let at: [f64; 3] =
+        std::array::from_fn(|i| link[i] + (0..3).map(|k| turn[i][k] * sensor.pose[k]).sum::<f64>());
+    let m: [[f64; 3]; 3] = std::array::from_fn(|i| {
+        std::array::from_fn(|j| (0..3).map(|k| turn[i][k] * own[k][j]).sum())
+    });
     // The description's frame is the shell's centre, `shell_x` ahead of the axle.
     [
         at[0] + robot.shell_x,
@@ -393,7 +608,11 @@ fn pose(robot: &Robot, source: Source) -> [f64; 6] {
 /// carries, in its unit; what drives the cleaning motors (fan, main brush, side
 /// brush) and the panel's lights; and what only the simulator knows.
 pub(crate) fn published(
-    robot: &Robot, view: &Board, drives: [f64; 3], led: [f64; 4], pulses: [u64; 3],
+    robot: &Robot,
+    view: &Board,
+    drives: [f64; 3],
+    led: [f64; 4],
+    pulses: [u64; 3],
 ) -> Vec<Published> {
     let mut all: Vec<Published> = inputs(robot, Role::Both)
         .into_iter()
@@ -414,10 +633,25 @@ pub(crate) fn published(
         all.push((output.name, output.unit, value));
     }
     if view.flags & io::BATTERY != 0 {
-        let truth = [view.battery_soc, f64::from(u8::from(view.flags & io::BATTERY_CUT != 0)), view.battery_a, view.battery_c];
-        all.extend(TRUE_BATTERY.iter().zip(truth).map(|(&(name, unit), value)| (name.into(), unit, value)));
+        let truth = [
+            view.battery_soc,
+            f64::from(u8::from(view.flags & io::BATTERY_CUT != 0)),
+            view.battery_a,
+            view.battery_c,
+        ];
+        all.extend(
+            TRUE_BATTERY
+                .iter()
+                .zip(truth)
+                .map(|(&(name, unit), value)| (name.into(), unit, value)),
+        );
         if has_receivers(robot) {
-            all.extend(RECEIVED_PULSES.iter().zip(pulses).map(|(name, n)| ((*name).into(), "count", n as f64)));
+            all.extend(
+                RECEIVED_PULSES
+                    .iter()
+                    .zip(pulses)
+                    .map(|(name, n)| ((*name).into(), "count", n as f64)),
+            );
         }
     }
     all
@@ -459,7 +693,9 @@ pub(crate) fn figures(robot: &Robot, bauds: &[(&str, u32)]) -> Vec<(String, &'st
         for (name, &kind) in expand(row.pattern).into_iter().zip(row.kinds) {
             let value = match kind {
                 Figure::Track => Some(robot.track),
-                Figure::WheelRadius => Some(robot.pitch * robot.model.encoder_ticks[0] / std::f64::consts::TAU),
+                Figure::WheelRadius => {
+                    Some(robot.pitch * robot.model.encoder_ticks[0] / std::f64::consts::TAU)
+                }
                 Figure::PulsesPerTurn => Some(robot.model.encoder_ticks[0]),
                 Figure::BodyRadius => Some(robot.radius),
                 Figure::BodyX => Some(robot.shell_x),
@@ -479,7 +715,11 @@ pub(crate) fn figures(robot: &Robot, bauds: &[(&str, u32)]) -> Vec<(String, &'st
             all.extend(value.map(|value| (name, row.unit, value)));
         }
     }
-    all.extend(bauds.iter().map(|(port, baud)| (format!("port.{port}.baud"), "1/s", f64::from(*baud))));
+    all.extend(
+        bauds
+            .iter()
+            .map(|(port, baud)| (format!("port.{port}.baud"), "1/s", f64::from(*baud))),
+    );
     all
 }
 
@@ -504,7 +744,10 @@ fn page() -> String {
             let _ = writeln!(page, "| `{name}` | {middle} | {meaning} |");
         }
     };
-    let inputs = INPUTS.iter().map(|r| [r.pattern.to_string(), r.unit.into(), r.meaning.into()]).collect();
+    let inputs = INPUTS
+        .iter()
+        .map(|r| [r.pattern.to_string(), r.unit.into(), r.meaning.into()])
+        .collect();
     section("Input", "Unit", inputs);
     let outputs = OUTPUTS
         .iter()
@@ -519,7 +762,10 @@ fn page() -> String {
         })
         .collect();
     section("Output", "Range", outputs);
-    let figures = FIGURES.iter().map(|r| [r.pattern.to_string(), r.unit.into(), r.meaning.into()]).collect();
+    let figures = FIGURES
+        .iter()
+        .map(|r| [r.pattern.to_string(), r.unit.into(), r.meaning.into()])
+        .collect();
     section("Figure", "Unit", figures);
     built_in(&mut page);
     page
@@ -542,20 +788,34 @@ fn built_in(page: &mut String) {
     );
     let robots: Vec<_> = sweepersim_robot_catalog::ROBOTS
         .iter()
-        .map(|entry| (entry.name, crate::description::resolve_value(entry.name).unwrap().robot.clone()))
+        .map(|entry| {
+            (
+                entry.name,
+                crate::description::resolve_value(entry.name)
+                    .unwrap()
+                    .robot
+                    .clone(),
+            )
+        })
         .collect();
     for (name, robot) in &robots {
         let drive = robot.model.joints.iter().find(|j| j.name == "drive_left");
         // Without a motor model, the duty is a share of the joint's stall torque.
         let figure = drive.and_then(|drive| match robot.model.wheel_motor {
             Some(motor) => {
-                let duty = drive.friction * motor.resistance_ohm / (motor.torque_nm_per_a * motor.reference_v);
+                let duty = drive.friction * motor.resistance_ohm
+                    / (motor.torque_nm_per_a * motor.reference_v);
                 Some(format!("{duty:.2} (at {} V)", motor.reference_v))
             }
-            None => drive.effort.map(|stall| format!("{:.2}", drive.friction / stall)),
+            None => drive
+                .effort
+                .map(|stall| format!("{:.2}", drive.friction / stall)),
         });
         // The pack a session starts with feeds the motors, where there is one.
-        let pack = robot.charging.as_ref().map(|c| crate::sensors::battery::Battery::new(c.power.clone()).terminal_v);
+        let pack = robot
+            .charging
+            .as_ref()
+            .map(|c| crate::sensors::battery::Battery::new(c.power.clone()).terminal_v);
         let speed = crate::physics::dynamics::top_speed(&robot.model, pack);
         let figure = figure.unwrap_or_else(|| "no drive".into());
         let _ = writeln!(page, "| `{name}` | {figure} | {speed:.2} m/s |");
@@ -567,7 +827,12 @@ fn built_in(page: &mut String) {
          | Robot | Looks | Touching the shell | At the end of its range | Nothing there |\n|---|---|---|---|---|\n",
     );
     for (name, robot) in &robots {
-        let Some((sensor, wall)) = robot.model.sensors.iter().find_map(|s| s.wall.as_ref().map(|w| (s, w))) else {
+        let Some((sensor, wall)) = robot
+            .model
+            .sensors
+            .iter()
+            .find_map(|s| s.wall.as_ref().map(|w| (s, w)))
+        else {
             let _ = writeln!(page, "| `{name}` | no wall sensor | | | |");
             continue;
         };

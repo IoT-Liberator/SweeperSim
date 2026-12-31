@@ -81,7 +81,10 @@ impl DutyMean {
                     changes: self.changes,
                 }
             }
-            _ => Window { mean: None, changes: 0 },
+            _ => Window {
+                mean: None,
+                changes: 0,
+            },
         };
         self.since = Some(now);
         self.base = duty;

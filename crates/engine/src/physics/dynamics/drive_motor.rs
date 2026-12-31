@@ -35,7 +35,11 @@ impl Dynamics {
             return [0.; 2];
         }
         let current = std::array::from_fn(|i| {
-            if self.open[i] { 0. } else { m.current(duty[i], supply_v, self.state.wheels[i].speed) }
+            if self.open[i] {
+                0.
+            } else {
+                m.current(duty[i], supply_v, self.state.wheels[i].speed)
+            }
         });
         let motors = duty.map(|d| {
             (

@@ -27,7 +27,10 @@ impl Dynamics {
             } else {
                 [lo, hi - reach]
             };
-            let (multibody, id) = self.multibody_joints.get_mut(stop.joint).expect("built in new");
+            let (multibody, id) = self
+                .multibody_joints
+                .get_mut(stop.joint)
+                .expect("built in new");
             let link = multibody.link_mut(id).expect("built in new");
             link.joint.data.set_limits(stop.axis, limits);
         }
@@ -67,7 +70,10 @@ impl Dynamics {
                 let extra = if on { LOADED_STOP_STIFFNESS } else { 0.0 };
                 let stiffness = preload.stiffness + extra;
                 let reference = preload.stiffness * preload.reference / stiffness;
-                let (multibody, id) = self.multibody_joints.get_mut(preload.joint).expect("built in new");
+                let (multibody, id) = self
+                    .multibody_joints
+                    .get_mut(preload.joint)
+                    .expect("built in new");
                 let link = multibody.link_mut(id).expect("built in new");
                 link.joint.set_spring(preload.axis, stiffness, reference);
                 continue;
@@ -76,7 +82,10 @@ impl Dynamics {
             // Travel away from the stop, now and at the end of the step.
             let travel = (-position * away).max(-(position + speed * DT) * away);
             let (stiffness, reference) = if travel <= PRELOAD_RAMP {
-                (preload.stiffness * (1.0 + preload.reference.abs() / PRELOAD_RAMP), 0.0)
+                (
+                    preload.stiffness * (1.0 + preload.reference.abs() / PRELOAD_RAMP),
+                    0.0,
+                )
             } else {
                 (preload.stiffness, preload.reference)
             };
@@ -97,8 +106,13 @@ impl Dynamics {
             let ceiling = surface.envelope(x, y);
             for &handle in &self.floor {
                 let floor = &mut self.colliders[handle];
-                let Some(cuboid) = floor.shape().as_cuboid() else { continue };
-                if floor.active_hooks().contains(ActiveHooks::MODIFY_SOLVER_CONTACTS) {
+                let Some(cuboid) = floor.shape().as_cuboid() else {
+                    continue;
+                };
+                if floor
+                    .active_hooks()
+                    .contains(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+                {
                     let mut pos = floor.translation();
                     let z = ceiling - cuboid.half_extents.z;
                     if pos.z != z {

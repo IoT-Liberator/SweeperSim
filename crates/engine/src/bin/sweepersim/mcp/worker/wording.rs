@@ -9,7 +9,9 @@ fn reason_text(e: &SessionError) -> String {
         SessionError::InvalidArgument { detail } => detail.clone(),
         SessionError::Refused { detail, .. } => detail.clone(),
         SessionError::Unsupported { detail, .. } => detail.clone(),
-        SessionError::NotAnswering { detail } | SessionError::BackendFailure { detail, .. } => detail.clone(),
+        SessionError::NotAnswering { detail } | SessionError::BackendFailure { detail, .. } => {
+            detail.clone()
+        }
     }
 }
 
@@ -39,7 +41,9 @@ pub(super) fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) ->
     let mut v = match &entry.event {
         Event::Sensor(s) => {
             let id = s.sensor.0.as_str();
-            let (SensorValue::Bumper(active) | SensorValue::Cliff(active)) = s.value else { return None };
+            let (SensorValue::Bumper(active) | SensorValue::Cliff(active)) = s.value else {
+                return None;
+            };
             // A floor sensor's signal is its name with `.drop`.
             let (kind, which) = match id.strip_suffix(".drop") {
                 Some(sensor) => ("cliff", sensor),
@@ -47,13 +51,20 @@ pub(super) fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) ->
             };
             json!({"kind":kind,"which":which,"active":active})
         }
-        Event::Channel { id, value: ChannelValue::Digital(level) } if id.0.starts_with("panel.key.") => {
+        Event::Channel {
+            id,
+            value: ChannelValue::Digital(level),
+        } if id.0.starts_with("panel.key.") => {
             json!({"kind":"key","which":id.0.trim_start_matches("panel.key."),"active":level})
         }
-        Event::Channel { id, value: ChannelValue::Bytes(bytes) } => json!({"kind":"uart","channel":id.0,
+        Event::Channel {
+            id,
+            value: ChannelValue::Bytes(bytes),
+        } => json!({"kind":"uart","channel":id.0,
             "hex":bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()}),
         Event::Channel { .. } => {
-            let mut all: Value = serde_json::from_str(&host_json::event(entry, entry.cursor.next)).ok()?;
+            let mut all: Value =
+                serde_json::from_str(&host_json::event(entry, entry.cursor.next)).ok()?;
             let object = all.as_object_mut()?;
             for k in ["record", "seq", "t_ns", "type"] {
                 object.remove(k);
@@ -64,12 +75,19 @@ pub(super) fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) ->
         Event::ConsoleLine { channel, bytes } => json!({"kind":"console","channel":channel.0,
             "text":String::from_utf8_lossy(bytes)}),
         Event::InjectionApplied(id) => {
-            let name = tickets.iter().find(|(_, t)| t.id == *id).map(|(n, _)| n.as_str());
+            let name = tickets
+                .iter()
+                .find(|(_, t)| t.id == *id)
+                .map(|(n, _)| n.as_str());
             json!({"kind":"input_applied","input":name})
         }
-        Event::Fault { slot, detail, .. } => json!({"kind":"fault","slot":slot.as_ref().map(|s| &s.0),"text":detail}),
+        Event::Fault { slot, detail, .. } => {
+            json!({"kind":"fault","slot":slot.as_ref().map(|s| &s.0),"text":detail})
+        }
         // A board logs its rays and poses; the poses reach the samples instead.
-        Event::Log(text) if text.starts_with("SCAN_RAYS") || text.starts_with("POSE ") => return None,
+        Event::Log(text) if text.starts_with("SCAN_RAYS") || text.starts_with("POSE ") => {
+            return None
+        }
         Event::Log(text) if text.starts_with("LINK ") => {
             let mut frame: Value = serde_json::from_str(&text["LINK ".len()..]).ok()?;
             frame["kind"] = json!("link");
@@ -88,7 +106,9 @@ pub(super) fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) ->
             let map: Value = serde_json::from_str(&host_json::estimate(e)).ok()?;
             json!({"kind":"estimate","estimate":{"sampled_ns":map["sampled_ns"],"pose":map["pose"]}})
         }
-        Event::Signal { .. } | Event::Contact(_) | Event::Truth(_) | Event::State(_) => return None,
+        Event::Signal { .. } | Event::Contact(_) | Event::Truth(_) | Event::State(_) => {
+            return None
+        }
         // An agent asks for these itself.
         Event::Tracing(_) | Event::Key { .. } => return None,
     };

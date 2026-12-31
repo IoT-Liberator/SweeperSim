@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-use sweepersim_error::Error;
 use super::placement::body_band;
 use super::*;
 use std::f64::consts::FRAC_PI_2;
+use sweepersim_error::Error;
 
 fn scene() -> Lidar {
     Lidar::new(5, 3, 1.0, "#####.ABJ#..?..", [0.5, 1.5, 0.0], 91, [0.0; 3]).unwrap()
@@ -18,29 +18,46 @@ fn still(pose: [f64; 3]) -> impl Fn(u64) -> Placement {
 }
 
 fn enclosed(robot: &crate::description::Robot, yaw: f64) -> Lidar {
-    Lidar::new(5, 5, 1., "######...##...##...######", [2.5, 2.5, yaw], 0, [0.; 3])
-        .unwrap().with_sensor(robot.scanner()).with_ground_for(&GroundSpec::default(), robot).unwrap()
+    Lidar::new(
+        5,
+        5,
+        1.,
+        "######...##...##...######",
+        [2.5, 2.5, yaw],
+        0,
+        [0.; 3],
+    )
+    .unwrap()
+    .with_sensor(robot.scanner())
+    .with_ground_for(&GroundSpec::default(), robot)
+    .unwrap()
 }
 
 #[test]
 fn cap_shadows_keep_every_sample_in_body_coordinates() {
-    for (name, expected) in [
-        ("roborock_s50", [99..=105, 223..=230, 350..=355]),
-    ] {
+    for (name, expected) in [("roborock_s50", [99..=105, 223..=230, 350..=355])] {
         let robot = crate::description::resolve_value(name).unwrap().robot;
         let sensor = robot.scanner();
         let blocked: Vec<_> = expected.into_iter().flatten().collect();
         for yaw in [0., 0.48, std::f64::consts::PI] {
             let mut scan = enclosed(&robot, yaw);
-            scan.advance(sensor.due(2 * sensor.bins), |tick|
-                Placement::level([0., 0., tick as f64 / 5e6], sensor.forward));
+            scan.advance(sensor.due(2 * sensor.bins), |tick| {
+                Placement::level([0., 0., tick as f64 / 5e6], sensor.forward)
+            });
             let (_, rows) = scan.take_delta();
             assert_eq!(rows.len(), 2 * sensor.bins as usize);
             for (i, row) in rows.iter().enumerate() {
-                assert_eq!((row.tick, row.bin), (sensor.due(i as u64 + 1), i as u64 % sensor.bins));
+                assert_eq!(
+                    (row.tick, row.bin),
+                    (sensor.due(i as u64 + 1), i as u64 % sensor.bins)
+                );
             }
             for turn in rows.chunks(sensor.bins as usize) {
-                let tx: Vec<_> = turn.iter().filter(|row| scan.blocked(row.bin)).map(|row| row.bin).collect();
+                let tx: Vec<_> = turn
+                    .iter()
+                    .filter(|row| scan.blocked(row.bin))
+                    .map(|row| row.bin)
+                    .collect();
                 assert_eq!(tx, blocked, "{name} yaw={yaw}");
                 let misses = turn.iter().filter(|row| row.distance == 0.).count();
                 assert_eq!(misses, 21);
@@ -155,7 +172,11 @@ fn open() -> Lidar {
 }
 
 fn turning(rpm: f64) -> Table {
-    Table { driven: true, rpm, start: None }
+    Table {
+        driven: true,
+        rpm,
+        start: None,
+    }
 }
 
 /// A robot moving along a curve, as a physics span would give it.
@@ -194,32 +215,51 @@ fn the_sample_rate_follows_the_table() {
         let mut map = open();
         map.set_table(turning(rpm));
         map.advance(span, driving);
-        map.delta.iter().map(|r| (r.tick, r.bin)).collect::<Vec<_>>()
+        map.delta
+            .iter()
+            .map(|r| (r.tick, r.bin))
+            .collect::<Vec<_>>()
     };
     let slow = ticks(150.0, 72_000_000);
     assert_eq!(slow.len(), 900);
-    assert!(slow.iter().enumerate().all(|(i, &(t, b))| t == (i as u64 + 1) * 80_000 && b == i as u64 % 360));
+    assert!(slow
+        .iter()
+        .enumerate()
+        .all(|(i, &(t, b))| t == (i as u64 + 1) * 80_000 && b == i as u64 % 360));
     let fast = ticks(600.0, 72_000_000);
     assert_eq!(fast.len(), 3600);
-    assert!(fast.iter().enumerate().all(|(i, &(t, b))| t == (i as u64 + 1) * 20_000 && b == i as u64 % 360));
+    assert!(fast
+        .iter()
+        .enumerate()
+        .all(|(i, &(t, b))| t == (i as u64 + 1) * 20_000 && b == i as u64 % 360));
     // A speed that is no divisor of the clock still gives whole bins and
     // ascending ticks.
     let odd = ticks(217.3, 72_000_000);
     assert_eq!(odd.len(), 217 * 6 + 1);
-    assert!(odd.windows(2).all(|w| w[0].0 < w[1].0 && w[1].1 == (w[0].1 + 1) % 360));
+    assert!(odd
+        .windows(2)
+        .all(|w| w[0].0 < w[1].0 && w[1].1 == (w[0].1 + 1) % 360));
 }
 
 #[test]
 fn a_table_that_does_not_turn_takes_no_samples() {
     for driven in [false, true] {
         let mut map = open();
-        map.set_table(Table { driven, rpm: 0.0, start: None });
+        map.set_table(Table {
+            driven,
+            rpm: 0.0,
+            start: None,
+        });
         map.advance(10_000_000, driving);
         assert!(map.delta.is_empty() && map.total == 0);
     }
     // Driven or not, a table that still coasts keeps sampling.
     let mut map = open();
-    map.set_table(Table { driven: false, rpm: 300.0, start: None });
+    map.set_table(Table {
+        driven: false,
+        rpm: 300.0,
+        start: None,
+    });
     map.advance(400_000, driving);
     assert_eq!(map.total, 10);
     // The angle is kept across a stop: 1.5 bins turned, 0.5 left.
@@ -238,7 +278,10 @@ fn a_table_that_does_not_turn_takes_no_samples() {
     map.advance(60_000, driving);
     map.set_table(turning(300.0));
     map.advance(100_000, driving);
-    assert_eq!(map.delta.iter().map(|r| r.tick).collect::<Vec<_>>(), [40_000, 80_000]);
+    assert_eq!(
+        map.delta.iter().map(|r| r.tick).collect::<Vec<_>>(),
+        [40_000, 80_000]
+    );
 }
 
 #[test]
@@ -251,7 +294,12 @@ fn rays_depend_only_on_the_sequence_of_inputs() {
         }
         map.delta
     };
-    let script = [(900_001, 120.0), (1_700_003, 317.5), (4_000_000, 0.0), (4_900_000, 280.0)];
+    let script = [
+        (900_001, 120.0),
+        (1_700_003, 317.5),
+        (4_000_000, 0.0),
+        (4_900_000, 280.0),
+    ];
     assert_eq!(run(&script), run(&script));
     // Cutting an interval in two at constant speed moves no sample by
     // more than the tick it is rounded to.
@@ -272,7 +320,12 @@ fn bearing(map: &Lidar, bin: u64, centre: [f64; 2]) -> f64 {
 }
 
 fn lensless() -> Sensor {
-    Sensor { range_min: 0.0, lens: [0.0; 2], sector_time: 0.0, ..Sensor::REFERENCE }
+    Sensor {
+        range_min: 0.0,
+        lens: [0.0; 2],
+        sector_time: 0.0,
+        ..Sensor::REFERENCE
+    }
 }
 
 #[test]
@@ -319,9 +372,21 @@ fn the_s50_lens_shifts_the_bearing_as_the_geometry_predicts() {
         for row in 0..20 {
             cells[row * 20 + 15] = b'#';
         }
-        let mut map = Lidar::new(20, 20, 1.0, std::str::from_utf8(&cells).unwrap(), [0.0; 3], 0, [0.0; 3])
-            .unwrap()
-            .with_sensor(Sensor { range_min: 0.0, sector_time: 0.0, ..s50 });
+        let mut map = Lidar::new(
+            20,
+            20,
+            1.0,
+            std::str::from_utf8(&cells).unwrap(),
+            [0.0; 3],
+            0,
+            [0.0; 3],
+        )
+        .unwrap()
+        .with_sensor(Sensor {
+            range_min: 0.0,
+            sector_time: 0.0,
+            ..s50
+        });
         map.place(Placement::level([0.0; 3], 0.0));
         let ray = map.ray(0, 0, [axis[0], axis[1], DEFAULT_PHASE]);
         near(ray.origin[0], axis[0] + lens_x);
@@ -352,9 +417,17 @@ fn a_ray_ends_on_the_first_occupied_face_from_the_lens() {
         cells[row * 10 + 8] = b'#';
     }
     let s50 = crate::description::s50().scanner();
-    let map = Lidar::new(10, 10, 1.0, std::str::from_utf8(&cells).unwrap(), [0.0; 3], 0, [0.0; 3])
-        .unwrap()
-        .with_sensor(s50);
+    let map = Lidar::new(
+        10,
+        10,
+        1.0,
+        std::str::from_utf8(&cells).unwrap(),
+        [0.0; 3],
+        0,
+        [0.0; 3],
+    )
+    .unwrap()
+    .with_sensor(s50);
     for bin in 0..360 {
         let ray = map.ray(0, bin, [2.3, 5.1, DEFAULT_PHASE]);
         let dir = [ray.end[0] - ray.origin[0], ray.end[1] - ray.origin[1]];
@@ -367,7 +440,8 @@ fn a_ray_ends_on_the_first_occupied_face_from_the_lens() {
         assert!(ray.end[0] <= 7.0 + 1e-9 || ray.end[0] >= 8.0 - 1e-9);
         if ray.end[0] > 5.0 {
             assert!(
-                (ray.end[0] - 6.0).abs() < 1e-9 || (ray.end[0] - 8.0).abs() < 1e-9 && ray.origin[0] > 7.0,
+                (ray.end[0] - 6.0).abs() < 1e-9
+                    || (ray.end[0] - 8.0).abs() < 1e-9 && ray.origin[0] > 7.0,
                 "bin {bin} ends at {:?}",
                 ray.end
             );
@@ -383,9 +457,17 @@ fn no_ray_starts_inside_a_wall_when_the_robot_touches_it() {
     for row in 0..10 {
         cells[row * 10 + 5] = b'#';
     }
-    let map = Lidar::new(10, 10, 1.0, std::str::from_utf8(&cells).unwrap(), [0.0; 3], 0, [0.0; 3])
-        .unwrap()
-        .with_sensor(s50);
+    let map = Lidar::new(
+        10,
+        10,
+        1.0,
+        std::str::from_utf8(&cells).unwrap(),
+        [0.0; 3],
+        0,
+        [0.0; 3],
+    )
+    .unwrap()
+    .with_sensor(s50);
     for degrees in (0..360).step_by(5) {
         let yaw = f64::from(degrees).to_radians();
         // The shell touches the wall at its face, to a nanometre.
@@ -394,7 +476,11 @@ fn no_ray_starts_inside_a_wall_when_the_robot_touches_it() {
         let at = Placement::level(pose, s50.forward);
         for bin in 0..360 {
             let ray = map.ray(0, bin, at.scanner);
-            assert!(ray.origin[0] < 5.0, "yaw {degrees} bin {bin} starts at {:?}", ray.origin);
+            assert!(
+                ray.origin[0] < 5.0,
+                "yaw {degrees} bin {bin} starts at {:?}",
+                ray.origin
+            );
         }
     }
 }
@@ -406,7 +492,10 @@ fn sector_timing_turns_the_beam_by_the_vendor_correction() {
         bearing(&map, bin, [2.5, 1.5])
     };
     let timed = |bin: u64, rpm: Option<f64>| {
-        let mut map = scene().with_sensor(Sensor { sector_time: 512e-6, ..lensless() });
+        let mut map = scene().with_sensor(Sensor {
+            sector_time: 512e-6,
+            ..lensless()
+        });
         if let Some(rpm) = rpm {
             map.set_table(turning(rpm));
         }
@@ -414,12 +503,26 @@ fn sector_timing_turns_the_beam_by_the_vendor_correction() {
     };
     // (bin, steps into its sector): sectors of 12 from bin 30, of 18
     // from bin 354 across the wrap.
-    for (bin, steps) in [(30, 0), (41, 11), (42, 0), (353, 11), (354, 0), (359, 5), (0, 6), (11, 17), (12, 0), (29, 17)] {
+    for (bin, steps) in [
+        (30, 0),
+        (41, 11),
+        (42, 0),
+        (353, 11),
+        (354, 0),
+        (359, 5),
+        (0, 6),
+        (11, 17),
+        (12, 0),
+        (29, 17),
+    ] {
         let shift = timed(bin, None) - nominal(bin);
         let wrapped = (shift + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
         // One degree a step less what the head turns in 512 us at 300 rpm.
         let want = f64::from(steps) * (1.0_f64 - 1800.0 * 512e-6).to_radians();
-        assert!((wrapped - want).abs() < 1e-9, "bin {bin}: {wrapped} vs {want}");
+        assert!(
+            (wrapped - want).abs() < 1e-9,
+            "bin {bin}: {wrapped} vs {want}"
+        );
     }
     // The largest correction is 1.33 degrees.
     assert!((17.0 * (1.0 - 1800.0 * 512e-6) - 1.33_f64).abs() < 0.01);
@@ -448,7 +551,11 @@ fn spins() -> [f64; 3] {
 }
 
 fn with_sector(lens: [f64; 2]) -> Sensor {
-    Sensor { lens, sector_time: 0.0007, ..Sensor::REFERENCE }
+    Sensor {
+        lens,
+        sector_time: 0.0007,
+        ..Sensor::REFERENCE
+    }
 }
 
 #[test]
@@ -459,20 +566,33 @@ fn beam_angle_is_the_closed_form() {
             let step = TAU / 360.0 - spin * 0.0007;
             let expected = 0.0 - DEFAULT_PHASE - TAU * bin as f64 / 360.0
                 + sensor.sector_step(bin) as f64 * step;
-            assert_eq!(sensor.beam_angle(bin, spin), expected, "bin {bin} spin {spin}");
+            assert_eq!(
+                sensor.beam_angle(bin, spin),
+                expected,
+                "bin {bin} spin {spin}"
+            );
             assert!(sensor.beam_angle(bin, spin) < 0.0);
         }
     }
     // Sectors of 12 from 30 to 353, of 18 across the wrap.
-    assert_eq!(TEST_BINS.map(|b| sensor.sector_step(b)), [6, 7, 17, 0, 11, 0, 11, 0, 5]);
+    assert_eq!(
+        TEST_BINS.map(|b| sensor.sector_step(b)),
+        [6, 7, 17, 0, 11, 0, 11, 0, 5]
+    );
 }
 
 #[test]
 fn without_sector_time_the_angle_is_the_plain_bin_step() {
-    let sensor = Sensor { sector_time: 0.0, ..with_sector([0.02, 0.12]) };
+    let sensor = Sensor {
+        sector_time: 0.0,
+        ..with_sector([0.02, 0.12])
+    };
     for spin in spins() {
         for bin in TEST_BINS {
-            assert_eq!(sensor.beam_angle(bin, spin), -DEFAULT_PHASE - TAU * bin as f64 / 360.0);
+            assert_eq!(
+                sensor.beam_angle(bin, spin),
+                -DEFAULT_PHASE - TAU * bin as f64 / 360.0
+            );
         }
     }
 }
@@ -487,8 +607,14 @@ fn the_lens_offset_has_the_radius_and_tilt() {
         // The angle to the reversed beam is the tilt, towards the
         // side the head turns to: the cross product of reversed beam
         // and offset is sin(tilt) * radius.
-        near((-dx * off[0] - dy * off[1]) / 0.020, 7.0_f64.to_radians().cos());
-        near((-dx * off[1] + dy * off[0]) / 0.020, 7.0_f64.to_radians().sin());
+        near(
+            (-dx * off[0] - dy * off[1]) / 0.020,
+            7.0_f64.to_radians().cos(),
+        );
+        near(
+            (-dx * off[1] + dy * off[0]) / 0.020,
+            7.0_f64.to_radians().sin(),
+        );
     }
     assert_eq!(with_sector([0.0, 0.5]).lens_offset(1.0), [0.0, 0.0]);
 }
@@ -499,12 +625,19 @@ fn the_lens_offset_has_the_radius_and_tilt() {
 #[test]
 fn a_lidar_ray_is_what_the_public_geometry_gives() {
     let s50 = crate::description::s50().scanner();
-    let sensor = Sensor { range_min: 0.0, ..s50 };
+    let sensor = Sensor {
+        range_min: 0.0,
+        ..s50
+    };
     let map = scene().with_sensor(sensor);
     let mut naive_worst = 0.0_f64;
     for rpm in [300.0, 150.0] {
         let mut map = map.clone();
-        map.set_table(Table { driven: true, rpm, start: None });
+        map.set_table(Table {
+            driven: true,
+            rpm,
+            start: None,
+        });
         let spin = rpm * TAU / 60.0;
         for pose in [[2.25, 1.5, 0.37], [2.2, 1.45, 0.3 - TAU], [1.1, 1.9, 2.9]] {
             for bin in TEST_BINS {
@@ -515,7 +648,10 @@ fn a_lidar_ray_is_what_the_public_geometry_gives() {
                 let origin = [pose[0] + off[0], pose[1] + off[1]];
                 assert_eq!(ray.origin, [origin[0], origin[1], 0.0], "bin {bin}");
                 let (extent, hit) = map.cast(origin, [dx, dy]);
-                assert_eq!(ray.end, [origin[0] + dx * extent, origin[1] + dy * extent, 0.0]);
+                assert_eq!(
+                    ray.end,
+                    [origin[0] + dx * extent, origin[1] + dy * extent, 0.0]
+                );
                 assert_eq!(hit && extent >= sensor.range_min, ray.distance != 0.0);
                 let naive = pose[2] + sensor.beam_angle(bin, spin);
                 naive_worst = naive_worst.max((naive - angle).abs());
@@ -531,16 +667,30 @@ fn a_lidar_ray_is_what_the_public_geometry_gives() {
 /// the world origin at map (1, 2.5) heading +X.
 fn walled(mesh: bool) -> Lidar {
     use crate::scene::mesh::{tests::patch, MeshScene};
-    let grid: String = (0..20).flat_map(|_| (0..20).map(|i| if i >= 16 { '#' } else { '.' })).collect();
+    let grid: String = (0..20)
+        .flat_map(|_| (0..20).map(|i| if i >= 16 { '#' } else { '.' }))
+        .collect();
     let map = Lidar::new(20, 20, 0.25, &grid, [1.0, 2.5, 0.0], 0, [0.0; 3]).unwrap();
     let s50 = crate::description::s50().scanner();
-    let map = map.with_sensor(Sensor { range_min: 0.0, ..s50 });
+    let map = map.with_sensor(Sensor {
+        range_min: 0.0,
+        ..s50
+    });
     if !mesh {
         return map;
     }
     let floor = patch(&crate::scene::mesh::tests::square(5., 0.));
-    let wall = patch(&[[4., 0., 0., 4., 5., 0., 4., 5., 1.], [4., 0., 0., 4., 5., 1., 4., 0., 1.]]);
-    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, Some(wall), None))), relief: None, regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() };
+    let wall = patch(&[
+        [4., 0., 0., 4., 5., 0., 4., 5., 1.],
+        [4., 0., 0., 4., 5., 1., 4., 0., 1.],
+    ]);
+    let ground = Ground {
+        mesh: Some(Arc::new(MeshScene::new(floor, Some(wall), None))),
+        relief: None,
+        regions: Vec::new(),
+        glass: Vec::new(),
+        finishes: Vec::new(),
+    };
     map.attach_ground(Some(Arc::new(ground))).unwrap()
 }
 
@@ -587,24 +737,49 @@ fn dock_ir_stops_at_grid_and_mesh_walls_independently_of_the_scanner() {
 fn a_level_body_casts_the_grid_rays_beam_into_the_mesh() {
     let grid = walled(false);
     let mesh = walled(true);
-    let at = Placement { axle: [0.0; 3], scanner: [0.031, 0.0, 0.0], scanner_z: 0.088, tilt: [0.0; 2] };
+    let at = Placement {
+        axle: [0.0; 3],
+        scanner: [0.031, 0.0, 0.0],
+        scanner_z: 0.088,
+        tilt: [0.0; 2],
+    };
     let scanner = map_pose([1.0, 2.5, 0.0], at.scanner);
     let mut walls = 0;
     for bin in 0..360 {
         let a = grid.ray(7, bin, scanner);
         let b = mesh.ray_3d(7, bin, scanner, &at);
-        assert_eq!((a.tick, a.bin, [a.origin[0], a.origin[1], 0.088]), (b.tick, b.bin, b.origin), "bin {bin}");
+        assert_eq!(
+            (a.tick, a.bin, [a.origin[0], a.origin[1], 0.088]),
+            (b.tick, b.bin, b.origin),
+            "bin {bin}"
+        );
         // The same plan direction, bit for bit.
-        let (dy, dx) = mesh.sensor.beam_angle_at(scanner[2], bin, mesh.spin()).sin_cos();
-        let extent = if b.distance == 0.0 { mesh.sensor.range } else { b.distance };
-        assert_eq!(b.end, [b.origin[0] + dx * extent, b.origin[1] + dy * extent, 0.088], "bin {bin}");
+        let (dy, dx) = mesh
+            .sensor
+            .beam_angle_at(scanner[2], bin, mesh.spin())
+            .sin_cos();
+        let extent = if b.distance == 0.0 {
+            mesh.sensor.range
+        } else {
+            b.distance
+        };
+        assert_eq!(
+            b.end,
+            [b.origin[0] + dx * extent, b.origin[1] + dy * extent, 0.088],
+            "bin {bin}"
+        );
         let t = (4.0 - b.origin[0]) / dx;
         if dx > 0.2 && t <= mesh.sensor.range && (0.0..=5.0).contains(&(b.origin[1] + dy * t)) {
             // Both see the wall at x = 4 m; the level beam never meets
             // the floor.
             walls += 1;
             near(b.distance, (4.0 - b.origin[0]) / dx);
-            assert!((a.distance - b.distance).abs() < 1e-9, "bin {bin}: {} vs {}", a.distance, b.distance);
+            assert!(
+                (a.distance - b.distance).abs() < 1e-9,
+                "bin {bin}: {} vs {}",
+                a.distance,
+                b.distance
+            );
         } else if dx < -0.2 {
             // Open to the west in the mesh: no return within range.
             assert_eq!(b.distance, 0.0);
@@ -618,7 +793,12 @@ fn a_level_body_casts_the_grid_rays_beam_into_the_mesh() {
 fn a_tilted_body_carries_lens_and_beam_with_it() {
     let mesh = walled(true);
     let (roll, pitch) = (2.0_f64.to_radians(), 3.0_f64.to_radians());
-    let at = Placement { axle: [0.0; 3], scanner: [0.031, 0.0, 0.0], scanner_z: 0.088, tilt: [roll, pitch] };
+    let at = Placement {
+        axle: [0.0; 3],
+        scanner: [0.031, 0.0, 0.0],
+        scanner_z: 0.088,
+        tilt: [roll, pitch],
+    };
     let scanner = map_pose([1.0, 2.5, 0.0], at.scanner);
     // Rz(yaw) Ry(pitch) Rx(roll), as a matrix.
     let yaw = scanner[2];
@@ -643,20 +823,37 @@ fn a_tilted_body_carries_lens_and_beam_with_it() {
         let lens = body(mesh.sensor.lens_offset(angle));
         let d = body([dx, dy]);
         let o = [scanner[0] + lens[0], scanner[1] + lens[1], 0.088 + lens[2]];
-        assert!((ray.origin[0] - o[0]).abs() < 1e-12 && (ray.origin[1] - o[1]).abs() < 1e-12, "bin {bin}");
+        assert!(
+            (ray.origin[0] - o[0]).abs() < 1e-12 && (ray.origin[1] - o[1]).abs() < 1e-12,
+            "bin {bin}"
+        );
         // The floor is the 5 m square.
         let to_floor = match -o[2] / d[2] {
-            t if d[2] < 0.0 && (0.0..=5.0).contains(&(o[0] + d[0] * t)) && (0.0..=5.0).contains(&(o[1] + d[1] * t)) => t,
+            t if d[2] < 0.0
+                && (0.0..=5.0).contains(&(o[0] + d[0] * t))
+                && (0.0..=5.0).contains(&(o[1] + d[1] * t)) =>
+            {
+                t
+            }
             _ => f64::INFINITY,
         };
         // The wall stands from y = 0 to 5 m, 1 m high.
         let to_wall = match (4.0 - o[0]) / d[0] {
-            t if d[0] > 0.0 && (0.0..=5.0).contains(&(o[1] + d[1] * t)) && (0.0..=1.0).contains(&(o[2] + d[2] * t)) => t,
+            t if d[0] > 0.0
+                && (0.0..=5.0).contains(&(o[1] + d[1] * t))
+                && (0.0..=1.0).contains(&(o[2] + d[2] * t)) =>
+            {
+                t
+            }
             _ => f64::INFINITY,
         };
         let expected = to_floor.min(to_wall);
         if expected <= mesh.sensor.range {
-            assert!((ray.distance - expected).abs() < 1e-9, "bin {bin}: {} vs {expected}", ray.distance);
+            assert!(
+                (ray.distance - expected).abs() < 1e-9,
+                "bin {bin}: {} vs {expected}",
+                ray.distance
+            );
             near(ray.end[0], o[0] + d[0] * expected);
             floor_hits += usize::from(to_floor < to_wall);
         } else {
@@ -668,9 +865,16 @@ fn a_tilted_body_carries_lens_and_beam_with_it() {
 }
 
 // Load through the same file path as the bench and native scenes.
-fn soft_scene(grid: &str, body: &str, layers: Option<&str>, relief: Option<&str>) -> Result<Lidar, Error> {
+fn soft_scene(
+    grid: &str,
+    body: &str,
+    layers: Option<&str>,
+    relief: Option<&str>,
+) -> Result<Lidar, Error> {
     let dir = std::env::temp_dir().join(format!(
-        "soft-scene-{}-{:?}", std::process::id(), std::thread::current().id()
+        "soft-scene-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let write = |name, text| {
@@ -681,13 +885,25 @@ fn soft_scene(grid: &str, body: &str, layers: Option<&str>, relief: Option<&str>
     let spec = GroundSpec {
         soft: Some(write("objects.xml", format!("<soft>{body}</soft>"))),
         mesh: layers.map(|faces| write("room.mesh", format!("mesh1 3 3 1 {grid}\n{faces}"))),
-        surface: relief.map(|strips| write("floor.xml", format!(r#"<surface width="3" height="3" cell="1">{strips}</surface>"#))),
+        surface: relief.map(|strips| {
+            write(
+                "floor.xml",
+                format!(r#"<surface width="3" height="3" cell="1">{strips}</surface>"#),
+            )
+        }),
         ..Default::default()
     };
-    let result = Lidar::new(3, 3, 1., grid, [0.5, 0.5, 0.7], 0, [0.; 3]).unwrap().with_ground(&spec);
+    let result = Lidar::new(3, 3, 1., grid, [0.5, 0.5, 0.7], 0, [0.; 3])
+        .unwrap()
+        .with_ground(&spec);
     std::fs::remove_dir_all(dir).unwrap();
     if let Err(message) = &result {
-        assert!(message.to_string().contains("objects.xml") && message.to_string().contains("upholstery") && message.to_string().contains("overlap"), "{message}");
+        assert!(
+            message.to_string().contains("objects.xml")
+                && message.to_string().contains("upholstery")
+                && message.to_string().contains("overlap"),
+            "{message}"
+        );
     }
     result
 }
@@ -715,7 +931,9 @@ fn soft_furniture_checks_solids_in_rotated_grid_relief() {
         r#"<skirting x="1" y="1.5" x2="2" y2="1.5" width=".02" height=".02" friction=".4"/>"#,
         r#"<threshold x="1" y="1.5" x2="2" y2="1.5" width=".04" height=".02" bevel=".01" friction=".4"/>"#,
     ] {
-        let error = soft_scene(".........", PAD, None, Some(element)).err().unwrap();
+        let error = soft_scene(".........", PAD, None, Some(element))
+            .err()
+            .unwrap();
         let kind = element[1..].split_whitespace().next().unwrap();
         assert!(error.to_string().contains(kind), "{error}");
     }
@@ -726,7 +944,8 @@ fn soft_furniture_checks_all_three_mesh_layers_and_allows_tangency() {
     let base = "2\n0 0 0 3 0 0 3 3 0\n0 0 0 3 3 0 0 3 0";
     let wall = "1\n1.5 0 0 1.5 3 0 1.5 1.5 1";
     for layers in [
-        format!("{base}\n{wall}\n0"), format!("{base}\n0\n{wall}"),
+        format!("{base}\n{wall}\n0"),
+        format!("{base}\n0\n{wall}"),
         format!("3{}{}\n0\n0", &base[1..], &wall[1..]),
     ] {
         assert!(soft_scene(".........", PAD, Some(&layers), None).is_err());
@@ -739,14 +958,23 @@ fn soft_furniture_checks_all_three_mesh_layers_and_allows_tangency() {
 fn soft_furniture_inside_a_closed_mesh_solid_is_rejected_even_without_crossing_a_face() {
     use rapier3d_f64::prelude::{Cuboid, Vector};
     let (points, faces) = Cuboid::new(Vector::splat(1.)).to_trimesh();
-    let triangles: Vec<_> = faces.iter().map(|f| {
-        f.iter().flat_map(|&i| (points[i as usize] + Vector::new(1.5, 1.5, 0.2)).to_array())
-            .map(|x| x.to_string()).collect::<Vec<_>>().join(" ")
-    }).collect();
-    let layer = |n: usize| format!(
-        "2\n0 0 0 3 0 0 3 3 0\n0 0 0 3 3 0 0 3 0\n{}\n{}\n0 0 0 0 2 0 0 1 1\n0",
-        n + 1, triangles[..n].join("\n")
-    );
+    let triangles: Vec<_> = faces
+        .iter()
+        .map(|f| {
+            f.iter()
+                .flat_map(|&i| (points[i as usize] + Vector::new(1.5, 1.5, 0.2)).to_array())
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    let layer = |n: usize| {
+        format!(
+            "2\n0 0 0 3 0 0 3 3 0\n0 0 0 3 3 0 0 3 0\n{}\n{}\n0 0 0 0 2 0 0 1 1\n0",
+            n + 1,
+            triangles[..n].join("\n")
+        )
+    };
     // A separate open triangle shares the layer. The hollow box with
     // a missing face is an open surface, the complete one is solid.
     assert!(soft_scene(".........", PAD, Some(&layer(10)), None).is_ok());
@@ -759,29 +987,59 @@ fn placement_in_a_mesh_scene_needs_floor_and_room_for_the_body() {
     let floor = patch(&crate::scene::mesh::tests::square(5., 0.));
     // A 2 cm bar across x = 2 m, under the shell's 15 mm clearance plus
     // a few millimetres.
-    let bar = patch(&[[2., 0., 0.02, 2.02, 0., 0.02, 2.02, 5., 0.02], [2., 0., 0.02, 2.02, 5., 0.02, 2., 5., 0.02]]);
-    let ground = Ground { mesh: Some(Arc::new(MeshScene::new(floor, None, Some(bar)))), relief: None, regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() };
+    let bar = patch(&[
+        [2., 0., 0.02, 2.02, 0., 0.02, 2.02, 5., 0.02],
+        [2., 0., 0.02, 2.02, 5., 0.02, 2., 5., 0.02],
+    ]);
+    let ground = Ground {
+        mesh: Some(Arc::new(MeshScene::new(floor, None, Some(bar)))),
+        relief: None,
+        regions: Vec::new(),
+        glass: Vec::new(),
+        finishes: Vec::new(),
+    };
     let map = Lidar::new(20, 20, 0.25, &".".repeat(400), [1.0, 2.5, 0.0], 0, [0.0; 3])
         .unwrap()
         .attach_ground(Some(Arc::new(ground)))
         .unwrap();
     let band = body_band(&crate::description::s50().model);
-    assert!(band[0] > 0.0 && band[0] < 0.02 && band[1] > 0.08, "{band:?}");
+    assert!(
+        band[0] > 0.0 && band[0] < 0.02 && band[1] > 0.08,
+        "{band:?}"
+    );
     assert!(map.can_place([0.0; 3], 0.1765));
     assert!(!map.can_place([0.9, 0.0, 0.0], 0.1765));
     assert!(map.can_place([0.6, 0.0, 0.0], 0.1765));
     // Off the mesh's floor.
     assert!(!map.can_place([-1.5, 0.0, 0.0], 0.1765));
     // The robot must stand on the mesh's floor to attach it.
-    let away = Lidar::new(20, 20, 0.25, &".".repeat(400), [1.0, 2.5, 0.0], 0, [-1.5, 0.0, 0.0]).unwrap();
+    let away = Lidar::new(
+        20,
+        20,
+        0.25,
+        &".".repeat(400),
+        [1.0, 2.5, 0.0],
+        0,
+        [-1.5, 0.0, 0.0],
+    )
+    .unwrap();
     let ground = Ground {
-        mesh: Some(Arc::new(MeshScene::new(patch(&crate::scene::mesh::tests::square(5., 0.)), None, None))),
+        mesh: Some(Arc::new(MeshScene::new(
+            patch(&crate::scene::mesh::tests::square(5., 0.)),
+            None,
+            None,
+        ))),
         relief: None,
         regions: Vec::new(),
         glass: Vec::new(),
         finishes: Vec::new(),
     };
-    assert!(away.attach_ground(Some(Arc::new(ground))).err().unwrap().to_string().contains("no floor under the robot"));
+    assert!(away
+        .attach_ground(Some(Arc::new(ground)))
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("no floor under the robot"));
 }
 
 #[test]
@@ -796,7 +1054,15 @@ fn skirting_changes_placement_but_not_the_laser_return() {
           <skirting x="2.994" y="1" x2="2.994" y2="3" height=".06" width=".012" friction=".4"/>
         </surface>"#;
     let relief = crate::scene::floor_relief::Surface::parse(xml, 4, 4, 1., &grid, start).unwrap();
-    let scan = scan.attach_ground(Some(Arc::new(Ground { mesh: None, relief: Some(Arc::new(relief)), regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() }))).unwrap();
+    let scan = scan
+        .attach_ground(Some(Arc::new(Ground {
+            mesh: None,
+            relief: Some(Arc::new(relief)),
+            regions: Vec::new(),
+            glass: Vec::new(),
+            finishes: Vec::new(),
+        })))
+        .unwrap();
     assert_eq!(scan.cast([1., 2.], [1., 0.]), ray);
     assert!(!scan.ir_clear(0, [0., 0., 0.05], [0., -1.995, 0.05]));
     assert!(scan.ir_clear(0, [0., 0., 0.08], [0., -1.995, 0.08]));
@@ -807,14 +1073,24 @@ fn skirting_changes_placement_but_not_the_laser_return() {
 #[test]
 fn a_ray_carries_the_height_of_its_lens_and_of_where_it_ends() {
     // A plain grid's beam is level at the lens's height.
-    let at = Placement { scanner_z: 0.088, ..Placement::level([0.0; 3], 0.031) };
+    let at = Placement {
+        scanner_z: 0.088,
+        ..Placement::level([0.0; 3], 0.031)
+    };
     let ray = walled(false).sample(0, 0, [1.0, 2.5, DEFAULT_PHASE], &at);
     assert_eq!((ray.origin[2], ray.end[2]), (0.088, 0.088));
     // Nose down by 5 degrees over a mesh, the beam ahead meets the floor.
-    let at = Placement { tilt: [0.0, 5.0_f64.to_radians()], ..at };
+    let at = Placement {
+        tilt: [0.0, 5.0_f64.to_radians()],
+        ..at
+    };
     // Bin 262 points within half a degree of the heading.
     let ray = walled(true).sample(0, 262, [1.0, 2.5, 0.0], &at);
-    assert!(ray.origin[2] < 0.092 && ray.origin[2] > 0.084, "{:?}", ray.origin);
+    assert!(
+        ray.origin[2] < 0.092 && ray.origin[2] > 0.084,
+        "{:?}",
+        ray.origin
+    );
     near(ray.end[2], 0.0);
     assert!(ray.distance > 0.9 && ray.distance < 1.1, "{}", ray.distance);
 }
@@ -822,12 +1098,18 @@ fn a_ray_carries_the_height_of_its_lens_and_of_where_it_ends() {
 /// Twenty turns at rest in a square room, noise as `noise` says.
 fn at_rest(noise: RangeNoise, seed: u64) -> Vec<Vec<f64>> {
     let robot = crate::description::s50();
-    let sensor = Sensor { noise, beam: None, ..robot.scanner() };
+    let sensor = Sensor {
+        noise,
+        beam: None,
+        ..robot.scanner()
+    };
     let mut scan = enclosed(robot, 0.0).with_sensor(sensor);
     scan.reseed(seed);
     scan.advance(sensor.due(20 * sensor.bins), still([0.0; 3]));
     let (_, rows) = scan.take_delta();
-    rows.chunks(sensor.bins as usize).map(|turn| turn.iter().map(|r| r.distance).collect()).collect()
+    rows.chunks(sensor.bins as usize)
+        .map(|turn| turn.iter().map(|r| r.distance).collect())
+        .collect()
 }
 
 fn deviation(values: &[f64]) -> f64 {
@@ -839,19 +1121,36 @@ fn deviation(values: &[f64]) -> f64 {
 #[test]
 fn range_noise_grows_with_distance_and_has_a_ray_and_a_turn_part() {
     // Sizes large enough to measure in twenty turns.
-    let noise = RangeNoise { ray: [0.0, 0.001], turn: [0.0, 0.004] };
+    let noise = RangeNoise {
+        ray: [0.0, 0.001],
+        turn: [0.0, 0.004],
+    };
     let exact = at_rest(RangeNoise::default(), 0);
-    assert!(exact.windows(2).all(|w| w[0] == w[1]), "no noise: every turn the same");
+    assert!(
+        exact.windows(2).all(|w| w[0] == w[1]),
+        "no noise: every turn the same"
+    );
     let noisy = at_rest(noise, 0);
     assert_eq!(noisy, at_rest(noise, 0), "the same seed, the same run");
     assert_ne!(noisy, at_rest(noise, 1));
     // The error over the distance, so that every bin has the same figures.
-    let errors: Vec<Vec<f64>> = noisy.iter().zip(&exact)
-        .map(|(turn, truth)| turn.iter().zip(truth).filter(|(_, t)| **t > 0.0).map(|(d, t)| (d - t) / t).collect())
+    let errors: Vec<Vec<f64>> = noisy
+        .iter()
+        .zip(&exact)
+        .map(|(turn, truth)| {
+            turn.iter()
+                .zip(truth)
+                .filter(|(_, t)| **t > 0.0)
+                .map(|(d, t)| (d - t) / t)
+                .collect()
+        })
         .collect();
     let within: f64 = errors.iter().map(|t| deviation(t)).sum::<f64>() / errors.len() as f64;
     assert!((within / 0.001 - 1.0).abs() < 0.1, "{within}");
-    let means: Vec<f64> = errors.iter().map(|t| t.iter().sum::<f64>() / t.len() as f64).collect();
+    let means: Vec<f64> = errors
+        .iter()
+        .map(|t| t.iter().sum::<f64>() / t.len() as f64)
+        .collect();
     let between = deviation(&means);
     assert!((0.0025..0.0060).contains(&between), "{between}");
 }
@@ -861,17 +1160,36 @@ fn a_k10_plus_at_rest_reads_a_wall_as_steadily_as_the_real_one() {
     // Measured on a real K10+ standing: neighbouring readings of a turn differ
     // by about 0.9 mm a metre, and a whole turn against the next by a quarter
     // of a millimetre a metre.
-    let robot = crate::description::resolve_value("switchbot_k10_plus").unwrap().robot;
+    let robot = crate::description::resolve_value("switchbot_k10_plus")
+        .unwrap()
+        .robot;
     let noise = robot.scanner().noise;
     let exact = at_rest(RangeNoise::default(), 0);
-    let errors: Vec<Vec<f64>> = at_rest(noise, 0).iter().zip(&exact)
-        .map(|(turn, truth)| turn.iter().zip(truth).filter(|(_, t)| **t > 0.0).map(|(d, t)| (d - t) / t).collect())
+    let errors: Vec<Vec<f64>> = at_rest(noise, 0)
+        .iter()
+        .zip(&exact)
+        .map(|(turn, truth)| {
+            turn.iter()
+                .zip(truth)
+                .filter(|(_, t)| **t > 0.0)
+                .map(|(d, t)| (d - t) / t)
+                .collect()
+        })
         .collect();
     let within: f64 = errors.iter().map(|t| deviation(t)).sum::<f64>() / errors.len() as f64;
-    let means: Vec<f64> = errors.iter().map(|t| t.iter().sum::<f64>() / t.len() as f64).collect();
+    let means: Vec<f64> = errors
+        .iter()
+        .map(|t| t.iter().sum::<f64>() / t.len() as f64)
+        .collect();
     let between = deviation(&means);
-    assert!((0.0007..0.0012).contains(&within), "within a turn: {within} of the distance");
-    assert!(between < 0.0005, "from turn to turn: {between} of the distance");
+    assert!(
+        (0.0007..0.0012).contains(&within),
+        "within a turn: {within} of the distance"
+    );
+    assert!(
+        between < 0.0005,
+        "from turn to turn: {between} of the distance"
+    );
 }
 
 #[test]
@@ -879,7 +1197,10 @@ fn a_beam_that_leaves_upwards_rises_with_its_distance() {
     for mesh in [false, true] {
         let mut map = walled(mesh);
         map.sensor.elevation = 0.02;
-        let at = Placement { scanner_z: 0.08, ..Placement::default() };
+        let at = Placement {
+            scanner_z: 0.08,
+            ..Placement::default()
+        };
         let ray = map.sample(0, 0, [1.0, 2.5, DEFAULT_PHASE], &at);
         assert!(ray.distance > 2.5, "{mesh}: {}", ray.distance);
         near(ray.end[2] - ray.origin[2], ray.distance * 0.02f64.sin());
@@ -893,11 +1214,22 @@ fn a_k10_plus_meets_a_water_station_up_close_and_looks_over_it_from_afar() {
     // On a real K10+ the 99 mm water station of another robot is met up to
     // about 0.9 m and passed over beyond, the scanner's plane 83 mm up.
     use crate::scene::mesh::{tests::patch, tests::square, MeshScene};
-    let robot = crate::description::resolve_value("switchbot_k10_plus").unwrap().robot;
-    let upright = |x: f64, h: f64| [[x, 0., 0., x, 5., 0., x, 5., h], [x, 0., 0., x, 5., h, x, 0., h]];
+    let robot = crate::description::resolve_value("switchbot_k10_plus")
+        .unwrap()
+        .robot;
+    let upright = |x: f64, h: f64| {
+        [
+            [x, 0., 0., x, 5., 0., x, 5., h],
+            [x, 0., 0., x, 5., h, x, 0., h],
+        ]
+    };
     let faces = [upright(3.0, 0.099), upright(4.0, 0.5)].concat();
     let ground = Ground {
-        mesh: Some(Arc::new(MeshScene::new(patch(&square(5., 0.)), Some(patch(&faces)), None))),
+        mesh: Some(Arc::new(MeshScene::new(
+            patch(&square(5., 0.)),
+            Some(patch(&faces)),
+            None,
+        ))),
         relief: None,
         regions: Vec::new(),
         glass: Vec::new(),
@@ -911,13 +1243,20 @@ fn a_k10_plus_meets_a_water_station_up_close_and_looks_over_it_from_afar() {
     let sensor = robot.scanner();
     let bin = (0..sensor.bins).find(|&b| !scan.blocked(b)).unwrap();
     let yaw = -sensor.beam_angle_at(0.0, bin, sensor.hz * TAU);
-    let at = Placement { scanner_z: 0.083, ..Placement::default() };
+    let at = Placement {
+        scanner_z: 0.083,
+        ..Placement::default()
+    };
     // From this far before the station.
     let read = |far: f64| scan.sample(0, bin, [3.0 - far, 2.5, yaw], &at).distance;
     for far in [0.3, 0.6, 0.8] {
         assert!((read(far) - far).abs() < 0.05, "{far} m: {}", read(far));
     }
     for far in [1.1, 1.5, 2.0] {
-        assert!((read(far) - far - 1.0).abs() < 0.05, "{far} m: {}", read(far));
+        assert!(
+            (read(far) - far - 1.0).abs() < 0.05,
+            "{far} m: {}",
+            read(far)
+        );
     }
 }

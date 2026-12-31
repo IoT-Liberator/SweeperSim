@@ -40,13 +40,13 @@ use rapier3d_f64::parry::shape::Shape as Geometry;
 use rapier3d_f64::prelude::*;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-mod contact_rules;
 mod assembly;
-mod scene_colliders;
-mod drive_motor;
-mod step;
+mod contact_rules;
 mod contacts;
+mod drive_motor;
 mod interventions;
+mod scene_colliders;
+mod step;
 #[cfg(test)]
 use assembly::{free_axis, pose};
 use contact_rules::*;
@@ -316,8 +316,6 @@ fn array(v: Vector) -> [f64; 3] {
 }
 
 impl Dynamics {
-
-
     pub fn state(&self) -> &State {
         &self.state
     }
@@ -402,19 +400,32 @@ impl Dynamics {
             .chain(&self.ramps)
             .filter_map(|&handle| {
                 let collider = &self.colliders[handle];
-                if !(collider.active_hooks().contains(ActiveHooks::MODIFY_SOLVER_CONTACTS) && direction.z < 0.0) {
-                    return collider.shape().cast_ray(collider.position(), &ray, max, true);
+                if !(collider
+                    .active_hooks()
+                    .contains(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+                    && direction.z < 0.0)
+                {
+                    return collider
+                        .shape()
+                        .cast_ray(collider.position(), &ray, max, true);
                 }
                 let surface = self.hooks.surface.as_ref()?;
                 let mut distance;
                 if collider.shape().as_cuboid().is_some() {
-                    distance = collider.shape().cast_ray(collider.position(), &ray, max, true)?;
+                    distance = collider
+                        .shape()
+                        .cast_ray(collider.position(), &ray, max, true)?;
                     for _ in 0..3 {
                         let p = ray.origin + direction * distance;
                         distance = (surface.profile(p.x, p.y)[0] - origin[2]) / direction.z;
                     }
                 } else {
-                    let hit = collider.shape().cast_ray_and_get_normal(collider.position(), &ray, max, true)?;
+                    let hit = collider.shape().cast_ray_and_get_normal(
+                        collider.position(),
+                        &ray,
+                        max,
+                        true,
+                    )?;
                     distance = hit.time_of_impact;
                     let n = hit.normal;
                     if n.z < crate::scene::floor_relief::LEVEL {
@@ -424,7 +435,9 @@ impl Dynamics {
                     let grade = [-n.x / n.z, -n.y / n.z];
                     for _ in 0..3 {
                         let p = ray.origin + direction * distance;
-                        let face = at.z - self.hooks.shift + grade[0] * (p.x - at.x) + grade[1] * (p.y - at.y);
+                        let face = at.z - self.hooks.shift
+                            + grade[0] * (p.x - at.x)
+                            + grade[1] * (p.y - at.y);
                         distance = (face + surface.profile(p.x, p.y)[0] - origin[2]) / direction.z;
                     }
                 }
@@ -442,7 +455,9 @@ impl Dynamics {
             .iter()
             .map(|&handle| {
                 let collider = &self.colliders[handle];
-                collider.shape().distance_to_point(collider.position(), Vector::from(at), true)
+                collider
+                    .shape()
+                    .distance_to_point(collider.position(), Vector::from(at), true)
             })
             .fold(f64::INFINITY, f64::min)
     }
@@ -464,12 +479,9 @@ impl Dynamics {
         };
         (joint.coords()[axis], multibody.joint_velocity(link)[0])
     }
-
 }
 
 impl Dynamics {
-
-
     /// Height of the model frame.
     pub(crate) fn height(&self) -> f64 {
         self.frame().translation.z
@@ -531,7 +543,10 @@ impl Dynamics {
             assert_eq!(a.position(), b.position());
             assert_eq!(a.position_wrt_parent(), b.position_wrt_parent());
             assert_eq!(a.shape().shape_type(), b.shape().shape_type());
-            assert_eq!(a.shape().compute_local_aabb(), b.shape().compute_local_aabb());
+            assert_eq!(
+                a.shape().compute_local_aabb(),
+                b.shape().compute_local_aabb()
+            );
             assert_eq!(a.friction(), b.friction());
             assert_eq!(a.friction_combine_rule(), b.friction_combine_rule());
             assert_eq!(a.collision_groups(), b.collision_groups());

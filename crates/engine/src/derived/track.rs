@@ -25,7 +25,14 @@ pub struct Travel {
 
 impl Travel {
     pub fn from(start: [f64; 3]) -> Self {
-        Self { last: (0.0, start[0], start[1]), distance_m: 0.0, speed_m_s: 0.0, top_speed_m_s: 0.0, stationary_s: 0.0, duty_seconds: 0.0 }
+        Self {
+            last: (0.0, start[0], start[1]),
+            distance_m: 0.0,
+            speed_m_s: 0.0,
+            top_speed_m_s: 0.0,
+            stationary_s: 0.0,
+            duty_seconds: 0.0,
+        }
     }
 
     /// The robot is put at `(x, y)`, which it did not drive to.
@@ -86,15 +93,22 @@ mod tests {
         let mut travel = Travel::from([1.0, 1.0, 0.0]);
         travel.to(1000.0, 1.3, 1.4, Some([0.5, -0.5]));
         travel.to(3000.0, 1.3, 1.4, Some([0.0, 0.0]));
-        assert!((travel.distance_m - 0.5).abs() < 1e-12 && (travel.top_speed_m_s - 0.5).abs() < 1e-12);
-        assert!((travel.stationary_s - 2.0).abs() < 1e-12 && (travel.duty_seconds - 1.0).abs() < 1e-12);
+        assert!(
+            (travel.distance_m - 0.5).abs() < 1e-12 && (travel.top_speed_m_s - 0.5).abs() < 1e-12
+        );
+        assert!(
+            (travel.stationary_s - 2.0).abs() < 1e-12 && (travel.duty_seconds - 1.0).abs() < 1e-12
+        );
     }
 
     #[test]
     fn slip_counts_the_rows_in_which_a_wheel_slips() {
         let mut slip = Slip::default();
         for flags in [0, 1 << 2, 1 << 3, 1 << 4] {
-            slip.row(&PhysicsV1 { flags, ..PhysicsV1::default() });
+            slip.row(&PhysicsV1 {
+                flags,
+                ..PhysicsV1::default()
+            });
         }
         assert!((slip.seconds() - 0.005).abs() < 1e-12);
     }

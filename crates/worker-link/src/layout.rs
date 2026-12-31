@@ -98,7 +98,11 @@ impl Profile {
     }
 
     pub fn name(&self) -> &str {
-        let end = self.name.iter().position(|&b| b == 0).unwrap_or(self.name.len());
+        let end = self
+            .name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.name.len());
         std::str::from_utf8(&self.name[..end]).unwrap_or("?")
     }
 }
@@ -148,11 +152,17 @@ impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Magic(found) => write!(f, "bad magic {found:#018x}"),
-            Self::Abi { major, minor } => write!(f, "ABI {major}.{minor}, expected major {ABI_MAJOR}"),
-            Self::Size { declared, mapped } => write!(f, "segment declares {declared} bytes, {mapped} mapped"),
+            Self::Abi { major, minor } => {
+                write!(f, "ABI {major}.{minor}, expected major {ABI_MAJOR}")
+            }
+            Self::Size { declared, mapped } => {
+                write!(f, "segment declares {declared} bytes, {mapped} mapped")
+            }
             Self::Region(name) => write!(f, "region {name} is misplaced"),
             Self::Ring(error) => write!(f, "ring: {error}"),
-            Self::Session { expected, found } => write!(f, "session {found:#018x}, expected {expected:#018x}"),
+            Self::Session { expected, found } => {
+                write!(f, "session {found:#018x}, expected {expected:#018x}")
+            }
             Self::Profile(error) => write!(f, "profile: {error}"),
         }
     }
@@ -177,7 +187,9 @@ impl Layout {
         let mut at = HEADER_BYTES;
         let mut take = |size: u64, align: u64| -> Result<Span, LayoutError> {
             let offset = align_up(at, align).ok_or(LayoutError::Region("overflow"))?;
-            at = offset.checked_add(size).ok_or(LayoutError::Region("overflow"))?;
+            at = offset
+                .checked_add(size)
+                .ok_or(LayoutError::Region("overflow"))?;
             Ok(Span { offset, size })
         };
         let mailbox = take(size_of::<Mailbox>() as u64, LINE)?;
@@ -187,7 +199,17 @@ impl Layout {
         let rx_ring = take(ring::ring_bytes(rx_capacity) as u64, LINE)?;
         let ram = take(ram_size, RAM_ALIGN)?;
         let total_size = align_up(at, RAM_ALIGN).ok_or(LayoutError::Region("overflow"))?;
-        let layout = Self { mailbox, command, reply, tx_ring, rx_ring, ram, tx_capacity, rx_capacity, total_size };
+        let layout = Self {
+            mailbox,
+            command,
+            reply,
+            tx_ring,
+            rx_ring,
+            ram,
+            tx_capacity,
+            rx_capacity,
+            total_size,
+        };
         layout.check()?;
         Ok(layout)
     }
@@ -198,14 +220,28 @@ impl Layout {
             ("mailbox", self.mailbox, size_of::<Mailbox>() as u64, LINE),
             ("command", self.command, size_of::<Envelope>() as u64, LINE),
             ("reply", self.reply, size_of::<Envelope>() as u64, LINE),
-            ("tx_ring", self.tx_ring, ring::ring_bytes(self.tx_capacity) as u64, LINE),
-            ("rx_ring", self.rx_ring, ring::ring_bytes(self.rx_capacity) as u64, LINE),
+            (
+                "tx_ring",
+                self.tx_ring,
+                ring::ring_bytes(self.tx_capacity) as u64,
+                LINE,
+            ),
+            (
+                "rx_ring",
+                self.rx_ring,
+                ring::ring_bytes(self.rx_capacity) as u64,
+                LINE,
+            ),
             ("ram", self.ram, 4096, RAM_ALIGN),
         ];
         let mut floor = HEADER_BYTES;
         for (name, span, least, align) in regions {
             let end = span.end().ok_or(LayoutError::Region(name))?;
-            if span.offset < floor || span.offset % align != 0 || span.size < least || end > self.total_size {
+            if span.offset < floor
+                || span.offset % align != 0
+                || span.size < least
+                || end > self.total_size
+            {
                 return Err(LayoutError::Region(name));
             }
             floor = end;
@@ -285,13 +321,22 @@ impl Region {
     /// # Safety
     /// `base` must be page aligned, valid for `len` bytes, zeroed, and not
     /// yet visible to any other process.
-    pub unsafe fn initialize(base: *mut u8, len: usize, init: &HeaderInit) -> Result<Self, LayoutError> {
+    pub unsafe fn initialize(
+        base: *mut u8,
+        len: usize,
+        init: &HeaderInit,
+    ) -> Result<Self, LayoutError> {
         init.layout.check()?;
         if init.layout.total_size > len as u64 {
-            return Err(LayoutError::Size { declared: init.layout.total_size, mapped: len as u64 });
+            return Err(LayoutError::Size {
+                declared: init.layout.total_size,
+                mapped: len as u64,
+            });
         }
         if init.profile.ram_size != init.layout.ram.size {
-            return Err(LayoutError::Profile("RAM size differs from the layout".into()));
+            return Err(LayoutError::Profile(
+                "RAM size differs from the layout".into(),
+            ));
         }
         // SAFETY: `check` put every region inside `total_size`, which is at most `len`; the caller
         // vouches for `base`.
@@ -315,10 +360,18 @@ impl Region {
                 startup_error: UnsafeCell::new([0; 256]),
             });
             let layout = init.layout;
-            RingPtr::format(base.add(layout.tx_ring.offset as usize), layout.tx_ring.size as usize, layout.tx_capacity)
-                .map_err(|e| LayoutError::Ring(e.to_string()))?;
-            RingPtr::format(base.add(layout.rx_ring.offset as usize), layout.rx_ring.size as usize, layout.rx_capacity)
-                .map_err(|e| LayoutError::Ring(e.to_string()))?;
+            RingPtr::format(
+                base.add(layout.tx_ring.offset as usize),
+                layout.tx_ring.size as usize,
+                layout.tx_capacity,
+            )
+            .map_err(|e| LayoutError::Ring(e.to_string()))?;
+            RingPtr::format(
+                base.add(layout.rx_ring.offset as usize),
+                layout.rx_ring.size as usize,
+                layout.rx_capacity,
+            )
+            .map_err(|e| LayoutError::Ring(e.to_string()))?;
             Self::open(base, len)
         }
     }
@@ -330,7 +383,10 @@ impl Region {
     /// and anything made from it are used.
     pub unsafe fn open(base: *mut u8, len: usize) -> Result<Self, LayoutError> {
         if (len as u64) < HEADER_BYTES || base as usize % 4096 != 0 {
-            return Err(LayoutError::Size { declared: HEADER_BYTES, mapped: len as u64 });
+            return Err(LayoutError::Size {
+                declared: HEADER_BYTES,
+                mapped: len as u64,
+            });
         }
         // SAFETY: `base` is page aligned and at least a header long (checked); any bytes are a
         // valid `Header`.
@@ -339,10 +395,15 @@ impl Region {
             return Err(LayoutError::Magic(header.magic));
         }
         if header.abi_major != ABI_MAJOR {
-            return Err(LayoutError::Abi { major: header.abi_major, minor: header.abi_minor });
+            return Err(LayoutError::Abi {
+                major: header.abi_major,
+                minor: header.abi_minor,
+            });
         }
         // The header fits its reserved page; the mailbox may start right after.
-        if (header.header_size as usize) < size_of::<Header>() || u64::from(header.header_size) > HEADER_BYTES {
+        if (header.header_size as usize) < size_of::<Header>()
+            || u64::from(header.header_size) > HEADER_BYTES
+        {
             return Err(LayoutError::Region("header"));
         }
         let layout = header.layout;
@@ -350,12 +411,21 @@ impl Region {
         // The system may round the object up to its page size (16 KiB on
         // Apple silicon), never down.
         if layout.total_size > len as u64 || len as u64 - layout.total_size >= RAM_ALIGN {
-            return Err(LayoutError::Size { declared: layout.total_size, mapped: len as u64 });
+            return Err(LayoutError::Size {
+                declared: layout.total_size,
+                mapped: len as u64,
+            });
         }
         if header.profile.ram_size != layout.ram.size {
-            return Err(LayoutError::Profile("RAM size differs from the layout".into()));
+            return Err(LayoutError::Profile(
+                "RAM size differs from the layout".into(),
+            ));
         }
-        let region = Self { base, len: len as u64, layout };
+        let region = Self {
+            base,
+            len: len as u64,
+            layout,
+        };
         // The rings must declare the capacities of the layout.
         region.ring_at(layout.tx_ring, layout.tx_capacity)?;
         region.ring_at(layout.rx_ring, layout.rx_capacity)?;
@@ -371,7 +441,8 @@ impl Region {
     fn ring_at(&self, span: Span, capacity: u32) -> Result<RingPtr, LayoutError> {
         // SAFETY: a checked, 64-byte aligned span of `span.size` bytes, mapped as `open`'s caller
         // promised.
-        unsafe { RingPtr::attach(self.at(span), span.size as usize, capacity) }.map_err(|e| LayoutError::Ring(e.to_string()))
+        unsafe { RingPtr::attach(self.at(span), span.size as usize, capacity) }
+            .map_err(|e| LayoutError::Ring(e.to_string()))
     }
 
     pub fn header(&self) -> &Header {
@@ -402,11 +473,13 @@ impl Region {
     }
 
     pub fn tx_ring(&self) -> RingPtr {
-        self.ring_at(self.layout.tx_ring, self.layout.tx_capacity).expect("checked when opened")
+        self.ring_at(self.layout.tx_ring, self.layout.tx_capacity)
+            .expect("checked when opened")
     }
 
     pub fn rx_ring(&self) -> RingPtr {
-        self.ring_at(self.layout.rx_ring, self.layout.rx_capacity).expect("checked when opened")
+        self.ring_at(self.layout.rx_ring, self.layout.rx_capacity)
+            .expect("checked when opened")
     }
 
     /// First byte of guest RAM.
@@ -457,7 +530,10 @@ mod tests {
             session_id: 0x1234,
             host_pid: 1,
             host_caps: 0,
-            profile: Profile { ram_size: ram, ..Profile::allwinner_r16() },
+            profile: Profile {
+                ram_size: ram,
+                ..Profile::allwinner_r16()
+            },
             layout,
         };
         // SAFETY: a fresh anonymous mapping of `len` bytes, page aligned and zeroed.
@@ -487,22 +563,40 @@ mod tests {
         let reopened = unsafe { Region::open(map.as_ptr(), map.len()) }.unwrap();
         assert_eq!(reopened.layout(), region.layout());
         // SAFETY: `map` is mapped for the whole test.
-        assert!(matches!(unsafe { Region::open(map.as_ptr(), map.len() - 4096) }, Err(LayoutError::Size { .. })));
+        assert!(matches!(
+            unsafe { Region::open(map.as_ptr(), map.len() - 4096) },
+            Err(LayoutError::Size { .. })
+        ));
         // SAFETY: `map` starts with the header just written, and no reference to it is live.
         unsafe {
             let header = map.as_ptr().cast::<Header>();
             (*header).abi_major = ABI_MAJOR + 1;
-            assert!(matches!(Region::open(map.as_ptr(), map.len()), Err(LayoutError::Abi { .. })));
+            assert!(matches!(
+                Region::open(map.as_ptr(), map.len()),
+                Err(LayoutError::Abi { .. })
+            ));
             (*header).abi_major = ABI_MAJOR;
             (*header).header_size = HEADER_BYTES as u32 + 1;
-            assert!(matches!(Region::open(map.as_ptr(), map.len()), Err(LayoutError::Region("header"))));
+            assert!(matches!(
+                Region::open(map.as_ptr(), map.len()),
+                Err(LayoutError::Region("header"))
+            ));
             (*header).header_size = 8;
-            assert!(matches!(Region::open(map.as_ptr(), map.len()), Err(LayoutError::Region("header"))));
+            assert!(matches!(
+                Region::open(map.as_ptr(), map.len()),
+                Err(LayoutError::Region("header"))
+            ));
             (*header).header_size = size_of::<Header>() as u32;
             (*header).layout.rx_ring.offset = (*header).layout.tx_ring.offset;
-            assert!(matches!(Region::open(map.as_ptr(), map.len()), Err(LayoutError::Region("rx_ring"))));
+            assert!(matches!(
+                Region::open(map.as_ptr(), map.len()),
+                Err(LayoutError::Region("rx_ring"))
+            ));
             (*header).magic = 0;
-            assert!(matches!(Region::open(map.as_ptr(), map.len()), Err(LayoutError::Magic(0))));
+            assert!(matches!(
+                Region::open(map.as_ptr(), map.len()),
+                Err(LayoutError::Magic(0))
+            ));
         }
     }
 

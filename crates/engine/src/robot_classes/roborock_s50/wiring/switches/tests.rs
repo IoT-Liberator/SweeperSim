@@ -10,7 +10,9 @@ fn revision_strap_drives_both_levels_and_leaves_an_unwired_profile_alone() {
     let mut chip = F103::default();
     chip.mcu.init();
     let tag = "<sim:revision>0</sim:revision>";
-    let levels = |chip: &F103| u8::from(chip.mcu.gpio_read_input(2, 10)) | (u8::from(chip.mcu.gpio_read_input(2, 11)) << 1);
+    let levels = |chip: &F103| {
+        u8::from(chip.mcu.gpio_read_input(2, 10)) | (u8::from(chip.mcu.gpio_read_input(2, 11)) << 1)
+    };
     for code in [3, 0, 1, 2] {
         let model = S50.replace(tag, &format!("<sim:revision>{code}</sim:revision>"));
         drive_revision(&mut chip, &pinout, &Robot::parse(&model).unwrap());
@@ -33,7 +35,11 @@ fn contacts_reach_their_inputs() {
     assert!(cap(&chip));
     apply(&mut chip, &pinout, button.press(0, 100));
     assert!(!cap(&chip));
-    apply(&mut chip, &pinout, button.advance(100 * crate::tick::PER_MS));
+    apply(
+        &mut chip,
+        &pinout,
+        button.advance(100 * crate::tick::PER_MS),
+    );
     assert!(cap(&chip));
     idle_keys(&mut chip, &pinout);
     assert_eq!(pressed_keys(&chip, &pinout), 0);

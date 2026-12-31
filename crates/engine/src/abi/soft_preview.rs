@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The soft bodies of a scene as they stand before a run, for the macOS app.
 
-use sweepersim_error::Error;
 use super::WriteFn;
 use std::{
     ffi::{c_char, c_int, c_void, CStr},
     panic::{catch_unwind, AssertUnwindSafe},
     path::Path,
 };
+use sweepersim_error::Error;
 
 const MAX_PATH: usize = 4096;
 
@@ -21,7 +21,9 @@ unsafe fn file<'a>(p: *const c_char) -> Result<&'a str, Error> {
     // promise.
     let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
     if bytes.is_empty() || bytes.len() > MAX_PATH {
-        return Err(Error::refused(format!("invalid soft path length (expected 1..={MAX_PATH} bytes)")));
+        return Err(Error::refused(format!(
+            "invalid soft path length (expected 1..={MAX_PATH} bytes)"
+        )));
     }
     std::str::from_utf8(bytes).map_err(|_| Error::refused("the soft path is not UTF-8"))
 }

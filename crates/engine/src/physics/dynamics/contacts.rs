@@ -20,7 +20,11 @@ impl Dynamics {
         let mut out = Vec::new();
         for pair in self.narrow_phase.contact_pairs_with(collider) {
             let first = pair.collider1 == collider;
-            let other = if first { pair.collider2 } else { pair.collider1 };
+            let other = if first {
+                pair.collider2
+            } else {
+                pair.collider1
+            };
             for manifold in pair.manifolds() {
                 // `Hooks` empties a tread's side contacts; a manifold has no
                 // solver contacts otherwise only while all of its points lie
@@ -42,7 +46,11 @@ impl Dynamics {
                     .points
                     .iter()
                     .filter_map(|point| {
-                        let local = if first { point.local_p1 } else { point.local_p2 };
+                        let local = if first {
+                            point.local_p1
+                        } else {
+                            point.local_p2
+                        };
                         self.hooks
                             .coverage
                             .keeps(collider, local)
@@ -66,7 +74,11 @@ impl Dynamics {
     /// the part that lies deepest along the contact normal, all at the end
     /// of the step: the part's pose, the link's velocity, and the support
     /// point that pose gives.
-    pub(super) fn support(&self, link: usize, parts: impl IntoIterator<Item = usize>) -> (f64, bool) {
+    pub(super) fn support(
+        &self,
+        link: usize,
+        parts: impl IntoIterator<Item = usize>,
+    ) -> (f64, bool) {
         let (mut load, mut slipping) = (0.0, false);
         for part in parts {
             for Manifold { normal, points, .. } in self.manifolds(link, part) {
@@ -124,7 +136,10 @@ impl Dynamics {
                     }
                     let bearing = (at.y - centre.y).atan2(at.x - centre.x);
                     for (side, [lo, hi]) in self.switches.iter().enumerate() {
-                        if *lo <= bearing && bearing <= *hi && deepest[side].is_none_or(|(d, _)| dist < d) {
+                        if *lo <= bearing
+                            && bearing <= *hi
+                            && deepest[side].is_none_or(|(d, _)| dist < d)
+                        {
                             deepest[side] = Some((dist, at.y));
                         }
                     }
@@ -134,7 +149,10 @@ impl Dynamics {
         for contact in &self.soft_contacts {
             if let Some((bearing, y)) = contact.shell {
                 for (side, [lo, hi]) in self.switches.iter().enumerate() {
-                    if *lo <= bearing && bearing <= *hi && deepest[side].is_none_or(|(d, _)| -contact.depth < d) {
+                    if *lo <= bearing
+                        && bearing <= *hi
+                        && deepest[side].is_none_or(|(d, _)| -contact.depth < d)
+                    {
                         deepest[side] = Some((-contact.depth, y));
                     }
                 }
@@ -152,15 +170,22 @@ impl Dynamics {
             .iter()
             .map(|&link| self.support(link, 0..self.parts[link].len()).0 / DT)
             .sum();
-        let obstacle = |h: ColliderHandle| self.colliders.get(h).is_some_and(|c| c.user_data == OBSTACLE);
-        let touching = !self.soft_contacts.is_empty() || self.parts.iter().enumerate().any(|(link, parts)| {
-            (0..parts.len()).any(|part| {
-                self.manifolds(link, part).iter().any(|m| {
-                    obstacle(m.other)
-                        && m.points.iter().any(|&(_, dist, impulse)| dist <= 0.0 || impulse > 0.0)
+        let obstacle = |h: ColliderHandle| {
+            self.colliders
+                .get(h)
+                .is_some_and(|c| c.user_data == OBSTACLE)
+        };
+        let touching = !self.soft_contacts.is_empty()
+            || self.parts.iter().enumerate().any(|(link, parts)| {
+                (0..parts.len()).any(|part| {
+                    self.manifolds(link, part).iter().any(|m| {
+                        obstacle(m.other)
+                            && m.points
+                                .iter()
+                                .any(|&(_, dist, impulse)| dist <= 0.0 || impulse > 0.0)
+                    })
                 })
-            })
-        });
+            });
         State {
             axle: array(axle),
             origin: array(frame.translation),

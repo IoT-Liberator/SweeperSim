@@ -30,7 +30,12 @@ pub(super) fn unapply(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 /// Distance along a ray in the world frame to the first wall box within
 /// `max`, m: 0 when the origin is inside one. The boxes are the scene's
 /// mechanical walls and unknown cells; the direction need not be unit.
-pub(super) fn wall_ray(walls: &[dynamics::Block], origin: [f64; 3], direction: [f64; 3], max: f64) -> Option<f64> {
+pub(super) fn wall_ray(
+    walls: &[dynamics::Block],
+    origin: [f64; 3],
+    direction: [f64; 3],
+    max: f64,
+) -> Option<f64> {
     let norm = direction.iter().map(|d| d * d).sum::<f64>().sqrt();
     if !(norm > 0.0 && norm.is_finite()) {
         return None;
@@ -169,7 +174,8 @@ pub(super) fn edge_offset(origin: [f64; 3], look: [f64; 3], radius: f64) -> f64 
 impl Fit {
     pub(super) fn new(model: &description::Model) -> Self {
         let joint = |name: &str| model.joints.iter().find(|j| j.name == name);
-        let drive = ["drive_left", "drive_right"].map(|n| joint(n).expect("checked by Model::parse"));
+        let drive =
+            ["drive_left", "drive_right"].map(|n| joint(n).expect("checked by Model::parse"));
         let axle = [
             (drive[0].origin[0] + drive[1].origin[0]) / 2.0,
             (drive[0].origin[1] + drive[1].origin[1]) / 2.0,
@@ -185,7 +191,8 @@ impl Fit {
                 })
                 .expect("checked by Model::parse")
         });
-        let pitch = std::array::from_fn(|i| std::f64::consts::TAU * wheel[i] / model.encoder_ticks[i]);
+        let pitch =
+            std::array::from_fn(|i| std::f64::consts::TAU * wheel[i] / model.encoder_ticks[i]);
         // A sensor's pose in the model frame, from its link's pose.
         let place = |sensor: &description::Sensor| {
             let link = model.links[sensor.link].pose;
@@ -204,13 +211,21 @@ impl Fit {
             .map(|s| {
                 let (position, look) = place(s);
                 let range = s.lidar.map_or(0.1, |l| l.range[1]);
-                FloorRay { at: position, look, range, threshold: s.threshold.unwrap_or(range) }
+                FloorRay {
+                    at: position,
+                    look,
+                    range,
+                    threshold: s.threshold.unwrap_or(range),
+                }
             })
             .collect();
         Self {
             model: model.profile,
-            spring_reference: ["suspension_left", "suspension_right"]
-                .map(|name| joint(name).expect("checked by Model::parse").spring_reference),
+            spring_reference: ["suspension_left", "suspension_right"].map(|name| {
+                joint(name)
+                    .expect("checked by Model::parse")
+                    .spring_reference
+            }),
             axle,
             wheel,
             pitch,
@@ -228,7 +243,9 @@ impl Fit {
                 // The model origin lies on the axle line, so the sensor's
                 // plan position about the axle midpoint is also about the
                 // robot centre that radius is measured from.
-                let edge = response.edge_radius.map_or(0.0, |r| edge_offset(position, look, r));
+                let edge = response
+                    .edge_radius
+                    .map_or(0.0, |r| edge_offset(position, look, r));
                 Some(WallFit {
                     position,
                     look,

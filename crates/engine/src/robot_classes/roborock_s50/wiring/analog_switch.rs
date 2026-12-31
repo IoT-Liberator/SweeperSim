@@ -27,6 +27,9 @@ pub(crate) fn show(
             board.and_then(|(b, charging)| b.switched(&charging.battery, pair, i & 4 != 0))
         };
         let volts = level.map(|code| f64::from(code) / 4096. * VDDA);
-        chip.set(source, volts.map_or(Value::Open, |v| Value::Numbers(vec![v])));
+        chip.set(
+            source,
+            volts.map_or(Value::Open, |v| Value::Numbers(vec![v])),
+        );
     }
 }

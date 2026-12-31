@@ -8,7 +8,10 @@ pub(super) fn printable(raw: &[u8]) -> String {
     while i < raw.len() {
         if raw[i] == 0x1b && raw.get(i + 1) == Some(&b'[') {
             let mut end = i + 2;
-            while raw.get(end).is_some_and(|b| b.is_ascii_digit() || *b == b';') {
+            while raw
+                .get(end)
+                .is_some_and(|b| b.is_ascii_digit() || *b == b';')
+            {
                 end += 1;
             }
             if raw.get(end) == Some(&b'm') {
@@ -28,28 +31,59 @@ pub(super) fn printable(raw: &[u8]) -> String {
 }
 
 pub(super) fn follows(line: &str, first: &str, second: &str) -> bool {
-    line.find(first).is_some_and(|at| line[at + first.len()..].contains(second))
+    line.find(first)
+        .is_some_and(|at| line[at + first.len()..].contains(second))
 }
 
 /// Console lines that mark boot and service progress. They are repeated
 /// without the `UART0` prefix so that checks can match them exactly.
 pub(super) fn milestone_line(line: &str) -> bool {
     const PREFIXES: &[&str] = &[
-        "S5_TEST", "LDS_", "MCU_READY", "MCU_END", "MCU_VERSION_OK", "MCU_TX", "APP_STATUS",
-        "APP_DONE", "Oops",
+        "S5_TEST",
+        "LDS_",
+        "MCU_READY",
+        "MCU_END",
+        "MCU_VERSION_OK",
+        "MCU_TX",
+        "APP_STATUS",
+        "APP_DONE",
+        "Oops",
     ];
     const WORDS: &[&str] = &[
-        "Linux version", "Machine:", "CPU: ARMv7", "AXP22-MFD", "ttyS1 start up",
-        "ttyS2 start up", "BusyBox", "/dev/uart_", "init watchdoge", "start logging",
-        "Got MCU Init", "RoboController start", "Check mcu mode", "SlamStatus_LoadMap",
-        "Controller initialization", "plugin manager init fail", "Unhandled fault",
-        "Kernel panic", "Button", "button", "start_clean", "StartClean", "ManualClean",
-        "manual_clean", "CleanMode", "clean_mode",
+        "Linux version",
+        "Machine:",
+        "CPU: ARMv7",
+        "AXP22-MFD",
+        "ttyS1 start up",
+        "ttyS2 start up",
+        "BusyBox",
+        "/dev/uart_",
+        "init watchdoge",
+        "start logging",
+        "Got MCU Init",
+        "RoboController start",
+        "Check mcu mode",
+        "SlamStatus_LoadMap",
+        "Controller initialization",
+        "plugin manager init fail",
+        "Unhandled fault",
+        "Kernel panic",
+        "Button",
+        "button",
+        "start_clean",
+        "StartClean",
+        "ManualClean",
+        "manual_clean",
+        "CleanMode",
+        "clean_mode",
     ];
     PREFIXES.iter().any(|prefix| line.starts_with(prefix))
         || WORDS.iter().any(|word| line.contains(word))
         || line.contains("ModeChange")
-        || line.as_bytes().windows(11).any(|w| w.starts_with(b"mode") && w.ends_with(b"change"))
+        || line
+            .as_bytes()
+            .windows(11)
+            .any(|w| w.starts_with(b"mode") && w.ends_with(b"change"))
         || follows(line, "chassis.so ", "load succ")
         || follows(line, "rovision.sh", "not found")
 }
@@ -84,8 +118,23 @@ pub(super) fn safe_mcu(line: &str) -> bool {
         "watchdog",
     ];
     const UNSAFE: &[&str] = &[
-        "key", "token", "secret", "password", "credential", "mac", "uuid", "serial", "id=",
-        "ssid", "wifi", "cloud", "cert", "sign", "hash", "crc=", "addr=",
+        "key",
+        "token",
+        "secret",
+        "password",
+        "credential",
+        "mac",
+        "uuid",
+        "serial",
+        "id=",
+        "ssid",
+        "wifi",
+        "cloud",
+        "cert",
+        "sign",
+        "hash",
+        "crc=",
+        "addr=",
     ];
     let lower = line.to_ascii_lowercase();
     let address = lower

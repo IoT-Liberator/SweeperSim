@@ -24,7 +24,10 @@ impl Worker {
             if switches & bit != want {
                 events.push(Event {
                     tick: now,
-                    signal: Signal::Bumper { side, closed: want != 0 },
+                    signal: Signal::Bumper {
+                        side,
+                        closed: want != 0,
+                    },
                 });
             }
             if !later(&|s| matches!(s, Signal::Bumper { side: k, .. } if *k == side)) {
@@ -32,9 +35,18 @@ impl Worker {
             }
         }
         if self.reassert_travel {
-            let (start, before) = self.span.as_ref()
+            let (start, before) = self
+                .span
+                .as_ref()
                 .map_or((now, &self.reading), |sp| (sp.path.start, &sp.reading));
-            travel_events(&self.fit, start, before, &self.reading, Some(now), &mut events);
+            travel_events(
+                &self.fit,
+                start,
+                before,
+                &self.reading,
+                Some(now),
+                &mut events,
+            );
             self.reassert_travel = false;
         }
         for sensor in 0..self.fit.floor.len() {
@@ -42,7 +54,10 @@ impl Worker {
             if missing & bit != want {
                 events.push(Event {
                     tick: now,
-                    signal: Signal::Floor { sensor, missing: want != 0 },
+                    signal: Signal::Floor {
+                        sensor,
+                        missing: want != 0,
+                    },
                 });
             }
             if !later(&|s| matches!(s, Signal::Floor { sensor: k, .. } if *k == sensor)) {
@@ -70,7 +85,9 @@ impl Worker {
         events.sort_by_key(|e| e.tick);
         // Discard any queued optical samples from a replaced scene.
         if let Some(span) = &mut self.span {
-            span.events.retain(|e| e.tick < now || !matches!(e.signal, Signal::Dock { .. } | Signal::DockIr { .. }));
+            span.events.retain(|e| {
+                e.tick < now || !matches!(e.signal, Signal::Dock { .. } | Signal::DockIr { .. })
+            });
             span.events.extend(&events);
             span.events.sort_by_key(|e| e.tick);
         }
@@ -80,19 +97,30 @@ impl Worker {
 
     /// One control tick, as [`Request::Tick`] has it.
     pub(super) fn tick(
-        &mut self, now: u64, duty: [f64; 2], brushes: [bool; 2], fan: bool, imu: bool,
+        &mut self,
+        now: u64,
+        duty: [f64; 2],
+        brushes: [bool; 2],
+        fan: bool,
+        imu: bool,
     ) -> TickReply {
         self.fan = fan;
         // The boundary rule of `Step`: the first call starts the grid; after
         // that one falls where the current span ends, and `step` asserts it
         // is exactly there when the caller is at or past it.
-        let boundary = self.span.as_ref().map_or(true, |s| now >= s.path.start + SPAN);
+        let boundary = self
+            .span
+            .as_ref()
+            .map_or(true, |s| now >= s.path.start + SPAN);
         let mut brush_contact = [0.; 2];
         let supply_v = self.supply_v;
         let (events, winding_a) = if boundary {
             self.brushes = brushes;
             if supply_v.is_some() {
-                brush_contact = self.cleaning.as_ref().map_or([0.; 2], |c| self.brush_contact(c));
+                brush_contact = self
+                    .cleaning
+                    .as_ref()
+                    .map_or([0.; 2], |c| self.brush_contact(c));
             }
             self.integrate(now, duty, supply_v)
         } else {
@@ -113,7 +141,13 @@ impl Worker {
         // The pins are the board's: the caller completes the row and
         // publishes it.
         let (mut live, mut captured) = (None, None);
-        if let (Some(v), Some(ImuSample { raw: (gyro, accel), .. })) = (&mut self.viewer, imu) {
+        if let (
+            Some(v),
+            Some(ImuSample {
+                raw: (gyro, accel), ..
+            }),
+        ) = (&mut self.viewer, imu)
+        {
             if let (false, Some(mut row)) = (v.bench, v.boundary.take()) {
                 row.ticks = now;
                 row.pose = scene_pose.unwrap_or(snap.pose);
@@ -205,14 +239,18 @@ impl Worker {
                 Reply::Ok
             }
             Request::Record => {
-                if let Some(v) = &mut self.viewer { v.recording = true; }
+                if let Some(v) = &mut self.viewer {
+                    v.recording = true;
+                }
                 Reply::Ok
             }
             #[cfg(test)]
             Request::NoTraction => {
                 self.dynamics.set_floor(Some(&[dynamics::Block {
-                    center: [0., 0., -0.5], half: [5., 5., 0.5],
-                    yaw: 0., friction: 0.,
+                    center: [0., 0., -0.5],
+                    half: [5., 5., 0.5],
+                    yaw: 0.,
+                    friction: 0.,
                 }]));
                 Reply::Ok
             }
@@ -221,10 +259,18 @@ impl Worker {
                 self.dynamics.block_wheel(side, blocked);
                 Reply::Ok
             }
-            Request::Step { now, duty, brushes, fan, supply_v } => {
+            Request::Step {
+                now,
+                duty,
+                brushes,
+                fan,
+                supply_v,
+            } => {
                 self.brushes = brushes;
                 self.fan = fan;
-                let brush_contact = self.cleaning.as_ref()
+                let brush_contact = self
+                    .cleaning
+                    .as_ref()
                     .map_or([0.; 2], |c| self.brush_contact(c));
                 let (events, winding_a) = self.integrate(now, duty, supply_v);
                 Reply::Step(StepReply {
@@ -236,9 +282,7 @@ impl Worker {
                 })
             }
             Request::Pose => Reply::Pose(self.body().pose),
-            Request::Imu => {
-                Reply::Imu(self.sample())
-            }
+            Request::Imu => Reply::Imu(self.sample()),
             Request::Tick {
                 now,
                 duty,

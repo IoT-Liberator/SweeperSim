@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Charger connection, bin, battery and scheduled disturbances.
 
-use crate::session::Removable;
 use super::*;
+use crate::session::Removable;
 use crate::world::Change;
 
 impl McuHalf {
@@ -11,13 +11,22 @@ impl McuHalf {
     pub(crate) fn connect_power(&mut self) {
         // A standalone bench can run conversions before drive() sets up
         // motion. Present the idle shunts and tach level from power-on.
-        let changes = self.world.motors_at_rest(self.ticks, &Self::outputs(&self.chip, &self.pinout, &self.power));
+        let changes = self.world.motors_at_rest(
+            self.ticks,
+            &Self::outputs(&self.chip, &self.pinout, &self.power),
+        );
         self.show(changes);
         if let (Some(side), Some(circuit)) = (&self.robot.charging, &self.robot.power_circuit) {
             if self.power.is_none() {
                 // The description was checked against the pinout when read.
                 self.power = self.points.charger.and_then(|charger| {
-                    crate::robot_classes::roborock_s50::wiring::power::PowerSection::new(&side.power, circuit.clone(), &self.pinout, charger).ok()
+                    crate::robot_classes::roborock_s50::wiring::power::PowerSection::new(
+                        &side.power,
+                        circuit.clone(),
+                        &self.pinout,
+                        charger,
+                    )
+                    .ok()
                 });
                 if let Some(board) = &self.power {
                     board.fit_clock(&mut self.chip);
@@ -25,12 +34,18 @@ impl McuHalf {
             }
             let Some(board) = &self.power else { return };
             board.connect(&mut self.chip);
-            let changes = self.world.power_on(self.ticks, &Self::outputs(&self.chip, &self.pinout, &self.power));
+            let changes = self.world.power_on(
+                self.ticks,
+                &Self::outputs(&self.chip, &self.pinout, &self.power),
+            );
             self.show(changes);
             let board = self.power.as_ref().zip(self.world.charging.as_ref());
             Wall::for_robot(&self.robot).update(&mut self.chip, &self.pinout, &self.points, board);
         } else {
-            crate::robot_classes::roborock_s50::wiring::power::connect_without_pack(&mut self.chip, &self.pinout);
+            crate::robot_classes::roborock_s50::wiring::power::connect_without_pack(
+                &mut self.chip,
+                &self.pinout,
+            );
         }
     }
 
@@ -88,7 +103,8 @@ impl McuHalf {
     pub(crate) fn sample_power(&mut self, at: u64, load_ma: f64) {
         let mut changes = Vec::new();
         let outputs = Self::outputs(&self.chip, &self.pinout, &self.power);
-        self.world.integrate_charging(at, load_ma, &outputs, &mut changes);
+        self.world
+            .integrate_charging(at, load_ma, &outputs, &mut changes);
         self.show(changes);
     }
 }

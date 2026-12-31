@@ -2,19 +2,19 @@
 //! The simulator's side of the firmware interface: one library loaded for one
 //! processor, its private copy, what it is told of the robot, and its steps.
 
-use sweepersim_error::{Context, Error};
 use super::loaded::{self, read, Loaded};
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
-use crate::tick;
-use crate::messages::Message;
 use crate::description::{Robot, Role};
+use crate::messages::Message;
+use crate::pins::{Board, IrEdge, Sensors};
+use crate::tick;
+use crate::waits;
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
-use sweepersim_firmware::c;
-use crate::waits;
 use std::sync::Arc;
-use crate::pins::{Board, IrEdge, Sensors};
+use sweepersim_error::{Context, Error};
+use sweepersim_firmware::c;
 
 /// Size of each processor's flash.
 const STORAGE_BYTES: usize = 65536;
@@ -136,30 +136,56 @@ impl Firmware {
         let loaded = loaded::take(path)?;
         let table = loaded.table;
         // SAFETY: the strings of the table live while the library is loaded.
-        let (name, boards, processors) = unsafe { (read(table.name), read(table.boards), read(table.processors)) };
+        let (name, boards, processors) =
+            unsafe { (read(table.name), read(table.boards), read(table.processors)) };
         let name = name.unwrap_or_else(|| file.to_string());
         if let Some(boards) = boards {
             let board = seat.robot.board.as_deref().unwrap_or("");
             if !boards.split_whitespace().any(|b| b == board) {
                 let has = if board.is_empty() { "none" } else { board };
-                return Err(Error::refused(Message::LibraryBoard { file: &file.to_string(), boards: &boards, has }.text()));
+                return Err(Error::refused(
+                    Message::LibraryBoard {
+                        file: &file.to_string(),
+                        boards: &boards,
+                        has,
+                    }
+                    .text(),
+                ));
             }
         }
         let processors = processors.unwrap_or_default();
         // With one processor, "all" is that one.
         let alone = crate::description::lanes(&seat.robot.processors).len() == 1;
-        if !processors.split_whitespace().any(|p| p == seat.processor || (alone && p == crate::description::ALL)) {
-            let can = processors.split_whitespace().collect::<Vec<_>>().join(" or ");
-            return Err(Error::refused(Message::LibraryProcessor { file: &file.to_string(), can: &can, processor: seat.processor }.text()));
+        if !processors
+            .split_whitespace()
+            .any(|p| p == seat.processor || (alone && p == crate::description::ALL))
+        {
+            let can = processors
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" or ");
+            return Err(Error::refused(
+                Message::LibraryProcessor {
+                    file: &file.to_string(),
+                    can: &can,
+                    processor: seat.processor,
+                }
+                .text(),
+            ));
         }
         let (Some(start), Some(_), Some(_)) = (table.start, table.step, table.stop) else {
-            return Err(Error::refused(format!("{name} lacks a function: it needs start, step and stop.")));
+            return Err(Error::refused(format!(
+                "{name} lacks a function: it needs start, step and stop."
+            )));
         };
         let inputs = names::inputs(seat.robot, seat.role);
         let outputs = names::outputs(seat.robot, seat.role);
         let told = Box::new(tell(seat, &inputs, &outputs));
         let mut error = [0; c::ERROR_BYTES];
-        let shown = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        let shown = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy();
         let call = waits::call(Message::WaitLibrary { file: &shown }.text());
         let waiting = call.enter();
         // SAFETY: what the robot points to stays until the value is dropped.
@@ -183,7 +209,11 @@ impl Firmware {
             library: loaded,
         };
         if state.is_null() || !said.is_empty() {
-            let why = if said.is_empty() { "the firmware did not start" } else { &said };
+            let why = if said.is_empty() {
+                "the firmware did not start"
+            } else {
+                &said
+            };
             return Err(Error::refused(format!("{}: {why}", seat.processor)));
         }
         firmware.keep = keep_in;
@@ -206,7 +236,8 @@ impl Firmware {
         let rays = if self.role == Role::Motion { &[] } else { rays };
         self.changes.clear();
         for edge in edges {
-            let level = |input: &names::Input| input.source == Source::IrLevel(edge.receiver as usize);
+            let level =
+                |input: &names::Input| input.source == Source::IrLevel(edge.receiver as usize);
             if let Some(input) = self.inputs.iter().position(level) {
                 self.changes.push(c::Change {
                     time_ns: tick::ns(edge.tick),
@@ -220,12 +251,28 @@ impl Firmware {
             *value = names::value(robot, input.source, sensors, view);
         }
         let received = [
-            c::Received { bytes: std::ptr::null(), count: 0, reserved: 0 },
-            c::Received { bytes: wire.received.as_ptr(), count: wire.received.len() as u32, reserved: 0 },
+            c::Received {
+                bytes: std::ptr::null(),
+                count: 0,
+                reserved: 0,
+            },
+            c::Received {
+                bytes: wire.received.as_ptr(),
+                count: wire.received.len() as u32,
+                reserved: 0,
+            },
         ];
         let mut send = [
-            c::Send { bytes: self.ports.console.as_mut_ptr(), capacity: CONSOLE_BYTES as u32, count: 0 },
-            c::Send { bytes: self.ports.wire.as_mut_ptr(), capacity: wire.room.min(PORT_BYTES) as u32, count: 0 },
+            c::Send {
+                bytes: self.ports.console.as_mut_ptr(),
+                capacity: CONSOLE_BYTES as u32,
+                count: 0,
+            },
+            c::Send {
+                bytes: self.ports.wire.as_mut_ptr(),
+                capacity: wire.room.min(PORT_BYTES) as u32,
+                count: 0,
+            },
         ];
         let input = c::StepInput {
             size: std::mem::size_of::<c::StepInput>() as u32,
@@ -265,21 +312,32 @@ impl Firmware {
         // What it printed before an error is part of the story.
         self.ports.sent.clear();
         if console > send[0].capacity || (self.ports.count > 1 && to_wire > send[1].capacity) {
-            return Err(Error::fault(format!("{processor}: it sent more than the port takes.")));
+            return Err(Error::fault(format!(
+                "{processor}: it sent more than the port takes."
+            )));
         }
         self.ports.print(console as usize);
         if self.ports.count > 1 {
-            self.ports.sent.extend_from_slice(&self.ports.wire[..to_wire as usize]);
+            self.ports
+                .sent
+                .extend_from_slice(&self.ports.wire[..to_wire as usize]);
         }
         if code != 0 {
             let said = sentence(&error);
-            let why = if said.is_empty() { "the firmware ended the run" } else { &said };
+            let why = if said.is_empty() {
+                "the firmware ended the run"
+            } else {
+                &said
+            };
             return Err(Error::fault(format!("{processor}: {why}")));
         }
         for (value, output) in self.held.iter().zip(&self.outputs) {
             let [low, high] = output.range;
             if !(low..=high).contains(value) {
-                return Err(Error::fault(format!("{processor}: {} is {value}; it takes {low} to {high}.", output.name)));
+                return Err(Error::fault(format!(
+                    "{processor}: {} is {value}; it takes {low} to {high}.",
+                    output.name
+                )));
             }
         }
         Ok(())
@@ -298,8 +356,10 @@ impl Firmware {
     /// Write the flash to the file it is kept in, once.
     pub(crate) fn keep_storage(&mut self) -> Result<(), Error> {
         match self.keep.take() {
-            Some(keep) => std::fs::write(&keep, &self.told.storage)
-                .context(format_args!("cannot keep persistent storage in {}", keep.display())),
+            Some(keep) => std::fs::write(&keep, &self.told.storage).context(format_args!(
+                "cannot keep persistent storage in {}",
+                keep.display()
+            )),
             None => Ok(()),
         }
     }
@@ -313,7 +373,9 @@ impl Firmware {
     /// text whose line never ended.
     pub(crate) fn take_lines(&mut self, end: bool) -> Vec<Vec<u8>> {
         if end && !self.ports.partial.is_empty() {
-            self.ports.lines.push(std::mem::take(&mut self.ports.partial));
+            self.ports
+                .lines
+                .push(std::mem::take(&mut self.ports.partial));
         }
         std::mem::take(&mut self.ports.lines)
     }
@@ -350,10 +412,20 @@ fn tell(seat: &Seat, inputs: &[names::Input], outputs: &[names::Output]) -> Star
     let bauds: Vec<_> = seat.peer.into_iter().collect();
     let figures: Box<[c::Figure]> = names::figures(robot, &bauds)
         .into_iter()
-        .map(|(name, unit, value)| c::Figure { name: keep(&mut strings, &name), unit: keep(&mut strings, unit), value })
+        .map(|(name, unit, value)| c::Figure {
+            name: keep(&mut strings, &name),
+            unit: keep(&mut strings, unit),
+            value,
+        })
         .collect();
     let mut signals = Vec::new();
-    let mut signal = |strings: &mut Vec<CString>, name: &str, unit: &str, range: [f64; 2], scale, pose, timed: bool| {
+    let mut signal = |strings: &mut Vec<CString>,
+                      name: &str,
+                      unit: &str,
+                      range: [f64; 2],
+                      scale,
+                      pose,
+                      timed: bool| {
         signals.push(Box::new(c::Signal {
             size: std::mem::size_of::<c::Signal>() as u32,
             flags: if timed { c::TIMED } else { 0 },
@@ -371,18 +443,38 @@ fn tell(seat: &Seat, inputs: &[names::Input], outputs: &[names::Output]) -> Star
         .iter()
         .map(|i| {
             let timed = matches!(i.source, Source::IrLevel(_));
-            signal(&mut strings, &i.name, i.unit, i.range, i.scale, i.pose, timed)
+            signal(
+                &mut strings,
+                &i.name,
+                i.unit,
+                i.range,
+                i.scale,
+                i.pose,
+                timed,
+            )
         })
         .collect();
     let output_list: Box<[_]> = outputs
         .iter()
-        .map(|o| signal(&mut strings, &o.name, o.unit, o.range, 1.0, [f64::NAN; 6], false))
+        .map(|o| {
+            signal(
+                &mut strings,
+                &o.name,
+                o.unit,
+                o.range,
+                1.0,
+                [f64::NAN; 6],
+                false,
+            )
+        })
         .collect();
     let mut storage = vec![0u8; STORAGE_BYTES].into_boxed_slice();
     let used = seat.storage.len().min(storage.len());
     storage[..used].copy_from_slice(&seat.storage[..used]);
-    let port_list: Box<[*const c_char]> =
-        std::iter::once("console").chain(seat.peer.map(|peer| peer.0)).map(|port| keep(&mut strings, port)).collect();
+    let port_list: Box<[*const c_char]> = std::iter::once("console")
+        .chain(seat.peer.map(|peer| peer.0))
+        .map(|port| keep(&mut strings, port))
+        .collect();
     let told = c::Robot {
         size: std::mem::size_of::<c::Robot>() as u32,
         storage_bytes: STORAGE_BYTES as u32,
@@ -426,12 +518,20 @@ pub(crate) fn test_library(name: &str) -> PathBuf {
         std::env::consts::DLL_SUFFIX
     ));
     let mut compiler = std::process::Command::new(if cfg!(windows) { "clang" } else { "cc" });
-    compiler.args(["-shared", "-I"]).arg(root.join("../firmware/include"));
+    compiler
+        .args(["-shared", "-I"])
+        .arg(root.join("../firmware/include"));
     if cfg!(unix) {
         compiler.arg("-fPIC");
     }
     let source = root.join("tests/firmware").join(format!("{name}.c"));
-    assert!(compiler.arg("-o").arg(&out).arg(source).status().unwrap().success());
+    assert!(compiler
+        .arg("-o")
+        .arg(&out)
+        .arg(source)
+        .status()
+        .unwrap()
+        .success());
     out
 }
 

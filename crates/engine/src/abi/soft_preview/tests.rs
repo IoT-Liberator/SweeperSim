@@ -8,10 +8,23 @@ fn invalid_buffers_are_refused_before_writing() {
     let aligned = storage.as_mut_ptr();
     let misaligned = aligned.cast::<u8>().wrapping_add(1).cast::<f32>();
     let excess = crate::physics::soft::MAX_TRIANGLES as u32 + 1;
-    for (out, capacity, result) in [(ptr::null_mut(), 1, -1), (misaligned, 1, -1), (aligned, excess, -2)] {
+    for (out, capacity, result) in [
+        (ptr::null_mut(), 1, -1),
+        (misaligned, 1, -1),
+        (aligned, excess, -2),
+    ] {
         // SAFETY: each call is refused before the null path or a bad buffer is used.
         unsafe {
-            assert_eq!(sweepersim_native_soft_preview_v1(ptr::null(), out, capacity, None, ptr::null_mut()), result);
+            assert_eq!(
+                sweepersim_native_soft_preview_v1(
+                    ptr::null(),
+                    out,
+                    capacity,
+                    None,
+                    ptr::null_mut()
+                ),
+                result
+            );
         }
     }
     assert_eq!(storage, [17.; 11]);
@@ -36,7 +49,11 @@ fn an_oversize_file_and_a_short_buffer_are_reported() {
     // given here allows, and `collect` gets the vector it expects.
     let mut preview = |capacity| unsafe {
         sweepersim_native_soft_preview_v1(
-            path.as_ptr(), out.as_mut_ptr(), capacity, Some(collect), (&mut message as *mut Vec<u8>).cast(),
+            path.as_ptr(),
+            out.as_mut_ptr(),
+            capacity,
+            Some(collect),
+            (&mut message as *mut Vec<u8>).cast(),
         )
     };
     std::fs::write(&file, &xml).unwrap();
@@ -49,5 +66,8 @@ fn an_oversize_file_and_a_short_buffer_are_reported() {
     assert_eq!(preview(capacity), -1);
     std::fs::remove_file(&file).unwrap();
     let text = String::from_utf8(message).unwrap();
-    assert!(text.contains(file.to_str().unwrap()) && text.contains("<soft>"), "{text}");
+    assert!(
+        text.contains(file.to_str().unwrap()) && text.contains("<soft>"),
+        "{text}"
+    );
 }

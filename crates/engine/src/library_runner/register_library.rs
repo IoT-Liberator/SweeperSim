@@ -2,17 +2,19 @@
 //! Register libraries take the place of one processor's firmware on an
 //! emulated board and work on that processor's registers. They never see the
 //! world's body state, motor integration, map, or the other CPU's registers.
-use sweepersim_error::Error;
-use crate::messages::{Message, Term};
 use crate::library_runner::dynamic_library::Library;
-pub use sweepersim_firmware::registers::{PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION};
-use sweepersim_firmware::registers::{RegisterBus, READY};
+use crate::messages::{Message, Term};
 use crate::waits;
 use std::sync::Arc;
 use std::{
     ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
     path::Path,
+};
+use sweepersim_error::Error;
+use sweepersim_firmware::registers::{RegisterBus, READY};
+pub use sweepersim_firmware::registers::{
+    PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION,
 };
 
 /// A profile-specific model owns the registers. No common peripheral map is
@@ -77,9 +79,15 @@ type Destroy = unsafe extern "C" fn(*mut c_void);
 /// Why `path`, which lacks the functions, is not a register library.
 fn other_kind(library: &Library, path: &Path) -> String {
     let file = &path.display().to_string();
-    if library.symbol(crate::library_runner::outdated::REGISTERS).is_ok() {
+    if library
+        .symbol(crate::library_runner::outdated::REGISTERS)
+        .is_ok()
+    {
         Message::LibraryRegistersOutdated { file }.text()
-    } else if library.symbol(crate::library_runner::loaded::EXPORT).is_ok() {
+    } else if library
+        .symbol(crate::library_runner::loaded::EXPORT)
+        .is_ok()
+    {
         Message::LibraryIsFirmware { file }.text()
     } else {
         Message::LibraryNotRegisters { file }.text()
@@ -116,15 +124,27 @@ impl RegisterLibrary {
             };
             let supports: Supports = std::mem::transmute(supports);
             if supports(profile, role) != 1 {
-                let processor = if role == AP { Term::LinuxCpu } else { Term::Mcu }.text();
+                let processor = if role == AP {
+                    Term::LinuxCpu
+                } else {
+                    Term::Mcu
+                }
+                .text();
                 let file = &path.display().to_string();
-                return Err(Error::fault(Message::LibraryRegistersOther { file, processor }.text()));
+                return Err(Error::fault(
+                    Message::LibraryRegistersOther { file, processor }.text(),
+                ));
             }
-            let create: Create = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_create\0")?);
-            let step: Step = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_step\0")?);
+            let create: Create =
+                std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_create\0")?);
+            let step: Step =
+                std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_step\0")?);
             let destroy: Destroy =
                 std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_destroy\0")?);
-            let shown = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+            let shown = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy();
             let call = waits::call(Message::WaitLibrary { file: &shown }.text());
             let waiting = call.enter();
             let ctx = create(profile, role);
@@ -151,7 +171,10 @@ impl RegisterLibrary {
         unsafe {
             let ctx = (self.create)(self.profile, self.role);
             if ctx.is_null() {
-                return Err(Error::fault(format!("processor {} reset failed", self.role)));
+                return Err(Error::fault(format!(
+                    "processor {} reset failed",
+                    self.role
+                )));
             }
             (self.destroy)(self.ctx);
             self.ctx = ctx;
@@ -193,7 +216,10 @@ impl RegisterLibrary {
         match result {
             0 => Ok(false),
             READY => Ok(true),
-            status => Err(Error::fault(format!("processor {} returned status {status}", self.role))),
+            status => Err(Error::fault(format!(
+                "processor {} returned status {status}",
+                self.role
+            ))),
         }
     }
 }

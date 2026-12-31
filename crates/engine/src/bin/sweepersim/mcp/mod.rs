@@ -4,8 +4,8 @@
 //! holds the tools and `worker` the process each session runs in.
 use sweepersim_error::Error;
 mod adapter;
-mod assert;
 mod artifact;
+mod assert;
 mod fail;
 mod process;
 mod render;
@@ -74,7 +74,11 @@ fn reader() -> Receiver<Line> {
         let mut input = io::stdin().lock();
         loop {
             let mut buf = Vec::new();
-            match input.by_ref().take((MAX_LINE + 1) as u64).read_until(b'\n', &mut buf) {
+            match input
+                .by_ref()
+                .take((MAX_LINE + 1) as u64)
+                .read_until(b'\n', &mut buf)
+            {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {}
             }
@@ -121,12 +125,21 @@ fn tools() -> Vec<Value> {
     let mut list: Vec<Value> =
         serde_json::from_str(include_str!("tools.json")).expect("packaged tool schemas");
     for tool in &mut list {
-        let out = tool.as_object_mut().expect("tool object").remove("out").unwrap_or_default();
+        let out = tool
+            .as_object_mut()
+            .expect("tool object")
+            .remove("out")
+            .unwrap_or_default();
         let mut properties = json!({"session":{"type":"string"},"generation":{"type":"string"},
             "state":{"enum":["created","paused","running","stopped","failed"]},
             "clock":{"type":"object","required":["committed_ns"],"properties":{"committed_ns":{"type":"string"}}},
             "error":{"type":"object","required":["code","message"],"properties":{"code":{"type":"string"},"message":{"type":"string"},"hint":{"type":"string"},"details":{}}}});
-        for key in out.as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for key in out
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             properties[key] = json!({});
         }
         let read_only = tool["readOnly"] == true;
@@ -134,8 +147,10 @@ fn tools() -> Vec<Value> {
         let object = tool.as_object_mut().expect("tool object");
         object.remove("readOnly");
         object.remove("destructive");
-        tool["annotations"] = json!({"readOnlyHint":read_only,"destructiveHint":destructive,"openWorldHint":false});
-        tool["outputSchema"] = json!({"type":"object","properties":properties,"additionalProperties":false});
+        tool["annotations"] =
+            json!({"readOnlyHint":read_only,"destructiveHint":destructive,"openWorldHint":false});
+        tool["outputSchema"] =
+            json!({"type":"object","properties":properties,"additionalProperties":false});
     }
     list
 }
@@ -164,10 +179,15 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), Error> {
     if let Some(choices) = schema["enum"].as_array() {
         if !choices.contains(value) {
             let names: Vec<&str> = choices.iter().filter_map(Value::as_str).collect();
-            return Err(Error::refused(format!("{what} must be one of {}", names.join(", "))));
+            return Err(Error::refused(format!(
+                "{what} must be one of {}",
+                names.join(", ")
+            )));
         }
     }
-    let Some(kind) = schema["type"].as_str() else { return Ok(()) };
+    let Some(kind) = schema["type"].as_str() else {
+        return Ok(());
+    };
     let fits = match kind {
         "object" => value.is_object(),
         "array" => value.is_array(),
@@ -178,7 +198,11 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), Error> {
         _ => false,
     };
     if !fits {
-        let kind = if kind == "integer" { "non-negative integer" } else { kind };
+        let kind = if kind == "integer" {
+            "non-negative integer"
+        } else {
+            kind
+        };
         return Err(Error::refused(format!("{what} must be of type {kind}")));
     }
     if let Some(n) = value.as_f64() {
@@ -198,7 +222,12 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), Error> {
         }
     }
     if let Some(object) = value.as_object() {
-        for name in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for name in schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             if !object.contains_key(name) {
                 return Err(Error::refused(format!("{what} lacks {name}")));
             }
@@ -206,12 +235,21 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), Error> {
         for (name, inner) in object {
             match schema["properties"].get(name) {
                 Some(property) => {
-                    let path = if at.is_empty() { name.clone() } else { format!("{at}.{name}") };
+                    let path = if at.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{at}.{name}")
+                    };
                     check(property, inner, &path)?;
                 }
                 None if schema["additionalProperties"] == false => {
-                    let known: Vec<&str> = schema["properties"].as_object().map_or(Vec::new(), |p| p.keys().map(String::as_str).collect());
-                    return Err(Error::refused(format!("{what} has an unknown member; allowed: {}", known.join(", "))));
+                    let known: Vec<&str> = schema["properties"]
+                        .as_object()
+                        .map_or(Vec::new(), |p| p.keys().map(String::as_str).collect());
+                    return Err(Error::refused(format!(
+                        "{what} has an unknown member; allowed: {}",
+                        known.join(", ")
+                    )));
                 }
                 None => {}
             }
@@ -221,7 +259,9 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), Error> {
         let min = schema["minItems"].as_u64().unwrap_or(0);
         let max = schema["maxItems"].as_u64().unwrap_or(256);
         if (items.len() as u64) < min || items.len() as u64 > max {
-            return Err(Error::refused(format!("{what} must hold {min}..{max} items")));
+            return Err(Error::refused(format!(
+                "{what} must hold {min}..{max} items"
+            )));
         }
         for (i, item) in items.iter().enumerate() {
             check(&schema["items"], item, &format!("{what}[{i}]"))?;
@@ -320,7 +360,9 @@ impl Server {
                 "_meta":{"io.modelcontextprotocol/serverInfo":info()}})
             }
             "ping" => json!({}),
-            "tools/list" | "resources/list" | "prompts/list" | "resources/templates/list" if paged => {
+            "tools/list" | "resources/list" | "prompts/list" | "resources/templates/list"
+                if paged =>
+            {
                 return Some(invalid_params(id, "lists have a single page"))
             }
             "tools/list" => json!({"tools":self.tools}),
@@ -329,7 +371,9 @@ impl Server {
             "resources/read" => {
                 let uri = p["uri"].as_str().unwrap_or("");
                 match self.adapter.resource(uri) {
-                    Ok((mime, text)) => json!({"contents":[{"uri":uri,"mimeType":mime,"text":text}]}),
+                    Ok((mime, text)) => {
+                        json!({"contents":[{"uri":uri,"mimeType":mime,"text":text}]})
+                    }
                     Err(fail) => return Some(invalid_params(id, &fail.message)),
                 }
             }
@@ -354,8 +398,15 @@ impl Server {
         Some(reply)
     }
 
-    fn call(&mut self, params: &Value, id: &Value, output: &mut impl Write) -> Result<Value, Error> {
-        let name = params["name"].as_str().ok_or_else(|| Error::refused("tools/call needs a tool name"))?;
+    fn call(
+        &mut self,
+        params: &Value,
+        id: &Value,
+        output: &mut impl Write,
+    ) -> Result<Value, Error> {
+        let name = params["name"]
+            .as_str()
+            .ok_or_else(|| Error::refused("tools/call needs a tool name"))?;
         let tool = self
             .tools
             .iter()
@@ -364,11 +415,19 @@ impl Server {
         let empty = json!({});
         let args = params.get("arguments").unwrap_or(&empty);
         check(&tool["inputSchema"], args, "")?;
-        if name == "session_status" && args.get("input_tickets").is_some() && args.get("session").is_none() {
+        if name == "session_status"
+            && args.get("input_tickets").is_some()
+            && args.get("session").is_none()
+        {
             return Err(Error::refused("input_tickets needs session"));
         }
-        if args.get("generation").is_some_and(|v| v.as_str().unwrap_or("").parse::<u64>().is_err()) {
-            return Err(Error::refused("generation is the decimal string a session reply carries"));
+        if args
+            .get("generation")
+            .is_some_and(|v| v.as_str().unwrap_or("").parse::<u64>().is_err())
+        {
+            return Err(Error::refused(
+                "generation is the decimal string a session reply carries",
+            ));
         }
         let token = params["_meta"].get("progressToken").cloned();
         let mut reported = Instant::now();
@@ -378,7 +437,9 @@ impl Server {
             while let Ok(line) = input.try_recv() {
                 if let Line::Data(buf) = &line {
                     let message: Value = serde_json::from_slice(buf).unwrap_or_default();
-                    if message["method"] == "notifications/cancelled" && message["params"]["requestId"] == *id {
+                    if message["method"] == "notifications/cancelled"
+                        && message["params"]["requestId"] == *id
+                    {
                         cancelled = true;
                         continue;
                     }
@@ -402,7 +463,9 @@ impl Server {
         if let Some(image) = image {
             content.push(json!({"type":"image","mimeType":"image/png","data":image}));
         }
-        Ok(json!({"isError":data.get("error").is_some(),"content":content,"structuredContent":data}))
+        Ok(
+            json!({"isError":data.get("error").is_some(),"content":content,"structuredContent":data}),
+        )
     }
 }
 

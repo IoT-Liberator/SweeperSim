@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The floor emitters' strobe and the receivers on their ADC pins.
 use crate::{
-    processor::{Processor, Value},
     description::Robot,
+    processor::{Processor, Value},
     robot_classes::roborock_s50::wiring::{code, pinout::Pinout},
 };
 use sweepersim_parts::Reflective;
@@ -31,7 +31,12 @@ pub(crate) struct Floor {
 
 /// The order in which the board's view and the firmware interface give the
 /// floor receivers.
-const RECEIVERS: [&str; 4] = ["cliff_front_left", "cliff_front_right", "cliff_side_left", "cliff_side_right"];
+const RECEIVERS: [&str; 4] = [
+    "cliff_front_left",
+    "cliff_front_right",
+    "cliff_side_left",
+    "cliff_side_right",
+];
 
 /// The sensor, counted in the description's order, of each of those four.
 pub(crate) fn receivers(robot: &Robot) -> [Option<usize>; 4] {
@@ -48,7 +53,12 @@ pub(crate) fn readings(chip: &dyn Processor, pinout: &Pinout, robot: &Robot) -> 
 
 /// Put what the receivers read at their pins, when that changed. Once per
 /// batch of the bench.
-pub(crate) fn update(chip: &mut dyn Processor, pinout: &Pinout, floor: &mut Floor, ground: [bool; 8]) {
+pub(crate) fn update(
+    chip: &mut dyn Processor,
+    pinout: &Pinout,
+    floor: &mut Floor,
+    ground: [bool; 8],
+) {
     let lit = chip.get(pinout.floor_emitter) == Value::Level(true);
     let returns = ground.map(|present| present && lit);
     if floor.last == Some(returns) {

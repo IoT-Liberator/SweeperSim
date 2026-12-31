@@ -12,7 +12,9 @@ use crate::{
 
 impl McuHalf {
     fn imu_number(&self, point: impl FnOnce(ImuPoints) -> crate::processor::Point) -> Option<f64> {
-        self.points.imu.and_then(|imu| self.chip.get(point(imu)).number())
+        self.points
+            .imu
+            .and_then(|imu| self.chip.get(point(imu)).number())
     }
 
     pub(crate) fn imu_due(&self) -> Option<u64> {
@@ -46,8 +48,10 @@ impl McuHalf {
         };
         if let Some((accel, gyro)) = motion {
             let mounting = Mounting::of(&self.robot);
-            self.chip.set(imu.accel, Value::Numbers(mounting.measures(accel).to_vec()));
-            self.chip.set(imu.gyro, Value::Numbers(mounting.measures(gyro).to_vec()));
+            self.chip
+                .set(imu.accel, Value::Numbers(mounting.measures(accel).to_vec()));
+            self.chip
+                .set(imu.gyro, Value::Numbers(mounting.measures(gyro).to_vec()));
         }
         self.chip.advance_circuits();
         if self.imu_samples() > before && latches && self.chip.get(imu.interrupting).high() {

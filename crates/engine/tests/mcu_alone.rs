@@ -13,7 +13,6 @@ mod talker_image;
 use answering_image::answering;
 use echo_image::echo;
 use files::Scratch;
-use talker_image::talker;
 use std::{
     fs,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -24,6 +23,7 @@ use sweepersim_engine::{
     host::{AppSession, EngineHost, ValueRow},
     session::*,
 };
+use talker_image::talker;
 
 const MS: u64 = 1_000_000;
 
@@ -33,13 +33,28 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
     fs::write(&image, firmware).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let config = SessionConfig {
-        robot: RobotModel { id: "roborock_s50".into(), sdf: "builtin:roborock_s50".into() },
-        scene: SceneConfig { asset: root.join("crates/engine/tests/fixtures/room.json"), start: StartPose::Dock },
-        slots: [(SlotId("mcu".into()), SlotImage::Custom { artifacts: ImageArtifacts::Raw(image) })].into(),
+        robot: RobotModel {
+            id: "roborock_s50".into(),
+            sdf: "builtin:roborock_s50".into(),
+        },
+        scene: SceneConfig {
+            asset: root.join("crates/engine/tests/fixtures/room.json"),
+            start: StartPose::Dock,
+        },
+        slots: [(
+            SlotId("mcu".into()),
+            SlotImage::Custom {
+                artifacts: ImageArtifacts::Raw(image),
+            },
+        )]
+        .into(),
         seed: 0,
         pace: Pace::Maximum,
         coupling: Coupling::Parallel,
-        recording: RecordingConfig { max_trace_bytes: NonZeroU64::new(1 << 24).unwrap(), signal_interval: None },
+        recording: RecordingConfig {
+            max_trace_bytes: NonZeroU64::new(1 << 24).unwrap(),
+            signal_interval: None,
+        },
         battery_soc: None,
         board: Default::default(),
         libraries: Default::default(),
@@ -53,7 +68,10 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
 }
 
 fn run_to(session: &dyn Session, key: SessionKey, ms: u64) -> StopReport {
-    let until = RunUntil { deadline: Some(VirtualTime(ms * MS)), ..RunUntil::default() };
+    let until = RunUntil {
+        deadline: Some(VirtualTime(ms * MS)),
+        ..RunUntil::default()
+    };
     finished(session, session.run_until(key, until).unwrap())
 }
 
@@ -63,7 +81,10 @@ fn finished(session: &dyn Session, ticket: RunTicket) -> StopReport {
         if let RunProgress::Complete(report) = session.poll_run(ticket).unwrap() {
             return report;
         }
-        assert!(begun.elapsed() < Duration::from_secs(60), "the run did not finish");
+        assert!(
+            begun.elapsed() < Duration::from_secs(60),
+            "the run did not finish"
+        );
         std::thread::sleep(Duration::from_millis(2));
     }
 }
@@ -77,11 +98,20 @@ fn on_channels(session: &dyn Session, key: SessionKey, channels: Vec<ChannelId>)
         since: None,
         from: None,
         before: None,
-        filter: EventFilter { channels, ..EventFilter::default() },
+        filter: EventFilter {
+            channels,
+            ..EventFilter::default()
+        },
         limit: NonZeroUsize::new(100_000).unwrap(),
         max_bytes: NonZeroUsize::new(1 << 24).unwrap(),
     };
-    session.events(key, query).unwrap().items.into_iter().map(|entry| entry.event).collect()
+    session
+        .events(key, query)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|entry| entry.event)
+        .collect()
 }
 
 #[test]
@@ -105,7 +135,10 @@ fn the_stand_in_says_that_it_gives_up() {
     let temp = Scratch::new();
     let (host, session, key) = alone(&temp, &echo());
     let given_up = |session: &dyn Session| {
-        events(session, key).iter().filter(|e| matches!(e, Event::Log(text) if text.contains("asks no more"))).count()
+        events(session, key)
+            .iter()
+            .filter(|e| matches!(e, Event::Log(text) if text.contains("asks no more")))
+            .count()
     };
     // Fifty questions, 100 ms apart, and an echo is no answer.
     run_to(&*session, key, 4900);
@@ -121,36 +154,69 @@ fn the_mcu_alone_steps_and_paces() {
     let (host, session, key) = alone(&temp, &echo());
     session.configure_trace(key, true).unwrap();
 
-    let step = session.step(key, StepUnit::SyncBoundary, NonZeroU32::new(10).unwrap()).unwrap();
-    assert_eq!((step.completed_steps, step.clock.committed), (10, VirtualTime(10 * MS)));
+    let step = session
+        .step(key, StepUnit::SyncBoundary, NonZeroU32::new(10).unwrap())
+        .unwrap();
+    assert_eq!(
+        (step.completed_steps, step.clock.committed),
+        (10, VirtualTime(10 * MS))
+    );
 
     // Twice the robot's own speed: 400 ms of its time take 200 ms.
-    session.set_pace(key, Pace::Factor(NonZeroU64::new(2000).unwrap())).unwrap();
+    session
+        .set_pace(key, Pace::Factor(NonZeroU64::new(2000).unwrap()))
+        .unwrap();
     let begun = Instant::now();
-    let until = RunUntil { deadline: Some(VirtualTime(410 * MS)), ..RunUntil::default() };
+    let until = RunUntil {
+        deadline: Some(VirtualTime(410 * MS)),
+        ..RunUntil::default()
+    };
     let ticket = session.run_until(key, until).unwrap();
     let report = loop {
         if let RunProgress::Complete(report) = session.poll_run(ticket).unwrap() {
             break report;
         }
-        assert!(begun.elapsed() < Duration::from_secs(60), "the run did not finish");
+        assert!(
+            begun.elapsed() < Duration::from_secs(60),
+            "the run did not finish"
+        );
         std::thread::sleep(Duration::from_millis(2));
     };
-    assert_eq!((report.reason, report.clock.committed), (StopReason::Deadline, VirtualTime(410 * MS)));
-    assert!(begun.elapsed() >= Duration::from_millis(190), "{:?}", begun.elapsed());
+    assert_eq!(
+        (report.reason, report.clock.committed),
+        (StopReason::Deadline, VirtualTime(410 * MS))
+    );
+    assert!(
+        begun.elapsed() >= Duration::from_millis(190),
+        "{:?}",
+        begun.elapsed()
+    );
 
     let events = events(&*session, key);
     // The stand-in asks for the version once the link is on, and hears its
     // question back.
     let sent = |channel: &str| {
-        events.iter().any(|e| matches!(e, Event::Channel { id, .. } if id.0 == channel))
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Channel { id, .. } if id.0 == channel))
     };
-    assert!(sent("mcu.usart2.rx") && sent("mcu.usart2.tx"), "nothing crossed the link");
+    assert!(
+        sent("mcu.usart2.rx") && sent("mcu.usart2.tx"),
+        "nothing crossed the link"
+    );
     host.destroy(key).unwrap();
 }
 
 fn now(session: &dyn Session, key: SessionKey, input: Input) {
-    session.inject(key, Injection { when: Landing::NextBoundary, input }).unwrap();
+    session
+        .inject(
+            key,
+            Injection {
+                when: Landing::NextBoundary,
+                input,
+            },
+        )
+        .unwrap();
 }
 
 /// What the stand-in puts on the link while it drives as asked: its speed
@@ -160,12 +226,22 @@ fn sent_while_driving(forward_m_s: f64, yaw_rad_s: f64) -> Vec<u8> {
     let (host, session, key) = alone(&temp, &answering());
     session.configure_trace(key, true).unwrap();
     run_to(&*session, key, 100);
-    now(&*session, key, Input::Drive { forward_m_s, yaw_rad_s });
+    now(
+        &*session,
+        key,
+        Input::Drive {
+            forward_m_s,
+            yaw_rad_s,
+        },
+    );
     run_to(&*session, key, 2000);
     let sent = on_channels(&*session, key, vec![ChannelId("mcu.usart2.rx".into())])
         .into_iter()
         .filter_map(|event| match event {
-            Event::Channel { value: ChannelValue::Bytes(bytes), .. } => Some(bytes),
+            Event::Channel {
+                value: ChannelValue::Bytes(bytes),
+                ..
+            } => Some(bytes),
             _ => None,
         })
         .flatten()
@@ -178,7 +254,11 @@ fn sent_while_driving(forward_m_s: f64, yaw_rad_s: f64) -> Vec<u8> {
 fn a_drive_is_held_to_the_robots_own_speeds() {
     let fastest = sent_while_driving(0.3, 1.5);
     assert_eq!(sent_while_driving(9.0, 9.0), fastest);
-    assert_ne!(sent_while_driving(0.0, 0.0), fastest, "braked is not driving");
+    assert_ne!(
+        sent_while_driving(0.0, 0.0),
+        fastest,
+        "braked is not driving"
+    );
 }
 
 #[test]
@@ -186,7 +266,8 @@ fn the_mcu_alone_is_placed_in_its_scene() {
     let temp = Scratch::new();
     let (host, session, key) = alone(&temp, &talker());
     run_to(&*session, key, 100);
-    let parameters = [("x", 1.0), ("y", 1.5), ("yaw", 0.5)].map(|(name, value)| (name.into(), FaultValue::Number(value)));
+    let parameters = [("x", 1.0), ("y", 1.5), ("yaw", 0.5)]
+        .map(|(name, value)| (name.into(), FaultValue::Number(value)));
     let place = FaultSpec {
         kind: "place".into(),
         target: FaultTarget::ModelPart("robot".into()),
@@ -196,7 +277,10 @@ fn the_mcu_alone_is_placed_in_its_scene() {
     now(&*session, key, Input::Fault(place));
     run_to(&*session, key, 600);
     let pose = session.observation(key).unwrap().truth.pose;
-    assert!((pose.position_m[0] - 1.0).abs() < 1e-3 && (pose.position_m[1] - 1.5).abs() < 1e-3, "{pose:?}");
+    assert!(
+        (pose.position_m[0] - 1.0).abs() < 1e-3 && (pose.position_m[1] - 1.5).abs() < 1e-3,
+        "{pose:?}"
+    );
     assert!((pose.rpy_rad[2] - 0.5).abs() < 1e-3, "{pose:?}");
     host.destroy(key).unwrap();
 }
@@ -205,13 +289,19 @@ fn the_mcu_alone_is_placed_in_its_scene() {
 fn the_mcu_alone_runs_until_its_next_reply() {
     let temp = Scratch::new();
     let (host, session, key) = alone(&temp, &answering());
-    let request = RunUntil { deadline: Some(VirtualTime(5000 * MS)), reaching: Some(Milestone::McuReply) };
+    let request = RunUntil {
+        deadline: Some(VirtualTime(5000 * MS)),
+        reaching: Some(Milestone::McuReply),
+    };
     let mut last = VirtualTime(0);
     for _ in 0..2 {
         let ticket = session.run_until(key, request).unwrap();
         let report = finished(&*session, ticket);
         assert_eq!(report.reason, StopReason::Reached);
-        assert!(report.clock.committed > last && report.clock.committed < VirtualTime(1000 * MS), "{report:?}");
+        assert!(
+            report.clock.committed > last && report.clock.committed < VirtualTime(1000 * MS),
+            "{report:?}"
+        );
         last = report.clock.committed;
     }
     host.destroy(key).unwrap();
@@ -241,7 +331,9 @@ fn the_command_line_sends_serial_bytes_and_records_registers() {
     assert_eq!(code, Some(0), "{said}");
     let echoed = |line: &&str| line.contains("\"channel\":\"mcu.usart2.tx\",\"bytes\":\"c3\"");
     assert!(events.lines().any(|line| echoed(&line)), "{said}");
-    let registers = events.lines().find(|line| line.starts_with("{\"record\":\"registers\""));
+    let registers = events
+        .lines()
+        .find(|line| line.starts_with("{\"record\":\"registers\""));
     let registers = registers.expect("the registers of the MCU");
     for name in ["\"slot\":\"mcu\"", "\"pc\":", "\"usart2.brr\":"] {
         assert!(registers.contains(name), "{name}: {registers}");
@@ -262,14 +354,21 @@ fn the_service_console_takes_bytes_once_the_firmware_has_opened_it() {
     // The echo image never programs USART1.
     let (code, _, said) = command_line(&temp, &["--send", "mcu.usart1.rx=41@20ms"]);
     assert_eq!(code, Some(2), "{said}");
-    assert!(said.contains("USART1 has no programmed baud rate"), "{said}");
+    assert!(
+        said.contains("USART1 has no programmed baud rate"),
+        "{said}"
+    );
 }
 
 #[test]
 fn a_time_not_before_the_end_is_refused_with_registers_too() {
     let temp = Scratch::new();
     // The run is 100 ms long, and an input lands at a whole millisecond.
-    let late = [["--send", "mcu.usart2.rx=c3@5s"], ["--send", "mcu.usart2.rx=c3@99500us"], ["--press-start-at", "5s"]];
+    let late = [
+        ["--send", "mcu.usart2.rx=c3@5s"],
+        ["--send", "mcu.usart2.rx=c3@99500us"],
+        ["--press-start-at", "5s"],
+    ];
     for given in &late {
         for registers in [&["--registers"][..], &[]] {
             let (code, _, said) = command_line(&temp, &[&given[..], registers].concat());
@@ -294,14 +393,23 @@ fn the_service_console_needs_a_time_for_its_bytes() {
 #[test]
 fn without_the_stand_in_the_link_carries_only_what_is_sent() {
     let temp = Scratch::new();
-    let heard = |events: &str| events.lines().filter(|l| l.contains("\"channel\":\"mcu.usart2.rx\"")).count();
+    let heard = |events: &str| {
+        events
+            .lines()
+            .filter(|l| l.contains("\"channel\":\"mcu.usart2.rx\""))
+            .count()
+    };
     let (code, events, said) = command_line(&temp, &[]);
     assert_eq!(code, Some(0), "{said}");
     assert!(heard(&events) > 0, "the stand-in asked nothing");
-    let (code, events, said) = command_line(&temp, &["--no-stand-in", "--send", "mcu.usart2.rx=c3@20ms"]);
+    let (code, events, said) =
+        command_line(&temp, &["--no-stand-in", "--send", "mcu.usart2.rx=c3@20ms"]);
     assert_eq!(code, Some(0), "{said}");
     assert_eq!(heard(&events), 1, "{said}");
-    assert!(events.contains("\"channel\":\"mcu.usart2.tx\",\"bytes\":\"c3\""), "{said}");
+    assert!(
+        events.contains("\"channel\":\"mcu.usart2.tx\",\"bytes\":\"c3\""),
+        "{said}"
+    );
 }
 
 #[test]
@@ -310,7 +418,13 @@ fn the_row_of_registers_gives_addresses() {
     let image = temp.0.join("mcu.bin");
     fs::write(&image, echo()).unwrap();
     let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
-    let slots = [(SlotId("mcu".into()), SlotImage::Custom { artifacts: ImageArtifacts::Raw(image) })].into();
+    let slots = [(
+        SlotId("mcu".into()),
+        SlotImage::Custom {
+            artifacts: ImageArtifacts::Raw(image),
+        },
+    )]
+    .into();
     let config = AppSession::config("roborock_s50", scene, slots).unwrap();
     let run = AppSession::open(config, Default::default(), None).unwrap();
     run.start().unwrap();
@@ -318,12 +432,35 @@ fn the_row_of_registers_gives_addresses() {
     let count = run.registers(0, &mut rows).unwrap().count;
     let registers: Vec<(String, u64)> = rows[..count]
         .iter()
-        .map(|row| (row.name.iter().take_while(|&&c| c != 0).map(|&c| c as u8 as char).collect(), row.value))
+        .map(|row| {
+            (
+                row.name
+                    .iter()
+                    .take_while(|&&c| c != 0)
+                    .map(|&c| c as u8 as char)
+                    .collect(),
+                row.value,
+            )
+        })
         .collect();
-    let value = |name: &str| registers.iter().find(|(n, _)| n == name).map(|(_, value)| *value);
+    let value = |name: &str| {
+        registers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, value)| *value)
+    };
     // The echo's reset vector is 0x0800_0009: its first instruction, in Thumb state.
-    assert_eq!((value("pc"), value("sp"), value("msp")), (Some(0x0800_0008), Some(0x2001_0000), Some(0x2001_0000)));
-    let core: Vec<&str> = registers[..23].iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(core[13..], ["sp", "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri"]);
+    assert_eq!(
+        (value("pc"), value("sp"), value("msp")),
+        (Some(0x0800_0008), Some(0x2001_0000), Some(0x2001_0000))
+    );
+    let core: Vec<&str> = registers[..23]
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        core[13..],
+        ["sp", "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri"]
+    );
     run.stop().unwrap();
 }

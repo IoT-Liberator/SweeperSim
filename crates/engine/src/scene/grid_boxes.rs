@@ -12,8 +12,8 @@
 //! LiDAR reads. New roles (carpet, threshold, other friction) are added as
 //! further `Kind` variants without touching the cover or the stair cut.
 
-use sweepersim_error::Error;
 use crate::derived::wrap;
+use sweepersim_error::Error;
 
 /// What a box is, mechanically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +105,10 @@ pub fn open_floor(edge: [f64; 4], options: Options) -> Result<Vec<Slab>, Error> 
             kind,
         }
     };
-    let floor = (-options.floor_thickness / 2.0, options.floor_thickness / 2.0);
+    let floor = (
+        -options.floor_thickness / 2.0,
+        options.floor_thickness / 2.0,
+    );
     let pit = (
         -options.pit_depth - options.floor_thickness / 2.0,
         options.floor_thickness / 2.0,
@@ -131,7 +134,9 @@ pub fn build(
     options: Options,
 ) -> Result<Scene, Error> {
     if width == 0 || height == 0 || width.checked_mul(height) != Some(grid.len()) {
-        return Err(Error::damaged("Scene grid dimensions do not match its cell count"));
+        return Err(Error::damaged(
+            "Scene grid dimensions do not match its cell count",
+        ));
     }
     if !grid
         .iter()

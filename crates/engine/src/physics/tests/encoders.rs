@@ -16,7 +16,13 @@ fn rocking_inside_a_gap_never_generates_a_count_and_reversal_retraces_the_edge()
     assert_eq!(encoder_slots(0, 2 * SPAN, 0., -0.5, &mut events), 1);
     for (i, event) in events.iter().enumerate() {
         assert_eq!(event.tick, (i as u64) * SPAN + SPAN / 2);
-        assert_eq!(event.signal, Signal::Encoder { wheel: 0, high: i != 1 });
+        assert_eq!(
+            event.signal,
+            Signal::Encoder {
+                wheel: 0,
+                high: i != 1
+            }
+        );
     }
 }
 
@@ -24,7 +30,10 @@ fn rocking_inside_a_gap_never_generates_a_count_and_reversal_retraces_the_edge()
 fn powered_encoder_counts_follow_each_rotor_even_when_the_body_cannot_translate() {
     let mut w = Worker::new();
     w.handle(Request::NoTraction);
-    w.handle(Request::BlockWheel { side: 1, blocked: true });
+    w.handle(Request::BlockWheel {
+        side: 1,
+        blocked: true,
+    });
     let start = w.dynamics.state().wheels;
     let mut rises = [0; 2];
     for i in 0..400 {
@@ -78,8 +87,14 @@ fn encoder_edges_follow_the_wheel_in_both_directions() {
         let falling = edges.len() as u64 - rising;
         assert!(rising - falling <= 1);
         let expected = travel[i] / w.fit.pitch[i];
-        println!("wheel {i}: {rising} pulses for {:.4} m, {expected:.3} pitches", travel[i]);
-        assert!((rising as f64 - expected).abs() < 1.0, "{rising} vs {expected}");
+        println!(
+            "wheel {i}: {rising} pulses for {:.4} m, {expected:.3} pitches",
+            travel[i]
+        );
+        assert!(
+            (rising as f64 - expected).abs() < 1.0,
+            "{rising} vs {expected}"
+        );
         assert_eq!(rising, w.pulses[i]);
     }
 }

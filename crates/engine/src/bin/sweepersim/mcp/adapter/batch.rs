@@ -3,8 +3,8 @@
 //! its own, several at a time if asked. The table is in the order of the
 //! scenarios and, but for host times, the same at any parallelism.
 
-use crate::record::Record;
 use super::*;
+use crate::record::Record;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -26,8 +26,13 @@ struct Job {
 /// Turn a scenario's input into `input_send`'s form.
 fn as_input(input: &Value) -> Answer<Value> {
     let mut args = input.clone();
-    let object = args.as_object_mut().ok_or_else(|| invalid("An input is an object."))?;
-    let kind = object.entry("kind").or_insert_with(|| json!("button")).clone();
+    let object = args
+        .as_object_mut()
+        .ok_or_else(|| invalid("An input is an object."))?;
+    let kind = object
+        .entry("kind")
+        .or_insert_with(|| json!("button"))
+        .clone();
     if kind == "button" {
         if object.contains_key("hold") && object.contains_key("hold_ms") {
             return Err(invalid("Give hold_ms or hold, not both."));
@@ -119,7 +124,8 @@ impl Adapter {
                 match assert::assertions(record, &metrics, asserts) {
                     Ok((ok, results)) => {
                         passed &= ok;
-                        row["failed_assertions"] = results.into_iter().filter(|r| r["pass"] != true).collect();
+                        row["failed_assertions"] =
+                            results.into_iter().filter(|r| r["pass"] != true).collect();
                     }
                     Err(fail) => {
                         passed = false;
@@ -144,9 +150,15 @@ impl Adapter {
     /// Check everything a batch names before any of it runs.
     fn jobs(&self, args: &Value) -> Answer<Vec<Job>> {
         let scenarios = args["scenarios"].as_array().cloned().unwrap_or_default();
-        let total: u64 = scenarios.iter().map(|s| s["duration_ms"].as_u64().unwrap_or(10_000)).sum();
+        let total: u64 = scenarios
+            .iter()
+            .map(|s| s["duration_ms"].as_u64().unwrap_or(10_000))
+            .sum();
         if total > MAX_SESSION_MS {
-            return Err(Fail::new("limit_exceeded", "A batch covers at most 4 hours of virtual time."));
+            return Err(Fail::new(
+                "limit_exceeded",
+                "A batch covers at most 4 hours of virtual time.",
+            ));
         }
         let mut jobs = Vec::new();
         for (i, scenario) in scenarios.into_iter().enumerate() {
@@ -157,12 +169,21 @@ impl Adapter {
                 }
             }
             create.insert("slots".into(), args["slots"].clone());
-            create.insert("model".into(), args.get("model").cloned().unwrap_or_else(|| json!(self.models[0].facts.id)));
+            create.insert(
+                "model".into(),
+                args.get("model")
+                    .cloned()
+                    .unwrap_or_else(|| json!(self.models[0].facts.id)),
+            );
             if let Some(link) = args.get("link") {
                 create.insert("link".into(), link.clone());
             }
             let mut recipe = self.recipe(&Value::Object(create))?;
-            let board = recipe.slots.values().any(|id| self.artifacts.get(id).is_some_and(|a| a.kind != "firmware_library"));
+            let board = recipe.slots.values().any(|id| {
+                self.artifacts
+                    .get(id)
+                    .is_some_and(|a| a.kind != "firmware_library")
+            });
             if board {
                 recipe.duration_ms = scenario["duration_ms"].as_u64();
             }
@@ -173,45 +194,71 @@ impl Adapter {
             let duration = scenario["duration_ms"].as_u64().unwrap_or(10_000);
             for input in scenario["inputs"].as_array().into_iter().flatten() {
                 if input["at_ms"].as_u64().is_some_and(|at| at > duration) {
-                    return Err(invalid("An input's at_ms lies after its scenario's duration_ms."));
+                    return Err(invalid(
+                        "An input's at_ms lies after its scenario's duration_ms.",
+                    ));
                 }
                 build_input(&as_input(input)?, &["kind"], board, &recipe.scene, facts)?;
             }
-            check_conditions(scenario["until"].as_array().map_or(&[], Vec::as_slice), board)?;
+            check_conditions(
+                scenario["until"].as_array().map_or(&[], Vec::as_slice),
+                board,
+            )?;
             assert::validate(scenario["assert"].as_array().map_or(&[], Vec::as_slice))?;
-            let name = scenario["name"].as_str().map_or_else(|| format!("#{i}"), String::from);
-            jobs.push(Job { recipe, scenario, name });
+            let name = scenario["name"]
+                .as_str()
+                .map_or_else(|| format!("#{i}"), String::from);
+            jobs.push(Job {
+                recipe,
+                scenario,
+                name,
+            });
         }
         Ok(jobs)
     }
 
     pub(super) fn batch(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
         if self.current.is_some() {
-            return Err(Fail::new("limit_exceeded", "Close the open session before a batch: one robot at a time."));
+            return Err(Fail::new(
+                "limit_exceeded",
+                "Close the open session before a batch: one robot at a time.",
+            ));
         }
         let asked = args["parallel"].as_u64();
         let cap = parallel_cap();
         if asked.is_some_and(|n| n > cap) {
-            return Err(Fail::new("limit_exceeded", format!("This host runs at most {cap} scenarios at once.")));
+            return Err(Fail::new(
+                "limit_exceeded",
+                format!("This host runs at most {cap} scenarios at once."),
+            ));
         }
         let jobs = self.jobs(args)?;
         let parallel = asked.unwrap_or(PARALLEL).min(jobs.len().max(1) as u64);
         // Every scenario runs the builds as they are now.
-        let pins = TempDir::new().map_err(|_| Fail::new("backend_failure", "Cannot create a temporary directory."))?;
+        let pins = TempDir::new()
+            .map_err(|_| Fail::new("backend_failure", "Cannot create a temporary directory."))?;
         let mut artifacts = self.artifacts.clone();
         let mut used = Map::new();
-        let slots = jobs.first().map(|j| j.recipe.slots.clone()).unwrap_or_default();
+        let slots = jobs
+            .first()
+            .map(|j| j.recipe.slots.clone())
+            .unwrap_or_default();
         for (slot, id) in &slots {
             let artifact = self.artifact(id)?;
             if artifact.origin == "client" && !self.options.allow_code {
                 return Err(no_code());
             }
             if artifact.kind == "linux_boot" && parallel > 1 {
-                return Err(invalid("One emulated Linux runs at a time: parallel must be 1."));
+                return Err(invalid(
+                    "One emulated Linux runs at a time: parallel must be 1.",
+                ));
             }
             let pinned = artifact.pin(&pins.0, id)?;
             let (_, digest) = pinned.snapshot(&pins.0, &format!("check-{slot}"))?;
-            used.insert(slot.clone(), json!({"id":id,"kind":pinned.kind,"digest":digest}));
+            used.insert(
+                slot.clone(),
+                json!({"id":id,"kind":pinned.kind,"digest":digest}),
+            );
             artifacts.insert(id.clone(), pinned);
         }
 
@@ -220,16 +267,22 @@ impl Adapter {
         let cancelled = AtomicBool::new(false);
         // Virtual nanoseconds reached by each scenario, for progress.
         let reached: Vec<AtomicU64> = jobs.iter().map(|_| AtomicU64::new(0)).collect();
-        let done: Vec<Mutex<Option<(Value, Option<Run>)>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
-        let forks: Vec<Mutex<Option<Adapter>>> =
-            (0..jobs.len()).map(|i| Mutex::new(Some(self.fork(artifacts.clone(), i as u64)))).collect();
+        let done: Vec<Mutex<Option<(Value, Option<Run>)>>> =
+            jobs.iter().map(|_| Mutex::new(None)).collect();
+        let forks: Vec<Mutex<Option<Adapter>>> = (0..jobs.len())
+            .map(|i| Mutex::new(Some(self.fork(artifacts.clone(), i as u64))))
+            .collect();
         std::thread::scope(|scope| {
             let workers: Vec<_> = (0..parallel)
                 .map(|_| {
                     scope.spawn(|| loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(job) = jobs.get(i) else { break };
-                        let fork = forks[i].lock().expect("unshared").take().expect("taken once");
+                        let fork = forks[i]
+                            .lock()
+                            .expect("unshared")
+                            .take()
+                            .expect("taken once");
                         let outcome = fork.row(job, &mut |_, now| {
                             reached[i].store(now, Ordering::Relaxed);
                             cancelled.load(Ordering::Relaxed)

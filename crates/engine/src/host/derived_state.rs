@@ -3,13 +3,13 @@
 //! the run as they come ([`Driven`]), so that no reader loses any; what only
 //! the reading needs of the scene is made when somebody asks ([`Derived`]).
 
-use sweepersim_error::Error;
-use super::{scene_berth, scene_command, rows::DerivedRow};
+use super::{rows::DerivedRow, scene_berth, scene_command};
 use crate::{
     derived::{Berth, FloorPlan, Slip, Travel},
     scene::command::SceneSpec,
     session::SessionConfig,
 };
+use sweepersim_error::Error;
 
 /// The sums over the true poses of a run.
 pub(crate) struct Driven {
@@ -44,9 +44,21 @@ impl Driven {
 
     pub(crate) fn to(&mut self, ns: u64, [x, y, yaw]: [f64; 3]) {
         self.travel.to(ns as f64 / 1e6, x, y, None);
-        let floor = FloorPlan { width: self.width, height: self.height, cell: self.cell, grid: &[], no_go: &[] };
+        let floor = FloorPlan {
+            width: self.width,
+            height: self.height,
+            cell: self.cell,
+            grid: &[],
+            no_go: &[],
+        };
         let new = &mut self.new;
-        floor.sweep(&mut self.swept, &mut self.marked, (ns as f64 / 1e9, x, y), self.radius, |cell| new.push(cell));
+        floor.sweep(
+            &mut self.swept,
+            &mut self.marked,
+            (ns as f64 / 1e9, x, y),
+            self.radius,
+            |cell| new.push(cell),
+        );
         self.pose = Some((ns, [x, y, yaw]));
     }
 
@@ -65,10 +77,17 @@ pub(super) struct Derived {
 
 impl Derived {
     pub(super) fn new(config: &SessionConfig, robot: &str) -> Result<Self, Error> {
-        let command = scene_command(&config.scene.asset, &config.scene.start).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
+        let command = scene_command(&config.scene.asset, &config.scene.start)
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         let spec = SceneSpec::parse(&command)?;
         let radius = crate::host::chosen(Some(robot))?.robot.radius;
-        let floor = FloorPlan { width: spec.width, height: spec.height, cell: spec.cell, grid: spec.grid.as_bytes(), no_go: &[] };
+        let floor = FloorPlan {
+            width: spec.width,
+            height: spec.height,
+            cell: spec.cell,
+            grid: spec.grid.as_bytes(),
+            no_go: &[],
+        };
         Ok(Self {
             berth: scene_berth(&config.scene.asset, robot)?,
             reachable: floor.reachable(spec.start, radius),
@@ -79,8 +98,15 @@ impl Derived {
 
     /// The row as `driven` and the `slipped` steps of the physics stand.
     pub(super) fn row(&mut self, driven: &mut Driven, slipped: u64) -> DerivedRow {
-        self.covered += driven.new.drain(..).filter(|&cell| self.reachable[cell]).count() as u64;
-        let dock = self.berth.zip(driven.pose).map(|(berth, (_, pose))| berth.error(pose));
+        self.covered += driven
+            .new
+            .drain(..)
+            .filter(|&cell| self.reachable[cell])
+            .count() as u64;
+        let dock = self
+            .berth
+            .zip(driven.pose)
+            .map(|(berth, (_, pose))| berth.error(pose));
         let travel = &driven.travel;
         DerivedRow {
             ns: driven.pose.map_or(0, |(ns, _)| ns),

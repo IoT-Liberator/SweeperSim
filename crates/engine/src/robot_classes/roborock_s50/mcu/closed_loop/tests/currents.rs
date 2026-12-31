@@ -103,16 +103,28 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
             b.chip.mcu.step_batch((next - b.ticks) as u32);
             b.ticks = next;
             b.chip.mcu.take_events_into(&mut events);
-            pulses += events.iter().filter(|e| matches!(e, cortexsim_core::system::VmEvent::TimCapture { tim: 8, ch: 3, .. })).count();
+            pulses += events
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        cortexsim_core::system::VmEvent::TimCapture { tim: 8, ch: 3, .. }
+                    )
+                })
+                .count();
         }
         pulses
     };
     assert_eq!(captures(&mut b, 0), 0);
     let startup = captures(&mut b, 50);
-    for _ in 0..80 { captures(&mut b, 50); }
+    for _ in 0..80 {
+        captures(&mut b, 50);
+    }
     let half = captures(&mut b, 50);
     assert!(half > startup);
-    for _ in 0..80 { captures(&mut b, 100); }
+    for _ in 0..80 {
+        captures(&mut b, 100);
+    }
     let full = captures(&mut b, 100);
     let speed = b.world.motors.fan_hz;
     assert!(full > half && (full as f64 - f64::from(speed) / 100.).abs() <= 1.);
@@ -129,7 +141,10 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     assert_eq!(b.world.motors.rotor_speed, rotor);
     assert!(rotor[0] > 0.);
     assert!(!b.chip.mcu.gpio_read_input(2, 9));
-    assert_eq!(b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 0), Some(0));
+    assert_eq!(
+        b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 0),
+        Some(0)
+    );
 }
 
 /// Keep a close right-wall return throughout a complete current window.
@@ -141,7 +156,8 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let run_ticks = 1_210_000 * PER_MS;
     let opts = crate::Options {
         external: false,
-        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
+        ram_kib: 64,
     };
     let mut b = McuHalf::load(&opts, crate::description::s50().clone()).unwrap();
     b.drive(0.05, 0.0);
@@ -163,12 +179,20 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
         }
         // Keep observing through minute 19 even if an earlier timeout occurred.
         for [_, channel, byte, _] in b.events.drain(..) {
-            if channel != 2 { continue; }
-            let Some(frame) = wire.push(byte as u8) else { continue };
+            if channel != 2 {
+                continue;
+            }
+            let Some(frame) = wire.push(byte as u8) else {
+                continue;
+            };
             for field in frame.tlvs() {
                 let v = field.value;
-                if field.kind == 0x40 && v == [12, 0] { close += 1; }
-                if !(0x50..=0x53).contains(&field.kind) { continue; }
+                if field.kind == 0x40 && v == [12, 0] {
+                    close += 1;
+                }
+                if !(0x50..=0x53).contains(&field.kind) {
+                    continue;
+                }
                 let i = usize::from(field.kind - 0x50);
                 reports[i] += 1;
                 if field.kind == 0x51 {
@@ -179,7 +203,9 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
                 }
                 if field.kind == 0x52 && v[5] != 0 && v[2..4] != [0, 0] {
                     let gpio = b.chip.mcu.sys().p.gpio.borrow();
-                    if gpio.analog_pin_value(2, 0) > Some(0) && gpio.analog_pin_value(0, 3) > Some(0) {
+                    if gpio.analog_pin_value(2, 0) > Some(0)
+                        && gpio.analog_pin_value(0, 3) > Some(0)
+                    {
                         running += 1;
                     }
                 }

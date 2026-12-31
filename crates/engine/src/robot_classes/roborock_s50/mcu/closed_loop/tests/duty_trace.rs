@@ -25,7 +25,13 @@ pub(super) struct DutyTrace {
 
 impl DutyTrace {
     pub(super) fn new(out: Sink) -> Self {
-        Self { out, started: false, pending: None, last_enabled: None, last_pose: None }
+        Self {
+            out,
+            started: false,
+            pending: None,
+            last_enabled: None,
+            last_pose: None,
+        }
     }
 }
 
@@ -42,7 +48,9 @@ impl SpanWatch for DutyTrace {
             );
             let _ = writeln!(self.out, "DUTY_FIRST tick={now}");
         }
-        let Some((start, duty, pose, supply_v)) = self.pending.take() else { return };
+        let Some((start, duty, pose, supply_v)) = self.pending.take() else {
+            return;
+        };
         let at = pose_text(pose);
         let quiet = duty == [0.0; 2] && mean == [0.0; 2] && changes == 0;
         let enabled = supply_v.map(|v| v > 0.);
@@ -52,7 +60,10 @@ impl SpanWatch for DutyTrace {
         // `+ 0.0` turns a negative zero, a reversed bridge at no duty, into 0.
         let [d0, d1, m0, m1] = [duty[0], duty[1], mean[0], mean[1]].map(|v| v + 0.0);
         let volts = supply_v.map_or_else(String::new, |v| format!(" {v}"));
-        let _ = writeln!(self.out, "S {start} {d0} {d1} {at} {changes} {m0} {m1}{volts}");
+        let _ = writeln!(
+            self.out,
+            "S {start} {d0} {d1} {at} {changes} {m0} {m1}{volts}"
+        );
         self.last_enabled = enabled;
         self.last_pose = Some(at);
     }

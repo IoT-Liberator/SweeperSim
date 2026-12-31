@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{ChannelDescriptor, Pose, VirtualDuration, VirtualTime};
 use crate::{
-    host::{ApSpeed, LinkConfig, MagneticField},
     description::ImageKind,
+    host::{ApSpeed, LinkConfig, MagneticField},
 };
 use std::{collections::BTreeMap, num::NonZeroU64, path::PathBuf};
 
@@ -22,11 +22,19 @@ pub enum SlotRole {
 /// happen in the caller's adapter, before submitting the configuration.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SlotImage {
-    Vendor { artifacts: ImageArtifacts },
-    Custom { artifacts: ImageArtifacts },
-    FirmwareLibrary { path: PathBuf },
+    Vendor {
+        artifacts: ImageArtifacts,
+    },
+    Custom {
+        artifacts: ImageArtifacts,
+    },
+    FirmwareLibrary {
+        path: PathBuf,
+    },
     /// A register library in place of the processor's image, on its board bus.
-    RegisterLibrary { path: PathBuf },
+    RegisterLibrary {
+        path: PathBuf,
+    },
 }
 
 impl SlotImage {
@@ -362,7 +370,9 @@ fn classify_images<'a>(images: impl IntoIterator<Item = &'a SlotImage>) -> Optio
             SlotImage::Custom { .. } => custom = true,
         }
     }
-    if processor { return (!native).then_some(RunMode::RegisterLibraries); }
+    if processor {
+        return (!native).then_some(RunMode::RegisterLibraries);
+    }
     match (native, vendor, custom) {
         (true, false, false) => Some(RunMode::FirmwareLibraries),
         (false, _, true) => Some(RunMode::OwnImages),

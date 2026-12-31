@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Integrated flat-floor control for the switches, motor protection and pack.
 //! Only the MCU drives the bridges. All reports come from its USART2 wire.
-use crate::{McuHalf, Options, tick::PER_MS};
+use crate::{tick::PER_MS, McuHalf, Options};
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
 #[test]

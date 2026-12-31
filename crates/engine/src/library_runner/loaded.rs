@@ -5,7 +5,6 @@
 //! the library: it is loaded at the start that uses it, on the thread that
 //! calls it.
 
-use sweepersim_error::{Context, Error};
 use super::dynamic_library::Library;
 use crate::messages::Message;
 use std::ffi::c_char;
@@ -18,6 +17,7 @@ use std::{
         Arc, Mutex, MutexGuard, OnceLock,
     },
 };
+use sweepersim_error::{Context, Error};
 use sweepersim_firmware::c;
 
 /// The function a firmware library exports.
@@ -219,7 +219,9 @@ impl Loaded {
             let export: unsafe extern "C" fn() -> *const c::Firmware = std::mem::transmute(export);
             let table = export();
             if table.is_null() {
-                return Err(Error::fault(format!("{file}: sweepersim_firmware returned nothing.")));
+                return Err(Error::fault(format!(
+                    "{file}: sweepersim_firmware returned nothing."
+                )));
             }
             let size = table.cast::<u32>().read() as usize;
             let version = table.cast::<u32>().add(1).read();
@@ -232,7 +234,9 @@ impl Loaded {
                 return Err(Error::fault(message.text()));
             }
             if size < std::mem::size_of::<c::Firmware>() {
-                return Err(Error::fault(format!("{file}: its description of itself is cut short.")));
+                return Err(Error::fault(format!(
+                    "{file}: its description of itself is cut short."
+                )));
             }
             table.read()
         };
@@ -404,7 +408,11 @@ pub(crate) fn take(path: &Path) -> Result<Loaded, Error> {
 /// library. A file is loaded once to be asked: the apps ask at every start.
 pub(crate) fn made_for(path: &Path) -> Option<MadeFor> {
     static ASKED: Mutex<BTreeMap<PathBuf, (Vec<u8>, MadeFor)>> = Mutex::new(BTreeMap::new());
-    let asked = || ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let asked = || {
+        ASKED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    };
     let bytes = read_file(path).ok()?;
     if let Some((_, said)) = asked().get(path).filter(|(of, _)| *of == bytes) {
         return Some(said.clone());

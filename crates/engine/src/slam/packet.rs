@@ -37,9 +37,9 @@ pub struct Packet {
 
 /// The check word that the first twenty bytes give.
 pub(crate) fn checksum(raw: &[u8; PACKET]) -> u16 {
-    let sum = raw[..20]
-        .chunks_exact(2)
-        .fold(0u32, |sum, word| 2 * sum + u32::from(u16::from_le_bytes([word[0], word[1]])));
+    let sum = raw[..20].chunks_exact(2).fold(0u32, |sum, word| {
+        2 * sum + u32::from(u16::from_le_bytes([word[0], word[1]]))
+    });
     (((sum & 32767) + (sum >> 15)) & 32767) as u16
 }
 
@@ -50,9 +50,17 @@ impl Packet {
         let word = |at: usize| u16::from_le_bytes([raw[at], raw[at + 1]]);
         let samples = std::array::from_fn(|i| {
             let distance = word(4 + 4 * i);
-            Sample { distance_mm: distance & 0x3fff, strength: word(6 + 4 * i), flags: (distance >> 14) as u8 }
+            Sample {
+                distance_mm: distance & 0x3fff,
+                strength: word(6 + 4 * i),
+                flags: (distance >> 14) as u8,
+            }
         });
-        let packet = Self { slot: raw[1].wrapping_sub(FIRST_SLOT), speed_q6: word(2), samples };
+        let packet = Self {
+            slot: raw[1].wrapping_sub(FIRST_SLOT),
+            speed_q6: word(2),
+            samples,
+        };
         (packet, word(20))
     }
 
@@ -97,13 +105,29 @@ mod tests {
 
     #[test]
     fn a_packet_comes_back_from_its_bytes() {
-        let samples = [(1234, 120, 0), (32, 0, 2), (16383, 7, 1), (0, 0, 2)]
-            .map(|(distance_mm, strength, flags)| Sample { distance_mm, strength, flags });
-        let raw = Packet { slot: 89, speed_q6: 19200, samples }.encode();
+        let samples = [(1234, 120, 0), (32, 0, 2), (16383, 7, 1), (0, 0, 2)].map(
+            |(distance_mm, strength, flags)| Sample {
+                distance_mm,
+                strength,
+                flags,
+            },
+        );
+        let raw = Packet {
+            slot: 89,
+            speed_q6: 19200,
+            samples,
+        }
+        .encode();
         let back = Packet::decode(&raw).unwrap();
-        assert_eq!((back.slot, back.speed_q6, back.samples), (89, 19200, samples));
+        assert_eq!(
+            (back.slot, back.speed_q6, back.samples),
+            (89, 19200, samples)
+        );
         let mut spoiled = raw;
         spoiled[20] ^= 1;
-        assert_eq!(Packet::decode(&spoiled).unwrap_err(), "invalid LDS checksum");
+        assert_eq!(
+            Packet::decode(&spoiled).unwrap_err(),
+            "invalid LDS checksum"
+        );
     }
 }

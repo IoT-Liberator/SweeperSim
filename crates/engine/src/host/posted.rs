@@ -11,7 +11,12 @@ use super::{
     latest::Latest,
     rows::*,
 };
-use crate::{derived::{room_labels, PoseFit}, scene::command::SceneSpec, sensors::lidar::Ray, tick};
+use crate::{
+    derived::{room_labels, PoseFit},
+    scene::command::SceneSpec,
+    sensors::lidar::Ray,
+    tick,
+};
 use std::sync::{
     atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
     Mutex, MutexGuard,
@@ -83,7 +88,11 @@ impl MapGrid {
     /// `origin`; `class` gives a cell's class, 0 for unknown. None while no
     /// cell is known.
     pub(crate) fn of_known(
-        origin: [f64; 2], cell: f64, width: usize, cells: &[u8], class: impl Fn(u8) -> u8,
+        origin: [f64; 2],
+        cell: f64,
+        width: usize,
+        cells: &[u8],
+        class: impl Fn(u8) -> u8,
     ) -> Option<Self> {
         let (mut x0, mut x1, mut y0, mut y1) = (width, 0, 0, 0);
         for (y, row) in cells.chunks_exact(width).enumerate() {
@@ -114,7 +123,16 @@ impl MapRead {
     /// What is known at `ns` where neither the pose nor the cells are told:
     /// the state of the map alone.
     pub(crate) fn state(ns: u64, status: u32, why: &str) -> Self {
-        Self { ns, status, why: why.into(), pose: None, grid: None, path: None, truth: None, restarted: false }
+        Self {
+            ns,
+            status,
+            why: why.into(),
+            pose: None,
+            grid: None,
+            path: None,
+            truth: None,
+            restarted: false,
+        }
     }
 }
 
@@ -259,7 +277,9 @@ impl Posted {
             state.preview = false;
             state.scan.set(Vec::new());
         }
-        state.scan.update(|held| merge(held, rays, false, |tick| self.run_ns(tick)));
+        state
+            .scan
+            .update(|held| merge(held, rays, false, |tick| self.run_ns(tick)));
     }
 
     /// A full turn drawn while the turntable stands: the scan until it turns.
@@ -283,7 +303,13 @@ impl Posted {
     pub(crate) fn map(&self, read: &MapRead) {
         const HEAD: usize = std::mem::size_of::<MapHead>();
         let Some(mut state) = self.kept() else { return };
-        let State { head, map, path, fit, .. } = &mut *state;
+        let State {
+            head,
+            map,
+            path,
+            fit,
+            ..
+        } = &mut *state;
         let mut now = *head;
         now.status = read.status;
         now.why = text(&read.why);
@@ -315,10 +341,12 @@ impl Posted {
         now.pairs = fit.pairs() as u32;
         now.fitted = u32::from(solved.is_some());
         let solved = solved.unwrap_or_default();
-        (now.angle, now.tx, now.ty, now.rms, now.peak) = (solved.angle, solved.tx, solved.ty, solved.rms, solved.peak);
+        (now.angle, now.tx, now.ty, now.rms, now.peak) =
+            (solved.angle, solved.tx, solved.ty, solved.rms, solved.peak);
         map.update(|block| {
             let held = head.width as usize * head.height as usize * 2;
-            let other_cells = cells.is_some_and(|cells| block.get(HEAD..HEAD + held) != Some(cells));
+            let other_cells =
+                cells.is_some_and(|cells| block.get(HEAD..HEAD + held) != Some(cells));
             if let Some(cells) = cells.filter(|_| other_cells) {
                 let rooms: Vec<u8> = cells.chunks_exact(2).map(|cell| cell[1]).collect();
                 let labels = room_labels(&rooms, now.width as usize);
@@ -454,10 +482,21 @@ mod tests {
     fn a_row_carries_the_path_of_a_mirrored_ray() {
         let mut bend = crate::sensors::lidar::Bend::default();
         (bend.turns, bend.places[0], bend.places[1]) = (1, [2., 1., 0.1], [1.5, 2., 0.1]);
-        let ray = Ray { tick: 0, bin: 7, origin: [1., 0., 0.1], end: [3., 2., 0.1], distance: 2.8, bend, blocked: false };
+        let ray = Ray {
+            tick: 0,
+            bin: 7,
+            origin: [1., 0., 0.1],
+            end: [3., 2., 0.1],
+            distance: 2.8,
+            bend,
+            blocked: false,
+        };
         let mut held = Vec::new();
         merge(&mut held, &[ray], false, |tick| tick);
-        assert_eq!((held[0].turns, held[0].path, held[0].to), (1, bend.places, [3., 2., 0.1]));
+        assert_eq!(
+            (held[0].turns, held[0].path, held[0].to),
+            (1, bend.places, [3., 2., 0.1])
+        );
     }
 
     /// The preview turn is a drawing, not light the run has seen.
@@ -466,8 +505,13 @@ mod tests {
         let posted = Posted::default();
         posted.keep();
         let ray = Ray {
-            tick: 0, bin: 7, origin: [0., 0., 0.1], end: [1., 0., 0.1], distance: 1.0,
-            bend: Default::default(), blocked: false,
+            tick: 0,
+            bin: 7,
+            origin: [0., 0., 0.1],
+            end: [1., 0., 0.1],
+            distance: 1.0,
+            bend: Default::default(),
+            blocked: false,
         };
         let mut out = [CloudRow::default(); 4];
         posted.preview(&[ray]);
@@ -507,7 +551,10 @@ mod tests {
         assert!(posted.read_map(0, &mut block).unwrap().count >= 160);
         let head = posted.lock().head;
         assert_eq!((head.pairs, head.fitted), (6, 1));
-        assert!((head.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-9 && (head.tx - 3.0).abs() < 1e-9, "{head:?}");
+        assert!(
+            (head.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-9 && (head.tx - 3.0).abs() < 1e-9,
+            "{head:?}"
+        );
         assert!((head.ty - 1.0).abs() < 1e-9 && head.rms < 1e-9, "{head:?}");
         posted.map(&read(13_000_000_000, 1.0, 1.0, 1));
         let head = posted.lock().head;
@@ -524,7 +571,14 @@ mod tests {
             status: MAP_OK,
             why: String::new(),
             pose: Some((true, [1.0, 2.0, 0.5])),
-            grid: Some(MapGrid { left: 0.0, bottom: 0.0, cell: 0.05, width: 1, height: 1, cells: cells.to_vec() }),
+            grid: Some(MapGrid {
+                left: 0.0,
+                bottom: 0.0,
+                cell: 0.05,
+                width: 1,
+                height: 1,
+                cells: cells.to_vec(),
+            }),
             path: Some(vec![[1.0, 2.0]]),
             truth: None,
             restarted: false,
@@ -533,11 +587,20 @@ mod tests {
         let first = posted.read_map(0, &mut block).unwrap();
         let path = posted.read_path(0, &mut [[0.0; 2]]).unwrap();
         posted.map(&read(20, &[2, 0]));
-        assert_eq!(posted.read_map(first.next, &mut block).unwrap().next, first.next);
-        assert_eq!(posted.read_path(path.next, &mut [[0.0; 2]]).unwrap().next, path.next);
+        assert_eq!(
+            posted.read_map(first.next, &mut block).unwrap().next,
+            first.next
+        );
+        assert_eq!(
+            posted.read_path(path.next, &mut [[0.0; 2]]).unwrap().next,
+            path.next
+        );
         posted.map(&read(30, &[1, 0]));
         let changed = posted.read_map(first.next, &mut block).unwrap();
         assert_ne!(changed.next, first.next);
-        assert_eq!((&block[..8], &block[160..162]), (&30u64.to_ne_bytes()[..], &[1, 0][..]));
+        assert_eq!(
+            (&block[..8], &block[160..162]),
+            (&30u64.to_ne_bytes()[..], &[1, 0][..])
+        );
     }
 }

@@ -4,9 +4,9 @@
 //! serial transmission time, latency, seeded jitter and injected faults, all
 //! in simulator ticks. Nothing here reads a clock or draws an unseeded
 //! value.
-use sweepersim_error::Error;
-use std::collections::VecDeque;
 use crate::tick;
+use std::collections::VecDeque;
+use sweepersim_error::Error;
 
 /// Start, 8 data and stop bit, the 8N1 serial character.
 const BITS_PER_BYTE: u64 = 10;
@@ -15,10 +15,26 @@ pub const DEFAULT_DELAY_MS: f64 = 10.0;
 /// Direction names, indexed by direction: 0 AP to MCU, 1 MCU to AP.
 pub const DIRECTIONS: [&str; 2] = ["ap_to_mcu", "mcu_to_ap"];
 /// Fault names, indexed by [`LinkFaultKind`].
-pub const FAULTS: [&str; 6] = ["drop", "duplicate", "reorder", "corrupt", "delay", "silence"];
+pub const FAULTS: [&str; 6] = [
+    "drop",
+    "duplicate",
+    "reorder",
+    "corrupt",
+    "delay",
+    "silence",
+];
 pub const STATS: [&str; 11] = [
-    "sent", "payload_bytes", "delivered", "dropped", "silenced", "corrupted", "duplicated", "reordered", "delayed",
-    "latency_max_us", "missed",
+    "sent",
+    "payload_bytes",
+    "delivered",
+    "dropped",
+    "silenced",
+    "corrupted",
+    "duplicated",
+    "reordered",
+    "delayed",
+    "latency_max_us",
+    "missed",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +48,14 @@ pub enum LinkFaultKind {
 }
 
 impl LinkFaultKind {
-    pub const ALL: [Self; 6] = [Self::Drop, Self::Duplicate, Self::Reorder, Self::Corrupt, Self::Delay, Self::Silence];
+    pub const ALL: [Self; 6] = [
+        Self::Drop,
+        Self::Duplicate,
+        Self::Reorder,
+        Self::Corrupt,
+        Self::Delay,
+        Self::Silence,
+    ];
     pub fn parse(name: &str) -> Option<Self> {
         FAULTS.iter().position(|f| *f == name).map(|i| Self::ALL[i])
     }
@@ -54,7 +77,14 @@ pub struct LinkFaultRule {
 
 impl LinkFaultRule {
     pub fn new(kind: LinkFaultKind) -> Self {
-        Self { kind, direction: None, probability: 1.0, from_ms: 0, to_ms: None, delay_ms: DEFAULT_DELAY_MS }
+        Self {
+            kind,
+            direction: None,
+            probability: 1.0,
+            from_ms: 0,
+            to_ms: None,
+            delay_ms: DEFAULT_DELAY_MS,
+        }
     }
 }
 
@@ -71,7 +101,13 @@ pub struct LinkConfig {
 
 impl Default for LinkConfig {
     fn default() -> Self {
-        Self { baud: 115_200, latency_us: 0, jitter_us: 0, seed: 0, faults: Vec::new() }
+        Self {
+            baud: 115_200,
+            latency_us: 0,
+            jitter_us: 0,
+            seed: 0,
+            faults: Vec::new(),
+        }
     }
 }
 
@@ -88,7 +124,9 @@ impl LinkConfig {
         }
         for f in &self.faults {
             if !(0.0..=1.0).contains(&f.probability) || !(0.0..=60_000.0).contains(&f.delay_ms) {
-                return Err(Error::fault("a link fault needs probability 0..1 and delay_ms 0..60000"));
+                return Err(Error::fault(
+                    "a link fault needs probability 0..1 and delay_ms 0..60000",
+                ));
             }
         }
         Ok(())
@@ -186,10 +224,18 @@ impl Link {
         let lane = |i: u64| {
             let mut state = config.seed ^ (i + 1).wrapping_mul(0xd1b5_4a32_d192_ed03);
             splitmix(&mut state);
-            Lane { random: state, ..Lane::default() }
+            Lane {
+                random: state,
+                ..Lane::default()
+            }
         };
         let lanes = [lane(0), lane(1)];
-        Self { config, lanes, live: Default::default(), log: Vec::new() }
+        Self {
+            config,
+            lanes,
+            live: Default::default(),
+            log: Vec::new(),
+        }
     }
 
     /// Switch a fault of one direction on or off from now on.
@@ -224,8 +270,13 @@ impl Link {
         let lane = &mut self.lanes[direction];
         let mut bytes = Vec::new();
         while let Some(q) = lane.queue.front_mut() {
-            let here = (u128::from(tick.saturating_sub(q.start)) * u128::from(baud) / u128::from(BITS_PER_BYTE * tick::PER_SECOND)) as usize;
-            let here = if q.arrival <= tick { q.data.len() } else { here.min(q.data.len() - 1) };
+            let here = (u128::from(tick.saturating_sub(q.start)) * u128::from(baud)
+                / u128::from(BITS_PER_BYTE * tick::PER_SECOND)) as usize;
+            let here = if q.arrival <= tick {
+                q.data.len()
+            } else {
+                here.min(q.data.len() - 1)
+            };
             bytes.extend_from_slice(&q.data[q.taken..here.max(q.taken)]);
             q.lost |= lost && here > q.taken;
             q.taken = here.max(q.taken);
@@ -244,7 +295,11 @@ impl Link {
 
     /// Bytes of `direction` that have been sent and not yet taken.
     pub fn on_the_way(&self, direction: usize) -> usize {
-        self.lanes[direction].queue.iter().map(|q| q.data.len() - q.taken).sum()
+        self.lanes[direction]
+            .queue
+            .iter()
+            .map(|q| q.data.len() - q.taken)
+            .sum()
     }
 
     /// Put one burst on the wire. The sender keeps to the room there is.
@@ -265,13 +320,22 @@ impl Link {
         // does not change what happens to the others.
         let draws: [u64; 8] = std::array::from_fn(|_| splitmix(&mut lane.random));
         let fires = |kind: LinkFaultKind| chance(draws[1 + kind as usize], faults[kind as usize].0);
-        let hold = |kind: LinkFaultKind| (faults[kind as usize].1 * (tick::PER_SECOND / 1000) as f64).round() as u64;
+        let hold = |kind: LinkFaultKind| {
+            (faults[kind as usize].1 * (tick::PER_SECOND / 1000) as f64).round() as u64
+        };
         let mut data = payload.to_vec();
         let (mut outcome, mut arrival) = ("queued", None);
-        let (mut corrupted, mut duplicated, mut reordered, mut delayed) = (false, false, false, false);
+        let (mut corrupted, mut duplicated, mut reordered, mut delayed) =
+            (false, false, false, false);
         let start = lane.busy_until.max(tick);
         lane.busy_until = start + wire;
-        let mut at = lane.busy_until + latency + if jitter == 0 { 0 } else { draws[0] % (jitter + 1) };
+        let mut at = lane.busy_until
+            + latency
+            + if jitter == 0 {
+                0
+            } else {
+                draws[0] % (jitter + 1)
+            };
         if fires(Silence) {
             outcome = "silenced";
             lane.stats[4] += 1;
@@ -309,7 +373,14 @@ impl Link {
             };
             for copy in 0..copies {
                 let at = at + copy * wire;
-                let queued = Queued { start: at - wire, arrival: at, sent: tick, data: data.clone(), taken: 0, lost: false };
+                let queued = Queued {
+                    start: at - wire,
+                    arrival: at,
+                    sent: tick,
+                    data: data.clone(),
+                    taken: 0,
+                    lost: false,
+                };
                 let arrives = lane.serialise(queued);
                 // Later bursts keep behind one that kept its place, also
                 // where the line made it wait.
@@ -340,7 +411,10 @@ impl Link {
     /// Every counter as `link.<direction>.<name>`.
     pub fn stats(&self) -> impl Iterator<Item = (String, u64)> + '_ {
         self.lanes.iter().enumerate().flat_map(|(d, lane)| {
-            STATS.iter().zip(lane.stats).map(move |(name, value)| (format!("link.{}.{name}", DIRECTIONS[d]), value))
+            STATS
+                .iter()
+                .zip(lane.stats)
+                .map(move |(name, value)| (format!("link.{}.{name}", DIRECTIONS[d]), value))
         })
     }
 }
@@ -352,18 +426,27 @@ mod port_tests {
     const STEP: u64 = tick::PER_SECOND / 1000;
 
     fn link(baud: u32, faults: Vec<LinkFaultRule>) -> Link {
-        Link::new(LinkConfig { baud, faults, ..LinkConfig::default() })
+        Link::new(LinkConfig {
+            baud,
+            faults,
+            ..LinkConfig::default()
+        })
     }
 
     /// (step, bytes) of every step that brought something.
     fn arrivals(link: &mut Link, steps: u64) -> Vec<(u64, Vec<u8>)> {
         (0..steps)
-            .filter_map(|step| Some((step, link.receive_bytes(0, step * STEP))).filter(|a| !a.1.is_empty()))
+            .filter_map(|step| {
+                Some((step, link.receive_bytes(0, step * STEP))).filter(|a| !a.1.is_empty())
+            })
             .collect()
     }
 
     fn all(link: &mut Link, steps: u64) -> Vec<u8> {
-        arrivals(link, steps).into_iter().flat_map(|a| a.1).collect()
+        arrivals(link, steps)
+            .into_iter()
+            .flat_map(|a| a.1)
+            .collect()
     }
 
     #[test]
@@ -400,12 +483,23 @@ mod port_tests {
         assert_eq!(through(Delay), both);
         assert_eq!(through(Reorder), [two, one].concat());
         let corrupt = through(Corrupt);
-        assert_eq!(corrupt.iter().zip(&both).map(|(a, b)| (a ^ b).count_ones()).sum::<u32>(), 1);
+        assert_eq!(
+            corrupt
+                .iter()
+                .zip(&both)
+                .map(|(a, b)| (a ^ b).count_ones())
+                .sum::<u32>(),
+            1
+        );
     }
 
     #[test]
     fn wire_time_latency_and_queueing_are_exact_in_board_ticks() {
-        let mut link = Link::new(LinkConfig { baud: 115_200, latency_us: 2_000, ..LinkConfig::default() });
+        let mut link = Link::new(LinkConfig {
+            baud: 115_200,
+            latency_us: 2_000,
+            ..LinkConfig::default()
+        });
         // 16 bytes are 160 bits: 100000 ticks at 115200 baud; latency 144000.
         // The second burst waits for the line: 244000 and 344000.
         link.send_bytes(0, 0, &[1; 16]);
@@ -417,7 +511,12 @@ mod port_tests {
 
     #[test]
     fn jitter_keeps_order_and_reorder_breaks_it() {
-        let config = LinkConfig { baud: 1_000_000, jitter_us: 20_000, seed: 9, ..LinkConfig::default() };
+        let config = LinkConfig {
+            baud: 1_000_000,
+            jitter_us: 20_000,
+            seed: 9,
+            ..LinkConfig::default()
+        };
         let mut jittered = Link::new(config.clone());
         for i in 0..40 {
             jittered.send_bytes(0, i * STEP, &[i as u8]);
@@ -425,7 +524,11 @@ mod port_tests {
         assert_eq!(all(&mut jittered, 200), (0..40).collect::<Vec<_>>());
         let mut rule = LinkFaultRule::new(LinkFaultKind::Reorder);
         rule.to_ms = Some(1);
-        let mut held = Link::new(LinkConfig { faults: vec![rule], jitter_us: 0, ..config });
+        let mut held = Link::new(LinkConfig {
+            faults: vec![rule],
+            jitter_us: 0,
+            ..config
+        });
         for i in 0..5 {
             held.send_bytes(0, i * STEP, &[i as u8]);
         }
@@ -456,7 +559,10 @@ mod serial_tests {
                 let mut rule = LinkFaultRule::new(kind);
                 rule.to_ms = Some(1);
                 rule.delay_ms = 20.0;
-                let mut link = Link::new(LinkConfig { faults: vec![rule], ..LinkConfig::default() });
+                let mut link = Link::new(LinkConfig {
+                    faults: vec![rule],
+                    ..LinkConfig::default()
+                });
                 let mut got = Vec::new();
                 for step in 0..200 {
                     if step == 0 {
@@ -465,7 +571,11 @@ mod serial_tests {
                         link.send_bytes(0, step * (tick::PER_SECOND / 1000), &[2; 20]);
                     }
                     let bytes = link.receive_bytes(0, step * (tick::PER_SECOND / 1000));
-                    assert!(bytes.len() <= 12, "{kind:?}, second at {second}: {} bytes at {step}", bytes.len());
+                    assert!(
+                        bytes.len() <= 12,
+                        "{kind:?}, second at {second}: {} bytes at {step}",
+                        bytes.len()
+                    );
                     got.extend(bytes);
                 }
                 for run in got.chunk_by(|a, b| a == b) {
@@ -486,6 +596,12 @@ mod serial_tests {
             link.miss_bytes(0, step * (tick::PER_SECOND / 1000));
         }
         let stats: std::collections::BTreeMap<_, _> = link.stats().collect();
-        assert_eq!((stats["link.ap_to_mcu.delivered"], stats["link.ap_to_mcu.missed"]), (0, 1));
+        assert_eq!(
+            (
+                stats["link.ap_to_mcu.delivered"],
+                stats["link.ap_to_mcu.missed"]
+            ),
+            (0, 1)
+        );
     }
 }

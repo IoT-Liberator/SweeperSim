@@ -16,7 +16,11 @@ impl DeviceIo {
         let whole = f64::from((period >> 16) + 1);
         let active = (f64::from(period & 0xffff) / whole).min(1.0);
         // Bit 5 picks the level of the active part of the period.
-        Some(if control & 0x20 != 0 { active } else { 1.0 - active })
+        Some(if control & 0x20 != 0 {
+            active
+        } else {
+            1.0 - active
+        })
     }
 
     /// What the pins of `bank` are driven to.
@@ -42,7 +46,14 @@ impl DeviceIo {
     /// Store a guest write of `width` bytes and tell `out` what left the chip
     /// by it: a byte on a transmit line, or each pin it changed, observed at
     /// the store.
-    pub fn write_output_at(&mut self, addr: u32, width: u8, value: u32, tick: u64, out: &mut dyn FnMut(BoardOutput)) {
+    pub fn write_output_at(
+        &mut self,
+        addr: u32,
+        width: u8,
+        value: u32,
+        tick: u64,
+        out: &mut dyn FnMut(BoardOutput),
+    ) {
         let Some(bank) = Self::bank(addr) else {
             if let Some(port) = self.store(addr, width, value, tick) {
                 out(BoardOutput::Uart(port as u8));
@@ -57,7 +68,10 @@ impl DeviceIo {
             let pin = changed.trailing_zeros();
             changed &= changed - 1;
             let level = (now_driven >> pin & 1 != 0).then_some(now_high >> pin & 1 != 0);
-            out(BoardOutput::Pin { point: bank * 32 + pin, level });
+            out(BoardOutput::Pin {
+                point: bank * 32 + pin,
+                level,
+            });
         }
     }
 }

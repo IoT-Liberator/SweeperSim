@@ -22,7 +22,13 @@ impl Mapping {
     /// Create, size and map a new object. Fails if the name already exists.
     pub fn create(name: &CStr, len: usize) -> io::Result<Self> {
         // SAFETY: `name` is NUL-terminated; the variadic mode is passed as an integer.
-        let fd = unsafe { sys::shm_open(name.as_ptr(), sys::O_RDWR | sys::O_CREAT | sys::O_EXCL, 0o600 as u32) };
+        let fd = unsafe {
+            sys::shm_open(
+                name.as_ptr(),
+                sys::O_RDWR | sys::O_CREAT | sys::O_EXCL,
+                0o600 as u32,
+            )
+        };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -61,11 +67,27 @@ impl Mapping {
 
     fn map(fd: c_int, len: usize) -> io::Result<Self> {
         if len == 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty shared mapping"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty shared mapping",
+            ));
         }
-        let flags = if fd < 0 { sys::MAP_SHARED | sys::MAP_ANON } else { sys::MAP_SHARED };
+        let flags = if fd < 0 {
+            sys::MAP_SHARED | sys::MAP_ANON
+        } else {
+            sys::MAP_SHARED
+        };
         // SAFETY: a new mapping where the system chooses, so it replaces no memory in use.
-        let p = unsafe { sys::mmap(ptr::null_mut(), len, sys::PROT_READ | sys::PROT_WRITE, flags, fd, 0) };
+        let p = unsafe {
+            sys::mmap(
+                ptr::null_mut(),
+                len,
+                sys::PROT_READ | sys::PROT_WRITE,
+                flags,
+                fd,
+                0,
+            )
+        };
         if p as isize == -1 {
             return Err(io::Error::last_os_error());
         }
@@ -111,7 +133,14 @@ mod sys {
         pub fn shm_unlink(name: *const c_char) -> c_int;
         pub fn ftruncate(fd: c_int, len: i64) -> c_int;
         pub fn close(fd: c_int) -> c_int;
-        pub fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void;
+        pub fn mmap(
+            addr: *mut c_void,
+            len: usize,
+            prot: c_int,
+            flags: c_int,
+            fd: c_int,
+            off: i64,
+        ) -> *mut c_void;
         pub fn munmap(addr: *mut c_void, len: usize) -> c_int;
     }
 
@@ -148,7 +177,8 @@ mod sys {
             return Err(io::Error::last_os_error());
         }
         let size = buf[12] as i64;
-        usize::try_from(size).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "negative object size"))
+        usize::try_from(size)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "negative object size"))
     }
 
     #[cfg(target_os = "linux")]
@@ -172,17 +202,28 @@ mod tests {
         let name = CString::new(format!("/swst.{}.shm", std::process::id())).unwrap();
         let _ = unlink(&name);
         let first = Mapping::create(&name, 3 * 4096).unwrap();
-        assert!(Mapping::create(&name, 4096).is_err(), "O_EXCL must refuse an existing name");
+        assert!(
+            Mapping::create(&name, 4096).is_err(),
+            "O_EXCL must refuse an existing name"
+        );
         let second = Mapping::open(&name).unwrap();
         // macOS rounds the object up to its page size (16 KiB on arm64).
-        assert!(second.len() >= 3 * 4096 && second.len() % 4096 == 0, "{}", second.len());
+        assert!(
+            second.len() >= 3 * 4096 && second.len() % 4096 == 0,
+            "{}",
+            second.len()
+        );
         unlink(&name).unwrap();
         assert!(Mapping::open(&name).is_err());
         // SAFETY: both mappings are at least 3 pages, and no other thread has them.
         unsafe {
             first.as_ptr().add(5000).write(0x5a);
             assert_eq!(second.as_ptr().add(5000).read(), 0x5a);
-            assert_eq!(second.as_ptr().add(5001).read(), 0, "a new object reads as zeros");
+            assert_eq!(
+                second.as_ptr().add(5001).read(),
+                0,
+                "a new object reads as zeros"
+            );
         }
     }
 }

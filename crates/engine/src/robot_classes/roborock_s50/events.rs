@@ -6,15 +6,15 @@
 
 use super::capabilities::{on_slots, slot_of};
 use crate::{
-    robot_classes::roborock_s50::linux::{report_line, moment, Maps, Report, Scanner},
     processor::allwinner_r16::AP_CLOCK,
+    robot_classes::roborock_s50::linux::{moment, report_line, Maps, Report, Scanner},
     robot_classes::{
         roborock_s50::{BUTTONS, PIN_CHANNELS},
         Happening,
     },
     session::{
-        ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, InjectionId, LocalTicks,
-        Pose, RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
+        ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth,
+        InjectionId, LocalTicks, Pose, RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
     },
     tick,
 };
@@ -53,7 +53,13 @@ fn rounded(value: f64, decimals: usize) -> f64 {
 
 impl Reader {
     pub(crate) fn new(slots: [String; 2], scheduled: Option<u64>) -> Self {
-        Self { now: 0, mcu_ticks: 0, committed_mcu: None, slots, scheduled }
+        Self {
+            now: 0,
+            mcu_ticks: 0,
+            committed_mcu: None,
+            slots,
+            scheduled,
+        }
     }
 
     /// The half's virtual time as of its latest report.
@@ -76,7 +82,11 @@ impl Reader {
     }
 
     fn mcu_local(&self, ticks: u64) -> Option<LocalTicks> {
-        Some(LocalTicks { domain: Domain::Slot(SlotId(self.slots[1].clone())), ticks, ticks_per_second: tick::PER_SECOND })
+        Some(LocalTicks {
+            domain: Domain::Slot(SlotId(self.slots[1].clone())),
+            ticks,
+            ticks_per_second: tick::PER_SECOND,
+        })
     }
 
     fn event(&self, event: Event) -> Happening {
@@ -86,7 +96,10 @@ impl Reader {
     /// `event`, as what the processor that `id` is on did; none for an id of
     /// the body.
     fn on(&self, id: &str, event: Event) -> Happening {
-        Happening { slot: slot_of(id, &self.slots), ..self.event(event) }
+        Happening {
+            slot: slot_of(id, &self.slots),
+            ..self.event(event)
+        }
     }
 
     fn log(&self, report: &Report) -> Happening {
@@ -97,13 +110,26 @@ impl Reader {
     /// unknown, it happened at some time and no later: not before the start.
     fn dated(typed: Happening, at: Option<u64>) -> Happening {
         match at {
-            Some(at) => Happening { time: VirtualTime(tick::ns(at)), ..typed },
-            None => Happening { time: VirtualTime(0), timing: StampTiming::NotBefore, ..typed },
+            Some(at) => Happening {
+                time: VirtualTime(tick::ns(at)),
+                ..typed
+            },
+            None => Happening {
+                time: VirtualTime(0),
+                timing: StampTiming::NotBefore,
+                ..typed
+            },
         }
     }
 
     fn signal(&self, id: &str, value: f64) -> Happening {
-        self.on(id, Event::Signal { id: SignalId(on_slots(id, &self.slots)), value })
+        self.on(
+            id,
+            Event::Signal {
+                id: SignalId(on_slots(id, &self.slots)),
+                value,
+            },
+        )
     }
 
     fn counter(&self, name: &str, value: u64) -> (String, u64) {
@@ -118,14 +144,23 @@ impl Reader {
             // The session tells what it applied itself.
             Report::Disturbance { .. } => {}
             Report::Sense { values, at, .. } => {
-                out.events.extend(values.iter().map(|(name, value)| Self::dated(self.signal(name, *value), *at)));
+                out.events.extend(
+                    values
+                        .iter()
+                        .map(|(name, value)| Self::dated(self.signal(name, *value), *at)),
+                );
             }
             Report::Progress(p) => {
                 let mut counters: Vec<_> = [
-                    ("ap.irq", p.irq), ("ap.svc", p.svc), ("ap.tx", p.uart2_tx), ("ap.mcu", p.mcu_rx), ("ap.tlv7", p.tlv7),
+                    ("ap.irq", p.irq),
+                    ("ap.svc", p.svc),
+                    ("ap.tx", p.uart2_tx),
+                    ("ap.mcu", p.mcu_rx),
+                    ("ap.tlv7", p.tlv7),
                     // The sweepersim-unicorn-worker boundary: quanta and full-ring round
                     // trips follow virtual time; the waits are host time.
-                    ("ap.worker.quanta", p.quanta), ("ap.worker.saturated", p.saturated),
+                    ("ap.worker.quanta", p.quanta),
+                    ("ap.worker.saturated", p.saturated),
                 ]
                 .into_iter()
                 .map(|(name, value)| self.counter(name, value))
@@ -138,24 +173,39 @@ impl Reader {
             }
             Report::Console(text) => {
                 if text.contains("Kernel panic") || text.contains("Oops:") {
-                    out.events.push(self.on("ap.", Event::Fault {
-                        slot: slot_of("ap.", &self.slots),
-                        kind: FaultKind::KernelPanic,
-                        detail: text.clone(),
-                    }));
+                    out.events.push(self.on(
+                        "ap.",
+                        Event::Fault {
+                            slot: slot_of("ap.", &self.slots),
+                            kind: FaultKind::KernelPanic,
+                            detail: text.clone(),
+                        },
+                    ));
                 }
-                let line = Event::ConsoleLine { channel: self.channel("ap.uart0.tx"), bytes: text.as_bytes().to_vec() };
+                let line = Event::ConsoleLine {
+                    channel: self.channel("ap.uart0.tx"),
+                    bytes: text.as_bytes().to_vec(),
+                };
                 out.events.push(self.on("ap.uart0.tx", line));
             }
             Report::McuConsole { text, at } => {
-                let line = Event::ConsoleLine { channel: self.channel("mcu.usart1.tx"), bytes: text.as_bytes().to_vec() };
+                let line = Event::ConsoleLine {
+                    channel: self.channel("mcu.usart1.tx"),
+                    bytes: text.as_bytes().to_vec(),
+                };
                 let line = self.on("mcu.usart1.tx", line);
                 out.events.push(Self::dated(line, *at));
             }
-            Report::Pose { pose: [x, y, yaw], rays } => {
+            Report::Pose {
+                pose: [x, y, yaw],
+                rays,
+            } => {
                 out.events.push(self.event(Event::Truth(GroundTruth {
                     at: self.now(),
-                    pose: Pose { position_m: [*x, *y, 0.0], rpy_rad: [0.0, 0.0, *yaw] },
+                    pose: Pose {
+                        position_m: [*x, *y, 0.0],
+                        rpy_rad: [0.0, 0.0, *yaw],
+                    },
                     linear_velocity_m_s: None,
                     angular_velocity_rad_s: None,
                     wheels: Vec::new(),
@@ -165,15 +215,30 @@ impl Reader {
             }
             Report::Scanner { change, .. } => {
                 let signals: &[(&str, f64)] = &match *change {
-                    Scanner::Data { on, rpm } => vec![("lidar.data", f64::from(u8::from(on))), ("lidar.rpm", rounded(rpm, 1))],
-                    Scanner::MotorOn { drive } => vec![("lidar.motor", 1.), ("lidar.drive", rounded(drive, 3))],
-                    Scanner::MotorOff { rpm } => vec![("lidar.motor", 0.), ("lidar.rpm", rounded(rpm, 1))],
-                    Scanner::Speed { rpm, drive, sent, skipped } => vec![
-                        ("lidar.rpm", rounded(rpm, 2)), ("lidar.drive", rounded(drive, 4)),
-                        ("lidar.sent", sent as f64), ("lidar.skipped", skipped as f64),
+                    Scanner::Data { on, rpm } => vec![
+                        ("lidar.data", f64::from(u8::from(on))),
+                        ("lidar.rpm", rounded(rpm, 1)),
+                    ],
+                    Scanner::MotorOn { drive } => {
+                        vec![("lidar.motor", 1.), ("lidar.drive", rounded(drive, 3))]
+                    }
+                    Scanner::MotorOff { rpm } => {
+                        vec![("lidar.motor", 0.), ("lidar.rpm", rounded(rpm, 1))]
+                    }
+                    Scanner::Speed {
+                        rpm,
+                        drive,
+                        sent,
+                        skipped,
+                    } => vec![
+                        ("lidar.rpm", rounded(rpm, 2)),
+                        ("lidar.drive", rounded(drive, 4)),
+                        ("lidar.sent", sent as f64),
+                        ("lidar.skipped", skipped as f64),
                     ],
                 };
-                out.events.extend(signals.iter().map(|&(id, value)| self.signal(id, value)));
+                out.events
+                    .extend(signals.iter().map(|&(id, value)| self.signal(id, value)));
             }
             Report::Lamp { pct, mcu_ticks, at } => {
                 self.mcu_ticks = self.mcu_ticks.max(*mcu_ticks);
@@ -182,9 +247,19 @@ impl Reader {
                 out.events.push(Self::dated(typed, *at));
             }
             Report::McuEvents { rows, epochs } => out.events = self.mcu_events(rows, *epochs),
-            Report::McuReset { source, ticks, at, .. } => {
-                let kind = if matches!(*source, "IWDG" | "WWDG") { FaultKind::WatchdogReset } else { FaultKind::ProcessorReset };
-                let fault = Event::Fault { slot: slot_of("mcu.", &self.slots), kind, detail: report_line(report) };
+            Report::McuReset {
+                source, ticks, at, ..
+            } => {
+                let kind = if matches!(*source, "IWDG" | "WWDG") {
+                    FaultKind::WatchdogReset
+                } else {
+                    FaultKind::ProcessorReset
+                };
+                let fault = Event::Fault {
+                    slot: slot_of("mcu.", &self.slots),
+                    kind,
+                    detail: report_line(report),
+                };
                 let mut typed = self.on("mcu.", fault);
                 typed.local = self.mcu_local(*ticks);
                 out.events.push(Self::dated(typed, *at));
@@ -194,7 +269,9 @@ impl Reader {
                 out.events.push(self.log(report));
                 if let Some(ticket) = self.scheduled.take().and_then(NonZeroU64::new) {
                     match outcome {
-                        Ok(_) => out.events.push(self.event(Event::InjectionApplied(InjectionId(ticket)))),
+                        Ok(_) => out
+                            .events
+                            .push(self.event(Event::InjectionApplied(InjectionId(ticket)))),
                         Err(why) => out.refused = Some((ticket.get(), why.to_string())),
                     }
                 }
@@ -202,7 +279,10 @@ impl Reader {
             Report::Key { key, acknowledged } => {
                 out.events.push(self.log(report));
                 if let Some((button, _)) = BUTTONS.iter().find(|(_, of)| of == key) {
-                    out.events.push(self.event(Event::Key { button: (*button).into(), acknowledged: *acknowledged }));
+                    out.events.push(self.event(Event::Key {
+                        button: (*button).into(),
+                        acknowledged: *acknowledged,
+                    }));
                 }
             }
             Report::CpuTotals { irq, svc, .. } => {
@@ -210,9 +290,14 @@ impl Reader {
             }
             Report::LinkTotals(link) => {
                 out.totals = [
-                    ("link.ap_tx", link.ap_tx), ("link.mcu_tx", link.mcu_tx), ("link.pending", link.pending as u64),
-                    ("link.ap_pending", link.ap_pending as u64), ("link.prelink", link.prelink),
-                    ("link.version_crc", link.version_crc), ("link.tlv7", link.tlv7), ("link.resets", link.resets),
+                    ("link.ap_tx", link.ap_tx),
+                    ("link.mcu_tx", link.mcu_tx),
+                    ("link.pending", link.pending as u64),
+                    ("link.ap_pending", link.ap_pending as u64),
+                    ("link.prelink", link.prelink),
+                    ("link.version_crc", link.version_crc),
+                    ("link.tlv7", link.tlv7),
+                    ("link.resets", link.resets),
                     ("link.rx_inactive", link.rx_inactive),
                 ]
                 .map(|(name, value)| (name.to_string(), value))
@@ -223,19 +308,34 @@ impl Reader {
                 self.committed_mcu = clocks.epochs.map(|(_, _, committed)| committed);
                 out.events.push(self.log(report));
             }
-            Report::Coupling { slices, with_ap_bytes, caught_up, .. } => {
-                out.totals = [("sync.slices", slices), ("sync.with_ap_bytes", with_ap_bytes), ("sync.caught_up", caught_up)]
-                    .map(|(name, &value)| (name.to_string(), value))
-                    .to_vec();
+            Report::Coupling {
+                slices,
+                with_ap_bytes,
+                caught_up,
+                ..
+            } => {
+                out.totals = [
+                    ("sync.slices", slices),
+                    ("sync.with_ap_bytes", with_ap_bytes),
+                    ("sync.caught_up", caught_up),
+                ]
+                .map(|(name, &value)| (name.to_string(), value))
+                .to_vec();
             }
             // The processor's own word about itself.
             Report::Notice(_) => {
                 let log = self.log(report);
-                out.events.push(Happening { slot: slot_of("ap.", &self.slots), ..log });
+                out.events.push(Happening {
+                    slot: slot_of("ap.", &self.slots),
+                    ..log
+                });
             }
             Report::McuNotice(_) => {
                 let log = self.log(report);
-                out.events.push(Happening { slot: slot_of("mcu.", &self.slots), ..log });
+                out.events.push(Happening {
+                    slot: slot_of("mcu.", &self.slots),
+                    ..log
+                });
             }
             Report::Setup(_)
             | Report::Milestone(_)
@@ -266,14 +366,24 @@ impl Reader {
         for &[at, number, a, b] in rows {
             let value = match number {
                 1..=3 => ChannelValue::Bytes(vec![a as u8]),
-                4 => ChannelValue::SpiWords { bits: 8, mosi: a as u32, miso: b as u32 },
+                4 => ChannelValue::SpiWords {
+                    bits: 8,
+                    mosi: a as u32,
+                    miso: b as u32,
+                },
                 5 => ChannelValue::Digital(a != 0),
                 6 | 7 => ChannelValue::Encoder { high: a != 0 },
                 _ => continue,
             };
             let id = PIN_CHANNELS[number as usize - 1];
             self.mcu_ticks = self.mcu_ticks.max(at);
-            let mut event = self.on(id, Event::Channel { id: self.channel(id), value });
+            let mut event = self.on(
+                id,
+                Event::Channel {
+                    id: self.channel(id),
+                    value,
+                },
+            );
             event.local = self.mcu_local(at);
             typed.push(Self::dated(event, moment(epochs, at)));
         }
@@ -281,15 +391,19 @@ impl Reader {
     }
 
     fn estimate(&self, maps: &Maps) -> Option<Happening> {
-        let raw: Vec<_> = maps.files.iter().filter_map(|file| {
-            let (bytes, _, hash) = file.found?;
-            Some(RawEstimate {
-                name: file.name.into(),
-                bytes: bytes as u64,
-                digest: format!("fnv1a64:{hash:016x}"),
-                file: file.dumped.clone(),
+        let raw: Vec<_> = maps
+            .files
+            .iter()
+            .filter_map(|file| {
+                let (bytes, _, hash) = file.found?;
+                Some(RawEstimate {
+                    name: file.name.into(),
+                    bytes: bytes as u64,
+                    digest: format!("fnv1a64:{hash:016x}"),
+                    file: file.dumped.clone(),
+                })
             })
-        }).collect();
+            .collect();
         (!raw.is_empty()).then(|| {
             self.event(Event::Estimate(FirmwareEstimate {
                 sampled_at: self.now(),

@@ -11,7 +11,9 @@ fn imu_run(duty: [f64; 2], spans: u64) -> (Worker, Vec<ImuSample>) {
     for k in 0..spans {
         w.step(k * SPAN, duty);
         if k % 4 == 1 {
-            let Reply::Imu(sample) = w.handle(Request::Imu) else { panic!() };
+            let Reply::Imu(sample) = w.handle(Request::Imu) else {
+                panic!()
+            };
             samples.push(sample);
         }
     }
@@ -37,7 +39,10 @@ fn imu_at_rest_reads_gravity_alone() {
             assert!((raw.1[i] - level.1[i]).abs() <= 1, "{raw:?} vs {level:?}");
         }
         let norm = accel.iter().map(|a| a * a).sum::<f64>().sqrt();
-        assert!((norm - imu::GRAVITY).abs() < imu::GRAVITY / 16_384.0, "{norm}");
+        assert!(
+            (norm - imu::GRAVITY).abs() < imu::GRAVITY / 16_384.0,
+            "{norm}"
+        );
     }
     // The robot settles nearly level on its suspension and castor.
     assert!(body.pitch.abs() < 0.1 * DEG && body.roll.abs() < 0.01 * DEG);
@@ -57,7 +62,10 @@ fn imu_in_a_pivot_sees_the_centripetal_acceleration() {
         kinematic[0], kinematic[1]
     );
     assert!(rate > 0.9);
-    assert!((kinematic[0] - expected).abs() < 0.05 * expected.abs(), "{kinematic:?}");
+    assert!(
+        (kinematic[0] - expected).abs() < 0.05 * expected.abs(),
+        "{kinematic:?}"
+    );
     assert!(kinematic[1].abs() < 0.05 * expected.abs(), "{kinematic:?}");
     assert!(gyro[0].abs() < 0.01 && gyro[1].abs() < 0.01);
 }
@@ -75,10 +83,23 @@ fn standing_still_the_imu_words_hold_on_the_default_and_a_mesh_floor() {
         if mesh {
             let (w, h, cell) = (200, 120, 0.05);
             let start = [2.0, 3.0, 0.0];
-            let scan = lidar::Lidar::new(w, h, cell, &".".repeat(w * h), start, 0, [0.0; 3]).unwrap();
-            let floor = MeshScene::new(patch(&crate::scene::mesh::tests::square(10.0, 0.0)), None, None);
-            let ground = Ground { mesh: Some(Arc::new(floor)), relief: None, regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() };
-            r.w.handle(Request::LoadLidar(Box::new(scan.attach_ground(Some(Arc::new(ground))).unwrap())));
+            let scan =
+                lidar::Lidar::new(w, h, cell, &".".repeat(w * h), start, 0, [0.0; 3]).unwrap();
+            let floor = MeshScene::new(
+                patch(&crate::scene::mesh::tests::square(10.0, 0.0)),
+                None,
+                None,
+            );
+            let ground = Ground {
+                mesh: Some(Arc::new(floor)),
+                relief: None,
+                regions: Vec::new(),
+                glass: Vec::new(),
+                finishes: Vec::new(),
+            };
+            r.w.handle(Request::LoadLidar(Box::new(
+                scan.attach_ground(Some(Arc::new(ground))).unwrap(),
+            )));
         }
         r.run_duty(1.0, [0.0; 2]);
         let from = r.samples.len();
@@ -133,7 +154,14 @@ fn an_ideal_imu_gives_the_recorded_sequence() {
     let mut rig = Rig::new();
     drive(&mut rig);
     assert_eq!(rig.samples.len(), 650);
-    let raw: Vec<_> = rig.samples.iter().skip(60).step_by(37).take(6).map(|s| s.raw).collect();
+    let raw: Vec<_> = rig
+        .samples
+        .iter()
+        .skip(60)
+        .step_by(37)
+        .take(6)
+        .map(|s| s.raw)
+        .collect();
     assert_eq!(
         raw,
         [
@@ -147,9 +175,17 @@ fn an_ideal_imu_gives_the_recorded_sequence() {
     );
     // The fingerprint includes raw f64 bits. MSVC's release math differs
     // in low bits. This value is measured on x64 Windows. The raw sensor words above are common to both.
-    let expected = if cfg!(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc")) {
+    let expected = if cfg!(all(
+        target_arch = "x86_64",
+        target_os = "windows",
+        target_env = "msvc"
+    )) {
         0xbd12_d507_cebd_be65
-    } else if cfg!(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")) {
+    } else if cfg!(all(
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    )) {
         // Measured on x86_64 Linux; the same raw IMU words.
         0x293d_063a_d3a4_aaac
     } else {
@@ -194,7 +230,11 @@ fn imu_vibration_breaks_the_firmwares_rest_test_only_while_the_drive_runs() {
     let from = rig.samples.len();
     rig.run_duty(20.0, [0.0; 2]);
     let rest = share_within_25_mg(&rig.samples[from..]);
-    println!("comparisons within 25 mg: driving {:.3} %, at rest {:.3} %", active * 100.0, rest * 100.0);
+    println!(
+        "comparisons within 25 mg: driving {:.3} %, at rest {:.3} %",
+        active * 100.0,
+        rest * 100.0
+    );
     assert!(active < 0.01, "{active}");
     assert!(rest > 0.95, "{rest}");
     // Without the vibration the same drive passes the test every time.
@@ -234,10 +274,18 @@ fn a_wheel_still_turning_after_the_duty_is_cut_counts_as_active() {
     let step = rig.samples.len();
     rig.run_duty(0.05, [0.0; 2]);
     let span = rig.w.span.as_ref().unwrap();
-    assert!(span.duty == [0.0; 2] && span.wheels.iter().any(|v| v.abs() > imu::DRIVE_TURNING), "{:?}", span.wheels);
+    assert!(
+        span.duty == [0.0; 2] && span.wheels.iter().any(|v| v.abs() > imu::DRIVE_TURNING),
+        "{:?}",
+        span.wheels
+    );
     assert!(imu::Activity::of_drive(span.duty, span.wheels).any());
     assert!(step < rig.samples.len());
     rig.run_duty(5.0, [0.0; 2]);
     let span = rig.w.span.as_ref().unwrap();
-    assert!(!imu::Activity::of_drive(span.duty, span.wheels).any(), "{:?}", span.wheels);
+    assert!(
+        !imu::Activity::of_drive(span.duty, span.wheels).any(),
+        "{:?}",
+        span.wheels
+    );
 }

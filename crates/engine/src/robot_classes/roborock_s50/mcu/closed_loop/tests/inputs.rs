@@ -4,7 +4,9 @@ use super::*;
 
 fn pending(bench: &McuHalf) -> (Vec<physics::Event>, Vec<physics::Event>) {
     let phy = bench.world.physics.as_ref().unwrap();
-    let physics::Reply::Snapshot(snap) = phy.send(physics::Request::LidarFlushSnapshot(bench.ticks)) else {
+    let physics::Reply::Snapshot(snap) =
+        phy.send(physics::Request::LidarFlushSnapshot(bench.ticks))
+    else {
         panic!()
     };
     let body = bench.world.body.as_ref().unwrap();
@@ -40,7 +42,11 @@ fn queued_inputs_apply_at_their_ticks_across_interval_ends() {
     // Encoder edges as the bench logged them, at their own ticks.
     assert_eq!(whole.events, cut.events);
     assert_eq!((w.pulses, w.inputs.bumper()), (c.pulses, c.inputs.bumper()));
-    let edges = whole.events.iter().filter(|e| e[1] == 6 && e[2] == 1).count() as u64;
+    let edges = whole
+        .events
+        .iter()
+        .filter(|e| e[1] == 6 && e[2] == 1)
+        .count() as u64;
     println!(
         "{ends} interval ends; {edges} left pulses, switches {:02b}",
         w.inputs.bumper()
@@ -69,7 +75,9 @@ fn a_restart_drops_the_queue_and_keeps_the_schedule() {
     };
     let wall = physics::Event {
         tick: bench.ticks,
-        signal: physics::Signal::Wall { level: 1023. / 4096. },
+        signal: physics::Signal::Wall {
+            level: 1023. / 4096.,
+        },
     };
     assert_eq!(queue, [switch(0), switch(1), wall]);
     assert_eq!(snapshot, queue);
@@ -101,13 +109,18 @@ fn watch(
         let body = bench.world.body.as_ref().unwrap();
         let span = body.next.unwrap() - physics::SPAN;
         for e in &body.pending {
-            if matches!(e.signal, physics::Signal::Bumper { .. }) && !events.iter().any(|(_, seen)| seen == e) {
+            if matches!(e.signal, physics::Signal::Bumper { .. })
+                && !events.iter().any(|(_, seen)| seen == e)
+            {
                 events.push((span, *e));
             }
         }
         stops.push(Stop {
             tick: bench.ticks,
-            pins: [bench.chip.mcu.gpio_read_input(3, 8), bench.chip.mcu.gpio_read_input(3, 10)],
+            pins: [
+                bench.chip.mcu.gpio_read_input(3, 8),
+                bench.chip.mcu.gpio_read_input(3, 10),
+            ],
         });
         let deadline = bench.deadline(end);
         assert!(deadline > bench.ticks);
@@ -118,7 +131,10 @@ fn watch(
 
 /// The pins at the last stop before `tick` and at the stop at `tick`.
 fn pins_around(stops: &[Stop], tick: u64, side: usize) -> (bool, bool) {
-    let at = stops.iter().position(|s| s.tick == tick).unwrap_or_else(|| panic!("no stop at {tick}"));
+    let at = stops
+        .iter()
+        .position(|s| s.tick == tick)
+        .unwrap_or_else(|| panic!("no stop at {tick}"));
     assert!(at > 0);
     (stops[at - 1].pins[side], stops[at].pins[side])
 }
@@ -131,8 +147,14 @@ fn a_bumper_contact_reaches_the_pins_at_its_stamped_tick() {
     const ODR: u32 = 0x4001_180c;
     let mut bench = bench();
     // Into the wall until both switches have closed.
-    let (events, stops) = watch(&mut bench, 1200 * physics::SPAN, |b| b.motion.as_ref().unwrap().inputs.bumper() == 0b11);
-    assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 0b11, "the robot reached the wall");
+    let (events, stops) = watch(&mut bench, 1200 * physics::SPAN, |b| {
+        b.motion.as_ref().unwrap().inputs.bumper() == 0b11
+    });
+    assert_eq!(
+        bench.motion.as_ref().unwrap().inputs.bumper(),
+        0b11,
+        "the robot reached the wall"
+    );
     let mut pressed = [0u64; 2];
     for side in 0..2 {
         let presses: Vec<_> = events
@@ -142,12 +164,21 @@ fn a_bumper_contact_reaches_the_pins_at_its_stamped_tick() {
         assert_eq!(presses.len(), 1, "side {side}: {events:?}");
         let &(span, event) = presses[0];
         // (a) Queued with a tick inside the span in which contact happened.
-        assert!(event.tick > span && event.tick < span + physics::SPAN, "{event:?} in span {span}");
+        assert!(
+            event.tick > span && event.tick < span + physics::SPAN,
+            "{event:?} in span {span}"
+        );
         // (b) The pin is open at every stop before the tick, closed from it.
         let (before, at) = pins_around(&stops, event.tick, side);
         assert!(!before && at, "side {side}: {before} {at}");
-        assert!(stops.iter().filter(|s| s.tick < event.tick).all(|s| !s.pins[side]));
-        assert!(stops.iter().filter(|s| s.tick >= event.tick).all(|s| s.pins[side]));
+        assert!(stops
+            .iter()
+            .filter(|s| s.tick < event.tick)
+            .all(|s| !s.pins[side]));
+        assert!(stops
+            .iter()
+            .filter(|s| s.tick >= event.tick)
+            .all(|s| s.pins[side]));
         // Not at a span boundary: the tick lies strictly inside the span,
         // and the bench stopped there (it is a batch deadline).
         assert_ne!(event.tick % physics::SPAN, 0);
@@ -155,10 +186,19 @@ fn a_bumper_contact_reaches_the_pins_at_its_stamped_tick() {
     }
     // (c) Back away: both wheels reverse. The releases arrive the same way.
     bench.chip.mcu.periph_write(ODR, 4, 0x10);
-    assert_eq!(crate::robot_classes::roborock_s50::wiring::motors::read_drive(&bench.chip, &bench.pinout), [-0.6; 2]);
+    assert_eq!(
+        crate::robot_classes::roborock_s50::wiring::motors::read_drive(&bench.chip, &bench.pinout),
+        [-0.6; 2]
+    );
     let from = bench.ticks;
-    let (events, stops) = watch(&mut bench, from + 1200 * physics::SPAN, |b| b.motion.as_ref().unwrap().inputs.bumper() == 0);
-    assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 0, "the robot backed off the wall");
+    let (events, stops) = watch(&mut bench, from + 1200 * physics::SPAN, |b| {
+        b.motion.as_ref().unwrap().inputs.bumper() == 0
+    });
+    assert_eq!(
+        bench.motion.as_ref().unwrap().inputs.bumper(),
+        0,
+        "the robot backed off the wall"
+    );
     for side in 0..2 {
         let releases: Vec<_> = events
             .iter()
@@ -167,11 +207,20 @@ fn a_bumper_contact_reaches_the_pins_at_its_stamped_tick() {
         assert_eq!(releases.len(), 1, "side {side}: {events:?}");
         let &(span, event) = releases[0];
         assert!(event.tick > pressed[side] && event.tick >= from);
-        assert!(event.tick > span && event.tick < span + physics::SPAN, "{event:?} in span {span}");
+        assert!(
+            event.tick > span && event.tick < span + physics::SPAN,
+            "{event:?} in span {span}"
+        );
         let (before, at) = pins_around(&stops, event.tick, side);
         assert!(before && !at, "side {side}: {before} {at}");
-        assert!(stops.iter().filter(|s| s.tick < event.tick).all(|s| s.pins[side]));
-        assert!(stops.iter().filter(|s| s.tick >= event.tick).all(|s| !s.pins[side]));
+        assert!(stops
+            .iter()
+            .filter(|s| s.tick < event.tick)
+            .all(|s| s.pins[side]));
+        assert!(stops
+            .iter()
+            .filter(|s| s.tick >= event.tick)
+            .all(|s| !s.pins[side]));
     }
     println!("pressed at {pressed:?}");
 }

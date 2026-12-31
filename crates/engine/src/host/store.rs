@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Retained events of one generation, bounded by bytes, read by cursor.
 
+use crate::description::ProcessorSpec;
 use crate::robot_classes::Happening;
 use crate::session::{
-    Cursor, CursorPosition, Domain, Event, EventEntry, EventFilter, EventPage,
-    EventQuery, LossCounts, SessionError, SessionKey, SessionResult, SlotId, Stamp,
+    Cursor, CursorPosition, Domain, Event, EventEntry, EventFilter, EventPage, EventQuery,
+    LossCounts, SessionError, SessionKey, SessionResult, SlotId, Stamp,
 };
-use crate::description::ProcessorSpec;
 use std::collections::VecDeque;
 
 pub(crate) struct EventStore {
@@ -49,7 +49,11 @@ fn weight(entry: &EventEntry) -> usize {
         Event::Fault { detail, .. } => detail.len(),
         Event::Log(text) => text.len(),
         Event::Key { button, .. } => button.len(),
-        Event::Contact(_) | Event::InjectionApplied(_) | Event::State(_) | Event::Tracing(_) | Event::Loss { .. } => 0,
+        Event::Contact(_)
+        | Event::InjectionApplied(_)
+        | Event::State(_)
+        | Event::Tracing(_)
+        | Event::Loss { .. } => 0,
     };
     std::mem::size_of::<EventEntry>() + payload
 }
@@ -76,7 +80,10 @@ fn matches(filter: &EventFilter, domain: Domain, event: &Event) -> bool {
 
 impl EventStore {
     pub(crate) fn new(key: SessionKey, limit: usize, processors: &[ProcessorSpec]) -> Self {
-        let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
+        let navigation = processors
+            .iter()
+            .find(|p| p.navigates())
+            .expect("checked by Robot::parse");
         Self {
             navigation: SlotId(navigation.name.clone()),
             key,
@@ -118,7 +125,9 @@ impl EventStore {
             | Event::Sensor(_)
             | Event::Key { .. } => Domain::World,
             Event::Estimate(_) => Domain::Slot(self.navigation.clone()),
-            Event::Fault { slot: Some(slot), .. } => Domain::Slot(slot.clone()),
+            Event::Fault {
+                slot: Some(slot), ..
+            } => Domain::Slot(slot.clone()),
             Event::Fault { slot: None, .. }
             | Event::Log(_)
             | Event::InjectionApplied(_)
@@ -136,12 +145,27 @@ impl EventStore {
         self.losses
     }
 
-    pub(crate) fn push(&mut self, Happening { time, timing, local, slot, event }: Happening) {
+    pub(crate) fn push(
+        &mut self,
+        Happening {
+            time,
+            timing,
+            local,
+            slot,
+            event,
+        }: Happening,
+    ) {
         let sequence = self.appended;
         let entry = EventEntry {
-            cursor: Cursor { session: self.key, next: sequence },
+            cursor: Cursor {
+                session: self.key,
+                next: sequence,
+            },
             // Equal times keep their order of publication.
-            stamp: Stamp { time, order: sequence },
+            stamp: Stamp {
+                time,
+                order: sequence,
+            },
             timing,
             local,
             slot,
@@ -160,14 +184,20 @@ impl EventStore {
     }
 
     fn cursor(&self, next: u64) -> Cursor {
-        Cursor { session: self.key, next }
+        Cursor {
+            session: self.key,
+            next,
+        }
     }
 
     /// How many events from the sequence number `since` on are no longer
     /// held, and those that are. The next look begins at [`Self::appended`].
     pub(crate) fn since(&self, since: u64) -> (u64, impl Iterator<Item = &EventEntry>) {
         let from = since.clamp(self.oldest, self.appended);
-        let held = self.entries.range((from - self.oldest) as usize..).map(|(entry, _)| entry);
+        let held = self
+            .entries
+            .range((from - self.oldest) as usize..)
+            .map(|(entry, _)| entry);
         (self.oldest.saturating_sub(since), held)
     }
 
@@ -179,7 +209,10 @@ impl EventStore {
             None => self.oldest,
             Some(since) => match since.position(oldest, tail) {
                 CursorPosition::Ready => since.next,
-                CursorPosition::Evicted { resume, skipped: lost } => {
+                CursorPosition::Evicted {
+                    resume,
+                    skipped: lost,
+                } => {
                     skipped = lost;
                     resume.next
                 }
@@ -242,7 +275,10 @@ mod tests {
     use std::num::NonZeroUsize;
 
     fn key() -> SessionKey {
-        SessionKey { id: SessionId::from_serial(1).unwrap(), generation: Generation(0) }
+        SessionKey {
+            id: SessionId::from_serial(1).unwrap(),
+            generation: Generation(0),
+        }
     }
 
     fn store(limit: usize) -> EventStore {
@@ -276,11 +312,30 @@ mod tests {
         let rest = store.query(&query(Some(page.next), 10)).unwrap();
         assert_eq!(rest.items.len(), 1);
         assert_eq!(rest.next, rest.tail);
-        let early = store.query(&query(Some(Cursor { session: key(), next: 0 }), 10)).unwrap();
+        let early = store
+            .query(&query(
+                Some(Cursor {
+                    session: key(),
+                    next: 0,
+                }),
+                10,
+            ))
+            .unwrap();
         assert_eq!(early.skipped, 2);
         assert_eq!(early.items.len(), 3);
-        let other = SessionKey { generation: Generation(1), ..key() };
-        assert!(store.query(&query(Some(Cursor { session: other, next: 3 }), 1)).is_err());
+        let other = SessionKey {
+            generation: Generation(1),
+            ..key()
+        };
+        assert!(store
+            .query(&query(
+                Some(Cursor {
+                    session: other,
+                    next: 3
+                }),
+                1
+            ))
+            .is_err());
     }
 
     #[test]
@@ -288,7 +343,10 @@ mod tests {
         let mut store = store(crate::host::WRITTEN_EVENT_BYTES.get() as usize);
         // Two simulated hours at the rate of a library's run, about 3000 a minute.
         for i in 0..360_000u64 {
-            let event = Event::Signal { id: crate::session::SignalId("wheel.left.duty".into()), value: 0.5 };
+            let event = Event::Signal {
+                id: crate::session::SignalId("wheel.left.duty".into()),
+                value: 0.5,
+            };
             store.push(Happening::at(VirtualTime(i * 20_000_000), event));
         }
         let (lost, held) = store.since(0);
@@ -306,17 +364,33 @@ mod tests {
         let renamed = crate::description::Robot::parse(&sdf).unwrap();
         let mut store = EventStore::new(key(), 1 << 20, &renamed.processors);
         let uart = ChannelId("linux.uart0.tx".into());
-        store.push(Happening::at(VirtualTime(1), Event::ConsoleLine { channel: uart, bytes: b"boot".to_vec() }).of(&linux));
+        store.push(
+            Happening::at(
+                VirtualTime(1),
+                Event::ConsoleLine {
+                    channel: uart,
+                    bytes: b"boot".to_vec(),
+                },
+            )
+            .of(&linux),
+        );
         let mut q = query(None, 10);
         q.filter.domains.push(Domain::Slot(linux));
         let filed = store.event_domain(&store.query(&query(None, 1)).unwrap().items[0]);
-        assert_eq!(store.query(&q).unwrap().items.len(), 1, "filed under {filed:?}");
+        assert_eq!(
+            store.query(&q).unwrap().items.len(),
+            1,
+            "filed under {filed:?}"
+        );
     }
 
     #[test]
     fn a_name_that_looks_like_a_slot_files_nothing() {
         let mut store = store(1 << 20);
-        let event = Event::Signal { id: crate::session::SignalId("ap.lamp".into()), value: 1.0 };
+        let event = Event::Signal {
+            id: crate::session::SignalId("ap.lamp".into()),
+            value: 1.0,
+        };
         store.push(Happening::at(VirtualTime(1), event));
         let entry = &store.query(&query(None, 1)).unwrap().items[0];
         assert_eq!(store.event_domain(entry), Domain::World);
@@ -326,14 +400,23 @@ mod tests {
     fn filters_by_channel_signal_and_time() {
         let mut store = store(1 << 20);
         let uart = ChannelId("ap.uart0.tx".into());
-        store.push(Happening::at(VirtualTime(5), Event::ConsoleLine { channel: uart.clone(), bytes: b"boot".to_vec() }));
+        store.push(Happening::at(
+            VirtualTime(5),
+            Event::ConsoleLine {
+                channel: uart.clone(),
+                bytes: b"boot".to_vec(),
+            },
+        ));
         store.push(Happening::at(VirtualTime(9), Event::Log("x".into())));
         let mut q = query(None, 10);
         q.filter.channels.push(uart);
         assert_eq!(store.query(&q).unwrap().items.len(), 1);
         let mut q = query(None, 10);
         q.from = Some(VirtualTime(6));
-        assert_eq!(store.query(&q).unwrap().items[0].event, Event::Log("x".into()));
+        assert_eq!(
+            store.query(&q).unwrap().items[0].event,
+            Event::Log("x".into())
+        );
         let mut q = query(None, 10);
         q.filter.domains.push(Domain::Engine);
         assert_eq!(store.query(&q).unwrap().items.len(), 1);

@@ -8,7 +8,13 @@ const DEG: f64 = PI / 180.0;
 fn room(w: usize, h: usize) -> String {
     (0..h)
         .flat_map(|j| (0..w).map(move |i| (i, j)))
-        .map(|(i, j)| if i == 0 || j == 0 || i == w - 1 || j == h - 1 { '#' } else { '.' })
+        .map(|(i, j)| {
+            if i == 0 || j == 0 || i == w - 1 || j == h - 1 {
+                '#'
+            } else {
+                '.'
+            }
+        })
         .collect()
 }
 
@@ -38,7 +44,10 @@ fn steps(w: &mut Worker, now: &mut u64, spans: usize, duty: [f64; 2]) -> Vec<Eve
 }
 
 fn channel(events: &[Event], pick: impl Fn(&Signal) -> Option<bool>) -> Vec<(u64, bool)> {
-    events.iter().filter_map(|e| pick(&e.signal).map(|v| (e.tick, v))).collect()
+    events
+        .iter()
+        .filter_map(|e| pick(&e.signal).map(|v| (e.tick, v)))
+        .collect()
 }
 
 fn sack_room() -> lidar::Lidar {
@@ -76,7 +85,15 @@ impl Rig {
         let m = &description::s50().model;
         let y = |n: &str| m.joints.iter().find(|j| j.name == n).unwrap().origin[1];
         let half_track = (y("drive_left") - y("drive_right")).abs() / 2.0;
-        Self { w, k: 0, integ: [0.0; 2], half_track, samples: Vec::new(), speed: Vec::new(), busy: false }
+        Self {
+            w,
+            k: 0,
+            integ: [0.0; 2],
+            half_track,
+            samples: Vec::new(),
+            speed: Vec::new(),
+            busy: false,
+        }
     }
 
     fn rim(&self) -> [f64; 2] {
@@ -104,7 +121,9 @@ impl Rig {
         self.w.step(self.k * SPAN, duty);
         // An IMU sample every fourth span.
         if self.k % 4 == 1 {
-            let Reply::Imu(sample) = self.w.handle(Request::Imu) else { panic!() };
+            let Reply::Imu(sample) = self.w.handle(Request::Imu) else {
+                panic!()
+            };
             self.samples.push(sample);
             if self.busy {
                 self.w.handle(Request::Snapshot);
@@ -124,16 +143,28 @@ impl Rig {
 
 // ── scenes with geometry ────────────────────────────────────────
 
+use crate::scene::floor_relief::Surface;
 use crate::scene::geometry_files::Ground;
 use crate::scene::mesh::{tests::patch, MeshScene};
-use crate::scene::floor_relief::Surface;
 use std::sync::Arc;
 
 /// A scan whose ground is a mesh of these layers.
-fn with_mesh(scan: lidar::Lidar, floor: &[[f64; 9]], walls: &[[f64; 9]], trim: &[[f64; 9]]) -> lidar::Lidar {
+fn with_mesh(
+    scan: lidar::Lidar,
+    floor: &[[f64; 9]],
+    walls: &[[f64; 9]],
+    trim: &[[f64; 9]],
+) -> lidar::Lidar {
     let layer = |rows: &[[f64; 9]]| (!rows.is_empty()).then(|| patch(rows));
     let mesh = MeshScene::new(patch(floor), layer(walls), layer(trim));
-    scan.attach_ground(Some(Arc::new(Ground { mesh: Some(Arc::new(mesh)), relief: None, regions: Vec::new(), glass: Vec::new(), finishes: Vec::new() }))).unwrap()
+    scan.attach_ground(Some(Arc::new(Ground {
+        mesh: Some(Arc::new(mesh)),
+        relief: None,
+        regions: Vec::new(),
+        glass: Vec::new(),
+        finishes: Vec::new(),
+    })))
+    .unwrap()
 }
 
 /// The duties of the test rigs' PI controller on both rim speeds.
@@ -159,8 +190,15 @@ fn fingerprint(samples: &[ImuSample]) -> u64 {
         }
     };
     for s in samples {
-        s.raw.0.iter().chain(&s.raw.1).for_each(|w| eat(&w.to_le_bytes()));
-        s.accel.iter().chain(&s.gyro).for_each(|v| eat(&v.to_bits().to_le_bytes()));
+        s.raw
+            .0
+            .iter()
+            .chain(&s.raw.1)
+            .for_each(|w| eat(&w.to_le_bytes()));
+        s.accel
+            .iter()
+            .chain(&s.gyro)
+            .for_each(|v| eat(&v.to_bits().to_le_bytes()));
     }
     hash
 }
@@ -178,7 +216,12 @@ fn drive(rig: &mut Rig) {
 /// The S50's IMU figures with noise and vibration switched on or off, as
 /// a copy of the model file with the two flags edited would have them.
 fn imu_noise(noise: bool, vibration: bool) -> imu::Noise {
-    let mut figures = description::s50().model.sensors.iter().find_map(|s| s.imu).unwrap();
+    let mut figures = description::s50()
+        .model
+        .sensors
+        .iter()
+        .find_map(|s| s.imu)
+        .unwrap();
     figures.noise_enabled = noise;
     figures.vibration.enabled = vibration;
     imu::Noise::new(Some(figures), 0x5EED)
@@ -199,12 +242,12 @@ fn tick_state(r: &TickReply) -> String {
     format!("{r:?}")
 }
 
-mod station;
-mod soft_bodies;
-mod published;
 mod encoders;
-mod scanner;
 mod inertial;
+mod published;
+mod replies;
+mod scanner;
+mod soft_bodies;
+mod station;
 mod switches_and_drops;
 mod terrain;
-mod replies;

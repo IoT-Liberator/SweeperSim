@@ -3,21 +3,28 @@
 //! libraries in their places: the halves are turned one slice at a time and what
 //! they report is told as events and, for the apps, posted as readouts.
 
-use sweepersim_error::Error;
-use super::{capabilities::{board_slots, on_slots}, events::Reader, halves::Halves, link::Mcu, mcu::thread::McuThread, BUTTONS};
+use super::{
+    capabilities::{board_slots, on_slots},
+    events::Reader,
+    halves::Halves,
+    link::Mcu,
+    mcu::thread::McuThread,
+    BUTTONS,
+};
 use crate::{
     observe::readouts::Readouts,
     processor::{allwinner_r16::AP_CLOCK, Inspect, Inspected},
-    robot_classes::{
-        image_lock::ImageLock,
-        Advanced, BoardRun, ClassOptions, Happening, InputError, MapRequest, Observed, Processors, RunningRobot, Setup,
-    },
     robot_classes::roborock_s50::linux::{self, BootSource, Config, Listener, Publish, Report},
+    robot_classes::{
+        image_lock::ImageLock, Advanced, BoardRun, ClassOptions, Happening, InputError, MapRequest,
+        Observed, Processors, RunningRobot, Setup,
+    },
     session::*,
     slam::AP_HZ,
     tick,
 };
 use std::{num::NonZeroU64, path::PathBuf, sync::Arc};
+use sweepersim_error::Error;
 
 /// What the reports of the Linux half add up to.
 struct Told {
@@ -39,19 +46,31 @@ struct Told {
 }
 
 impl Told {
-    fn report(&mut self, ap_ticks: u64, report: &Report, out: &mut Vec<Happening>) -> Result<(), Error> {
+    fn report(
+        &mut self,
+        ap_ticks: u64,
+        report: &Report,
+        out: &mut Vec<Happening>,
+    ) -> Result<(), Error> {
         let outcome = self.reader.read(ap_ticks, report);
         self.post(report);
         for happening in &outcome.events {
             match &happening.event {
                 Event::Truth(truth) => (self.truth, self.show) = (truth.clone(), true),
-                Event::Estimate(estimate) => (self.estimate, self.show) = (Some(estimate.clone()), true),
-                Event::Signal { id, value } if id.0.ends_with(".led.pwm_pct") => self.led = Some(*value),
+                Event::Estimate(estimate) => {
+                    (self.estimate, self.show) = (Some(estimate.clone()), true)
+                }
+                Event::Signal { id, value } if id.0.ends_with(".led.pwm_pct") => {
+                    self.led = Some(*value)
+                }
                 _ => {}
             }
         }
         // What a half reports only while it is traced.
-        let traced = matches!(report, Report::McuEvents { .. } | Report::LinuxEvents(_) | Report::Panel { .. });
+        let traced = matches!(
+            report,
+            Report::McuEvents { .. } | Report::LinuxEvents(_) | Report::Panel { .. }
+        );
         if !traced || self.readouts.posted.traced_events() {
             out.extend(outcome.events);
         }
@@ -77,7 +96,10 @@ impl Told {
             }
             Report::LinuxEvents(rows) => self.readouts.posted.pins(rows),
             Report::Scan(rays) => self.readouts.posted.scan(rays),
-            Report::Scanner { change: linux::Scanner::Data { on: false, .. }, .. } => self.readouts.posted.no_scan(),
+            Report::Scanner {
+                change: linux::Scanner::Data { on: false, .. },
+                ..
+            } => self.readouts.posted.no_scan(),
             Report::Progress(progress) => self.readouts.posted.gap(progress.sync_gap_us / 1e3),
             Report::MapRead(read) => self.readouts.posted.map(read),
             _ => {}
@@ -132,7 +154,11 @@ fn config(setup: &Setup) -> Result<(Config, Motion), Error> {
         return Err(Error::fault("this class runs its processors' images"));
     };
     let [ap, mcu] = board_slots(robot);
-    let filled = |slot: &str| images.get(slot).ok_or_else(|| Error::fault(format!("slot {slot} has no image")));
+    let filled = |slot: &str| {
+        images
+            .get(slot)
+            .ok_or_else(|| Error::fault(format!("slot {slot} has no image")))
+    };
     let library = |slot: &str| match filled(slot) {
         Ok(SlotImage::RegisterLibrary { path }) => Some(path.clone()),
         _ => None,
@@ -143,9 +169,15 @@ fn config(setup: &Setup) -> Result<(Config, Motion), Error> {
         (BootSource::Directory(Default::default()), None)
     } else {
         match filled(&ap)?.artifacts() {
-            Some(ImageArtifacts::BootDirectory { root, kernel }) => (BootSource::Directory(root.clone()), kernel.clone()),
+            Some(ImageArtifacts::BootDirectory { root, kernel }) => {
+                (BootSource::Directory(root.clone()), kernel.clone())
+            }
             Some(ImageArtifacts::FlashImage(image)) => (BootSource::Flash(image.clone()), None),
-            _ => return Err(Error::fault("the emulated AP boots from a boot directory or a flash image")),
+            _ => {
+                return Err(Error::fault(
+                    "the emulated AP boots from a boot directory or a flash image",
+                ))
+            }
         }
     };
     let firmware = if mcu_library.is_some() {
@@ -168,11 +200,16 @@ fn config(setup: &Setup) -> Result<(Config, Motion), Error> {
         shim_dir: options.shim.clone(),
         worker: options.worker.clone(),
         // The first AP tick at or after it.
-        end: setup.end.map(|end| AP_CLOCK.cycles(end + AP_CLOCK.tick(1) - 1)),
-        press_at: setup.scheduled.first().and_then(|(_, press)| match press.when {
-            Landing::At(at) => Some(AP_CLOCK.cycles(tick::from_ns(at.0))),
-            Landing::NextBoundary => None,
-        }),
+        end: setup
+            .end
+            .map(|end| AP_CLOCK.cycles(end + AP_CLOCK.tick(1) - 1)),
+        press_at: setup
+            .scheduled
+            .first()
+            .and_then(|(_, press)| match press.when {
+                Landing::At(at) => Some(AP_CLOCK.cycles(tick::from_ns(at.0))),
+                Landing::NextBoundary => None,
+            }),
         realtime: setup.pace == Pace::RealTime,
         parallel: options.parallel,
         trace: setup.trace,
@@ -180,14 +217,22 @@ fn config(setup: &Setup) -> Result<(Config, Motion), Error> {
         map_saving: options.map_saving,
         magnetic_field_ut: options.magnetic_field_ut,
     };
-    Ok((linux, Motion { firmware, library: mcu_library }))
+    Ok((
+        linux,
+        Motion {
+            firmware,
+            library: mcu_library,
+        },
+    ))
 }
 
 /// How this robot's chips are to be run.
 fn options(setup: &Setup) -> Result<&BoardRun, Error> {
     match &setup.options {
         ClassOptions::EmulatedPair(options) => Ok(options),
-        ClassOptions::None => Err(Error::fault("the S50's chips run only as a session or a command line says")),
+        ClassOptions::None => Err(Error::fault(
+            "the S50's chips run only as a session or a command line says",
+        )),
     }
 }
 
@@ -213,14 +258,24 @@ impl Running {
         let halves = Halves::open(&config, publish, setup.telemetry.take(), |telemetry| {
             let Motion { firmware, library } = &motion;
             let robot = config.robot.clone();
-            let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, telemetry, setup.readouts.clone())?;
+            let mcu = McuThread::open(
+                firmware,
+                library.as_deref(),
+                robot,
+                &config.scene,
+                telemetry,
+                setup.readouts.clone(),
+            )?;
             Ok(Box::new(mcu) as Box<dyn Mcu>)
         })?;
         let ticket = setup.scheduled.first().map(|(ticket, _)| *ticket);
         let [x, y, yaw] = setup.scene.start;
         let start = GroundTruth {
             at: VirtualTime(0),
-            pose: Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] },
+            pose: Pose {
+                position_m: [x, y, 0.0],
+                rpy_rad: [0.0, 0.0, yaw],
+            },
             linear_velocity_m_s: None,
             angular_velocity_rad_s: None,
             wheels: Vec::new(),
@@ -261,7 +316,11 @@ impl Running {
     }
 
     /// Do `run` with the halves, telling what they report.
-    fn drive<T>(&mut self, out: &mut Vec<Happening>, run: impl FnOnce(&mut Halves, &mut Listener) -> T) -> T {
+    fn drive<T>(
+        &mut self,
+        out: &mut Vec<Happening>,
+        run: impl FnOnce(&mut Halves, &mut Listener) -> T,
+    ) -> T {
         let Self { halves, told, .. } = self;
         let mut listener = |ap_ticks, report: Report| told.report(ap_ticks, &report, out);
         run(halves, &mut listener)
@@ -290,7 +349,11 @@ impl Running {
             return Ok(());
         }
         let failed = self.failed;
-        let landed = if failed { Ok(()) } else { self.drive(out, |halves, listener| halves.land(listener)) };
+        let landed = if failed {
+            Ok(())
+        } else {
+            self.drive(out, |halves, listener| halves.land(listener))
+        };
         let summary = self.drive(out, |halves, listener| halves.summary(listener));
         let recorded = self.halves.linux.finish_recording();
         landed.and(summary).and(recorded)
@@ -304,19 +367,36 @@ impl Running {
             Some(end) if ran_out => VirtualTime(tick::ns(end)),
             _ => VirtualTime(tick::ns(self.halves.linux.now())),
         };
-        let mcu_ticks = if self.closed { reader.terminal_mcu_ticks() } else { reader.mcu_ticks() };
-        let domain = |ticks: u64, rate: u64| DomainClock { at: committed, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
+        let mcu_ticks = if self.closed {
+            reader.terminal_mcu_ticks()
+        } else {
+            reader.mcu_ticks()
+        };
+        let domain = |ticks: u64, rate: u64| DomainClock {
+            at: committed,
+            ticks,
+            ticks_per_second: NonZeroU64::new(rate).unwrap(),
+        };
         let slots = &self.told.slots;
         Clock {
             committed,
             frontier: Frontier::Unpublished,
             slots: [
-                (SlotId(slots[0].clone()), domain(AP_CLOCK.cycles(tick::at_ns(committed.0)), AP_HZ)),
-                (SlotId(slots[1].clone()), domain(mcu_ticks, tick::PER_SECOND)),
+                (
+                    SlotId(slots[0].clone()),
+                    domain(AP_CLOCK.cycles(tick::at_ns(committed.0)), AP_HZ),
+                ),
+                (
+                    SlotId(slots[1].clone()),
+                    domain(mcu_ticks, tick::PER_SECOND),
+                ),
             ]
             .into_iter()
             .collect(),
-            physics: domain(crate::physics::spans_at(committed.0), crate::physics::SPANS_PER_SECOND),
+            physics: domain(
+                crate::physics::spans_at(committed.0),
+                crate::physics::SPANS_PER_SECOND,
+            ),
         }
     }
 }
@@ -337,30 +417,55 @@ impl RunningRobot for Running {
             return Err(error);
         }
         let show = std::mem::take(&mut self.told.show);
-        Ok(Advanced { now: self.halves.linux.now(), show, refused: self.told.refused.take() })
+        Ok(Advanced {
+            now: self.halves.linux.now(),
+            show,
+            refused: self.told.refused.take(),
+        })
     }
 
-    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
+    fn input(
+        &mut self,
+        input: &Input,
+        ending: bool,
+        out: &mut Vec<Happening>,
+    ) -> Result<Option<u64>, InputError> {
         match input {
             Input::Button { id, .. } if !ending => {
-                let (_, key) =
-                    BUTTONS.iter().find(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
-                self.drive(out, |halves, listener| halves.key(*key, listener)).map_err(InputError::Failed)?;
+                let (_, key) = BUTTONS
+                    .iter()
+                    .find(|(name, _)| name == id)
+                    .ok_or_else(|| InputError::refused("unknown button"))?;
+                self.drive(out, |halves, listener| halves.key(*key, listener))
+                    .map_err(InputError::Failed)?;
                 Ok(None)
             }
             Input::Bus { bytes, .. } if !bytes.is_empty() => {
-                let taken = self.drive(out, |halves, listener| halves.linux.type_on_console(bytes, listener));
+                let taken = self.drive(out, |halves, listener| {
+                    halves.linux.type_on_console(bytes, listener)
+                });
                 if !taken.map_err(InputError::Failed)? {
                     let detail = "UART0 input queue full".into();
-                    return Err(InputError::Refused(SessionError::InvalidArgument { detail }));
+                    return Err(InputError::Refused(SessionError::InvalidArgument {
+                        detail,
+                    }));
                 }
                 Ok(None)
             }
             Input::Fault(spec) => {
-                self.halves.linux.check_fault(spec, ending).map_err(|e| InputError::refused(e.to_string()))?;
-                self.drive(out, |halves, listener| halves.disturb(spec, ending, listener)).map_err(InputError::Failed)?;
+                self.halves
+                    .linux
+                    .check_fault(spec, ending)
+                    .map_err(|e| InputError::refused(e.to_string()))?;
+                self.drive(out, |halves, listener| {
+                    halves.disturb(spec, ending, listener)
+                })
+                .map_err(InputError::Failed)?;
                 let lasts = spec.duration.filter(|_| !ending);
-                Ok(lasts.map(|d| self.halves.linux.now() + AP_CLOCK.tick(AP_CLOCK.cycles(tick::at_ns(d.0)).max(1))))
+                Ok(lasts.map(|d| {
+                    self.halves.linux.now()
+                        + AP_CLOCK.tick(AP_CLOCK.cycles(tick::at_ns(d.0)).max(1))
+                }))
             }
             _ => Err(InputError::refused("empty or unsupported input")),
         }
@@ -369,8 +474,13 @@ impl RunningRobot for Running {
     fn settle(&mut self, out: &mut Vec<Happening>) {
         out.append(&mut self.opening);
         if !self.closed {
-            if let Err(error) = self.drive(out, |halves, listener| halves.linux.stand_still(listener)) {
-                out.push(Happening::at(self.told.reader.now(), Event::Log(error.to_string())));
+            if let Err(error) =
+                self.drive(out, |halves, listener| halves.linux.stand_still(listener))
+            {
+                out.push(Happening::at(
+                    self.told.reader.now(),
+                    Event::Log(error.to_string()),
+                ));
             }
         }
     }
@@ -411,7 +521,10 @@ impl RunningRobot for Running {
     /// The motion processor only: no other is read.
     fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, Error> {
         if slot.0 != self.told.slots[1] {
-            return Err(Error::fault(format!("the processor in slot {} cannot be inspected", slot.0)));
+            return Err(Error::fault(format!(
+                "the processor in slot {} cannot be inspected",
+                slot.0
+            )));
         }
         self.halves.inspect(what)
     }

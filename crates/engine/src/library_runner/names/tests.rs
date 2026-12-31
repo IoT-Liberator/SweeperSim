@@ -4,23 +4,43 @@ use super::*;
 fn names(id: &str, role: Role) -> Vec<String> {
     let robot = crate::description::resolve_value(id).unwrap().robot;
     let inputs = inputs(&robot, role).into_iter().map(|i| i.name.to_string());
-    inputs.chain(outputs(&robot, role).into_iter().map(|o| o.name.to_string())).collect()
+    inputs
+        .chain(
+            outputs(&robot, role)
+                .into_iter()
+                .map(|o| o.name.to_string()),
+        )
+        .collect()
 }
 
 #[test]
 fn a_robot_lists_only_what_it_describes() {
     let has = |list: &[String], name: &str| list.iter().any(|n| n == name);
     let s50 = names("roborock_s50", Role::Both);
-    for name in ["cliff_front_left.code", "wall_follow.code", "wheel.left.current", "lidar.duty", "led.3"] {
+    for name in [
+        "cliff_front_left.code",
+        "wall_follow.code",
+        "wheel.left.current",
+        "lidar.duty",
+        "led.3",
+    ] {
         assert!(has(&s50, name), "{name}");
     }
     // No description of theirs wires a floor sensor to a converter pin.
     for robot in ["roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"] {
         let list = names(robot, Role::Both);
         assert!(has(&list, "cliff_front_left.drop"), "{robot}");
-        assert!(!list.iter().any(|n| n.ends_with(".code") || n.starts_with("led.")), "{robot}: {list:?}");
+        assert!(
+            !list
+                .iter()
+                .any(|n| n.ends_with(".code") || n.starts_with("led.")),
+            "{robot}: {list:?}"
+        );
     }
-    assert!(!has(&names("xiaomi_mijia_g1_mjstg1", Role::Both), "lidar.duty"));
+    assert!(!has(
+        &names("xiaomi_mijia_g1_mjstg1", Role::Both),
+        "lidar.duty"
+    ));
     // Every name is published as the board's, and nothing else of a session is.
     assert!(s50.iter().all(|name| is_board_signal(name)));
     assert!(!is_board_signal("lidar.rays") && !is_board_signal("navigation.request.linear"));
@@ -33,7 +53,12 @@ fn a_board_without_the_part_has_no_input_for_it() {
     let k10 = names("switchbot_k10_plus", Role::Both);
     let lists = |name: &str| k10.iter().any(|n| n == name);
     assert!(lists("battery.voltage") && lists("cliff_front.drop") && lists("charger.charging"));
-    for name in ["battery.current", "battery.temperature", "cliff_front.code", "led.0"] {
+    for name in [
+        "battery.current",
+        "battery.temperature",
+        "cliff_front.code",
+        "led.0",
+    ] {
         assert!(!lists(name), "{name}");
     }
 }
@@ -41,10 +66,21 @@ fn a_board_without_the_part_has_no_input_for_it() {
 /// A pack without the S50's circuit is read in volts, which is the input's unit.
 #[test]
 fn a_pack_without_a_converter_reads_its_volts() {
-    let robot = crate::description::resolve_value("switchbot_k10_plus").unwrap().robot;
-    let view = crate::pins::Board { battery_v: 14.25, ..Default::default() };
-    let input = inputs(&robot, Role::Both).into_iter().find(|i| &*i.name == "battery.voltage").unwrap();
-    assert_eq!(value(&robot, input.source, &Default::default(), &view) * input.scale, 14.25);
+    let robot = crate::description::resolve_value("switchbot_k10_plus")
+        .unwrap()
+        .robot;
+    let view = crate::pins::Board {
+        battery_v: 14.25,
+        ..Default::default()
+    };
+    let input = inputs(&robot, Role::Both)
+        .into_iter()
+        .find(|i| &*i.name == "battery.voltage")
+        .unwrap();
+    assert_eq!(
+        value(&robot, input.source, &Default::default(), &view) * input.scale,
+        14.25
+    );
 }
 
 #[test]
@@ -63,15 +99,25 @@ fn the_page_and_the_header_use_the_table() {
         std::fs::write(&file, page()).unwrap();
     }
     let written = std::fs::read_to_string(&file).unwrap_or_default();
-    assert!(written == page(), "docs/firmware-names.md is stale: run this test with SWEEPERSIM_WRITE_NAMES=1");
+    assert!(
+        written == page(),
+        "docs/firmware-names.md is stale: run this test with SWEEPERSIM_WRITE_NAMES=1"
+    );
     // Every name the header mentions is in the table.
-    let header = std::fs::read_to_string(root.join("crates/firmware/include/sweepersim_firmware.h")).unwrap();
+    let header =
+        std::fs::read_to_string(root.join("crates/firmware/include/sweepersim_firmware.h"))
+            .unwrap();
     let known = |name: &str| {
-        is_board_signal(name) || FIGURES.iter().any(|r| expand(r.pattern).iter().any(|n| n == name))
+        is_board_signal(name)
+            || FIGURES
+                .iter()
+                .any(|r| expand(r.pattern).iter().any(|n| n == name))
     };
     for quoted in header.split('"').skip(1).step_by(2) {
         let dotted = quoted.contains('.')
-            && quoted.chars().all(|c| c.is_ascii_lowercase() || c == '.' || c == '_');
+            && quoted
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '.' || c == '_');
         assert!(!dotted || known(quoted), "the header mentions {quoted}");
     }
 }
@@ -147,7 +193,10 @@ fn each_input_takes_its_own_field() {
         ("fan.tach", 23.0),
     ];
     let inputs = inputs(&robot, Role::Both);
-    let got: Vec<_> = inputs.iter().map(|i| (&*i.name, value(&robot, i.source, &sensors, &view))).collect();
+    let got: Vec<_> = inputs
+        .iter()
+        .map(|i| (&*i.name, value(&robot, i.source, &sensors, &view)))
+        .collect();
     assert_eq!(got, expected);
     let volts = robot.power_circuit.as_ref().unwrap().pack_scale_v / 4096.0;
     for input in &inputs {
@@ -165,9 +214,16 @@ fn each_input_takes_its_own_field() {
 /// sensors sit and where the lidar is.
 #[test]
 fn every_processor_has_the_figures_of_the_body() {
-    let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
+    let robot = crate::description::resolve_value("roborock_s50")
+        .unwrap()
+        .robot;
     let figures = figures(&robot, &[]);
-    for name in ["cliff_front_left.x", "cliff_side_right.y", "lidar.x", "body.radius"] {
+    for name in [
+        "cliff_front_left.x",
+        "cliff_side_right.y",
+        "lidar.x",
+        "body.radius",
+    ] {
         assert!(figures.iter().any(|(n, _, _)| n == name), "{name}");
     }
 }

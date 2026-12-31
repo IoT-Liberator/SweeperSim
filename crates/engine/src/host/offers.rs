@@ -14,7 +14,11 @@ pub struct ExampleFirmware {
 pub fn read_firmware(libraries: &[PathBuf]) -> Vec<ExampleFirmware> {
     let read = |file: &PathBuf| {
         let (boards, processors) = crate::library_runner::loaded::made_for(file)?;
-        Some(ExampleFirmware { file: file.clone(), boards, processors })
+        Some(ExampleFirmware {
+            file: file.clone(),
+            boards,
+            processors,
+        })
     };
     libraries.iter().filter_map(read).collect()
 }
@@ -23,22 +27,33 @@ pub fn read_firmware(libraries: &[PathBuf]) -> Vec<ExampleFirmware> {
 /// board that is each of its processors, else one for any board that is the
 /// whole robot. Nothing is offered for a robot that does not load.
 pub fn offered_firmware(value: &str, libraries: &[ExampleFirmware]) -> BTreeMap<String, PathBuf> {
-    let Ok(choice) = crate::description::resolve_value(value) else { return BTreeMap::new() };
+    let Ok(choice) = crate::description::resolve_value(value) else {
+        return BTreeMap::new();
+    };
     let robot = &choice.robot;
     let lanes = crate::description::lanes(&robot.processors);
     let is = |processors: &str, name: &str| processors.split_whitespace().any(|p| p == name);
     let for_this_board = libraries.iter().find(|library| {
         let board = robot.board.as_deref().unwrap_or_default();
-        library.boards.as_deref().is_some_and(|b| is(b, board)) && lanes.iter().all(|lane| is(&library.processors, lane))
+        library.boards.as_deref().is_some_and(|b| is(b, board))
+            && lanes.iter().all(|lane| is(&library.processors, lane))
     });
     if let Some(library) = for_this_board {
-        return lanes.iter().map(|lane| (lane.clone(), library.file.clone())).collect();
+        return lanes
+            .iter()
+            .map(|lane| (lane.clone(), library.file.clone()))
+            .collect();
     }
     // With one processor, "all" is that one.
     let slot = match &lanes[..] {
         [only] => only.as_str(),
         _ => crate::description::ALL,
     };
-    let whole = libraries.iter().find(|l| l.boards.is_none() && is(&l.processors, crate::description::ALL));
-    whole.map(|library| (slot.to_string(), library.file.clone())).into_iter().collect()
+    let whole = libraries
+        .iter()
+        .find(|l| l.boards.is_none() && is(&l.processors, crate::description::ALL));
+    whole
+        .map(|library| (slot.to_string(), library.file.clone()))
+        .into_iter()
+        .collect()
 }

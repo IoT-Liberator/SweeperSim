@@ -22,7 +22,10 @@ fn until_the_load(work: impl FnOnce()) -> Vec<String> {
     work();
     order::follow(None);
     let mut lines = log.lock().unwrap().clone();
-    let load = lines.iter().position(|line| line == "load").expect("nothing was loaded");
+    let load = lines
+        .iter()
+        .position(|line| line == "load")
+        .expect("nothing was loaded");
     lines.truncate(load);
     lines
 }
@@ -38,7 +41,10 @@ fn assert_ready(lines: &[String], names: &[&str]) {
     for name in names {
         let ready = at(format!("ready {name}"));
         let started = at(format!("started {name}")).unwrap_or(usize::MAX);
-        assert!(ready.is_some_and(|ready| ready < started), "{name} may be late: {lines:?}");
+        assert!(
+            ready.is_some_and(|ready| ready < started),
+            "{name} may be late: {lines:?}"
+        );
     }
 }
 
@@ -48,18 +54,35 @@ fn a_load_of_a_session_begins_when_the_threads_beside_it_are_ready() {
     let telemetry = library.with_extension("tlm");
     let lines = until_the_load(|| {
         let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
-        let slot = SlotImage::FirmwareLibrary { path: library.clone() };
-        let mut config = AppSession::config("roborock_s50", scene, [(SlotId("all".into()), slot)].into()).unwrap();
+        let slot = SlotImage::FirmwareLibrary {
+            path: library.clone(),
+        };
+        let mut config =
+            AppSession::config("roborock_s50", scene, [(SlotId("all".into()), slot)].into())
+                .unwrap();
         config.pace = Pace::Maximum;
-        let record = Recording { file: fs::File::create(&telemetry).unwrap(), power: false };
+        let record = Recording {
+            file: fs::File::create(&telemetry).unwrap(),
+            power: false,
+        };
         let session = AppSession::open(config, HostSettings::default(), Some(record)).unwrap();
         session.record_events(Box::new(Vec::new())).unwrap();
         session.start().unwrap_err();
     });
     fs::remove_file(library).unwrap();
     fs::remove_file(telemetry).unwrap();
-    assert!(lines.contains(&this_thread()), "the caller of start may be late: {lines:?}");
-    assert_ready(&lines, &["sweepersim-telemetry", "sweepersim-events", "sweepersim-robot"]);
+    assert!(
+        lines.contains(&this_thread()),
+        "the caller of start may be late: {lines:?}"
+    );
+    assert_ready(
+        &lines,
+        &[
+            "sweepersim-telemetry",
+            "sweepersim-events",
+            "sweepersim-robot",
+        ],
+    );
 }
 
 #[test]
@@ -78,7 +101,15 @@ fn the_emulated_mcus_library_loads_when_its_thread_is_ready() {
     let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
     let lines = until_the_load(|| {
         let robot = crate::description::s50().clone();
-        assert!(McuThread::open(&library, Some(&library), robot, &scene, None, Default::default()).is_err());
+        assert!(McuThread::open(
+            &library,
+            Some(&library),
+            robot,
+            &scene,
+            None,
+            Default::default()
+        )
+        .is_err());
     });
     fs::remove_file(library).unwrap();
     assert_ready(&lines, &["sweepersim-stm32"]);

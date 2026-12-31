@@ -20,19 +20,32 @@ pub struct Compass {
 
 /// The number that follows `prefix`, if it is one of `range`.
 fn numbered(word: &str, prefix: &str, range: std::ops::Range<u8>) -> Option<u8> {
-    word.strip_prefix(prefix)?.parse().ok().filter(|n| range.contains(n))
+    word.strip_prefix(prefix)?
+        .parse()
+        .ok()
+        .filter(|n| range.contains(n))
 }
 
 impl Compass {
     pub fn read(c: &Circuit) -> Result<Self, Error> {
         let bad = |what: &str| Error::damaged(format!("{}: {what}", c.name));
         if c.part != "qmc" {
-            return Err(bad(&format!("there is no part called {} on the R16's buses", c.part)));
+            return Err(bad(&format!(
+                "there is no part called {} on the R16's buses",
+                c.part
+            )));
         }
-        let bus = numbered(c.place(0)?, "TWI", 0..crate::BUSES).ok_or_else(|| bad("expected a bus, TWI0 to TWI2"))?;
-        let address = c.place(1)?.strip_prefix("0x").and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        let address = address.filter(|a| (1..128).contains(a)).ok_or_else(|| bad("expected an address, 0x01 to 0x7f"))?;
-        let supply = numbered(c.option("supply")?, "DLDO", 1..5).ok_or_else(|| bad("expected a supply, DLDO1 to DLDO4"))?;
+        let bus = numbered(c.place(0)?, "TWI", 0..crate::BUSES)
+            .ok_or_else(|| bad("expected a bus, TWI0 to TWI2"))?;
+        let address = c
+            .place(1)?
+            .strip_prefix("0x")
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        let address = address
+            .filter(|a| (1..128).contains(a))
+            .ok_or_else(|| bad("expected an address, 0x01 to 0x7f"))?;
+        let supply = numbered(c.option("supply")?, "DLDO", 1..5)
+            .ok_or_else(|| bad("expected a supply, DLDO1 to DLDO4"))?;
         Ok(Self {
             bus,
             address,
@@ -63,10 +76,32 @@ mod tests {
                     noise_ut=0.30000000000000004,-0,2 offset_ut=1 counts_per_ut=100,25,16.66,10 \
                     self_test_ut=104,104,-260 trim_step=0.02 self_test_us=3000 min_mv=2400";
         let read = Compass::read(&line.parse().unwrap()).unwrap();
-        let part = Characteristics { noise_rms_ut: [0.1 + 0.2, -0.0, 2.0], ..FAMILY_ESTIMATE };
-        assert_eq!(read, Compass { bus: 2, address: 0x2d, supply: 4, seed: u64::MAX, trim: [0, -3, 15], part });
-        assert_eq!(read.part.noise_rms_ut.map(f64::to_bits), part.noise_rms_ut.map(f64::to_bits));
-        for bad in ["x imu TWI1 0x2c", "x qmc I2C1 0x2c", "x qmc TWI3 0x2c", "x qmc TWI1 0x00", "x qmc TWI1 0x2c"] {
+        let part = Characteristics {
+            noise_rms_ut: [0.1 + 0.2, -0.0, 2.0],
+            ..FAMILY_ESTIMATE
+        };
+        assert_eq!(
+            read,
+            Compass {
+                bus: 2,
+                address: 0x2d,
+                supply: 4,
+                seed: u64::MAX,
+                trim: [0, -3, 15],
+                part
+            }
+        );
+        assert_eq!(
+            read.part.noise_rms_ut.map(f64::to_bits),
+            part.noise_rms_ut.map(f64::to_bits)
+        );
+        for bad in [
+            "x imu TWI1 0x2c",
+            "x qmc I2C1 0x2c",
+            "x qmc TWI3 0x2c",
+            "x qmc TWI1 0x00",
+            "x qmc TWI1 0x2c",
+        ] {
             assert!(Compass::read(&bad.parse().unwrap()).is_err(), "{bad}");
         }
     }

@@ -13,8 +13,14 @@ use crate::{messages::Message, processor::Point, session::RobotCommand};
 pub(super) const WIRE: &str = "radio_link";
 
 pub(super) const COMMANDS: &[RobotCommand] = &[
-    RobotCommand { id: "clean", title: Message::CommandClean },
-    RobotCommand { id: "dock", title: Message::CommandDock },
+    RobotCommand {
+        id: "clean",
+        title: Message::CommandClean,
+    },
+    RobotCommand {
+        id: "dock",
+        title: Message::CommandDock,
+    },
 ];
 
 const HEAD: [u8; 2] = [0x68, 0x01];
@@ -43,12 +49,22 @@ pub(super) fn frame(payload: &[u8]) -> Vec<u8> {
 /// CRC-16/MODBUS.
 fn crc(bytes: &[u8]) -> u16 {
     bytes.iter().fold(0xffff, |crc, &byte| {
-        (0..8).fold(crc ^ u16::from(byte), |crc, _| if crc & 1 == 1 { crc >> 1 ^ 0xa001 } else { crc >> 1 })
+        (0..8).fold(crc ^ u16::from(byte), |crc, _| {
+            if crc & 1 == 1 {
+                crc >> 1 ^ 0xa001
+            } else {
+                crc >> 1
+            }
+        })
     })
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(" ")
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The line that tells of a command sent.
@@ -75,7 +91,10 @@ pub(super) struct Radio {
 
 impl Radio {
     pub(super) fn new(port: Point) -> Self {
-        Self { port, heard: Vec::new() }
+        Self {
+            port,
+            heard: Vec::new(),
+        }
     }
 
     /// Take a byte from the robot; the line of the frame it completes. What is
@@ -116,17 +135,32 @@ mod tests {
     #[test]
     fn a_frame_carries_its_length_and_checksum() {
         assert_eq!(crc(b"123456789"), 0x4b37);
-        let frames = [("clean", "6801000504ffff70014f1197"), ("dock", "6801000504ffff70024e5197")];
+        let frames = [
+            ("clean", "6801000504ffff70014f1197"),
+            ("dock", "6801000504ffff70024e5197"),
+        ];
         for (command, bytes) in frames {
             let made = frame(&payload(command).unwrap());
-            assert_eq!(made.iter().map(|byte| format!("{byte:02x}")).collect::<String>(), bytes, "{command}");
+            assert_eq!(
+                made.iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>(),
+                bytes,
+                "{command}"
+            );
         }
     }
 
     #[test]
     fn every_command_listed_has_a_payload_and_no_other() {
         assert!(COMMANDS.iter().all(|command| payload(command.id).is_some()));
-        assert_eq!(COMMANDS.iter().map(|command| command.id).collect::<Vec<_>>(), ["clean", "dock"]);
+        assert_eq!(
+            COMMANDS
+                .iter()
+                .map(|command| command.id)
+                .collect::<Vec<_>>(),
+            ["clean", "dock"]
+        );
         assert_eq!(payload("pause"), None);
     }
 
@@ -138,7 +172,10 @@ mod tests {
     fn what_the_robot_sends_is_told_frame_by_frame() {
         let mut radio = Radio::new(Point(0));
         let accepted = [0x68, 0x01, 0x00, 0x01, 0x50, 0x99, 0x45, 0x97];
-        assert_eq!(heard(&mut radio, &accepted), ["from the robot: accepted (50)"]);
+        assert_eq!(
+            heard(&mut radio, &accepted),
+            ["from the robot: accepted (50)"]
+        );
         // Noise before a frame, a head that does not go on, and a frame whose
         // checksum is wrong are passed over; the last byte is not checked.
         let mut stream = vec![0x00, 0x68, 0x68, 0x02];
@@ -150,7 +187,10 @@ mod tests {
         stream.extend(frame(&[0x02, 0x00, 0x01]));
         assert_eq!(
             heard(&mut radio, &stream),
-            ["from the robot: bad checksum (06)", "from the robot: 3 bytes (02 00 01)"]
+            [
+                "from the robot: bad checksum (06)",
+                "from the robot: 3 bytes (02 00 01)"
+            ]
         );
     }
 }

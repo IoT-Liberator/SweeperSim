@@ -22,8 +22,15 @@ fn taken(robot: &Robot, config: &SessionConfig) -> &'static [SessionOption] {
 /// Refuses an option that is set and that nothing in the session reads.
 pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> {
     use SessionOption::*;
-    let BoardOptions { ap_speed, map_saving, magnetic_field_ut, board_access, start_press_at, ref record_slam, without_stand_in } =
-        config.board;
+    let BoardOptions {
+        ap_speed,
+        map_saving,
+        magnetic_field_ut,
+        board_access,
+        start_press_at,
+        ref record_slam,
+        without_stand_in,
+    } = config.board;
     let asked = [
         (MagneticField, magnetic_field_ut.is_some()),
         (Speed, ap_speed != ApSpeed::default()),
@@ -37,13 +44,19 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         (StandIn, without_stand_in),
     ];
     let takes = taken(robot, config);
-    let Some((unused, _)) = asked.into_iter().find(|(option, set)| *set && !takes.contains(option)) else {
+    let Some((unused, _)) = asked
+        .into_iter()
+        .find(|(option, set)| *set && !takes.contains(option))
+    else {
         return Ok(());
     };
     let native = config.mode() == Some(RunMode::FirmwareLibraries);
     // Why an option of the Linux processor has nothing to act on.
     let no_linux = match robot.topology() {
-        Topology::Direct => Some(format!("{} takes no option of a board with two processors", robot.title())),
+        Topology::Direct => Some(format!(
+            "{} takes no option of a board with two processors",
+            robot.title()
+        )),
         Topology::Distributed if config.slots.len() == 1 => {
             Some("the MCU alone takes no option of the Linux processor".to_string())
         }
@@ -57,20 +70,36 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
                 invalid("the AP speed applies to an emulated AP; a native session has none")
             }
             (None, Speed) => unsupported("create", "AP speed budgets apply only to emulation"),
-            (None, _) if native => invalid("Map saving applies to an emulated AP; a native session has none"),
+            (None, _) if native => {
+                invalid("Map saving applies to an emulated AP; a native session has none")
+            }
             (None, _) => unsupported("create", "Map saving applies only to an emulated Linux"),
         },
-        Seed => unsupported("create", "this session uses no seed: nothing in it draws seeded noise"),
-        SampleInterval => unsupported("create", "the sample interval of this session is fixed and cannot be chosen"),
-        SerialCoupling => {
-            unsupported("create", "serial coupling takes turns between a board's two chips; this session has no two")
-        }
-        SlamRecording => unsupported("create", "the SLAM record is of an emulated Linux; this session has none"),
-        BoardAccess => unsupported("create", "board access belongs to an emulated board; this session has none"),
+        Seed => unsupported(
+            "create",
+            "this session uses no seed: nothing in it draws seeded noise",
+        ),
+        SampleInterval => unsupported(
+            "create",
+            "the sample interval of this session is fixed and cannot be chosen",
+        ),
+        SerialCoupling => unsupported(
+            "create",
+            "serial coupling takes turns between a board's two chips; this session has no two",
+        ),
+        SlamRecording => unsupported(
+            "create",
+            "the SLAM record is of an emulated Linux; this session has none",
+        ),
+        BoardAccess => unsupported(
+            "create",
+            "board access belongs to an emulated board; this session has none",
+        ),
         StandIn => unsupported("create", "only the MCU alone has a stand-in on its link"),
-        TimedPress => {
-            unsupported("create", "a timed press belongs to an emulated Linux; this session takes presses as they come")
-        }
+        TimedPress => unsupported(
+            "create",
+            "a timed press belongs to an emulated Linux; this session takes presses as they come",
+        ),
     }
 }
 
@@ -78,11 +107,19 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
 /// board's sensor view with any deadline, and the time of the one press that a
 /// board running Linux can be given before its start. A session without such
 /// a board has both without asking.
-pub fn request_board_features(config: &mut SessionConfig, board_access: bool, start_press_at: VirtualTime) {
+pub fn request_board_features(
+    config: &mut SessionConfig,
+    board_access: bool,
+    start_press_at: VirtualTime,
+) {
     let source = config.robot.sdf.to_string_lossy();
     // A robot that does not load is reported when the session is created.
-    let Ok(choice) = crate::description::resolve_value(&source) else { return };
+    let Ok(choice) = crate::description::resolve_value(&source) else {
+        return;
+    };
     let takes = taken(&choice.robot, config);
     config.board.board_access = board_access && takes.contains(&SessionOption::BoardAccess);
-    config.board.start_press_at = takes.contains(&SessionOption::TimedPress).then_some(start_press_at);
+    config.board.start_press_at = takes
+        .contains(&SessionOption::TimedPress)
+        .then_some(start_press_at);
 }

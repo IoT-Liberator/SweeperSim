@@ -25,16 +25,38 @@ fn one_library_drives_every_robot() {
     let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     for robot in ["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"] {
         let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
-            .args(["run", "--robot", robot, "--for", "2s", "--press-start-at", "200ms", "--pace", "max", "--scene"])
+            .args([
+                "run",
+                "--robot",
+                robot,
+                "--for",
+                "2s",
+                "--press-start-at",
+                "200ms",
+                "--pace",
+                "max",
+                "--scene",
+            ])
             .arg(&room)
             .arg("--processor")
             .arg(format!("all=library:{}", file.display()))
             .output()
             .unwrap();
-        assert!(result.status.success(), "{robot}: {}", String::from_utf8_lossy(&result.stderr));
+        assert!(
+            result.status.success(),
+            "{robot}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
         let events = String::from_utf8_lossy(&result.stdout);
-        let poses: Vec<_> = events.lines().filter_map(|line| Some(line.split_once("\"pose\":")?.1.split_once('}')?.0)).collect();
-        assert_ne!(poses.first(), poses.last(), "{robot} did not move: {poses:?}");
+        let poses: Vec<_> = events
+            .lines()
+            .filter_map(|line| Some(line.split_once("\"pose\":")?.1.split_once('}')?.0))
+            .collect();
+        assert_ne!(
+            poses.first(),
+            poses.last(),
+            "{robot} did not move: {poses:?}"
+        );
     }
 }
 
@@ -59,17 +81,30 @@ fn run_whole(name: &str, time: &str) -> (std::process::Output, String) {
 #[test]
 fn an_unfinished_line_reaches_the_session() {
     let (result, events) = run_whole("unfinished_line", "100ms");
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    assert!(events.contains(r#""channel":"all.console","text":"last words""#), "{events}");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        events.contains(r#""channel":"all.console","text":"last words""#),
+        "{events}"
+    );
 }
 
 /// Also what a firmware prints in the step that ends the run.
 #[test]
 fn the_last_words_of_a_failing_firmware_reach_the_session() {
     let (result, events) = run_whole("last_words", "100ms");
-    assert!(!result.status.success() && String::from_utf8_lossy(&result.stderr).contains("all: giving up"));
+    assert!(
+        !result.status.success()
+            && String::from_utf8_lossy(&result.stderr).contains("all: giving up")
+    );
     for line in ["last words", "and then"] {
-        assert!(events.contains(&format!(r#""channel":"all.console","text":"{line}""#)), "{events}");
+        assert!(
+            events.contains(&format!(r#""channel":"all.console","text":"{line}""#)),
+            "{events}"
+        );
     }
 }
 
@@ -100,10 +135,21 @@ fn a_robot_is_offered_the_firmware_made_for_it() {
     let libraries = [directory.join("not-there"), any.clone(), pair.clone()];
     let read = sweepersim_engine::host::read_firmware(&libraries);
     let offered = |robot: &str| sweepersim_engine::host::offered_firmware(robot, &read);
-    let slots = |names: &[(&str, &Path)]| names.iter().map(|(s, f)| (s.to_string(), f.to_path_buf())).collect();
-    assert_eq!(offered("roborock_s50"), slots(&[("ap", &pair), ("mcu", &pair)]));
+    let slots = |names: &[(&str, &Path)]| {
+        names
+            .iter()
+            .map(|(s, f)| (s.to_string(), f.to_path_buf()))
+            .collect()
+    };
+    assert_eq!(
+        offered("roborock_s50"),
+        slots(&[("ap", &pair), ("mcu", &pair)])
+    );
     // As the catalog names a built-in robot.
-    assert_eq!(offered("builtin:roborock_s50"), slots(&[("ap", &pair), ("mcu", &pair)]));
+    assert_eq!(
+        offered("builtin:roborock_s50"),
+        slots(&[("ap", &pair), ("mcu", &pair)])
+    );
     assert_eq!(offered("roborock_s6_pure"), slots(&[("all", &any)]));
     assert_eq!(offered("xiaomi_mijia_g1_mjstg1"), slots(&[("all", &any)]));
 }
@@ -123,5 +169,8 @@ fn a_library_for_the_whole_robot_is_pointed_to_its_slot() {
         .unwrap();
     let said = String::from_utf8_lossy(&result.stderr);
     assert_eq!(result.status.code(), Some(2), "{said}");
-    assert!(said.contains("is for the whole robot: give it as --processor all=library:"), "{said}");
+    assert!(
+        said.contains("is for the whole robot: give it as --processor all=library:"),
+        "{said}"
+    );
 }

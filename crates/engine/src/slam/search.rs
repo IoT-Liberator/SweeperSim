@@ -186,7 +186,12 @@ struct Fine<'a> {
 
 /// Every fine offset around the seeds and the pose itself, scored.
 fn fine_peaks(search: Fine, seeds: Vec<Offset>, window: Window) -> Vec<Peak> {
-    let Fine { field, points: fine_points, pose, at: [x, y] } = search;
+    let Fine {
+        field,
+        points: fine_points,
+        pose,
+        at: [x, y],
+    } = search;
     let mut offsets = BTreeSet::from([Offset::default()]);
     for seed in seeds {
         for yaw in seed.yaw - 3..=seed.yaw + 3 {
@@ -228,7 +233,12 @@ fn rival_score(
     weak_axis: Option<[f64; 2]>,
     reject_degenerate: bool,
 ) -> Option<i32> {
-    let Fine { field, points: fine_points, pose, at: [x, y] } = search;
+    let Fine {
+        field,
+        points: fine_points,
+        pose,
+        at: [x, y],
+    } = search;
     let [dx, dy, da] = best.o.values();
     let rival = fine
         .iter()
@@ -272,7 +282,12 @@ pub(super) fn find(
     let fine_points = select(rays, 96);
     let [x, y] = field.point(pose.x, pose.y);
     let seeds = coarse_seeds(field, pose, rays, [x, y], window);
-    let search = Fine { field, points: &fine_points, pose, at: [x, y] };
+    let search = Fine {
+        field,
+        points: &fine_points,
+        pose,
+        at: [x, y],
+    };
     let fine = fine_peaks(search, seeds, window);
     let best = fine
         .iter()

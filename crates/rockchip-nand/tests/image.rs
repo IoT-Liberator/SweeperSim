@@ -320,7 +320,11 @@ fn a_file_without_the_layout_is_refused() {
 #[test]
 fn a_changed_chip_is_refused_or_read() {
     // Few enough superblocks for the whole chip to be copied for every input.
-    let small = Geometry { pages: 4, superblocks: 30, reserve: 4 };
+    let small = Geometry {
+        pages: 4,
+        superblocks: 30,
+        reserve: 4,
+    };
     let mut raw = image(small, &content(small));
     // Of every programmed page: the start of its data and its spare bytes. A
     // stored hash of zero is not checked, so changed data is still looked at.
@@ -332,16 +336,23 @@ fn a_changed_chip_is_refused_or_read() {
         }
     }
     let overlay = Overlay::new(spans);
-    Fuzz::new("NAND image").keep_length().inputs(1000).run(&[&overlay.taken(&raw)], |input| {
-        let mut chip = raw.clone();
-        overlay.laid(&raw, input, |at, bytes| chip[at..at + bytes.len()].copy_from_slice(bytes));
-        let _ = read(small, Cursor::new(&chip), std::io::sink());
-    });
+    Fuzz::new("NAND image")
+        .keep_length()
+        .inputs(1000)
+        .run(&[&overlay.taken(&raw)], |input| {
+            let mut chip = raw.clone();
+            overlay.laid(&raw, input, |at, bytes| {
+                chip[at..at + bytes.len()].copy_from_slice(bytes)
+            });
+            let _ = read(small, Cursor::new(&chip), std::io::sink());
+        });
     // A file that ends early.
-    Fuzz::new("cut NAND image").inputs(200).run(&[&[0; 8]], |input| {
-        let mut length = [0; 8];
-        length[..input.len().min(8)].copy_from_slice(&input[..input.len().min(8)]);
-        let length = (u64::from_le_bytes(length) % (raw.len() as u64 + 1)) as usize;
-        let _ = read(small, Cursor::new(&raw[..length]), std::io::sink());
-    });
+    Fuzz::new("cut NAND image")
+        .inputs(200)
+        .run(&[&[0; 8]], |input| {
+            let mut length = [0; 8];
+            length[..input.len().min(8)].copy_from_slice(&input[..input.len().min(8)]);
+            let length = (u64::from_le_bytes(length) % (raw.len() as u64 + 1)) as usize;
+            let _ = read(small, Cursor::new(&raw[..length]), std::io::sink());
+        });
 }

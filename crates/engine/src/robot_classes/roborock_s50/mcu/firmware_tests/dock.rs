@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{McuHalf, Options, tick::PER_MS};
+use crate::{tick::PER_MS, McuHalf, Options};
 
 fn options() -> Options {
     Options {
@@ -213,9 +213,7 @@ fn real_mcu_dock() {
             }
         }
         let (mv, ma, soc) = pack.expect("no pack report");
-        eprintln!(
-            "x={x} sources={sources:?} mV={mv} mA={ma} soc={soc} faults={faults}"
-        );
+        eprintln!("x={x} sources={sources:?} mV={mv} mA={ma} soc={soc} faults={faults}");
         eprintln!("L/T/R masks={ir:?} reports={bins}");
         assert!(bins > 0);
         assert_eq!(ir, [1, 3, 2]);

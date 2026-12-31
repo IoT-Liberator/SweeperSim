@@ -17,18 +17,21 @@ mod session;
 mod tests;
 mod wiring;
 
-use super::{library::{self, LibraryRobot}, Class, ClassOptions, CommandLink, Processors, RunningRobot, SessionOption, Setup};
+use super::{
+    library::{self, LibraryRobot},
+    Class, ClassOptions, CommandLink, Processors, RunningRobot, SessionOption, Setup,
+};
 use crate::{
-    session::{SlotId, SlotImage},
+    description::Robot,
     observe::{latest_io, readouts::Readouts},
     physics::{disturbances::Disturbance, ImuSample},
     processor::{Happened, Level, Processor, Value},
-    description::Robot,
     sensors::{
         battery::ChargeLimits,
         imu, lidar,
         switches_and_keys::{Contact, ContactState},
     },
+    session::{SlotId, SlotImage},
     tick,
     world::{Change, Outputs, Room, World},
 };
@@ -50,7 +53,11 @@ pub(super) const CLASS: Class = Class {
 /// The radio processor's link to Linux, where the description wires it.
 fn link(robot: &Robot) -> Option<CommandLink> {
     let (slot, _) = robot.wires.get(radio::WIRE)?.at.split_once(':')?;
-    Some(CommandLink { commands: radio::COMMANDS, slot: slot.into(), console: format!("{slot}.{}", radio::WIRE) })
+    Some(CommandLink {
+        commands: radio::COMMANDS,
+        slot: slot.into(),
+        console: format!("{slot}.{}", radio::WIRE),
+    })
 }
 
 /// The one processor is virtualised: its body draws seeded noise and its
@@ -61,7 +68,10 @@ fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption]
 
 fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, Error> {
     if !matches!(setup.options, ClassOptions::None) {
-        return Err(Error::fault(format!("{} takes no option of a board with two processors", setup.robot().title())));
+        return Err(Error::fault(format!(
+            "{} takes no option of a board with two processors",
+            setup.robot().title()
+        )));
     }
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
@@ -177,7 +187,11 @@ impl Driven<'_> {
 
     fn signed(&self, pwm: crate::processor::Point, forward: Level) -> f64 {
         let duty = self.share(pwm);
-        if self.asserted(forward) { duty } else { -duty }
+        if self.asserted(forward) {
+            duty
+        } else {
+            -duty
+        }
     }
 }
 
@@ -185,16 +199,31 @@ impl Outputs for Driven<'_> {
     fn wheels(&self) -> [f64; 2] {
         let w = self.wiring;
         std::array::from_fn(|i| {
-            if self.asserted(w.wheel_power[i]) { self.signed(w.wheel_pwm[i], w.wheel_direction[i]) } else { 0.0 }
+            if self.asserted(w.wheel_power[i]) {
+                self.signed(w.wheel_pwm[i], w.wheel_direction[i])
+            } else {
+                0.0
+            }
         })
     }
     fn wheels_powered(&self) -> bool {
-        self.wiring.wheel_power.iter().any(|&power| self.asserted(power))
+        self.wiring
+            .wheel_power
+            .iter()
+            .any(|&power| self.asserted(power))
     }
     fn cleaning(&self) -> [f64; 3] {
         let w = self.wiring;
-        let fan = if self.fan_powered() { self.share(w.fan_pwm) } else { 0.0 };
-        [fan, self.signed(w.brush_pwm[0], w.brush_direction[0]), self.signed(w.brush_pwm[1], w.brush_direction[1])]
+        let fan = if self.fan_powered() {
+            self.share(w.fan_pwm)
+        } else {
+            0.0
+        };
+        [
+            fan,
+            self.signed(w.brush_pwm[0], w.brush_direction[0]),
+            self.signed(w.brush_pwm[1], w.brush_direction[1]),
+        ]
     }
     fn fan_powered(&self) -> bool {
         self.asserted(self.wiring.fan_power)
@@ -204,7 +233,13 @@ impl Outputs for Driven<'_> {
     fn charger(&self) -> (ChargeLimits, bool) {
         let charge = self.wiring.charge;
         let enabled = self.asserted(self.wiring.charge_enable);
-        (ChargeLimits { charge_a: if enabled { charge.charge_a } else { 0.0 }, ..charge }, true)
+        (
+            ChargeLimits {
+                charge_a: if enabled { charge.charge_a } else { 0.0 },
+                ..charge
+            },
+            true,
+        )
     }
 }
 
@@ -216,7 +251,11 @@ impl SwitchbotK10Plus {
     /// The robot switched off at time zero in `room`, `chip` the processor
     /// that its description calls `processor`, the pack at `charge`.
     pub(crate) fn open(
-        robot: Arc<Robot>, mut chip: Box<dyn Processor>, processor: &str, room: &Room, charge: Option<f64>,
+        robot: Arc<Robot>,
+        mut chip: Box<dyn Processor>,
+        processor: &str,
+        room: &Room,
+        charge: Option<f64>,
         readouts: Arc<Readouts>,
     ) -> Result<Self, Error> {
         let wiring = Wiring::resolve(&robot, chip.as_ref(), processor)?;
@@ -231,7 +270,13 @@ impl SwitchbotK10Plus {
         // Every input rests until the body says otherwise.
         let w = &wiring;
         let radio = w.radio_link.map(radio::Radio::new);
-        let switches = w.bumpers.iter().chain(&w.keys).chain(&w.wheel_drop).chain(&w.dock_receivers).chain(&w.resting);
+        let switches = w
+            .bumpers
+            .iter()
+            .chain(&w.keys)
+            .chain(&w.wheel_drop)
+            .chain(&w.dock_receivers)
+            .chain(&w.resting);
         for &at in switches.chain([&w.dock_supply]) {
             level(chip.as_mut(), at, false);
         }
@@ -252,7 +297,10 @@ impl SwitchbotK10Plus {
             next_scan: 0,
             head_start: None,
             mounting: imu::Mounting::of(&robot),
-            truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
+            truth: Truth {
+                pose: [room.at[0], room.at[1], room.at[2]],
+                z_roll_pitch: [0.0; 3],
+            },
             sensed: Sensed::default(),
             contact: false,
             floor_names: robot.floor_names(),
@@ -263,7 +311,10 @@ impl SwitchbotK10Plus {
             happened: Vec::new(),
         };
         class.motion([0.0, 0.0, 9.806_65], [0.0; 3]);
-        let driven = Driven { chip: class.chip.as_ref(), wiring: &class.wiring };
+        let driven = Driven {
+            chip: class.chip.as_ref(),
+            wiring: &class.wiring,
+        };
         let mut changes = class.world.power_on(0, &driven);
         if let Some(soc) = charge {
             changes.extend(class.world.set_charge(soc, 0, &driven));
@@ -292,7 +343,11 @@ impl SwitchbotK10Plus {
         Some(Power {
             soc: charging.battery.soc,
             contact: self.contact,
-            enabled: Driven { chip: self.chip.as_ref(), wiring: &self.wiring }.asserted(self.wiring.charge_enable),
+            enabled: Driven {
+                chip: self.chip.as_ref(),
+                wiring: &self.wiring,
+            }
+            .asserted(self.wiring.charge_enable),
             charging: charging.battery.cell_a > 0.0,
         })
     }
@@ -327,7 +382,11 @@ impl SwitchbotK10Plus {
 
     /// The signed duty of the wheels as the chip drives them now.
     pub(crate) fn duty(&self) -> [f64; 2] {
-        Driven { chip: self.chip.as_ref(), wiring: &self.wiring }.wheels()
+        Driven {
+            chip: self.chip.as_ref(),
+            wiring: &self.wiring,
+        }
+        .wheels()
     }
 
     /// Run one slice, to `until` at most, and tell what the chip said, also
@@ -337,7 +396,10 @@ impl SwitchbotK10Plus {
         let mark = until.min(self.world.next_event()).min(self.next_scan);
         let mark = mark.max(self.chip.now() + 1).min(until);
         self.slices += 1;
-        let ran = self.chip.begin(mark).and_then(|_| self.chip.finish(&mut self.happened));
+        let ran = self
+            .chip
+            .begin(mark)
+            .and_then(|_| self.chip.finish(&mut self.happened));
         self.tell(out);
         let now = ran?;
         self.body_to(now);
@@ -355,8 +417,13 @@ impl SwitchbotK10Plus {
     /// would; the line that tells of it. A program that does not listen yet
     /// loses it.
     pub(crate) fn command(&mut self, id: &str) -> Result<String, Error> {
-        let port = self.radio.as_ref().ok_or_else(|| Error::fault("this robot takes no commands"))?.port;
-        let payload = radio::payload(id).ok_or_else(|| Error::fault(format!("no command named {id}")))?;
+        let port = self
+            .radio
+            .as_ref()
+            .ok_or_else(|| Error::fault("this robot takes no commands"))?
+            .port;
+        let payload =
+            radio::payload(id).ok_or_else(|| Error::fault(format!("no command named {id}")))?;
         for byte in radio::frame(&payload) {
             self.chip.send(port, byte)?;
         }
@@ -370,13 +437,22 @@ impl SwitchbotK10Plus {
                 if self.wiring.part(part).is_none() {
                     return Err(Error::fault(part.absent()));
                 }
-                let driven = Driven { chip: self.chip.as_ref(), wiring: &self.wiring };
+                let driven = Driven {
+                    chip: self.chip.as_ref(),
+                    wiring: &self.wiring,
+                };
                 let changes = self.world.fit(self.chip.now(), part, fitted, &driven);
                 self.show(changes);
             }
-            Disturbance::Cap { .. } => return Err(Error::fault("this robot has no switch under the scanner's cap")),
+            Disturbance::Cap { .. } => {
+                return Err(Error::fault(
+                    "this robot has no switch under the scanner's cap",
+                ))
+            }
             Disturbance::Link { .. } | Disturbance::Halt { .. } => {
-                return Err(Error::fault("this robot has one processor, and it cannot be halted"))
+                return Err(Error::fault(
+                    "this robot has one processor, and it cannot be halted",
+                ))
             }
             other => self.world.disturb(other),
         }
@@ -388,7 +464,10 @@ impl SwitchbotK10Plus {
             match happened {
                 Happened::Byte { at, port, byte } if port == self.wiring.console => {
                     if byte == b'\n' {
-                        out.push(Told::Console { at, line: std::mem::take(&mut self.console) });
+                        out.push(Told::Console {
+                            at,
+                            line: std::mem::take(&mut self.console),
+                        });
                     } else if byte != b'\r' {
                         self.console.push(byte);
                     }
@@ -410,7 +489,10 @@ impl SwitchbotK10Plus {
         loop {
             let next = self.world.next_event();
             let at = next.min(now);
-            let driven = Driven { chip: self.chip.as_ref(), wiring: &self.wiring };
+            let driven = Driven {
+                chip: self.chip.as_ref(),
+                wiring: &self.wiring,
+            };
             let changes = self.world.step(at, &driven);
             self.show(changes);
             if next >= now {
@@ -423,7 +505,11 @@ impl SwitchbotK10Plus {
     /// Turn the scanner while the chip supplies it, and hand its model what
     /// the beam met.
     fn scan(&mut self, now: u64) {
-        let supplied = Driven { chip: self.chip.as_ref(), wiring: &self.wiring }.asserted(self.wiring.scanner_power);
+        let supplied = Driven {
+            chip: self.chip.as_ref(),
+            wiring: &self.wiring,
+        }
+        .asserted(self.wiring.scanner_power);
         let rate = self.rpm;
         let bins = self.ranges.len();
         let step = 360.0 / bins as f64;
@@ -436,7 +522,14 @@ impl SwitchbotK10Plus {
             })
         });
         let rpm = if supplied { rate } else { 0.0 };
-        self.world.turn_scanner(now, lidar::Table { driven: supplied, rpm, start: self.head_start });
+        self.world.turn_scanner(
+            now,
+            lidar::Table {
+                driven: supplied,
+                rpm,
+                start: self.head_start,
+            },
+        );
         if now < self.next_scan {
             return;
         }
@@ -455,12 +548,19 @@ impl SwitchbotK10Plus {
             // The beam's bearing, clockwise from forward, is the bin's.
             let degrees = self.phase_deg + ray.bin as f64 * step - self.wiring.scanner_zero;
             let at = (degrees.rem_euclid(360.0) / step).round() as usize % bins;
-            let millimetres = if ray.blocked { 0.0 } else { ray.distance * 1000.0 };
+            let millimetres = if ray.blocked {
+                0.0
+            } else {
+                ray.distance * 1000.0
+            };
             self.ranges_changed |= self.ranges[at] != millimetres;
             self.ranges[at] = millimetres;
         }
         if std::mem::take(&mut self.ranges_changed) {
-            self.chip.set(self.wiring.scanner_ranges, Value::Numbers(self.ranges.clone()));
+            self.chip.set(
+                self.wiring.scanner_ranges,
+                Value::Numbers(self.ranges.clone()),
+            );
         }
     }
 
@@ -468,7 +568,9 @@ impl SwitchbotK10Plus {
     /// body has no wall sensor and no codes of its floor sensors, and the row
     /// says nothing of either.
     fn publish_live(&mut self) {
-        let Some(mut row) = self.world.take_live() else { return };
+        let Some(mut row) = self.world.take_live() else {
+            return;
+        };
         self.sensed.rim = row.rim;
         let body = self.sensed;
         row.pulses = body.pulses;
@@ -498,9 +600,13 @@ impl SwitchbotK10Plus {
                     level(chip, w.bumpers[side], closed);
                 }
                 Change::Floor { sensor, missing } => {
-                    self.sensed.cliff = self.sensed.cliff & !(1 << sensor) | u32::from(missing) << sensor;
+                    self.sensed.cliff =
+                        self.sensed.cliff & !(1 << sensor) | u32::from(missing) << sensor;
                     let (point, floor_v, dark_v) = w.floor[sensor];
-                    chip.set(point, Value::Numbers(vec![if missing { dark_v } else { floor_v }]));
+                    chip.set(
+                        point,
+                        Value::Numbers(vec![if missing { dark_v } else { floor_v }]),
+                    );
                 }
                 Change::Contact(ContactState { contact, asserted }) => match contact {
                     Contact::Key(i) => {
@@ -516,7 +622,9 @@ impl SwitchbotK10Plus {
                     }
                     Contact::Cap => {}
                 },
-                Change::Receiver { side, high } => chip.set(w.dock_receivers[side].point, Value::Level(high)),
+                Change::Receiver { side, high } => {
+                    chip.set(w.dock_receivers[side].point, Value::Level(high))
+                }
                 Change::MotorSense(sense) => {
                     for (point, share) in w.currents.into_iter().zip(sense) {
                         chip.set(point, Value::Numbers(vec![share * REFERENCE_V]));
@@ -526,8 +634,16 @@ impl SwitchbotK10Plus {
                 Change::Supply { contact } => {
                     self.contact = contact;
                     level(chip, w.dock_supply, contact);
-                    let station_v = self.world.charging.as_ref().map_or(0.0, |c| c.battery.input_v);
-                    let line_v = if contact { station_v / w.dock_divider } else { w.dock_idle };
+                    let station_v = self
+                        .world
+                        .charging
+                        .as_ref()
+                        .map_or(0.0, |c| c.battery.input_v);
+                    let line_v = if contact {
+                        station_v / w.dock_divider
+                    } else {
+                        w.dock_idle
+                    };
                     chip.set(w.dock_voltage, Value::Numbers(vec![line_v]));
                     self.show_pack_voltage();
                 }
@@ -552,7 +668,10 @@ impl SwitchbotK10Plus {
     /// The pack's voltage behind its divider.
     fn show_pack_voltage(&mut self) {
         if let Some(volts) = self.world.charging.as_ref().map(|c| c.battery.terminal_v) {
-            self.chip.set(self.wiring.pack_voltage, Value::Numbers(vec![volts / self.wiring.pack_divider]));
+            self.chip.set(
+                self.wiring.pack_voltage,
+                Value::Numbers(vec![volts / self.wiring.pack_divider]),
+            );
         }
     }
 }

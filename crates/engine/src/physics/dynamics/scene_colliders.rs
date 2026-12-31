@@ -10,7 +10,12 @@ impl Dynamics {
     /// set after, see [`Self::set_floor_regions`]), the obstacle and trim
     /// layers as obstacles of `friction`, which floor rays meet too. With a
     /// relief set (see [`Self::set_surface`]), the floor layer carries it.
-    pub fn install_mesh(&mut self, mesh: &crate::scene::mesh::MeshScene, map_to_world: Pose, friction: f64) {
+    pub fn install_mesh(
+        &mut self,
+        mesh: &crate::scene::mesh::MeshScene,
+        map_to_world: Pose,
+        friction: f64,
+    ) {
         use crate::scene::mesh::Layer;
         self.set_obstacles(&[]);
         self.set_floor(Some(&[]));
@@ -56,7 +61,11 @@ impl Dynamics {
             let [x, y, z] = block.size.map(|v| v * 0.5);
             let collider = ColliderBuilder::cuboid(x, y, z)
                 .position(block.pose)
-                .friction(if floor { self.floor_friction } else { wall_friction })
+                .friction(if floor {
+                    self.floor_friction
+                } else {
+                    wall_friction
+                })
                 .friction_combine_rule(CoefficientCombineRule::Min)
                 .collision_groups(SCENE)
                 .user_data(if floor { 0 } else { OBSTACLE })
@@ -72,7 +81,9 @@ impl Dynamics {
     /// `high_right` on the left one only (the strip's local -Y is the right
     /// side looking along it, +X). Floor rays meet it.
     pub fn add_threshold(&mut self, block: Block, run: f64, high_right: bool) {
-        let shape = block.threshold_shape(run, high_right).expect("positive strip dimensions");
+        let shape = block
+            .threshold_shape(run, high_right)
+            .expect("positive strip dimensions");
         let handle = self.add_static(block, OBSTACLE);
         self.colliders[handle].set_shape(shape);
         self.ramps.push(handle);
@@ -131,7 +142,8 @@ impl Dynamics {
     pub fn set_floor_regions(&mut self, friction: &[(u32, f64)]) {
         if self.hooks.regions.take().is_some() {
             for &shoulder in &self.hooks.shoulders {
-                let hooks = self.colliders[shoulder].active_hooks() - ActiveHooks::MODIFY_SOLVER_CONTACTS;
+                let hooks =
+                    self.colliders[shoulder].active_hooks() - ActiveHooks::MODIFY_SOLVER_CONTACTS;
                 self.colliders[shoulder].set_active_hooks(hooks);
             }
         }
@@ -144,17 +156,24 @@ impl Dynamics {
             .find(|&&handle| self.colliders[handle].shape().as_trimesh().is_some())
             .expect("floor regions need a mesh floor");
         for &shoulder in &self.hooks.shoulders {
-            let hooks = self.colliders[shoulder].active_hooks() | ActiveHooks::MODIFY_SOLVER_CONTACTS;
+            let hooks =
+                self.colliders[shoulder].active_hooks() | ActiveHooks::MODIFY_SOLVER_CONTACTS;
             self.colliders[shoulder].set_active_hooks(hooks);
         }
-        self.hooks.regions = Some(FloorRegions { floor, friction: friction.iter().copied().collect() });
+        self.hooks.regions = Some(FloorRegions {
+            floor,
+            friction: friction.iter().copied().collect(),
+        });
     }
 
     /// Sets the scene's floor relief, before its floor is built: the floor
     /// built after it carries it. A relief that appears under a robot
     /// standing on bare floor lifts the robot by the relief's height under
     /// the model origin.
-    pub fn set_surface(&mut self, surface: Option<std::sync::Arc<crate::scene::floor_relief::Surface>>) {
+    pub fn set_surface(
+        &mut self,
+        surface: Option<std::sync::Arc<crate::scene::floor_relief::Surface>>,
+    ) {
         if self.hooks.surface.is_some() || surface.is_some() {
             // Recreate even the cached infinite floor when changing profiles.
             self.default_floor = false;

@@ -13,7 +13,12 @@ pub struct Fail {
 
 impl Fail {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), hint: None, details: None }
+        Self {
+            code,
+            message: message.into(),
+            hint: None,
+            details: None,
+        }
     }
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());

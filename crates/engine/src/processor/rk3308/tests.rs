@@ -35,10 +35,19 @@ fn guest() -> &'static [u8] {
 /// The worker as cargo builds it beside this test, signed with the entitlement
 /// that creating a VM needs.
 fn worker() -> PathBuf {
-    let built = std::env::var_os("SWEEPERSIM_HYPERVISOR_WORKER").map(PathBuf::from).unwrap_or_else(|| crate::test_files::build_dir().join("sweepersim-hypervisor-worker"));
-    let signed = built.with_file_name(format!("sweepersim-hypervisor-worker-adapter-{}", std::process::id()));
-    std::fs::copy(&built, &signed).unwrap_or_else(|e| panic!("{}: {e}; build the worker first", built.display()));
-    let entitlements = concat!(env!("CARGO_MANIFEST_DIR"), "/../hypervisor-worker/entitlements.plist");
+    let built = std::env::var_os("SWEEPERSIM_HYPERVISOR_WORKER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::test_files::build_dir().join("sweepersim-hypervisor-worker"));
+    let signed = built.with_file_name(format!(
+        "sweepersim-hypervisor-worker-adapter-{}",
+        std::process::id()
+    ));
+    std::fs::copy(&built, &signed)
+        .unwrap_or_else(|e| panic!("{}: {e}; build the worker first", built.display()));
+    let entitlements = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../hypervisor-worker/entitlements.plist"
+    );
     let ran = std::process::Command::new("codesign")
         .args(["--force", "--sign", "-", "--entitlements", entitlements])
         .arg(&signed)
@@ -52,7 +61,8 @@ struct Files(PathBuf);
 
 impl Files {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("rk3308-adapter-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rk3308-adapter-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
@@ -74,22 +84,37 @@ const RAM: u64 = 16 << 20;
 
 /// Run in slices of 1 ms until `done` or `slices` have passed; what left UART
 /// `port`, and why the chip ended if it did.
-fn run(chip: &mut Rk3308, port: Point, slices: u32, done: impl Fn(&[u8]) -> bool) -> (Vec<u8>, Option<String>) {
+fn run(
+    chip: &mut Rk3308,
+    port: Point,
+    slices: u32,
+    done: impl Fn(&[u8]) -> bool,
+) -> (Vec<u8>, Option<String>) {
     let (mut sent, mut out) = (Vec::new(), Vec::new());
     for _ in 0..slices {
         let began = chip.now();
         let until = began + PER_MS;
-        assert_eq!(chip.begin(until).unwrap(), chip.now(), "nothing is promised");
+        assert_eq!(
+            chip.begin(until).unwrap(),
+            chip.now(),
+            "nothing is promised"
+        );
         let stopped = chip.finish(&mut out).unwrap();
         for happened in out.drain(..) {
             match happened {
-                Happened::Byte { port: from, byte, at } if from == port => {
+                Happened::Byte {
+                    port: from,
+                    byte,
+                    at,
+                } if from == port => {
                     // When it left the port, not when the slice ended.
                     assert!((began..stopped).contains(&at), "{at} in {began}..{stopped}");
                     sent.push(byte);
                 }
                 // A guest that ended stopped there.
-                Happened::Notice { ends: Some(why), .. } => return (sent, Some(why)),
+                Happened::Notice {
+                    ends: Some(why), ..
+                } => return (sent, Some(why)),
                 _ => {}
             }
         }
@@ -108,7 +133,10 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
     let mut chip = Rk3308::open(Config {
         program: worker(),
         ram_bytes: RAM,
-        kernel: Some((files.file("Image", guest()), files.file("tree.dtb", &fdt::build(RAM, 1, "", None)))),
+        kernel: Some((
+            files.file("Image", guest()),
+            files.file("tree.dtb", &fdt::build(RAM, 1, "", None)),
+        )),
         initrd: None,
         flash: None,
         bootargs: String::new(),
@@ -123,7 +151,11 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
     })
     .unwrap();
     let point = |chip: &Rk3308, name: &str, kind| chip.point(name, kind).unwrap();
-    for (name, kind) in [("GPIO9_A0", PointKind::Pin), ("PWM5", PointKind::Pin), ("floor.flux", PointKind::Circuit)] {
+    for (name, kind) in [
+        ("GPIO9_A0", PointKind::Pin),
+        ("PWM5", PointKind::Pin),
+        ("floor.flux", PointKind::Circuit),
+    ] {
         assert!(chip.point(name, kind).is_err(), "{name}");
     }
     let uart = point(&chip, "UART2", PointKind::Serial);
@@ -154,13 +186,20 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
         assert_eq!(chip.get(pwm), Value::Share(0.25));
         assert!(chip.send(uart, b'k').unwrap());
         let (sent, ends) = run(&mut chip, uart, 2000, |_| false);
-        assert_eq!((sent, ends.as_deref()), (vec![b'k'], Some("guest requested power-off")));
+        assert_eq!(
+            (sent, ends.as_deref()),
+            (vec![b'k'], Some("guest requested power-off"))
+        );
         // The kernel's image lies above the firmware's memory.
         let header = guest()[0x38..0x3c].to_vec();
         assert_eq!(&*chip.read(0x20_0038, 4).unwrap(), header);
         assert_eq!(chip.registers().len(), 2);
         let cost = chip.report();
-        assert!(cost.quanta > 0 && cost.describe.contains("pid="), "{}", cost.line());
+        assert!(
+            cost.quanta > 0 && cost.describe.contains("pid="),
+            "{}",
+            cost.line()
+        );
         let now = chip.now();
         chip.reset(ResetCause::Software).unwrap();
         assert_eq!(chip.now(), now);
@@ -174,7 +213,10 @@ fn a_value_the_worker_refuses_at_once_fails_the_next_slice() {
     let mut chip = Rk3308::open(Config {
         program: worker(),
         ram_bytes: RAM,
-        kernel: Some((files.file("Image", guest()), files.file("tree.dtb", &fdt::build(RAM, 1, "", None)))),
+        kernel: Some((
+            files.file("Image", guest()),
+            files.file("tree.dtb", &fdt::build(RAM, 1, "", None)),
+        )),
         initrd: None,
         flash: None,
         bootargs: String::new(),
@@ -196,9 +238,16 @@ fn console_tree() -> Vec<u8> {
     const XIN24M: u32 = 2;
     const GRF: u32 = 3;
     const CRU: u32 = 4;
-    fn device<'a>(root: &'a mut Node, name: &str, compatible: &[&str], address: u32, size: u32) -> &'a mut Node {
+    fn device<'a>(
+        root: &'a mut Node,
+        name: &str,
+        compatible: &[&str],
+        address: u32,
+        size: u32,
+    ) -> &'a mut Node {
         let node = root.child(&format!("{name}@{address:x}"));
-        node.text("compatible", compatible).cells("reg", &[0, address, 0, size]);
+        node.text("compatible", compatible)
+            .cells("reg", &[0, address, 0, size]);
         node
     }
     let mut root = Node::default();
@@ -207,18 +256,25 @@ fn console_tree() -> Vec<u8> {
         .cells("#size-cells", &[2])
         .cells("interrupt-parent", &[GIC]);
     root.child("aliases").text("serial2", &["/serial@ff0c0000"]);
-    root.child("chosen").text("stdout-path", &["serial2:1500000n8"]);
+    root.child("chosen")
+        .text("stdout-path", &["serial2:1500000n8"]);
     let cpus = root.child("cpus");
-    cpus.cells("#address-cells", &[1]).cells("#size-cells", &[0]);
+    cpus.cells("#address-cells", &[1])
+        .cells("#size-cells", &[0]);
     cpus.child("cpu@0")
         .text("device_type", &["cpu"])
         .text("compatible", &["arm,cortex-a35"])
         .cells("reg", &[0])
         .text("enable-method", &["psci"]);
-    root.child("psci").text("compatible", &["arm,psci-1.0"]).text("method", &["smc"]);
+    root.child("psci")
+        .text("compatible", &["arm,psci-1.0"])
+        .text("method", &["smc"]);
     root.child("timer")
         .text("compatible", &["arm,armv8-timer"])
-        .cells("interrupts", &[1, 13, 0x104, 1, 14, 0x104, 1, 11, 0x104, 1, 10, 0x104]);
+        .cells(
+            "interrupts",
+            &[1, 13, 0x104, 1, 14, 0x104, 1, 11, 0x104, 1, 10, 0x104],
+        );
     root.child("xin24m")
         .text("compatible", &["fixed-clock"])
         .cells("#clock-cells", &[0])
@@ -227,27 +283,52 @@ fn console_tree() -> Vec<u8> {
         .cells("phandle", &[XIN24M]);
     root.child("interrupt-controller@ff581000")
         .text("compatible", &["arm,gic-400"])
-        .cells("reg", &[0, 0xff58_1000, 0, 0x1000, 0, 0xff58_2000, 0, 0x2000])
+        .cells(
+            "reg",
+            &[0, 0xff58_1000, 0, 0x1000, 0, 0xff58_2000, 0, 0x2000],
+        )
         .cells("interrupt-controller", &[])
         .cells("#interrupt-cells", &[3])
         .cells("phandle", &[GIC]);
-    device(&mut root, "grf", &["rockchip,rk3308-grf", "syscon", "simple-mfd"], 0xff00_0000, 0x8000)
-        .cells("phandle", &[GRF]);
-    device(&mut root, "clock-controller", &["rockchip,rk3308-cru"], 0xff50_0000, 0x1000)
-        .cells("clocks", &[XIN24M])
-        .text("clock-names", &["xin24m"])
-        .cells("rockchip,grf", &[GRF])
-        .cells("#clock-cells", &[1])
-        .cells("#reset-cells", &[1])
-        .cells("phandle", &[CRU]);
-    device(&mut root, "serial", &["rockchip,rk3308-uart", "snps,dw-apb-uart"], 0xff0c_0000, 0x100)
-        .cells("interrupts", &[0, 20, 4])
-        // SCLK_UART2 and PCLK_UART2 of `dt-bindings/clock/rk3308-cru.h`.
-        .cells("clocks", &[CRU, 19, CRU, 199])
-        .text("clock-names", &["baudclk", "apb_pclk"])
-        .cells("reg-shift", &[2])
-        .cells("reg-io-width", &[4]);
-    Tree { reserve: Vec::new(), root }.to_bytes()
+    device(
+        &mut root,
+        "grf",
+        &["rockchip,rk3308-grf", "syscon", "simple-mfd"],
+        0xff00_0000,
+        0x8000,
+    )
+    .cells("phandle", &[GRF]);
+    device(
+        &mut root,
+        "clock-controller",
+        &["rockchip,rk3308-cru"],
+        0xff50_0000,
+        0x1000,
+    )
+    .cells("clocks", &[XIN24M])
+    .text("clock-names", &["xin24m"])
+    .cells("rockchip,grf", &[GRF])
+    .cells("#clock-cells", &[1])
+    .cells("#reset-cells", &[1])
+    .cells("phandle", &[CRU]);
+    device(
+        &mut root,
+        "serial",
+        &["rockchip,rk3308-uart", "snps,dw-apb-uart"],
+        0xff0c_0000,
+        0x100,
+    )
+    .cells("interrupts", &[0, 20, 4])
+    // SCLK_UART2 and PCLK_UART2 of `dt-bindings/clock/rk3308-cru.h`.
+    .cells("clocks", &[CRU, 19, CRU, 199])
+    .text("clock-names", &["baudclk", "apb_pclk"])
+    .cells("reg-shift", &[2])
+    .cells("reg-io-width", &[4]);
+    Tree {
+        reserve: Vec::new(),
+        root,
+    }
+    .to_bytes()
 }
 
 fn file_of(variable: &str) -> Vec<u8> {
@@ -263,8 +344,14 @@ fn a_stock_linux_boots_on_the_rk3308_adapter_and_powers_off() {
     let mut chip = Rk3308::open(Config {
         program: worker(),
         ram_bytes: 256 << 20,
-        kernel: Some((files.file("Image", &file_of("VIRT_LINUX_IMAGE")), files.file("tree.dtb", &console_tree()))),
-        initrd: Some(files.file("initrd", &sweepersim_hypervisor_worker::linux::initramfs(&init, &[]))),
+        kernel: Some((
+            files.file("Image", &file_of("VIRT_LINUX_IMAGE")),
+            files.file("tree.dtb", &console_tree()),
+        )),
+        initrd: Some(files.file(
+            "initrd",
+            &sweepersim_hypervisor_worker::linux::initramfs(&init, &[]),
+        )),
         flash: None,
         bootargs: "console=ttyS2,1500000 rdinit=/init".into(),
         cpus: 4,
@@ -295,8 +382,16 @@ fn a_run_an_app_starts_goes_on_until_it_is_stopped() {
     };
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let robot = repository.join("robots/k10-plus/robot.sdf");
-    let slots = [(SlotId("linux".into()), SlotImage::Custom { artifacts: kernel })];
-    let config = AppSession::config(robot.to_str().unwrap(), repository.join("crates/engine/tests/fixtures/room.json"), slots.into()).unwrap();
+    let slots = [(
+        SlotId("linux".into()),
+        SlotImage::Custom { artifacts: kernel },
+    )];
+    let config = AppSession::config(
+        robot.to_str().unwrap(),
+        repository.join("crates/engine/tests/fixtures/room.json"),
+        slots.into(),
+    )
+    .unwrap();
     std::env::set_var("SWEEPERSIM_HYPERVISOR_WORKER", worker());
     let run = std::sync::Arc::new(AppSession::open(config, Default::default(), None).unwrap());
     run.start().unwrap();
@@ -311,8 +406,13 @@ fn a_run_an_app_starts_goes_on_until_it_is_stopped() {
         let _ = ended.send(());
     });
     let open = end.recv_timeout(std::time::Duration::from_secs(2));
-    assert!(open.is_err(), "the run ended while it should go on: {:?}", run.state());
+    assert!(
+        open.is_err(),
+        "the run ended while it should go on: {:?}",
+        run.state()
+    );
     assert_eq!(run.state().unwrap().state, SessionState::Running);
     assert_eq!(run.stop().unwrap().error, None);
-    end.recv_timeout(std::time::Duration::from_secs(10)).expect("the run ends when it is stopped");
+    end.recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the run ends when it is stopped");
 }

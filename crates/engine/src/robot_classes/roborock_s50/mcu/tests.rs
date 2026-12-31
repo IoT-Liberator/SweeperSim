@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::session::Removable;
 use super::*;
 use crate::processor::ResetCause;
-use crate::{tick::PER_MS};
+use crate::session::Removable;
+use crate::tick::PER_MS;
 
 fn bench() -> McuHalf {
     let mut bench = McuHalf::default();
@@ -13,7 +13,9 @@ fn bench() -> McuHalf {
 #[test]
 fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     let opts = Options {
-        external: true, image: Default::default(), ram_kib: 64,
+        external: true,
+        image: Default::default(),
+        ram_kib: 64,
     };
     // Synthetic image. STRH r1,[r0] is the only instruction we run.
     let mut image = vec![0xff; 0x8100];
@@ -30,7 +32,9 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     profile.options[4] = 0x807f; // protect 0x7000..0x7fff
     profile.synthetic_uid = [9, 8, 7];
     m.sys().p.restore_flash_profile(profile);
-    for key in [0x4567_0123, 0xcdef_89ab] { m.periph_write(regs + 4, 4, key); }
+    for key in [0x4567_0123, 0xcdef_89ab] {
+        m.periph_write(regs + 4, 4, key);
+    }
     m.periph_write(regs + 16, 4, 1);
     m.rustcpu_set_reg(0, FLASH + 0x3e800);
     m.rustcpu_set_reg(1, 0x1234);
@@ -39,7 +43,11 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     m.process_batch(done);
     m.step_batch(3_779);
     b.ticks += 3_780;
-    for cause in [ResetCause::Software, ResetCause::Watchdog, ResetCause::WindowWatchdog] {
+    for cause in [
+        ResetCause::Software,
+        ResetCause::Watchdog,
+        ResetCause::WindowWatchdog,
+    ] {
         b.system_reset(cause).unwrap();
         let m = &b.chip.mcu;
         assert_eq!(m.periph_read(regs + 16, 4), 128);
@@ -47,7 +55,10 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
         assert_eq!(m.rustcpu_mem_read(0x1fff_f7e8, 4), 9u32.to_le_bytes());
         assert_eq!(m.rustcpu_mem_read(0x7000, 1), [0x12]);
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x8000, 1), [0x34]);
-        assert_eq!(m.rustcpu_mem_read(FLASH + 0x3e800, 2), 0x1234u16.to_le_bytes());
+        assert_eq!(
+            m.rustcpu_mem_read(FLASH + 0x3e800, 2),
+            0x1234u16.to_le_bytes()
+        );
     }
     let fresh = McuHalf::boot(&opts, &image, crate::description::s50().clone()).unwrap();
     for m in [&other.chip.mcu, &fresh.chip.mcu] {
@@ -60,13 +71,19 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
 #[test]
 fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
     let opts = Options {
-        external: true, image: Default::default(), ram_kib: 64,
+        external: true,
+        image: Default::default(),
+        ram_kib: 64,
     };
     // A synthetic vector table suffices. No image or instruction fetch.
     let vectors = [0x2001_0000u32.to_le_bytes(), (FLASH + 9).to_le_bytes()].concat();
     let mut b = McuHalf::boot(&opts, &vectors, crate::description::s50().clone()).unwrap();
     let csr = 0x4002_1024;
-    for (cause, flag) in [(ResetCause::Software, 28), (ResetCause::Watchdog, 29), (ResetCause::WindowWatchdog, 30)] {
+    for (cause, flag) in [
+        (ResetCause::Software, 28),
+        (ResetCause::Watchdog, 29),
+        (ResetCause::WindowWatchdog, 30),
+    ] {
         let m = &b.chip.mcu;
         m.periph_write(csr, 4, 1 << 24); // acknowledge previous flags
         m.periph_write(0x4002_101c, 4, 3 << 27);
@@ -89,7 +106,12 @@ fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
 }
 
 fn pin_events(bench: &McuHalf, channel: u64) -> Vec<[u64; 4]> {
-    bench.events.iter().copied().filter(|e| e[1] == channel).collect()
+    bench
+        .events
+        .iter()
+        .copied()
+        .filter(|e| e[1] == channel)
+        .collect()
 }
 
 #[test]
@@ -99,7 +121,10 @@ fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     crate::robot_classes::roborock_s50::wiring::switches::idle_keys(&mut bench.chip, &bench.pinout);
     bench.ticks = 10;
     bench.watch_pins();
-    assert!(pin_events(&bench, 8).is_empty(), "idle keys are not pressed");
+    assert!(
+        pin_events(&bench, 8).is_empty(),
+        "idle keys are not pressed"
+    );
 
     bench.ticks = 20;
     bench.press_key(0, 250);
@@ -110,15 +135,28 @@ fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     bench.watch_pins();
     bench.ticks = 20 + 250 * PER_MS;
     let due = bench.world.switches.advance(bench.ticks);
-    crate::robot_classes::roborock_s50::wiring::switches::apply(&mut bench.chip, &bench.pinout, due);
+    crate::robot_classes::roborock_s50::wiring::switches::apply(
+        &mut bench.chip,
+        &bench.pinout,
+        due,
+    );
     bench.watch_pins();
     bench.ticks += 2 * PER_MS;
     let due = bench.world.switches.advance(bench.ticks);
-    crate::robot_classes::roborock_s50::wiring::switches::apply(&mut bench.chip, &bench.pinout, due);
+    crate::robot_classes::roborock_s50::wiring::switches::apply(
+        &mut bench.chip,
+        &bench.pinout,
+        due,
+    );
     bench.watch_pins();
     assert_eq!(
         pin_events(&bench, 8),
-        [[20, 8, 1, 0], [21, 8, 5, 0], [20 + 250 * PER_MS, 8, 4, 0], [20 + 252 * PER_MS, 8, 0, 0]]
+        [
+            [20, 8, 1, 0],
+            [21, 8, 5, 0],
+            [20 + 250 * PER_MS, 8, 4, 0],
+            [20 + 252 * PER_MS, 8, 0, 0]
+        ]
     );
 }
 
@@ -154,7 +192,9 @@ fn a_bench_hands_out_its_world() {
     bench.drive(0.0, 0.0);
     bench.fit(Removable::DustBin, false);
     let world: &crate::world::World = &bench.world;
-    assert!(!world.switches.fitted(Removable::DustBin) && world.is_moving() && world.charging.is_some());
+    assert!(
+        !world.switches.fitted(Removable::DustBin) && world.is_moving() && world.charging.is_some()
+    );
 }
 
 /// The S50 bench's batches, and with them its recordings, do not move for a
@@ -165,7 +205,9 @@ fn a_key_release_and_a_tachometer_edge_move_no_batch() {
     const TIM4: u32 = 0x4000_0800;
     const TIM5: u32 = 0x4000_0c00;
     let opts = Options {
-        external: true, image: Default::default(), ram_kib: 64,
+        external: true,
+        image: Default::default(),
+        ram_kib: 64,
     };
     let end = 8 * PER_MS;
     // The tick after every batch, with the fan running and keys pressed or not.
@@ -180,7 +222,11 @@ fn a_key_release_and_a_tachometer_edge_move_no_batch() {
         if fan {
             // The fan and both brushes at 60 %, powered.
             let m = &mut b.chip.mcu;
-            m.periph_write(0x4002_1018, 4, m.periph_read(0x4002_1018, 4) | (1 << 2) | (1 << 4) | (1 << 6));
+            m.periph_write(
+                0x4002_1018,
+                4,
+                m.periph_read(0x4002_1018, 4) | (1 << 2) | (1 << 4) | (1 << 6),
+            );
             m.periph_write(0x4002_101c, 4, 0b1100);
             m.periph_write(0x4001_080c, 4, 1 << 11);
             m.periph_write(0x4001_180c, 4, 4);

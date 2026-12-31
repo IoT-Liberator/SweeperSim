@@ -107,7 +107,9 @@ impl Table {
         }
         out += "        _ => return None,\n    })\n}\n\n/// The engine's message in the user's language; `None`: show the engine's own text.\npub fn engine(code: &str, args: &[(&str, &str)]) -> Option<String> {\n    let _value = |name: &str| args.iter().find(|a| a.0 == name).map(|a| a.1);\n    Some(match code {\n";
         for (key, entry) in &self.entries {
-            let Some(code) = key.strip_prefix("engine.") else { continue };
+            let Some(code) = key.strip_prefix("engine.") else {
+                continue;
+            };
             let values: Vec<_> = entry
                 .args
                 .iter()
@@ -117,7 +119,11 @@ impl Table {
                     Kind::Term => format!("&term(_value({a:?})?)?"),
                 })
                 .collect();
-            out += &format!("        {code:?} => {}({}),\n", name(key), values.join(", "));
+            out += &format!(
+                "        {code:?} => {}({}),\n",
+                name(key),
+                values.join(", ")
+            );
         }
         out + "        _ => return None,\n    })\n}\n"
     }
@@ -129,10 +135,24 @@ impl Table {
             let id = |text: &str| format!("c{:?}", format!("{key}\u{4}{text}"));
             let lookup = match &entry.plural {
                 None => format!("&tr({}, {:?})", id(texts[0]), texts[0]),
-                Some(n) => format!("&trn({}, {}, [{:?}, {:?}], {n})", id(texts[0]), id(texts[1]), texts[0], texts[1]),
+                Some(n) => format!(
+                    "&trn({}, {}, [{:?}, {:?}], {n})",
+                    id(texts[0]),
+                    id(texts[1]),
+                    texts[0],
+                    texts[1]
+                ),
             };
-            let body = if entry.args.is_empty() { format!("tr({}, {:?})", id(texts[0]), texts[0]) } else { filled(entry, &lookup) };
-            out += &format!("pub fn {}({}) -> String {{\n    {body}\n}}\n", name(key), parameters(entry));
+            let body = if entry.args.is_empty() {
+                format!("tr({}, {:?})", id(texts[0]), texts[0])
+            } else {
+                filled(entry, &lookup)
+            };
+            out += &format!(
+                "pub fn {}({}) -> String {{\n    {body}\n}}\n",
+                name(key),
+                parameters(entry)
+            );
         }
         out + &self.engine_lookup()
     }
@@ -194,9 +214,21 @@ impl Table {
                 let texts = entry.on(index, platform);
                 let text = match &entry.plural {
                     None => format!("{:?}", texts[0]),
-                    Some(n) => format!("{{ let n = {n}; [{}][{}] }}", texts.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join(", "), language.rust_rule),
+                    Some(n) => format!(
+                        "{{ let n = {n}; [{}][{}] }}",
+                        texts
+                            .iter()
+                            .map(|t| format!("{t:?}"))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        language.rust_rule
+                    ),
                 };
-                let arm = if index + 1 == self.languages.len() { "_".into() } else { index.to_string() };
+                let arm = if index + 1 == self.languages.len() {
+                    "_".into()
+                } else {
+                    index.to_string()
+                };
                 arms += &format!("        {arm} => {text},\n");
             }
             let text = if self.languages.len() == 1 && entry.plural.is_none() {
@@ -204,7 +236,12 @@ impl Table {
             } else {
                 format!("match LANGUAGE.load(Relaxed) {{\n{arms}    }}")
             };
-            out += &format!("pub fn {}({}) -> String {{\n    {}\n}}\n", name(key), parameters(entry), filled(entry, &text));
+            out += &format!(
+                "pub fn {}({}) -> String {{\n    {}\n}}\n",
+                name(key),
+                parameters(entry),
+                filled(entry, &text)
+            );
         }
         if platform == Platform::Windows {
             out += r##"
@@ -240,7 +277,11 @@ pub fn xaml(markup: &str) -> String {
 
     /// The `engine.*` entries as one type, with the English text for command line and MCP.
     pub fn engine_rs(&self) -> String {
-        let terms: Vec<_> = self.entries.iter().filter(|(k, _)| k.starts_with("term.")).collect();
+        let terms: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(k, _)| k.starts_with("term."))
+            .collect();
         let mut out = format!("// Generated from gui/strings. Do not edit.\n{FILL}\n#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum Term {{\n");
         for (key, _) in &terms {
             out += &format!("    {},\n", camel(&key[5..]));
@@ -251,23 +292,41 @@ pub fn xaml(markup: &str) -> String {
         }
         out += "        }\n    }\n    pub fn text(self) -> &'static str {\n        match self {\n";
         for (key, entry) in &terms {
-            out += &format!("            Term::{} => {:?},\n", camel(&key[5..]), entry.texts[0].forms[0]);
+            out += &format!(
+                "            Term::{} => {:?},\n",
+                camel(&key[5..]),
+                entry.texts[0].forms[0]
+            );
         }
         out += "        }\n    }\n}\n\n#[derive(Clone, Debug, Eq, PartialEq)]\npub enum Message<'a> {\n";
         let (mut codes, mut arguments, mut texts) = (String::new(), String::new(), String::new());
         for (key, entry) in &self.entries {
-            let Some(code) = key.strip_prefix("engine.") else { continue };
+            let Some(code) = key.strip_prefix("engine.") else {
+                continue;
+            };
             let variant = camel(code);
             let fields: Vec<_> = entry
                 .args
                 .iter()
-                .map(|(a, k)| format!("{a}: {}", match k { Kind::Str => "&'a str", Kind::Int => "u64", Kind::Term => "Term" }))
+                .map(|(a, k)| {
+                    format!(
+                        "{a}: {}",
+                        match k {
+                            Kind::Str => "&'a str",
+                            Kind::Int => "u64",
+                            Kind::Term => "Term",
+                        }
+                    )
+                })
                 .collect();
             let names: Vec<_> = entry.args.iter().map(|a| a.0.clone()).collect();
             let (declared, matched) = if fields.is_empty() {
                 (String::new(), String::new())
             } else {
-                (format!(" {{ {} }}", fields.join(", ")), format!(" {{ {} }}", names.join(", ")))
+                (
+                    format!(" {{ {} }}", fields.join(", ")),
+                    format!(" {{ {} }}", names.join(", ")),
+                )
             };
             out += &format!("    {variant}{declared},\n");
             codes += &format!("            Message::{variant} {{ .. }} => {code:?},\n");
@@ -279,7 +338,10 @@ pub fn xaml(markup: &str) -> String {
                     _ => format!("({a:?}, {a}.to_string())"),
                 })
                 .collect();
-            arguments += &format!("            Message::{variant}{matched} => vec![{}],\n", sent.join(", "));
+            arguments += &format!(
+                "            Message::{variant}{matched} => vec![{}],\n",
+                sent.join(", ")
+            );
             let values: Vec<_> = entry
                 .args
                 .iter()
@@ -292,9 +354,15 @@ pub fn xaml(markup: &str) -> String {
             let english = entry.on(0, Platform::Windows);
             let english = match &entry.plural {
                 None => format!("{:?}", english[0]),
-                Some(n) => format!("if *{n} == 1 {{ {:?} }} else {{ {:?} }}", english[0], english[1]),
+                Some(n) => format!(
+                    "if *{n} == 1 {{ {:?} }} else {{ {:?} }}",
+                    english[0], english[1]
+                ),
             };
-            texts += &format!("            Message::{variant}{matched} => fill({english}, &[{}]),\n", values.join(", "));
+            texts += &format!(
+                "            Message::{variant}{matched} => fill({english}, &[{}]),\n",
+                values.join(", ")
+            );
         }
         out += &format!(
             "}}\n\nimpl Message<'_> {{\n    pub fn code(&self) -> &'static str {{\n        match self {{\n{codes}        }}\n    }}\n\

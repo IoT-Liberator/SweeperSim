@@ -2,7 +2,6 @@
 //! The S50's MCU alone: the chip, the body and, where the Linux processor would
 //! be, a stand-in on the serial link. A session drives it by time.
 
-use sweepersim_error::Error;
 use super::{
     capabilities::board_slots,
     events::Reader,
@@ -11,18 +10,25 @@ use super::{
     BUTTONS,
 };
 use crate::{
-    host::{processor_number, McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_MOVES, MCU_READY, MCU_VERSION},
+    host::{
+        processor_number, McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_MOVES, MCU_READY,
+        MCU_VERSION,
+    },
+    library_runner::names::changed,
     observe::readouts::Readouts,
-    processor::{Inspect, Inspected, Processor},
-    robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, RunningRobot, Setup},
-    library_runner::names::changed, scene::command::SceneSpec,
     physics::disturbances::Disturbance,
-    robot_classes::roborock_s50::linux::{McuLines, Report},
     processor::allwinner_r16::AP_CLOCK,
+    processor::{Inspect, Inspected, Processor},
+    robot_classes::roborock_s50::linux::{McuLines, Report},
+    robot_classes::{
+        Advanced, ClassOptions, Happening, InputError, Observed, Processors, RunningRobot, Setup,
+    },
+    scene::command::SceneSpec,
     session::*,
     tick,
 };
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
+use sweepersim_error::Error;
 
 pub(super) struct Alone {
     half: McuHalf,
@@ -105,8 +111,16 @@ impl Alone {
             ClassOptions::None => Default::default(),
         };
         let board_view = options.board_view;
-        let mut bench = setup.readouts.posted.is_kept().then(|| Bench { told: 0, looked: None, refused: None });
-        let opts = mcu::Options { external: options.without_stand_in, image, ram_kib: crate::processor::stm32f103::RAM_KIB };
+        let mut bench = setup.readouts.posted.is_kept().then(|| Bench {
+            told: 0,
+            looked: None,
+            refused: None,
+        });
+        let opts = mcu::Options {
+            external: options.without_stand_in,
+            image,
+            ram_kib: crate::processor::stm32f103::RAM_KIB,
+        };
         let mut half = McuHalf::load(&opts, robot)?;
         half.world.standalone = true;
         half.world.publish_to(setup.readouts.clone());
@@ -135,7 +149,10 @@ impl Alone {
         let [x, y, yaw] = scene.start;
         let truth = GroundTruth {
             at: VirtualTime(0),
-            pose: Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] },
+            pose: Pose {
+                position_m: [x, y, 0.0],
+                rpy_rad: [0.0, 0.0, yaw],
+            },
             linear_velocity_m_s: None,
             angular_velocity_rad_s: None,
             wheels: Vec::new(),
@@ -168,9 +185,14 @@ impl Alone {
     /// Look at the chip and its body at the present tick for an app; where the
     /// robot stands then, if it moves.
     fn look(&mut self) -> Option<[f64; 3]> {
-        let Some(bench) = &mut self.bench else { return None };
+        let Some(bench) = &mut self.bench else {
+            return None;
+        };
         let half = &mut self.half;
-        let snapshot = half.world.is_moving().then(|| half.world.snapshot(half.ticks));
+        let snapshot = half
+            .world
+            .is_moving()
+            .then(|| half.world.snapshot(half.ticks));
         let refused = bench.refused.take();
         if refused.is_some() {
             self.refused.clone_from(&refused);
@@ -197,7 +219,10 @@ impl Alone {
         }
         let pose = snapshot.map(|snapshot| snapshot.scene_pose);
         if let Some([x, y, yaw]) = pose {
-            self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
+            self.truth.pose = Pose {
+                position_m: [x, y, 0.0],
+                rpy_rad: [0.0, 0.0, yaw],
+            };
         }
         pose
     }
@@ -208,12 +233,21 @@ impl Alone {
         let mut ends = None;
         match input {
             Input::Button { id, hold } if !ending => {
-                let key = BUTTONS.iter().position(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
+                let key = BUTTONS
+                    .iter()
+                    .position(|(name, _)| name == id)
+                    .ok_or_else(|| InputError::refused("unknown button"))?;
                 self.half.press_key(key, hold.0.div_ceil(1_000_000));
             }
-            Input::Drive { forward_m_s, yaw_rad_s } if !self.opts.external => {
+            Input::Drive {
+                forward_m_s,
+                yaw_rad_s,
+            } if !self.opts.external => {
                 let [v, w] = self.half.robot.drive_limits.unwrap_or([f64::INFINITY; 2]);
-                self.half.drive(forward_m_s.clamp(-v, v) as f32, yaw_rad_s.clamp(-w, w) as f32);
+                self.half.drive(
+                    forward_m_s.clamp(-v, v) as f32,
+                    yaw_rad_s.clamp(-w, w) as f32,
+                );
             }
             Input::Fault(spec) => match Disturbance::from_spec(spec, ending, &[], &[]) {
                 Ok(Disturbance::Place(at)) => self.place(at)?,
@@ -227,7 +261,11 @@ impl Alone {
                     let lasts = spec.duration.filter(|_| !ending);
                     ends = lasts.map(|d| self.half.ticks + tick::at_ns(d.0));
                 }
-                _ => return Err(InputError::refused("the MCU alone can be placed, and its bin and cap switches worked")),
+                _ => {
+                    return Err(InputError::refused(
+                        "the MCU alone can be placed, and its bin and cap switches worked",
+                    ))
+                }
             },
             Input::Bus { channel, bytes, .. } if channel.0.ends_with(".usart2.rx") => {
                 self.half.enqueue(self.half.ticks, bytes.iter().copied());
@@ -235,7 +273,9 @@ impl Alone {
             Input::Bus { bytes, .. } => {
                 let half = &mut self.half;
                 let port = half.pinout.service_console;
-                half.service.enqueue(&half.chip, port, half.ticks, bytes.clone()).map_err(|e| InputError::refused(e.to_string()))?;
+                half.service
+                    .enqueue(&half.chip, port, half.ticks, bytes.clone())
+                    .map_err(|e| InputError::refused(e.to_string()))?;
             }
             _ => return Err(InputError::refused("the MCU alone takes no such input")),
         }
@@ -256,8 +296,12 @@ impl Alone {
             | u32::from(half.ready.is_some()) * MCU_READY
             | u32::from(half.version) * MCU_VERSION
             | u32::from(self.halted.is_some()) * MCU_HALTED;
-        let lamp = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
-        let lamps = crate::robot_classes::roborock_s50::wiring::lamps::high_pct(&half.chip, &half.pinout);
+        let lamp = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(
+            &half.chip,
+            &half.pinout,
+        );
+        let lamps =
+            crate::robot_classes::roborock_s50::wiring::lamps::high_pct(&half.chip, &half.pinout);
         let mut row = McuRow {
             ns: tick::ns(half.ticks),
             tick: half.ticks,
@@ -280,7 +324,8 @@ impl Alone {
         };
         if let Some((motion, body)) = moves {
             row.command = motion.command.map(f64::from);
-            (row.duty, row.rim, row.accel, row.gyro) = (body.duty, body.wheels, motion.accel, motion.gyro);
+            (row.duty, row.rim, row.accel, row.gyro) =
+                (body.duty, body.wheels, motion.accel, motion.gyro);
             (row.pulses, row.reports) = (motion.pulses, motion.received);
             row.bumper = motion.inputs.bumper().into();
             row.cliff = motion.inputs.cliff().into();
@@ -290,7 +335,10 @@ impl Alone {
             .into_iter()
             .map(|(name, value)| ValueRow::new(name, value))
             .collect();
-        registers.push(ValueRow::new("vtor", u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4))));
+        registers.push(ValueRow::new(
+            "vtor",
+            u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4)),
+        ));
         for (name, value) in peripheral_words(half, true) {
             registers.extend(value.map(|value| ValueRow::new(&name, u64::from(value))));
         }
@@ -301,9 +349,14 @@ impl Alone {
     fn place(&mut self, at: [f64; 3]) -> Result<(), InputError> {
         let room = &self.room;
         let size = (room.width, room.height, room.cell);
-        self.half.attach_scene(size, &room.grid, at, room.edge, &room.ground).map_err(|e| InputError::refused(e.to_string()))?;
+        self.half
+            .attach_scene(size, &room.grid, at, room.edge, &room.ground)
+            .map_err(|e| InputError::refused(e.to_string()))?;
         let [x, y, yaw] = at;
-        self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
+        self.truth.pose = Pose {
+            position_m: [x, y, 0.0],
+            rpy_rad: [0.0, 0.0, yaw],
+        };
         Ok(())
     }
 
@@ -329,27 +382,40 @@ impl Alone {
         self.readouts.posted.pins(&rows);
         let console = u64::from(half.pinout.service_console.number);
         for &[at, channel, byte, _] in &rows {
-            if let Some(text) = (channel == console).then(|| self.console.push(byte as u8)).flatten() {
+            if let Some(text) = (channel == console)
+                .then(|| self.console.push(byte as u8))
+                .flatten()
+            {
                 let report = Report::McuConsole { text, at: Some(at) };
                 out.extend(self.reader.read(ap_ticks, &report).events);
             }
         }
         if self.tracing && self.readouts.posted.traced_events() && !rows.is_empty() {
             // The chip's ticks are the session's.
-            let report = Report::McuEvents { rows, epochs: Some((0, 0)) };
+            let report = Report::McuEvents {
+                rows,
+                epochs: Some((0, 0)),
+            };
             out.extend(self.reader.read(ap_ticks, &report).events);
         }
         for line in std::mem::take(&mut half.notices) {
             out.extend(self.reader.read(ap_ticks, &Report::McuNotice(line)).events);
         }
         if std::mem::take(&mut half.gave_up) {
-            out.push(Happening::at(VirtualTime(tick::ns(half.ticks)), Event::Log(mcu::UNANSWERED.into())));
+            out.push(Happening::at(
+                VirtualTime(tick::ns(half.ticks)),
+                Event::Log(mcu::UNANSWERED.into()),
+            ));
         }
         if self.next_sense.is_some_and(|at| half.ticks >= at) {
             self.next_sense = Some(half.ticks.saturating_add(mcu::SENSE_PERIOD));
             let values = changed(&mut self.sensed, &half.board_signals());
             if !values.is_empty() {
-                let report = Report::Sense { mcu_ticks: half.ticks, values, at: Some(half.ticks) };
+                let report = Report::Sense {
+                    mcu_ticks: half.ticks,
+                    values,
+                    at: Some(half.ticks),
+                };
                 out.extend(self.reader.read(ap_ticks, &report).events);
             }
         }
@@ -372,13 +438,23 @@ impl Alone {
         let at = VirtualTime(tick::ns(half.ticks));
         if let Some([x, y, yaw]) = pose {
             self.truth.at = at;
-            self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
+            self.truth.pose = Pose {
+                position_m: [x, y, 0.0],
+                rpy_rad: [0.0, 0.0, yaw],
+            };
             out.push(Happening::at(at, Event::Truth(self.truth.clone())));
         }
-        let pct = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
+        let pct = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(
+            &half.chip,
+            &half.pinout,
+        );
         if let Some(pct) = pct.filter(|_| pct != self.led) {
             self.led = Some(pct);
-            let report = Report::Lamp { pct, mcu_ticks: half.ticks, at: Some(half.ticks) };
+            let report = Report::Lamp {
+                pct,
+                mcu_ticks: half.ticks,
+                at: Some(half.ticks),
+            };
             out.extend(self.reader.read(ap_ticks, &report).events);
         }
         self.post_state();
@@ -409,10 +485,19 @@ impl RunningRobot for Alone {
             }
         }
         let show = self.report(out);
-        Ok(Advanced { now: self.half.ticks, show, refused: None })
+        Ok(Advanced {
+            now: self.half.ticks,
+            show,
+            refused: None,
+        })
     }
 
-    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
+    fn input(
+        &mut self,
+        input: &Input,
+        ending: bool,
+        _out: &mut Vec<Happening>,
+    ) -> Result<Option<u64>, InputError> {
         let taken = self.take(input, ending);
         self.refused = match &taken {
             Err(InputError::Refused(why)) => Some(why.to_string()),
@@ -442,7 +527,11 @@ impl RunningRobot for Alone {
     fn settle(&mut self, _out: &mut Vec<Happening>) {
         // A halted chip stands at one tick, and says so each time it is asked to run.
         let stands = self.halted.is_some();
-        if self.bench.as_ref().is_some_and(|bench| stands || bench.looked != Some(self.half.ticks)) {
+        if self
+            .bench
+            .as_ref()
+            .is_some_and(|bench| stands || bench.looked != Some(self.half.ticks))
+        {
             self.look();
         }
         self.post_state();
@@ -458,14 +547,25 @@ impl RunningRobot for Alone {
 
     fn observe(&self) -> Observed {
         let at = VirtualTime(tick::ns(self.half.ticks));
-        let domain = |ticks, rate| DomainClock { at, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
+        let domain = |ticks, rate| DomainClock {
+            at,
+            ticks,
+            ticks_per_second: NonZeroU64::new(rate).unwrap(),
+        };
         Observed {
             observation: Observation {
                 clock: Clock {
                     committed: at,
                     frontier: Frontier::Coherent,
-                    slots: [(SlotId(self.slot.clone()), domain(self.half.ticks, tick::PER_SECOND))].into(),
-                    physics: domain(crate::physics::spans_at(at.0), crate::physics::SPANS_PER_SECOND),
+                    slots: [(
+                        SlotId(self.slot.clone()),
+                        domain(self.half.ticks, tick::PER_SECOND),
+                    )]
+                    .into(),
+                    physics: domain(
+                        crate::physics::spans_at(at.0),
+                        crate::physics::SPANS_PER_SECOND,
+                    ),
                 },
                 scene: self.scene.clone(),
                 truth: self.truth.clone(),
@@ -478,7 +578,9 @@ impl RunningRobot for Alone {
                     })
                     .into_iter()
                     .collect(),
-                estimate: EstimateState::Unavailable { detail: "nothing here estimates".into() },
+                estimate: EstimateState::Unavailable {
+                    detail: "nothing here estimates".into(),
+                },
             },
             signals: Vec::new(),
             counters: Vec::new(),
@@ -487,14 +589,21 @@ impl RunningRobot for Alone {
 
     fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, Error> {
         if slot.0 != self.slot {
-            return Err(Error::fault(format!("the processor in slot {} cannot be inspected", slot.0)));
+            return Err(Error::fault(format!(
+                "the processor in slot {} cannot be inspected",
+                slot.0
+            )));
         }
         let registers = matches!(what, Inspect::Registers);
         let mut seen = mcu::thread::inspect(&self.half.chip, what)?;
         // Beside the core's registers, those of the serial ports and the SPI.
         if let (true, Inspected::Registers(values)) = (registers, &mut seen) {
             let ports = peripheral_words(&self.half, true);
-            values.extend(ports.into_iter().filter_map(|(name, value)| Some((name, u64::from(value?)))));
+            values.extend(
+                ports
+                    .into_iter()
+                    .filter_map(|(name, value)| Some((name, u64::from(value?)))),
+            );
         }
         Ok(seen)
     }

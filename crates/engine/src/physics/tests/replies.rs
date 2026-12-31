@@ -6,7 +6,12 @@ use super::*;
 #[test]
 fn cleaning_load_tracks_floor_below_each_sweep() {
     let mut w = Worker::new();
-    let model = description::s50().motor_feedback.as_ref().unwrap().cleaning.unwrap();
+    let model = description::s50()
+        .motor_feedback
+        .as_ref()
+        .unwrap()
+        .cleaning
+        .unwrap();
     let flat = w.brush_contact(&model);
     assert!(flat.iter().all(|n| (0.5..1.5).contains(n)), "{flat:?}");
     w.dynamics.set_floor(Some(&[]));
@@ -29,7 +34,13 @@ fn the_same_requests_give_bit_identical_replies() {
                 2 => [-0.5, -0.4],
                 _ => [1.0, 0.2],
             };
-            let Reply::Step(s) = w.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false }) else {
+            let Reply::Step(s) = w.handle(Request::Step {
+                supply_v: None,
+                now,
+                duty,
+                brushes: [false; 2],
+                fan: false,
+            }) else {
                 panic!()
             };
             log.push(format!("{:?}", s.events));
@@ -38,13 +49,17 @@ fn the_same_requests_give_bit_identical_replies() {
                     log.push(format!("{raw:?} {accel:?} {gyro:?}"));
                 }
             }
-            if let Reply::Observation { pose, z_roll_pitch, rays } =
-                w.handle(Request::Observe(now + (k * 7919) % SPAN))
+            if let Reply::Observation {
+                pose,
+                z_roll_pitch,
+                rays,
+            } = w.handle(Request::Observe(now + (k * 7919) % SPAN))
             {
                 log.push(format!("{pose:?} {z_roll_pitch:?} {rays:?}"));
             }
             if k % 50 == 0 {
-                if let Reply::Snapshot(snap) = w.handle(Request::LidarFlushSnapshot(now + SPAN - 1)) {
+                if let Reply::Snapshot(snap) = w.handle(Request::LidarFlushSnapshot(now + SPAN - 1))
+                {
                     log.push(format!("{snap:?}"));
                 }
             }
@@ -83,21 +98,49 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
     let (mut edges, mut rays, mut samples, mut presses) = (0, 0, 0, 0);
     for (n, (now, duty)) in instants(schedule, 3000).into_iter().enumerate() {
         let imu = n % 4 == 1;
-        let Reply::Tick(r) = one.handle(Request::Tick { now, duty, brushes: [false; 2], fan: false, imu }) else { panic!() };
+        let Reply::Tick(r) = one.handle(Request::Tick {
+            now,
+            duty,
+            brushes: [false; 2],
+            fan: false,
+            imu,
+        }) else {
+            panic!()
+        };
         // The same, one request each.
-        let boundary = six.span.as_ref().map_or(true, |s| now >= s.path.start + SPAN);
+        let boundary = six
+            .span
+            .as_ref()
+            .map_or(true, |s| now >= s.path.start + SPAN);
         let events = if boundary {
-            let Reply::Step(s) = six.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false }) else { panic!() };
+            let Reply::Step(s) = six.handle(Request::Step {
+                supply_v: None,
+                now,
+                duty,
+                brushes: [false; 2],
+                fan: false,
+            }) else {
+                panic!()
+            };
             s.events
         } else {
             Vec::new()
         };
-        let Reply::Observation { pose, rays: seen, .. } = six.handle(Request::Observe(now)) else { panic!() };
+        let Reply::Observation {
+            pose, rays: seen, ..
+        } = six.handle(Request::Observe(now))
+        else {
+            panic!()
+        };
         let sample = imu.then(|| {
-            let Reply::Imu(sample) = six.handle(Request::Imu) else { panic!() };
+            let Reply::Imu(sample) = six.handle(Request::Imu) else {
+                panic!()
+            };
             sample
         });
-        let Reply::Snapshot(snap) = six.handle(Request::Snapshot) else { panic!() };
+        let Reply::Snapshot(snap) = six.handle(Request::Snapshot) else {
+            panic!()
+        };
         let want = TickReply {
             captured: None,
             live: None,
@@ -123,9 +166,18 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
     }
     // The run has something to compare: edges, rays, samples, a bumper
     // press, and a reversal.
-    assert!(edges > 500 && rays > 700 && samples > 800 && presses > 100, "{edges} {rays} {samples} {presses}");
+    assert!(
+        edges > 500 && rays > 700 && samples > 800 && presses > 100,
+        "{edges} {rays} {samples} {presses}"
+    );
     let first = a.iter().zip(&b).position(|(x, y)| x != y);
-    assert_eq!(first, None, "{:?}\n{:?}", first.map(|i| &a[i]), first.map(|i| &b[i]));
+    assert_eq!(
+        first,
+        None,
+        "{:?}\n{:?}",
+        first.map(|i| &a[i]),
+        first.map(|i| &b[i])
+    );
     assert_eq!(a.len(), b.len());
     // Where the robot ended up is the same too, bit for bit.
     assert_eq!(format!("{:?}", one.body()), format!("{:?}", six.body()));
@@ -136,24 +188,48 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
 #[test]
 fn tick_between_boundaries_only_observes_and_off_schedule_is_refused() {
     let mut w = in_room([2.0, 2.0, 0.0]);
-    let Reply::Tick(first) = w.handle(Request::Tick { now: 0, duty: [0.5; 2], brushes: [false; 2], fan: false, imu: false }) else {
+    let Reply::Tick(first) = w.handle(Request::Tick {
+        now: 0,
+        duty: [0.5; 2],
+        brushes: [false; 2],
+        fan: false,
+        imu: false,
+    }) else {
         panic!()
     };
     assert!(first.imu.is_none());
     // Inside the span: no step, whatever duty is given.
     let before = w.path().to;
-    let Reply::Tick(inside) = w.handle(Request::Tick { now: 72_000, duty: [-1.0; 2], brushes: [false; 2], fan: false, imu: true }) else {
+    let Reply::Tick(inside) = w.handle(Request::Tick {
+        now: 72_000,
+        duty: [-1.0; 2],
+        brushes: [false; 2],
+        fan: false,
+        imu: true,
+    }) else {
         panic!()
     };
     assert!(inside.stimuli.events.is_empty() && inside.imu.is_some());
     assert_eq!(w.path().to, before);
-    let Reply::Tick(at_end) = w.handle(Request::Tick { now: SPAN, duty: [0.5; 2], brushes: [false; 2], fan: false, imu: false }) else {
+    let Reply::Tick(at_end) = w.handle(Request::Tick {
+        now: SPAN,
+        duty: [0.5; 2],
+        brushes: [false; 2],
+        fan: false,
+        imu: false,
+    }) else {
         panic!()
     };
     assert!(at_end.pose[0] > inside.pose[0]);
     // Skipping a boundary is the schedule error `Step` reports.
     let skipped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        w.handle(Request::Tick { now: 3 * SPAN, duty: [0.5; 2], brushes: [false; 2], fan: false, imu: false });
+        w.handle(Request::Tick {
+            now: 3 * SPAN,
+            duty: [0.5; 2],
+            brushes: [false; 2],
+            fan: false,
+            imu: false,
+        });
     }));
     assert!(skipped.is_err());
 }
@@ -176,7 +252,13 @@ fn tick_cost() {
     let separate = |send: &mut dyn FnMut(Request) -> Reply| {
         for (n, (now, duty)) in work.iter().enumerate() {
             if *now % SPAN == 0 {
-                send(Request::Step { supply_v: None, now: *now, duty: *duty, brushes: [false; 2], fan: false });
+                send(Request::Step {
+                    supply_v: None,
+                    now: *now,
+                    duty: *duty,
+                    brushes: [false; 2],
+                    fan: false,
+                });
             }
             send(Request::LidarFlush(*now));
             send(Request::Observe(*now));
@@ -189,14 +271,23 @@ fn tick_cost() {
     };
     let batched = |send: &mut dyn FnMut(Request) -> Reply| {
         for (n, (now, duty)) in work.iter().enumerate() {
-            send(Request::Tick { now: *now, duty: *duty, brushes: [false; 2], fan: false, imu: n % 4 == 1 });
+            send(Request::Tick {
+                now: *now,
+                duty: *duty,
+                brushes: [false; 2],
+                fan: false,
+                imu: n % 4 == 1,
+            });
         }
     };
     let requests = |flow: &dyn Fn(&mut dyn FnMut(Request) -> Reply)| {
         let mut count = 0;
         flow(&mut |r| {
             count += 1;
-            { let _ = r; Reply::Ok }
+            {
+                let _ = r;
+                Reply::Ok
+            }
         });
         count
     };
@@ -214,14 +305,22 @@ fn tick_cost() {
             w.handle(Request::LoadLidar(Box::new(scan())));
             let began = Instant::now();
             let mut call = |r| w.handle(r);
-            if batch { batched(&mut call) } else { separate(&mut call) }
+            if batch {
+                batched(&mut call)
+            } else {
+                separate(&mut call)
+            }
             let direct = began.elapsed();
             // Through the thread: every request a hand-off.
             let handle = PhysicsHandle::new();
             handle.send(Request::LoadLidar(Box::new(scan())));
             let began = Instant::now();
             let mut call = |r| handle.send(r);
-            if batch { batched(&mut call) } else { separate(&mut call) }
+            if batch {
+                batched(&mut call)
+            } else {
+                separate(&mut call)
+            }
             times.push((direct, began.elapsed()));
         }
         let per = |d: std::time::Duration| d.as_secs_f64() * 1e6 / work.len() as f64;
@@ -237,24 +336,38 @@ fn a_lifted_robot_hangs_level_and_stands_again_where_it_is_put() {
     let mut w = in_room([1.0, 1.0, 0.0]);
     let mut now = 0;
     steps(&mut w, &mut now, 40, [0.3, 0.3]);
-    w.handle(Request::Disturb(crate::physics::disturbances::Disturbance::Lift(true)));
+    w.handle(Request::Disturb(
+        crate::physics::disturbances::Disturbance::Lift(true),
+    ));
     steps(&mut w, &mut now, 800, [0.3, 0.3]);
     let s = *w.dynamics.state();
     assert_eq!(w.touch.wheel_drop, [true; 2]);
     assert!((s.axle[2] - LIFT_HEIGHT).abs() < 0.02, "{:?}", s.axle);
-    assert!(s.attitude[0].abs() < 0.05 && s.attitude[1].abs() < 0.05, "{:?}", s.attitude);
-    w.handle(Request::Disturb(crate::physics::disturbances::Disturbance::Place([2.0, 1.5, 1.0])));
+    assert!(
+        s.attitude[0].abs() < 0.05 && s.attitude[1].abs() < 0.05,
+        "{:?}",
+        s.attitude
+    );
+    w.handle(Request::Disturb(
+        crate::physics::disturbances::Disturbance::Place([2.0, 1.5, 1.0]),
+    ));
     steps(&mut w, &mut now, 400, [0.0, 0.0]);
     let pose = w.lidar.as_ref().unwrap().to_scene(w.body().pose);
-    assert!((pose[0] - 2.0).hypot(pose[1] - 1.5) < 0.02 && (pose[2] - 1.0).abs() < 0.05, "{pose:?}");
+    assert!(
+        (pose[0] - 2.0).hypot(pose[1] - 1.5) < 0.02 && (pose[2] - 1.0).abs() < 0.05,
+        "{pose:?}"
+    );
     assert_eq!(w.touch.wheel_drop, [false; 2]);
 }
 
 #[test]
 fn simulated_sampling_has_no_drift() {
-    let ticks: Vec<_> = (1..=4000).filter(|&n| record_step(n)).map(|n| (n-1)*SPAN).collect();
+    let ticks: Vec<_> = (1..=4000)
+        .filter(|&n| record_step(n))
+        .map(|n| (n - 1) * SPAN)
+        .collect();
     assert_eq!(ticks.len(), 600);
-    for (i,t) in ticks.into_iter().enumerate() {
+    for (i, t) in ticks.into_iter().enumerate() {
         let target = i as u64 * 1_200_000;
         assert!(t >= target && t < target + SPAN);
     }

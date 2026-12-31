@@ -14,13 +14,22 @@ const ALLOWED: [(&str, &str); 2] = [
 ];
 fn decides(line: &str) -> bool {
     // A whole name anywhere; the start of one where the line compares.
-    let compares = ["==", "!=", "starts_with", "ends_with", "hasPrefix", "hasSuffix", "contains"]
-        .iter()
-        .any(|what| line.contains(what));
+    let compares = [
+        "==",
+        "!=",
+        "starts_with",
+        "ends_with",
+        "hasPrefix",
+        "hasSuffix",
+        "contains",
+    ]
+    .iter()
+    .any(|what| line.contains(what));
     // A name or title; where the line compares, a telling part of one too.
     let literal_name = line.split('"').skip(1).step_by(2).any(|literal| {
         let part = literal.trim_matches(['_', ' ']);
-        let telling = part.len() >= 6 || part.len() >= 3 && part.contains(|c: char| c.is_ascii_digit());
+        let telling =
+            part.len() >= 6 || part.len() >= 3 && part.contains(|c: char| c.is_ascii_digit());
         sweepersim_robot_catalog::ROBOTS.iter().any(|r| {
             r.name == literal
                 || r.title == literal
@@ -28,24 +37,50 @@ fn decides(line: &str) -> bool {
         })
     });
     // A drawing or a record stands for a robot too.
-    let by_drawing = ["== .s50", "!= .s50", "== .s6Pure", "!= .s6Pure", "== .mjstg1", "!= .mjstg1", "S50_ID"]
-        .iter()
-        .any(|what| compares && line.contains(what));
-    let by_place = ["ROBOTS[", "ROBOTS.first()", "BUILT_IN_IDS[", "builtin_model_ids()[", "RobotRecord.all["]
-        .iter()
-        .any(|list| {
-            line.split_once(list)
-                .is_some_and(|(_, rest)| list.ends_with(')') || rest.starts_with(|c: char| c.is_ascii_digit()))
-        });
-    let matched = line.split("matches!(").skip(1).any(|rest| {
-        rest.split_once("profile,").is_some_and(|(_, value)| value.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+    let by_drawing = [
+        "== .s50",
+        "!= .s50",
+        "== .s6Pure",
+        "!= .s6Pure",
+        "== .mjstg1",
+        "!= .mjstg1",
+        "S50_ID",
+    ]
+    .iter()
+    .any(|what| compares && line.contains(what));
+    let by_place = [
+        "ROBOTS[",
+        "ROBOTS.first()",
+        "BUILT_IN_IDS[",
+        "builtin_model_ids()[",
+        "RobotRecord.all[",
+    ]
+    .iter()
+    .any(|list| {
+        line.split_once(list).is_some_and(|(_, rest)| {
+            list.ends_with(')') || rest.starts_with(|c: char| c.is_ascii_digit())
+        })
     });
-    let compared = ["profile", "robot.name", "model.name", "record.id", "model.id"].iter().any(|what| {
+    let matched = line.split("matches!(").skip(1).any(|rest| {
+        rest.split_once("profile,")
+            .is_some_and(|(_, value)| value.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+    });
+    let compared = [
+        "profile",
+        "robot.name",
+        "model.name",
+        "record.id",
+        "model.id",
+    ]
+    .iter()
+    .any(|what| {
         line.split(what).skip(1).any(|rest| {
             let rest = rest.trim_start();
             let value = rest.strip_prefix("==").or_else(|| rest.strip_prefix("!="));
-            value.is_some_and(|v| v.trim_start().starts_with(|c: char| c == '"' || c.is_ascii_digit()))
-                || rest.starts_with(".starts_with(\"")
+            value.is_some_and(|v| {
+                v.trim_start()
+                    .starts_with(|c: char| c == '"' || c.is_ascii_digit())
+            }) || rest.starts_with(".starts_with(\"")
         })
     });
     literal_name || by_drawing || by_place || matched || compared
@@ -81,10 +116,17 @@ fn visit(dir: &Path, found: &mut Vec<String>) {
             if !name.ends_with("tests") && name != "Tests" && name != "target" {
                 visit(&path, found);
             }
-        } else if [".rs", ".swift", ".cs"].iter().any(|kind| name.ends_with(kind)) && !name.ends_with("tests.rs") {
+        } else if [".rs", ".swift", ".cs"]
+            .iter()
+            .any(|kind| name.ends_with(kind))
+            && !name.ends_with("tests.rs")
+        {
             let file = path.to_string_lossy().replace('\\', "/");
             for (number, code) in found_in(&fs::read_to_string(&path).unwrap()) {
-                if !ALLOWED.iter().any(|(at, what)| file.ends_with(at) && code.contains(what)) {
+                if !ALLOWED
+                    .iter()
+                    .any(|(at, what)| file.ends_with(at) && code.contains(what))
+                {
                     found.push(format!("{file}:{number}: {code}"));
                 }
             }
@@ -105,7 +147,11 @@ fn product_code_decides_by_no_robot() {
         }
     }
     visit(&crates.join("../gui"), &mut found);
-    assert!(found.is_empty(), "decided by which robot it is:\n{}", found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "decided by which robot it is:\n{}",
+        found.join("\n")
+    );
 }
 
 #[test]
@@ -126,7 +172,9 @@ fn the_check_reads_past_a_test_module_and_knows_the_ways_back() {
         r#"if name.ends_with("_s50") {"#,
         "if model.id == 1 {",
     ] {
-        let file = format!("#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod inline {{\n    fn t() {{}}\n}}\n{line}\n");
+        let file = format!(
+            "#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod inline {{\n    fn t() {{}}\n}}\n{line}\n"
+        );
         assert_eq!(found_in(&file), [(7, line.to_owned())], "{line}");
     }
     let harmless = r#"if link.name == "lds_cap" { open("robot-s50"); ROBOTS.len(); }"#;

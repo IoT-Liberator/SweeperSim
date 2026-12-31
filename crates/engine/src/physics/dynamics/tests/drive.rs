@@ -35,7 +35,10 @@ fn straight() {
     // over its radius, give or take the tread's 0.2 mm of sinking.
     for i in 0..2 {
         let turned = s.wheels[i].angle - start.wheels[i].angle;
-        assert!((turned * WHEEL / travel - 1.0).abs() < 0.01, "wheel {i}: {turned} rad for {travel} m");
+        assert!(
+            (turned * WHEEL / travel - 1.0).abs() < 0.01,
+            "wheel {i}: {turned} rad for {travel} m"
+        );
     }
 }
 
@@ -89,7 +92,10 @@ fn pivot() {
     let turn = s.attitude[2] - start.attitude[2];
     for (i, sign) in [(0, -1.0), (1, 1.0)] {
         let rolled = (s.wheels[i].angle - start.wheels[i].angle) * WHEEL;
-        assert!((rolled / (sign * turn * TRACK / 2.0) - 1.0).abs() < 0.02, "wheel {i}: {rolled} m for {turn} rad");
+        assert!(
+            (rolled / (sign * turn * TRACK / 2.0) - 1.0).abs() < 0.02,
+            "wheel {i}: {rolled} m for {turn} rad"
+        );
     }
 }
 
@@ -110,7 +116,11 @@ fn coast_and_brake() {
     assert!(d.state().wheels.iter().all(|w| w.speed.abs() < 1e-3));
     // Then at rest: level, still, the encoders quiet.
     let s = *d.state();
-    assert!(s.attitude[0].abs() < 0.5 * DEG && s.attitude[1].abs() < 0.5 * DEG, "{:?}", s.attitude);
+    assert!(
+        s.attitude[0].abs() < 0.5 * DEG && s.attitude[1].abs() < 0.5 * DEG,
+        "{:?}",
+        s.attitude
+    );
     let still = held_still(&mut d, &s50(), 0.0, 1.0);
     println!(
         "then over 1 s: axle {:.1e} m, turn {:.1e} rad at up to {:.1e} rad/s, wheels {:.1e} {:.1e} rad",
@@ -248,7 +258,10 @@ fn launch_slip_depends_on_the_floor() {
         for _ in 0..40 {
             d.step([1.0; 2]);
             let s = *d.state();
-            trace.push(s.wheels.map(|w| (w.speed * WHEEL - forward(&s), w.slipping)));
+            trace.push(
+                s.wheels
+                    .map(|w| (w.speed * WHEEL - forward(&s), w.slipping)),
+            );
         }
         for wheel in 0..2 {
             let largest = trace.iter().map(|t| t[wheel].0).fold(f64::MIN, f64::max);
@@ -257,11 +270,18 @@ fn launch_slip_depends_on_the_floor() {
                 "floor {friction}, wheel {wheel}: rim ahead of the ground by up to {:.1} mm/s, \
                  flagged in {flagged} of 40 steps; after step 8 at most {:.1} mm/s",
                 largest * 1e3,
-                trace[8..].iter().map(|t| t[wheel].0).fold(f64::MIN, f64::max) * 1e3
+                trace[8..]
+                    .iter()
+                    .map(|t| t[wheel].0)
+                    .fold(f64::MIN, f64::max)
+                    * 1e3
             );
             if slips {
                 assert!(largest > 0.02, "wheel {wheel}: {largest}");
-                assert!(trace.iter().all(|t| t[wheel].0 < 0.02 || t[wheel].1), "wheel {wheel}: {trace:?}");
+                assert!(
+                    trace.iter().all(|t| t[wheel].0 < 0.02 || t[wheel].1),
+                    "wheel {wheel}: {trace:?}"
+                );
             } else {
                 assert!(
                     trace[8..].iter().all(|t| t[wheel].0 < 0.02 && !t[wheel].1),
@@ -334,7 +354,10 @@ fn a_wheel_spun_up_turns_the_chassis_back_by_its_bare_inertia() {
         expected * 0.0005 / 0.000089
     );
     assert!(spun > 10.0, "{spun}");
-    assert!((turned - expected).abs() < 0.05 * expected.abs(), "{turned} vs {expected}");
+    assert!(
+        (turned - expected).abs() < 0.05 * expected.abs(),
+        "{turned} vs {expected}"
+    );
     assert!((inertia - 0.0005).abs() < 0.1 * 0.0005, "{inertia}");
 }
 

@@ -32,7 +32,9 @@ pub struct PoseRow {
 }
 
 const _: () = assert!(size_of::<PoseRow>() == 32 && size_of::<Point>() == 16);
-const _: () = assert!(offset_of!(PoseRow, x) == 8 && offset_of!(PoseRow, y) == 16 && offset_of!(PoseRow, yaw) == 24);
+const _: () = assert!(
+    offset_of!(PoseRow, x) == 8 && offset_of!(PoseRow, y) == 16 && offset_of!(PoseRow, yaw) == 24
+);
 
 /// The list a [`NameRow`] adds to.
 pub const SIGNAL_NAMES: u32 = 0;
@@ -50,7 +52,11 @@ pub struct NameRow {
 
 impl Default for NameRow {
     fn default() -> Self {
-        Self { list: 0, id: 0, name: [0; 56] }
+        Self {
+            list: 0,
+            id: 0,
+            name: [0; 56],
+        }
     }
 }
 
@@ -77,7 +83,10 @@ pub const MARK_LOSS: u32 = 9;
 /// The number rows give a processor: 1 + its place among `slots`, the robot's
 /// processors as the catalog lists them; 0 for none of them.
 pub(crate) fn processor_number(slots: &[String], name: &str) -> u32 {
-    slots.iter().position(|slot| slot == name).map_or(0, |at| at as u32 + 1)
+    slots
+        .iter()
+        .position(|slot| slot == name)
+        .map_or(0, |at| at as u32 + 1)
 }
 
 /// Something that happened to the run or to the robot.
@@ -119,11 +128,19 @@ pub struct ConsoleRow {
 
 impl Default for ConsoleRow {
     fn default() -> Self {
-        Self { ns: 0, channel: 0, length: 0, ends: 0, bytes: [0; 48] }
+        Self {
+            ns: 0,
+            channel: 0,
+            length: 0,
+            ends: 0,
+            bytes: [0; 48],
+        }
     }
 }
 
-const _: () = assert!(size_of::<NameRow>() == 64 && size_of::<SignalRow>() == 24 && size_of::<MarkRow>() == 24);
+const _: () = assert!(
+    size_of::<NameRow>() == 64 && size_of::<SignalRow>() == 24 && size_of::<MarkRow>() == 24
+);
 const _: () = assert!(size_of::<PinRow>() == 32 && size_of::<ConsoleRow>() == 64);
 const _: () = assert!(offset_of!(PinRow, channel) == 16 && offset_of!(ConsoleRow, bytes) == 16);
 
@@ -222,11 +239,25 @@ impl MapHead {
         // SAFETY: repr(C) of numbers and bytes: every content is a value.
         let head: Self = unsafe { std::ptr::read_unaligned(head.as_ptr().cast()) };
         let rest = &block[size_of::<Self>()..];
-        let cells = rest.get(..(head.width as usize).checked_mul(head.height as usize)?.checked_mul(2)?)?;
-        let labels = rest[cells.len()..].chunks_exact(16).take(head.rooms as usize).map(|label| {
-            let at = |i: usize| u32::from_ne_bytes(label[i * 4..i * 4 + 4].try_into().expect("four bytes"));
-            RoomLabel { id: at(0), column: at(1), row: at(2), cells: at(3) }
-        });
+        let cells = rest.get(
+            ..(head.width as usize)
+                .checked_mul(head.height as usize)?
+                .checked_mul(2)?,
+        )?;
+        let labels = rest[cells.len()..]
+            .chunks_exact(16)
+            .take(head.rooms as usize)
+            .map(|label| {
+                let at = |i: usize| {
+                    u32::from_ne_bytes(label[i * 4..i * 4 + 4].try_into().expect("four bytes"))
+                };
+                RoomLabel {
+                    id: at(0),
+                    column: at(1),
+                    row: at(2),
+                    cells: at(3),
+                }
+            });
         Some((head, cells, labels.collect()))
     }
 }
@@ -261,20 +292,29 @@ pub struct ValueRow {
 
 impl Default for ValueRow {
     fn default() -> Self {
-        Self { name: [0; 56], value: 0 }
+        Self {
+            name: [0; 56],
+            value: 0,
+        }
     }
 }
 
 impl ValueRow {
     pub(crate) fn new(name: &str, value: u64) -> Self {
-        Self { name: text(name), value }
+        Self {
+            name: text(name),
+            value,
+        }
     }
 }
 
 /// `name`, cut to leave a zero byte at its end.
 pub(crate) fn text<const N: usize>(name: &str) -> [u8; N] {
     let mut bytes = [0; N];
-    let length = (0..=name.len().min(N - 1)).rev().find(|&at| name.is_char_boundary(at)).unwrap_or(0);
+    let length = (0..=name.len().min(N - 1))
+        .rev()
+        .find(|&at| name.is_char_boundary(at))
+        .unwrap_or(0);
     bytes[..length].copy_from_slice(&name.as_bytes()[..length]);
     bytes
 }
@@ -339,10 +379,33 @@ pub struct McuRow {
 impl Default for McuRow {
     fn default() -> Self {
         Self {
-            ns: 0, tick: 0, replies: 0, imu_bytes: 0, imu_edges: 0, link_missed: 0, console_missed: 0, resets: 0,
-            flags: 0, hclk_hz: 0, tick_hz: 0, processor: 0, lamp_pct: -1.0, lamps_pct: [-1.0; 4], pose: [0.0; 3],
-            command: [0.0; 2], duty: [0.0; 2], rim: [0.0; 2], accel: [0.0; 3], gyro: [0.0; 3], scanner_rpm: -1.0,
-            pulses: [0; 2], reports: 0, bumper: 0, cliff: 0, reported: [-1; 4], why: [0; 160],
+            ns: 0,
+            tick: 0,
+            replies: 0,
+            imu_bytes: 0,
+            imu_edges: 0,
+            link_missed: 0,
+            console_missed: 0,
+            resets: 0,
+            flags: 0,
+            hclk_hz: 0,
+            tick_hz: 0,
+            processor: 0,
+            lamp_pct: -1.0,
+            lamps_pct: [-1.0; 4],
+            pose: [0.0; 3],
+            command: [0.0; 2],
+            duty: [0.0; 2],
+            rim: [0.0; 2],
+            accel: [0.0; 3],
+            gyro: [0.0; 3],
+            scanner_rpm: -1.0,
+            pulses: [0; 2],
+            reports: 0,
+            bumper: 0,
+            cliff: 0,
+            reported: [-1; 4],
+            why: [0; 160],
         }
     }
 }
@@ -383,10 +446,20 @@ pub struct DerivedRow {
     pub dock_rad: f64,
 }
 
-const _: () = assert!(size_of::<RayRow>() == 176 && size_of::<CloudRow>() == 16 && size_of::<MapHead>() == 160 && size_of::<ProgressRow>() == 40);
+const _: () = assert!(
+    size_of::<RayRow>() == 176
+        && size_of::<CloudRow>() == 16
+        && size_of::<MapHead>() == 160
+        && size_of::<ProgressRow>() == 40
+);
 const _: () = assert!(size_of::<ValueRow>() == 64 && size_of::<McuRow>() == 448);
 const _: () = assert!(size_of::<ReportRow>() == 112 && size_of::<DerivedRow>() == 80);
-const _: () = assert!(offset_of!(MapHead, left) == 40 && offset_of!(MapHead, angle) == 88 && offset_of!(McuRow, lamp_pct) == 80 && offset_of!(McuRow, why) == 288);
+const _: () = assert!(
+    offset_of!(MapHead, left) == 40
+        && offset_of!(MapHead, angle) == 88
+        && offset_of!(McuRow, lamp_pct) == 80
+        && offset_of!(McuRow, why) == 288
+);
 
 /// Where the robot truly is and where its scanner points.
 #[repr(C)]
@@ -569,5 +642,11 @@ impl From<&PhysicsRow> for PhysicsV1 {
     }
 }
 
-const _: () = assert!(size_of::<TruthRow>() == 128 && size_of::<LiveRow>() == 168 && size_of::<PhysicsRow>() == 216);
-const _: () = assert!(offset_of!(TruthRow, flags) == 120 && offset_of!(LiveRow, flags) == 120 && offset_of!(PhysicsRow, flags) == 208);
+const _: () = assert!(
+    size_of::<TruthRow>() == 128 && size_of::<LiveRow>() == 168 && size_of::<PhysicsRow>() == 216
+);
+const _: () = assert!(
+    offset_of!(TruthRow, flags) == 120
+        && offset_of!(LiveRow, flags) == 120
+        && offset_of!(PhysicsRow, flags) == 208
+);

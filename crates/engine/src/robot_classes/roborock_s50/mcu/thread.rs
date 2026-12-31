@@ -2,26 +2,33 @@
 //! The MCU half on a thread of its own. The caller owns virtual time; this
 //! thread owns all board state and its separately joined physics worker.
 
-use sweepersim_error::{Context, Error};
-use crate::robot_classes::roborock_s50::link::{ApInputs, FromAp, FromMcu, Mcu};
+use crate::library_runner::stuck_library;
 use crate::processor::allwinner_r16::AP_CLOCK;
 use crate::processor::{Inspect, Inspected};
+use crate::robot_classes::roborock_s50::link::{ApInputs, FromAp, FromMcu, Mcu};
 use crate::{
+    observe::readouts::Readouts,
     processor::{Processor, Value},
     scene::command::SceneSpec,
-    observe::readouts::Readouts,
     sensors::lidar::Table,
     McuHalf, Options,
 };
-use crate::library_runner::stuck_library;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
+use sweepersim_error::{Context, Error};
 
 enum Command {
-    Step { ticks: u64, rx: ApInputs, table: Table },
-    Button { index: usize, ms: u32 },
+    Step {
+        ticks: u64,
+        rx: ApInputs,
+        table: Table,
+    },
+    Button {
+        index: usize,
+        ms: u32,
+    },
     Inspect(Inspect),
 }
 
@@ -30,7 +37,10 @@ enum Message {
     /// A compass read the AP completed: its AP tick, bus, address and record.
     Compass(u64, u8, u8, Vec<u8>),
     Disturb(crate::physics::disturbances::Disturbance),
-    Configure { battery_soc: Option<f64>, sense: bool },
+    Configure {
+        battery_soc: Option<f64>,
+        sense: bool,
+    },
 }
 
 pub struct McuThread {
@@ -43,7 +53,9 @@ impl McuThread {
     /// Boot and attach the scene without advancing the MCU clock. The AP
     /// explicitly supplies the initial 180,000,000-tick boot interval.
     pub fn open(
-        firmware: &Path, library: Option<&Path>, robot: std::sync::Arc<crate::description::Robot>,
+        firmware: &Path,
+        library: Option<&Path>,
+        robot: std::sync::Arc<crate::description::Robot>,
         scene: &str,
         recorder: Option<crate::observe::telemetry::Recorder>,
         readouts: std::sync::Arc<Readouts>,
@@ -65,60 +77,63 @@ impl McuThread {
         let watch = crate::waits::current();
         let builder = thread::Builder::new().name("sweepersim-stm32".into());
         let join = stuck_library::spawn_beside_load(builder, move || {
-                crate::waits::follow(watch);
-                let mut bench = match initialize(&opts, library.as_deref(), &scene, robot, readouts) {
-                    Ok(bench) => bench,
-                    Err(error) => {
-                        let _ = startup.send(Err(error));
-                        return;
-                    }
-                };
-                if let Some(record) = recorder {
-                    bench.world.record();
-                    bench.recording = Some(record);
-                }
-                if startup.send(Ok(())).is_err() {
+            crate::waits::follow(watch);
+            let mut bench = match initialize(&opts, library.as_deref(), &scene, robot, readouts) {
+                Ok(bench) => bench,
+                Err(error) => {
+                    let _ = startup.send(Err(error));
                     return;
                 }
-                drop(startup);
-                let mut sense_at = None;
-                while let Ok(message) = commands.recv() {
-                    let command = match message {
-                        Message::Disturb(d) => {
-                            bench.disturb(d);
-                            continue;
-                        }
-                        Message::Configure { battery_soc, sense } => {
-                            if let Some(soc) = battery_soc {
-                                bench.set_battery_soc(soc);
-                            }
-                            sense_at = sense.then_some(0);
-                            continue;
-                        }
-                        Message::Board(command) => command,
-                        Message::Compass(at, bus, address, record) => {
-                            if let Some(r) = &mut bench.recording {
-                                r.qmc_read(bench.ticks, at, bus, address, &record);
-                            }
-                            continue;
-                        }
-                    };
-                    let began = Instant::now();
-                    let mut result = execute(&mut bench, &opts, command);
-                    if let Ok(frame) = &mut result {
-                        frame.host_ns = began.elapsed().as_nanos() as u64;
-                        if sense_at.is_some_and(|at| bench.ticks >= at) {
-                            sense_at = Some(bench.ticks.saturating_add(crate::robot_classes::roborock_s50::mcu::SENSE_PERIOD));
-                            frame.sense = Some(bench.board_signals());
-                        }
+            };
+            if let Some(record) = recorder {
+                bench.world.record();
+                bench.recording = Some(record);
+            }
+            if startup.send(Ok(())).is_err() {
+                return;
+            }
+            drop(startup);
+            let mut sense_at = None;
+            while let Ok(message) = commands.recv() {
+                let command = match message {
+                    Message::Disturb(d) => {
+                        bench.disturb(d);
+                        continue;
                     }
-                    let halted = result.is_err();
-                    if replies.send(result).is_err() || halted {
-                        break;
+                    Message::Configure { battery_soc, sense } => {
+                        if let Some(soc) = battery_soc {
+                            bench.set_battery_soc(soc);
+                        }
+                        sense_at = sense.then_some(0);
+                        continue;
+                    }
+                    Message::Board(command) => command,
+                    Message::Compass(at, bus, address, record) => {
+                        if let Some(r) = &mut bench.recording {
+                            r.qmc_read(bench.ticks, at, bus, address, &record);
+                        }
+                        continue;
+                    }
+                };
+                let began = Instant::now();
+                let mut result = execute(&mut bench, &opts, command);
+                if let Ok(frame) = &mut result {
+                    frame.host_ns = began.elapsed().as_nanos() as u64;
+                    if sense_at.is_some_and(|at| bench.ticks >= at) {
+                        sense_at =
+                            Some(bench.ticks.saturating_add(
+                                crate::robot_classes::roborock_s50::mcu::SENSE_PERIOD,
+                            ));
+                        frame.sense = Some(bench.board_signals());
                     }
                 }
-            })
-            .context("failed to spawn sweepersim-stm32")?;
+                let halted = result.is_err();
+                if replies.send(result).is_err() || halted {
+                    break;
+                }
+            }
+        })
+        .context("failed to spawn sweepersim-stm32")?;
         // Establish ownership before waiting so initialization failures also join.
         let peer = Self {
             tx: Some(tx),
@@ -204,7 +219,10 @@ impl Drop for McuThread {
 
 /// Run the MCU for `ticks`, giving it what the AP wrote at its moments.
 fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Result<(), Error> {
-    let end = bench.ticks.checked_add(ticks).ok_or_else(|| Error::fault("tick count overflow"))?;
+    let end = bench
+        .ticks
+        .checked_add(ticks)
+        .ok_or_else(|| Error::fault("tick count overflow"))?;
     if rx.has_edges() {
         let start = bench.ticks;
         // Advancing to a GPIO deadline may drain the FIFO in the
@@ -213,7 +231,9 @@ fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Res
         for (tick, event) in rx.events {
             // Both clocks start at link-up. A pre-link latch is already
             // present then. A shortened slice can end at a panel press.
-            let offset = AP_CLOCK.tick(tick).saturating_sub(AP_CLOCK.tick(rx.from_ap));
+            let offset = AP_CLOCK
+                .tick(tick)
+                .saturating_sub(AP_CLOCK.tick(rx.from_ap));
             let at = start + offset.min(ticks);
             while bench.ticks < at {
                 bench.advance_batch(opts, at)?;
@@ -221,7 +241,9 @@ fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Res
             match event {
                 FromAp::Idle(high) => {
                     bench.ap_idle = Some(high);
-                    bench.chip.set(bench.pinout.application_idle, Value::Level(high));
+                    bench
+                        .chip
+                        .set(bench.pinout.application_idle, Value::Level(high));
                 }
                 FromAp::Byte(byte) => {
                     free = free.max(bench.ticks);
@@ -268,14 +290,23 @@ fn initialize(
     };
     bench.world.publish_to(readouts);
     bench.drive(0.0, 0.0);
-    bench.attach_scene((scene.width, scene.height, scene.cell), &scene.grid, scene.start, scene.edge, &scene.ground)?;
+    bench.attach_scene(
+        (scene.width, scene.height, scene.cell),
+        &scene.grid,
+        scene.start,
+        scene.edge,
+        &scene.ground,
+    )?;
     // Match the initial live lidar snapshot, consuming no simulated time.
     bench.world.observe(bench.ticks);
     Ok(bench)
 }
 
 fn named(registers: Vec<(&str, u64)>) -> Vec<(String, u64)> {
-    registers.into_iter().map(|(name, value)| (name.to_string(), value)).collect()
+    registers
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
 }
 
 /// Read the emulated microcontroller without changing it.
@@ -286,14 +317,20 @@ pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected,
     }
     match query {
         Inspect::Registers => Ok(Inspected::Registers(named(registers))),
-        Inspect::Memory { from, bytes } => Ok(Inspected::Memory(chip.read(from, bytes as usize)?.into_owned())),
+        Inspect::Memory { from, bytes } => Ok(Inspected::Memory(
+            chip.read(from, bytes as usize)?.into_owned(),
+        )),
     }
 }
 
 fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<FromMcu, Error> {
     // A read changes nothing, not even the per-interval bookkeeping.
     if let Command::Inspect(query) = &command {
-        return Ok(FromMcu { ticks: bench.ticks, inspected: Some(inspect(&bench.chip, *query)), ..FromMcu::default() });
+        return Ok(FromMcu {
+            ticks: bench.ticks,
+            inspected: Some(inspect(&bench.chip, *query)),
+            ..FromMcu::default()
+        });
     }
     if let Some(motion) = &mut bench.motion {
         motion.reports.clear();
@@ -314,7 +351,10 @@ fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<From
     // Physics samples during motion. Flush the remainder at the inclusive
     // frame deadline without adding an MCU batch or recasting previous rays.
     let (pose, z_roll_pitch, rays) = bench.world.observe(bench.ticks);
-    let led_pwm_pct = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(&bench.chip, &bench.pinout);
+    let led_pwm_pct = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(
+        &bench.chip,
+        &bench.pinout,
+    );
     // Sample at an existing batch boundary. This observer is independent
     // of TIM2 initialization, so GPIO use in the loader remains visible.
     let panel_pct = (bench.ticks >= bench.next_panel).then(|| {

@@ -3,12 +3,17 @@
 //! physical gearbox, the other opens only its optical return to the MCU.
 use crate::{
     physics::{Reply, Request},
-    McuHalf, Options, tick::PER_MS,
+    tick::PER_MS,
+    McuHalf, Options,
 };
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
 fn run(locked: bool, target: f32) {
-    let run_ticks = if locked { 910_000 * PER_MS } else { 24_000 * PER_MS };
+    let run_ticks = if locked {
+        910_000 * PER_MS
+    } else {
+        24_000 * PER_MS
+    };
     let opts = Options {
         external: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
@@ -48,9 +53,18 @@ fn run(locked: bool, target: f32) {
         while b.ticks < end {
             b.advance_batch(&opts, end).unwrap();
         }
-        let raw = b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
+        let raw = b
+            .chip
+            .mcu
+            .sys()
+            .p
+            .gpio
+            .borrow()
+            .analog_pin_value(2, 2)
+            .unwrap();
         let ma = u32::from(raw) * 1320 / 4096;
-        let duty = crate::robot_classes::roborock_s50::wiring::motors::read_drive(&b.chip, &b.pinout);
+        let duty =
+            crate::robot_classes::roborock_s50::wiring::motors::read_drive(&b.chip, &b.pinout);
         if ms >= 5000 {
             samples += 1;
             high += u32::from(ma >= 780);
@@ -61,7 +75,8 @@ fn run(locked: bool, target: f32) {
             pulses_start = b.motion.as_ref().unwrap().pulses[side];
         }
         if !locked && ms == 23_000 {
-            let Reply::Snapshot(s) = b.world.physics.as_ref().unwrap().send(Request::Snapshot) else {
+            let Reply::Snapshot(s) = b.world.physics.as_ref().unwrap().send(Request::Snapshot)
+            else {
                 unreachable!()
             };
             last_second = s.pulses[side];
@@ -157,7 +172,15 @@ fn real_mcu_no_translation_with_spinning_tyres() {
         while b.ticks < (ms + 20) * PER_MS {
             b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
-        let raw = b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
+        let raw = b
+            .chip
+            .mcu
+            .sys()
+            .p
+            .gpio
+            .borrow()
+            .analog_pin_value(2, 2)
+            .unwrap();
         peak_ma = peak_ma.max(u32::from(raw) * 1320 / 4096);
         for [_, ch, byte, _] in b.events.drain(..) {
             if ch != 2 {

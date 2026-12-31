@@ -2,11 +2,10 @@
 //! The loop of a session: commands, pacing, inputs and faults at their times,
 //! and what the robot tells published, on the session's own thread.
 
-use sweepersim_error::Error;
 use super::handle::{Command, Launch};
 use super::shared::{stop_report, OwnerExit, Shared};
-use crate::observe::readouts::Readouts;
 use crate::library_runner::stuck_library;
+use crate::observe::readouts::Readouts;
 use crate::{
     physics::disturbances::Disturbance,
     robot_classes::{Class, Happening, InputError, RunningRobot, Setup},
@@ -20,6 +19,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+use sweepersim_error::Error;
 
 /// Wall interval between clock and metrics publications while running.
 const PUBLISH_EVERY: Duration = Duration::from_millis(50);
@@ -92,32 +92,46 @@ impl RobotPlan {
         let mut injections = Vec::new();
         for (id, injection) in launch.injections {
             match (&injection.input, injection.when, &self.scheduled) {
-                (Input::Button { id: button, .. }, Landing::At(at), Some(scheduled)) if at == scheduled.at => {
+                (Input::Button { id: button, .. }, Landing::At(at), Some(scheduled))
+                    if at == scheduled.at =>
+                {
                     if button == scheduled.button && setup.scheduled.is_empty() {
                         setup.scheduled.push((id, injection));
                     } else {
                         let detail = scheduled.refusal.clone();
-                        let error = SessionError::Unsupported { operation: "inject", detail };
+                        let error = SessionError::Unsupported {
+                            operation: "inject",
+                            detail,
+                        };
                         shared.injection(id, InjectionStatus::Rejected(error));
                     }
                 }
                 _ => injections.push((id, injection)),
             }
         }
-        let (class, manner, end, initial) = (self.class, self.manner, self.end, self.initial.clone());
+        let (class, manner, end, initial) =
+            (self.class, self.manner, self.end, self.initial.clone());
         let readouts = setup.readouts.clone();
         if readouts.posted.is_kept() {
             readouts.posted.follow(&setup.scene, setup.robot().radius);
         }
-        let pace = if manner.self_paced { Pace::Maximum } else { launch.pace };
+        let pace = if manner.self_paced {
+            Pace::Maximum
+        } else {
+            launch.pace
+        };
         shared.watch.begin();
         watch_calls(shared.clone())?;
         let builder = std::thread::Builder::new().name("sweepersim-robot".into());
         stuck_library::spawn_beside_load(builder, move || {
-            let _exit = OwnerExit { shared: &shared, backend: manner.backend };
+            let _exit = OwnerExit {
+                shared: &shared,
+                backend: manner.backend,
+            };
             crate::waits::follow(Some(shared.watch.clone()));
             match (class.open)(setup) {
-                Ok(robot) => Owner::new(&shared, &mut mailbox, robot, readouts, manner, pace, end).run(injections),
+                Ok(robot) => Owner::new(&shared, &mut mailbox, robot, readouts, manner, pace, end)
+                    .run(injections),
                 Err(error) => shared.fail(manner.backend, error.to_string(), initial),
             }
         })
@@ -178,7 +192,8 @@ impl Pacer {
             Pace::RealTime => 1.0,
             Pace::Factor(thousandths) => thousandths.get() as f64 / 1000.0,
         };
-        let due = self.base_wall + Duration::from_secs_f64((ticks - self.base) as f64 / tick::PER_SECOND as f64 / speed);
+        let due = self.base_wall
+            + Duration::from_secs_f64((ticks - self.base) as f64 / tick::PER_SECOND as f64 / speed);
         let now = Instant::now();
         if due > now {
             std::thread::sleep(due - now);
@@ -237,7 +252,11 @@ impl<'a> Owner<'a> {
             now: 0,
             told: BTreeMap::new(),
             pending: Vec::new(),
-            pacer: Pacer { pace, base_wall: Instant::now(), base: 0 },
+            pacer: Pacer {
+                pace,
+                base_wall: Instant::now(),
+                base: 0,
+            },
             target: None,
             awaited: None,
             end: None,
@@ -257,12 +276,23 @@ impl<'a> Owner<'a> {
             let Happening { time, event, .. } = &happening;
             // An input the robot applied by itself answers as one the loop did.
             if let &Event::InjectionApplied(InjectionId(id)) = event {
-                let at = Stamp { time: *time, order: 0 };
-                self.shared.injection(id.get(), InjectionStatus::Applied { at, effects: Vec::new() });
+                let at = Stamp {
+                    time: *time,
+                    order: 0,
+                };
+                self.shared.injection(
+                    id.get(),
+                    InjectionStatus::Applied {
+                        at,
+                        effects: Vec::new(),
+                    },
+                );
             }
             if let Event::Truth(truth) = event {
                 let [x, y, _] = truth.pose.position_m;
-                self.readouts.posted.drove(truth.at.0, [x, y, truth.pose.rpy_rad[2]]);
+                self.readouts
+                    .posted
+                    .drove(truth.at.0, [x, y, truth.pose.rpy_rad[2]]);
             }
             self.shared.emit_told(happening);
         }
@@ -273,7 +303,15 @@ impl<'a> Owner<'a> {
         let at = time_of(self.now);
         for (name, value) in signals {
             if self.told.insert(name.clone(), value) != Some(value) {
-                self.shared.emit(at, StampTiming::Exact, None, Event::Signal { id: SignalId(name), value });
+                self.shared.emit(
+                    at,
+                    StampTiming::Exact,
+                    None,
+                    Event::Signal {
+                        id: SignalId(name),
+                        value,
+                    },
+                );
             }
         }
     }
@@ -343,7 +381,9 @@ impl<'a> Owner<'a> {
             Landing::At(time) => on_step(time, self.robot.step()),
         };
         if at < now || self.end.is_some_and(|end| at >= end) {
-            let error = SessionError::InvalidArgument { detail: "landing outside the timeline".into() };
+            let error = SessionError::InvalidArgument {
+                detail: "landing outside the timeline".into(),
+            };
             self.shared.injection(id, InjectionStatus::Rejected(error));
             return;
         }
@@ -384,32 +424,66 @@ impl<'a> Owner<'a> {
         };
         let fault = match &input {
             Input::Fault(spec) => {
-                if let Ok(Disturbance::Place([x, y, _])) = Disturbance::from_spec(spec, ending, &[], &[]) {
-                    let events = self.shared.store.lock().unwrap_or_else(|e| e.into_inner()).appended();
+                if let Ok(Disturbance::Place([x, y, _])) =
+                    Disturbance::from_spec(spec, ending, &[], &[])
+                {
+                    let events = self
+                        .shared
+                        .store
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .appended();
                     self.readouts.posted.placed(x, y, events);
                 }
-                self.shared.emit(at, StampTiming::Exact, None, Event::Log(crate::physics::disturbances::record(spec, ending)));
+                self.shared.emit(
+                    at,
+                    StampTiming::Exact,
+                    None,
+                    Event::Log(crate::physics::disturbances::record(spec, ending)),
+                );
                 true
             }
             _ => false,
         };
         let Some(id) = id else { return Ok(()) };
-        let effects = lasts.map(|end| Stamp { time: time_of(end), order: 0 }).into_iter().collect();
+        let effects = lasts
+            .map(|end| Stamp {
+                time: time_of(end),
+                order: 0,
+            })
+            .into_iter()
+            .collect();
         if let (true, Some(end)) = (fault, lasts) {
             self.schedule(end, None, input);
         }
-        self.shared.emit(at, StampTiming::Exact, None, Event::InjectionApplied(InjectionId(NonZeroU64::new(id).unwrap())));
-        self.shared.injection(id, InjectionStatus::Applied { at: Stamp { time: at, order: 0 }, effects });
+        self.shared.emit(
+            at,
+            StampTiming::Exact,
+            None,
+            Event::InjectionApplied(InjectionId(NonZeroU64::new(id).unwrap())),
+        );
+        self.shared.injection(
+            id,
+            InjectionStatus::Applied {
+                at: Stamp { time: at, order: 0 },
+                effects,
+            },
+        );
         Ok(())
     }
 
     /// The farthest the robot may go on its own: the run's target, its end or
     /// the next input.
     fn until(&self, steps: u64) -> u64 {
-        let asked = self.now.saturating_add(steps.saturating_mul(self.robot.step()));
+        let asked = self
+            .now
+            .saturating_add(steps.saturating_mul(self.robot.step()));
         let target = self.target.map(|(target, _)| target);
         let next = self.pending.first().map(|p| p.at);
-        [target, self.end, next].into_iter().flatten().fold(asked, u64::min)
+        [target, self.end, next]
+            .into_iter()
+            .flatten()
+            .fold(asked, u64::min)
     }
 
     fn advance(&mut self, steps: u64) -> Result<(), Error> {
@@ -421,7 +495,10 @@ impl<'a> Owner<'a> {
         let advanced = advanced?;
         self.now = advanced.now;
         if let Some((id, detail)) = advanced.refused {
-            let error = SessionError::BackendFailure { backend: self.manner.backend.into(), detail };
+            let error = SessionError::BackendFailure {
+                backend: self.manner.backend.into(),
+                detail,
+            };
             self.shared.injection(id, InjectionStatus::Rejected(error));
         }
         if advanced.show {
@@ -522,7 +599,12 @@ impl<'a> Owner<'a> {
                     self.settle();
                 }
                 self.robot.trace(on);
-                self.shared.emit(time_of(self.now), StampTiming::Exact, None, Event::Tracing(on));
+                self.shared.emit(
+                    time_of(self.now),
+                    StampTiming::Exact,
+                    None,
+                    Event::Tracing(on),
+                );
             }
             Command::Inspect { slot, query, reply } => {
                 let _ = reply.send(self.robot.inspect(&slot, query));
@@ -537,7 +619,11 @@ impl<'a> Owner<'a> {
         let _ = self.close();
         let seen = self.robot.observe();
         self.shared.set_counters(seen.counters);
-        self.shared.fail(self.manner.backend, error.to_string(), seen.observation.clock);
+        self.shared.fail(
+            self.manner.backend,
+            error.to_string(),
+            seen.observation.clock,
+        );
     }
 
     /// Drive the robot until the session stops or nobody can observe it.
@@ -575,7 +661,10 @@ impl<'a> Owner<'a> {
             if !self.running {
                 continue;
             }
-            if self.awaited.is_some_and(|(milestone, before)| self.robot.count(milestone) > before) {
+            if self
+                .awaited
+                .is_some_and(|(milestone, before)| self.robot.count(milestone) > before)
+            {
                 self.land(SessionState::Paused, StopReason::Reached, 0);
                 continue;
             }

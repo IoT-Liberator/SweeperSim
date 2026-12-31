@@ -49,7 +49,14 @@ impl Dynamics {
             .expect("checked by Model::parse");
         let mut built = add_links(model, &mut bodies, &mut colliders);
         let coverage = copy_shell(model, bumper_link, &mut built, &mut bodies, &mut colliders);
-        let Built { links, parts, part_frames, origin, treads, shoulders: all_shoulders } = built;
+        let Built {
+            links,
+            parts,
+            part_frames,
+            origin,
+            treads,
+            shoulders: all_shoulders,
+        } = built;
         let (mut multibody_joints, handles, stops) = add_joints(model, &links, &bodies);
         let preloads = tune_joints(model, &handles, &mut multibody_joints);
 
@@ -65,7 +72,10 @@ impl Dynamics {
         let wheels = ["drive_left", "drive_right"].map(|name| {
             let (drive, handle) = joint(name);
             assert!(
-                model.links[drive.child].collisions.iter().any(|c| c.name == "tyre"),
+                model.links[drive.child]
+                    .collisions
+                    .iter()
+                    .any(|c| c.name == "tyre"),
                 "joint {name}: the wheel has no tyre"
             );
             Wheel {
@@ -88,7 +98,13 @@ impl Dynamics {
         let mut caster_links = vec![swivel.child];
         let mut next = 0;
         while let Some(&parent) = caster_links.get(next) {
-            caster_links.extend(model.joints.iter().filter(|j| j.parent == parent).map(|j| j.child));
+            caster_links.extend(
+                model
+                    .joints
+                    .iter()
+                    .filter(|j| j.parent == parent)
+                    .map(|j| j.child),
+            );
             next += 1;
         }
         let lds_cap = model
@@ -225,8 +241,7 @@ fn add_links(model: &Model, bodies: &mut RigidBodySet, colliders: &mut ColliderS
             let (shape, rolls) = match collision.shape {
                 Shape::Cylinder { radius, length } => {
                     // Parry cylinders run along Y, SDF ones along Z.
-                    let place =
-                        place * Pose::from_rotation(Rotation::from_rotation_x(FRAC_PI_2));
+                    let place = place * Pose::from_rotation(Rotation::from_rotation_x(FRAC_PI_2));
                     let axis = (pose(link.pose) * place).rotation * Vector::Y;
                     // Rapier touches a flat tread to the floor at its two
                     // edges. Rigid Coulomb points a tread's width apart
@@ -249,12 +264,16 @@ fn add_links(model: &Model, bodies: &mut RigidBodySet, colliders: &mut ColliderS
                         shoulders.push((place, radius, length, collision.mu));
                     }
                     let width = if rolls { length.min(TREAD) } else { length };
-                    (ColliderBuilder::cylinder(width / 2.0, radius).position(place), rolls)
+                    (
+                        ColliderBuilder::cylinder(width / 2.0, radius).position(place),
+                        rolls,
+                    )
                 }
                 Shape::Sphere { radius } => (ColliderBuilder::ball(radius).position(place), false),
-                Shape::Box { size: [x, y, z] } => {
-                    (ColliderBuilder::cuboid(x / 2.0, y / 2.0, z / 2.0).position(place), false)
-                }
+                Shape::Box { size: [x, y, z] } => (
+                    ColliderBuilder::cuboid(x / 2.0, y / 2.0, z / 2.0).position(place),
+                    false,
+                ),
             };
             frames.push(com * shape.position);
             let collider = shape
@@ -315,7 +334,14 @@ fn add_links(model: &Model, bodies: &mut RigidBodySet, colliders: &mut ColliderS
         parts.push(attached);
         part_frames.push(frames);
     }
-    Built { links, parts, part_frames, origin, treads, shoulders: all_shoulders }
+    Built {
+        links,
+        parts,
+        part_frames,
+        origin,
+        treads,
+        shoulders: all_shoulders,
+    }
 }
 
 /// The bumper shell's copy on the chassis, where the shell does not cover the
@@ -327,7 +353,13 @@ fn copy_shell(
     bodies: &mut RigidBodySet,
     colliders: &mut ColliderSet,
 ) -> Coverage {
-    let Built { links, parts, part_frames, origin, .. } = built;
+    let Built {
+        links,
+        parts,
+        part_frames,
+        origin,
+        ..
+    } = built;
     // The shell's copy on the chassis, at the shell's rest pose.
     let shell = model.links[bumper_link]
         .collisions
@@ -398,7 +430,11 @@ fn add_joints(
         let limits = joint.limits.map(|mut limits| {
             if joint.kind == JointKind::Prismatic && loaded_stop(joint) {
                 let past = if joint.spring_reference < 0.0 { 1 } else { 0 };
-                limits[past] += if past == 1 { LOADED_STOP_BACKSTOP } else { -LOADED_STOP_BACKSTOP };
+                limits[past] += if past == 1 {
+                    LOADED_STOP_BACKSTOP
+                } else {
+                    -LOADED_STOP_BACKSTOP
+                };
             }
             limits
         });
@@ -432,7 +468,8 @@ fn add_joints(
 fn loaded_stop(joint: &crate::description::Joint) -> bool {
     let [lo, hi] = joint.limits.unwrap_or([-1.0, 1.0]);
     joint.spring_stiffness > 0.0
-        && ((hi == 0.0 && joint.spring_reference < 0.0) || (lo == 0.0 && joint.spring_reference > 0.0))
+        && ((hi == 0.0 && joint.spring_reference < 0.0)
+            || (lo == 0.0 && joint.spring_reference > 0.0))
 }
 
 /// Springs, damping and dry friction of the joints; returns the springs that
@@ -463,7 +500,8 @@ fn tune_joints(
                 .set_spring(axis, joint.spring_stiffness, joint.spring_reference);
             let (reference, stop) = (joint.spring_reference, joint.limits.unwrap_or_default());
             let loaded = joint.kind == JointKind::Prismatic && loaded_stop(joint);
-            if loaded || (stop[1] == 0.0 && reference > 0.0) || (stop[0] == 0.0 && reference < 0.0) {
+            if loaded || (stop[1] == 0.0 && reference > 0.0) || (stop[0] == 0.0 && reference < 0.0)
+            {
                 preloads.push(Preload {
                     joint: *handle,
                     axis,

@@ -3,8 +3,8 @@
 //! tick at which the half made it; one that happened at another moment says
 //! when itself. Times in seconds or nanoseconds are the half's virtual time.
 
-use sweepersim_error::Error;
 use super::{HostCost, RaySample};
+use sweepersim_error::Error;
 
 /// How far the MCU's clock is ahead of the half's, in simulator ticks, given
 /// the AP and MCU tick of the instant the link opened; unknown before that.
@@ -30,30 +30,69 @@ pub(crate) enum Report {
     /// A console line that marks progress, shown again by itself.
     Milestone(String),
     /// A status line of the MCU's console.
-    McuConsole { text: String, at: Option<u64> },
-    McuReset { source: &'static str, ticks: u64, count: u64, at: Option<u64> },
-    McuReadyAfterReset { ticks: u64, inactive: u64 },
+    McuConsole {
+        text: String,
+        at: Option<u64>,
+    },
+    McuReset {
+        source: &'static str,
+        ticks: u64,
+        count: u64,
+        at: Option<u64>,
+    },
+    McuReadyAfterReset {
+        ticks: u64,
+        inactive: u64,
+    },
     /// The share of time each panel lamp's pin is high, at an MCU tick.
-    Panel { pct: [Option<f64>; 4], mcu_ticks: u64 },
-    Lamp { pct: f64, mcu_ticks: u64, at: Option<u64> },
+    Panel {
+        pct: [Option<f64>; 4],
+        mcu_ticks: u64,
+    },
+    Lamp {
+        pct: f64,
+        mcu_ticks: u64,
+        at: Option<u64>,
+    },
     /// `[MCU tick, channel, a, b]`, the channels of [`super::Tap`].
-    McuEvents { rows: Vec<[u64; 4]>, epochs: Option<(u64, u64)> },
+    McuEvents {
+        rows: Vec<[u64; 4]>,
+        epochs: Option<(u64, u64)>,
+    },
     /// `[MCU tick, channel, a, b]`, the channels of [`super::LinuxTap`].
     LinuxEvents(Vec<[u64; 4]>),
     /// The scanner's turntable as it stands at `at` seconds.
-    Scanner { at: f64, change: Scanner },
+    Scanner {
+        at: f64,
+        change: Scanner,
+    },
     /// The newest ray of every bearing since the last one.
     Scan(Vec<RaySample>),
     /// Sensor values that changed, at an MCU tick.
-    Sense { mcu_ticks: u64, values: Vec<(std::sync::Arc<str>, f64)>, at: Option<u64> },
+    Sense {
+        mcu_ticks: u64,
+        values: Vec<(std::sync::Arc<str>, f64)>,
+        at: Option<u64>,
+    },
     /// Where the robot is, and the rays taken since the last pose.
-    Pose { pose: [f64; 3], rays: u64 },
+    Pose {
+        pose: [f64; 3],
+        rays: u64,
+    },
     /// A fault or a hand has changed something.
-    Disturbance { record: String, at_ns: u64 },
+    Disturbance {
+        record: String,
+        at_ns: u64,
+    },
     /// The scheduled Start/Clean press.
-    CleanPressed { at: f64, outcome: Result<Pressed, String> },
+    CleanPressed {
+        at: f64,
+        outcome: Result<Pressed, String>,
+    },
     StartUnresolved,
-    ServicesUp { at: f64 },
+    ServicesUp {
+        at: f64,
+    },
     /// Where the run stands; paced by the wall clock.
     Progress(Box<Progress>),
     Maps(Box<Maps>),
@@ -65,29 +104,63 @@ pub(crate) enum Report {
     Notice(String),
     /// The motion processor's chip says something about itself.
     McuNotice(String),
-    ScannerTotals { sent: u64, skipped: u64, rays: u64 },
+    ScannerTotals {
+        sent: u64,
+        skipped: u64,
+        rays: u64,
+    },
     ExploreOk,
     ExploreUnresolved(Option<String>),
-    CpuTotals { irq: u64, svc: u64, virtual_s: f64, wall_s: f64 },
+    CpuTotals {
+        irq: u64,
+        svc: u64,
+        virtual_s: f64,
+        wall_s: f64,
+    },
     LinkTotals(LinkTotals),
     ClockTotals(Clocks),
     Worker(Box<HostCost>),
-    Coupling { slices: u64, with_ap_bytes: u64, caught_up: u64, ap_waited_s: f64, mcu_host_s: f64 },
+    Coupling {
+        slices: u64,
+        with_ap_bytes: u64,
+        caught_up: u64,
+        ap_waited_s: f64,
+        mcu_host_s: f64,
+    },
 
     // The answers to the commands of a run.
-    Key { key: char, acknowledged: bool },
-    Uart0Queued { count: usize },
+    Key {
+        key: char,
+        acknowledged: bool,
+    },
+    Uart0Queued {
+        count: usize,
+    },
     Uart0Drained,
     /// A command that cannot be done.
-    Refused { why: String },
+    Refused {
+        why: String,
+    },
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Scanner {
-    Data { on: bool, rpm: f64 },
-    MotorOn { drive: f64 },
-    MotorOff { rpm: f64 },
-    Speed { rpm: f64, drive: f64, sent: u64, skipped: u64 },
+    Data {
+        on: bool,
+        rpm: f64,
+    },
+    MotorOn {
+        drive: f64,
+    },
+    MotorOff {
+        rpm: f64,
+    },
+    Speed {
+        rpm: f64,
+        drive: f64,
+        sent: u64,
+        skipped: u64,
+    },
 }
 
 /// The panel keys as they read after a press.

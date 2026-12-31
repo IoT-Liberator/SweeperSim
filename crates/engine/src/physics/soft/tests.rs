@@ -8,7 +8,11 @@ const SAMPLE: &str = r#"<soft>
 #[test]
 fn one_kilogram_calibration_hardening_and_damping_are_passive() {
     let specs = parse(SAMPLE).unwrap();
-    for (spec, nz, depth) in [(&specs[0], 0., 0.036), (&specs[0], -1., 0.055), (&specs[1], 0., 0.006)] {
+    for (spec, nz, depth) in [
+        (&specs[0], 0., 0.036),
+        (&specs[0], -1., 0.055),
+        (&specs[1], 0., 0.006),
+    ] {
         let at = |d: f64, v: f64| {
             let (f, u) = spec.elastic(d, d * spec.retained(), nz);
             (spec.damped(f, v, 1.), u)
@@ -39,7 +43,11 @@ fn local_set_survives_a_minute_foam_recovers_and_stops_at_wood() {
         b.press(left, Vector::NEG_X, 2. * peak);
         let d = b.measured().dent;
         assert!(d > 0.9 * peak && d <= peak);
-        assert!(b.nodes.iter().filter(|n| n.rest.x > 0.).all(|n| n.depth == 0.));
+        assert!(b
+            .nodes
+            .iter()
+            .filter(|n| n.rest.x > 0.)
+            .all(|n| n.depth == 0.));
         for _ in 0..4000 {
             b.relax();
         }
@@ -142,7 +150,10 @@ fn refused(xml: &str, expected: &[&str]) {
     let error = load(&path).err();
     std::fs::remove_file(&path).unwrap();
     let error = error.unwrap_or_else(|| panic!("accepted {xml}"));
-    assert!(error.to_string().contains(&*path.display().to_string()), "{error}");
+    assert!(
+        error.to_string().contains(&*path.display().to_string()),
+        "{error}"
+    );
     for word in expected {
         assert!(error.to_string().contains(word), "{error} lacks {word}");
     }
@@ -153,7 +164,8 @@ fn a_named_soft_file_must_exist_and_declare_a_body() {
     let path = std::env::temp_dir().join(format!("absent-soft-{}.xml", std::process::id()));
     let error = load(&path).err().unwrap();
     assert!(
-        error.to_string().contains(&*path.display().to_string()) && error.to_string().contains("<soft>"),
+        error.to_string().contains(&*path.display().to_string())
+            && error.to_string().contains("<soft>"),
         "{error}"
     );
     refused("<soft/>", &["<soft>"]);
@@ -163,12 +175,17 @@ fn a_named_soft_file_must_exist_and_declare_a_body() {
 #[test]
 fn each_material_attribute_rejects_nonphysical_and_nonfinite_values_at_load() {
     for (kind, names) in [
-        ("sack", "sink rim_sink damping recovery mass pull retained friction"),
+        (
+            "sack",
+            "sink rim_sink damping recovery mass pull retained friction",
+        ),
         ("upholstery", "sink thickness damping recovery friction"),
     ] {
         for name in names.split_whitespace() {
             for value in ["NaN", "inf", "-inf", "0", "-1", "1e-300", "1e300"] {
-                let xml = format!(r#"<soft><{kind} center="0 0 .25" size="1 1 .64" {name}="{value}"/></soft>"#);
+                let xml = format!(
+                    r#"<soft><{kind} center="0 0 .25" size="1 1 .64" {name}="{value}"/></soft>"#
+                );
                 refused(&xml, &[kind, name]);
             }
         }
@@ -191,7 +208,10 @@ fn all_dimensions_and_coordinates_are_bounded_but_poses_can_be_signed() {
             refused(&xml, &["sack", name]);
         }
     }
-    assert!(parse(r#"<soft><sack center="-1 0 -.1" size="1 1 .6" floor="-.3" yaw="-1"/></soft>"#).is_ok());
+    assert!(
+        parse(r#"<soft><sack center="-1 0 -.1" size="1 1 .6" floor="-.3" yaw="-1"/></soft>"#)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -236,12 +256,16 @@ fn soft_rest_envelopes_may_touch_but_not_overlap_or_contain_one_another() {
 #[test]
 fn scene_paths_and_shapes_are_unambiguous() {
     use crate::scene::geometry_files::GroundSpec;
-    let (grid, s) = GroundSpec::split("lidar 1 1 1 0 0 0 . soft=two%20bodies.xml mesh=box").unwrap();
+    let (grid, s) =
+        GroundSpec::split("lidar 1 1 1 0 0 0 . soft=two%20bodies.xml mesh=box").unwrap();
     assert_eq!(grid, "lidar 1 1 1 0 0 0 .");
     assert_eq!(
         s.resolved(Path::new("/r")).words().unwrap(),
-        if cfg!(windows) { " mesh=/r%5Cbox soft=/r%5Ctwo%20bodies.xml" }
-        else { " mesh=/r/box soft=/r/two%20bodies.xml" }
+        if cfg!(windows) {
+            " mesh=/r%5Cbox soft=/r%5Ctwo%20bodies.xml"
+        } else {
+            " mesh=/r/box soft=/r/two%20bodies.xml"
+        }
     );
     assert!(GroundSpec::split("lidar 1 1 1 0 0 0 . soft=a soft=b").is_err());
     for v in [
@@ -254,12 +278,24 @@ fn scene_paths_and_shapes_are_unambiguous() {
         assert!(parse(&SAMPLE.replace("<sack ", &format!("<sack {v} "))).is_err());
     }
     assert!(parse(&SAMPLE.replace("<upholstery ", "<upholstery thickness=\"0.001\" ")).is_err());
-    let many = SAMPLE.replace("<soft>", "").replace("</soft>", "").repeat(6);
+    let many = SAMPLE
+        .replace("<soft>", "")
+        .replace("</soft>", "")
+        .repeat(6);
     assert!(parse(&format!("<soft>{many}</soft>")).is_err());
     for s in parse(SAMPLE).unwrap() {
         let skin = Skin::rest(&s);
-        assert_eq!(skin.faces.len(), if s.kind() == 1 { SACK_FACES } else { BOX_FACES });
-        assert!(s.overlaps(s.pose.translation.x, s.pose.translation.y, 0., [0.015, 0.08], 0.1765));
+        assert_eq!(
+            skin.faces.len(),
+            if s.kind() == 1 { SACK_FACES } else { BOX_FACES }
+        );
+        assert!(s.overlaps(
+            s.pose.translation.x,
+            s.pose.translation.y,
+            0.,
+            [0.015, 0.08],
+            0.1765
+        ));
         assert!(!s.overlaps(-2., -2., 0., [0.015, 0.08], 0.1765));
     }
 }

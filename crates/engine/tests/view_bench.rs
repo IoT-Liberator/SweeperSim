@@ -94,11 +94,7 @@ impl Bench {
         assert_eq!(
             // SAFETY: a live handle, and `collect` gets the vector it expects.
             unsafe {
-                sweepersim_native_view_bench_csv_v1(
-                    self.0,
-                    collect,
-                    ptr::addr_of_mut!(text).cast(),
-                )
+                sweepersim_native_view_bench_csv_v1(self.0, collect, ptr::addr_of_mut!(text).cast())
             },
             0
         );
@@ -175,5 +171,8 @@ fn a_mirrored_ray_keeps_its_path() {
     let scan = b.update(2, 0., &[mirrored]);
     // SAFETY: `beams` holds the one ray, borrowed until the next scan.
     let kept = unsafe { *scan.beams };
-    assert_eq!((kept.turns, kept.path, kept.z), (1, mirrored.path, mirrored.z));
+    assert_eq!(
+        (kept.turns, kept.path, kept.z),
+        (1, mirrored.path, mirrored.z)
+    );
 }

@@ -4,28 +4,28 @@
 //! same Session contract as `sweepersim run`.
 
 use super::super::options::duration_ns;
-use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
-use sweepersim_engine::session::Removable;
 use super::artifact::{self, valid_id, Artifact, KINDS};
-use super::fail::{invalid, Answer, Fail};
-use super::resources::{RESOURCES, TEMPLATE};
-use super::workspace::{TempDir, Workspace};
-use super::process::{path_text, Process, Scrub};
 use super::assert::{self, EVENT_KINDS};
+use super::fail::{invalid, Answer, Fail};
+use super::process::{path_text, Process, Scrub};
+use super::render;
+use super::resources::{RESOURCES, TEMPLATE};
+use super::worker::CHUNK_MS;
+use super::workspace::{TempDir, Workspace};
 use crate::record::{self, Record, Sample, COLUMNS};
 use crate::scene::Scene;
-use super::render;
-use super::worker::CHUNK_MS;
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
+use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
+use sweepersim_engine::session::Removable;
 
+mod artifacts;
 mod batch;
+mod conditions;
+mod reading;
+mod replay_child;
 mod sessions;
 mod stepping;
-mod artifacts;
-mod reading;
-mod conditions;
-mod replay_child;
 use conditions::*;
 use replay_child::*;
 
@@ -146,13 +146,33 @@ fn envelope(live: &Live) -> Value {
 }
 
 fn state_of(name: &str) -> &'static str {
-    ["created", "paused", "running", "stopped"].into_iter().find(|s| *s == name).unwrap_or("failed")
+    ["created", "paused", "running", "stopped"]
+        .into_iter()
+        .find(|s| *s == name)
+        .unwrap_or("failed")
 }
 
 fn error_fail(error: &Value, scrub: &Scrub) -> Fail {
-    const CODES: [&str; 6] = ["invalid_state", "invalid_argument", "unsupported", "firmware_error", "limit_exceeded", "backend_failure"];
-    let code = CODES.into_iter().find(|c| error["code"] == *c).unwrap_or("backend_failure");
-    let fail = Fail::new(code, scrub.error(error["message"].as_str().unwrap_or("Backend operation failed.")));
+    const CODES: [&str; 6] = [
+        "invalid_state",
+        "invalid_argument",
+        "unsupported",
+        "firmware_error",
+        "limit_exceeded",
+        "backend_failure",
+    ];
+    let code = CODES
+        .into_iter()
+        .find(|c| error["code"] == *c)
+        .unwrap_or("backend_failure");
+    let fail = Fail::new(
+        code,
+        scrub.error(
+            error["message"]
+                .as_str()
+                .unwrap_or("Backend operation failed."),
+        ),
+    );
     match code {
         "firmware_error" => fail.hint(
             "The library was rejected or returned an error. A firmware library exports sweepersim_firmware (sweepersim://abi/sweepersim_firmware.h), a register library sweepersim_register_library_v1_* (sweepersim://abi/sweepersim_registers.h). The message says what went wrong.",
@@ -164,7 +184,10 @@ fn error_fail(error: &Value, scrub: &Scrub) -> Fail {
 impl Adapter {
     pub fn launch(args: &[String]) -> Result<Self, &'static str> {
         const USAGE: &str = "mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--processor SLOT=library:FILE]... [--workspace DIR [--allow-code]] [--unicorn-library FILE --shim-dir DIR [--unicorn-worker FILE]] [--hang-timeout-s N] [--own-mcu-image FILE]...";
-        let mut options = Options { hang: 10, ..Options::default() };
+        let mut options = Options {
+            hang: 10,
+            ..Options::default()
+        };
         let mut robots = Vec::new();
         let mut args = args.iter();
         while let Some(key) = args.next() {
@@ -174,7 +197,11 @@ impl Adapter {
             }
             let value = args.next().filter(|v| !v.is_empty()).ok_or(USAGE)?.clone();
             if key == "--own-mcu-image" {
-                let path = PathBuf::from(value).canonicalize().ok().filter(|p| p.is_file()).ok_or("--own-mcu-image is not a file")?;
+                let path = PathBuf::from(value)
+                    .canonicalize()
+                    .ok()
+                    .filter(|p| p.is_file())
+                    .ok_or("--own-mcu-image is not a file")?;
                 options.own_mcu_images.push(path);
                 continue;
             }
@@ -183,7 +210,10 @@ impl Adapter {
                 continue;
             }
             if key == "--processor" {
-                let (slot, file) = value.split_once("=library:").filter(|(slot, _)| valid_id(slot)).ok_or(USAGE)?;
+                let (slot, file) = value
+                    .split_once("=library:")
+                    .filter(|(slot, _)| valid_id(slot))
+                    .ok_or(USAGE)?;
                 if options.libraries.iter().any(|(given, _)| given == slot) {
                     return Err("a processor is given twice");
                 }
@@ -196,7 +226,11 @@ impl Adapter {
                 "--shim-dir" => &mut options.shim,
                 "--unicorn-worker" => &mut options.worker,
                 "--hang-timeout-s" => {
-                    options.hang = value.parse().ok().filter(|v| (1..=600).contains(v)).ok_or(USAGE)?;
+                    options.hang = value
+                        .parse()
+                        .ok()
+                        .filter(|v| (1..=600).contains(v))
+                        .ok_or(USAGE)?;
                     continue;
                 }
                 _ => return Err(USAGE),
@@ -215,19 +249,32 @@ impl Adapter {
         for value in robots {
             let model = if sweepersim_robot_catalog::by_name(&value).is_some() {
                 let facts = robot_facts(&value).map_err(|_| "a built-in robot failed to load")?;
-                Model { facts, source: value, builtin: true }
+                Model {
+                    facts,
+                    source: value,
+                    builtin: true,
+                }
             } else {
                 let path = PathBuf::from(&value)
                     .canonicalize()
                     .ok()
                     .filter(|p| p.is_file())
-                    .ok_or(concat!("--robot takes ", sweepersim_robot_catalog::id_list!(), " or a robot description file"))?;
+                    .ok_or(concat!(
+                        "--robot takes ",
+                        sweepersim_robot_catalog::id_list!(),
+                        " or a robot description file"
+                    ))?;
                 let source = path_text(&path);
-                let facts = robot_facts(&source).map_err(|_| "the robot description file does not load")?;
+                let facts =
+                    robot_facts(&source).map_err(|_| "the robot description file does not load")?;
                 if sweepersim_robot_catalog::by_name(&facts.id).is_some() {
                     return Err("a robot file must not carry the name of a built-in model");
                 }
-                Model { facts, source, builtin: false }
+                Model {
+                    facts,
+                    source,
+                    builtin: false,
+                }
             };
             if models.iter().any(|m| m.facts.id == model.facts.id) {
                 return Err("the same robot is named twice");
@@ -237,8 +284,15 @@ impl Adapter {
         let workspace = Workspace::new(options.workspace.as_deref())?;
         let mut artifacts = BTreeMap::new();
         let beside = |name: &str| {
-            let file = format!("{}{name}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
-            std::env::current_exe().ok().map(|e| e.with_file_name(file)).filter(|p| p.is_file())
+            let file = format!(
+                "{}{name}{}",
+                std::env::consts::DLL_PREFIX,
+                std::env::consts::DLL_SUFFIX
+            );
+            std::env::current_exe()
+                .ok()
+                .map(|e| e.with_file_name(file))
+                .filter(|p| p.is_file())
         };
         for id in SWEEPS.into_iter().chain([DEMO]) {
             if let Some(path) = beside(id) {
@@ -259,14 +313,38 @@ impl Adapter {
                 .ok()
                 .filter(|p| p.is_file())
                 .ok_or("registered assets unavailable. Check the trusted libraries")?;
-            let artifact = Artifact { kind: "firmware_library", path, kernel: None, tree: None, initrd: None, origin: "owner" };
+            let artifact = Artifact {
+                kind: "firmware_library",
+                path,
+                kernel: None,
+                tree: None,
+                initrd: None,
+                origin: "owner",
+            };
             artifacts.insert(format!("owner_{slot}"), artifact);
         }
         for (i, path) in options.own_mcu_images.iter().enumerate() {
-            let id = if i == 0 { "owner_mcu_image".to_owned() } else { format!("owner_mcu_image{}", i + 1) };
-            artifacts.insert(id, Artifact { kind: "mcu_image", path: path.clone(), kernel: None, tree: None, initrd: None, origin: "owner" });
+            let id = if i == 0 {
+                "owner_mcu_image".to_owned()
+            } else {
+                format!("owner_mcu_image{}", i + 1)
+            };
+            artifacts.insert(
+                id,
+                Artifact {
+                    kind: "mcu_image",
+                    path: path.clone(),
+                    kernel: None,
+                    tree: None,
+                    initrd: None,
+                    origin: "owner",
+                },
+            );
         }
-        let scenes = Scene::builtins().into_iter().map(|s| (s.id.clone(), Arc::new(s))).collect();
+        let scenes = Scene::builtins()
+            .into_iter()
+            .map(|s| (s.id.clone(), Arc::new(s)))
+            .collect();
         Ok(Self {
             models,
             options,
@@ -311,14 +389,20 @@ impl Adapter {
             "firmware_template" => self.template(args),
             "scene_register" => self.register_scene(args),
             "resource_read" => self.resource_read(args),
-            _ => Err(Fail::new("unsupported", "Operation is unsupported by this profile.")),
+            _ => Err(Fail::new(
+                "unsupported",
+                "Operation is unsupported by this profile.",
+            )),
         }
     }
 
     fn session_start(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
         let live = self.idle(args)?;
         if live.state != "created" {
-            return Err(Fail::new("invalid_state", "Operation is unavailable in this state.").hint("The session has already started."));
+            return Err(
+                Fail::new("invalid_state", "Operation is unavailable in this state.")
+                    .hint("The session has already started."),
+            );
         }
         self.exchange(json!({"op":"start"}), tick)?;
         Ok(envelope(self.current.as_ref().expect("open")))
@@ -351,12 +435,23 @@ impl Adapter {
     fn input_send(&mut self, args: &Value) -> Answer<Value> {
         let live = self.idle(args)?;
         let (board, scene) = (live.board, live.recipe.scene.clone());
-        let now = self.current.as_ref().map_or(0, |l| l.record.t_ns / 1_000_000);
+        let now = self
+            .current
+            .as_ref()
+            .map_or(0, |l| l.record.t_ns / 1_000_000);
         let at = args["at_ms"].as_u64();
         if at.is_some_and(|at| at < now) {
-            return Err(invalid(format!("at_ms is in the past: virtual time is {now} ms.")));
+            return Err(invalid(format!(
+                "at_ms is in the past: virtual time is {now} ms."
+            )));
         }
-        let input = build_input(args, &["session", "generation", "kind"], board, &scene, &self.facts())?;
+        let input = build_input(
+            args,
+            &["session", "generation", "kind"],
+            board,
+            &scene,
+            &self.facts(),
+        )?;
         let ticket = self.send_input(input)?;
         let mut reply = envelope(self.current.as_ref().expect("open"));
         reply["ticket"] = json!(ticket);
@@ -368,19 +463,30 @@ impl Adapter {
     fn robot_state(&mut self, args: &Value) -> Answer<Value> {
         let live = self.live(args)?;
         if live.state == "created" {
-            return Err(Fail::new("invalid_state", "Operation is unavailable in this state.").hint("Call session_start first."));
+            return Err(
+                Fail::new("invalid_state", "Operation is unavailable in this state.")
+                    .hint("Call session_start first."),
+            );
         }
         let mut reply = envelope(live);
         let truth = &live.record.observation["truth"];
-        let pose = [truth["position_m"][0].as_f64(), truth["position_m"][1].as_f64(), truth["rpy_rad"][2].as_f64()];
+        let pose = [
+            truth["position_m"][0].as_f64(),
+            truth["position_m"][1].as_f64(),
+            truth["rpy_rad"][2].as_f64(),
+        ];
         if let [Some(x), Some(y), Some(yaw)] = pose {
-            let asked = args["layers"].as_array().is_none_or(|l| l.iter().any(|v| v == "truth"));
+            let asked = args["layers"]
+                .as_array()
+                .is_none_or(|l| l.iter().any(|v| v == "truth"));
             if let Some(dock) = live.record.dock_error([x, y, yaw]).filter(|_| asked) {
                 reply["dock"] = dock;
             }
         }
         for layer in LAYERS {
-            let wanted = args["layers"].as_array().is_none_or(|l| l.iter().any(|v| v == layer));
+            let wanted = args["layers"]
+                .as_array()
+                .is_none_or(|l| l.iter().any(|v| v == layer));
             // Only a session with a link has that layer at all.
             if wanted && (layer != "link" || !live.record.observation[layer].is_null()) {
                 reply[layer] = live.record.observation[layer].clone();
@@ -391,7 +497,12 @@ impl Adapter {
 
     fn session_reset(&mut self, args: &Value) -> Answer<Value> {
         let live = self.live(args)?;
-        let (token, generation, recipe, started) = (live.token.clone(), live.generation + 1, live.recipe.clone(), live.state != "created");
+        let (token, generation, recipe, started) = (
+            live.token.clone(),
+            live.generation + 1,
+            live.recipe.clone(),
+            live.state != "created",
+        );
         let mut recipe = recipe;
         let previous = self.retire().map(|(old, id)| {
             // Flash survives a reset; a session that crashed keeps what it began with.
@@ -433,12 +544,17 @@ impl Adapter {
 /// given out; only what is said here about it.
 fn describe(model: &Model) -> Value {
     let f = &model.facts;
-    let lidar = f.lidar.map(|(bins, range, hz)| json!({"bins":bins,"range_m":range,"turns_per_s":hz}));
+    let lidar = f
+        .lidar
+        .map(|(bins, range, hz)| json!({"bins":bins,"range_m":range,"turns_per_s":hz}));
     let mut entry = json!({"id":f.id,"firmware_libraries":true,"board_sessions":f.board,
         "processors":if f.direct { 1 } else { 2 },
         "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors.len(),"charging":f.charging});
     if !f.commands.is_empty() {
-        let commands = f.commands.iter().map(|c| json!({"id":c.id,"title":c.title.text()}));
+        let commands = f
+            .commands
+            .iter()
+            .map(|c| json!({"id":c.id,"title":c.title.text()}));
         entry["commands"] = commands.collect();
     }
     if model.builtin {
@@ -454,15 +570,26 @@ fn describe(model: &Model) -> Value {
 
 /// What a direct-AP robot's session does not provide.
 fn not_modelled(f: &RobotFacts) -> Vec<&'static str> {
-    let mut list = vec!["floor receiver ADC codes", "wall sensor ADC code", "scanner motor control", "brushes and fan in the physics",
-        "processor link (one processor)", "board sessions", "magnetometer", "breakpoints"];
+    let mut list = vec![
+        "floor receiver ADC codes",
+        "wall sensor ADC code",
+        "scanner motor control",
+        "brushes and fan in the physics",
+        "processor link (one processor)",
+        "board sessions",
+        "magnetometer",
+        "breakpoints",
+    ];
     for (missing, what) in [
         (!f.battery, "battery"),
         (!f.charging, "charger and charging station"),
         (!f.dock_ir, "dock infrared"),
         (!f.wheel_currents, "wheel motor currents"),
         (!f.fan_tach, "fan tachometer"),
-        (!f.removable_parts.contains(&Removable::DustBin), "dust bin switch"),
+        (
+            !f.removable_parts.contains(&Removable::DustBin),
+            "dust bin switch",
+        ),
         (!f.cap_switch, "turret cap switch in the physics"),
         (f.lidar.is_none(), "lidar"),
     ] {
@@ -479,8 +606,11 @@ fn no_code() -> Fail {
 }
 
 fn dead(error: Option<&Value>) -> Fail {
-    let mut fail = Fail::new("invalid_state", "The session's firmware has failed; it cannot run further.")
-        .hint("Its recording is still readable. session_reset loads the current build again.");
+    let mut fail = Fail::new(
+        "invalid_state",
+        "The session's firmware has failed; it cannot run further.",
+    )
+    .hint("Its recording is still readable. session_reset loads the current build again.");
     if let Some(error) = error {
         fail = fail.details(json!({"failure":error}));
     }
@@ -532,6 +662,9 @@ mod tests {
             .lines()
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
             .collect();
-        assert_eq!(packaged, SWEEPS.into_iter().chain([DEMO]).collect::<Vec<_>>());
+        assert_eq!(
+            packaged,
+            SWEEPS.into_iter().chain([DEMO]).collect::<Vec<_>>()
+        );
     }
 }

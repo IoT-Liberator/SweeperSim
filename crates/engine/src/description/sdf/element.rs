@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Walking a description's XML: every error names the element by its path
 //! from the model, such as `joint drive_left/axis/limit/effort`.
-use sweepersim_error::Error;
 use super::*;
+use sweepersim_error::Error;
 
 #[derive(Clone)]
 pub(super) struct Element<'a, 'input> {
@@ -49,13 +49,21 @@ impl<'a, 'input> Element<'a, 'input> {
             .filter(move |n| {
                 n.is_element() && n.tag_name().namespace().is_none() && n.tag_name().name() == tag
             })
-            .map(move |n| self.at(n, &format!("{tag} {}", n.attribute("name").unwrap_or_default())))
+            .map(move |n| {
+                self.at(
+                    n,
+                    &format!("{tag} {}", n.attribute("name").unwrap_or_default()),
+                )
+            })
     }
 
     pub(super) fn named(&self, tag: &'static str, name: &str) -> Result<Self, Error> {
-        self.all(tag)
-            .find(|e| e.name() == name)
-            .ok_or_else(|| Error::damaged(format!("{}: missing", self.at(self.node, &format!("{tag} {name}")).path)))
+        self.all(tag).find(|e| e.name() == name).ok_or_else(|| {
+            Error::damaged(format!(
+                "{}: missing",
+                self.at(self.node, &format!("{tag} {name}")).path
+            ))
+        })
     }
 
     /// Follow a `/`-separated path of unnamed SDF children.
@@ -67,7 +75,12 @@ impl<'a, 'input> Element<'a, 'input> {
             });
             here = match next {
                 Some(node) => here.at(node, tag),
-                None => return Err(Error::damaged(format!("{}: missing", here.at(here.node, tag).path))),
+                None => {
+                    return Err(Error::damaged(format!(
+                        "{}: missing",
+                        here.at(here.node, tag).path
+                    )))
+                }
             };
         }
         Ok(here)
@@ -79,7 +92,9 @@ impl<'a, 'input> Element<'a, 'input> {
         self.node
             .children()
             .find(|n| {
-                n.is_element() && n.tag_name().namespace() == Some(SIM) && n.tag_name().name() == tag
+                n.is_element()
+                    && n.tag_name().namespace() == Some(SIM)
+                    && n.tag_name().name() == tag
             })
             .map(|n| self.at(n, &label))
             .ok_or_else(|| Error::damaged(format!("{}: missing", self.at(self.node, &label).path)))
@@ -91,7 +106,12 @@ impl<'a, 'input> Element<'a, 'input> {
             Some(hex) => u64::from_str_radix(hex, 16),
             None => text.parse(),
         }
-        .map_err(|_| Error::damaged(format!("{}: expected a whole number or 0x and hex digits", self.path)))
+        .map_err(|_| {
+            Error::damaged(format!(
+                "{}: expected a whole number or 0x and hex digits",
+                self.path
+            ))
+        })
     }
 
     pub(super) fn number(&self) -> Result<f64, Error> {
@@ -111,7 +131,10 @@ impl<'a, 'input> Element<'a, 'input> {
         match self.node.text().map(str::trim) {
             Some("true") => Ok(true),
             Some("false") => Ok(false),
-            _ => Err(Error::damaged(format!("{}: expected true or false", self.path))),
+            _ => Err(Error::damaged(format!(
+                "{}: expected true or false",
+                self.path
+            ))),
         }
     }
 
@@ -139,7 +162,11 @@ impl<'a, 'input> Element<'a, 'input> {
     /// Exactly `N` numbers separated by white space.
     pub(super) fn numbers<const N: usize>(&self) -> Result<[f64; N], Error> {
         let mut values = [0.0; N];
-        let mut words = self.node.text().unwrap_or_default().split_ascii_whitespace();
+        let mut words = self
+            .node
+            .text()
+            .unwrap_or_default()
+            .split_ascii_whitespace();
         for value in &mut values {
             *value = words
                 .next()
@@ -148,7 +175,10 @@ impl<'a, 'input> Element<'a, 'input> {
                 .ok_or_else(|| Error::damaged(format!("{}: expected {N} numbers", self.path)))?;
         }
         match words.next() {
-            Some(_) => Err(Error::damaged(format!("{}: expected {N} numbers", self.path))),
+            Some(_) => Err(Error::damaged(format!(
+                "{}: expected {N} numbers",
+                self.path
+            ))),
             None => Ok(values),
         }
     }
@@ -162,13 +192,27 @@ impl<'a, 'input> Element<'a, 'input> {
             return Ok([0.0; 6]);
         };
         if let Some(frame) = pose.node.attribute("relative_to").filter(|f| !f.is_empty()) {
-            return Err(Error::damaged(format!("{}: relative_to {frame:?} is not supported", pose.path)));
+            return Err(Error::damaged(format!(
+                "{}: relative_to {frame:?} is not supported",
+                pose.path
+            )));
         }
-        if pose.node.attribute("degrees").is_some_and(|d| d.trim() == "true") {
-            return Err(Error::damaged(format!("{}: degrees are not supported", pose.path)));
+        if pose
+            .node
+            .attribute("degrees")
+            .is_some_and(|d| d.trim() == "true")
+        {
+            return Err(Error::damaged(format!(
+                "{}: degrees are not supported",
+                pose.path
+            )));
         }
         let mut values = [0.0; 6];
-        let mut words = pose.node.text().unwrap_or_default().split_ascii_whitespace();
+        let mut words = pose
+            .node
+            .text()
+            .unwrap_or_default()
+            .split_ascii_whitespace();
         for value in &mut values {
             *value = words
                 .next()
@@ -177,7 +221,10 @@ impl<'a, 'input> Element<'a, 'input> {
                 .ok_or_else(|| Error::damaged(format!("{}: expected six numbers", pose.path)))?;
         }
         match words.next() {
-            Some(_) => Err(Error::damaged(format!("{}: expected six numbers", pose.path))),
+            Some(_) => Err(Error::damaged(format!(
+                "{}: expected six numbers",
+                pose.path
+            ))),
             None => Ok(values),
         }
     }
@@ -187,26 +234,54 @@ impl<'a, 'input> Element<'a, 'input> {
 /// most once, with no attribute or child element it does not define, so that
 /// a misspelling is an error and not something left out.
 pub(super) fn declaration<'a, 'input>(
-    model: &Element<'a, 'input>, tag: &str, attributes: &[&str], child: Option<(&str, &[&str])>,
+    model: &Element<'a, 'input>,
+    tag: &str,
+    attributes: &[&str],
+    child: Option<(&str, &[&str])>,
 ) -> Result<Option<Element<'a, 'input>>, Error> {
-    fn check(e: &Element, attributes: &[&str], child: Option<(&str, &[&str])>) -> Result<(), Error> {
-        if let Some(a) = e.node.attributes().iter().find(|a| !attributes.contains(&a.name())) {
-            return Err(Error::damaged(format!("{}: unknown attribute {}", e.path, a.name())));
+    fn check(
+        e: &Element,
+        attributes: &[&str],
+        child: Option<(&str, &[&str])>,
+    ) -> Result<(), Error> {
+        if let Some(a) = e
+            .node
+            .attributes()
+            .iter()
+            .find(|a| !attributes.contains(&a.name()))
+        {
+            return Err(Error::damaged(format!(
+                "{}: unknown attribute {}",
+                e.path,
+                a.name()
+            )));
         }
         for item in e.elements() {
             match child {
-                Some((name, allowed)) if item.tag() == name && item.node.tag_name().namespace() == Some(SIM) => {
+                Some((name, allowed))
+                    if item.tag() == name && item.node.tag_name().namespace() == Some(SIM) =>
+                {
                     check(&item, allowed, None)?;
                 }
-                _ => return Err(Error::damaged(format!("{}: unknown element {}", e.path, item.tag()))),
+                _ => {
+                    return Err(Error::damaged(format!(
+                        "{}: unknown element {}",
+                        e.path,
+                        item.tag()
+                    )))
+                }
             }
         }
         Ok(())
     }
-    let mut found = model.node.children()
+    let mut found = model
+        .node
+        .children()
         .filter(|n| n.tag_name().namespace() == Some(SIM) && n.tag_name().name() == tag)
         .map(|n| model.at(n, &format!("sim:{tag}")));
-    let Some(first) = found.next() else { return Ok(None) };
+    let Some(first) = found.next() else {
+        return Ok(None);
+    };
     if found.next().is_some() {
         return Err(Error::damaged(format!("{}: given twice", first.path)));
     }

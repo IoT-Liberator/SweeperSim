@@ -3,13 +3,13 @@
 //! the MCU's report of an interval the other, and what the Linux half asks of
 //! whatever stands in the MCU's place.
 
-use sweepersim_error::Error;
 use crate::{
     library_runner::names::Published,
     physics::disturbances::Disturbance,
     processor::{Inspect, Inspected},
     sensors::lidar::Table,
 };
+use sweepersim_error::Error;
 
 pub(crate) use crate::sensors::lidar::Ray as RaySample;
 

@@ -7,8 +7,9 @@
 //! its wake-up channel and (for the host) its child process, so any number
 //! can coexist in one process.
 
-use sweepersim_error::Error;
-use crate::layout::{state, HeaderInit, Layout, LayoutError, Profile, Region, ABI_MAJOR, ABI_MINOR};
+use crate::layout::{
+    state, HeaderInit, Layout, LayoutError, Profile, Region, ABI_MAJOR, ABI_MINOR,
+};
 use crate::proto::{caps, op, status, Envelope, Payload};
 use crate::ring::{Consumer, Drainer, Event, Producer, Pusher};
 use crate::shm::{self, Mapping};
@@ -21,6 +22,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use sweepersim_error::Error;
 
 /// How long a waiting host sleeps between checks that its worker lives.
 const LIVENESS: Duration = Duration::from_millis(20);
@@ -173,7 +175,11 @@ fn require_capabilities(available: u64, required: u64) -> Result<(), IpcError> {
     .into_iter()
     .filter_map(|(bit, name)| (missing & bit != 0).then_some(name))
     .collect::<Vec<_>>();
-    let detail = if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) };
+    let detail = if names.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", names.join(", "))
+    };
     Err(IpcError::Protocol(format!(
         "worker capabilities {available:#x} lack {missing:#x}{detail}. Rebuild the emulator worker with the host"
     )))
@@ -252,7 +258,13 @@ impl Host {
         let unlink = || {
             let _ = shm::unlink(&cname);
         };
-        let init = HeaderInit { session_id, host_pid: pid, host_caps: opts.host_caps, profile: opts.profile, layout };
+        let init = HeaderInit {
+            session_id,
+            host_pid: pid,
+            host_caps: opts.host_caps,
+            profile: opts.profile,
+            layout,
+        };
         // SAFETY: a new, zeroed, page-aligned mapping of `len` bytes, whose name no other process
         // has been given yet.
         let region = match unsafe { Region::initialize(map.as_ptr(), map.len(), &init) } {
@@ -280,13 +292,20 @@ impl Host {
             .args(&opts.args)
             .stdin(Stdio::piped())
             // The host's stdout is the run log: the worker never writes there.
-            .stdout(if cfg!(unix) && opts.wake == WakeKind::Pipe { Stdio::piped() } else { Stdio::null() })
+            .stdout(if cfg!(unix) && opts.wake == WakeKind::Pipe {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stderr(Stdio::inherit());
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(e) => {
                 unlink();
-                return Err(IpcError::Io(format!("cannot start {}: {e}", opts.program.display())));
+                return Err(IpcError::Io(format!(
+                    "cannot start {}: {e}",
+                    opts.program.display()
+                )));
             }
         };
         let stdin = child.stdin.take();
@@ -363,7 +382,10 @@ impl Host {
                 state::FAILED => return Err(IpcError::Refused(self.region.startup_error())),
                 _ => {}
             }
-            let Some(left) = timeout.checked_sub(start.elapsed()).filter(|left| !left.is_zero()) else {
+            let Some(left) = timeout
+                .checked_sub(start.elapsed())
+                .filter(|left| !left.is_zero())
+            else {
                 return Err(IpcError::Timeout("attach to its shared memory"));
             };
             self.wait_host_bell(seen, Some(left))?;
@@ -401,7 +423,9 @@ impl Host {
     /// One line, once per stalled command, never a kill: a worker stopped
     /// in a debugger or starved by the system may still answer.
     fn report_stall(&mut self) {
-        let Some((seq, opcode)) = self.open else { return };
+        let Some((seq, opcode)) = self.open else {
+            return;
+        };
         let waited = self.posted.elapsed();
         if self.stall_reported || waited < self.stall_report {
             return;
@@ -435,7 +459,9 @@ impl Host {
         loop {
             match self.child.try_wait() {
                 Ok(Some(status)) => return status.to_string(),
-                Ok(None) if start.elapsed() < patience => std::thread::sleep(Duration::from_millis(2)),
+                Ok(None) if start.elapsed() < patience => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
                 _ => {
                     let _ = self.child.kill();
                     return match self.child.wait() {
@@ -489,21 +515,29 @@ impl Host {
     /// end its run at a guest's reset.
     pub fn ram_words(&self) -> RamWords {
         // The RAM is page aligned and whole pages long.
-        RamWords { _map: self.map.clone(), first: self.region.ram().cast(), words: self.region.ram_len() / 8 }
+        RamWords {
+            _map: self.map.clone(),
+            first: self.region.ram().cast(),
+            words: self.region.ram_len() / 8,
+        }
     }
 
     /// Copy `bytes` into guest RAM at `offset`, as after a reset, when
     /// [`RamWords`] may be reading it; false if they do not fit.
     #[must_use]
     pub fn load(&mut self, offset: usize, bytes: &[u8]) -> bool {
-        assert!(self.open.is_none(), "guest RAM written while a command runs");
+        assert!(
+            self.open.is_none(),
+            "guest RAM written while a command runs"
+        );
         let len = self.region.ram_len();
         if offset.checked_add(bytes.len()).is_none_or(|end| end > len) {
             return false;
         }
         // SAFETY: the RAM is page-aligned, mapped and `len / 8` words long, and
         // whoever else reads it meanwhile does so atomically, as words.
-        let words = unsafe { std::slice::from_raw_parts(self.region.ram().cast::<AtomicU64>(), len / 8) };
+        let words =
+            unsafe { std::slice::from_raw_parts(self.region.ram().cast::<AtomicU64>(), len / 8) };
         let (mut at, mut rest) = (offset, bytes);
         while !rest.is_empty() {
             let (word, skip) = (&words[at / 8], at % 8);
@@ -517,9 +551,15 @@ impl Host {
     }
 
     pub fn ram_mut(&mut self) -> &mut [u8] {
-        assert!(self.open.is_none(), "guest RAM written while a command runs");
+        assert!(
+            self.open.is_none(),
+            "guest RAM written while a command runs"
+        );
         // A `RamWords` reads this memory from another thread.
-        assert!(Arc::get_mut(&mut self.map).is_some(), "guest RAM written while its words are held");
+        assert!(
+            Arc::get_mut(&mut self.map).is_some(),
+            "guest RAM written while its words are held"
+        );
         // SAFETY: as in `ram`; `&mut self` and the check above leave no other reference or
         // `RamWords`.
         unsafe { std::slice::from_raw_parts_mut(self.region.ram(), self.region.ram_len()) }
@@ -570,14 +610,19 @@ impl Host {
         self.open = Some((self.seq, env.opcode));
         self.posted = Instant::now();
         self.stall_reported = false;
-        self.region.mailbox().worker_bell.publish(self.seq, &self.channel);
+        self.region
+            .mailbox()
+            .worker_bell
+            .publish(self.seq, &self.channel);
         Ok(self.seq)
     }
 
     /// For a quantum sent with `NOTIFY_DECISION`: the published decision, or
     /// `None` if the reply came without one (an error before execution).
     pub fn wait_decision(&mut self) -> Result<Option<u32>, IpcError> {
-        let (seq, _) = self.open.ok_or_else(|| IpcError::Protocol("no command outstanding".into()))?;
+        let (seq, _) = self
+            .open
+            .ok_or_else(|| IpcError::Protocol("no command outstanding".into()))?;
         loop {
             let seen = self.region.mailbox().host_bell.value();
             let mailbox = self.region.mailbox();
@@ -602,7 +647,9 @@ impl Host {
     }
 
     fn wait_reply_within(&mut self, limit: Option<Duration>) -> Result<&Envelope, IpcError> {
-        let (seq, opcode) = self.open.ok_or_else(|| IpcError::Protocol("no command outstanding".into()))?;
+        let (seq, opcode) = self
+            .open
+            .ok_or_else(|| IpcError::Protocol("no command outstanding".into()))?;
         let start = Instant::now();
         loop {
             let seen = self.region.mailbox().host_bell.value();
@@ -610,7 +657,10 @@ impl Host {
                 break;
             }
             let left = match limit {
-                Some(limit) => match limit.checked_sub(start.elapsed()).filter(|left| !left.is_zero()) {
+                Some(limit) => match limit
+                    .checked_sub(start.elapsed())
+                    .filter(|left| !left.is_zero())
+                {
                     Some(left) => Some(left),
                     None => return Err(IpcError::Timeout("reply")),
                 },
@@ -644,15 +694,24 @@ impl Host {
     /// `DRAIN` until none is left, and each `DRAIN` must publish exactly the
     /// events by which it shrank the backlog, or the worker is broken and
     /// this stops instead of asking for ever. Returns the `DRAIN`s needed.
-    pub fn collect_tx(&mut self, mut waiting: u64, mut each: impl FnMut(Event)) -> Result<u64, IpcError> {
-        let corrupt = |e: crate::ring::RingError| IpcError::Protocol(format!("worker-to-host ring: {e}"));
+    pub fn collect_tx(
+        &mut self,
+        mut waiting: u64,
+        mut each: impl FnMut(Event),
+    ) -> Result<u64, IpcError> {
+        let corrupt =
+            |e: crate::ring::RingError| IpcError::Protocol(format!("worker-to-host ring: {e}"));
         self.tx.drain(&mut each).map_err(corrupt)?;
         let mut drains = 0;
         while waiting > 0 {
             drains += 1;
             let reply = self.call_empty(op::DRAIN)?;
             if reply.status != status::OK {
-                return Err(IpcError::Protocol(format!("DRAIN: {}: {}", status::name(reply.status), reply.text())));
+                return Err(IpcError::Protocol(format!(
+                    "DRAIN: {}: {}",
+                    status::name(reply.status),
+                    reply.text()
+                )));
             }
             let left = reply.get::<crate::proto::DrainReply>().waiting;
             let moved = self.tx.drain(&mut each).map_err(corrupt)? as u64;
@@ -693,7 +752,10 @@ impl Host {
             result = self.send_empty(op::SHUTDOWN).and_then(|_| {
                 match self.wait_reply_within(Some(Duration::from_secs(1)))?.status {
                     status::OK => Ok(()),
-                    code => Err(IpcError::Protocol(format!("SHUTDOWN: {}", status::name(code)))),
+                    code => Err(IpcError::Protocol(format!(
+                        "SHUTDOWN: {}",
+                        status::name(code)
+                    ))),
                 }
             });
         }
@@ -703,10 +765,16 @@ impl Host {
         let status = loop {
             match self.child.try_wait() {
                 Ok(Some(status)) => break status.to_string(),
-                Ok(None) if start.elapsed() < Duration::from_secs(2) => std::thread::sleep(Duration::from_millis(5)),
+                Ok(None) if start.elapsed() < Duration::from_secs(2) => {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
                 _ => {
                     let _ = self.child.kill();
-                    break self.child.wait().map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
+                    break self
+                        .child
+                        .wait()
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|e| e.to_string());
                 }
             }
         };
@@ -730,7 +798,9 @@ pub struct Decider<'a> {
 
 impl Decider<'_> {
     pub fn decide(&self, kind: u32) {
-        self.mailbox.decision.store(u64::from(self.seq) << 32 | u64::from(kind), Release);
+        self.mailbox
+            .decision
+            .store(u64::from(self.seq) << 32 | u64::from(kind), Release);
         self.mailbox.host_bell.bump(self.channel);
     }
 }
@@ -750,20 +820,31 @@ pub struct WorkerArgs {
 impl WorkerArgs {
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, Error> {
         let mut args = args.into_iter();
-        let (mut shm, mut session, mut wake, mut spin) = (None, None, WakeKind::Pipe, Duration::from_micros(20));
+        let (mut shm, mut session, mut wake, mut spin) =
+            (None, None, WakeKind::Pipe, Duration::from_micros(20));
         let mut rest = Vec::new();
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--shm" => shm = Some(args.next().ok_or_else(|| Error::fault("--shm NAME"))?),
                 "--session" => {
                     let text = args.next().ok_or_else(|| Error::fault("--session HEX"))?;
-                    session = Some(u64::from_str_radix(&text, 16).map_err(|_| Error::fault("--session HEX"))?);
+                    session = Some(
+                        u64::from_str_radix(&text, 16)
+                            .map_err(|_| Error::fault("--session HEX"))?,
+                    );
                 }
                 "--wake" => {
-                    wake = args.next().as_deref().and_then(WakeKind::parse).ok_or_else(|| Error::fault("--wake address|pipe"))?;
+                    wake = args
+                        .next()
+                        .as_deref()
+                        .and_then(WakeKind::parse)
+                        .ok_or_else(|| Error::fault("--wake address|pipe"))?;
                 }
                 "--spin-us" => {
-                    let micros = args.next().and_then(|v| v.parse().ok()).ok_or_else(|| Error::fault("--spin-us N"))?;
+                    let micros = args
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or_else(|| Error::fault("--spin-us N"))?;
                     spin = Duration::from_micros(micros);
                 }
                 _ => rest.push(arg),
@@ -805,7 +886,8 @@ impl Worker {
         accept: impl FnOnce(&crate::layout::Profile) -> Result<(), Error>,
     ) -> Result<Self, IpcError> {
         let name = CString::new(args.shm.clone()).map_err(|e| IpcError::Io(e.to_string()))?;
-        let map = Mapping::open(&name).map_err(|e| IpcError::Io(format!("shm_open {}: {e}", args.shm)))?;
+        let map = Mapping::open(&name)
+            .map_err(|e| IpcError::Io(format!("shm_open {}: {e}", args.shm)))?;
         // SAFETY: `map` is moved into the `Worker` and outlives the region and its ends.
         let region = unsafe { Region::open(map.as_ptr(), map.len()) }?;
         #[cfg(windows)]
@@ -814,7 +896,8 @@ impl Worker {
         let channel = match args.wake {
             WakeKind::Address => Channel::Address,
             WakeKind::Pipe => Channel::Pipe(
-                crate::wake::pipe::Pipe::new(0, 1).map_err(|e| IpcError::Io(format!("stdio pipes: {e}")))?,
+                crate::wake::pipe::Pipe::new(0, 1)
+                    .map_err(|e| IpcError::Io(format!("stdio pipes: {e}")))?,
             ),
         };
         let header = region.header();
@@ -824,11 +907,19 @@ impl Worker {
         };
         if header.session_id != args.session {
             return Err(refuse(
-                LayoutError::Session { expected: args.session, found: header.session_id }.to_string(),
+                LayoutError::Session {
+                    expected: args.session,
+                    found: header.session_id,
+                }
+                .to_string(),
             ));
         }
         if let Err(why) = accept(&header.profile) {
-            return Err(refuse(format!("profile {} ({}): {why}", header.profile.id, header.profile.name())));
+            return Err(refuse(format!(
+                "profile {} ({}): {why}",
+                header.profile.id,
+                header.profile.name()
+            )));
         }
         // A fresh segment has posted no command. The handled sequence starts
         // at that value before READY: read after it, a command the host
@@ -836,7 +927,9 @@ impl Worker {
         // sides would wait for each other for ever.
         let mailbox = region.mailbox();
         if mailbox.worker_bell.value() != 0 || mailbox.reply_seq.load(Acquire) != 0 {
-            return Err(refuse("the mailbox is not fresh: commands were posted before this worker attached".into()));
+            return Err(refuse(
+                "the mailbox is not fresh: commands were posted before this worker attached".into(),
+            ));
         }
         // SAFETY: `_map`, the `Worker`'s last field, outlives both ring ends.
         let (tx, rx) = match unsafe { (region.tx_ring().producer(), region.rx_ring().consumer()) } {
@@ -884,7 +977,11 @@ impl Worker {
     /// Both ring ends and a handle that publishes the current command's
     /// decision, for code that runs a quantum.
     pub fn split(&mut self) -> (Pusher<'_>, Drainer<'_>, Decider<'_>) {
-        let decider = Decider { mailbox: self.region.mailbox(), channel: &self.channel, seq: self.seq };
+        let decider = Decider {
+            mailbox: self.region.mailbox(),
+            channel: &self.channel,
+            seq: self.seq,
+        };
         (Pusher(&mut self.tx), Drainer(&mut self.rx), decider)
     }
 
@@ -901,7 +998,10 @@ impl Worker {
     /// Every command must be answered, once, before the next is taken.
     pub fn next(&mut self) -> Result<&Envelope, IpcError> {
         if self.awaiting {
-            return Err(IpcError::Protocol(format!("command seq {} was never answered", self.seq)));
+            return Err(IpcError::Protocol(format!(
+                "command seq {} was never answered",
+                self.seq
+            )));
         }
         loop {
             let latest = self.region.mailbox().worker_bell.value();
@@ -920,7 +1020,12 @@ impl Worker {
                 self.awaiting = true;
                 return Ok(&self.command);
             }
-            match self.region.mailbox().worker_bell.wait(self.seq, self.spin, Some(Duration::from_secs(1)), &self.channel) {
+            match self.region.mailbox().worker_bell.wait(
+                self.seq,
+                self.spin,
+                Some(Duration::from_secs(1)),
+                &self.channel,
+            ) {
                 Wait::Changed(_) | Wait::TimedOut => {}
                 Wait::PeerGone => return Err(IpcError::HostGone),
             }
@@ -929,7 +1034,12 @@ impl Worker {
 
     /// Publish the decision of the current quantum and go on without waiting.
     pub fn decide(&self, kind: u32) {
-        Decider { mailbox: self.region.mailbox(), channel: &self.channel, seq: self.seq }.decide(kind);
+        Decider {
+            mailbox: self.region.mailbox(),
+            channel: &self.channel,
+            seq: self.seq,
+        }
+        .decide(kind);
     }
 
     /// Answer the current command. A second answer is refused without
@@ -952,7 +1062,10 @@ impl Worker {
 
     fn send_reply(&mut self, status: u32, mut env: Envelope) -> Result<(), IpcError> {
         if !std::mem::take(&mut self.awaiting) {
-            return Err(IpcError::Protocol(format!("command seq {} was already answered", self.seq)));
+            return Err(IpcError::Protocol(format!(
+                "command seq {} was already answered",
+                self.seq
+            )));
         }
         env.seq = self.seq;
         // The command's own generation, so that a STALE_GENERATION answer
@@ -969,7 +1082,10 @@ impl Worker {
 
     /// Mark the segment as left behind on purpose (after `SHUTDOWN`).
     pub fn mark_exited(&self) {
-        self.region.header().worker_state.store(state::EXITED, Release);
+        self.region
+            .header()
+            .worker_state
+            .store(state::EXITED, Release);
     }
 }
 
@@ -981,7 +1097,9 @@ mod tests {
     fn capability_mismatch_names_the_missing_features() {
         let required = caps::REGS_READ | caps::POINTS | caps::POWER_EVENTS;
         require_capabilities(required | caps::REINIT, required).unwrap();
-        let why = require_capabilities(0x1f, required).unwrap_err().to_string();
+        let why = require_capabilities(0x1f, required)
+            .unwrap_err()
+            .to_string();
         assert!(why.contains("POWER_EVENTS, POINTS"), "{why}");
         assert!(why.contains("Rebuild the emulator worker"), "{why}");
         assert!(!why.contains("REGS_READ"), "{why}");
@@ -998,11 +1116,23 @@ mod tests {
         profile.ram_size = 1 << 20;
         let layout = Layout::plan(profile.ram_size, 64, 64).unwrap();
         let map = Mapping::create(&cname, layout.total_size as usize).unwrap();
-        let init = HeaderInit { session_id: 0x5e55, host_pid: std::process::id(), host_caps: 0, profile, layout };
+        let init = HeaderInit {
+            session_id: 0x5e55,
+            host_pid: std::process::id(),
+            host_caps: 0,
+            profile,
+            layout,
+        };
         // SAFETY: a new, zeroed, page-aligned mapping; only the caller of this helper learns its
         // name.
         let region = unsafe { Region::initialize(map.as_ptr(), map.len(), &init) }.unwrap();
-        let args = WorkerArgs { shm: name, session: 0x5e55, wake: WakeKind::Address, spin: Duration::ZERO, rest: Vec::new() };
+        let args = WorkerArgs {
+            shm: name,
+            session: 0x5e55,
+            wake: WakeKind::Address,
+            spin: Duration::ZERO,
+            rest: Vec::new(),
+        };
         (map, region, args)
     }
 
@@ -1037,10 +1167,17 @@ mod tests {
         assert_eq!(region.mailbox().reply_seq.load(Acquire), 1);
         // SAFETY: the slot is in the mapping, and this thread alone writes it.
         let published = unsafe { std::ptr::read_volatile(region.reply()) };
-        assert!(matches!(worker.reply_empty(status::BAD_REQUEST), Err(IpcError::Protocol(_))));
+        assert!(matches!(
+            worker.reply_empty(status::BAD_REQUEST),
+            Err(IpcError::Protocol(_))
+        ));
         // SAFETY: the slot is in the mapping, and this thread alone writes it.
         let after = unsafe { std::ptr::read_volatile(region.reply()) };
-        assert_eq!((after.status, after.seq), (published.status, published.seq), "the second answer wrote nothing");
+        assert_eq!(
+            (after.status, after.seq),
+            (published.status, published.seq),
+            "the second answer wrote nothing"
+        );
         post(&region, 2, op::READ_REGS);
         worker.next().unwrap();
         // Taking another command before answering this one is refused.
@@ -1063,8 +1200,19 @@ mod tests {
     #[test]
     fn worker_arguments() {
         let args = WorkerArgs::parse(
-            ["--shm", "/swsw.1.2", "--unicorn-library", "x", "--session", "00ff", "--wake", "address", "--spin-us", "7"]
-                .map(String::from),
+            [
+                "--shm",
+                "/swsw.1.2",
+                "--unicorn-library",
+                "x",
+                "--session",
+                "00ff",
+                "--wake",
+                "address",
+                "--spin-us",
+                "7",
+            ]
+            .map(String::from),
         )
         .unwrap();
         assert_eq!(args.shm, "/swsw.1.2");

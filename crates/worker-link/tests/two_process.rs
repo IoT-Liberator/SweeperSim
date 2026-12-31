@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Host and worker in two real processes: the worker is `ipc-test-worker`.
 
+use std::time::{Duration, Instant};
 use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind};
 use sweepersim_worker_link::proto::{op, path, status, DrainReply};
 use sweepersim_worker_link::{Event, Host, IpcError, Profile};
-use std::time::{Duration, Instant};
 
 mod test_protocol;
 use test_protocol::*;
@@ -12,7 +12,15 @@ use test_protocol::*;
 fn profile() -> Profile {
     let mut name = [0u8; 32];
     name[..4].copy_from_slice(b"test");
-    Profile { id: TEST_PROFILE, _reserved: 0, name, ram_base: 0, ram_size: 1 << 20, mmio_base: 0, mmio_size: 0 }
+    Profile {
+        id: TEST_PROFILE,
+        _reserved: 0,
+        name,
+        ram_base: 0,
+        ram_size: 1 << 20,
+        mmio_base: 0,
+        mmio_size: 0,
+    }
 }
 
 fn options(wake: WakeKind) -> SpawnOptions {
@@ -34,7 +42,9 @@ fn alive(pid: u32) -> bool {
     // SAFETY: the handle is checked for null, used and closed here.
     unsafe {
         let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-        if handle.is_null() { return false; }
+        if handle.is_null() {
+            return false;
+        }
         let running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
         CloseHandle(handle);
         running
@@ -104,7 +114,10 @@ fn round_trips(wake: WakeKind, count: usize, pace: Option<Duration>) -> Vec<Dura
 #[test]
 fn round_trips_are_answered_in_order_over_both_channels() {
     for wake in [WakeKind::Pipe, WakeKind::Address] {
-        for (label, pace) in [("back to back", None), ("paced 500 us", Some(Duration::from_micros(500)))] {
+        for (label, pace) in [
+            ("back to back", None),
+            ("paced 500 us", Some(Duration::from_micros(500))),
+        ] {
             let count = if pace.is_some() { 4_000 } else { 20_000 };
             let times = round_trips(wake, count, pace);
             let mean = times.iter().sum::<Duration>() / times.len() as u32;
@@ -130,7 +143,15 @@ fn a_full_ring_loses_and_duplicates_nothing_in_either_direction() {
         host.set_generation(1);
 
         // Worker to host: 10,000 events through 64 slots.
-        let reply = host.call(PRODUCE, &Words { a: 10_000, b: 1_000 }).unwrap();
+        let reply = host
+            .call(
+                PRODUCE,
+                &Words {
+                    a: 10_000,
+                    b: 1_000,
+                },
+            )
+            .unwrap();
         let mut waiting = reply.get::<DrainReply>().waiting;
         assert_eq!(waiting, 10_000 - 64, "the worker kept what did not fit");
         let mut received = Vec::new();
@@ -139,11 +160,18 @@ fn a_full_ring_loses_and_duplicates_nothing_in_either_direction() {
             if waiting == 0 {
                 break;
             }
-            waiting = host.call_empty(op::DRAIN).unwrap().get::<DrainReply>().waiting;
+            waiting = host
+                .call_empty(op::DRAIN)
+                .unwrap()
+                .get::<DrainReply>()
+                .waiting;
         }
         assert_eq!(received.len(), 10_000);
         for (n, event) in received.iter().enumerate() {
-            assert_eq!(*event, Event::uart_tx(1_000 + n as u64, (n % 5) as u8, n as u8));
+            assert_eq!(
+                *event,
+                Event::uart_tx(1_000 + n as u64, (n % 5) as u8, n as u8)
+            );
         }
 
         // Host to worker: what does not fit stays with the host until the
@@ -158,7 +186,11 @@ fn a_full_ring_loses_and_duplicates_nothing_in_either_direction() {
             theirs = host.call_empty(CONSUME).unwrap().get();
             batches += 1;
         }
-        assert_eq!((theirs.a, theirs.b), (10_000, sum), "count and order checksum");
+        assert_eq!(
+            (theirs.a, theirs.b),
+            (10_000, sum),
+            "count and order checksum"
+        );
         assert_eq!(batches, 10_000usize.div_ceil(64));
         host.shutdown().unwrap();
     }
@@ -167,33 +199,65 @@ fn a_full_ring_loses_and_duplicates_nothing_in_either_direction() {
 #[test]
 fn decisions_arrive_before_the_reply_and_ram_is_shared() {
     let mut host = spawn(WakeKind::Pipe);
-    host.send(DECIDE, &Words { a: u64::from(path::SLICE), b: 0 }).unwrap();
+    host.send(
+        DECIDE,
+        &Words {
+            a: u64::from(path::SLICE),
+            b: 0,
+        },
+    )
+    .unwrap();
     let began = Instant::now();
     assert_eq!(host.wait_decision().unwrap(), Some(path::SLICE));
-    assert!(began.elapsed() < Duration::from_millis(5), "the decision does not wait for the reply");
+    assert!(
+        began.elapsed() < Duration::from_millis(5),
+        "the decision does not wait for the reply"
+    );
     assert_eq!(host.wait_reply().unwrap().status, status::OK);
 
     host.ram_mut()[4321] = 0x5a;
-    let words: Words = host.call(RAM_PATTERN, &Words { a: 4321, b: 0xa5 }).unwrap().get();
+    let words: Words = host
+        .call(RAM_PATTERN, &Words { a: 4321, b: 0xa5 })
+        .unwrap()
+        .get();
     assert_eq!((words.a, words.b), (0x5a, 1 << 20));
     assert_eq!(host.ram()[4321], 0xa5);
 
     // An opcode the worker does not know is answered, not fatal.
     assert_eq!(host.call_empty(0x0103).unwrap().status, status::UNSUPPORTED);
-    assert_eq!(host.call(ECHO, &Words { a: 1, b: 2 }).unwrap().get::<Words>().a, 2);
+    assert_eq!(
+        host.call(ECHO, &Words { a: 1, b: 2 })
+            .unwrap()
+            .get::<Words>()
+            .a,
+        2
+    );
     // A command of another generation is refused, and the refusal reaches
     // the host as such.
     host.set_generation(2);
-    assert_eq!(host.call(ECHO, &Words::default()).unwrap().status, status::STALE_GENERATION);
+    assert_eq!(
+        host.call(ECHO, &Words::default()).unwrap().status,
+        status::STALE_GENERATION
+    );
     host.set_generation(1);
-    assert_eq!(host.call(ECHO, &Words { a: 5, b: 0 }).unwrap().get::<Words>().a, 6);
-    assert_eq!(host.shutdown().unwrap(), std::process::ExitStatus::default().to_string());
+    assert_eq!(
+        host.call(ECHO, &Words { a: 5, b: 0 })
+            .unwrap()
+            .get::<Words>()
+            .a,
+        6
+    );
+    assert_eq!(
+        host.shutdown().unwrap(),
+        std::process::ExitStatus::default().to_string()
+    );
 }
 
 #[test]
 fn a_first_command_posted_before_the_worker_looks_is_answered() {
     let mut opts = options(WakeKind::Pipe);
-    opts.args.extend(["--sleep-after-attach-ms".into(), "300".into()]);
+    opts.args
+        .extend(["--sleep-after-attach-ms".into(), "300".into()]);
     let mut host = Host::spawn(&opts).unwrap();
     host.set_generation(1);
     // Posted while the worker still sleeps after READY.
@@ -209,7 +273,10 @@ fn a_second_reply_to_one_command_is_refused_by_the_worker() {
     assert_eq!(host.call_empty(DOUBLE_REPLY).unwrap().get::<Words>().a, 1);
     // The worker went on (it exits 3 if its endpoint accepted the second
     // reply), and the next command gets its own, untouched reply.
-    let reply = host.call(ECHO, &Words { a: 9, b: 3 }).unwrap().get::<Words>();
+    let reply = host
+        .call(ECHO, &Words { a: 9, b: 3 })
+        .unwrap()
+        .get::<Words>();
     assert_eq!((reply.a, reply.b), (10, 3));
     assert!(alive(pid));
     host.shutdown().unwrap();
@@ -243,9 +310,15 @@ fn small_rings(wake: WakeKind) -> Host {
 #[test]
 fn collecting_through_a_full_ring_takes_every_event_once() {
     let mut host = small_rings(WakeKind::Pipe);
-    let waiting = host.call(PRODUCE, &Words { a: 1000, b: 0 }).unwrap().get::<DrainReply>().waiting;
+    let waiting = host
+        .call(PRODUCE, &Words { a: 1000, b: 0 })
+        .unwrap()
+        .get::<DrainReply>()
+        .waiting;
     let mut seen = Vec::new();
-    let drains = host.collect_tx(waiting, |event| seen.push(event.tick)).unwrap();
+    let drains = host
+        .collect_tx(waiting, |event| seen.push(event.tick))
+        .unwrap();
     assert_eq!(seen, (0..1000).collect::<Vec<u64>>());
     assert_eq!(drains, (1000 - 64u64).div_ceil(64));
     host.shutdown().unwrap();
@@ -254,7 +327,11 @@ fn collecting_through_a_full_ring_takes_every_event_once() {
 #[test]
 fn a_corrupt_tail_is_reported_not_taken_for_a_full_ring() {
     let mut host = small_rings(WakeKind::Pipe);
-    let waiting = host.call(PRODUCE, &Words { a: 100, b: 0 }).unwrap().get::<DrainReply>().waiting;
+    let waiting = host
+        .call(PRODUCE, &Words { a: 100, b: 0 })
+        .unwrap()
+        .get::<DrainReply>()
+        .waiting;
     assert_eq!(waiting, 36);
     host.tx().drain(|_| {}).unwrap();
     assert_eq!(host.call_empty(CORRUPT_TAIL).unwrap().status, status::OK);
@@ -271,8 +348,15 @@ fn a_corrupt_tail_is_reported_not_taken_for_a_full_ring() {
 #[test]
 fn a_drain_that_does_not_shrink_the_backlog_stops_the_host() {
     let mut host = small_rings(WakeKind::Pipe);
-    let waiting = host.call(PRODUCE, &Words { a: 100, b: 0 }).unwrap().get::<DrainReply>().waiting;
-    assert_eq!(host.call_empty(LIE_ABOUT_BACKLOG).unwrap().status, status::OK);
+    let waiting = host
+        .call(PRODUCE, &Words { a: 100, b: 0 })
+        .unwrap()
+        .get::<DrainReply>()
+        .waiting;
+    assert_eq!(
+        host.call_empty(LIE_ABOUT_BACKLOG).unwrap().status,
+        status::OK
+    );
     match host.collect_tx(waiting, |_| {}) {
         Err(IpcError::Protocol(why)) => assert!(why.contains("left 36 of the 36"), "{why}"),
         other => panic!("{other:?}"),
@@ -282,7 +366,15 @@ fn a_drain_that_does_not_shrink_the_backlog_stops_the_host() {
 #[test]
 fn after_the_sequence_wraps_an_old_decision_does_not_match_a_new_command() {
     let mut host = spawn(WakeKind::Pipe);
-    let first = host.send(DECIDE, &Words { a: u64::from(path::SLICE), b: 0 }).unwrap();
+    let first = host
+        .send(
+            DECIDE,
+            &Words {
+                a: u64::from(path::SLICE),
+                b: 0,
+            },
+        )
+        .unwrap();
     assert_eq!(first, 1);
     assert_eq!(host.wait_decision().unwrap(), Some(path::SLICE));
     host.wait_reply().unwrap();
@@ -316,7 +408,11 @@ fn a_worker_that_never_attaches_times_out_and_is_ended() {
     let began = Instant::now();
     assert!(matches!(Host::spawn(&opts), Err(IpcError::Timeout(_))));
     // Not answering SHUTDOWN, not reading stdin: killed after two seconds.
-    assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+    assert!(
+        began.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        began.elapsed()
+    );
 }
 
 #[test]
@@ -349,7 +445,12 @@ fn a_stalled_worker_is_reported_once_and_not_killed() {
     assert!(matches!(host.wait_reply(), Err(IpcError::WorkerExited(_))));
     let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
     assert_eq!(text.lines().count(), 1, "{text}");
-    assert!(text.starts_with(&format!("emulator worker pid {pid} has not answered opcode 0x7006 (seq ")), "{text}");
+    assert!(
+        text.starts_with(&format!(
+            "emulator worker pid {pid} has not answered opcode 0x7006 (seq "
+        )),
+        "{text}"
+    );
 }
 
 #[test]
@@ -367,7 +468,11 @@ fn a_hung_worker_is_ended_when_the_host_is_told_to_give_it_up() {
     });
     let begun = std::time::Instant::now();
     assert!(matches!(host.wait_reply(), Err(IpcError::WorkerExited(_))));
-    assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
+    assert!(
+        begun.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        begun.elapsed()
+    );
     assert!(!alive(pid));
 }
 
@@ -379,7 +484,11 @@ fn a_long_spin_does_not_hide_the_start_up_deadline() {
     opts.ready_timeout = Duration::from_millis(200);
     let began = Instant::now();
     assert!(matches!(Host::spawn(&opts), Err(IpcError::Timeout(_))));
-    assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+    assert!(
+        began.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        began.elapsed()
+    );
 }
 
 #[test]
@@ -392,7 +501,11 @@ fn a_long_spin_does_not_hide_the_shutdown_deadline() {
     let began = Instant::now();
     // SHUTDOWN is never answered: after its second the host closes stdin.
     assert!(matches!(host.shutdown(), Err(IpcError::Timeout(_))));
-    assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+    assert!(
+        began.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        began.elapsed()
+    );
     assert!(!alive(pid));
 }
 
@@ -413,14 +526,23 @@ fn a_killed_worker_is_reported_within_milliseconds() {
                 #[cfg(unix)]
                 assert!(status.contains("signal: 9"), "{status}");
                 #[cfg(windows)]
-                assert!(status.ends_with(": 9") || status.ends_with("0x9"), "{status}");
-            },
+                assert!(
+                    status.ends_with(": 9") || status.ends_with("0x9"),
+                    "{status}"
+                );
+            }
             other => panic!("{:?}", other.map(|_| ())),
         }
         let noticed = kill.join().unwrap().elapsed();
-        eprintln!("WORKER_KILLED wake={} noticed_after={noticed:?}", wake.as_str());
+        eprintln!(
+            "WORKER_KILLED wake={} noticed_after={noticed:?}",
+            wake.as_str()
+        );
         assert!(noticed < Duration::from_secs(1), "{noticed:?}");
-        assert!(matches!(host.call_empty(op::DRAIN), Err(IpcError::WorkerExited(_))));
+        assert!(matches!(
+            host.call_empty(op::DRAIN),
+            Err(IpcError::WorkerExited(_))
+        ));
     }
 }
 
@@ -445,7 +567,11 @@ fn host_process(extra: &[&str]) -> (std::process::Child, u32) {
         .spawn()
         .unwrap();
     let mut line = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(host.stdout.take().unwrap()), &mut line).unwrap();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(host.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
     (host, line.trim().parse().unwrap())
 }
 
@@ -504,7 +630,10 @@ fn ram_is_not_lent_for_writing_while_its_words_are_held() {
     assert!(lent.is_err(), "a writer and a reader on another thread");
     // A reset loads the guest anew while its words are read.
     assert!(host.load(3, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
-    let first: Vec<u8> = words[..2].iter().flat_map(|w| w.load(std::sync::atomic::Ordering::Relaxed).to_ne_bytes()).collect();
+    let first: Vec<u8> = words[..2]
+        .iter()
+        .flat_map(|w| w.load(std::sync::atomic::Ordering::Relaxed).to_ne_bytes())
+        .collect();
     assert_eq!(first[3..13], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     assert_eq!((first[2], first[13]), (0, 0));
     assert!(!host.load(words.len() * 8 - 1, &[0, 0]));

@@ -9,13 +9,13 @@
 //! output).
 
 use sweepersim_error::Error;
+mod mcp;
 mod options;
 mod record;
-mod scene;
-mod run;
 mod repeat;
 mod replay;
-mod mcp;
+mod run;
+mod scene;
 
 use std::process::ExitCode;
 
@@ -25,7 +25,10 @@ pub struct Exit {
 }
 
 pub fn exit(code: i32, message: impl Into<String>) -> Exit {
-    Exit { code, message: message.into() }
+    Exit {
+        code,
+        message: message.into(),
+    }
 }
 
 const RUN_USAGE: &str = concat!(
@@ -153,12 +156,16 @@ fn mesh_fault(robot: Option<&str>) -> Option<String> {
     if !description.is_file() {
         return None;
     }
-    sweepersim_engine::view::robot_model(&description, None).ok()?.fault
+    sweepersim_engine::view::robot_model(&description, None)
+        .ok()?
+        .fault
 }
 
 /// `SWEEPERSIM_ROBOT`, the robot of a command that names none.
 fn environment_robot() -> Option<String> {
-    std::env::var("SWEEPERSIM_ROBOT").ok().filter(|value| !value.is_empty())
+    std::env::var("SWEEPERSIM_ROBOT")
+        .ok()
+        .filter(|value| !value.is_empty())
 }
 
 fn capabilities(args: &[String]) -> Exit {
@@ -173,7 +180,10 @@ fn capabilities(args: &[String]) -> Exit {
         Ok(native) => native,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
-    let emulated = match emulated_capabilities(environment_robot().as_deref(), Some(options::START_PRESS_AT)) {
+    let emulated = match emulated_capabilities(
+        environment_robot().as_deref(),
+        Some(options::START_PRESS_AT),
+    ) {
         Ok(emulated) => emulated,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
@@ -181,7 +191,8 @@ fn capabilities(args: &[String]) -> Exit {
         Ok(model) => model.id,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
-    let backends: [(&str, Result<Capabilities, Error>); 2] = [("native", Ok(native)), ("emulated", emulated)];
+    let backends: [(&str, Result<Capabilities, Error>); 2] =
+        [("native", Ok(native)), ("emulated", emulated)];
     if json_output {
         for (name, caps) in &backends {
             let record = json::Object::new()
@@ -190,7 +201,9 @@ fn capabilities(args: &[String]) -> Exit {
                 .str("robot", &robot);
             let record = match caps {
                 Ok(caps) => record.raw("capabilities", &json::capabilities(caps)),
-                Err(why) => record.raw("capabilities", "null").str("why", &why.to_string()),
+                Err(why) => record
+                    .raw("capabilities", "null")
+                    .str("why", &why.to_string()),
             };
             println!("{}", record.finish());
         }
@@ -198,13 +211,26 @@ fn capabilities(args: &[String]) -> Exit {
     }
     use SessionOperation::*;
     let all = [
-        Start, RunUntil, Resume, Pause, Stop, Reset, SetPace, Step, Observation, Metrics, Events,
-        ConfigureTrace, Inject,
+        Start,
+        RunUntil,
+        Resume,
+        Pause,
+        Stop,
+        Reset,
+        SetPace,
+        Step,
+        Observation,
+        Metrics,
+        Events,
+        ConfigureTrace,
+        Inject,
     ];
     println!("robot: {robot} (SWEEPERSIM_ROBOT names another)");
     for (name, caps) in &backends {
         let names = |ops: &mut dyn Iterator<Item = &SessionOperation>| {
-            ops.map(|op| format!("{op:?}")).collect::<Vec<_>>().join(", ")
+            ops.map(|op| format!("{op:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         };
         println!("{name}:");
         let caps = match caps {
@@ -215,16 +241,36 @@ fn capabilities(args: &[String]) -> Exit {
             }
         };
         println!("  supported:   {}", names(&mut caps.operations.iter()));
-        println!("  unsupported: {}", names(&mut all.iter().filter(|op| !caps.operations.contains(op))));
+        println!(
+            "  unsupported: {}",
+            names(&mut all.iter().filter(|op| !caps.operations.contains(op)))
+        );
         println!("  deadlines:   {:?}", caps.deadlines);
-        println!("  inputs:      {:?}; buttons {:?}", caps.input_landing, caps.buttons);
-        let injectable: Vec<&str> =
-            caps.channels.iter().filter(|c| c.can_inject).map(|c| c.id.0.as_str()).collect();
+        println!(
+            "  inputs:      {:?}; buttons {:?}",
+            caps.input_landing, caps.buttons
+        );
+        let injectable: Vec<&str> = caps
+            .channels
+            .iter()
+            .filter(|c| c.can_inject)
+            .map(|c| c.id.0.as_str())
+            .collect();
         println!("  bus inputs:  {injectable:?}");
-        let steps = [("sync_boundary", caps.sync_step), ("native_tick", caps.native_tick)];
-        let steps: Vec<&str> = steps.iter().filter(|(_, on)| *on).map(|(n, _)| *n).collect();
+        let steps = [
+            ("sync_boundary", caps.sync_step),
+            ("native_tick", caps.native_tick),
+        ];
+        let steps: Vec<&str> = steps
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(n, _)| *n)
+            .collect();
         println!("  steps:       {steps:?}");
-        println!("  pace:        factors: {}; changes while running: {}", caps.pace_factors, caps.pace_while_running);
+        println!(
+            "  pace:        factors: {}; changes while running: {}",
+            caps.pace_factors, caps.pace_while_running
+        );
         println!("  event times: {:?}", caps.event_timing);
         let channels: Vec<&str> = caps.channels.iter().map(|c| c.id.0.as_str()).collect();
         println!("  channels:    {}", channels.join(", "));
@@ -250,9 +296,11 @@ fn dispatch(args: &[String]) -> Exit {
         Some("replay") => replay::run(&args[1..]),
         Some("mcp") => mcp::serve(&args[1..]),
         // Started by `mcp` only: one session in its own process.
-        Some("mcp-worker") => {
-            mcp::worker::end(if mcp::worker::serve() == ExitCode::SUCCESS { 0 } else { 3 })
-        }
+        Some("mcp-worker") => mcp::worker::end(if mcp::worker::serve() == ExitCode::SUCCESS {
+            0
+        } else {
+            3
+        }),
         Some("--help" | "-h" | "help") => {
             println!("{}", usage());
             exit(0, "success")
@@ -266,7 +314,11 @@ fn dispatch(args: &[String]) -> Exit {
 }
 
 fn main() -> ExitCode {
-    let Ok(args) = std::env::args_os().skip(1).map(|arg| arg.into_string()).collect::<Result<Vec<_>, _>>() else {
+    let Ok(args) = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    else {
         eprintln!("sweepersim: options must be UTF-8");
         return ExitCode::from(2);
     };

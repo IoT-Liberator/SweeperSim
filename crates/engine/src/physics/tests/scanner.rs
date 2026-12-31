@@ -13,14 +13,21 @@ fn observe_transfers_only_new_rays_in_scene_coordinates() {
         panic!("expected observation");
     };
     let pose = pose.unwrap();
-    assert!(pose.iter().zip(start).all(|(a, b)| (a - b).abs() < 1e-9), "{pose:?}");
+    assert!(
+        pose.iter().zip(start).all(|(a, b)| (a - b).abs() < 1e-9),
+        "{pose:?}"
+    );
     assert_eq!(rays.len(), 2);
     assert_eq!((rays[0].tick, rays[0].bin), (40_000, 0));
     assert_eq!((rays[1].tick, rays[1].bin), (80_000, 1));
     // The turntable 31 mm ahead of the axle; the settled chassis leans
     // forward by a few hundredths of a degree and rolls by less.
     let [x, y, _] = rays[0].origin;
-    assert!((x - 0.531).abs() < 1e-4 && (y - 0.5).abs() < 1e-6, "{:?}", rays[0].origin);
+    assert!(
+        (x - 0.531).abs() < 1e-4 && (y - 0.5).abs() < 1e-6,
+        "{:?}",
+        rays[0].origin
+    );
     let Reply::Observation { rays, .. } = worker.handle(Request::Observe(80_000)) else {
         panic!("expected observation");
     };
@@ -35,25 +42,49 @@ fn observe_transfers_only_new_rays_in_scene_coordinates() {
 #[test]
 fn the_table_sets_the_pace_of_the_next_observation() {
     let mut worker = Worker::new();
-    let table = |rpm| lidar::Table { driven: true, rpm, start: None };
+    let table = |rpm| lidar::Table {
+        driven: true,
+        rpm,
+        start: None,
+    };
     // Without a scene the request is harmless.
-    worker.handle(Request::SetTable { at: 0, table: table(300.0) });
+    worker.handle(Request::SetTable {
+        at: 0,
+        table: table(300.0),
+    });
     let scan = lidar::Lidar::new(1, 1, 1.0, ".", [0.5, 0.5, 0.0], 0, [0.0; 3]).unwrap();
     worker.handle(Request::LoadLidar(Box::new(scan)));
     let ticks = |worker: &mut Worker, to| {
-        let Reply::Observation { rays, .. } = worker.handle(Request::Observe(to)) else { panic!() };
+        let Reply::Observation { rays, .. } = worker.handle(Request::Observe(to)) else {
+            panic!()
+        };
         rays.iter().map(|r| (r.tick, r.bin)).collect::<Vec<_>>()
     };
-    worker.handle(Request::SetTable { at: 0, table: table(0.0) });
+    worker.handle(Request::SetTable {
+        at: 0,
+        table: table(0.0),
+    });
     assert!(ticks(&mut worker, 400_000).is_empty());
     // The speed counts from `at`, and what came before is flushed at
     // the old one.
-    worker.handle(Request::SetTable { at: 400_000, table: table(150.0) });
-    assert_eq!(ticks(&mut worker, 640_000), [(480_000, 0), (560_000, 1), (640_000, 2)]);
+    worker.handle(Request::SetTable {
+        at: 400_000,
+        table: table(150.0),
+    });
+    assert_eq!(
+        ticks(&mut worker, 640_000),
+        [(480_000, 0), (560_000, 1), (640_000, 2)]
+    );
     // 0.75 of a bin was turned since the sample at 640,000: a quarter
     // is left, which takes 10,000 ticks at 300 rpm.
-    worker.handle(Request::SetTable { at: 700_000, table: table(300.0) });
-    assert_eq!(ticks(&mut worker, 800_000), [(710_000, 3), (750_000, 4), (790_000, 5)]);
+    worker.handle(Request::SetTable {
+        at: 700_000,
+        table: table(300.0),
+    });
+    assert_eq!(
+        ticks(&mut worker, 800_000),
+        [(710_000, 3), (750_000, 4), (790_000, 5)]
+    );
 }
 
 #[test]
@@ -64,8 +95,20 @@ fn observations_inside_a_span_see_only_what_is_due() {
     let duty = [0.5, 0.4];
     for k in 0..240u64 {
         let now = k * SPAN;
-        a.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false });
-        b.handle(Request::Step { supply_v: None, now, duty, brushes: [false; 2], fan: false });
+        a.handle(Request::Step {
+            supply_v: None,
+            now,
+            duty,
+            brushes: [false; 2],
+            fan: false,
+        });
+        b.handle(Request::Step {
+            supply_v: None,
+            now,
+            duty,
+            brushes: [false; 2],
+            fan: false,
+        });
         if k < 40 {
             continue;
         }
@@ -79,7 +122,11 @@ fn observations_inside_a_span_see_only_what_is_due() {
         let path = b.path();
         let [u, v, turn] = path.at(mid).pose;
         let (sin, cos) = start[2].sin_cos();
-        let want = [start[0] + cos * u - sin * v, start[1] + sin * u + cos * v, start[2] + turn];
+        let want = [
+            start[0] + cos * u - sin * v,
+            start[1] + sin * u + cos * v,
+            start[2] + turn,
+        ];
         assert_eq!(pose, Some(want));
         assert!(path.from.pose != path.to.pose && path.at(mid).pose != path.to.pose);
         rays_b.extend(rays);
@@ -110,7 +157,10 @@ fn cluttered() -> (usize, usize, f64, Vec<u8>) {
     let mut g = vec![b'.'; w * h];
     for j in 0..h {
         for i in 0..w {
-            let wall = i == 0 || j == 0 || i == w - 1 || j == h - 1
+            let wall = i == 0
+                || j == 0
+                || i == w - 1
+                || j == h - 1
                 || (20..23).contains(&i) && (10..14).contains(&j)
                 || (i >= 30 && i < 38 && j == i - 25)
                 || i == 8 && (30..44).contains(&j)
@@ -218,12 +268,18 @@ fn the_solvers_walls_lie_on_the_cells_the_lidar_reads() {
     };
     let mut inside = 0;
     for _ in 0..4000 {
-        let m = [unit() * (pw + 2) as f64 * cell - cell, unit() * (ph + 2) as f64 * cell - cell];
+        let m = [
+            unit() * (pw + 2) as f64 * cell - cell,
+            unit() * (ph + 2) as f64 * cell - cell,
+        ];
         let [x, y] = world(m);
         let solver = w.dynamics.obstacle_distance([x, y, 0.1]);
         let want = grid_distance(&plan, m);
         inside += usize::from(want == 0.0);
-        assert!((solver - want).abs() < 1e-9, "at map {m:?}: solver {solver}, grid {want}");
+        assert!(
+            (solver - want).abs() < 1e-9,
+            "at map {m:?}: solver {solver}, grid {want}"
+        );
     }
     assert!(inside > 400, "{inside}");
 
@@ -240,8 +296,11 @@ fn the_solvers_walls_lie_on_the_cells_the_lidar_reads() {
     for duty in schedule {
         for _ in 0..160 {
             steps(&mut w, &mut now, 1, duty);
-            let Reply::Observation { pose: Some([x, y, heading]), z_roll_pitch: Some([_, roll, pitch]), .. } =
-                w.handle(Request::Observe(now))
+            let Reply::Observation {
+                pose: Some([x, y, heading]),
+                z_roll_pitch: Some([_, roll, pitch]),
+                ..
+            } = w.handle(Request::Observe(now))
             else {
                 panic!("expected an observation with a pose")
             };

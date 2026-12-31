@@ -1,16 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::session::Removable;
 use super::*;
+use crate::session::Removable;
 
 /// Both wheels forward at half duty, everything else off.
 struct Forward;
 
 impl Outputs for Forward {
-    fn wheels(&self) -> [f64; 2] { [0.5; 2] }
-    fn wheels_powered(&self) -> bool { true }
-    fn cleaning(&self) -> [f64; 3] { [0.; 3] }
-    fn fan_powered(&self) -> bool { false }
-    fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
+    fn wheels(&self) -> [f64; 2] {
+        [0.5; 2]
+    }
+    fn wheels_powered(&self) -> bool {
+        true
+    }
+    fn cleaning(&self) -> [f64; 3] {
+        [0.; 3]
+    }
+    fn fan_powered(&self) -> bool {
+        false
+    }
+    fn charger(&self) -> (ChargeLimits, bool) {
+        Default::default()
+    }
 }
 
 /// A second of driving without a chip: the body moves and its encoders say so.
@@ -20,10 +30,16 @@ fn a_world_runs_alone() {
     world.start(0, &Forward);
     let (mut now, mut edges) = (0, 0);
     while now < crate::tick::PER_SECOND {
-        edges += world.step(now, &Forward).iter().filter(|c| matches!(c, Change::Encoder { .. })).count();
+        edges += world
+            .step(now, &Forward)
+            .iter()
+            .filter(|c| matches!(c, Change::Encoder { .. }))
+            .count();
         now = world.next_event();
     }
-    let Reply::Snapshot(snap) = world.physics.as_ref().unwrap().send(Request::Snapshot) else { panic!() };
+    let Reply::Snapshot(snap) = world.physics.as_ref().unwrap().send(Request::Snapshot) else {
+        panic!()
+    };
     assert!(snap.pose[0] > 0.05, "{:?}", snap.pose);
     assert!(edges > 10, "{edges}");
 }
@@ -32,11 +48,21 @@ fn a_world_runs_alone() {
 struct Sweeping;
 
 impl Outputs for Sweeping {
-    fn wheels(&self) -> [f64; 2] { [0.; 2] }
-    fn wheels_powered(&self) -> bool { false }
-    fn cleaning(&self) -> [f64; 3] { [0.6, 0., 0.] }
-    fn fan_powered(&self) -> bool { true }
-    fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
+    fn wheels(&self) -> [f64; 2] {
+        [0.; 2]
+    }
+    fn wheels_powered(&self) -> bool {
+        false
+    }
+    fn cleaning(&self) -> [f64; 3] {
+        [0.6, 0., 0.]
+    }
+    fn fan_powered(&self) -> bool {
+        true
+    }
+    fn charger(&self) -> (ChargeLimits, bool) {
+        Default::default()
+    }
 }
 
 /// Step `world` until `end`, only where it asks to be stepped or, with
@@ -59,16 +85,36 @@ fn run(world: &mut World, out: &dyn Outputs, end: u64, every: Option<u64>) -> Ve
 fn next_event_names_everything_the_world_has_to_do() {
     let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Sweeping);
-    assert_eq!(world.next_event(), 0, "a body that starts has its first span to take");
+    assert_eq!(
+        world.next_event(),
+        0,
+        "a body that starts has its first span to take"
+    );
     world.press_key(0, 0, 101);
     let seen = run(&mut world, &Sweeping, crate::tick::PER_SECOND, None);
-    let released = seen.iter().find(|(_, c)| matches!(c, Change::Contact(_))).map(|(at, _)| *at);
+    let released = seen
+        .iter()
+        .find(|(_, c)| matches!(c, Change::Contact(_)))
+        .map(|(at, _)| *at);
     assert_eq!(released, Some(101 * crate::tick::PER_MS));
-    let edges = |seen: &[(u64, Change)]| seen.iter().filter(|(_, c)| matches!(c, Change::Tach(_))).count();
+    let edges = |seen: &[(u64, Change)]| {
+        seen.iter()
+            .filter(|(_, c)| matches!(c, Change::Tach(_)))
+            .count()
+    };
     let mut often = World::new(crate::description::s50().clone());
     often.start(0, &Sweeping);
-    let all = edges(&run(&mut often, &Sweeping, crate::tick::PER_SECOND, Some(128)));
-    assert!(all > 2000 && edges(&seen) == all, "{} of {all} tachometer edges", edges(&seen));
+    let all = edges(&run(
+        &mut often,
+        &Sweeping,
+        crate::tick::PER_SECOND,
+        Some(128),
+    ));
+    assert!(
+        all > 2000 && edges(&seen) == all,
+        "{} of {all} tachometer edges",
+        edges(&seen)
+    );
 }
 
 /// A key held by a body at rest is let go on time too.
@@ -84,7 +130,15 @@ fn enter(world: &mut World, now: u64, out: &dyn Outputs) -> Readings {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let ground = Default::default();
-    let room = Room { width: 80, height: 60, cell: 0.05, at: [2., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
+    let room = Room {
+        width: 80,
+        height: 60,
+        cell: 0.05,
+        at: [2., 1.5, 0.],
+        grid: &grid,
+        edge: None,
+        ground: &ground,
+    };
     let room = world.survey(now, &room).unwrap();
     world.enter(now, room, out)
 }
@@ -92,7 +146,11 @@ fn enter(world: &mut World, now: u64, out: &dyn Outputs) -> Readings {
 /// A turntable told to stand stands also in the next room.
 #[test]
 fn the_scanner_keeps_its_turntable_in_a_new_room() {
-    let still = lidar::Table { driven: false, rpm: 0., start: None };
+    let still = lidar::Table {
+        driven: false,
+        rpm: 0.,
+        start: None,
+    };
     let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Forward);
     world.turn_scanner(0, still);
@@ -112,7 +170,13 @@ fn a_restart_reports_the_switches_that_stand() {
     world.press_cap(0, 1000);
     let seen = world.rewired(72, &Forward);
     for contact in [Contact::Part(Removable::DustBin), Contact::Cap] {
-        assert!(seen.contains(&Change::Contact(State { contact, asserted: true })), "{contact:?}: {seen:?}");
+        assert!(
+            seen.contains(&Change::Contact(State {
+                contact,
+                asserted: true
+            })),
+            "{contact:?}: {seen:?}"
+        );
     }
 }
 
@@ -122,7 +186,7 @@ fn a_restart_reports_the_switches_that_stand() {
 fn one_tick_reports_in_order() {
     use crate::{
         physics::{Event, Signal},
-        sensors::switches_and_keys::{ContactState as State, Contact},
+        sensors::switches_and_keys::{Contact, ContactState as State},
     };
     let mut world = World::new(crate::description::s50().clone());
     world.power_on(0, &Forward);
@@ -133,9 +197,27 @@ fn one_tick_reports_in_order() {
     let body = world.body.as_mut().unwrap();
     // Queued out of order; ticks sort them, and one tick keeps arrival order.
     body.queue([
-        Event { tick: at, signal: Signal::Bumper { side: 0, closed: true } },
-        Event { tick: at, signal: Signal::Part { part: Removable::DustBin, fitted: false } },
-        Event { tick: at, signal: Signal::Floor { sensor: 0, missing: true } },
+        Event {
+            tick: at,
+            signal: Signal::Bumper {
+                side: 0,
+                closed: true,
+            },
+        },
+        Event {
+            tick: at,
+            signal: Signal::Part {
+                part: Removable::DustBin,
+                fitted: false,
+            },
+        },
+        Event {
+            tick: at,
+            signal: Signal::Floor {
+                sensor: 0,
+                missing: true,
+            },
+        },
     ]);
     world.switches.release_at = None;
     let seen = world.step(at, &Forward);
@@ -143,9 +225,15 @@ fn one_tick_reports_in_order() {
     assert_eq!(
         seen,
         [
-            Change::Bumper { side: 0, closed: true },
+            Change::Bumper {
+                side: 0,
+                closed: true
+            },
             contact(Contact::Part(Removable::DustBin), true),
-            Change::Floor { sensor: 0, missing: true },
+            Change::Floor {
+                sensor: 0,
+                missing: true
+            },
             contact(Contact::Key(1), false),
         ]
     );
@@ -158,8 +246,14 @@ fn a_new_room_drops_the_old_stations_events() {
     world.power_on(0, &Forward);
     world.start(0, &Forward);
     world.step(0, &Forward);
-    let dock = crate::physics::Signal::Dock { seated: true, masks: [0; 3] };
-    world.body.as_mut().unwrap().queue([crate::physics::Event { tick: 1000, signal: dock }]);
+    let dock = crate::physics::Signal::Dock {
+        seated: true,
+        masks: [0; 3],
+    };
+    world.body.as_mut().unwrap().queue([crate::physics::Event {
+        tick: 1000,
+        signal: dock,
+    }]);
     enter(&mut world, 72, &Forward);
     world.step(1000, &Forward);
     assert!(!world.charging.as_ref().unwrap().seated);
@@ -169,11 +263,21 @@ fn a_new_room_drops_the_old_stations_events() {
 struct Duty(f64);
 
 impl Outputs for Duty {
-    fn wheels(&self) -> [f64; 2] { [self.0; 2] }
-    fn wheels_powered(&self) -> bool { true }
-    fn cleaning(&self) -> [f64; 3] { [0.6, 0., 0.] }
-    fn fan_powered(&self) -> bool { true }
-    fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
+    fn wheels(&self) -> [f64; 2] {
+        [self.0; 2]
+    }
+    fn wheels_powered(&self) -> bool {
+        true
+    }
+    fn cleaning(&self) -> [f64; 3] {
+        [0.6, 0., 0.]
+    }
+    fn fan_powered(&self) -> bool {
+        true
+    }
+    fn charger(&self) -> (ChargeLimits, bool) {
+        Default::default()
+    }
 }
 
 /// The same duties, changing every millisecond, move a body stepped at fixed
@@ -185,7 +289,9 @@ fn one_body_has_one_rule() {
     // On for the second millisecond of every five: the newest value at a
     // 2.5 ms boundary would be zero at every other one.
     let duty = |ms: u64| if ms % 5 == 1 { 0.9 } else { 0. };
-    let edges = |changes: &mut dyn Iterator<Item = Change>| changes.filter(|c| matches!(c, Change::Tach(_))).count();
+    let edges = |changes: &mut dyn Iterator<Item = Change>| {
+        changes.filter(|c| matches!(c, Change::Tach(_))).count()
+    };
 
     let mut watched = World::new(crate::description::s50().clone());
     watched.start(0, &Duty(0.));
@@ -203,7 +309,15 @@ fn one_body_has_one_rule() {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let ground = Default::default();
-    let room = Room { width: 80, height: 60, cell: 0.05, at: [1., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
+    let room = Room {
+        width: 80,
+        height: 60,
+        cell: 0.05,
+        at: [1., 1.5, 0.],
+        grid: &grid,
+        edge: None,
+        ground: &ground,
+    };
     let room = stepped.survey(0, &room).unwrap();
     stepped.open(room, None, false, &Duty(0.));
     stepped.press_key(0, 0, 5);
@@ -214,17 +328,28 @@ fn one_body_has_one_rule() {
         let boundary = (ms * MS + 1).next_multiple_of(crate::physics::SPAN);
         for now in Some(boundary).filter(|&b| b < end).into_iter().chain([end]) {
             let changes = stepped.tick(now, &out, now == end).1;
-            released = released.or(changes.iter().find(|(_, c)| matches!(c, Change::Contact(_))).map(|(at, _)| *at));
+            released = released.or(changes
+                .iter()
+                .find(|(_, c)| matches!(c, Change::Contact(_)))
+                .map(|(at, _)| *at));
             heard += edges(&mut changes.into_iter().map(|(_, c)| c));
         }
     }
     let a = watched.snapshot(1000 * MS).pose[0];
     assert_eq!(released, Some(5 * MS));
     // A stepped body takes its first span with the motors off.
-    assert!(pulses > 1000 && heard.abs_diff(pulses) < 40, "{heard} and {pulses} tachometer edges");
-    let Reply::Snapshot(snap) = stepped.physics.as_ref().unwrap().send(Request::Snapshot) else { panic!() };
+    assert!(
+        pulses > 1000 && heard.abs_diff(pulses) < 40,
+        "{heard} and {pulses} tachometer edges"
+    );
+    let Reply::Snapshot(snap) = stepped.physics.as_ref().unwrap().send(Request::Snapshot) else {
+        panic!()
+    };
     let b = snap.pose[0];
-    assert!(a > 0.008 && (a - b).abs() < 0.001, "watched {a} m, stepped {b} m");
+    assert!(
+        a > 0.008 && (a - b).abs() < 0.001,
+        "watched {a} m, stepped {b} m"
+    );
 }
 
 /// At one tick the body's changes come first, then what the receivers make of
@@ -238,24 +363,57 @@ fn receivers_follow_the_changes_queued_for_their_tick() {
     let ground = crate::dock::fixture([1., 1.5, 0.]);
     let grid = ".".repeat(3600);
     let at = [1.232, 1.5, std::f64::consts::PI];
-    let room = Room { width: 60, height: 60, cell: 0.05, at, grid: &grid, edge: None, ground: &ground };
+    let room = Room {
+        width: 60,
+        height: 60,
+        cell: 0.05,
+        at,
+        grid: &grid,
+        edge: None,
+        ground: &ground,
+    };
     let room = world.survey(0, &room).unwrap();
     world.enter(0, room, &Forward);
     // Step up to the receivers' next look at the light.
     let pulse = loop {
         let now = world.next_event();
-        if world.charging.as_ref().unwrap().ir.next == Some(now) && world.body.as_ref().unwrap().next > Some(now) {
+        if world.charging.as_ref().unwrap().ir.next == Some(now)
+            && world.body.as_ref().unwrap().next > Some(now)
+        {
             break now;
         }
         world.step(now, &Forward);
     };
     let lit = Signal::DockIr { masks: [0x0f; 3] };
-    let pressed = Signal::Bumper { side: 0, closed: true };
-    world.body.as_mut().unwrap().pending.retain(|e| e.tick != pulse);
-    world.body.as_mut().unwrap().queue([Event { tick: pulse, signal: lit }, Event { tick: pulse, signal: pressed }]);
+    let pressed = Signal::Bumper {
+        side: 0,
+        closed: true,
+    };
+    world
+        .body
+        .as_mut()
+        .unwrap()
+        .pending
+        .retain(|e| e.tick != pulse);
+    world.body.as_mut().unwrap().queue([
+        Event {
+            tick: pulse,
+            signal: lit,
+        },
+        Event {
+            tick: pulse,
+            signal: pressed,
+        },
+    ]);
     let seen = world.step(pulse, &Forward);
-    let bumper = seen.iter().position(|c| matches!(c, Change::Bumper { .. })).expect("the queued change");
-    let receiver = seen.iter().position(|c| matches!(c, Change::Receiver { .. })).expect("a lit receiver");
+    let bumper = seen
+        .iter()
+        .position(|c| matches!(c, Change::Bumper { .. }))
+        .expect("the queued change");
+    let receiver = seen
+        .iter()
+        .position(|c| matches!(c, Change::Receiver { .. }))
+        .expect("a lit receiver");
     assert!(bumper < receiver, "{seen:?}");
 }
 
@@ -263,11 +421,21 @@ fn receivers_follow_the_changes_queued_for_their_tick() {
 struct Brushing([f64; 2]);
 
 impl Outputs for Brushing {
-    fn wheels(&self) -> [f64; 2] { [0.; 2] }
-    fn wheels_powered(&self) -> bool { false }
-    fn cleaning(&self) -> [f64; 3] { [0., self.0[0], self.0[1]] }
-    fn fan_powered(&self) -> bool { false }
-    fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
+    fn wheels(&self) -> [f64; 2] {
+        [0.; 2]
+    }
+    fn wheels_powered(&self) -> bool {
+        false
+    }
+    fn cleaning(&self) -> [f64; 3] {
+        [0., self.0[0], self.0[1]]
+    }
+    fn fan_powered(&self) -> bool {
+        false
+    }
+    fn charger(&self) -> (ChargeLimits, bool) {
+        Default::default()
+    }
 }
 
 /// The floor marks a view makes of half a second of a body driven by `out`:
@@ -281,15 +449,20 @@ fn swept(out: &dyn Outputs) -> (Vec<u32>, [bool; 2]) {
     run(&mut world, out, END, None);
     let mut view = crate::view::View::default();
     let mut rows = Vec::new();
-    readouts.history.read(0, 0, 1000, |_, step| rows.push(crate::host::PhysicsRow::from(step)));
+    readouts.history.read(0, 0, 1000, |_, step| {
+        rows.push(crate::host::PhysicsRow::from(step))
+    });
     assert!(rows.len() > 100, "{} steps", rows.len());
     view.push_rows(&rows);
     for row in rows.iter().step_by(8) {
         view.observe(row.ns as f64 / 1e9, 0., 0., 0., [0.; 3]);
     }
     let marks = view.sweeps(END, 0, 0).1;
-    let moved = [|m: &crate::view::Sweep| m.a, |m: &crate::view::Sweep| m.tips[0]]
-        .map(|of| marks.windows(2).any(|pair| of(&pair[0]) != of(&pair[1])));
+    let moved = [
+        |m: &crate::view::Sweep| m.a,
+        |m: &crate::view::Sweep| m.tips[0],
+    ]
+    .map(|of| marks.windows(2).any(|pair| of(&pair[0]) != of(&pair[1])));
     (marks.iter().map(|m| m.join).collect(), moved)
 }
 
@@ -298,10 +471,16 @@ fn driven_brushes_mark_the_floor() {
     let (joins, [_, tip_turned]) = swept(&Brushing([0.6, 0.6]));
     use crate::view::{JOIN_MAIN, JOIN_SIDE};
     assert!(joins.len() > 10 && tip_turned, "{joins:?}");
-    assert!(joins[1..].iter().all(|&join| join == JOIN_MAIN | JOIN_SIDE), "{joins:?}");
+    assert!(
+        joins[1..].iter().all(|&join| join == JOIN_MAIN | JOIN_SIDE),
+        "{joins:?}"
+    );
     for (drive, bit) in [([0.6, 0.], JOIN_MAIN), ([0., -0.6], JOIN_SIDE)] {
         let (joins, [_, tip_turned]) = swept(&Brushing(drive));
-        assert!(joins.len() > 10 && joins[1..].iter().all(|&join| join == bit), "{drive:?}: {joins:?}");
+        assert!(
+            joins.len() > 10 && joins[1..].iter().all(|&join| join == bit),
+            "{drive:?}: {joins:?}"
+        );
         assert_eq!(tip_turned, bit == JOIN_SIDE, "{drive:?}");
     }
     assert!(swept(&Brushing([0., 0.])).0.is_empty());
@@ -314,7 +493,11 @@ fn a_row_shows_the_command_at_its_tick_not_the_span_s_mean() {
     let mut world = World::new(crate::description::s50().clone());
     world.publish_to(Default::default());
     world.start(0, &Duty(0.2));
-    for (at, duty) in [(0, 0.2), (crate::tick::PER_MS, 0.2), (2 * crate::tick::PER_MS, 0.8)] {
+    for (at, duty) in [
+        (0, 0.2),
+        (crate::tick::PER_MS, 0.2),
+        (2 * crate::tick::PER_MS, 0.8),
+    ] {
         world.tick(at, &Duty(duty), true);
     }
     let (reply, _) = world.tick(crate::physics::SPAN, &Duty(0.8), true);

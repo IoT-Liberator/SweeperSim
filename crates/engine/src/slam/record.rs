@@ -76,16 +76,40 @@ pub struct Dataset {
 
 impl Dataset {
     pub fn lds(&self) -> impl Iterator<Item = &LdsPacket> {
-        self.records.iter().filter_map(|r| if let Record::Lds(p) = r { Some(p) } else { None })
+        self.records.iter().filter_map(|r| {
+            if let Record::Lds(p) = r {
+                Some(p)
+            } else {
+                None
+            }
+        })
     }
     pub fn motion(&self) -> impl Iterator<Item = &MotionReport> {
-        self.records.iter().filter_map(|r| if let Record::Motion(p) = r { Some(p) } else { None })
+        self.records.iter().filter_map(|r| {
+            if let Record::Motion(p) = r {
+                Some(p)
+            } else {
+                None
+            }
+        })
     }
     pub fn other(&self) -> impl Iterator<Item = &OtherTlv> {
-        self.records.iter().filter_map(|r| if let Record::Tlv(p) = r { Some(p) } else { None })
+        self.records.iter().filter_map(|r| {
+            if let Record::Tlv(p) = r {
+                Some(p)
+            } else {
+                None
+            }
+        })
     }
     pub fn truth(&self) -> impl Iterator<Item = &Truth> {
-        self.records.iter().filter_map(|r| if let Record::Truth(p) = r { Some(p) } else { None })
+        self.records.iter().filter_map(|r| {
+            if let Record::Truth(p) = r {
+                Some(p)
+            } else {
+                None
+            }
+        })
     }
 }
 

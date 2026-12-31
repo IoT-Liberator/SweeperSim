@@ -8,19 +8,22 @@ mod alone;
 pub(crate) mod capabilities;
 pub(crate) mod events;
 mod halves;
-pub(crate) mod linux;
 pub(crate) mod link;
+pub(crate) mod linux;
 pub(crate) mod mcu;
+mod peripheral_words;
 mod session;
 pub(crate) mod wiring;
-mod peripheral_words;
 
-use super::{library::{self, LibraryRobot}, no_link, Class, EmulatedPair, Processors, RunningRobot, SessionOption, Setup};
-use capabilities::{alone_for, board_slots, emulated_for, on_slots};
+use super::{
+    library::{self, LibraryRobot},
+    no_link, Class, EmulatedPair, Processors, RunningRobot, SessionOption, Setup,
+};
 use crate::{
     description::Robot,
     session::{SlotId, SlotImage},
 };
+use capabilities::{alone_for, board_slots, emulated_for, on_slots};
 use std::collections::BTreeMap;
 
 /// The Linux processor brings its options with it; the MCU alone publishes
@@ -31,7 +34,15 @@ fn takes(robot: &Robot, images: &BTreeMap<SlotId, SlotImage>) -> &'static [Sessi
     match images.get(&SlotId(linux)) {
         None => &[SampleInterval, BoardAccess, StandIn],
         Some(SlotImage::RegisterLibrary { .. }) => &[SerialCoupling, BoardAccess],
-        Some(_) => &[SerialCoupling, BoardAccess, Speed, MapSaving, MagneticField, TimedPress, SlamRecording],
+        Some(_) => &[
+            SerialCoupling,
+            BoardAccess,
+            Speed,
+            MapSaving,
+            MagneticField,
+            TimedPress,
+            SlamRecording,
+        ],
     }
 }
 
@@ -41,8 +52,19 @@ const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')
 /// What the board's transfers and edges are on, in the order the two halves
 /// number them from 1; `ap.` and `mcu.` stand for the processors' slots.
 const PIN_CHANNELS: [&str; 14] = [
-    "mcu.usart1.tx", "mcu.usart2.tx", "mcu.usart2.rx", "mcu.spi2", "mcu.imu.drdy", "mcu.encoder.left",
-    "mcu.encoder.right", library::KEYS, library::BUMPERS, "ap.uart0.tx", "ap.uart0.rx", "ap.scanner", "ap.two_wire",
+    "mcu.usart1.tx",
+    "mcu.usart2.tx",
+    "mcu.usart2.rx",
+    "mcu.spi2",
+    "mcu.imu.drdy",
+    "mcu.encoder.left",
+    "mcu.encoder.right",
+    library::KEYS,
+    library::BUMPERS,
+    "ap.uart0.tx",
+    "ap.uart0.rx",
+    "ap.scanner",
+    "ap.two_wire",
     "ap.supply",
 ];
 
@@ -70,7 +92,9 @@ fn pin_channels(robot: &Robot) -> Vec<String> {
 fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, Error> {
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
-        Processors::Images { robot, images, .. } if !images.contains_key(&board_slots(robot)[0]) => {
+        Processors::Images { robot, images, .. }
+            if !images.contains_key(&board_slots(robot)[0]) =>
+        {
             Box::new(alone::Alone::open(setup)?)
         }
         Processors::Images { .. } => Box::new(session::Running::open(setup)?),

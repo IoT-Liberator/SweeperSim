@@ -10,7 +10,12 @@ use sweepersim_firmware::recording::{Recording, Writer};
 use sweepersim_firmware::{table, Firmware, Input, Output, Port, Refusal, Robot, Step};
 use sweepersim_mutated_input::Fuzz;
 
-const HAS: Has = Has { processor: "mcu", inputs: &["bumper.left"], outputs: &["fan.duty"], ports: &["console"] };
+const HAS: Has = Has {
+    processor: "mcu",
+    inputs: &["bumper.left"],
+    outputs: &["fan.duty"],
+    ports: &["console"],
+};
 
 /// Drives the fan from the bumper and prints it.
 struct Echo {
@@ -21,7 +26,11 @@ struct Echo {
 
 impl Firmware for Echo {
     fn start(robot: &Robot) -> Result<Self, Refusal> {
-        Ok(Self { bumper: robot.input("bumper.left")?, fan: robot.output("fan.duty")?, console: robot.port("console")? })
+        Ok(Self {
+            bumper: robot.input("bumper.left")?,
+            fan: robot.output("fan.duty")?,
+            console: robot.port("console")?,
+        })
     }
 
     fn step(&mut self, step: &mut Step) -> Result<(), Refusal> {
@@ -39,7 +48,8 @@ fn a_changed_recording_is_refused_or_replayed() {
     let mut running = Running::start(&echo, HAS).unwrap();
     let mut file = Vec::new();
     // SAFETY: the test robot stays for the rest of the process.
-    let mut writer = unsafe { Writer::new(&mut file, &[("seed", "7".into())], &[running.robot]) }.unwrap();
+    let mut writer =
+        unsafe { Writer::new(&mut file, &[("seed", "7".into())], &[running.robot]) }.unwrap();
     writer.storage(0, running.storage).unwrap();
     for ms in 0..4u64 {
         running.values[0] = f64::from(u8::from(ms >= 2));

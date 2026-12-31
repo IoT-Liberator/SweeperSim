@@ -2,16 +2,19 @@
 //! A library file opened by the system's loader, within the time limit of
 //! [`stuck_library`], and closed when dropped.
 
-use sweepersim_error::{Context, Error};
 use crate::library_runner::stuck_library;
 use std::{
     ffi::c_void,
     path::Path,
     sync::mpsc::{self, RecvTimeoutError},
 };
+use sweepersim_error::{Context, Error};
 
 #[cfg(unix)]
-use std::{ffi::{c_char, CStr, CString}, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::{c_char, CStr, CString},
+    os::unix::ffi::OsStrExt,
+};
 
 #[cfg(unix)]
 #[cfg_attr(target_os = "linux", link(name = "dl"))]
@@ -50,7 +53,11 @@ impl Library {
     /// Load the file at `path`, which the user knows as `shown`; `refused` words
     /// why the loader would not. A load that does not end within the limit of
     /// [`stuck_library`] is left to its thread.
-    pub(crate) fn open(path: &Path, shown: &Path, refused: impl FnOnce(String) -> String) -> Result<Self, Error> {
+    pub(crate) fn open(
+        path: &Path,
+        shown: &Path,
+        refused: impl FnOnce(String) -> String,
+    ) -> Result<Self, Error> {
         stuck_library::check()?;
         // The wait below has a limit only on a thread that is ready.
         stuck_library::ready_for_a_load();
@@ -64,8 +71,12 @@ impl Library {
             .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         match loaded.recv_timeout(stuck_library::limit()) {
             Ok(loaded) => loaded.map_err(|why| Error::damaged(refused(why.to_string()))),
-            Err(RecvTimeoutError::Timeout) => Err(Error::unsupported(stuck_library::declare_stuck_library(shown).to_owned())),
-            Err(RecvTimeoutError::Disconnected) => Err(Error::fault(refused("the loader thread ended".into()))),
+            Err(RecvTimeoutError::Timeout) => Err(Error::unsupported(
+                stuck_library::declare_stuck_library(shown).to_owned(),
+            )),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(Error::fault(refused("the loader thread ended".into())))
+            }
         }
     }
 }
@@ -74,12 +85,17 @@ impl Library {
 impl Library {
     fn load(path: &Path) -> Result<Self, Error> {
         let path = std::fs::canonicalize(path).context(path.display())?;
-        let name = CString::new(path.as_os_str().as_bytes()).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
+        let name = CString::new(path.as_os_str().as_bytes())
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         // SAFETY: `name` is a CString. The file's own start-up code runs: it is a
         // library the user chose to run.
         let handle = unsafe { dlopen(name.as_ptr(), 2) }; // RTLD_NOW | RTLD_LOCAL
         if handle.is_null() {
-            Err(Error::fault(format!("{}: {}", path.display(), loader_error())))
+            Err(Error::fault(format!(
+                "{}: {}",
+                path.display(),
+                loader_error()
+            )))
         } else {
             Ok(Self(handle))
         }
@@ -87,13 +103,18 @@ impl Library {
 
     /// `name` ends in its only zero byte.
     pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, Error> {
-        let name = CStr::from_bytes_with_nul(name).map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
+        let name = CStr::from_bytes_with_nul(name)
+            .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         // SAFETY: a handle that is open while `self` is, and a NUL-terminated
         // name; dlerror only clears this thread's last failure.
         unsafe {
             dlerror();
             let symbol = dlsym(self.0, name.as_ptr());
-            if symbol.is_null() { Err(Error::fault(loader_error())) } else { Ok(symbol) }
+            if symbol.is_null() {
+                Err(Error::fault(loader_error()))
+            } else {
+                Ok(symbol)
+            }
         }
     }
 }
@@ -104,13 +125,15 @@ impl Library {
         let path = path.canonicalize().context(path.display())?;
         // SAFETY: only the libraries the user chose are loaded here; their
         // start-up code runs with the user's trust.
-        unsafe { libloading::Library::new(&path) }.map(|library| Self(std::mem::ManuallyDrop::new(library)))
+        unsafe { libloading::Library::new(&path) }
+            .map(|library| Self(std::mem::ManuallyDrop::new(library)))
             .context(path.display())
     }
 
     pub(crate) fn symbol(&self, name: &[u8]) -> Result<*mut c_void, Error> {
         // SAFETY: the symbol is taken as a plain address and not used here.
-        unsafe { self.0.get::<*mut c_void>(name) }.map(|s| *s)
+        unsafe { self.0.get::<*mut c_void>(name) }
+            .map(|s| *s)
             .context(String::from_utf8_lossy(name))
     }
 }

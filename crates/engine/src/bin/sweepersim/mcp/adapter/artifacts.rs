@@ -6,30 +6,51 @@ use sweepersim_engine::host::{offered_firmware, read_firmware, recorded_processo
 
 impl Adapter {
     pub(super) fn model(&self, id: &Value) -> Answer<&Model> {
-        self.models.iter().find(|m| *id == m.facts.id.as_str()).ok_or_else(|| {
-            let known: Vec<&str> = self.models.iter().map(|m| m.facts.id.as_str()).collect();
-            invalid("Unknown model.").hint(format!("Models: {}.", known.join(", ")))
-        })
+        self.models
+            .iter()
+            .find(|m| *id == m.facts.id.as_str())
+            .ok_or_else(|| {
+                let known: Vec<&str> = self.models.iter().map(|m| m.facts.id.as_str()).collect();
+                invalid("Unknown model.").hint(format!("Models: {}.", known.join(", ")))
+            })
     }
 
     pub(super) fn default_slots(&self, model: &Model) -> Value {
         // The owner's libraries, where their slots are this robot's.
         let owner = &self.options.libraries;
-        if !owner.is_empty() && owner.iter().all(|(slot, _)| slot == "all" || model.facts.slots.contains(slot)) {
-            return Value::Object(owner.iter().map(|(slot, _)| (slot.clone(), json!(format!("owner_{slot}")))).collect());
+        if !owner.is_empty()
+            && owner
+                .iter()
+                .all(|(slot, _)| slot == "all" || model.facts.slots.contains(slot))
+        {
+            return Value::Object(
+                owner
+                    .iter()
+                    .map(|(slot, _)| (slot.clone(), json!(format!("owner_{slot}"))))
+                    .collect(),
+            );
         }
         // Else what the engine offers of the examples beside the server.
-        let examples: Vec<PathBuf> =
-            SWEEPS.iter().chain([&DEMO]).filter_map(|id| self.artifacts.get(*id)).map(|a| a.path.clone()).collect();
-        let offered = offered_firmware(&model.source, &read_firmware(&examples)).into_iter().filter_map(|(slot, file)| {
-            let id = self.artifacts.iter().find(|(_, a)| a.path == file)?.0;
-            Some((slot, json!(id)))
-        });
+        let examples: Vec<PathBuf> = SWEEPS
+            .iter()
+            .chain([&DEMO])
+            .filter_map(|id| self.artifacts.get(*id))
+            .map(|a| a.path.clone())
+            .collect();
+        let offered = offered_firmware(&model.source, &read_firmware(&examples))
+            .into_iter()
+            .filter_map(|(slot, file)| {
+                let id = self.artifacts.iter().find(|(_, a)| a.path == file)?.0;
+                Some((slot, json!(id)))
+            });
         Value::Object(offered.collect())
     }
 
     pub(super) fn scrub(&self, dir: &std::path::Path, copies: &[(PathBuf, &'static str)]) -> Scrub {
-        let mut list: Vec<(String, &'static str)> = copies.iter().map(|(p, name)| (path_text(p), *name)).collect();
+        let mut list: Vec<(String, &'static str)> = copies
+            .iter()
+            .map(|(p, name)| (path_text(p), *name))
+            .collect();
         list.push((path_text(dir), "<session>"));
         for model in self.models.iter().filter(|m| !m.builtin) {
             list.push((model.source.clone(), "<robot>"));
@@ -40,7 +61,10 @@ impl Adapter {
         if let Ok(root) = self.workspace.root() {
             list.push((path_text(root), "<workspace>"));
         }
-        if let Some(exe) = std::env::current_exe().ok().and_then(|e| e.parent().map(path_text)) {
+        if let Some(exe) = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(path_text))
+        {
             list.push((exe, "<server>"));
         }
         if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
@@ -52,8 +76,10 @@ impl Adapter {
     pub(super) fn artifact(&self, id: &str) -> Answer<&Artifact> {
         self.artifacts.get(id).ok_or_else(|| {
             let known: Vec<&str> = self.artifacts.keys().map(String::as_str).collect();
-            invalid("A slot names no registered artifact.")
-                .hint(format!("Registered ids: {}. Add your own with firmware_register.", known.join(", ")))
+            invalid("A slot names no registered artifact.").hint(format!(
+                "Registered ids: {}. Add your own with firmware_register.",
+                known.join(", ")
+            ))
         })
     }
 
@@ -66,46 +92,78 @@ impl Adapter {
             return Err(invalid("id must be 1-48 characters of a-z, 0-9, _ and -."));
         }
         if self.artifacts.get(id).is_some_and(|a| a.origin != "client") {
-            return Err(invalid("This id belongs to the server or its owner; choose another."));
+            return Err(invalid(
+                "This id belongs to the server or its owner; choose another.",
+            ));
         }
-        let kind = KINDS.into_iter().find(|k| args["kind"] == *k).expect("schema enum");
-        let path = self.workspace.existing(args["path"].as_str().unwrap_or(""))?;
+        let kind = KINDS
+            .into_iter()
+            .find(|k| args["kind"] == *k)
+            .expect("schema enum");
+        let path = self
+            .workspace
+            .existing(args["path"].as_str().unwrap_or(""))?;
         let mut kernel = None;
         let (mut tree, mut initrd) = (None, None);
         let direct_kernel = kind == "linux_boot" && args.get("tree").is_some();
         if !direct_kernel && (args.get("tree").is_some() || args.get("initrd").is_some()) {
-            return Err(invalid("tree and initrd go with a linux_boot artifact whose path is a kernel."));
+            return Err(invalid(
+                "tree and initrd go with a linux_boot artifact whose path is a kernel.",
+            ));
         }
         let disk_image = kind == "linux_boot" && path.is_file() && !direct_kernel;
         if disk_image {
             if args.get("kernel").is_some() {
-                return Err(invalid("A flash image holds its own kernel; kernel goes with a boot directory."));
+                return Err(invalid(
+                    "A flash image holds its own kernel; kernel goes with a boot directory.",
+                ));
             }
             let beside = path.parent().map(|dir| dir.join("sid16.bin"));
             if beside.is_some_and(|file| std::fs::symlink_metadata(file).is_ok()) {
-                return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
+                return Err(Fail::new(
+                    "permission_denied",
+                    "Device identity files are not accepted; remove sid16.bin.",
+                ));
             }
         } else if direct_kernel {
             if !path.is_file() || args.get("kernel").is_some() {
-                return Err(invalid("With tree, path is your own arm64 Image; kernel goes with a boot directory."));
+                return Err(invalid(
+                    "With tree, path is your own arm64 Image; kernel goes with a boot directory.",
+                ));
             }
-            tree = Some(self.workspace.existing(args["tree"].as_str().unwrap_or(""))?);
-            initrd = args["initrd"].as_str().map(|file| self.workspace.existing(file)).transpose()?;
+            tree = Some(
+                self.workspace
+                    .existing(args["tree"].as_str().unwrap_or(""))?,
+            );
+            initrd = args["initrd"]
+                .as_str()
+                .map(|file| self.workspace.existing(file))
+                .transpose()?;
         } else if kind == "linux_boot" {
             if !path.is_dir() {
                 return Err(invalid("A linux_boot artifact is a flash image file, or a directory with params, fex.bin, flat.cpio and app/start."));
             }
             let root = self.workspace.root()?;
             for name in ["params", "fex.bin", "flat.cpio", "app/start"] {
-                let ok = path.join(name).canonicalize().is_ok_and(|p| p.starts_with(root) && p.is_file());
+                let ok = path
+                    .join(name)
+                    .canonicalize()
+                    .is_ok_and(|p| p.starts_with(root) && p.is_file());
                 if !ok {
-                    return Err(invalid(format!("The boot directory lacks {name} (or it links outside the workspace).")));
+                    return Err(invalid(format!(
+                        "The boot directory lacks {name} (or it links outside the workspace)."
+                    )));
                 }
             }
             if std::fs::symlink_metadata(path.join("sid16.bin")).is_ok() {
-                return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
+                return Err(Fail::new(
+                    "permission_denied",
+                    "Device identity files are not accepted; remove sid16.bin.",
+                ));
             }
-            let image = args["kernel"].as_str().ok_or_else(|| invalid("A linux_boot artifact needs kernel: your own ARM zImage or Image."))?;
+            let image = args["kernel"].as_str().ok_or_else(|| {
+                invalid("A linux_boot artifact needs kernel: your own ARM zImage or Image.")
+            })?;
             kernel = Some(self.workspace.existing(image)?);
         } else {
             if args.get("kernel").is_some() {
@@ -116,10 +174,21 @@ impl Adapter {
             }
         }
         if self.artifacts.len() >= MAX_ARTIFACTS && !self.artifacts.contains_key(id) {
-            return Err(Fail::new("limit_exceeded", "Too many artifacts; reuse an id."));
+            return Err(Fail::new(
+                "limit_exceeded",
+                "Too many artifacts; reuse an id.",
+            ));
         }
-        let artifact = Artifact { kind, path, kernel, tree, initrd, origin: "client" };
-        let dir = TempDir::new().map_err(|_| Fail::new("backend_failure", "Cannot create a temporary directory."))?;
+        let artifact = Artifact {
+            kind,
+            path,
+            kernel,
+            tree,
+            initrd,
+            origin: "client",
+        };
+        let dir = TempDir::new()
+            .map_err(|_| Fail::new("backend_failure", "Cannot create a temporary directory."))?;
         let (_, digest) = artifact.snapshot(&dir.0, "check")?;
         self.artifacts.insert(id.to_owned(), artifact);
         Ok(json!({"artifact":{"id":id,"kind":kind,"digest":digest},
@@ -128,20 +197,35 @@ impl Adapter {
 
     /// `sweepersim replay` in its own process: the server never loads client code.
     pub(super) fn firmware_replay(&mut self, args: &Value) -> Answer<Value> {
-        let recording = self.workspace.existing(args["recording"].as_str().unwrap_or(""))?;
-        let dir = TempDir::new().map_err(|_| Fail::new("backend_failure", "Cannot create a temporary directory."))?;
+        let recording = self
+            .workspace
+            .existing(args["recording"].as_str().unwrap_or(""))?;
+        let dir = TempDir::new()
+            .map_err(|_| Fail::new("backend_failure", "Cannot create a temporary directory."))?;
         let mut command = std::process::Command::new(
-            std::env::current_exe().map_err(|_| Fail::new("backend_failure", "Cannot find the server's program."))?,
+            std::env::current_exe()
+                .map_err(|_| Fail::new("backend_failure", "Cannot find the server's program."))?,
         );
         command.arg("replay").arg(&recording).arg("--json");
         let mut copies = vec![(recording.clone(), "<recording>")];
         // The recording names the slots, the navigating processor first.
-        let names = recorded_processors(&recording).ok_or_else(|| invalid("This is not a recording."))?;
-        if args["slots"].as_object().into_iter().flatten().any(|(slot, _)| !names.contains(slot)) {
-            return Err(invalid(format!("The recording's slots are {}.", names.join(", "))));
+        let names =
+            recorded_processors(&recording).ok_or_else(|| invalid("This is not a recording."))?;
+        if args["slots"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .any(|(slot, _)| !names.contains(slot))
+        {
+            return Err(invalid(format!(
+                "The recording's slots are {}.",
+                names.join(", ")
+            )));
         }
         for slot in &names {
-            let Some(id) = args["slots"][slot].as_str() else { continue };
+            let Some(id) = args["slots"][slot].as_str() else {
+                continue;
+            };
             let artifact = self.artifact(id)?;
             if artifact.kind != "firmware_library" {
                 return Err(invalid("A replay takes firmware_library artifacts."));
@@ -151,7 +235,9 @@ impl Adapter {
             }
             let (spec, _) = artifact.snapshot(&dir.0, slot)?;
             let path = PathBuf::from(spec["path"].as_str().unwrap_or(""));
-            command.arg("--processor").arg(format!("{slot}=library:{}", path.display()));
+            command
+                .arg("--processor")
+                .arg(format!("{slot}=library:{}", path.display()));
             copies.push((path, "<artifact>"));
         }
         let scrub = self.scrub(&dir.0, &copies);
@@ -165,21 +251,31 @@ impl Adapter {
     }
 
     pub(super) fn template(&mut self, args: &Value) -> Answer<Value> {
-        let dir = args["directory"].as_str().unwrap_or("").trim_end_matches('/');
+        let dir = args["directory"]
+            .as_str()
+            .unwrap_or("")
+            .trim_end_matches('/');
         let mut targets = Vec::new();
         for (name, text) in TEMPLATE {
             let target = self.workspace.target(&format!("{dir}/{name}"))?;
             if target.exists() {
-                return Err(invalid("The directory already holds these files; choose another."));
+                return Err(invalid(
+                    "The directory already holds these files; choose another.",
+                ));
             }
             targets.push((target, format!("{dir}/{name}"), *text));
         }
         let mut written = Vec::new();
         for (target, name, text) in targets {
-            std::fs::write(target, text).map_err(|_| Fail::new("io_error", "Cannot write the file."))?;
+            std::fs::write(target, text)
+                .map_err(|_| Fail::new("io_error", "Cannot write the file."))?;
             written.push(name);
         }
-        let file = format!("{}my_firmware{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        let file = format!(
+            "{}my_firmware{}",
+            std::env::consts::DLL_PREFIX,
+            std::env::consts::DLL_SUFFIX
+        );
         Ok(json!({"files":written,
             "build":format!("cargo build --release   (in {dir}; no dependencies outside the directory)"),
             "register":{"id":"mine","kind":"firmware_library","path":format!("{dir}/target/release/{file}")},
@@ -205,7 +301,9 @@ impl Adapter {
                     .ok()
                     .filter(|m| m.is_file() && m.len() < 4 << 20)
                     .and_then(|_| std::fs::read_to_string(&path).ok())
-                    .ok_or_else(|| invalid("The scene file is not readable JSON of at most 4 MiB."))?;
+                    .ok_or_else(|| {
+                        invalid("The scene file is not readable JSON of at most 4 MiB.")
+                    })?;
                 serde_json::from_str(&text).map_err(|_| invalid("The scene file is not JSON."))?
             }
             _ => return Err(invalid("Give exactly one of scene or path.")),

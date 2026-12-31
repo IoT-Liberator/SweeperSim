@@ -5,7 +5,8 @@ use super::*;
 fn off_dock_source_and_pack_first_minute() {
     let opts = crate::Options {
         external: false,
-        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
+        ram_kib: 64,
     };
     let mut b = McuHalf::load(&opts, crate::description::s50().clone()).unwrap();
     b.drive(0., 0.);
@@ -23,14 +24,18 @@ fn off_dock_source_and_pack_first_minute() {
             b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
         for [tick, channel, byte, _] in b.events.drain(..) {
-            if channel != 2 { continue; }
-            let Some(frame) = wire.push(byte as u8) else { continue };
+            if channel != 2 {
+                continue;
+            }
+            let Some(frame) = wire.push(byte as u8) else {
+                continue;
+            };
             for field in frame.tlvs() {
                 let v = field.value;
-                let word = |i| u16::from_le_bytes([v[i], v[i+1]]);
+                let word = |i| u16::from_le_bytes([v[i], v[i + 1]]);
                 match field.kind {
-                    0x20 => sources.push((tick,word(0))),
-                    0x08 => packs.push((tick,word(0),word(2),v[4],v[5..].to_vec())),
+                    0x20 => sources.push((tick, word(0))),
+                    0x08 => packs.push((tick, word(0), word(2), v[4], v[5..].to_vec())),
                     0x40 if word(0) == 12 => close += 1,
                     _ => {}
                 }

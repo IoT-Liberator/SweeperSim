@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The flash image behind the eMMC card: one open file, by sector.
 
-use sweepersim_error::Error;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use sweepersim_error::Error;
 
 pub const SECTOR: usize = 512;
 
@@ -19,7 +19,11 @@ impl Disk {
             let sentence = format!("cannot open the flash image {}: {e}", path.display());
             Error::io(sentence, e)
         };
-        let file = std::fs::OpenOptions::new().read(true).write(writable).open(path).map_err(failed)?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(writable)
+            .open(path)
+            .map_err(failed)?;
         let sectors = file.metadata().map_err(failed)?.len() / SECTOR as u64;
         Ok(Self { file, sectors })
     }
@@ -31,10 +35,18 @@ impl Disk {
 
     fn seek(&mut self, sector: u64, bytes: usize) -> std::io::Result<()> {
         let count = (bytes / SECTOR) as u64;
-        if bytes % SECTOR != 0 || sector.checked_add(count).is_none_or(|end| end > self.sectors) {
-            return Err(std::io::Error::other(format!("access beyond the image: sector {sector}, {bytes} bytes")));
+        if bytes % SECTOR != 0
+            || sector
+                .checked_add(count)
+                .is_none_or(|end| end > self.sectors)
+        {
+            return Err(std::io::Error::other(format!(
+                "access beyond the image: sector {sector}, {bytes} bytes"
+            )));
         }
-        self.file.seek(SeekFrom::Start(sector * SECTOR as u64)).map(drop)
+        self.file
+            .seek(SeekFrom::Start(sector * SECTOR as u64))
+            .map(drop)
     }
 
     pub fn read(&mut self, sector: u64, buffer: &mut [u8]) -> std::io::Result<()> {
@@ -61,10 +73,17 @@ mod tests {
         disk.write(1, &[2; SECTOR]).unwrap();
         assert!(disk.write(3, &[0; 2 * SECTOR]).is_err());
         let bytes = std::fs::read(&image).unwrap();
-        assert_eq!((bytes.len(), bytes[0], bytes[SECTOR], bytes[2 * SECTOR]), (4 * SECTOR, 1, 2, 1));
+        assert_eq!(
+            (bytes.len(), bytes[0], bytes[SECTOR], bytes[2 * SECTOR]),
+            (4 * SECTOR, 1, 2, 1)
+        );
         let mut read_only = std::fs::metadata(&image).unwrap().permissions();
         read_only.set_readonly(true);
         std::fs::set_permissions(&image, read_only).unwrap();
-        assert!(Disk::open(&image, true).err().unwrap().to_string().contains("denied"));
+        assert!(Disk::open(&image, true)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("denied"));
     }
 }

@@ -3,13 +3,13 @@
 //! of its events, and one for how it ended. The command line and an app's run
 //! write the same file.
 
-use sweepersim_error::{Context, Error};
 use super::json;
 use crate::session::*;
 use std::{
     io::{self, Write},
     num::{NonZeroU64, NonZeroUsize},
 };
+use sweepersim_error::{Context, Error};
 
 /// What a session whose events go to a file keeps of them: they need only
 /// last until the next write, and a run of a whole night must not collect them.
@@ -49,15 +49,23 @@ impl Closing {
 pub fn verdict(report: &StopReport, end: Option<VirtualTime>, skipped: u64) -> (i32, String) {
     // A run without an end is done when it is told to stop.
     let reached = match report.reason {
-        StopReason::End | StopReason::Deadline => end.is_none_or(|end| report.clock.committed >= end),
+        StopReason::End | StopReason::Deadline => {
+            end.is_none_or(|end| report.clock.committed >= end)
+        }
         StopReason::Stopped => end.is_none(),
         _ => false,
     };
     match &report.reason {
         StopReason::Failed(error) => (3, format!("run failure: {error}")),
-        _ if skipped > 0 => (3, format!("run failure: {skipped} events were evicted before they were written")),
+        _ if skipped > 0 => (
+            3,
+            format!("run failure: {skipped} events were evicted before they were written"),
+        ),
         _ if reached => (0, "success".into()),
-        reason => (1, format!("deadline not reached: {}", json::stop_reason(reason))),
+        reason => (
+            1,
+            format!("deadline not reached: {}", json::stop_reason(reason)),
+        ),
     }
 }
 
@@ -74,18 +82,35 @@ impl<W: Write> EventFile<W> {
             .str("scene", &config.scene.asset.to_string_lossy())
             .opt("end_ns", config.end.map(|t| t.0.to_string()))
             .raw("pace", &json::pace(config.pace))
-            .str("coupling", if config.coupling == Coupling::Serial { "serial" } else { "parallel" })
+            .str(
+                "coupling",
+                if config.coupling == Coupling::Serial {
+                    "serial"
+                } else {
+                    "parallel"
+                },
+            )
             .int("seed", config.seed)
             .raw("capabilities", &json::capabilities(&info.capabilities))
             .finish();
-        let mut file = Self { out, cursor: None, written: 0, skipped: 0, untraced: false, left_out: 0 };
+        let mut file = Self {
+            out,
+            cursor: None,
+            written: 0,
+            skipped: 0,
+            untraced: false,
+            left_out: 0,
+        };
         writeln!(file.out, "{header}")?;
         Ok(file)
     }
 
     /// The recording of an app's run, which is that of the run untraced.
     pub(crate) fn untraced(self) -> Self {
-        Self { untraced: true, ..self }
+        Self {
+            untraced: true,
+            ..self
+        }
     }
 
     /// Write every event published since the last call, and show each to `seen`.
@@ -154,16 +179,35 @@ impl<W: Write> EventFile<W> {
         let Closing { info, whole, last } = closing;
         let counted = |interval: &MetricsInterval| {
             let event_count = interval.event_count - self.left_out;
-            json::metrics(&MetricsInterval { event_count, ..interval.clone() })
+            json::metrics(&MetricsInterval {
+                event_count,
+                ..interval.clone()
+            })
         };
         let summary = json::Object::new()
             .str("record", "summary")
             .int("id", key.id.serial())
-            .str("state", info.as_ref().map_or("unknown", |i| json::state(i.state)))
+            .str(
+                "state",
+                info.as_ref().map_or("unknown", |i| json::state(i.state)),
+            )
             .opt("stop", report.map(json::stop))
-            .num("virtual_s", info.as_ref().map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9))
-            .num("wall_s", whole.as_ref().map_or(0.0, |m| m.wall_ns as f64 / 1e9))
-            .opt("real_time_ratio", whole.as_ref().and_then(|m| m.real_time_ratio).map(json::number))
+            .num(
+                "virtual_s",
+                info.as_ref()
+                    .map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9),
+            )
+            .num(
+                "wall_s",
+                whole.as_ref().map_or(0.0, |m| m.wall_ns as f64 / 1e9),
+            )
+            .opt(
+                "real_time_ratio",
+                whole
+                    .as_ref()
+                    .and_then(|m| m.real_time_ratio)
+                    .map(json::number),
+            )
             .opt("run", whole.as_ref().map(counted))
             .opt("last_interval", last.as_ref().map(counted))
             .int("events_written", self.written)

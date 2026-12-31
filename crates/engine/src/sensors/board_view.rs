@@ -46,7 +46,9 @@ pub(crate) fn view(r: Readings) -> Board {
         | set(io::CAP_PRESSED, r.switched.cap)
         | set(io::WHEEL_DROP_LEFT, r.switched.wheel_drop[0])
         | set(io::WHEEL_DROP_RIGHT, r.switched.wheel_drop[1]);
-    let Some(side) = r.charging_side else { return view };
+    let Some(side) = r.charging_side else {
+        return view;
+    };
     let charging = side.charging;
     let battery = &charging.battery;
     view.flags |= io::BATTERY
@@ -55,15 +57,22 @@ pub(crate) fn view(r: Readings) -> Board {
         | set(io::CHARGE_GATE, side.supply_on)
         | set(io::CHARGING, battery.cell_a > 0.0)
         | set(io::BATTERY_CUT, battery.cut);
-    view.ir_levels =
-        side.ir_levels.iter().enumerate().fold(0, |mask, (i, &high)| mask | (u32::from(high) << i));
+    view.ir_levels = side
+        .ir_levels
+        .iter()
+        .enumerate()
+        .fold(0, |mask, (i, &high)| mask | (u32::from(high) << i));
     view.battery_adc = side.pack;
     view.battery_v = battery.terminal_v;
     view.battery_a = battery.cell_a;
     view.battery_c = battery.temp_c;
     view.battery_soc = battery.soc;
     // The detector sees the station's pilot before the power path closes.
-    view.adapter_v = if charging.seated { battery.detector_v.unwrap_or(battery.input_v) } else { 0.0 };
+    view.adapter_v = if charging.seated {
+        battery.detector_v.unwrap_or(battery.input_v)
+    } else {
+        0.0
+    };
     view.adapter_a = battery.input_a;
     view
 }

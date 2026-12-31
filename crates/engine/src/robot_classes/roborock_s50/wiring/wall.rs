@@ -2,10 +2,12 @@
 //! The wall-follow receiver on its analog pin.
 
 use crate::{
+    description,
     dock::Charging,
     processor::Processor,
-    description,
-    robot_classes::roborock_s50::wiring::{analog_switch, circuits::Points, pinout::Pinout, power::PowerSection},
+    robot_classes::roborock_s50::wiring::{
+        analog_switch, circuits::Points, pinout::Pinout, power::PowerSection,
+    },
 };
 
 /// What the wall receiver shows the analog switch it shares with the battery
@@ -22,7 +24,11 @@ impl Wall {
     }
 
     pub fn new(response: Option<description::WallResponse>) -> Self {
-        Self { response, code: None, dirty: true }
+        Self {
+            response,
+            code: None,
+            dirty: true,
+        }
     }
 
     pub fn set(&mut self, code: u16) {
@@ -39,7 +45,10 @@ impl Wall {
     ) {
         let response = self.response.as_ref();
         let (phase, wall) = if let Some((b, _)) = board {
-            (b.wall_phase(), self.code.or_else(|| response.map(|r| r.miss)))
+            (
+                b.wall_phase(),
+                self.code.or_else(|| response.map(|r| r.miss)),
+            )
         } else if response.is_some() {
             (pinout.wall_phase, self.code)
         } else {

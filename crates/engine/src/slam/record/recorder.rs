@@ -2,12 +2,12 @@
 //! Writes a recording while the run goes.
 
 use super::*;
-use crate::slam::packet::SYNC;
 use crate::processor::allwinner_r16::AP_CLOCK;
-use sweepersim_error::{Context, Error};
-use sweepersim_s50_serial_link::{Decoder, Tlv7};
+use crate::slam::packet::SYNC;
 use std::collections::VecDeque;
 use std::io::Write;
+use sweepersim_error::{Context, Error};
+use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
 /// MCU ticks per AP tick (72 MHz against 24 MHz).
 const RATIO: i128 = AP_CLOCK.tick(1) as i128;
@@ -61,7 +61,8 @@ pub struct Recorder<W: Write> {
 
 impl<W: Write> Recorder<W> {
     pub fn new(mut out: W, header: &[Vec<(String, String)>]) -> Result<Self, Error> {
-        out.write_all(format_header(header).as_bytes()).context("slam record")?;
+        out.write_all(format_header(header).as_bytes())
+            .context("slam record")?;
         Ok(Self {
             out,
             packet: Vec::with_capacity(PACKET),
@@ -106,12 +107,21 @@ impl<W: Write> Recorder<W> {
         if mcu_tick >= i128::from(t1) {
             return Some((p1, mcu_tick > i128::from(t1)));
         }
-        let at = self.poses.partition_point(|&(t, _)| i128::from(t) <= mcu_tick);
+        let at = self
+            .poses
+            .partition_point(|&(t, _)| i128::from(t) <= mcu_tick);
         let (ta, pa) = self.poses[at - 1];
         let (tb, pb) = self.poses[at];
         let f = (mcu_tick - i128::from(ta)) as f64 / (i128::from(tb) - i128::from(ta)) as f64;
         let turn = crate::derived::wrap(pb[2] - pa[2]);
-        Some(([pa[0] + f * (pb[0] - pa[0]), pa[1] + f * (pb[1] - pa[1]), pa[2] + f * turn], false))
+        Some((
+            [
+                pa[0] + f * (pb[0] - pa[0]),
+                pa[1] + f * (pb[1] - pa[1]),
+                pa[2] + f * turn,
+            ],
+            false,
+        ))
     }
 
     /// One byte went into the AP's LiDAR UART receive FIFO at AP `tick`.
@@ -125,14 +135,24 @@ impl<W: Write> Recorder<W> {
         }
         let raw: [u8; PACKET] = self.packet[..].try_into().expect("22 bytes");
         self.packet.clear();
-        let sim = self.sample_ticks.pop_front().map_or([0; 4], |t| t.map(|m| clock.ap_of(m)));
-        let Ok(packet) = decode_packet(&raw, tick, sim) else { return };
+        let sim = self
+            .sample_ticks
+            .pop_front()
+            .map_or([0; 4], |t| t.map(|m| clock.ap_of(m)));
+        let Ok(packet) = decode_packet(&raw, tick, sim) else {
+            return;
+        };
         self.line(&format_lds(&packet));
         self.counts.lds += 1;
         match self.pose_at(clock.mcu_of(tick)) {
             Some(([x_m, y_m, yaw_rad], late)) => {
                 self.counts.pose_late += u64::from(late);
-                self.line(&format_truth(&Truth { tick, x_m, y_m, yaw_rad }));
+                self.line(&format_truth(&Truth {
+                    tick,
+                    x_m,
+                    y_m,
+                    yaw_rad,
+                }));
                 self.counts.truth += 1;
             }
             None => self.counts.pose_missing += 1,
@@ -141,7 +161,9 @@ impl<W: Write> Recorder<W> {
 
     /// One byte went into the AP's MCU UART receive FIFO at AP `tick`.
     pub fn mcu_byte(&mut self, tick: u64, byte: u8) {
-        let Some(frame) = self.mcu.push(byte) else { return };
+        let Some(frame) = self.mcu.push(byte) else {
+            return;
+        };
         if frame.is_special() {
             return;
         }
@@ -162,7 +184,11 @@ impl<W: Write> Recorder<W> {
                     self.counts.motion += 1;
                 }
                 (kind, _) => {
-                    let t = OtherTlv { tick, kind, payload: tlv.value.to_vec() };
+                    let t = OtherTlv {
+                        tick,
+                        kind,
+                        payload: tlv.value.to_vec(),
+                    };
                     self.line(&format_tlv(&t));
                     self.counts.other += 1;
                 }

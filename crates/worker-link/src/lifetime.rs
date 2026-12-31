@@ -18,7 +18,9 @@ use std::io::{self, Read};
 pub fn exit_when_stdin_closes(wake: WakeKind) -> io::Result<()> {
     match start(wake) {
         Err(error) if cfg!(not(windows)) && wake == WakeKind::Pipe => {
-            eprintln!("worker: no stdin watcher ({error}); the end of stdin is noticed between commands");
+            eprintln!(
+                "worker: no stdin watcher ({error}); the end of stdin is noticed between commands"
+            );
             Ok(())
         }
         started => started,
@@ -28,17 +30,19 @@ pub fn exit_when_stdin_closes(wake: WakeKind) -> io::Result<()> {
 fn start(wake: WakeKind) -> io::Result<()> {
     match wake {
         WakeKind::Address => {
-            std::thread::Builder::new().name("stdin-eof".into()).spawn(|| {
-                let mut sink = [0u8; 64];
-                loop {
-                    match io::stdin().read(&mut sink) {
-                        Ok(0) => std::process::exit(0),
-                        Ok(_) => {}
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                        Err(_) => std::process::exit(0),
+            std::thread::Builder::new()
+                .name("stdin-eof".into())
+                .spawn(|| {
+                    let mut sink = [0u8; 64];
+                    loop {
+                        match io::stdin().read(&mut sink) {
+                            Ok(0) => std::process::exit(0),
+                            Ok(_) => {}
+                            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                            Err(_) => std::process::exit(0),
+                        }
                     }
-                }
-            })?;
+                })?;
             Ok(())
         }
         #[cfg(windows)]
@@ -65,7 +69,14 @@ mod hangup {
 
     unsafe extern "C" {
         fn kqueue() -> c_int;
-        fn kevent(kq: c_int, changes: *const KEvent, nchanges: c_int, events: *mut KEvent, nevents: c_int, timeout: *const c_void) -> c_int;
+        fn kevent(
+            kq: c_int,
+            changes: *const KEvent,
+            nchanges: c_int,
+            events: *mut KEvent,
+            nevents: c_int,
+            timeout: *const c_void,
+        ) -> c_int;
     }
 
     const EVFILT_READ: i16 = -1;
@@ -82,26 +93,45 @@ mod hangup {
         if kq < 0 {
             return Err(io::Error::last_os_error());
         }
-        let change = KEvent { ident: 0, filter: EVFILT_READ, flags: EV_ADD, fflags: NOTE_LOWAT, data: UNREACHABLE, udata: std::ptr::null_mut() };
+        let change = KEvent {
+            ident: 0,
+            filter: EVFILT_READ,
+            flags: EV_ADD,
+            fflags: NOTE_LOWAT,
+            data: UNREACHABLE,
+            udata: std::ptr::null_mut(),
+        };
         // SAFETY: one live change record and no output list.
         if unsafe { kevent(kq, &change, 1, std::ptr::null_mut(), 0, std::ptr::null()) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        std::thread::Builder::new().name("stdin-hangup".into()).spawn(move || loop {
-            let mut event = KEvent { ident: 0, filter: 0, flags: 0, fflags: 0, data: 0, udata: std::ptr::null_mut() };
-            // SAFETY: room for one event, and the count says one.
-            let n = unsafe { kevent(kq, std::ptr::null(), 0, &mut event, 1, std::ptr::null()) };
-            if n < 0 {
-                if io::Error::last_os_error().raw_os_error() == Some(EINTR) {
-                    continue;
+        std::thread::Builder::new()
+            .name("stdin-hangup".into())
+            .spawn(move || loop {
+                let mut event = KEvent {
+                    ident: 0,
+                    filter: 0,
+                    flags: 0,
+                    fflags: 0,
+                    data: 0,
+                    udata: std::ptr::null_mut(),
+                };
+                // SAFETY: room for one event, and the count says one.
+                let n = unsafe { kevent(kq, std::ptr::null(), 0, &mut event, 1, std::ptr::null()) };
+                if n < 0 {
+                    if io::Error::last_os_error().raw_os_error() == Some(EINTR) {
+                        continue;
+                    }
+                    eprintln!(
+                        "worker: stdin watcher stopped: {}",
+                        io::Error::last_os_error()
+                    );
+                    return;
                 }
-                eprintln!("worker: stdin watcher stopped: {}", io::Error::last_os_error());
-                return;
-            }
-            if n == 1 && event.flags & EV_EOF != 0 {
-                std::process::exit(0);
-            }
-        })?;
+                if n == 1 && event.flags & EV_EOF != 0 {
+                    std::process::exit(0);
+                }
+            })?;
         Ok(())
     }
 }
@@ -128,17 +158,23 @@ mod hangup {
     /// Linux reports POLLHUP on a pipe whose writers are gone, with no
     /// events requested, so no byte is consumed.
     pub fn watch() -> io::Result<()> {
-        std::thread::Builder::new().name("stdin-hangup".into()).spawn(|| loop {
-            let mut fd = PollFd { fd: 0, events: 0, revents: 0 };
-            // SAFETY: one `PollFd`, live for the call, and a count of 1.
-            let n = unsafe { poll(&mut fd, 1, -1) };
-            if n < 0 && io::Error::last_os_error().raw_os_error() == Some(EINTR) {
-                continue;
-            }
-            if n < 0 || fd.revents & POLLHUP != 0 {
-                std::process::exit(0);
-            }
-        })?;
+        std::thread::Builder::new()
+            .name("stdin-hangup".into())
+            .spawn(|| loop {
+                let mut fd = PollFd {
+                    fd: 0,
+                    events: 0,
+                    revents: 0,
+                };
+                // SAFETY: one `PollFd`, live for the call, and a count of 1.
+                let n = unsafe { poll(&mut fd, 1, -1) };
+                if n < 0 && io::Error::last_os_error().raw_os_error() == Some(EINTR) {
+                    continue;
+                }
+                if n < 0 || fd.revents & POLLHUP != 0 {
+                    std::process::exit(0);
+                }
+            })?;
         Ok(())
     }
 }

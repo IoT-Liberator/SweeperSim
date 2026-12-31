@@ -27,10 +27,20 @@ fn fillings(temp: &Scratch, processor: Option<&Value>, kind: &str) -> Vec<Value>
     }
     let forms: Vec<&str> = processor
         .filter(|p| p["linux"] == json!(true))
-        .map(|p| p["images"].as_array().unwrap().iter().map(|form| form["files"][0].as_str().unwrap()).collect())
+        .map(|p| {
+            p["images"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|form| form["files"][0].as_str().unwrap())
+                .collect()
+        })
         .unwrap_or_default();
     if forms.is_empty() {
-        return vec![json!({"vendor_image": file(temp, "image")}), json!({"image": file(temp, "image")})];
+        return vec![
+            json!({"vendor_image": file(temp, "image")}),
+            json!({"image": file(temp, "image")}),
+        ];
     }
     forms
         .iter()
@@ -67,7 +77,9 @@ fn configurations(temp: &Scratch, robot: &Value, choice: &Value) -> Vec<Value> {
     let firmware = chosen.values().all(|kind| kind == "firmware_library");
     // The navigating processor left out: the MCU alone.
     let bench = !chosen.contains_key("all")
-        && processors.iter().any(|p| p["role"] != "motion" && !chosen.contains_key(p["slot"].as_str().unwrap()));
+        && processors
+            .iter()
+            .any(|p| p["role"] != "motion" && !chosen.contains_key(p["slot"].as_str().unwrap()));
     let host = match firmware || bench {
         true => json!({}),
         false => json!({"unicorn_library": file(temp, "unicorn"), "shim_dir": temp.0}),
@@ -92,7 +104,9 @@ fn every_choice_opens_with_its_own_robot() {
     // Only the K10+ has a radio link, and takes the phone app's commands.
     for robot in &robots {
         let commands = match robot["name"].as_str() {
-            Some("switchbot_k10_plus") => json!([{"id": "clean", "title": "command.clean"}, {"id": "dock", "title": "command.dock"}]),
+            Some("switchbot_k10_plus") => {
+                json!([{"id": "clean", "title": "command.clean"}, {"id": "dock", "title": "command.dock"}])
+            }
             _ => json!([]),
         };
         assert_eq!(robot["commands"], commands, "{}", robot["name"]);
@@ -111,13 +125,17 @@ fn every_choice_opens_with_its_own_robot() {
                 let recording = fs::File::create(temp.0.join("run.tlm")).unwrap();
                 #[cfg(unix)]
                 if config["signal_interval_ms"].is_null() {
-                    config["record_descriptor"] = json!(std::os::fd::AsRawFd::as_raw_fd(&recording));
+                    config["record_descriptor"] =
+                        json!(std::os::fd::AsRawFd::as_raw_fd(&recording));
                 }
-                let mut session = Session::open(&config).unwrap_or_else(|why| panic!("{config}: {why}"));
+                let mut session =
+                    Session::open(&config).unwrap_or_else(|why| panic!("{config}: {why}"));
                 let info = session.command(&json!("info")).unwrap();
                 assert_eq!(info["robot"], names[i], "{config}");
                 assert_eq!(info["state"], "created", "{config}");
-                session.command(&json!({"pace": 1.0})).unwrap_or_else(|why| panic!("{config}: {why}"));
+                session
+                    .command(&json!({"pace": 1.0}))
+                    .unwrap_or_else(|why| panic!("{config}: {why}"));
                 opened += 1;
             }
         }

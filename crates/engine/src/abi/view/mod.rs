@@ -4,8 +4,8 @@
 //! on that UI's thread. Addresses and nonoverlapping buffers must remain valid during
 //! the call. Outputs carry abi=1 and the caller initializes size before each request.
 mod electrical;
-mod model;
 mod lidar_scope;
+mod model;
 mod reference;
 mod rig;
 mod signals;
@@ -13,23 +13,25 @@ mod signals;
 mod tests;
 mod trace;
 use crate::description::Robot;
+use crate::host::PhysicsRow;
+use crate::observe::physics_history::SIZE;
+pub use crate::observe::physics_history::{PhysicsV1, MAIN_BRUSH, SIDE_BRUSH};
 use crate::session::{MainBrush, SideBrush};
 use crate::tick;
-use crate::host::PhysicsRow;
-pub use crate::observe::physics_history::{PhysicsV1, MAIN_BRUSH, SIDE_BRUSH};
-use crate::observe::physics_history::SIZE;
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
 pub use lidar_scope::scan_csv;
-pub use model::{robot_model, scene_drawing, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
-pub use rig::rig_pose;
+pub use model::{
+    robot_model, scene_drawing, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES,
+};
 pub use reference::reference_slice;
+pub use rig::rig_pose;
 pub use signals::Signals;
-pub use trace::events_csv;
 use std::collections::VecDeque;
 use std::mem::size_of;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
+pub use trace::events_csv;
 
 const LIMIT: usize = 48_000;
 const SWEEPS: usize = 36_000;
@@ -104,7 +106,10 @@ impl View {
     /// from. A view that is told none takes the built-in robot's that the
     /// steps' profile names.
     pub fn fit(&mut self, main: Option<MainBrush>, side: &[SideBrush]) {
-        self.brushes = Some(Arc::new(Brush { main, side: side.to_vec() }));
+        self.brushes = Some(Arc::new(Brush {
+            main,
+            side: side.to_vec(),
+        }));
     }
 
     fn brushes(&self, model: u32) -> Option<Arc<Brush>> {
@@ -164,7 +169,10 @@ impl View {
             return;
         }
         let [main, side] = driven(&self.rows[i]);
-        let on = [main && geometry.main.is_some(), side && !geometry.side.is_empty()];
+        let on = [
+            main && geometry.main.is_some(),
+            side && !geometry.side.is_empty(),
+        ];
         if on == [false; 2] {
             self.last_time = None;
             return;
@@ -175,10 +183,12 @@ impl View {
         let last = self.last_time.replace(t);
         if let (Some((a, phase, was)), Some(start)) = (previous, last) {
             let dt = t - start;
-            let join = u32::from(was[0] && on[0]) * JOIN_MAIN | u32::from(was[1] && on[1]) * JOIN_SIDE;
+            let join =
+                u32::from(was[0] && on[0]) * JOIN_MAIN | u32::from(was[1] && on[1]) * JOIN_SIDE;
             if join != 0 && dt <= 0.25 && (x - a[0]).hypot(y - a[1]) < 0.30 {
                 let turning = geometry.side.first().filter(|_| join & JOIN_SIDE != 0);
-                let arc = (yaw - a[2]).abs() + dt * turning.map_or(0., |side| side.rpm_normal) * std::f64::consts::PI / 30.;
+                let arc = (yaw - a[2]).abs()
+                    + dt * turning.map_or(0., |side| side.rpm_normal) * std::f64::consts::PI / 30.;
                 let steps = (arc / std::f64::consts::PI * 18.).ceil().clamp(1., 128.) as usize;
                 for j in 1..=steps {
                     let f = j as f64 / steps as f64;
@@ -197,7 +207,14 @@ impl View {
         self.mark(&geometry, tick, current, seconds[1], 0);
     }
 
-    fn mark(&mut self, geometry: &Brush, tick: u64, position: [f64; 6], side_seconds: f64, join: u32) {
+    fn mark(
+        &mut self,
+        geometry: &Brush,
+        tick: u64,
+        position: [f64; 6],
+        side_seconds: f64,
+        join: u32,
+    ) {
         let [x, y, yaw, z, roll, pitch] = position;
         let (sn, cs) = yaw.sin_cos();
         let (sr, cr) = roll.sin_cos();
@@ -211,20 +228,38 @@ impl View {
                 (z - sp * u + cp * sr * v) as f32,
             ]
         };
-        let (a, b) = geometry.main.as_ref().map_or_else(Default::default, |main| {
-            let [x, y, _] = main.position;
-            (world(x, y + main.width / 2.), world(x, y - main.width / 2.))
-        });
+        let (a, b) = geometry
+            .main
+            .as_ref()
+            .map_or_else(Default::default, |main| {
+                let [x, y, _] = main.position;
+                (world(x, y + main.width / 2.), world(x, y - main.width / 2.))
+            });
         // The second brush of a pair is the mirror image of the first.
         let draw = |nth: usize, mirror: f64| {
-            let mut mark = Sweep { abi: 1, size: size_of::<Sweep>() as u32, tick, a, b, join, ..Default::default() };
+            let mut mark = Sweep {
+                abi: 1,
+                size: size_of::<Sweep>() as u32,
+                tick,
+                a,
+                b,
+                join,
+                ..Default::default()
+            };
             if let Some(brush) = geometry.side.get(nth) {
                 let [hx, hy, _] = brush.position;
                 // As the rig turns the drawn brush.
-                let rate = if hy > 0. { -brush.rpm_normal } else { brush.rpm_normal };
+                let rate = if hy > 0. {
+                    -brush.rpm_normal
+                } else {
+                    brush.rpm_normal
+                };
                 let turned = side_seconds * rate * std::f64::consts::PI / 30.;
                 mark.blades = u32::from(brush.blades);
-                for (i, tip) in mark.tips[..usize::from(brush.blades)].iter_mut().enumerate() {
+                for (i, tip) in mark.tips[..usize::from(brush.blades)]
+                    .iter_mut()
+                    .enumerate()
+                {
                     let apart = i as f64 * std::f64::consts::TAU / f64::from(brush.blades);
                     let (s, c) = (mirror * brush.blade_yaw + apart + turned).sin_cos();
                     *tip = world(hx + c * brush.sweep_radius, hy + s * brush.sweep_radius);
@@ -265,7 +300,13 @@ impl View {
         let lo = self.rows.partition_point(|p| p.ticks < start);
         let hi = self.rows.partition_point(|p| p.ticks <= end).max(lo);
         let n = (hi - lo).min(n);
-        (0..n).map(move |i| self.rows[if n == 1 { hi - 1 } else { lo + i * (hi - lo - 1) / (n - 1) }])
+        (0..n).map(move |i| {
+            self.rows[if n == 1 {
+                hi - 1
+            } else {
+                lo + i * (hi - lo - 1) / (n - 1)
+            }]
+        })
     }
 
     fn at(&self, tick: u64) -> Option<PhysicsV1> {
@@ -298,7 +339,16 @@ impl View {
         };
         let start = offset.saturating_sub(self.first).min(end as u64) as usize;
         let size = size_of::<Range>() as u32;
-        (Range { abi: 1, size, revision: self.revision, first: self.first, end: self.first + end as u64 }, start)
+        (
+            Range {
+                abi: 1,
+                size,
+                revision: self.revision,
+                first: self.first,
+                end: self.first + end as u64,
+            },
+            start,
+        )
     }
 
     /// The marks of `side` (0 left, 1 right) from the number `offset` on, up
@@ -306,7 +356,10 @@ impl View {
     pub fn sweeps(&self, tick: u64, side: u32, offset: u64) -> (Range, Vec<Sweep>) {
         let (range, start) = self.span(tick, side, offset);
         let end = (range.end - range.first) as usize;
-        let marks = self.sweeps.range(start..end).filter_map(|(_, a, b)| if side == 0 { Some(*a) } else { *b });
+        let marks = self
+            .sweeps
+            .range(start..end)
+            .filter_map(|(_, a, b)| if side == 0 { Some(*a) } else { *b });
         (range, marks.collect())
     }
 
@@ -328,11 +381,17 @@ struct Brush {
 /// Those of the built-in robot whose profile is `model`.
 fn built_in(model: u32) -> Option<Arc<Brush>> {
     use sweepersim_robot_catalog::ROBOTS;
-    static DATA: [std::sync::OnceLock<Arc<Brush>>; ROBOTS.len()] = [const { std::sync::OnceLock::new() }; ROBOTS.len()];
+    static DATA: [std::sync::OnceLock<Arc<Brush>>; ROBOTS.len()] =
+        [const { std::sync::OnceLock::new() }; ROBOTS.len()];
     let i = ROBOTS.iter().position(|r| r.id == model)?;
     let read = || {
-        let robot = Robot::parse(ROBOTS[i].sdf).expect("a built-in description").model;
-        Arc::new(Brush { main: robot.main_brush, side: robot.side_brushes })
+        let robot = Robot::parse(ROBOTS[i].sdf)
+            .expect("a built-in description")
+            .model;
+        Arc::new(Brush {
+            main: robot.main_brush,
+            side: robot.side_brushes,
+        })
     };
     Some(DATA[i].get_or_init(read).clone())
 }

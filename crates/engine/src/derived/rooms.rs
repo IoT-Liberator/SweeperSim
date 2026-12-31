@@ -18,7 +18,11 @@ pub fn room_labels(cells: &[u8], width: usize) -> Vec<RoomLabel> {
     let mut sums = [(0u64, 0u64, 0u64); 32];
     for (i, &id) in cells.iter().enumerate() {
         let sum = &mut sums[(id & 31) as usize];
-        *sum = (sum.0 + (i % width.max(1)) as u64, sum.1 + (i / width.max(1)) as u64, sum.2 + 1);
+        *sum = (
+            sum.0 + (i % width.max(1)) as u64,
+            sum.1 + (i / width.max(1)) as u64,
+            sum.2 + 1,
+        );
     }
     let mut best = [(u64::MAX, 0usize); 32];
     for (i, &id) in cells.iter().enumerate() {
@@ -42,4 +46,3 @@ pub fn room_labels(cells: &[u8], width: usize) -> Vec<RoomLabel> {
         })
         .collect()
 }
-

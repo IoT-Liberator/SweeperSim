@@ -62,7 +62,11 @@ fn a_reader_never_sees_a_torn_or_reversed_snapshot() {
                     match slot.read() {
                         Some(t) => {
                             assert_eq!(t, of(t.sequence), "torn snapshot");
-                            assert!(t.sequence >= last, "time went back: {} after {last}", t.sequence);
+                            assert!(
+                                t.sequence >= last,
+                                "time went back: {} after {last}",
+                                t.sequence
+                            );
                             last = t.sequence;
                             seen += 1;
                         }
@@ -82,7 +86,10 @@ fn a_reader_never_sees_a_torn_or_reversed_snapshot() {
     assert!(written > 1000, "the writer made only {written} snapshots");
     for reader in readers {
         let (seen, _missed, last) = reader.join().unwrap();
-        assert!(seen > 1000 && last <= written, "seen {seen}, last {last}, written {written}");
+        assert!(
+            seen > 1000 && last <= written,
+            "seen {seen}, last {last}, written {written}"
+        );
     }
     assert_eq!(slot.read(), Some(of(written)));
 }
@@ -101,18 +108,33 @@ fn the_writer_skips_a_busy_slot_and_never_waits() {
 
 #[test]
 fn a_newer_run_takes_the_slot_and_an_older_one_stops_publishing() {
-    let frame = |x: f64| Frame { ticks: 1, pose: [x, 0.0, 0.0], z: 0.0, roll: 0.0, pitch: 0.0, floor_z: 0.0, scanner: None };
+    let frame = |x: f64| Frame {
+        ticks: 1,
+        pose: [x, 0.0, 0.0],
+        z: 0.0,
+        roll: 0.0,
+        pitch: 0.0,
+        floor_z: 0.0,
+        scanner: None,
+    };
     let slot = Arc::new(Slot::new());
     let latest = || slot.read();
     let mut a = Writer::begin(slot.clone());
     a.publish(&frame(1.0));
     let first = latest().unwrap();
-    assert_eq!((first.run, first.sequence, first.pose[0], first.flags), (a.run, 1, 1.0, 0));
+    assert_eq!(
+        (first.run, first.sequence, first.pose[0], first.flags),
+        (a.run, 1, 1.0, 0)
+    );
     let mut b = Writer::begin(slot.clone());
     assert!(b.run > a.run);
     assert_eq!(latest(), None, "a new run starts with an empty slot");
     a.publish(&frame(2.0));
-    assert_eq!(latest(), None, "the older run published after a newer one began");
+    assert_eq!(
+        latest(),
+        None,
+        "the older run published after a newer one began"
+    );
     b.publish(&frame(3.0));
     assert_eq!(latest().unwrap().pose[0], 3.0);
     Writer::idle().publish(&frame(5.0));
@@ -121,7 +143,15 @@ fn a_newer_run_takes_the_slot_and_an_older_one_stops_publishing() {
 
 #[test]
 fn a_new_run_hides_old_truth_even_where_it_could_not_empty_the_slot() {
-    let frame = Frame { ticks: 1, pose: [1.0, 0.0, 0.0], z: 0.0, roll: 0.0, pitch: 0.0, floor_z: 0.0, scanner: None };
+    let frame = Frame {
+        ticks: 1,
+        pose: [1.0, 0.0, 0.0],
+        z: 0.0,
+        roll: 0.0,
+        pitch: 0.0,
+        floor_z: 0.0,
+        scanner: None,
+    };
     let slot = Arc::new(Slot::new());
     Writer::begin(slot.clone()).publish(&frame);
     assert!(slot.read().is_some());

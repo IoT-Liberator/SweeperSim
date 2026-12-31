@@ -8,7 +8,11 @@ use duty_trace::DutyTrace;
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
 fn power(mcu: &cortexsim_core::Mcu, duty: f64) {
-    mcu.periph_write(0x4002_1018, 4, mcu.periph_read(0x4002_1018, 4) | (1 << 2) | (1 << 6));
+    mcu.periph_write(
+        0x4002_1018,
+        4,
+        mcu.periph_read(0x4002_1018, 4) | (1 << 2) | (1 << 6),
+    );
     mcu.periph_write(0x4002_101c, 4, mcu.periph_read(0x4002_101c, 4) | (1 << 1));
     mcu.periph_write(0x4001_080c, 4, 1 << 11);
     mcu.periph_write(0x4000_042c, 4, 999);
@@ -26,13 +30,28 @@ fn bench() -> McuHalf {
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
         .flat_map(|j| (0..40).map(move |i| (i, j)))
-        .map(|(i, j)| if i == 0 || j == 0 || i == 39 || j == 39 { '#' } else { '.' })
+        .map(|(i, j)| {
+            if i == 0 || j == 0 || i == 39 || j == 39 {
+                '#'
+            } else {
+                '.'
+            }
+        })
         .collect();
     bench
-        .attach_scene((40, 40, 0.05), &grid, [1.95 - 0.1765 - 0.25, 1.0, 0.0], None, &Default::default())
+        .attach_scene(
+            (40, 40, 0.05),
+            &grid,
+            [1.95 - 0.1765 - 0.25, 1.0, 0.0],
+            None,
+            &Default::default(),
+        )
         .unwrap();
     power(&bench.chip.mcu, 0.6);
-    assert!(crate::robot_classes::roborock_s50::wiring::motors::read_drive(&bench.chip, &bench.pinout) == [0.6; 2]);
+    assert!(
+        crate::robot_classes::roborock_s50::wiring::motors::read_drive(&bench.chip, &bench.pinout)
+            == [0.6; 2]
+    );
     bench
 }
 
@@ -67,13 +86,20 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
     assert!(bench.take_robot_live().is_none());
     assert_eq!(row.ticks, bench.ticks);
     assert_eq!(row.duty, [0.125, 0.6]);
-    assert_eq!(row.duty, crate::robot_classes::roborock_s50::wiring::motors::read_drive(&bench.chip, &bench.pinout));
+    assert_eq!(
+        row.duty,
+        crate::robot_classes::roborock_s50::wiring::motors::read_drive(&bench.chip, &bench.pinout)
+    );
     assert_eq!(bench.world.body.as_ref().unwrap().duty, [0.6; 2]);
     assert!(row.rim.iter().all(|v| *v > 0.0) && row.velocity[0] > 0.0);
     assert_eq!(row.bumper, 0);
     assert_eq!(row.flags & latest_io::IMU_VALID, 0);
     for (i, count) in row.pulses.into_iter().enumerate() {
-        let rises = bench.events.iter().filter(|e| e[1] == 6 + i as u64 && e[2] == 1).count();
+        let rises = bench
+            .events
+            .iter()
+            .filter(|e| e[1] == 6 + i as u64 && e[2] == 1)
+            .count();
         assert!(rises > 0);
         assert_eq!(count, rises as u64);
     }
@@ -83,9 +109,18 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
     let row = bench.take_robot_live().unwrap();
     assert_eq!(row.bumper, 0b11);
     for (i, pin) in [8, 10].into_iter().enumerate() {
-        assert_eq!(row.bumper & (1 << i) != 0, bench.chip.mcu.gpio_read_input(3, pin));
+        assert_eq!(
+            row.bumper & (1 << i) != 0,
+            bench.chip.mcu.gpio_read_input(3, pin)
+        );
     }
-    let physics::Reply::Snapshot(s) = bench.world.physics.as_ref().unwrap().send(physics::Request::Snapshot) else {
+    let physics::Reply::Snapshot(s) = bench
+        .world
+        .physics
+        .as_ref()
+        .unwrap()
+        .send(physics::Request::Snapshot)
+    else {
         panic!()
     };
     assert!(row.travel_mm >= 4.5);
@@ -94,9 +129,18 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
 
 /// The IMU of the description beside the bench's chip, as `start_mcu` puts it.
 fn fit_imu(bench: &mut McuHalf) {
-    let circuit = bench.pinout.circuits.iter().find(|c| c.part == "bmi160").unwrap().clone();
+    let circuit = bench
+        .pinout
+        .circuits
+        .iter()
+        .find(|c| c.part == "bmi160")
+        .unwrap()
+        .clone();
     bench.chip.attach(&circuit).unwrap();
-    bench.points = crate::robot_classes::roborock_s50::wiring::circuits::Points::of(&bench.chip, &bench.pinout.circuits);
+    bench.points = crate::robot_classes::roborock_s50::wiring::circuits::Points::of(
+        &bench.chip,
+        &bench.pinout.circuits,
+    );
 }
 
 #[test]
@@ -111,7 +155,13 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     mcu.periph_write(0x4001_0c04, 4, 0x4443_4444);
     mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     mcu.periph_write(0x4000_3800, 2, 0x0344);
-    for (reg, value) in [(0x51, 0x10), (0x53, 0x0a), (0x56, 0x80), (0x7e, 0x11), (0x7e, 0x15)] {
+    for (reg, value) in [
+        (0x51, 0x10),
+        (0x53, 0x0a),
+        (0x56, 0x80),
+        (0x7e, 0x11),
+        (0x7e, 0x15),
+    ] {
         mcu.periph_write(0x4001_0c14, 4, 1 << 12);
         mcu.periph_write(0x4000_380c, 2, reg);
         mcu.periph_write(0x4000_380c, 2, value);
@@ -120,12 +170,20 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     mcu.step_batch((56 * PER_MS) as u32);
     // No slice ran, so the part is told here that its bus was talked to.
     let since = mcu.sys().effective_instruction_count();
-    let name = bench.pinout.circuits.iter().find(|c| c.part == "bmi160").unwrap().name.clone();
+    let name = bench
+        .pinout
+        .circuits
+        .iter()
+        .find(|c| c.part == "bmi160")
+        .unwrap()
+        .name
+        .clone();
     bench.chip.with_imu(&name, |imu| imu.transaction(0, since));
     let run_ticks = 160 * physics::SPAN;
     let opts = crate::Options {
         external: true,
-        image: Default::default(), ram_kib: 64, 
+        image: Default::default(),
+        ram_kib: 64,
     };
     // Exercise the real latch and DRDY scheduler without running a CPU.
     while bench.ticks < run_ticks {
@@ -136,12 +194,18 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     bench.advance_motion(true);
     let row = bench.take_robot_live().unwrap();
     assert_ne!(row.flags & latest_io::IMU_VALID, 0);
-    let rises: Vec<_> = bench.events.iter()
-        .filter(|e| e[1] == 5 && e[2] == 1).map(|e| e[0]).collect();
+    let rises: Vec<_> = bench
+        .events
+        .iter()
+        .filter(|e| e[1] == 5 && e[2] == 1)
+        .map(|e| e[0])
+        .collect();
     // One a period from the configuration on, short of the run's last tick.
     assert_eq!(rises.len(), 39);
     assert_eq!(row.imu_hz, 100);
-    assert!(rises.windows(2).all(|p| (p[1] - p[0]) * u64::from(row.imu_hz) == 1000 * PER_MS));
+    assert!(rises
+        .windows(2)
+        .all(|p| (p[1] - p[0]) * u64::from(row.imu_hz) == 1000 * PER_MS));
     assert_eq!(row.duty, [-0.6, 0.6]);
     assert!(row.rim[0] < 0.0 && row.rim[1] > 0.0 && row.velocity[1] > 0.0);
     assert!(row.raw_gyro[2] > 0);
@@ -201,17 +265,39 @@ fn a_short_pulse_drives_by_its_length_wherever_it_falls_against_the_grid() {
     const PULSE: u64 = 43_200; // 0.6 ms
     let wanted = PULSE as f64 / physics::SPAN as f64;
     let grid = 10 * physics::SPAN;
-    for offset in [0, 1_000, 72_000, 100_000, physics::SPAN - PULSE, physics::SPAN - PULSE + 1, 150_000, physics::SPAN - 1] {
+    for offset in [
+        0,
+        1_000,
+        72_000,
+        100_000,
+        physics::SPAN - PULSE,
+        physics::SPAN - PULSE + 1,
+        150_000,
+        physics::SPAN - 1,
+    ] {
         let seen = applied(grid + offset, PULSE, 14);
         let sum: f64 = seen.iter().map(|d| d[0]).sum();
-        assert!((sum - wanted).abs() < 1e-12, "offset {offset}: {sum} vs {wanted}, {seen:?}");
-        assert!(seen.iter().all(|d| d[1] == 0.0 && d[0] >= 0.0 && d[0] <= wanted + 1e-12));
+        assert!(
+            (sum - wanted).abs() < 1e-12,
+            "offset {offset}: {sum} vs {wanted}, {seen:?}"
+        );
+        assert!(seen
+            .iter()
+            .all(|d| d[1] == 0.0 && d[0] >= 0.0 && d[0] <= wanted + 1e-12));
         // At most two spans see it: the one after the span that holds
         // the pulse, and the one after that when it straddles a boundary.
         let driven: Vec<usize> = (0..seen.len()).filter(|&k| seen[k][0] != 0.0).collect();
         let first = 11 + usize::from(offset + PULSE > physics::SPAN && offset < physics::SPAN);
         let straddles = offset + PULSE > physics::SPAN;
-        assert_eq!(driven, if straddles { vec![first - 1, first] } else { vec![first] }, "offset {offset}: {seen:?}");
+        assert_eq!(
+            driven,
+            if straddles {
+                vec![first - 1, first]
+            } else {
+                vec![first]
+            },
+            "offset {offset}: {seen:?}"
+        );
     }
 }
 
@@ -225,7 +311,10 @@ fn a_pulse_across_a_boundary_is_split_by_time_in_the_bench() {
     // is applied one span later.
     assert_eq!(seen[11][0], part(before));
     assert!((seen[12][0] - part(PULSE - before)).abs() < 1e-15);
-    assert!(seen.iter().enumerate().all(|(k, d)| matches!(k, 11 | 12) || *d == [0.0; 2]));
+    assert!(seen
+        .iter()
+        .enumerate()
+        .all(|(k, d)| matches!(k, 11 | 12) || *d == [0.0; 2]));
 }
 
 /// A sink the test can read back.
@@ -305,8 +394,15 @@ fn the_duty_trace_belongs_to_its_bench() {
     run(&mut quiet, 30 * physics::SPAN);
     let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
     assert!(text.starts_with("DUTY_TRACE v1 "), "{text}");
-    assert!(text.lines().nth(1).unwrap().starts_with("DUTY_FIRST tick=0"));
-    assert!(text.lines().filter(|l| l.starts_with("S ")).count() >= 25, "{text}");
+    assert!(text
+        .lines()
+        .nth(1)
+        .unwrap()
+        .starts_with("DUTY_FIRST tick=0"));
+    assert!(
+        text.lines().filter(|l| l.starts_with("S ")).count() >= 25,
+        "{text}"
+    );
     assert!(other.0.lock().unwrap().is_empty());
     // The untraced bench ran the same physics: same pose as the traced.
     let pose = |b: &mut McuHalf| b.world.snapshot(b.ticks).pose;
@@ -328,7 +424,10 @@ fn recorded(writes: &[(u64, u32, u32)], end: u64) -> String {
         }
         bench.advance_motion(true);
         let edge = pending.peek().map_or(end, |w| w.0);
-        let deadline = bench.deadline(end).min(bench.ticks + 128).min(edge.max(bench.ticks + 1));
+        let deadline = bench
+            .deadline(end)
+            .min(bench.ticks + 128)
+            .min(edge.max(bench.ticks + 1));
         bench.ticks = deadline;
     }
     let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
@@ -346,11 +445,23 @@ fn scenario() -> (Vec<(u64, u32, u32)>, u64) {
     let mut writes = Vec::new();
     for start in [10 * span + 40_000, 30 * span - 14_400] {
         writes.extend([(start, ODR, 0x90), (start, CCR3, 1000), (start, CCR4, 1000)]);
-        writes.extend([(start + 43_200, CCR3, 0), (start + 43_200, CCR4, 0), (start + 43_200, ODR, 0x80)]);
+        writes.extend([
+            (start + 43_200, CCR3, 0),
+            (start + 43_200, CCR4, 0),
+            (start + 43_200, ODR, 0x80),
+        ]);
     }
-    let drive = [(50, 500, 500), (150, 700, 400), (250, 200, 200), (310, 0, 0)];
+    let drive = [
+        (50, 500, 500),
+        (150, 700, 400),
+        (250, 200, 200),
+        (310, 0, 0),
+    ];
     for (span_no, left, right) in drive {
-        writes.extend([(span_no * span + 5_000, CCR4, left), (span_no * span + 5_000, CCR3, right)]);
+        writes.extend([
+            (span_no * span + 5_000, CCR4, left),
+            (span_no * span + 5_000, CCR3, right),
+        ]);
     }
     (writes, 340 * span)
 }
@@ -360,7 +471,8 @@ fn scenario() -> (Vec<(u64, u32, u32)>, u64) {
 #[test]
 #[ignore]
 fn write_the_duty_trace_fixture() {
-    let path = std::env::var("SWEEPERSIM_WRITE_DUTY_FIXTURE").expect("SWEEPERSIM_WRITE_DUTY_FIXTURE=FILE");
+    let path =
+        std::env::var("SWEEPERSIM_WRITE_DUTY_FIXTURE").expect("SWEEPERSIM_WRITE_DUTY_FIXTURE=FILE");
     let (writes, end) = scenario();
     std::fs::write(path, recorded(&writes, end)).unwrap();
 }
@@ -369,33 +481,50 @@ fn write_the_duty_trace_fixture() {
 fn a_recorded_trace_replays_to_the_printed_pose() {
     let (writes, end) = scenario();
     let trace = recorded(&writes, end);
-    let report = crate::physics::duty_replay::replay(&trace, None, crate::description::s50().clone()).unwrap();
+    let report =
+        crate::physics::duty_replay::replay(&trace, None, crate::description::s50().clone())
+            .unwrap();
     assert_eq!(report.mismatches, 0, "{report:?}");
     assert!(report.spans >= 330 && report.elided > 0, "{report:?}");
     // The pose does move: the pulses twist the robot, the drive moves it.
-    let last = trace.lines().filter(|l| l.starts_with("S ")).last().unwrap();
+    let last = trace
+        .lines()
+        .filter(|l| l.starts_with("S "))
+        .last()
+        .unwrap();
     let f: Vec<&str> = last.split(' ').collect();
     assert!(f[4].parse::<f64>().unwrap().abs() > 0.05, "{last}");
     // Different duty, different poses.
     // Change an applied duty, not the next window's diagnostic mean.
-    let line = trace.lines().find(|line| {
-        let mut fields = line.split_ascii_whitespace();
-        fields.next() == Some("S") && fields.nth(1) == Some("0.7") && fields.next() == Some("0.4")
-    }).unwrap();
+    let line = trace
+        .lines()
+        .find(|line| {
+            let mut fields = line.split_ascii_whitespace();
+            fields.next() == Some("S")
+                && fields.nth(1) == Some("0.7")
+                && fields.next() == Some("0.4")
+        })
+        .unwrap();
     let other = trace.replacen(line, &line.replacen(" 0.7 0.4 ", " 0.7 0.41 ", 1), 1);
     assert_ne!(other, trace);
-    assert!(crate::physics::duty_replay::replay(&other, None, crate::description::s50().clone()).unwrap().mismatches > 0);
+    assert!(
+        crate::physics::duty_replay::replay(&other, None, crate::description::s50().clone())
+            .unwrap()
+            .mismatches
+            > 0
+    );
 }
 
 #[test]
 #[cfg_attr(
     debug_assertions,
-
     ignore = "fixture recorded with the release profile: unoptimised builds differ in the last printed digit (sin_cos is lowered differently); run with --release"
 )]
 fn the_committed_trace_replays_to_the_printed_pose() {
     let trace = include_str!("../../../../../testdata/duty-trace-bench.txt");
-    let report = crate::physics::duty_replay::replay(trace, None, crate::description::s50().clone()).unwrap();
+    let report =
+        crate::physics::duty_replay::replay(trace, None, crate::description::s50().clone())
+            .unwrap();
     #[cfg(not(any(
         all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
         all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
@@ -418,10 +547,21 @@ fn the_committed_trace_replays_to_the_printed_pose() {
     }
     assert!(report.spans >= 330, "{report:?}");
     // What the fixture covers: both pulses and the drive.
-    let spans: Vec<Vec<&str>> =
-        trace.lines().filter(|l| l.starts_with("S ")).map(|l| l.split(' ').collect()).collect();
-    assert!(spans.iter().any(|f| f[1] == "1800000" || f[1].starts_with("1800")), "pulse 1");
-    assert!(spans.iter().filter(|f| f[2] != "0" && f[2] != "-1").count() > 200, "drive");
+    let spans: Vec<Vec<&str>> = trace
+        .lines()
+        .filter(|l| l.starts_with("S "))
+        .map(|l| l.split(' ').collect())
+        .collect();
+    assert!(
+        spans
+            .iter()
+            .any(|f| f[1] == "1800000" || f[1].starts_with("1800")),
+        "pulse 1"
+    );
+    assert!(
+        spans.iter().filter(|f| f[2] != "0" && f[2] != "-1").count() > 200,
+        "drive"
+    );
 }
 
 #[test]
@@ -439,14 +579,24 @@ fn a_constant_duty_reaches_the_physics_unchanged() {
         let deadline = bench.deadline(40 * physics::SPAN).min(bench.ticks + 128);
         bench.ticks = deadline;
     }
-    assert!(seen.len() >= 40 && seen.iter().all(|d| *d == [0.6; 2]), "{seen:?}");
+    assert!(
+        seen.len() >= 40 && seen.iter().all(|d| *d == [0.6; 2]),
+        "{seen:?}"
+    );
 }
 
 #[test]
 fn attach_clearance_uses_the_board_profiles_collision_height() {
     let soft = std::env::temp_dir().join(format!("clearance-{}.xml", std::process::id()));
-    std::fs::write(&soft, r#"<soft><upholstery center="1.5 1.5 0.20" size="1 1 0.10"/></soft>"#).unwrap();
-    let ground = crate::scene::geometry_files::GroundSpec { soft: Some(soft.clone()), ..Default::default() };
+    std::fs::write(
+        &soft,
+        r#"<soft><upholstery center="1.5 1.5 0.20" size="1 1 0.10"/></soft>"#,
+    )
+    .unwrap();
+    let ground = crate::scene::geometry_files::GroundSpec {
+        soft: Some(soft.clone()),
+        ..Default::default()
+    };
     let attach = |robot| {
         let mut b = McuHalf::for_robot(robot).unwrap();
         b.chip.boot(&[], 64);
@@ -454,13 +604,18 @@ fn attach_clearance_uses_the_board_profiles_collision_height() {
     };
     // A 15 cm gap admits the regular body. Raise only the test profile's
     // collision volume, retaining the same radius, start and room.
-    let mut high = crate::description::resolve_value("roborock_s50").unwrap().robot;
+    let mut high = crate::description::resolve_value("roborock_s50")
+        .unwrap()
+        .robot;
     high.model.links[0].pose[2] += 0.12;
     let result = attach(high.into());
     let regular = attach(crate::description::s50().clone());
     std::fs::remove_file(soft).unwrap();
     regular.unwrap();
-    assert_eq!(result.unwrap_err().to_string(), "scene start overlaps obstacle or boundary");
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "scene start overlaps obstacle or boundary"
+    );
 }
 
 #[test]
@@ -470,7 +625,13 @@ fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
     let grid = ".".repeat(40 * 40);
     // A 2 m floor and a box 0.5 m wide, 0.2 m high, from x = 1.25 m.
     let quad = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| {
-        [[a, b, c], [a, c, d]].map(|t| t.iter().flatten().map(|v| v.to_string()).collect::<Vec<_>>().join(" "))
+        [[a, b, c], [a, c, d]].map(|t| {
+            t.iter()
+                .flatten()
+                .map(|v| v.to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
     };
     let floor = quad([0., 0., 0.], [2., 0., 0.], [2., 2., 0.], [0., 2., 0.]);
     let (x0, x1, y0, y1, h) = (1.25, 1.75, 0.75, 1.25, 0.2);
@@ -481,19 +642,47 @@ fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
     walls.extend(quad([x0, y1, 0.], [x1, y1, 0.], [x1, y1, h], [x0, y1, h]));
     walls.extend(quad([x0, y0, h], [x0, y1, h], [x1, y1, h], [x1, y0, h]));
     let mesh = dir.join("box.mesh");
-    std::fs::write(&mesh, format!("mesh1 40 40 0.05 {grid}\n2\n{}\n{}\n{}\n0\n", floor.join("\n"), walls.len(), walls.join("\n")))
-        .unwrap();
-    let ground = crate::scene::geometry_files::GroundSpec { mesh: Some(mesh), surface: None, soft: None, dock: None };
+    std::fs::write(
+        &mesh,
+        format!(
+            "mesh1 40 40 0.05 {grid}\n2\n{}\n{}\n{}\n0\n",
+            floor.join("\n"),
+            walls.len(),
+            walls.join("\n")
+        ),
+    )
+    .unwrap();
+    let ground = crate::scene::geometry_files::GroundSpec {
+        mesh: Some(mesh),
+        surface: None,
+        soft: None,
+        dock: None,
+    };
     let mut bench = McuHalf::default();
     bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     // The shell would reach into the box.
-    let refused = bench.attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &ground).unwrap_err();
-    assert_eq!(refused.to_string(), "scene start overlaps obstacle or boundary");
+    let refused = bench
+        .attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &ground)
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "scene start overlaps obstacle or boundary"
+    );
     assert!(!bench.world.has_room());
     // Clear of it, the scene attaches; the grid alone has no such check.
-    bench.attach_scene((40, 40, 0.05), &grid, [0.6, 1.0, 0.0], None, &ground).unwrap();
+    bench
+        .attach_scene((40, 40, 0.05), &grid, [0.6, 1.0, 0.0], None, &ground)
+        .unwrap();
     assert!(bench.world.has_room());
-    bench.attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &Default::default()).unwrap();
+    bench
+        .attach_scene(
+            (40, 40, 0.05),
+            &grid,
+            [1.1, 1.0, 0.0],
+            None,
+            &Default::default(),
+        )
+        .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -7,8 +7,8 @@
 
 pub const GRAVITY: f64 = 9.80665;
 use super::noise::gaussian;
-pub(crate) use sweepersim_parts::bmi160::{ACCEL_PER_COUNT, GYRO_PER_COUNT};
 pub use sweepersim_parts::bmi160::counts as bosch_raw;
+pub(crate) use sweepersim_parts::bmi160::{ACCEL_PER_COUNT, GYRO_PER_COUNT};
 
 /// Rim speed of a drive wheel, m/s, above which it counts as turning for
 /// the vibration. About one encoder pitch (0.84 mm) per second: a wheel
@@ -29,8 +29,12 @@ impl Activity {
     /// The drive wheels, from the duty commanded over the span and the rim
     /// speeds in it: running when either wheel is commanded or turning.
     pub fn of_drive(duty: [f64; 2], rim_speed: [f64; 2]) -> Self {
-        let drive = duty.iter().any(|d| *d != 0.0) || rim_speed.iter().any(|v| v.abs() > DRIVE_TURNING);
-        Self { drive, ..Self::default() }
+        let drive =
+            duty.iter().any(|d| *d != 0.0) || rim_speed.iter().any(|v| v.abs() > DRIVE_TURNING);
+        Self {
+            drive,
+            ..Self::default()
+        }
     }
 
     pub fn any(self) -> bool {
@@ -44,7 +48,12 @@ pub(crate) struct Mounting([[f64; 3]; 3]);
 
 impl Mounting {
     pub(crate) fn of(robot: &crate::description::Robot) -> Self {
-        let pose = robot.model.sensors.iter().find_map(|s| s.imu.is_some().then_some(s.pose)).unwrap_or_default();
+        let pose = robot
+            .model
+            .sensors
+            .iter()
+            .find_map(|s| s.imu.is_some().then_some(s.pose))
+            .unwrap_or_default();
         Self(crate::description::rotation(pose))
     }
 
@@ -82,7 +91,10 @@ const DRIFT: u64 = 3;
 
 impl Noise {
     pub fn new(figures: Option<crate::description::ImuNoise>, seed: u64) -> Self {
-        let figures = figures.unwrap_or(crate::description::ImuNoise { seed, ..Default::default() });
+        let figures = figures.unwrap_or(crate::description::ImuNoise {
+            seed,
+            ..Default::default()
+        });
         let mut noise = Self {
             enabled: figures.noise_enabled,
             vibration: figures.vibration.enabled,
@@ -93,7 +105,10 @@ impl Noise {
         let bias = |sigma: [f64; 3], group: u64| -> [f64; 3] {
             std::array::from_fn(|i| sigma[i] * gaussian(seed, BIAS, 0, group * 3 + i as u64))
         };
-        noise.bias = [bias(figures.accel_bias_stddev, 0), bias(figures.gyro_bias_stddev, 1)];
+        noise.bias = [
+            bias(figures.accel_bias_stddev, 0),
+            bias(figures.gyro_bias_stddev, 1),
+        ];
         noise
     }
 
@@ -121,7 +136,13 @@ impl Noise {
     /// both noise and vibration are off. Vibration is accelerometer only,
     /// white and independent per axis, with the RMS of the moment's
     /// activity.
-    pub fn apply(&self, tick: u64, activity: Activity, accel: [f64; 3], gyro: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    pub fn apply(
+        &self,
+        tick: u64,
+        activity: Activity,
+        accel: [f64; 3],
+        gyro: [f64; 3],
+    ) -> ([f64; 3], [f64; 3]) {
         if !self.enabled && !self.vibration {
             return (accel, gyro);
         }
@@ -129,14 +150,20 @@ impl Noise {
         let (mut accel, mut gyro) = (accel, gyro);
         if self.enabled {
             for i in 0..3 {
-                accel[i] += self.bias[0][i] + f.accel_stddev[i] * gaussian(self.seed, NOISE, tick, i as u64)
+                accel[i] += self.bias[0][i]
+                    + f.accel_stddev[i] * gaussian(self.seed, NOISE, tick, i as u64)
                     + self.drift(tick, i as u64, f.accel_drift[i], f.accel_drift_time[i]);
-                gyro[i] += self.bias[1][i] + f.gyro_stddev[i] * gaussian(self.seed, NOISE, tick, 3 + i as u64)
+                gyro[i] += self.bias[1][i]
+                    + f.gyro_stddev[i] * gaussian(self.seed, NOISE, tick, 3 + i as u64)
                     + self.drift(tick, 3 + i as u64, f.gyro_drift[i], f.gyro_drift_time[i]);
             }
         }
         if self.vibration {
-            let rms = if activity.any() { f.vibration.active_rms } else { f.vibration.rest_rms };
+            let rms = if activity.any() {
+                f.vibration.active_rms
+            } else {
+                f.vibration.rest_rms
+            };
             for (i, a) in accel.iter_mut().enumerate() {
                 *a += rms * gaussian(self.seed, VIBRATION, tick, i as u64);
             }

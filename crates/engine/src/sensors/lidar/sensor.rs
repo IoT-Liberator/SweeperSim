@@ -67,7 +67,10 @@ impl Sensor {
         sector_time: 0.0,
         elevation: 0.0,
         beam: None,
-        noise: RangeNoise { ray: [0.0; 2], turn: [0.0; 2] },
+        noise: RangeNoise {
+            ray: [0.0; 2],
+            turn: [0.0; 2],
+        },
     };
     /// Board tick of sample `n` after the scene's epoch. The sample rate
     /// need not divide the board clock.
@@ -138,7 +141,10 @@ impl Sensor {
             [0.0, 0.0]
         } else {
             let (sin, cos) = tilt.sin_cos();
-            [radius * (-cos * dx + sin * dy), radius * (-cos * dy - sin * dx)]
+            [
+                radius * (-cos * dx + sin * dy),
+                radius * (-cos * dy - sin * dx),
+            ]
         }
     }
 }

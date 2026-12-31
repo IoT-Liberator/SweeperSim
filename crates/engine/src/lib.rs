@@ -26,41 +26,41 @@ mod robot_classes;
 mod scene;
 mod sensors;
 // What a session takes and says: types and traits.
-pub mod session;
 mod library_runner;
+#[cfg(test)]
+mod mutated_files;
+pub mod session;
 pub mod slam;
-mod tick;
-mod waits;
-mod warmup;
-mod world;
 #[cfg(test)]
 #[path = "../tests/common/files.rs"]
 #[allow(dead_code)]
 mod test_files;
-#[cfg(test)]
-mod mutated_files;
+mod tick;
+mod waits;
+mod warmup;
+mod world;
 
 /// What a drawing of a run takes beside its rows.
 pub mod view {
     pub use crate::abi::view::*;
 }
-pub(crate) use robot_classes::roborock_s50::mcu::{McuHalf, Options, CHAR_TICKS};
-#[cfg(test)]
-pub(crate) use robot_classes::roborock_s50::mcu::USART2;
 #[cfg(test)]
 pub(crate) use processor::stm32f103::FLASH;
+#[cfg(test)]
+pub(crate) use robot_classes::roborock_s50::mcu::USART2;
+pub(crate) use robot_classes::roborock_s50::mcu::{McuHalf, Options, CHAR_TICKS};
 
 // The library's Rust interface keeps its short paths.
-pub use scene::packaged::{PackagedScene, PACKAGED_SCENES};
+pub use library_runner::names::is_board_signal;
+pub use library_runner::register_library as registers;
 pub use observe::latest_io as robot_live;
 pub use observe::physics_history;
 pub use observe::readouts::Readouts;
 pub use observe::true_pose as truth;
-pub use library_runner::names::is_board_signal;
-pub use sweepersim_parts::bmi160::counts as imu_counts;
-pub use library_runner::register_library as registers;
-pub use slam::record as slam_record;
 pub use physics::duty_replay::replay_s50 as replay_duty;
+pub use scene::packaged::{PackagedScene, PACKAGED_SCENES};
+pub use slam::record as slam_record;
+pub use sweepersim_parts::bmi160::counts as imu_counts;
 pub use waits::set_wait_limit;
 
 /// The version of this SweeperSim, as the file `VERSION` says: what every

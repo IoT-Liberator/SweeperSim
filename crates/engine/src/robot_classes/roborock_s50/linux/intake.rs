@@ -2,8 +2,8 @@
 //! What the Linux half takes from a report of the motion half, and what it has
 //! to say to that half for the next one.
 
-use sweepersim_error::Error;
 use super::*;
+use sweepersim_error::Error;
 
 impl LinuxHalf {
     /// The bytes and levels to the MCU that the AP has written and the MCU has
@@ -64,7 +64,12 @@ impl LinuxHalf {
 
     /// The link opens at AP tick `now`, after the MCU ran its own start and
     /// reported `boot`. What it sent meanwhile reaches nobody.
-    pub(crate) fn link_opened(&mut self, now: u64, boot: &FromMcu, out: &mut Listener) -> Result<(), Error> {
+    pub(crate) fn link_opened(
+        &mut self,
+        now: u64,
+        boot: &FromMcu,
+        out: &mut Listener,
+    ) -> Result<(), Error> {
         // Known before the boot's lines are relayed, so that they carry their
         // own moments; the link is open only once `last` is set.
         (self.link.ap_epoch, self.link.mcu_epoch) = (now, boot.ticks);
@@ -89,7 +94,10 @@ impl LinuxHalf {
 
     /// Send the Linux serial events that are due (all of them when `force`).
     pub(super) fn trace_linux(&mut self, force: bool, out: &mut Listener) -> Result<(), Error> {
-        let clock = self.link.last.map(|_| (self.link.ap_epoch, self.link.mcu_epoch));
+        let clock = self
+            .link
+            .last
+            .map(|_| (self.link.ap_epoch, self.link.mcu_epoch));
         for rows in self.linux_tap.batches(clock, self.ticks(), force) {
             self.tell(out, Report::LinuxEvents(rows))?;
         }
@@ -104,7 +112,13 @@ impl LinuxHalf {
         self.link.reports = state.received;
         if self.tap.on {
             if let Some(panel) = state.panel_pct {
-                self.tell(out, Report::Panel { pct: panel, mcu_ticks: state.ticks })?;
+                self.tell(
+                    out,
+                    Report::Panel {
+                        pct: panel,
+                        mcu_ticks: state.ticks,
+                    },
+                )?;
             }
         }
         if let Some(pct) = state.led_pwm_pct {
@@ -112,7 +126,14 @@ impl LinuxHalf {
             if state.ticks.saturating_sub(self.link.led_tick) >= 7_200_000 {
                 self.link.led_tick = state.ticks;
                 let at = self.link.moment(state.ticks);
-                self.tell(out, Report::Lamp { pct, mcu_ticks: state.ticks, at })?;
+                self.tell(
+                    out,
+                    Report::Lamp {
+                        pct,
+                        mcu_ticks: state.ticks,
+                        at,
+                    },
+                )?;
             }
         }
         Ok(())
@@ -153,7 +174,14 @@ impl LinuxHalf {
             let changed = crate::library_runner::names::changed(&mut self.sensed, sense);
             if !changed.is_empty() {
                 let at = self.link.moment(frame.ticks);
-                self.tell(out, Report::Sense { mcu_ticks: frame.ticks, values: changed, at })?;
+                self.tell(
+                    out,
+                    Report::Sense {
+                        mcu_ticks: frame.ticks,
+                        values: changed,
+                        at,
+                    },
+                )?;
             }
         }
         if now >= self.scene.next_pose {

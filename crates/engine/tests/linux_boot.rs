@@ -31,12 +31,22 @@ struct Server {
 
 impl Server {
     fn initialize(&mut self) {
-        let init: Value = serde_json::from_str(include_str!("mcp/2025-11-25/initialize.json")).unwrap();
+        let init: Value =
+            serde_json::from_str(include_str!("mcp/2025-11-25/initialize.json")).unwrap();
         let pipe = self.process.stdin.as_mut().unwrap();
         writeln!(pipe, "{init}").unwrap();
         let mut line = String::new();
-        assert_ne!(self.reader.read_line(&mut line).unwrap(), 0, "server closed");
-        writeln!(pipe, "{}", json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();
+        assert_ne!(
+            self.reader.read_line(&mut line).unwrap(),
+            0,
+            "server closed"
+        );
+        writeln!(
+            pipe,
+            "{}",
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+        )
+        .unwrap();
     }
 
     fn call(&mut self, name: &str, mut arguments: Value) -> Value {
@@ -51,7 +61,11 @@ impl Server {
             "params":{"name":name,"arguments":arguments}});
         writeln!(self.process.stdin.as_mut().unwrap(), "{request}").unwrap();
         let mut line = String::new();
-        assert_ne!(self.reader.read_line(&mut line).unwrap(), 0, "server closed");
+        assert_ne!(
+            self.reader.read_line(&mut line).unwrap(),
+            0,
+            "server closed"
+        );
         let reply: Value = serde_json::from_str(&line).unwrap();
         let result = reply["result"]["structuredContent"].clone();
         if !result.is_object() || result["error"].is_object() {
@@ -67,8 +81,14 @@ impl Server {
     /// Run until the console says `text`, at most `for_ms` of virtual time.
     fn run_to(&mut self, text: &str, for_ms: u64) {
         let began = Instant::now();
-        let done = self.call("sim_run", json!({"for_ms":for_ms,"until":[{"type":"console","text":text}]}));
-        eprintln!("-- sim_run until {text:?}: {:.1} s wall; {done}", began.elapsed().as_secs_f64());
+        let done = self.call(
+            "sim_run",
+            json!({"for_ms":for_ms,"until":[{"type":"console","text":text}]}),
+        );
+        eprintln!(
+            "-- sim_run until {text:?}: {:.1} s wall; {done}",
+            began.elapsed().as_secs_f64()
+        );
     }
 
     fn pose(&mut self) -> [f64; 2] {
@@ -87,7 +107,11 @@ fn console(server: &mut Server) -> String {
         let page = server.call("console_read", json!({"after":after,"limit":500}));
         let lines = page["lines"].as_array().cloned().unwrap_or_default();
         for line in &lines {
-            text.push_str(&format!("{:>9.1} ms  {}\n", line["t_ms"].as_f64().unwrap_or(0.0), line["text"].as_str().unwrap_or("")));
+            text.push_str(&format!(
+                "{:>9.1} ms  {}\n",
+                line["t_ms"].as_f64().unwrap_or(0.0),
+                line["text"].as_str().unwrap_or("")
+            ));
         }
         match page["next"].as_u64() {
             Some(next) if !lines.is_empty() => after = next,
@@ -99,8 +123,14 @@ fn console(server: &mut Server) -> String {
 #[test]
 #[ignore = "needs a built kernel and boot directory, the MCU register library and SWEEPERSIM_UNICORN_DIR"]
 fn a_mainline_kernel_boots_drives_and_powers_off() {
-    let (boot, kernel) = (needed("SWEEPERSIM_LINUX_BOOT"), needed("SWEEPERSIM_LINUX_KERNEL"));
-    let (mcu, unicorn) = (needed("SWEEPERSIM_MCU_REGISTERS"), needed("SWEEPERSIM_UNICORN_DIR"));
+    let (boot, kernel) = (
+        needed("SWEEPERSIM_LINUX_BOOT"),
+        needed("SWEEPERSIM_LINUX_KERNEL"),
+    );
+    let (mcu, unicorn) = (
+        needed("SWEEPERSIM_MCU_REGISTERS"),
+        needed("SWEEPERSIM_UNICORN_DIR"),
+    );
     let workspace = std::env::temp_dir().join(format!("sweepersim-linux-{}", std::process::id()));
     std::fs::create_dir_all(workspace.join("boot/app")).unwrap();
     for name in ["params", "fex.bin", "flat.cpio", "app/start"] {
@@ -109,9 +139,19 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
     std::fs::copy(kernel, workspace.join("kernel")).unwrap();
     std::fs::copy(mcu, workspace.join("mcu-registers")).unwrap();
 
-    let library = unicorn.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" });
+    let library = unicorn.join(if cfg!(windows) {
+        "unicorn.dll"
+    } else {
+        "libunicorn.2.dylib"
+    });
     let mut process = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
-        .args(["mcp", "--robot", "roborock_s50", "--allow-code", "--workspace"])
+        .args([
+            "mcp",
+            "--robot",
+            "roborock_s50",
+            "--allow-code",
+            "--workspace",
+        ])
         .arg(&workspace)
         .arg("--unicorn-library")
         .arg(&library)
@@ -123,13 +163,28 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
         .spawn()
         .unwrap();
     let reader = BufReader::new(process.stdout.take().unwrap());
-    let mut server = Server { process, reader, id: 0, session: Value::Null, generation: Value::Null };
+    let mut server = Server {
+        process,
+        reader,
+        id: 0,
+        session: Value::Null,
+        generation: Value::Null,
+    };
     server.initialize();
 
-    server.call("firmware_register", json!({"id":"linux","kind":"linux_boot","path":"boot","kernel":"kernel"}));
-    server.call("firmware_register", json!({"id":"mcu","kind":"register_library","path":"mcu-registers"}));
-    let created = server.call("session_create", json!({"model":"roborock_s50","scene":"house",
-        "slots":{"ap":"linux","mcu":"mcu"},"duration_ms":60000}));
+    server.call(
+        "firmware_register",
+        json!({"id":"linux","kind":"linux_boot","path":"boot","kernel":"kernel"}),
+    );
+    server.call(
+        "firmware_register",
+        json!({"id":"mcu","kind":"register_library","path":"mcu-registers"}),
+    );
+    let created = server.call(
+        "session_create",
+        json!({"model":"roborock_s50","scene":"house",
+        "slots":{"ap":"linux","mcu":"mcu"},"duration_ms":60000}),
+    );
     eprintln!("-- session_create {created}");
     server.session = created["session"].clone();
     server.generation = created["generation"].clone();
@@ -139,7 +194,10 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
     assert!(text.contains("init: ready, press Start"), "{text}");
     let start = server.pose();
 
-    server.call("input_send", json!({"kind":"button","button":"start","hold":"250ms"}));
+    server.call(
+        "input_send",
+        json!({"kind":"button","button":"start","hold":"250ms"}),
+    );
     server.run_to("init: never printed", 20_000);
     let samples = server.call("telemetry_query",
         json!({"fields":["x","y","yaw","wheel.left.duty","wheel.right.duty","bumper"],"max_points":80}));
@@ -151,7 +209,10 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
     for line in console(&mut server).lines() {
         eprintln!("{line}");
     }
-    server.call("input_send", json!({"kind":"button","button":"start","hold":"250ms"}));
+    server.call(
+        "input_send",
+        json!({"kind":"button","button":"start","hold":"250ms"}),
+    );
     server.run_to("drive v=0.00 m/s w=0.00", 3_000);
     server.call("input_send", json!({"kind":"uart","text":"poweroff\n"}));
     server.run_to("System halted", 3_000);
@@ -165,10 +226,20 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
     std::fs::remove_dir_all(&workspace).unwrap();
 
     assert!(distance > 0.2, "the robot moved only {distance:.3} m");
-    for expected in ["Linux version", "init: MCU answered", "init: panel keys=1", "init: drive v=0.18",
-                     "scanner_packets=", "init: wheels and turntable stopped", "System halted"] {
+    for expected in [
+        "Linux version",
+        "init: MCU answered",
+        "init: panel keys=1",
+        "init: drive v=0.18",
+        "scanner_packets=",
+        "init: wheels and turntable stopped",
+        "System halted",
+    ] {
         assert!(text.contains(expected), "no {expected:?} on the console");
     }
-    let read = text.split("scanner_packets=").skip(1).any(|rest| !rest.starts_with("0 "));
+    let read = text
+        .split("scanner_packets=")
+        .skip(1)
+        .any(|rest| !rest.starts_with("0 "));
     assert!(read, "the scanner was never read");
 }

@@ -12,7 +12,14 @@ use std::process::Command;
 
 fn build(dir: &std::path::Path) {
     let status = Command::new(env!("CARGO"))
-        .args(["build", "--release", "--offline", "-j", "3", "--manifest-path"])
+        .args([
+            "build",
+            "--release",
+            "--offline",
+            "-j",
+            "3",
+            "--manifest-path",
+        ])
         .arg(dir.join("Cargo.toml"))
         .arg("--target-dir")
         .arg(dir.join("target"))
@@ -25,7 +32,11 @@ fn build(dir: &std::path::Path) {
 fn shorten(value: &mut Value) {
     match value {
         Value::String(text) if text.chars().count() > 160 => {
-            *text = format!("{}… ({} characters)", text.chars().take(120).collect::<String>(), text.chars().count());
+            *text = format!(
+                "{}… ({} characters)",
+                text.chars().take(120).collect::<String>(),
+                text.chars().count()
+            );
         }
         Value::Array(items) => {
             let total = items.len();
@@ -59,7 +70,10 @@ fn transcript(c: &Client) -> String {
         }
         shorten(&mut args);
         shorten(&mut answer);
-        out.push_str(&format!("> {} {args}\n< {answer}\n\n", request["params"]["name"].as_str().unwrap()));
+        out.push_str(&format!(
+            "> {} {args}\n< {answer}\n\n",
+            request["params"]["name"].as_str().unwrap()
+        ));
     }
     out
 }
@@ -72,8 +86,14 @@ fn discovered_firmware_template_builds_runs_and_evaluates_over_mcp() {
     // Discover.
     let catalog = c.ok("sim_catalog", json!({}));
     assert_eq!(catalog["permissions"]["client_code"], true);
-    c.ok("resource_read", json!({"uri":"sweepersim://firmware-names"}));
-    c.ok("resource_read", json!({"uri":"sweepersim://example/src/lib.rs"}));
+    c.ok(
+        "resource_read",
+        json!({"uri":"sweepersim://firmware-names"}),
+    );
+    c.ok(
+        "resource_read",
+        json!({"uri":"sweepersim://example/src/lib.rs"}),
+    );
 
     // Starter firmware, extended with what the guide asks firmware to report.
     let template = c.ok("firmware_template", json!({"directory":"fw"}));
@@ -128,7 +148,10 @@ impl Minimal {
 
     // First wheel turn.
     let whole = |c: &mut Client| {
-        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"all":"mine"}}));
+        let made = c.ok(
+            "session_create",
+            json!({"model":"roborock_s50","scene":"bathroom","slots":{"all":"mine"}}),
+        );
         json!({"session":made["session"],"generation":made["generation"]})
     };
     let key = whole(&mut c);
@@ -136,21 +159,41 @@ impl Minimal {
     c.ok("sim_run", with(&key, json!({"for_ms":1000})));
     press(&mut c, &key);
     c.ok("sim_run", with(&key, json!({"for_ms":2000})));
-    let wheels = c.ok("telemetry_query", json!({"session":s,"fields":["wheel.left.duty","wheel.left.speed","x"],"max_points":6}));
-    assert!(wheels["rows"].as_array().unwrap().last().unwrap()[2].as_f64().unwrap() > 0.05);
+    let wheels = c.ok(
+        "telemetry_query",
+        json!({"session":s,"fields":["wheel.left.duty","wheel.left.speed","x"],"max_points":6}),
+    );
+    assert!(
+        wheels["rows"].as_array().unwrap().last().unwrap()[2]
+            .as_f64()
+            .unwrap()
+            > 0.05
+    );
 
     // Sensors, the first contact, the picture.
-    let bump = c.ok("sim_run", with(&key, json!({"for_ms":90000,"until":[{"type":"contact"}]})));
+    let bump = c.ok(
+        "sim_run",
+        with(&key, json!({"for_ms":90000,"until":[{"type":"contact"}]})),
+    );
     assert_eq!(bump["stop"]["reason"], "condition", "{bump}");
-    c.ok("robot_state", json!({"session":s,"layers":["truth","actuators"]}));
-    c.ok("events_read", json!({"session":s,"kinds":["bumper","key","input_applied"]}));
+    c.ok(
+        "robot_state",
+        json!({"session":s,"layers":["truth","actuators"]}),
+    );
+    c.ok(
+        "events_read",
+        json!({"session":s,"kinds":["bumper","key","input_applied"]}),
+    );
     c.ok("sim_run", with(&key, json!({"for_ms":60000})));
     c.ok("console_read", json!({"session":s,"limit":3}));
     let first = c.ok("run_evaluate", json!({"session":s}));
     let error = first["metrics"]["odometry"]["max_m"].as_f64().unwrap();
     assert!(error < 1.0, "odometry drifts {error} m");
     assert_eq!(first["metrics"]["phases"][0]["name"], "explore");
-    c.ok("render", json!({"session":s,"view":"coverage","save_as":"coverage.png"}));
+    c.ok(
+        "render",
+        json!({"session":s,"view":"coverage","save_as":"coverage.png"}),
+    );
 
     // Change the firmware, rebuild, reset: the same session runs the new build.
     let source = std::fs::read_to_string(&lib).unwrap();

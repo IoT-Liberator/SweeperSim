@@ -24,8 +24,8 @@ pub(crate) mod format;
 mod geometry;
 pub(crate) mod mesh_file;
 pub(crate) mod mesh_from_shapes;
-mod selection;
 mod sdf;
+mod selection;
 pub(crate) use board_names::board_names;
 pub use choices::*;
 pub use selection::*;
@@ -73,7 +73,8 @@ pub struct Robot {
     /// `sim:processors`, in the file's order.
     pub processors: Vec<ProcessorSpec>,
     /// The figures of the S50's charging circuit, on its board only.
-    pub(crate) power_circuit: Option<crate::robot_classes::roborock_s50::wiring::power::PowerCircuit>,
+    pub(crate) power_circuit:
+        Option<crate::robot_classes::roborock_s50::wiring::power::PowerCircuit>,
     /// `sim:circuits`: the parts beside a processor, each with its slot.
     pub circuits: Vec<(String, sweepersim_worker_link::circuit::Circuit)>,
     /// `sim:wires`: where each signal of the board meets a processor.
@@ -89,14 +90,24 @@ impl Robot {
     /// Whether the description says where its panel keys are. One that says
     /// nothing gets all three as the software's stand-ins.
     pub(crate) fn keys_on_robot(&self) -> bool {
-        ["key_start", "key_home", "key_spot"].iter().any(|wire| self.wires.contains_key(*wire))
+        ["key_start", "key_home", "key_spot"]
+            .iter()
+            .any(|wire| self.wires.contains_key(*wire))
     }
 
     /// The panel keys it has, of `start`, `dock` and `spot`: those its board
     /// wires, and all three for a description that wires none.
     pub(crate) fn buttons(&self) -> Vec<&'static str> {
-        let keys = [("start", "key_start"), ("dock", "key_home"), ("spot", "key_spot")];
-        let wired: Vec<_> = keys.iter().filter(|(_, wire)| self.wires.contains_key(*wire)).map(|k| k.0).collect();
+        let keys = [
+            ("start", "key_start"),
+            ("dock", "key_home"),
+            ("spot", "key_spot"),
+        ];
+        let wired: Vec<_> = keys
+            .iter()
+            .filter(|(_, wire)| self.wires.contains_key(*wire))
+            .map(|k| k.0)
+            .collect();
         if wired.is_empty() {
             keys.map(|key| key.0).to_vec()
         } else {
@@ -151,11 +162,14 @@ impl ProcessorSpec {
 impl Robot {
     /// Whether the robot has `part` with a switch that tells of it.
     pub(crate) fn has_removable(&self, part: Removable) -> bool {
-        self.wires.contains_key(part.signal()) || part == Removable::DustBin && self.switches.is_some()
+        self.wires.contains_key(part.signal())
+            || part == Removable::DustBin && self.switches.is_some()
     }
 
     pub(crate) fn removable_parts(&self) -> impl Iterator<Item = Removable> + '_ {
-        Removable::ALL.into_iter().filter(|&part| self.has_removable(part))
+        Removable::ALL
+            .into_iter()
+            .filter(|&part| self.has_removable(part))
     }
 
     /// The bin is in; the mop's parts are on where the description says so.
@@ -181,8 +195,6 @@ pub struct WheelMotor {
 }
 
 impl WheelMotor {
-
-
     /// Signed winding current at the average bridge voltage, in amperes.
     pub fn current(self, duty: f64, supply_v: f64, speed: f64) -> f64 {
         (duty.clamp(-1., 1.) * supply_v - self.back_emf_v_per_rad_s * speed) / self.resistance_ohm
@@ -219,8 +231,6 @@ pub struct CleaningDrives {
 }
 
 impl Robot {
-
-
     /// Who drives the wheels.
     pub fn topology(&self) -> Topology {
         if self.processors.iter().any(|p| p.role == Role::Both) {
@@ -237,12 +247,18 @@ impl Robot {
 
     /// The floor sensors, in the description's order.
     pub(crate) fn floor_sensors(&self) -> impl Iterator<Item = &Sensor> {
-        self.model.sensors.iter().filter(|s| s.name.starts_with("cliff_"))
+        self.model
+            .sensors
+            .iter()
+            .filter(|s| s.name.starts_with("cliff_"))
     }
 
     /// The name of the slot with this role.
     pub fn slot(&self, role: Role) -> Option<&str> {
-        self.processors.iter().find(|p| p.role == role).map(|p| p.name.as_str())
+        self.processors
+            .iter()
+            .find(|p| p.role == role)
+            .map(|p| p.name.as_str())
     }
 
     /// Pose of the shell centre for a given axle pose.

@@ -4,8 +4,11 @@
 use std::{io::Read, path::Path};
 
 /// What an old firmware library exports.
-pub(crate) const FIRMWARE: [&[u8]; 3] =
-    [b"s50_sil_v1_create\0", b"sweepersim_sil_v2_create\0", b"s50_sil_io_v1_step\0"];
+pub(crate) const FIRMWARE: [&[u8]; 3] = [
+    b"s50_sil_v1_create\0",
+    b"sweepersim_sil_v2_create\0",
+    b"s50_sil_io_v1_step\0",
+];
 /// What an old register library exports.
 pub(crate) const REGISTERS: &[u8] = b"sweepersim_node_v1_supports\0";
 

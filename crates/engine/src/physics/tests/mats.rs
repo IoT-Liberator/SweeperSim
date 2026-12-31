@@ -13,11 +13,23 @@ pub(super) struct Run {
 }
 
 impl Run {
-    pub(super) fn new(spec: &crate::scene::command::SceneSpec, ground: &Arc<Ground>, pose: [f64; 3]) -> Self {
-        let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, pose, 0, [0.0; 3])
-            .unwrap()
-            .attach_ground(Some(ground.clone()))
-            .unwrap();
+    pub(super) fn new(
+        spec: &crate::scene::command::SceneSpec,
+        ground: &Arc<Ground>,
+        pose: [f64; 3],
+    ) -> Self {
+        let scan = lidar::Lidar::new(
+            spec.width,
+            spec.height,
+            spec.cell,
+            &spec.grid,
+            pose,
+            0,
+            [0.0; 3],
+        )
+        .unwrap()
+        .attach_ground(Some(ground.clone()))
+        .unwrap();
         let (mesh, map_to_world) = scan.mesh_frame().expect("a mesh scene");
         let mut run = Self::on(&mesh, map_to_world, scan.relief(), &scan.region_friction());
         run.settle();
@@ -43,7 +55,11 @@ impl Run {
         dynamics.set_surface(relief);
         dynamics.install_mesh(mesh, map_to_world, WALL_FRICTION);
         dynamics.set_floor_regions(regions);
-        Self { dynamics, fit, integ: [0.0; 2] }
+        Self {
+            dynamics,
+            fit,
+            integ: [0.0; 2],
+        }
     }
 
     fn settle(&mut self) {
@@ -62,7 +78,11 @@ impl Run {
         let s = self.dynamics.state();
         let (sn, cs) = start[2].sin_cos();
         let [u, b, _] = s.axle;
-        [start[0] + cs * u - sn * b, start[1] + sn * u + cs * b, start[2] + s.attitude[2]]
+        [
+            start[0] + cs * u - sn * b,
+            start[1] + sn * u + cs * b,
+            start[2] + s.attitude[2],
+        ]
     }
 
     /// The PI drive of the test rig on both rim speeds.
@@ -79,7 +99,11 @@ impl Run {
 /// The top and the four sides of a box, wound outwards, as floor triangles.
 fn slab([x0, x1]: [f64; 2], [y0, y1]: [f64; 2], [z0, z1]: [f64; 2]) -> Vec<[f64; 9]> {
     let quad = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| {
-        [[a, b, c], [a, c, d]].map(|t| [t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2], t[2][0], t[2][1], t[2][2]])
+        [[a, b, c], [a, c, d]].map(|t| {
+            [
+                t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2], t[2][0], t[2][1], t[2][2],
+            ]
+        })
     };
     [
         quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]),
@@ -95,7 +119,10 @@ fn slab([x0, x1]: [f64; 2], [y0, y1]: [f64; 2], [z0, z1]: [f64; 2]) -> Vec<[f64;
 /// ahead of the castor. Returns the distance covered and whether the bumper
 /// shell was ever pushed.
 fn into_slab(z: [f64; 2]) -> (f64, bool) {
-    let mut floor = vec![[-2., -2., 0., 2., -2., 0., 2., 2., 0.], [-2., -2., 0., 2., 2., 0., -2., 2., 0.]];
+    let mut floor = vec![
+        [-2., -2., 0., 2., -2., 0., 2., 2., 0.],
+        [-2., -2., 0., 2., 2., 0., -2., 2., 0.],
+    ];
     floor.extend(slab([0.17, 1.5], [-1., 1.], z));
     let mesh = MeshScene::new(patch(&floor), None, None);
     let mut run = Run::on(&mesh, rapier3d_f64::prelude::Pose::IDENTITY, None, &[]);
@@ -115,7 +142,10 @@ fn into_slab(z: [f64; 2]) -> (f64, bool) {
 #[test]
 fn a_mat_floating_over_the_floor_holds_the_castor_unseen() {
     let (held, pressed) = into_slab([0.005, 0.013]);
-    assert!(held < 0.06 && !pressed, "floating mat: {held} m, bumper {pressed}");
+    assert!(
+        held < 0.06 && !pressed,
+        "floating mat: {held} m, bumper {pressed}"
+    );
     let (crossed, _) = into_slab([-0.001, 0.008]);
     assert!(crossed > 0.5, "seated mat: {crossed} m");
 }
@@ -125,12 +155,21 @@ fn a_mat_floating_over_the_floor_holds_the_castor_unseen() {
 /// the floor holds the robot here.
 #[test]
 fn the_default_scene_bath_mat_is_crossed() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
     let command = crate::scene::json::scene_file(&path).unwrap();
     let spec = crate::scene::command::SceneSpec::parse(&command).unwrap();
-    let ground = Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, description::s50())
-        .unwrap()
-        .expect("a scene with ground");
+    let ground = Ground::load_for(
+        &spec.ground,
+        spec.width,
+        spec.height,
+        spec.cell,
+        &spec.grid,
+        spec.start,
+        description::s50(),
+    )
+    .unwrap()
+    .expect("a scene with ground");
     let start = [6.1453, 11.5049, 3.162];
     let mut run = Run::new(&spec, &ground, start);
     for (seconds, left, right) in [(1.0, 0.27, 0.27), (1.15, 0.19, -0.19), (4.0, 0.2, 0.2)] {

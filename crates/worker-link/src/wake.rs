@@ -124,7 +124,13 @@ impl Bell {
     /// for at most `timeout` in total (`None`: no limit). The spin never
     /// outlasts the timeout, so a long spin cannot hide the caller's
     /// deadlines or its checks between waits.
-    pub fn wait(&self, seen: u32, spin: Duration, timeout: Option<Duration>, channel: &Channel) -> Wait {
+    pub fn wait(
+        &self,
+        seen: u32,
+        spin: Duration,
+        timeout: Option<Duration>,
+        channel: &Channel,
+    ) -> Wait {
         let start = Instant::now();
         let spin = timeout.map_or(spin, |limit| spin.min(limit));
         let mut turns = 0u32;
@@ -149,7 +155,11 @@ impl Bell {
             };
             self.sleepers.fetch_add(1, SeqCst);
             let mut value = self.word.load(SeqCst);
-            let parked = if value == seen { channel.park(&self.word, seen, remaining) } else { Ok(()) };
+            let parked = if value == seen {
+                channel.park(&self.word, seen, remaining)
+            } else {
+                Ok(())
+            };
             self.sleepers.fetch_sub(1, SeqCst);
             if value == seen {
                 value = self.word.load(Acquire);
@@ -179,7 +189,8 @@ mod address {
     const CLOCK_MACH_ABSOLUTE_TIME: u32 = 32;
 
     unsafe extern "C" {
-        fn os_sync_wait_on_address(addr: *mut c_void, value: u64, size: usize, flags: u32) -> c_int;
+        fn os_sync_wait_on_address(addr: *mut c_void, value: u64, size: usize, flags: u32)
+            -> c_int;
         fn os_sync_wait_on_address_with_timeout(
             addr: *mut c_void,
             value: u64,
@@ -314,7 +325,11 @@ pub mod pipe {
                 None => -1,
                 Some(limit) => c_int::try_from(limit.as_millis().max(1)).unwrap_or(c_int::MAX),
             };
-            let mut fd = PollFd { fd: self.wait_fd, events: POLLIN, revents: 0 };
+            let mut fd = PollFd {
+                fd: self.wait_fd,
+                events: POLLIN,
+                revents: 0,
+            };
             // SAFETY: one `PollFd`, live for the call, and a count of 1.
             let ready = unsafe { poll(&mut fd, 1, ms) };
             if ready <= 0 {
@@ -370,7 +385,12 @@ mod tests {
         let map = Mapping::anonymous(4096).unwrap();
         let bell = bell(&map, 0);
         let start = Instant::now();
-        let outcome = bell.wait(0, Duration::from_micros(10), Some(Duration::from_millis(30)), &Channel::Address);
+        let outcome = bell.wait(
+            0,
+            Duration::from_micros(10),
+            Some(Duration::from_millis(30)),
+            &Channel::Address,
+        );
         assert_eq!(outcome, Wait::TimedOut);
         assert!(start.elapsed() >= Duration::from_millis(30));
         assert_eq!(bell.sleepers.load(Ordering::SeqCst), 0);
@@ -382,7 +402,14 @@ mod tests {
         let bell = bell(&map, 1);
         let channel = Channel::Address;
         std::thread::scope(|scope| {
-            let waiter = scope.spawn(|| bell.wait(0, Duration::ZERO, Some(Duration::from_secs(10)), &Channel::Address));
+            let waiter = scope.spawn(|| {
+                bell.wait(
+                    0,
+                    Duration::ZERO,
+                    Some(Duration::from_secs(10)),
+                    &Channel::Address,
+                )
+            });
             while bell.sleepers.load(Ordering::SeqCst) == 0 {
                 std::thread::yield_now();
             }
@@ -476,7 +503,10 @@ mod tests {
         // Waking a dead peer does not raise SIGPIPE.
         bell.bump(&mine);
         let start = Instant::now();
-        assert_eq!(bell.wait(1, Duration::ZERO, Some(Duration::from_secs(5)), &mine), Wait::PeerGone);
+        assert_eq!(
+            bell.wait(1, Duration::ZERO, Some(Duration::from_secs(5)), &mine),
+            Wait::PeerGone
+        );
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

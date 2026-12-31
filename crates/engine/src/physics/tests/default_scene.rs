@@ -17,11 +17,19 @@ fn spec() -> crate::scene::command::SceneSpec {
 /// refuses a soft body that overlaps the mesh, so a rigid copy of the sofa
 /// or of the beanbag left behind fails here.
 fn scan(spec: &crate::scene::command::SceneSpec, at: [f64; 3]) -> lidar::Lidar {
-    lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
-        .unwrap()
-        .with_sensor(description::s50().scanner())
-        .with_ground(&spec.ground)
-        .unwrap()
+    lidar::Lidar::new(
+        spec.width,
+        spec.height,
+        spec.cell,
+        &spec.grid,
+        at,
+        0,
+        [0.; 3],
+    )
+    .unwrap()
+    .with_sensor(description::s50().scanner())
+    .with_ground(&spec.ground)
+    .unwrap()
 }
 
 /// A robot in the scene, driven at commanded wheel speeds.
@@ -37,7 +45,12 @@ impl Drive {
         let spec = spec();
         let mut rig = Rig::new();
         rig.w.handle(Request::LoadLidar(Box::new(scan(&spec, at))));
-        Self { rig, seated: false, pressed: false, bumps: 0 }
+        Self {
+            rig,
+            seated: false,
+            pressed: false,
+            bumps: 0,
+        }
     }
 
     fn run(&mut self, seconds: f64, speed: f64) {
@@ -61,7 +74,11 @@ impl Drive {
             }
             self.rig.k += 1;
             let state = self.rig.w.dynamics.state();
-            assert!(state.axle.iter().chain(&state.attitude).all(|v| v.is_finite()));
+            assert!(state
+                .axle
+                .iter()
+                .chain(&state.attitude)
+                .all(|v| v.is_finite()));
         }
     }
 
@@ -78,7 +95,17 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
     // Relative, so the same file works in the tree and in every package,
     // where robots/ lies beside scenes/.
     assert!(scene.contains(r#""dockFile": "../../robots/s50/dock.sdf""#));
-    let rooms = ["Bedroom", "Office", "Entrance", "Living Room", "Kitchen", "Bathroom", "Sauna", "Garage", "Stairs"];
+    let rooms = [
+        "Bedroom",
+        "Office",
+        "Entrance",
+        "Living Room",
+        "Kitchen",
+        "Bathroom",
+        "Sauna",
+        "Garage",
+        "Stairs",
+    ];
     for (id, room) in [16, 17, 18, 19, 20, 21, 22, 24, 25].into_iter().zip(rooms) {
         let entry = format!("\"id\": {id},\n      \"name\": \"{room}\"");
         assert!(scene.contains(&entry), "room {id} {room}");
@@ -86,19 +113,35 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
     assert_eq!(scene.matches("\"id\":").count(), 9);
 
     let surfaces = std::fs::read_to_string(folder.join("surfaces.xml")).unwrap();
-    for (surface, count) in [("laminate_wood", 5), ("dry_tile", 11), ("low_pile_carpet", 2), ("metal", 4), ("concrete", 4)] {
-        assert_eq!(surfaces.matches(&format!("surface=\"{surface}\"")).count(), count, "{surface}");
+    for (surface, count) in [
+        ("laminate_wood", 5),
+        ("dry_tile", 11),
+        ("low_pile_carpet", 2),
+        ("metal", 4),
+        ("concrete", 4),
+    ] {
+        assert_eq!(
+            surfaces.matches(&format!("surface=\"{surface}\"")).count(),
+            count,
+            "{surface}"
+        );
     }
 
     let soft = crate::physics::soft::load(&folder.join("furniture.xml")).unwrap();
-    assert_eq!(soft.iter().map(|s| s.element()).collect::<Vec<_>>(), ["sack", "upholstery"]);
+    assert_eq!(
+        soft.iter().map(|s| s.element()).collect::<Vec<_>>(),
+        ["sack", "upholstery"]
+    );
 
     let spec = spec();
     let robot = description::s50();
     // The bench's `start`, then the start of a run, on the station.
     for at in [[11.225, 4.775, 0.0], spec.start] {
         let scan = scan(&spec, at);
-        assert!(scan.can_place(robot.shell([0.0; 3]), robot.radius), "{at:?} is not clear");
+        assert!(
+            scan.can_place(robot.shell([0.0; 3]), robot.radius),
+            "{at:?} is not clear"
+        );
         assert!(scan.dock.is_some());
         assert_eq!(scan.furnishings.len(), 2);
     }
@@ -108,7 +151,11 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
         file: spec.ground.dock.as_ref().unwrap().file.clone(),
     };
     let placed = spec.ground.dock.as_ref().unwrap();
-    assert!(placed.at.iter().zip(under_tv.at).all(|(a, b)| (a - b).abs() < 1e-8));
+    assert!(placed
+        .at
+        .iter()
+        .zip(under_tv.at)
+        .all(|(a, b)| (a - b).abs() < 1e-8));
 }
 
 #[test]
@@ -122,12 +169,24 @@ fn default_scene_loads_for_every_public_robot() {
         let mut own = self::spec();
         crate::host::seat(&mut own, &robot, &crate::session::StartPose::Dock).unwrap();
         for at in [[11.225, 4.775, 0.0], own.start] {
-            let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
-                .unwrap()
-                .with_sensor(robot.scanner())
-                .with_ground_for(&spec.ground, &robot)
-                .unwrap();
-            assert!(scan.can_place_for(robot.shell([0.0; 3]), robot.radius, &robot.model), "{} {at:?}", robot.name);
+            let scan = lidar::Lidar::new(
+                spec.width,
+                spec.height,
+                spec.cell,
+                &spec.grid,
+                at,
+                0,
+                [0.; 3],
+            )
+            .unwrap()
+            .with_sensor(robot.scanner())
+            .with_ground_for(&spec.ground, &robot)
+            .unwrap();
+            assert!(
+                scan.can_place_for(robot.shell([0.0; 3]), robot.radius, &robot.model),
+                "{} {at:?}",
+                robot.name
+            );
         }
     }
 }
@@ -138,7 +197,11 @@ fn default_scene_dock_seats_releases_and_takes_the_robot_back() {
     robot.run(1.0, 0.0);
     assert!(robot.seated, "a run starts on the station");
     robot.run(3.0, -0.1);
-    assert!(!robot.seated && robot.advance() < -0.2, "backed {} m", robot.advance());
+    assert!(
+        !robot.seated && robot.advance() < -0.2,
+        "backed {} m",
+        robot.advance()
+    );
     for _ in 0..80 {
         if robot.seated {
             break;
@@ -174,7 +237,10 @@ fn default_scene_sofa_and_beanbag_give_way_trip_the_bumper_and_recover() {
         assert!(!robot.pressed, "{name}: bumper stays closed");
         robot.run(5.0, 0.0);
         let after = robot.rig.w.dynamics.soft_stats(index).dent;
-        assert!(after < left_over && after < 0.5 * dent, "{name}: {after} of {dent} m remains");
+        assert!(
+            after < left_over && after < 0.5 * dent,
+            "{name}: {after} of {dent} m remains"
+        );
     }
 }
 
@@ -191,32 +257,58 @@ const PROFILE_WIDTH: f64 = 0.035;
 #[test]
 fn default_scene_keeps_its_door_profiles() {
     let spec = spec();
-    let mesh = MeshScene::load(&folder().join("house.mesh"), spec.width, spec.height, spec.cell, &spec.grid).unwrap();
+    let mesh = MeshScene::load(
+        &folder().join("house.mesh"),
+        spec.width,
+        spec.height,
+        spec.cell,
+        &spec.grid,
+    )
+    .unwrap();
     let height = |x: f64, y: f64| mesh.floor_height(x, y).unwrap();
     for (room, [x0, x1], line, _) in PROFILES {
         for i in 0..=20 {
             let x = x0 + 0.001 + (x1 - x0 - 0.002) * f64::from(i) / 20.0;
             let side = PROFILE_WIDTH / 2.0 + 0.001;
             let rise = height(x, line) - height(x, line - side).max(height(x, line + side));
-            assert!((0.0029..0.0051).contains(&rise), "{room}: crown {rise} m above the floor at x {x}");
+            assert!(
+                (0.0029..0.0051).contains(&rise),
+                "{room}: crown {rise} m above the floor at x {x}"
+            );
             // No step on either flank.
             let mut last = height(x, line - 0.025);
             for k in 1..=100 {
                 let y = line - 0.025 + 0.0005 * f64::from(k);
                 let z = height(x, y);
-                assert!((z - last).abs() < 0.0004, "{room}: a step of {} m at {x} {y}", z - last);
+                assert!(
+                    (z - last).abs() < 0.0004,
+                    "{room}: a step of {} m at {x} {y}",
+                    z - last
+                );
                 last = z;
             }
             // Far under the scanner (the rays pass the open leaf by).
             if x > x0 + 0.06 && x < x1 - 0.06 {
-                assert!(mesh.ray([x, line - 0.05, 0.03], [0.0, 1.0, 0.0], 0.1).is_none(), "{room} at x {x}");
+                assert!(
+                    mesh.ray([x, line - 0.05, 0.03], [0.0, 1.0, 0.0], 0.1)
+                        .is_none(),
+                    "{room} at x {x}"
+                );
             }
         }
     }
     // The bathroom starts level with the hall's tile and falls to the drain.
-    assert!((0.0005..0.0011).contains(&height(6.45, 8.668)), "{}", height(6.45, 8.668));
+    assert!(
+        (0.0005..0.0011).contains(&height(6.45, 8.668)),
+        "{}",
+        height(6.45, 8.668)
+    );
     let by_drain = -0.030 * (12.45 - 10.9) / 1.7;
-    assert!((height(6.25, 10.9) - by_drain).abs() < 1e-5, "{}", height(6.25, 10.9));
+    assert!(
+        (height(6.25, 10.9) - by_drain).abs() < 1e-5,
+        "{}",
+        height(6.25, 10.9)
+    );
     // No hall tile ends over the bathroom floor beside the door.
     let edge = height(5.90, 9.348) - height(5.90, 9.352);
     assert!(edge.abs() < 0.0003, "tile edge of {edge} m");
@@ -225,7 +317,13 @@ fn default_scene_keeps_its_door_profiles() {
 /// Drives from `start` until the axle has gone `distance` along `heading`,
 /// forward or in reverse. Returns how far it got and whether the bumper
 /// shell was pushed.
-fn travel(run: &mut mats::Run, start: [f64; 3], heading: f64, speed: f64, distance: f64) -> (f64, bool) {
+fn travel(
+    run: &mut mats::Run,
+    start: [f64; 3],
+    heading: f64,
+    speed: f64,
+    distance: f64,
+) -> (f64, bool) {
     let from = run.pose(start);
     let (mut gone, mut pressed) = (0.0, false);
     for _ in 0..((distance / speed.abs() + 1.5) * 10.0) as u32 {
@@ -241,9 +339,17 @@ fn travel(run: &mut mats::Run, start: [f64; 3], heading: f64, speed: f64, distan
 }
 
 fn ground(spec: &crate::scene::command::SceneSpec) -> Arc<Ground> {
-    Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, description::s50())
-        .unwrap()
-        .expect("a scene with ground")
+    Ground::load_for(
+        &spec.ground,
+        spec.width,
+        spec.height,
+        spec.cell,
+        &spec.grid,
+        spec.start,
+        description::s50(),
+    )
+    .unwrap()
+    .expect("a scene with ground")
 }
 
 #[test]
@@ -284,14 +390,18 @@ fn default_scene_door_profiles_are_crossed_both_ways() {
                 let distance = 0.1;
                 let (gone, _) = travel(&mut run, start, way, speed, distance);
                 if gone < distance {
-                    failed.push(format!("{room} stopped at {yaw:.2}, speed {speed}: {gone:.3} m"));
+                    failed.push(format!(
+                        "{room} stopped at {yaw:.2}, speed {speed}: {gone:.3} m"
+                    ));
                 }
             }
             let mut run = mats::Run::new(&spec, &ground, start);
             run.drive(1.0, -0.15, 0.15);
             let turned = (run.pose(start)[2] - yaw).abs();
             if turned < 0.5 {
-                failed.push(format!("{room} stopped at {yaw:.2}: turned {turned:.2} rad"));
+                failed.push(format!(
+                    "{room} stopped at {yaw:.2}: turned {turned:.2} rad"
+                ));
             }
         }
         failed
@@ -323,7 +433,14 @@ fn default_scene_bathroom_floor_beside_the_door_is_left_in_reverse() {
 #[test]
 fn default_scene_keeps_its_steps_and_the_closed_sauna_bench() {
     let spec = spec();
-    let mesh = MeshScene::load(&folder().join("house.mesh"), spec.width, spec.height, spec.cell, &spec.grid).unwrap();
+    let mesh = MeshScene::load(
+        &folder().join("house.mesh"),
+        spec.width,
+        spec.height,
+        spec.cell,
+        &spec.grid,
+    )
+    .unwrap();
     for (place, x, y, level) in [
         ("hall", 2.8, 9.4, 0.001),
         ("sauna's anteroom", 2.0, 9.4, -0.069),
@@ -335,24 +452,49 @@ fn default_scene_keeps_its_steps_and_the_closed_sauna_bench() {
         assert!((height - level).abs() < 1e-4, "{place}: {height}");
     }
     for above in [0.035, 0.08, 0.105] {
-        let back = mesh.ray([1.2, 11.5, above - 0.07], [0.0, 1.0, 0.0], 3.0).unwrap();
-        let side = mesh.ray([1.2, 11.0, above - 0.07], [-1.0, 0.0, 0.0], 3.0).unwrap();
-        assert!((back - 0.5).abs() < 0.01 && (side - 0.45).abs() < 0.01, "at {above} m");
+        let back = mesh
+            .ray([1.2, 11.5, above - 0.07], [0.0, 1.0, 0.0], 3.0)
+            .unwrap();
+        let side = mesh
+            .ray([1.2, 11.0, above - 0.07], [-1.0, 0.0, 0.0], 3.0)
+            .unwrap();
+        assert!(
+            (back - 0.5).abs() < 0.01 && (side - 0.45).abs() < 0.01,
+            "at {above} m"
+        );
     }
 }
 
 /// A robot with a castor of 9 mm radius, built from the K10+'s description,
 /// standing in the scene at `at`.
 fn small_castor(at: [f64; 3]) -> Rig {
-    let robot = description::resolve_value("switchbot_k10_plus").unwrap().robot;
-    let spec = spec();
-    let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
+    let robot = description::resolve_value("switchbot_k10_plus")
         .unwrap()
-        .with_sensor(robot.scanner())
-        .with_ground_for(&spec.ground, &robot)
-        .unwrap();
+        .robot;
+    let spec = spec();
+    let scan = lidar::Lidar::new(
+        spec.width,
+        spec.height,
+        spec.cell,
+        &spec.grid,
+        at,
+        0,
+        [0.; 3],
+    )
+    .unwrap()
+    .with_sensor(robot.scanner())
+    .with_ground_for(&spec.ground, &robot)
+    .unwrap();
     let mut rig = Rig::new();
-    let y = |n: &str| robot.model.joints.iter().find(|j| j.name == n).unwrap().origin[1];
+    let y = |n: &str| {
+        robot
+            .model
+            .joints
+            .iter()
+            .find(|j| j.name == n)
+            .unwrap()
+            .origin[1]
+    };
     rig.half_track = (y("drive_left") - y("drive_right")).abs() / 2.0;
     rig.w = Worker::with_model(&robot.model);
     rig.w.handle(Request::LoadLidar(Box::new(scan)));

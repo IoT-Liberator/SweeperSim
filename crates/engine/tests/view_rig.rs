@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the real exported function with the public PhysicsV1 layout.
-use sweepersim_engine::physics_history::{PhysicsV1, SIZE};
 use std::ptr;
+use sweepersim_engine::physics_history::{PhysicsV1, SIZE};
 
 type Link = [f32; 16];
 type Rig = [Link; 18];

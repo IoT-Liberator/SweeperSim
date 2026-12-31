@@ -18,7 +18,13 @@ pub(crate) fn board_names(robot: &Robot) -> BTreeMap<&'static str, String> {
         }
     };
     // `mcu:PB10/TIM2_CH3` is at the pin PB10 and the timer output TIM2_CH3.
-    let place = |signal: &str| robot.wires.get(signal).and_then(|w| w.at.split_once(':')).map(|(_, at)| at);
+    let place = |signal: &str| {
+        robot
+            .wires
+            .get(signal)
+            .and_then(|w| w.at.split_once(':'))
+            .map(|(_, at)| at)
+    };
     let timer = |signal: &str| {
         let output = place(signal)?.rsplit('/').next()?;
         Some(output.split('_').next()?.to_owned())
@@ -33,17 +39,34 @@ pub(crate) fn board_names(robot: &Robot) -> BTreeMap<&'static str, String> {
     put("left_motor", timer("wheel_left_pwm"));
     put("right_motor", timer("wheel_right_pwm"));
     put("motor_timer", timer("wheel_left_pwm"));
-    put("lamp", place("lamp_0").and_then(|at| at.rsplit('/').next()).map(|out| out.replace('_', " ")));
+    put(
+        "lamp",
+        place("lamp_0")
+            .and_then(|at| at.rsplit('/').next())
+            .map(|out| out.replace('_', " ")),
+    );
     put("lamp_timer", timer("lamp_0"));
     if let Some((_, imu)) = robot.circuits.iter().find(|(_, c)| c.name == "imu") {
         put("imu", imu.places.first().cloned());
         put("imu_maker", (imu.part == "bmi160").then(|| "Bosch".into()));
         // A pin's interrupt line has the pin's number, whatever its port.
-        put("ready", imu.option("int").ok().and_then(|pin| pin.get(2..)).map(|n| format!("EXTI{n}")));
+        put(
+            "ready",
+            imu.option("int")
+                .ok()
+                .and_then(|pin| pin.get(2..))
+                .map(|n| format!("EXTI{n}")),
+        );
     }
     // What the emulation of the chips knows of them: each answers for the part
     // numbers it stands for.
-    let chip = |role| robot.processors.iter().find(|p| p.role == role).map(|p| p.chip.as_str());
+    let chip = |role| {
+        robot
+            .processors
+            .iter()
+            .find(|p| p.role == role)
+            .map(|p| p.chip.as_str())
+    };
     if let Some(chip) = chip(Role::Motion) {
         names.extend(stm32f103::board_names(chip, link));
     }

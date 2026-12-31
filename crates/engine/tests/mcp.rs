@@ -11,7 +11,9 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 struct Alias(PathBuf);
 impl Alias {
     fn new() -> Self {
-        let directory = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
+        let directory = Path::new(env!("CARGO_BIN_EXE_sweepersim"))
+            .parent()
+            .unwrap();
         let suffix = std::env::consts::DLL_SUFFIX;
         let library = files::built(directory, "minimal_universal");
         let alias = directory.join(format!("CANNOT_ECHO-{}{suffix}", std::process::id()));
@@ -56,7 +58,9 @@ impl Client {
         let mut command = Command::new(server_program());
         command.args(["mcp", "--robot", model]);
         if let Some(alias) = owner {
-            command.arg("--processor").arg(format!("all=library:{}", alias.0.display()));
+            command
+                .arg("--processor")
+                .arg(format!("all=library:{}", alias.0.display()));
         }
         let mut proc = command
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -140,11 +144,15 @@ fn a_robot_s_commands_are_listed_and_libraries_take_none() {
     c.rpc(init);
     c.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     let catalog = c.call("sim_catalog", json!({}));
-    let listed = json!([{"id":"clean","title":"Start cleaning"},{"id":"dock","title":"Return to station"}]);
+    let listed =
+        json!([{"id":"clean","title":"Start cleaning"},{"id":"dock","title":"Return to station"}]);
     assert_eq!(catalog["robots"][0]["commands"], listed);
     let session = c.call("session_create", json!({"model":"switchbot_k10_plus","scene":"bathroom","slots":{"all":"minimal_universal"}}));
-    let sent = c.call("input_send", json!({"session":session["session"],"generation":session["generation"],
-        "kind":"command","command":"clean"}));
+    let sent = c.call(
+        "input_send",
+        json!({"session":session["session"],"generation":session["generation"],
+        "kind":"command","command":"clean"}),
+    );
     assert_eq!(sent["error"]["code"], "unsupported", "{sent}");
 }
 
@@ -152,8 +160,14 @@ fn a_robot_s_commands_are_listed_and_libraries_take_none() {
 #[test]
 fn the_version_is_the_one_in_the_version_file() {
     let version = include_str!("../../../VERSION").trim();
-    let out = Command::new(env!("CARGO_BIN_EXE_sweepersim")).arg("--version").output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), format!("sweepersim {version}"));
+    let out = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("sweepersim {version}")
+    );
     let mut c = Client::new("roborock_s50");
     let init = serde_json::from_str(include_str!("mcp/2025-11-25/initialize.json")).unwrap();
     assert_eq!(c.rpc(init)["result"]["serverInfo"]["version"], version);
@@ -200,9 +214,17 @@ fn native_s50_session_has_the_same_stdio_contract_in_both_protocol_versions() {
             }
             let catalog = c.call("sim_catalog", json!({}));
             assert_eq!(&catalog["model"], model);
-            assert_eq!(catalog["robots"].as_array().unwrap().len(), 1, "a name means that robot");
+            assert_eq!(
+                catalog["robots"].as_array().unwrap().len(),
+                1,
+                "a name means that robot"
+            );
             let slots = &catalog["slots"];
-            let offered = if alias.is_some() { "owner_all" } else { "minimal_universal" };
+            let offered = if alias.is_some() {
+                "owner_all"
+            } else {
+                "minimal_universal"
+            };
             assert_eq!(slots, &json!({"all":offered}));
             let mut make =
                 json!({"model":model,"scene":plan["scene"],"slots":slots,"start_now":false});

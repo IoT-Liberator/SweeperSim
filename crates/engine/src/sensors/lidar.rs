@@ -7,8 +7,8 @@
 //! that axis on the rotating head (on the axis when the model has no such
 //! offset).
 
-use sweepersim_error::{Context, Error};
 use crate::scene::geometry_files::{Ground, GroundSpec};
+use sweepersim_error::{Context, Error};
 mod beam;
 mod casting;
 mod cover;
@@ -21,11 +21,11 @@ mod sensor;
 mod sight;
 use super::noise::gaussian;
 mod spindle;
-pub(crate) use spindle::*;
 pub use beam::Beam;
 pub(crate) use cover::Cover;
-pub use sensor::{RangeNoise, Sensor, DEFAULT_PHASE};
 pub use glass::Bend;
+pub use sensor::{RangeNoise, Sensor, DEFAULT_PHASE};
+pub(crate) use spindle::*;
 use std::{f64::consts::TAU, sync::Arc};
 
 /// The seed of the range noise, before the session's is mixed in.
@@ -166,7 +166,9 @@ impl Lidar {
         pose: [f64; 3],
     ) -> Result<Self, Error> {
         if width == 0 || height == 0 || width.checked_mul(height) != Some(grid.len()) {
-            return Err(Error::fault("LiDAR grid dimensions do not match its cell count"));
+            return Err(Error::fault(
+                "LiDAR grid dimensions do not match its cell count",
+            ));
         }
         if !grid
             .bytes()
@@ -217,19 +219,36 @@ impl Lidar {
     /// Load the geometry `spec` names. With a mesh, world z = 0 is the
     /// highest floor of its floor layer under the axle where the robot
     /// stands now. A spec that names nothing leaves the grid scene as it is.
-    pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::description::Robot) -> Result<Self, Error> {
+    pub(crate) fn with_ground_for(
+        mut self,
+        spec: &GroundSpec,
+        robot: &crate::description::Robot,
+    ) -> Result<Self, Error> {
         self.cap.clone_from(&robot.cap);
         self.answers = robot.finishes.as_slice().into();
         if spec.is_empty() {
             return Ok(self);
         }
-        let ground = Ground::load_for(spec, self.width, self.height, self.cell, &self.grid_text()?, self.start, robot)?;
+        let ground = Ground::load_for(
+            spec,
+            self.width,
+            self.height,
+            self.cell,
+            &self.grid_text()?,
+            self.start,
+            robot,
+        )?;
         let mut scan = self.attach_ground(ground)?;
         scan.dock = crate::dock::Dock::load_for(spec, scan.world_in_map(), robot)?;
         if let Some(path) = &spec.soft {
             scan.furnishings = crate::physics::soft::load(path)?;
-            scan.check_furnishings().context(format!("soft {}", path.display()))?;
-            scan.skins = scan.furnishings.iter().map(crate::physics::soft::Skin::rest).collect();
+            scan.check_furnishings()
+                .context(format!("soft {}", path.display()))?;
+            scan.skins = scan
+                .furnishings
+                .iter()
+                .map(crate::physics::soft::Skin::rest)
+                .collect();
         }
         Ok(scan)
     }
@@ -238,9 +257,11 @@ impl Lidar {
     pub(crate) fn attach_ground(mut self, ground: Option<Arc<Ground>>) -> Result<Self, Error> {
         if let Some(mesh) = ground.as_ref().and_then(|g| g.mesh.as_ref()) {
             let [x, y, _] = self.pose;
-            self.ground_z = mesh
-                .floor_height(x, y)
-                .ok_or_else(|| Error::fault(format!("the mesh has no floor under the robot at x {x:.3} y {y:.3}")))?;
+            self.ground_z = mesh.floor_height(x, y).ok_or_else(|| {
+                Error::fault(format!(
+                    "the mesh has no floor under the robot at x {x:.3} y {y:.3}"
+                ))
+            })?;
         }
         self.ground = ground;
         Ok(self)
@@ -258,12 +279,19 @@ impl Lidar {
     /// The mesh's floor triangles with a surface of their own and their
     /// friction (see [`Ground::region_friction`]); empty without regions.
     pub(crate) fn region_friction(&self) -> Vec<(u32, f64)> {
-        self.ground.as_ref().map_or_else(Vec::new, |g| g.region_friction())
+        self.ground
+            .as_ref()
+            .map_or_else(Vec::new, |g| g.region_friction())
     }
 
     /// The scene's mesh and the pose that carries its map frame into the
     /// world frame.
-    pub(crate) fn mesh_frame(&self) -> Option<(Arc<crate::scene::mesh::MeshScene>, rapier3d_f64::prelude::Pose)> {
+    pub(crate) fn mesh_frame(
+        &self,
+    ) -> Option<(
+        Arc<crate::scene::mesh::MeshScene>,
+        rapier3d_f64::prelude::Pose,
+    )> {
         let mesh = self.ground.as_ref()?.mesh.clone()?;
         Some((mesh, self.world_in_map().inverse()))
     }
@@ -271,7 +299,10 @@ impl Lidar {
     pub(crate) fn world_in_map(&self) -> rapier3d_f64::prelude::Pose {
         use rapier3d_f64::prelude::{Pose, Rotation, Vector};
         let [x, y, yaw] = self.start;
-        Pose::from_parts(Vector::new(x, y, self.ground_z), Rotation::from_rotation_z(yaw))
+        Pose::from_parts(
+            Vector::new(x, y, self.ground_z),
+            Rotation::from_rotation_z(yaw),
+        )
     }
 
     /// Fit a robot's scanner. Until the robot's body places it, the
@@ -301,7 +332,8 @@ impl Lidar {
         }
         if let Some((since, bin)) = table.start {
             let bins = self.sensor.bins;
-            let head = (bin as f64 + table.rate(bins) * self.tick.saturating_sub(since) as f64) % bins as f64;
+            let head = (bin as f64 + table.rate(bins) * self.tick.saturating_sub(since) as f64)
+                % bins as f64;
             // The samples already taken stay counted: the head's place is
             // the next one onwards with this bin.
             let ahead = (head - self.turn).rem_euclid(bins as f64);
@@ -348,7 +380,13 @@ impl Lidar {
         let first = self.sensor.beam_angle_at(0.0, bin, spin);
         let step = self.sensor.beam_angle_at(0.0, next, spin) - first;
         let step = crate::derived::wrap(step);
-        Some(Head { angle: first + (at - bin as f64) * step, rpm: spin * 60.0 / TAU, spinning: spin > 0.0, bin: at, bins })
+        Some(Head {
+            angle: first + (at - bin as f64) * step,
+            rpm: spin * 60.0 / TAU,
+            spinning: spin > 0.0,
+            bin: at,
+            bins,
+        })
     }
 
     /// Put the robot where its body is now, without advancing the clock.
@@ -393,7 +431,9 @@ impl Lidar {
             let a = self.sensor.beam_angle_at(0.0, bin, self.spin());
             crate::derived::wrap(a)
         };
-        let bin = (0..self.sensor.bins).min_by(|&a, &b| off(a).abs().total_cmp(&off(b).abs())).unwrap_or(0);
+        let bin = (0..self.sensor.bins)
+            .min_by(|&a, &b| off(a).abs().total_cmp(&off(b).abs()))
+            .unwrap_or(0);
         self.sample(self.tick, bin, self.scanner, &self.placed)
     }
 
@@ -427,9 +467,13 @@ impl Lidar {
         if turns > 0 {
             // The true end of a mirrored way moves along its last leg.
             let (from, to) = (ray.bend.places[turns - 1], ray.bend.places[turns]);
-            let leg = (0..3).map(|i| (to[i] - from[i]).powi(2)).sum::<f64>().sqrt();
+            let leg = (0..3)
+                .map(|i| (to[i] - from[i]).powi(2))
+                .sum::<f64>()
+                .sqrt();
             if leg > 0.0 {
-                ray.bend.places[turns] = std::array::from_fn(|i| to[i] + (to[i] - from[i]) * (read - d) / leg);
+                ray.bend.places[turns] =
+                    std::array::from_fn(|i| to[i] + (to[i] - from[i]) * (read - d) / leg);
             }
         }
         ray.end = std::array::from_fn(|i| ray.origin[i] + (ray.end[i] - ray.origin[i]) * read / d);
@@ -522,7 +566,9 @@ impl Lidar {
         let bins = self.sensor.bins * u64::from(self.sensor.enabled && self.initial);
         // The samples the next turn would begin with.
         let next = self.total.next_multiple_of(self.sensor.bins);
-        (0..bins).map(|bin| self.measure(next + bin, self.tick, self.scanner, &self.placed)).collect()
+        (0..bins)
+            .map(|bin| self.measure(next + bin, self.tick, self.scanner, &self.placed))
+            .collect()
     }
 
     pub(crate) fn hz(&self) -> f64 {

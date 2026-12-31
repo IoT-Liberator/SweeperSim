@@ -35,15 +35,15 @@
 //!
 //! Relative paths in a file are relative to the file. Flags override it.
 
-use sweepersim_error::{Context, Error};
-use sweepersim_engine::host::{LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs};
-use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
     num::NonZeroU64,
     path::{Path, PathBuf},
     time::Duration,
 };
+use sweepersim_engine::host::{LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs};
+use sweepersim_engine::session::*;
+use sweepersim_error::{Context, Error};
 
 /// The one time at which an emulated board that boots Linux takes a
 /// Start/Clean press asked for before the start (`--press-start-at`).
@@ -147,15 +147,31 @@ impl RunSpec {
     }
 
     pub fn recording(&self) -> Result<Option<RecordInputs>, Error> {
-        let bounded = self.record_from_ms != 0 || self.record_to_ms.is_some() || self.record_max_mb.is_some();
+        let bounded =
+            self.record_from_ms != 0 || self.record_to_ms.is_some() || self.record_max_mb.is_some();
         let Some(path) = self.record_inputs.clone() else {
-            return if bounded { Err(Error::refused("--record-from/-to/-max-mb need --record-inputs")) } else { Ok(None) };
+            return if bounded {
+                Err(Error::refused(
+                    "--record-from/-to/-max-mb need --record-inputs",
+                ))
+            } else {
+                Ok(None)
+            };
         };
-        if self.record_to_ms.is_some_and(|to| to <= self.record_from_ms) {
+        if self
+            .record_to_ms
+            .is_some_and(|to| to <= self.record_from_ms)
+        {
             return Err(Error::refused("--record-to must be after --record-from"));
         }
         let max_bytes = self.record_max_mb.unwrap_or(256).clamp(1, 4096) << 20;
-        Ok(Some(RecordInputs { path, from_ms: self.record_from_ms, to_ms: self.record_to_ms, max_bytes, slot: None }))
+        Ok(Some(RecordInputs {
+            path,
+            from_ms: self.record_from_ms,
+            to_ms: self.record_to_ms,
+            max_bytes,
+            slot: None,
+        }))
     }
 }
 
@@ -169,11 +185,20 @@ pub struct TimedCommand {
 /// `TIME ID`.
 pub fn command(text: &str) -> Result<TimedCommand, Error> {
     let words: Vec<&str> = text.split_whitespace().collect();
-    let [time, id] = words[..] else { return Err(Error::refused(format!("{text}: expected TIME ID, such as 2m clean"))) };
+    let [time, id] = words[..] else {
+        return Err(Error::refused(format!(
+            "{text}: expected TIME ID, such as 2m clean"
+        )));
+    };
     if let Some((name, _)) = id.split_once(':') {
-        return Err(Error::refused(format!("the command {name} takes no values")));
+        return Err(Error::refused(format!(
+            "the command {name} takes no values"
+        )));
     }
-    Ok(TimedCommand { at: VirtualTime(duration_ns(time)?), id: id.into() })
+    Ok(TimedCommand {
+        at: VirtualTime(duration_ns(time)?),
+        id: id.into(),
+    })
 }
 
 /// Bytes for a serial port of the robot.
@@ -193,25 +218,53 @@ pub fn sent(text: &str) -> Result<Sent, Error> {
         Some((hex, at)) => (hex, Some(VirtualTime(duration_ns(at)?))),
         None => (rest, None),
     };
-    if channel.is_empty() || hex.is_empty() || hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if channel.is_empty()
+        || hex.is_empty()
+        || hex.len() % 2 != 0
+        || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
         return Err(usage());
     }
-    let bytes = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex digits")).collect();
-    Ok(Sent { channel: channel.into(), bytes, at })
+    let bytes = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex digits"))
+        .collect();
+    Ok(Sent {
+        channel: channel.into(),
+        bytes,
+        at,
+    })
 }
 
 /// `on`, or `baud=115200,latency=2ms,jitter=500us,seed=7`.
 pub fn link_config(text: &str) -> Result<LinkConfig, Error> {
     let mut link = LinkConfig::default();
-    for item in text.split(',').map(str::trim).filter(|i| !i.is_empty() && *i != "on") {
-        let (key, value) = item.split_once('=').ok_or_else(|| Error::refused(format!("{item}: expected key=value")))?;
-        let number = || value.parse::<u64>().map_err(|_| Error::refused(format!("{item}: expected a whole number")));
+    for item in text
+        .split(',')
+        .map(str::trim)
+        .filter(|i| !i.is_empty() && *i != "on")
+    {
+        let (key, value) = item
+            .split_once('=')
+            .ok_or_else(|| Error::refused(format!("{item}: expected key=value")))?;
+        let number = || {
+            value
+                .parse::<u64>()
+                .map_err(|_| Error::refused(format!("{item}: expected a whole number")))
+        };
         match key {
-            "baud" => link.baud = u32::try_from(number()?).map_err(|_| Error::refused(format!("{item}: out of range")))?,
+            "baud" => {
+                link.baud = u32::try_from(number()?)
+                    .map_err(|_| Error::refused(format!("{item}: out of range")))?
+            }
             "latency" => link.latency_us = duration_ns(value)? / 1000,
             "jitter" => link.jitter_us = duration_ns(value)? / 1000,
             "seed" => link.seed = number()?,
-            _ => return Err(Error::refused(format!("{key}: link settings are baud, latency, jitter and seed"))),
+            _ => {
+                return Err(Error::refused(format!(
+                    "{key}: link settings are baud, latency, jitter and seed"
+                )))
+            }
         }
     }
     link.check()?;
@@ -222,11 +275,16 @@ pub fn link_config(text: &str) -> Result<LinkConfig, Error> {
 pub fn link_fault(text: &str) -> Result<LinkFaultRule, Error> {
     let mut items = text.split(',').map(str::trim);
     let kind = items.next().unwrap_or("");
-    let kind = LinkFaultKind::parse(kind)
-        .ok_or_else(|| Error::refused(format!("{kind}: link faults are drop, duplicate, reorder, corrupt, delay, silence")))?;
+    let kind = LinkFaultKind::parse(kind).ok_or_else(|| {
+        Error::refused(format!(
+            "{kind}: link faults are drop, duplicate, reorder, corrupt, delay, silence"
+        ))
+    })?;
     let mut rule = LinkFaultRule::new(kind);
     for item in items {
-        let (key, value) = item.split_once('=').ok_or_else(|| Error::refused(format!("{item}: expected key=value")))?;
+        let (key, value) = item
+            .split_once('=')
+            .ok_or_else(|| Error::refused(format!("{item}: expected key=value")))?;
         match key {
             "dir" => {
                 rule.direction = Some(match value {
@@ -235,14 +293,26 @@ pub fn link_fault(text: &str) -> Result<LinkFaultRule, Error> {
                     _ => return Err(Error::refused(format!("{item}: ap_to_mcu or mcu_to_ap"))),
                 })
             }
-            "p" => rule.probability = value.parse().map_err(|_| Error::refused(format!("{item}: expected 0..1")))?,
+            "p" => {
+                rule.probability = value
+                    .parse()
+                    .map_err(|_| Error::refused(format!("{item}: expected 0..1")))?
+            }
             "from" => rule.from_ms = duration_ns(value)? / 1_000_000,
             "to" => rule.to_ms = Some(duration_ns(value)? / 1_000_000),
             "delay" => rule.delay_ms = duration_ns(value)? as f64 / 1e6,
-            _ => return Err(Error::refused(format!("{key}: fault settings are dir, p, from, to and delay"))),
+            _ => {
+                return Err(Error::refused(format!(
+                    "{key}: fault settings are dir, p, from, to and delay"
+                )))
+            }
         }
     }
-    LinkConfig { faults: vec![rule], ..LinkConfig::default() }.check()?;
+    LinkConfig {
+        faults: vec![rule],
+        ..LinkConfig::default()
+    }
+    .check()?;
     Ok(rule)
 }
 
@@ -252,9 +322,18 @@ pub fn duration_ns(text: &str) -> Result<u64, Error> {
     if text == "0" {
         return Ok(0);
     }
-    let split = text.find(|c: char| c.is_ascii_alphabetic()).ok_or_else(|| Error::refused(format!("{text}: a duration needs a unit (ns, us, ms, s, m, h)")))?;
+    let split = text
+        .find(|c: char| c.is_ascii_alphabetic())
+        .ok_or_else(|| {
+            Error::refused(format!(
+                "{text}: a duration needs a unit (ns, us, ms, s, m, h)"
+            ))
+        })?;
     let (number, unit) = text.split_at(split);
-    let value: f64 = number.trim().parse().map_err(|_| Error::refused(format!("{text}: not a duration")))?;
+    let value: f64 = number
+        .trim()
+        .parse()
+        .map_err(|_| Error::refused(format!("{text}: not a duration")))?;
     let scale = match unit {
         "ns" => 1.0,
         "us" => 1e3,
@@ -276,7 +355,9 @@ pub fn pace(text: &str) -> Result<Pace, Error> {
         "realtime" | "1x" => Ok(Pace::RealTime),
         "max" | "maximum" => Ok(Pace::Maximum),
         _ => {
-            let factor: f64 = text.trim_end_matches('x').parse().map_err(|_| Error::refused(format!("expected realtime, max or a factor, not {text}")))?;
+            let factor: f64 = text.trim_end_matches('x').parse().map_err(|_| {
+                Error::refused(format!("expected realtime, max or a factor, not {text}"))
+            })?;
             let thousandths = (factor * 1000.0).round();
             if !(factor.is_finite() && thousandths >= 1.0 && thousandths < 1e15) {
                 return Err(Error::refused(format!("pace factor {text} out of range")));
@@ -287,7 +368,11 @@ pub fn pace(text: &str) -> Result<Pace, Error> {
 }
 
 fn triple(text: &str) -> Result<[f64; 3], Error> {
-    let parts: Vec<f64> = text.split(',').map(|p| p.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| Error::refused(format!("{text}: expected X,Y,YAW")))?;
+    let parts: Vec<f64> = text
+        .split(',')
+        .map(|p| p.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| Error::refused(format!("{text}: expected X,Y,YAW")))?;
     match parts[..] {
         [x, y, yaw] if parts.iter().all(|v| v.is_finite()) => Ok([x, y, yaw]),
         _ => Err(Error::refused(format!("{text}: expected X,Y,YAW"))),
@@ -305,7 +390,11 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
     };
     let path = |value: &Value| -> Result<PathBuf, Error> {
         let path = PathBuf::from(text(value)?);
-        Ok(if path.is_relative() { base.join(path) } else { path })
+        Ok(if path.is_relative() {
+            base.join(path)
+        } else {
+            path
+        })
     };
     let flag = |value: &Value| match value {
         Value::Bool(b) => Ok(*b),
@@ -324,14 +413,24 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         "record_from" => spec.record_from_ms = time(&value)? / 1_000_000,
         "record_to" => spec.record_to_ms = Some(time(&value)? / 1_000_000),
         "record_max_mb" => {
-            spec.record_max_mb = Some(text(&value)?.parse().map_err(|_| Error::refused("expected megabytes"))?)
+            spec.record_max_mb = Some(
+                text(&value)?
+                    .parse()
+                    .map_err(|_| Error::refused("expected megabytes"))?,
+            )
         }
-        "seed" => spec.seed = text(&value)?.parse().map_err(|_| Error::refused("expected an unsigned integer"))?,
+        "seed" => {
+            spec.seed = text(&value)?
+                .parse()
+                .map_err(|_| Error::refused("expected an unsigned integer"))?
+        }
         "scene" | "scene.file" => spec.scene = Some(path(&value)?),
         "magnetic_field_ut" | "scene.magnetic_field_ut" => {
             let xyz = match value {
                 Value::List(items) => match items[..] {
-                    [Value::Number(x), Value::Number(y), Value::Number(z)] => format!("{x},{y},{z}"),
+                    [Value::Number(x), Value::Number(y), Value::Number(z)] => {
+                        format!("{x},{y},{z}")
+                    }
                     _ => return Err(Error::refused("expected [x, y, z]")),
                 },
                 other => text(&other)?,
@@ -349,11 +448,18 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         }
         "processor" => {
             let given = text(&value)?;
-            let parts = given.split_once('=').and_then(|(slot, what)| Some((slot, what.split_once(':')?)));
+            let parts = given
+                .split_once('=')
+                .and_then(|(slot, what)| Some((slot, what.split_once(':')?)));
             let Some((slot, (kind @ ("library" | "registers"), file))) = parts else {
-                return Err(Error::refused(format!("expected SLOT=library:FILE or SLOT=registers:FILE, not {given}")));
+                return Err(Error::refused(format!(
+                    "expected SLOT=library:FILE or SLOT=registers:FILE, not {given}"
+                )));
             };
-            let filled = Filled { registers: kind == "registers", file: path(&Value::Text(file.into()))? };
+            let filled = Filled {
+                registers: kind == "registers",
+                file: path(&Value::Text(file.into()))?,
+            };
             fill(spec, slot, filled)?;
         }
         "root" | "processors.ap.vendor" => spec.root = Some((path(&value)?, Origin::Vendor)),
@@ -363,28 +469,44 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         "initrd" | "processors.ap.initrd" => spec.initrd = Some(path(&value)?),
         "flash" | "processors.ap.flash" => spec.flash = Some((path(&value)?, Origin::Vendor)),
         "processors.ap.custom_flash" => spec.flash = Some((path(&value)?, Origin::Custom)),
-        "firmware" | "processors.mcu.vendor" => spec.firmware = Some((path(&value)?, Origin::Vendor)),
-        "custom_firmware" | "processors.mcu.custom" => spec.firmware = Some((path(&value)?, Origin::Custom)),
+        "firmware" | "processors.mcu.vendor" => {
+            spec.firmware = Some((path(&value)?, Origin::Vendor))
+        }
+        "custom_firmware" | "processors.mcu.custom" => {
+            spec.firmware = Some((path(&value)?, Origin::Custom))
+        }
         "unicorn_library" | "host.unicorn_library" => spec.unicorn_library = Some(path(&value)?),
         "shim_dir" | "host.shim_dir" => spec.shim_dir = Some(path(&value)?),
         "unicorn_worker" | "host.unicorn_worker" => spec.unicorn_worker = Some(path(&value)?),
-        "ap_speed" | "processors.ap.speed" => spec.ap_speed = sweepersim_engine::host::ApSpeed::parse(&text(&value)?)?,
+        "ap_speed" | "processors.ap.speed" => {
+            spec.ap_speed = sweepersim_engine::host::ApSpeed::parse(&text(&value)?)?
+        }
         "map_saving" | "processors.ap.map_saving" => spec.map_saving = flag(&value)?,
         "no_stand_in" | "processors.mcu.no_stand_in" => spec.no_stand_in = flag(&value)?,
         "sync" | "run.sync" => {
             spec.serial = match text(&value)?.as_str() {
                 "serial" => true,
                 "parallel" => false,
-                other => return Err(Error::refused(format!("expected serial or parallel, not {other}"))),
+                other => {
+                    return Err(Error::refused(format!(
+                        "expected serial or parallel, not {other}"
+                    )))
+                }
             }
         }
         "pace" | "run.pace" => spec.pace = Some(pace(&text(&value)?)?),
-        "for" | "duration" | "run.for" | "run.duration" => spec.duration = Some(VirtualDuration(time(&value)?)),
-        "press_start_at" | "run.press_start_at" => spec.press_start_at = Some(VirtualTime(time(&value)?)),
+        "for" | "duration" | "run.for" | "run.duration" => {
+            spec.duration = Some(VirtualDuration(time(&value)?))
+        }
+        "press_start_at" | "run.press_start_at" => {
+            spec.press_start_at = Some(VirtualTime(time(&value)?))
+        }
         "press_hold" | "run.press_hold" => spec.press_hold = Some(VirtualDuration(time(&value)?)),
         "command_at" => spec.commands.push(command(&text(&value)?)?),
         "commands" | "run.commands" => {
-            let Value::List(items) = value else { return Err(Error::refused("expected a list")) };
+            let Value::List(items) = value else {
+                return Err(Error::refused("expected a list"));
+            };
             for item in items {
                 spec.commands.push(command(&text(&item)?)?);
             }
@@ -395,22 +517,45 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         "record_slam" | "output.record_slam" => spec.record_slam = Some(path(&value)?),
         "output" | "output.events" => {
             let target = text(&value)?;
-            spec.output = Some(if target == "-" { PathBuf::from("-") } else { path(&value)? });
+            spec.output = Some(if target == "-" {
+                PathBuf::from("-")
+            } else {
+                path(&value)?
+            });
         }
-        "wall_limit" | "run.wall_limit" => spec.wall_limit = Some(Duration::from_nanos(time(&value)?)),
+        "wall_limit" | "run.wall_limit" => {
+            spec.wall_limit = Some(Duration::from_nanos(time(&value)?))
+        }
         "pause_at" | "run.pause_at" => spec.pause_at = Some(VirtualTime(time(&value)?)),
-        "pause_hold" | "run.pause_hold" => spec.pause_hold = Some(Duration::from_nanos(time(&value)?)),
-        "sample_interval" | "run.sample_interval" => spec.sample_interval = Some(VirtualDuration(time(&value)?)),
+        "pause_hold" | "run.pause_hold" => {
+            spec.pause_hold = Some(Duration::from_nanos(time(&value)?))
+        }
+        "sample_interval" | "run.sample_interval" => {
+            spec.sample_interval = Some(VirtualDuration(time(&value)?))
+        }
         "max_trace_bytes" | "run.max_trace_bytes" => {
-            spec.max_trace_bytes = Some(text(&value)?.parse().map_err(|_| Error::refused("expected bytes"))?)
+            spec.max_trace_bytes = Some(
+                text(&value)?
+                    .parse()
+                    .map_err(|_| Error::refused("expected bytes"))?,
+            )
         }
         _ => {
             // [processors.SLOT] library = FILE, or registers = FILE
-            let table = name.strip_prefix("processors.").and_then(|rest| rest.rsplit_once('.'));
+            let table = name
+                .strip_prefix("processors.")
+                .and_then(|rest| rest.rsplit_once('.'));
             let Some((slot, kind @ ("library" | "registers"))) = table else {
                 return Ok(false);
             };
-            fill(spec, slot, Filled { registers: kind == "registers", file: path(&value)? })?;
+            fill(
+                spec,
+                slot,
+                Filled {
+                    registers: kind == "registers",
+                    file: path(&value)?,
+                },
+            )?;
         }
     }
     Ok(true)
@@ -440,7 +585,10 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 fn unknown(name: &str) -> String {
-    let near = listed().map(|o| (distance(name, o), o)).min().filter(|(steps, _)| *steps <= 2);
+    let near = listed()
+        .map(|o| (distance(name, o), o))
+        .min()
+        .filter(|(steps, _)| *steps <= 2);
     match near {
         Some((_, option)) => format!("unknown option --{name}; did you mean --{option}?"),
         None => format!("unknown option --{name}"),
@@ -454,18 +602,25 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
-        let name = arg.strip_prefix("--").ok_or_else(|| Error::refused(format!("unexpected argument {arg}")))?;
+        let name = arg
+            .strip_prefix("--")
+            .ok_or_else(|| Error::refused(format!("unexpected argument {arg}")))?;
         let (name, inline) = match name.split_once('=') {
             Some((name, value)) => (name, Some(value.to_string())),
             None => (name, None),
         };
         if name == "config" {
-            let file = inline.or_else(|| args.get(i + 1).cloned()).ok_or_else(|| Error::refused("--config FILE"))?;
+            let file = inline
+                .or_else(|| args.get(i + 1).cloned())
+                .ok_or_else(|| Error::refused("--config FILE"))?;
             if !arg.contains('=') {
                 i += 1;
             }
             for (key, value) in read_file(Path::new(&file))? {
-                let base = Path::new(&file).parent().map(Path::to_path_buf).unwrap_or_default();
+                let base = Path::new(&file)
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default();
                 if !set(&mut spec, &key, value, &base).context(format!("{file}: {key}"))? {
                     let key = key.replace('-', "_");
                     return Err(Error::refused(format!("{file}: unknown setting {key}")));
@@ -485,11 +640,14 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
                 Some(value) => value,
                 None => {
                     let next = args.get(i + 1);
-                    if !listed().any(|o| o == name) && next.is_none_or(|next| next.starts_with("--")) {
+                    if !listed().any(|o| o == name)
+                        && next.is_none_or(|next| next.starts_with("--"))
+                    {
                         return Err(Error::refused(unknown(name)));
                     }
                     i += 1;
-                    next.cloned().ok_or_else(|| Error::refused(format!("--{name} needs a value")))?
+                    next.cloned()
+                        .ok_or_else(|| Error::refused(format!("--{name} needs a value")))?
                 }
             };
             flags.push((name.to_string(), Value::Text(value)));
@@ -498,7 +656,9 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
     }
     // Flags win over the file wherever they appear.
     for (name, value) in flags {
-        if !set(&mut spec, &name, value, Path::new("")).map_err(|e| Error::refused(format!("--{name}: {e}")))? {
+        if !set(&mut spec, &name, value, Path::new(""))
+            .map_err(|e| Error::refused(format!("--{name}: {e}")))?
+        {
             return Err(Error::refused(unknown(&name)));
         }
     }
@@ -507,7 +667,11 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
 
 fn read_file(path: &Path) -> Result<Vec<(String, Value)>, Error> {
     let text = std::fs::read_to_string(path).context(path.display())?;
-    let parsed = if text.trim_start().starts_with('{') { json(&text) } else { toml(&text) };
+    let parsed = if text.trim_start().starts_with('{') {
+        json(&text)
+    } else {
+        toml(&text)
+    };
     parsed.context(path.display())
 }
 
@@ -523,14 +687,19 @@ pub fn toml(text: &str) -> Result<Vec<(String, Value)>, Error> {
             continue;
         }
         if let Some(name) = line.strip_prefix('[') {
-            let name = name.strip_suffix(']').ok_or_else(|| at(Error::refused("unclosed table header")))?.trim();
+            let name = name
+                .strip_suffix(']')
+                .ok_or_else(|| at(Error::refused("unclosed table header")))?
+                .trim();
             if name.is_empty() || !name.split('.').all(bare) {
                 return Err(at(Error::refused(format!("invalid table name {name}"))));
             }
             table = name.to_string();
             continue;
         }
-        let (key, value) = line.split_once('=').ok_or_else(|| at(Error::refused("expected key = value")))?;
+        let (key, value) = line
+            .split_once('=')
+            .ok_or_else(|| at(Error::refused("expected key = value")))?;
         let key = key.trim();
         if !key.split('.').all(bare) {
             return Err(at(Error::refused(format!("invalid key {key}"))));
@@ -540,13 +709,23 @@ pub fn toml(text: &str) -> Result<Vec<(String, Value)>, Error> {
         if chars.any(|c| !c.is_whitespace()) {
             return Err(at(Error::refused("trailing text after the value")));
         }
-        out.push((if table.is_empty() { key.to_string() } else { format!("{table}.{key}") }, value));
+        out.push((
+            if table.is_empty() {
+                key.to_string()
+            } else {
+                format!("{table}.{key}")
+            },
+            value,
+        ));
     }
     Ok(out)
 }
 
 fn bare(key: &str) -> bool {
-    !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn strip_comment(line: &str) -> &str {
@@ -574,9 +753,15 @@ fn skip_space(chars: &mut Chars) {
 fn quoted_string(chars: &mut Chars) -> Result<String, Error> {
     let mut out = String::new();
     loop {
-        match chars.next().ok_or_else(|| Error::refused("unterminated string"))? {
+        match chars
+            .next()
+            .ok_or_else(|| Error::refused("unterminated string"))?
+        {
             '"' => return Ok(out),
-            '\\' => match chars.next().ok_or_else(|| Error::refused("unterminated string"))? {
+            '\\' => match chars
+                .next()
+                .ok_or_else(|| Error::refused("unterminated string"))?
+            {
                 'n' => out.push('\n'),
                 't' => out.push('\t'),
                 'r' => out.push('\r'),
@@ -585,8 +770,12 @@ fn quoted_string(chars: &mut Chars) -> Result<String, Error> {
                 '/' => out.push('/'),
                 'u' => {
                     let code: String = (0..4).filter_map(|_| chars.next()).collect();
-                    let value = u32::from_str_radix(&code, 16).map_err(|_| Error::refused("invalid \\u escape"))?;
-                    out.push(char::from_u32(value).ok_or_else(|| Error::refused("invalid \\u escape"))?);
+                    let value = u32::from_str_radix(&code, 16)
+                        .map_err(|_| Error::refused("invalid \\u escape"))?;
+                    out.push(
+                        char::from_u32(value)
+                            .ok_or_else(|| Error::refused("invalid \\u escape"))?,
+                    );
                 }
                 other => return Err(Error::refused(format!("unknown escape \\{other}"))),
             },
@@ -608,7 +797,11 @@ fn scalar(chars: &mut Chars) -> Result<Value, Error> {
     match word.as_str() {
         "true" => Ok(Value::Bool(true)),
         "false" => Ok(Value::Bool(false)),
-        _ => word.replace('_', "").parse().map(Value::Number).map_err(|_| Error::refused(format!("invalid value {word}"))),
+        _ => word
+            .replace('_', "")
+            .parse()
+            .map(Value::Number)
+            .map_err(|_| Error::refused(format!("invalid value {word}"))),
     }
 }
 
@@ -658,7 +851,12 @@ pub fn json(text: &str) -> Result<Vec<(String, Value)>, Error> {
     Ok(out)
 }
 
-fn json_object(chars: &mut Chars, prefix: &str, out: &mut Vec<(String, Value)>, depth: u8) -> Result<(), Error> {
+fn json_object(
+    chars: &mut Chars,
+    prefix: &str,
+    out: &mut Vec<(String, Value)>,
+    depth: u8,
+) -> Result<(), Error> {
     let depth = deeper(depth)?;
     let mut seen = BTreeMap::new();
     loop {
@@ -669,7 +867,11 @@ fn json_object(chars: &mut Chars, prefix: &str, out: &mut Vec<(String, Value)>, 
             _ => return Err(Error::refused("expected a member name")),
         }
         let name = quoted_string(chars)?;
-        let key = if prefix.is_empty() { name } else { format!("{prefix}.{name}") };
+        let key = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}.{name}")
+        };
         if seen.insert(key.clone(), ()).is_some() {
             return Err(Error::refused(format!("duplicate member {key}")));
         }

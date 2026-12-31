@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use sweepersim_engine::slam_record;
 use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
 };
+use sweepersim_engine::slam_record;
 
 const FIXTURE: &str = include_str!("fixtures/sparse-circle-scan.rec");
 

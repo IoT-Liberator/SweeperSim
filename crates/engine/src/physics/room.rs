@@ -25,17 +25,22 @@ impl Worker {
     pub(super) fn build_scene(&mut self) {
         self.build_static_scene();
         if let Some(scan) = &self.lidar {
-            self.dynamics.set_soft(&scan.furnishings, scan.world_in_map().inverse());
+            self.dynamics
+                .set_soft(&scan.furnishings, scan.world_in_map().inverse());
             if !scan.furnishings.is_empty() {
                 self.update_skins(None);
             }
         } else if !self.dynamics.furnishings.is_empty() {
-            self.dynamics.set_soft(&[], rapier3d_f64::prelude::Pose::IDENTITY);
+            self.dynamics
+                .set_soft(&[], rapier3d_f64::prelude::Pose::IDENTITY);
         }
         // A bench can change scene while paused, with no following step.
         if let Some(v) = &self.viewer {
             let (run, epoch) = self.truth.identity();
-            let skins = self.lidar.as_ref().map_or(&[][..], |scan| scan.skins.as_slice());
+            let skins = self
+                .lidar
+                .as_ref()
+                .map_or(&[][..], |scan| scan.skins.as_slice());
             v.readouts.skin.publish(run, epoch, skins);
         }
     }
@@ -71,19 +76,24 @@ impl Worker {
         };
         if let Some((mesh, map_to_world)) = scan.mesh_frame() {
             self.walls.clear();
-            self.dynamics.install_mesh(&mesh, map_to_world, WALL_FRICTION);
+            self.dynamics
+                .install_mesh(&mesh, map_to_world, WALL_FRICTION);
             // The floor layer has the first named surface's friction; the
             // triangles of floor regions have their own surface's for the
             // rolling parts. Without regions nothing is set.
             self.dynamics.set_floor_regions(&scan.region_friction());
             self.mesh = Some((mesh, map_to_world.inverse()));
-            scan.panes().iter().for_each(|pane| self.dynamics.add_box(pane.block));
+            scan.panes()
+                .iter()
+                .for_each(|pane| self.dynamics.add_box(pane.block));
             return;
         }
         let (width, height, cell, grid, start) = scan.plan();
         let options = grid_boxes::Options::default();
         // A degenerate edge cuts no floor.
-        let edge = self.edge.filter(|e| grid_boxes::open_floor(*e, options).is_ok());
+        let edge = self
+            .edge
+            .filter(|e| grid_boxes::open_floor(*e, options).is_ok());
         let plan = grid_boxes::build(width, height, cell, grid, edge, options)
             .expect("Lidar::new checked the floor plan")
             .to_world(start);
@@ -115,14 +125,23 @@ impl Worker {
         }
         // Panes stop the body. Not among the walls: the infrared of the
         // wall sensor goes through them.
-        scan.panes().iter().for_each(|pane| self.dynamics.add_box(pane.block));
+        scan.panes()
+            .iter()
+            .for_each(|pane| self.dynamics.add_box(pane.block));
         self.walls = obstacles;
         let floors: Vec<_> = plan
             .slabs
             .iter()
-            .filter(|s| matches!(s.kind, grid_boxes::Kind::Floor { .. } | grid_boxes::Kind::Pit))
+            .filter(|s| {
+                matches!(
+                    s.kind,
+                    grid_boxes::Kind::Floor { .. } | grid_boxes::Kind::Pit
+                )
+            })
             .collect();
-        let uniform = floors.windows(2).all(|w| friction(w[0].kind) == friction(w[1].kind));
+        let uniform = floors
+            .windows(2)
+            .all(|w| friction(w[0].kind) == friction(w[1].kind));
         match edge {
             // A uniform floor without an open edge uses one plane collider.
             None if uniform => self.dynamics.set_floor(None),

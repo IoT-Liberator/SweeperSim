@@ -11,7 +11,6 @@
 //! which has yet to do either when a load hangs is stopped for good. So whoever
 //! has to get on beside a load does both before the load begins.
 
-use sweepersim_error::Error;
 use crate::messages::Message;
 use std::{
     io,
@@ -23,6 +22,7 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+use sweepersim_error::Error;
 
 /// How long a library may take to load. A healthy one can be slow on a loaded
 /// computer.
@@ -49,7 +49,11 @@ pub fn set_library_load_limit(limit: Duration) {
 pub fn declare_stuck_library(file: &Path) -> &'static str {
     STUCK.get_or_init(|| {
         let file = &file.display().to_string();
-        Message::LibraryLoading { file, seconds: limit().as_secs() }.text()
+        Message::LibraryLoading {
+            file,
+            seconds: limit().as_secs(),
+        }
+        .text()
     })
 }
 
@@ -99,7 +103,10 @@ pub(crate) fn ready_for_a_load() {
     let (_sender, receiver) = mpsc::sync_channel::<()>(0);
     let _ = receiver.recv_timeout(Duration::ZERO);
     #[cfg(test)]
-    order::note(&format!("ready {}", thread::current().name().unwrap_or_default()));
+    order::note(&format!(
+        "ready {}",
+        thread::current().name().unwrap_or_default()
+    ));
 }
 
 /// Start a thread which lives beside a load, and give it once it is ready for
@@ -127,7 +134,10 @@ pub(crate) fn spawn_beside_load<T: Send + 'static>(
         thread::park_timeout(Duration::from_millis(1));
     }
     #[cfg(test)]
-    order::note(&format!("started {}", handle.thread().name().unwrap_or_default()));
+    order::note(&format!(
+        "started {}",
+        handle.thread().name().unwrap_or_default()
+    ));
     Ok(handle)
 }
 

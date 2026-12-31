@@ -96,7 +96,11 @@ impl SwitchesAndKeys {
 
     /// The next tick at which a panel key is let go.
     pub(crate) fn next_key_release(&self) -> Option<u64> {
-        self.keys.iter().filter(|k| k.pressed).filter_map(|k| k.release_at).min()
+        self.keys
+            .iter()
+            .filter(|k| k.pressed)
+            .filter_map(|k| k.release_at)
+            .min()
     }
 
     /// Release the cap contact and the panel keys whose time has come.
@@ -206,7 +210,7 @@ mod tests {
         btn.press(0, 100);
         btn.press(50 * PER_MS, 200);
         assert_eq!(btn.press(60 * PER_MS, 1), None); // A shorter overlapping press must not release the first.
-        // New deadline = 50 + 200 ms; not yet released at 249 ms.
+                                                     // New deadline = 50 + 200 ms; not yet released at 249 ms.
         assert!(btn.advance(249 * PER_MS).is_empty());
         assert!(!btn.advance(250 * PER_MS).is_empty());
     }

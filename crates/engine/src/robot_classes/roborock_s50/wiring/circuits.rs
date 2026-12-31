@@ -44,7 +44,8 @@ impl Points {
     pub(crate) fn of(chip: &dyn Processor, circuits: &[Circuit]) -> Self {
         let of = |parts: &[&str]| circuits.iter().find(|c| parts.contains(&c.part.as_str()));
         let point = |circuit: &Circuit, quantity: &str| {
-            chip.point(&format!("{}.{quantity}", circuit.name), PointKind::Circuit).ok()
+            chip.point(&format!("{}.{quantity}", circuit.name), PointKind::Circuit)
+                .ok()
         };
         Self {
             imu: of(&["bmi160"]).and_then(|c| {
@@ -87,8 +88,12 @@ impl Points {
 #[cfg(test)]
 pub(crate) fn s50_chip() -> (crate::processor::stm32f103::F103, Points) {
     let robot = crate::description::s50();
-    let circuits: Vec<Circuit> =
-        robot.circuits.iter().filter(|(slot, _)| slot == "mcu").map(|(_, c)| c.clone()).collect();
+    let circuits: Vec<Circuit> = robot
+        .circuits
+        .iter()
+        .filter(|(slot, _)| slot == "mcu")
+        .map(|(_, c)| c.clone())
+        .collect();
     let mut chip = crate::processor::stm32f103::F103::default();
     for circuit in circuits.iter().filter(|c| c.part != "bmi160") {
         chip.attach(circuit).expect("the S50 is wired");

@@ -28,9 +28,15 @@ fn wall_stalls_the_wheels_and_full_duty_spins_them() {
         -deepest * 1e3,
         farthest * 1e3
     );
-    assert!(-deepest <= 0.009 + 1e-4 && farthest < 0.0002, "{deepest} {farthest}");
+    assert!(
+        -deepest <= 0.009 + 1e-4 && farthest < 0.0002,
+        "{deepest} {farthest}"
+    );
     // Head on: within the 10 mm centre band, both switches close.
-    assert!(at_trigger.flatten().is_some_and(|y| y.abs() < 0.010), "{at_trigger:?}");
+    assert!(
+        at_trigger.flatten().is_some_and(|y| y.abs() < 0.010),
+        "{at_trigger:?}"
+    );
     let s = *d.state();
     let overrun = past(&s);
     println!(
@@ -149,7 +155,11 @@ fn reverse_into(yaw: f64, along: Option<f64>) -> (f64, Vec<f64>, State) {
     let mut d = Dynamics::new(&s50(), 0.70);
     d.place(0.0, 0.0, yaw);
     match along {
-        Some(gap) => d.add_box(block([0.0, 0.1765 + gap + 0.05, 0.1], [2.0, 0.05, 0.1], 0.5)),
+        Some(gap) => d.add_box(block(
+            [0.0, 0.1765 + gap + 0.05, 0.1],
+            [2.0, 0.05, 0.1],
+            0.5,
+        )),
         None => d.add_box(block([-0.55, 0.0, 0.1], [0.05, 1.0, 0.1], 0.5)),
     }
     run(&mut d, 0.5, [0.0; 2]);
@@ -180,7 +190,11 @@ fn a_wall_behind_the_robot_does_not_touch_the_bumper() {
         speed(&s)
     );
     assert!(s.touching && speed(&s) < 1e-3, "{s:?}");
-    assert!(contacts.is_empty(), "{:?}", &contacts[..contacts.len().min(5)]);
+    assert!(
+        contacts.is_empty(),
+        "{:?}",
+        &contacts[..contacts.len().min(5)]
+    );
     assert!(shell < 2e-5, "{shell}");
     // The robot's back stops on the wall: the circle of the shell.
     let back = s.origin[0] - 0.1765 * (1.0 - 1e-3);
@@ -236,10 +250,17 @@ fn a_wall_behind_a_pushed_in_shell_does_not_squeeze_it() {
     // friction holds the robot against the shell's spring. With the
     // shell's full circle on the bumper, the new wall pushes the shell
     // 4 mm out.
-    assert!(shell[0] > pressed.bumper - 5e-5 && shell[1] < pressed.bumper + 5e-5, "{shell:?}");
+    assert!(
+        shell[0] > pressed.bumper - 5e-5 && shell[1] < pressed.bumper + 5e-5,
+        "{shell:?}"
+    );
     assert!(fastest < 1e-4, "{fastest}");
     assert!(s.bumper_contact.is_some_and(|y| y.abs() < 0.01), "{s:?}");
-    assert!((s.origin[0] - 0.1765 - back - 0.001).abs() < 5e-5, "{:?}", s.origin);
+    assert!(
+        (s.origin[0] - 0.1765 - back - 0.001).abs() < 5e-5,
+        "{:?}",
+        s.origin
+    );
 }
 
 #[test]
@@ -253,8 +274,16 @@ fn the_bumper_spring_holds_its_preload() {
         d.bodies[shell].add_force(back, true);
         run(&mut d, 1.0, [0.0; 2]);
         let s = *d.state();
-        println!("pushed with {push} N: shell {:.4} mm in (spring line {:.4} mm)", -s.bumper * 1e3, expected * 1e3);
-        assert!((-s.bumper - expected).abs() <= PRELOAD_RAMP + 2e-6, "{}", s.bumper);
+        println!(
+            "pushed with {push} N: shell {:.4} mm in (spring line {:.4} mm)",
+            -s.bumper * 1e3,
+            expected * 1e3
+        );
+        assert!(
+            (-s.bumper - expected).abs() <= PRELOAD_RAMP + 2e-6,
+            "{}",
+            s.bumper
+        );
         assert!(speed(&s) < 1e-4, "{:?}", s.velocity);
     }
     // Standing still, the shell rests on its stop.
@@ -268,7 +297,11 @@ fn pressed_on_both_sides_the_shell_closes_both_switches() {
     let mut d = settled(0.70);
     let (sin, cos) = (50.0 * DEG).sin_cos();
     for side in [1.0, -1.0] {
-        d.add_box(block([0.1765 * cos + 0.03, side * 0.1765 * sin, 0.1], [0.01, 0.01, 0.1], 0.5));
+        d.add_box(block(
+            [0.1765 * cos + 0.03, side * 0.1765 * sin, 0.1],
+            [0.01, 0.01, 0.1],
+            0.5,
+        ));
     }
     let mut both = None;
     for step in 0..1600 {
@@ -289,7 +322,10 @@ fn pressed_on_both_sides_the_shell_closes_both_switches() {
     // hundredths of a degree lifts the shell off one post, which way and
     // when hangs on the last bits of the floats (unoptimised builds do). The
     // shell stays in, against a post.
-    assert!(-s.bumper > 0.0045 && s.bumper_contact.is_some() && s.attitude[2].abs() < 0.2 * DEG, "{s:?}");
+    assert!(
+        -s.bumper > 0.0045 && s.bumper_contact.is_some() && s.attitude[2].abs() < 0.2 * DEG,
+        "{s:?}"
+    );
 }
 
 /// How deep the robot's outline reaches into `blocks`, m: the shell's
@@ -305,7 +341,11 @@ fn outline_depth(d: &Dynamics, blocks: &[Block]) -> (f64, f64, f64) {
         let (dx, dy) = (w.x - b.center[0], w.y - b.center[1]);
         let (lx, ly) = (c * dx + s * dy, -s * dx + c * dy);
         let (ex, ey) = (b.half[0] - lx.abs(), b.half[1] - ly.abs());
-        if ex > 0.0 && ey > 0.0 { ex.min(ey) } else { 0.0 }
+        if ex > 0.0 && ey > 0.0 {
+            ex.min(ey)
+        } else {
+            0.0
+        }
     };
     let (mut shell, mut at, mut body) = (0.0_f64, 0.0, 0.0_f64);
     for k in 0..360 {
@@ -343,8 +383,9 @@ fn the_outline_stays_out_of_walls_beside_and_behind() {
         rng ^= rng >> 27;
         (rng.wrapping_mul(0x2545F4914F6CDD1D) >> 11) as f64 / (1u64 << 53) as f64
     };
-    let random: Vec<([f64; 2], f64)> =
-        (0..24).map(|_| ([unit() * 1.2 - 0.6, unit() * 1.2 - 0.6], 0.25)).collect();
+    let random: Vec<([f64; 2], f64)> = (0..24)
+        .map(|_| ([unit() * 1.2 - 0.6, unit() * 1.2 - 0.6], 0.25))
+        .collect();
     // A wall face along map Y built by `scene::build` from cells: wall
     // and unknown space by turns, one and two cells thick, so the cover
     // cuts the face into boxes with seams along it; the map turned by
@@ -358,14 +399,25 @@ fn the_outline_stays_out_of_walls_beside_and_behind() {
         }
     }
     let start = [1.6, 2.0, 0.6];
-    let cells: Vec<Block> = crate::scene::grid_boxes::build(w, h, cell, &grid, None, Default::default())
-        .unwrap()
-        .to_world(start)
-        .slabs
-        .iter()
-        .filter(|s| matches!(s.kind, crate::scene::grid_boxes::Kind::Wall | crate::scene::grid_boxes::Kind::Unknown))
-        .map(|s| Block { center: s.center, half: s.half, yaw: s.yaw, friction: 0.5 })
-        .collect();
+    let cells: Vec<Block> =
+        crate::scene::grid_boxes::build(w, h, cell, &grid, None, Default::default())
+            .unwrap()
+            .to_world(start)
+            .slabs
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s.kind,
+                    crate::scene::grid_boxes::Kind::Wall | crate::scene::grid_boxes::Kind::Unknown
+                )
+            })
+            .map(|s| Block {
+                center: s.center,
+                half: s.half,
+                yaw: s.yaw,
+                friction: 0.5,
+            })
+            .collect();
     // Twelve boxes along the face, the frame round the plan beyond it.
     assert!(cells.len() >= 16, "{}", cells.len());
     let world = |[x, y]: [f64; 2]| {
@@ -374,21 +426,66 @@ fn the_outline_stays_out_of_walls_beside_and_behind() {
         [c * dx + s * dy, -s * dx + c * dy]
     };
     let centre = world([40.5 * cell, 40.0 * cell]);
-    let one = vec![Block { center: [centre[0], centre[1], 0.25], half: [cell / 2.0, 1.5, 0.25], yaw: -start[2], friction: 0.5 }];
+    let one = vec![Block {
+        center: [centre[0], centre[1], 0.25],
+        half: [cell / 2.0, 1.5, 0.25],
+        yaw: -start[2],
+        friction: 0.5,
+    }];
     // Beside the face, 3 mm clear, heading along it 3° into it.
     let beside = world([2.0 - 0.1765 - 0.003, 1.2]);
     let rub = (beside, PI / 2.0 - 3.0 * DEG - start[2]);
     let along = vec![([0.5, 0.5], 3.0), ([-0.5, -0.5], 3.0)];
 
-    type Case = (&'static str, ([f64; 2], f64), Vec<Block>, Vec<([f64; 2], f64)>);
+    type Case = (
+        &'static str,
+        ([f64; 2], f64),
+        Vec<Block>,
+        Vec<([f64; 2], f64)>,
+    );
     let cases: Vec<Case> = vec![
-        ("pivot, wall 5 mm off the side", ([0.0; 2], 0.0), vec![right(0.005)], vec![([0.5, -0.5], 1.0), ([-0.5, 0.5], 1.0)]),
-        ("pivot, wall 1 mm off the side", ([0.0; 2], 0.0), vec![right(0.001)], vec![([0.5, -0.5], 1.0), ([-0.5, 0.5], 1.0)]),
-        ("backing straight into a wall", ([0.0; 2], 0.0), vec![across(-0.3)], vec![([-0.5, -0.5], 2.5)]),
-        ("backing into a wall at 30°", ([0.0; 2], 30.0 * DEG), vec![across(-0.3)], vec![([-0.5, -0.5], 2.5)]),
-        ("rubbing a wall forward at 5°", ([0.0; 2], -5.0 * DEG), vec![right(0.01)], vec![([0.5, 0.5], 2.5)]),
-        ("rubbing a wall backward at 5°", ([0.0; 2], 5.0 * DEG), vec![right(0.01)], vec![([-0.5, -0.5], 2.5)]),
-        ("arcs backing off a wall", ([0.0; 2], 0.0), vec![right(0.002)], vec![([-0.5, 0.0], 1.0), ([0.0, -0.5], 1.0), ([-0.5, -0.2], 1.0)]),
+        (
+            "pivot, wall 5 mm off the side",
+            ([0.0; 2], 0.0),
+            vec![right(0.005)],
+            vec![([0.5, -0.5], 1.0), ([-0.5, 0.5], 1.0)],
+        ),
+        (
+            "pivot, wall 1 mm off the side",
+            ([0.0; 2], 0.0),
+            vec![right(0.001)],
+            vec![([0.5, -0.5], 1.0), ([-0.5, 0.5], 1.0)],
+        ),
+        (
+            "backing straight into a wall",
+            ([0.0; 2], 0.0),
+            vec![across(-0.3)],
+            vec![([-0.5, -0.5], 2.5)],
+        ),
+        (
+            "backing into a wall at 30°",
+            ([0.0; 2], 30.0 * DEG),
+            vec![across(-0.3)],
+            vec![([-0.5, -0.5], 2.5)],
+        ),
+        (
+            "rubbing a wall forward at 5°",
+            ([0.0; 2], -5.0 * DEG),
+            vec![right(0.01)],
+            vec![([0.5, 0.5], 2.5)],
+        ),
+        (
+            "rubbing a wall backward at 5°",
+            ([0.0; 2], 5.0 * DEG),
+            vec![right(0.01)],
+            vec![([-0.5, -0.5], 2.5)],
+        ),
+        (
+            "arcs backing off a wall",
+            ([0.0; 2], 0.0),
+            vec![right(0.002)],
+            vec![([-0.5, 0.0], 1.0), ([0.0, -0.5], 1.0), ([-0.5, -0.2], 1.0)],
+        ),
         (
             "random, convex corner behind",
             ([0.0; 2], 0.0),
@@ -398,10 +495,30 @@ fn the_outline_stays_out_of_walls_beside_and_behind() {
             ],
             random.clone(),
         ),
-        ("random, concave corner behind", ([0.0; 2], 0.0), vec![across(-0.19), right(0.012)], random.clone()),
-        ("random, wall 3 mm off the side", ([0.0; 2], 0.0), vec![right(0.003)], random.clone()),
-        ("rubbing a face of grid cells", rub, cells.clone(), along.clone()),
-        ("rubbing the same face as one box", rub, one.clone(), along.clone()),
+        (
+            "random, concave corner behind",
+            ([0.0; 2], 0.0),
+            vec![across(-0.19), right(0.012)],
+            random.clone(),
+        ),
+        (
+            "random, wall 3 mm off the side",
+            ([0.0; 2], 0.0),
+            vec![right(0.003)],
+            random.clone(),
+        ),
+        (
+            "rubbing a face of grid cells",
+            rub,
+            cells.clone(),
+            along.clone(),
+        ),
+        (
+            "rubbing the same face as one box",
+            rub,
+            one.clone(),
+            along.clone(),
+        ),
     ];
     let mut traces = Vec::new();
     for (name, (at, yaw), blocks, schedule) in cases {
@@ -411,7 +528,8 @@ fn the_outline_stays_out_of_walls_beside_and_behind() {
             d.add_box(*b);
         }
         run(&mut d, 0.5, [0.0; 2]);
-        let (mut shell, mut bearing, mut body, mut touched, mut trace) = (0.0_f64, 0.0, 0.0_f64, 0, Vec::new());
+        let (mut shell, mut bearing, mut body, mut touched, mut trace) =
+            (0.0_f64, 0.0, 0.0_f64, 0, Vec::new());
         for (duty, seconds) in schedule {
             for _ in 0..(seconds * RATE) as usize {
                 d.step(duty);
@@ -433,14 +551,27 @@ fn the_outline_stays_out_of_walls_beside_and_behind() {
         );
         // A turn on the spot keeps the circle where it is: the pivots
         // need not touch the wall beside them.
-        assert!(touched > 0 || name.starts_with("pivot"), "{name}: never touched");
-        assert!(shell < 5e-4 && body < 5e-4, "{name}: shell {shell} body {body}");
+        assert!(
+            touched > 0 || name.starts_with("pivot"),
+            "{name}: never touched"
+        );
+        assert!(
+            shell < 5e-4 && body < 5e-4,
+            "{name}: shell {shell} body {body}"
+        );
         traces.push(trace);
     }
     // The seams of the cell cover leave the robot's path along the face
     // as it is along one box.
     let (cells, one) = (&traces[traces.len() - 2], &traces[traces.len() - 1]);
-    let apart = cells.iter().zip(one).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f64::max);
-    println!("cell cover against one box: paths at most {:.3} mm apart", apart * 1e3);
+    let apart = cells
+        .iter()
+        .zip(one)
+        .map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]))
+        .fold(0.0, f64::max);
+    println!(
+        "cell cover against one box: paths at most {:.3} mm apart",
+        apart * 1e3
+    );
     assert!(apart < 1e-3, "{apart}");
 }

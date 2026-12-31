@@ -2,10 +2,10 @@
 //! Writing a small eMMC image: two partitions, a U-Boot environment and an
 //! ext4 file system, for tests; no vendor layout is reproduced.
 
-use sweepersim_error::Error;
 use super::crc32;
 use crate::disk::SECTOR;
 use std::collections::BTreeMap;
+use sweepersim_error::Error;
 
 const BLOCK: usize = 4096;
 const ENV_START: usize = 2048;
@@ -31,7 +31,9 @@ impl Tree {
     fn parents(&mut self, path: &str) -> String {
         let path = path.trim_matches('/').to_string();
         for (at, _) in path.match_indices('/') {
-            self.0.entry(path[..at].to_string()).or_insert(Node::Directory);
+            self.0
+                .entry(path[..at].to_string())
+                .or_insert(Node::Directory);
         }
         path
     }
@@ -73,14 +75,23 @@ impl Volume {
     /// Contiguous blocks holding `data`; returns the first.
     fn store(&mut self, data: &[u8]) -> Result<usize, Error> {
         let first = self.next_block;
-        let end = (first * BLOCK).checked_add(data.len()).filter(|&e| e <= self.bytes.len())
+        let end = (first * BLOCK)
+            .checked_add(data.len())
+            .filter(|&e| e <= self.bytes.len())
             .ok_or_else(|| Error::damaged("the files do not fit in the root partition"))?;
         self.bytes[first * BLOCK..end].copy_from_slice(data);
         self.next_block = first + data.len().div_ceil(BLOCK);
         Ok(first)
     }
 
-    fn inode(&mut self, number: usize, mode: u16, links: u16, data: &[u8], inline: bool) -> Result<(), Error> {
+    fn inode(
+        &mut self,
+        number: usize,
+        mode: u16,
+        links: u16,
+        data: &[u8],
+        inline: bool,
+    ) -> Result<(), Error> {
         let at = INODE_TABLE * BLOCK + (number - 1) * INODE_SIZE;
         let mut map = [0u8; 60];
         let mut blocks = 0;
@@ -119,7 +130,11 @@ fn dirents(entries: &[(u32, u8, &str)]) -> Result<Vec<u8>, Error> {
         if at + need > BLOCK || name.len() > 255 {
             return Err(Error::damaged("too many names in one directory"));
         }
-        let length = if i + 1 == entries.len() { BLOCK - at } else { need };
+        let length = if i + 1 == entries.len() {
+            BLOCK - at
+        } else {
+            need
+        };
         put32(&mut block, at, inode);
         put16(&mut block, at + 4, length as u16);
         block[at + 6] = name.len() as u8;
@@ -134,9 +149,15 @@ fn dirents(entries: &[(u32, u8, &str)]) -> Result<Vec<u8>, Error> {
 pub fn ext4(tree: &Tree, blocks: usize) -> Result<Vec<u8>, Error> {
     let data_start = INODE_TABLE + INODES * INODE_SIZE / BLOCK;
     if blocks <= data_start || blocks > MAX_BLOCKS {
-        return Err(Error::damaged(format!("the root partition must have {} to {MAX_BLOCKS} blocks", data_start + 1)));
+        return Err(Error::damaged(format!(
+            "the root partition must have {} to {MAX_BLOCKS} blocks",
+            data_start + 1
+        )));
     }
-    let mut volume = Volume { bytes: vec![0; blocks * BLOCK], next_block: data_start };
+    let mut volume = Volume {
+        bytes: vec![0; blocks * BLOCK],
+        next_block: data_start,
+    };
     // Inode 2 is the root; 1 and 3 to 10 are reserved.
     let mut number: BTreeMap<&str, u32> = BTreeMap::from([("", 2)]);
     for (i, path) in tree.0.keys().enumerate() {
@@ -145,7 +166,8 @@ pub fn ext4(tree: &Tree, blocks: usize) -> Result<Vec<u8>, Error> {
     if 11 + tree.0.len() > INODES {
         return Err(Error::damaged("too many files"));
     }
-    let split = |path: &'_ str| -> (usize, usize) { path.rfind('/').map_or((0, 0), |at| (at, at + 1)) };
+    let split =
+        |path: &'_ str| -> (usize, usize) { path.rfind('/').map_or((0, 0), |at| (at, at + 1)) };
     let mut directories = 0;
     for (&path, &inode) in &number {
         match tree.0.get(path) {
@@ -170,9 +192,17 @@ pub fn ext4(tree: &Tree, blocks: usize) -> Result<Vec<u8>, Error> {
                     };
                     entries.push((number[child.as_str()], kind, &child[start..]));
                 }
-                volume.inode(inode as usize, 0o040755, 2 + subdirectories, &dirents(&entries)?, false)?;
+                volume.inode(
+                    inode as usize,
+                    0o040755,
+                    2 + subdirectories,
+                    &dirents(&entries)?,
+                    false,
+                )?;
             }
-            Some(Node::File { mode, data }) => volume.inode(inode as usize, 0o100000 | mode, 1, data, false)?,
+            Some(Node::File { mode, data }) => {
+                volume.inode(inode as usize, 0o100000 | mode, 1, data, false)?
+            }
             Some(Node::Link(target)) => {
                 if target.len() >= 60 {
                     return Err(Error::damaged("link target too long"));
@@ -241,7 +271,13 @@ pub fn disk(variables: &[(&str, &str)], tree: &Tree, root_blocks: usize) -> Resu
     let root = ext4(tree, root_blocks)?;
     let environment = environment(variables)?;
     let mut image = vec![0u8; ROOT_START * SECTOR + root.len()];
-    for (i, (start, sectors)) in [(ENV_START, ENV_BYTES / SECTOR), (ROOT_START, root.len() / SECTOR)].into_iter().enumerate() {
+    for (i, (start, sectors)) in [
+        (ENV_START, ENV_BYTES / SECTOR),
+        (ROOT_START, root.len() / SECTOR),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let at = 446 + 16 * i;
         image[at + 4] = 0x83;
         put32(&mut image, at + 8, start as u32);

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What a robot's description says, as a test bench and the catalog are told
 //! it: its parts, its processors and the names of its firmware interface.
-use sweepersim_error::Error;
 use super::*;
+use sweepersim_error::Error;
 
 /// The one-line rule for a `--robot` value, for help texts.
 pub const ROBOT_RULE: &str = crate::description::RULE;
@@ -55,17 +55,36 @@ impl RobotFacts {
     }
 }
 
-fn seated_start(station: Option<&str>, ahead: Option<f64>, at: Option<[f64; 3]>) -> Result<Option<[f64; 3]>, Error> {
-    let berth = station.zip(ahead).zip(at).map(|((station, ahead), at)| Berth::new(station, at, ahead));
+fn seated_start(
+    station: Option<&str>,
+    ahead: Option<f64>,
+    at: Option<[f64; 3]>,
+) -> Result<Option<[f64; 3]>, Error> {
+    let berth = station
+        .zip(ahead)
+        .zip(at)
+        .map(|((station, ahead), at)| Berth::new(station, at, ahead));
     Ok(berth.transpose()?.map(|berth| berth.seated))
 }
 
 /// A robot with a station of its own starts a session seated on the scene's,
 /// unless the caller places it.
-pub(crate) fn seat(spec: &mut crate::scene::command::SceneSpec, robot: &Robot, start: &StartPose) -> SessionResult<()> {
-    let at = spec.ground.dock.as_ref().filter(|_| matches!(start, StartPose::Dock)).map(|dock| dock.at);
-    let seated = seated_start(robot.station, robot.contacts_ahead_m, at)
-        .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
+pub(crate) fn seat(
+    spec: &mut crate::scene::command::SceneSpec,
+    robot: &Robot,
+    start: &StartPose,
+) -> SessionResult<()> {
+    let at = spec
+        .ground
+        .dock
+        .as_ref()
+        .filter(|_| matches!(start, StartPose::Dock))
+        .map(|dock| dock.at);
+    let seated = seated_start(robot.station, robot.contacts_ahead_m, at).map_err(|e| {
+        SessionError::InvalidArgument {
+            detail: e.to_string(),
+        }
+    })?;
     spec.start = seated.unwrap_or(spec.start);
     Ok(())
 }
@@ -130,7 +149,9 @@ pub fn firmware_names(value: Option<&str>) -> Result<String, Error> {
 
 /// The robot `value` names, else the first of the registry.
 pub(super) fn chosen(value: Option<&str>) -> Result<crate::description::Selected, Error> {
-    Ok(crate::description::resolve_value(value.unwrap_or(crate::description::default_id()))?)
+    Ok(crate::description::resolve_value(
+        value.unwrap_or(crate::description::default_id()),
+    )?)
 }
 
 /// The model a session configuration carries for a `--robot` value: its id
@@ -140,7 +161,10 @@ pub fn robot_model(value: Option<&str>) -> Result<RobotModel, Error> {
 }
 
 pub(super) fn model_of(selected: &crate::description::Selected) -> RobotModel {
-    RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source) }
+    RobotModel {
+        id: selected.id().to_string(),
+        sdf: PathBuf::from(&selected.source),
+    }
 }
 
 fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
@@ -158,7 +182,11 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
             chip: (p.chip != "unknown").then(|| p.chip.clone()),
             core: crate::description::core(&p.chip),
             linux: crate::description::runs_linux(p),
-            images: if wired { crate::description::image_forms(&p.chip) } else { &[] },
+            images: if wired {
+                crate::description::image_forms(&p.chip)
+            } else {
+                &[]
+            },
         })
         .collect()
 }
@@ -170,8 +198,9 @@ pub(super) fn commands(robot: &Robot) -> &'static [RobotCommand] {
 
 pub(super) fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
-    let pair = emulated_pair(robot)
-        .filter(|_| crate::description::board_wired(robot) && robot.topology() == Topology::Distributed);
+    let pair = emulated_pair(robot).filter(|_| {
+        crate::description::board_wired(robot) && robot.topology() == Topology::Distributed
+    });
     if let Some(pair) = pair {
         let emulated = (pair.capabilities)(robot, None);
         native.channels.extend(emulated.channels);
@@ -179,10 +208,19 @@ pub(super) fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     }
     RobotDescriptor {
         model,
-        slots: robot.processors.iter().filter(|p| p.role != Role::Neither).map(|p| {
-            let role = if p.role == Role::Motion { SlotRole::Microcontroller } else { SlotRole::ApplicationProcessor };
-            (SlotId(p.name.clone()), role)
-        }).collect(),
+        slots: robot
+            .processors
+            .iter()
+            .filter(|p| p.role != Role::Neither)
+            .map(|p| {
+                let role = if p.role == Role::Motion {
+                    SlotRole::Microcontroller
+                } else {
+                    SlotRole::ApplicationProcessor
+                };
+                (SlotId(p.name.clone()), role)
+            })
+            .collect(),
         focus_mcu: native.focus_mcu,
         channels: native.channels,
         scenes: Vec::new(),
@@ -193,13 +231,20 @@ pub(super) fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
         library_robot_map: crate::description::LIBRARIES_TELL_THE_MAP,
         choices: crate::description::choices(robot)
             .into_iter()
-            .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
+            .map(|set| {
+                set.into_iter()
+                    .map(|(slot, kind)| (SlotId(slot.into()), kind))
+                    .collect()
+            })
             .collect(),
         libraries_only: crate::description::libraries_only(robot),
         board_names: crate::description::board_names(robot),
         buttons: robot.buttons(),
         keys_on_robot: robot.keys_on_robot(),
         commands: commands(robot),
-        removable: robot.removable_parts().map(|part| (part, robot.fitted_at_start(part))).collect(),
+        removable: robot
+            .removable_parts()
+            .map(|part| (part, robot.fitted_at_start(part)))
+            .collect(),
     }
 }

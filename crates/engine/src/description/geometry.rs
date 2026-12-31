@@ -8,16 +8,23 @@ impl Robot {
     /// How high the body reaches above the floor, m.
     pub(crate) fn height(&self) -> f64 {
         let model = &self.model;
-        let shapes = model.links.iter().flat_map(|link| link.collisions.iter().map(move |shape| (link, shape)));
+        let shapes = model
+            .links
+            .iter()
+            .flat_map(|link| link.collisions.iter().map(move |shape| (link, shape)));
         shapes
             .map(|(link, shape)| {
                 let (of_link, of_shape) = (rotation(link.pose), rotation(shape.pose));
-                let turned: [[f64; 3]; 3] =
-                    std::array::from_fn(|i| std::array::from_fn(|k| (0..3).map(|j| of_link[i][j] * of_shape[j][k]).sum()));
-                let centre = link.pose[2] + rotate(&of_link, [shape.pose[0], shape.pose[1], shape.pose[2]])[2];
+                let turned: [[f64; 3]; 3] = std::array::from_fn(|i| {
+                    std::array::from_fn(|k| (0..3).map(|j| of_link[i][j] * of_shape[j][k]).sum())
+                });
+                let centre = link.pose[2]
+                    + rotate(&of_link, [shape.pose[0], shape.pose[1], shape.pose[2]])[2];
                 let up = turned[2];
                 let above = match shape.shape {
-                    Shape::Cylinder { radius, length } => up[2].abs() * length / 2.0 + radius * (1.0 - up[2] * up[2]).max(0.0).sqrt(),
+                    Shape::Cylinder { radius, length } => {
+                        up[2].abs() * length / 2.0 + radius * (1.0 - up[2] * up[2]).max(0.0).sqrt()
+                    }
                     Shape::Box { size } => (0..3).map(|i| up[i].abs() * size[i] / 2.0).sum(),
                     Shape::Sphere { radius } => radius,
                 };
@@ -30,7 +37,13 @@ impl Robot {
     pub(crate) fn scan_height(&self) -> Option<f64> {
         let sensor = self.model.sensors.iter().find(|s| s.name == "lds")?;
         let link = &self.model.links[sensor.link];
-        Some(link.pose[2] + rotate(&rotation(link.pose), [sensor.pose[0], sensor.pose[1], sensor.pose[2]])[2])
+        Some(
+            link.pose[2]
+                + rotate(
+                    &rotation(link.pose),
+                    [sensor.pose[0], sensor.pose[1], sensor.pose[2]],
+                )[2],
+        )
     }
 
     pub(crate) fn geometry(&self) -> Geometry {
@@ -55,7 +68,11 @@ impl Robot {
             wheels: std::array::from_fn(|i| {
                 // `Model::parse` has checked the two drives and their tyres.
                 let name = ["drive_left", "drive_right"][i];
-                let joint = model.joints.iter().find(|j| j.name == name).expect("a drive joint");
+                let joint = model
+                    .joints
+                    .iter()
+                    .find(|j| j.name == name)
+                    .expect("a drive joint");
                 let link = &model.links[joint.child];
                 let (radius, width) = cylinder(link, "tyre").expect("a tyre");
                 Wheel {

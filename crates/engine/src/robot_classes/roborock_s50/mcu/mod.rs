@@ -15,22 +15,21 @@ pub(crate) mod service_console;
 pub(crate) mod switch_inputs;
 pub(crate) mod thread;
 
+use crate::processor::{
+    stm32f103::{serial_base, F103},
+    Happened, Point, Processor, Reading, ResetCause, Value,
+};
 use crate::session::Removable;
-use crate::processor::{stm32f103::{serial_base, F103}, Happened, Point, Processor, Reading, ResetCause, Value};
-use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
-    description,
+    description, observe::latest_io, observe::telemetry, robot_classes::roborock_s50::wiring, tick,
     world::World,
-    observe::latest_io,
-    observe::telemetry,
-    robot_classes::roborock_s50::wiring,
-    tick,
 };
 use std::{path::PathBuf, sync::Arc};
+use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 
-use crate::processor::stm32f103::FLASH_SIZE;
 #[cfg(test)]
 use crate::processor::stm32f103::FLASH;
+use crate::processor::stm32f103::FLASH_SIZE;
 #[cfg(test)]
 pub(crate) const USART2: u32 = 0x4000_4400;
 /// One character on the serial link, in ticks.
@@ -166,9 +165,15 @@ impl McuHalf {
         })
     }
 
-    pub(crate) fn boot(opts: &Options, bytes: &[u8], robot: Arc<description::Robot>) -> Result<Self, Error> {
+    pub(crate) fn boot(
+        opts: &Options,
+        bytes: &[u8],
+        robot: Arc<description::Robot>,
+    ) -> Result<Self, Error> {
         if bytes.len() < 8 || bytes.len() > FLASH_SIZE as usize {
-            return Err(Error::fault("Expected STM32 flash image with reset vectors"));
+            return Err(Error::fault(
+                "Expected STM32 flash image with reset vectors",
+            ));
         }
         let mut bench = Self::for_robot(robot)?;
         bench.start_mcu(opts, bytes)?;
@@ -189,9 +194,15 @@ impl McuHalf {
 
     /// What the board holds its chip's pins at after power-up or a reset.
     fn drive_board(&mut self) {
-        wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
+        wiring::switches::restore(
+            &mut self.chip,
+            &self.pinout,
+            &self.robot,
+            &self.world.switches,
+        );
         if let Some(level) = self.ap_idle {
-            self.chip.set(self.pinout.application_idle, Value::Level(level));
+            self.chip
+                .set(self.pinout.application_idle, Value::Level(level));
         }
         self.connect_power();
     }
@@ -201,7 +212,9 @@ impl McuHalf {
     pub(crate) fn system_reset(&mut self, cause: ResetCause) -> Result<(), Error> {
         self.chip.reset(cause)?;
         self.drive_board();
-        if let Some(r) = &mut self.recording { r.reset(self.ticks); }
+        if let Some(r) = &mut self.recording {
+            r.reset(self.ticks);
+        }
         self.resets.push((self.ticks, reset_name(cause)));
         self.ready = None;
         self.asking = None;
@@ -223,7 +236,8 @@ impl McuHalf {
     pub(crate) fn inject(&mut self, opts: &Options) -> Result<(), Error> {
         self.advance_motion(opts.external);
         self.ask_version();
-        self.service.inject(&mut self.chip, self.pinout.service_console, self.ticks)?;
+        self.service
+            .inject(&mut self.chip, self.pinout.service_console, self.ticks)?;
         if self.next_rx.is_some_and(|at| self.ticks >= at) {
             let b = self.rx.pop_front().unwrap();
             // Consume the wire deadline even when APB is stopped. Keep
@@ -244,7 +258,9 @@ impl McuHalf {
     }
 
     fn ask_version(&mut self) {
-        let Some((due, left)) = self.asking.filter(|&(due, _)| self.ticks >= due) else { return };
+        let Some((due, left)) = self.asking.filter(|&(due, _)| self.ticks >= due) else {
+            return;
+        };
         if left == 0 {
             (self.asking, self.gave_up) = (None, true);
             return;
@@ -261,13 +277,19 @@ impl McuHalf {
     /// the bench drives its pin high.
     pub(crate) fn watch_pins(&mut self) {
         let chip = &self.chip;
-        let keys = if self.ready.is_some() { wiring::switches::pressed_keys(chip, &self.pinout) } else { 0 };
+        let keys = if self.ready.is_some() {
+            wiring::switches::pressed_keys(chip, &self.pinout)
+        } else {
+            0
+        };
         let bumpers = wiring::switches::bumpers(chip, &self.pinout);
         if let (Some(rec), Some(m)) = (&mut self.recording, &self.motion) {
             // Use applied levels only, including encoder transitions between
             // two physics boundaries. Several edges can share the same tick.
-            let mut bits = u32::from(keys) | (u32::from(bumpers) << 3)
-                | (u32::from(self.world.switches.cap()) << 9) | (u32::from(!self.world.switches.fitted(Removable::DustBin)) << 10)
+            let mut bits = u32::from(keys)
+                | (u32::from(bumpers) << 3)
+                | (u32::from(self.world.switches.cap()) << 9)
+                | (u32::from(!self.world.switches.fitted(Removable::DustBin)) << 10)
                 | (u32::from(m.inputs.cliff()) << 12);
             for side in 0..2 {
                 bits |= u32::from(m.levels[side]) << (5 + side);
@@ -280,7 +302,10 @@ impl McuHalf {
             rec.digital(self.ticks, bits);
         }
         use crate::robot_classes::library::{BUMPERS_CHANNEL, KEYS_CHANNEL};
-        for (channel, now, was) in [(KEYS_CHANNEL, keys, self.pins[0]), (BUMPERS_CHANNEL, bumpers, self.pins[1])] {
+        for (channel, now, was) in [
+            (KEYS_CHANNEL, keys, self.pins[0]),
+            (BUMPERS_CHANNEL, bumpers, self.pins[1]),
+        ] {
             if now != was {
                 self.events.push([self.ticks, channel, now.into(), 0]);
                 self.pins[channel as usize - 8] = now;
@@ -290,8 +315,12 @@ impl McuHalf {
 
     pub(crate) fn on_uart(&mut self, port: Point, byte: u8, opts: &Options) {
         let (console, link) = (self.pinout.service_console, self.pinout.application_link);
-        if let Some(wired) = [console, link].into_iter().find(|wired| wired.point == port) {
-            self.events.push([self.ticks, wired.number.into(), byte.into(), 0]);
+        if let Some(wired) = [console, link]
+            .into_iter()
+            .find(|wired| wired.point == port)
+        {
+            self.events
+                .push([self.ticks, wired.number.into(), byte.into(), 0]);
         }
         if port == link.point {
             self.tx_count += 1;
@@ -313,9 +342,10 @@ impl McuHalf {
                         }
                     }
                     if tlv.kind == 7 {
-                        if let (Some(m), Some(r)) =
-                            (&mut self.motion, sweepersim_s50_serial_link::Tlv7::decode(tlv.value))
-                        {
+                        if let (Some(m), Some(r)) = (
+                            &mut self.motion,
+                            sweepersim_s50_serial_link::Tlv7::decode(tlv.value),
+                        ) {
                             m.record(self.ticks, r);
                         }
                     }
@@ -383,14 +413,21 @@ impl McuHalf {
                 // set up.
                 Happened::Ready if self.ready.is_none() => {
                     if !self.serial_enabled() {
-                        return Err(Error::fault("processor declared ready with USART2 disabled"));
+                        return Err(Error::fault(
+                            "processor declared ready with USART2 disabled",
+                        ));
                     }
                     self.processor_ready(opts, before);
                 }
                 Happened::Ready => {}
                 Happened::Reset { cause } => reset = Some(cause),
                 Happened::Byte { port, byte, .. } => self.on_uart(port, byte, opts),
-                Happened::Transfer { since_reset, bus: 2, sent, received } => {
+                Happened::Transfer {
+                    since_reset,
+                    bus: 2,
+                    sent,
+                    received,
+                } => {
                     spi2 = true;
                     for (mosi, miso) in sent.into_iter().zip(received) {
                         self.events.push([since_reset, 4, mosi.into(), miso.into()]);
@@ -400,12 +437,14 @@ impl McuHalf {
                 Happened::Notice { line, .. } => self.notices.push(line),
                 Happened::Pin { .. } | Happened::BusState { .. } => {
                     unreachable!("the F103 reports no such thing")
-                },
+                }
             }
         }
         self.happened = happened;
         // The firmware's talk with the IMU can move its interrupt line.
-        if spi2 { self.watch_imu_line(); }
+        if spi2 {
+            self.watch_imu_line();
+        }
         if reset == Some(ResetCause::Watchdog) && self.chip.runs_image() {
             self.report_watchdog();
         }
@@ -423,7 +462,9 @@ impl McuHalf {
     /// Where the CPU stood when the independent watchdog expired.
     fn report_watchdog(&self) {
         let mcu = &self.chip.mcu;
-        let Some(expiry) = mcu.sys().take_iwdg_diag() else { return };
+        let Some(expiry) = mcu.sys().take_iwdg_diag() else {
+            return;
+        };
         use std::io::Write;
         let regs = mcu.rustcpu_regs();
         let (lr, xpsr, primask, ipsr) = (regs[14], regs[16], regs[17], regs[19]);

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the physics worker is asked and what it replies: plain data.
 
-use crate::session::Removable;
 use super::*;
+use crate::session::Removable;
 
 // ── stimuli returned to the MCU thread ──────────────────────────────
 
@@ -10,24 +10,48 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Signal {
     /// The single optical channel of the left (0) or right (1) wheel.
-    Encoder { wheel: usize, high: bool },
+    Encoder {
+        wheel: usize,
+        high: bool,
+    },
     /// Left or right bumper switch.
-    Bumper { side: usize, closed: bool },
+    Bumper {
+        side: usize,
+        closed: bool,
+    },
     /// Hanging suspension and physical scanner-cap compression.
-    Drop { side: usize, lifted: bool },
-    Cap { pressed: bool },
+    Drop {
+        side: usize,
+        lifted: bool,
+    },
+    Cap {
+        pressed: bool,
+    },
     /// Robot-owned switch, queued on the MCU thread by a bin command.
-    Part { part: Removable, fitted: bool },
+    Part {
+        part: Removable,
+        fitted: bool,
+    },
     /// Floor sensor in ADC rank order LF RF LB RB: whether it sees no floor.
-    Floor { sensor: usize, missing: bool },
+    Floor {
+        sensor: usize,
+        missing: bool,
+    },
     /// The wall-follow receiver's output as a share of full scale, sampled at
     /// the start of the step that reports it. Never produced by a model without
     /// `sim:adc_response`.
-    Wall { level: f64 },
+    Wall {
+        level: f64,
+    },
     /// Contact pair and IR visibility at the beginning of a physics span.
-    Dock { seated: bool, masks: [u8; 3] },
+    Dock {
+        seated: bool,
+        masks: [u8; 3],
+    },
     /// Visibility at a transmitted falling edge inside the span.
-    DockIr { masks: [u8; 3] },
+    DockIr {
+        masks: [u8; 3],
+    },
 }
 
 /// A signal change at its own board tick.
@@ -232,9 +256,7 @@ pub enum Request {
     /// The board restarted: the robot stays where it is and as it moves, with
     /// the span schedule; the events not yet applied are dropped and every
     /// input is reported again.
-    BoardRestarted {
-        edge: Option<[f64; 4]>,
-    },
+    BoardRestarted { edge: Option<[f64; 4]> },
     /// Terminate the worker.
     Shutdown,
 }

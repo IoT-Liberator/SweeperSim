@@ -23,8 +23,8 @@
 //! glass takes up far more light than clean glass ([`Pane::EXTINCTION`]).
 
 use super::beam::Echo;
-use crate::scene::floor_relief::Pane;
 use super::*;
+use crate::scene::floor_relief::Pane;
 use rapier3d_f64::prelude::{Cuboid, Pose, Ray as Line, RayCast, Vector};
 
 /// Angle of incidence, radians, at which the pane's own echo is 1/e of what
@@ -116,7 +116,13 @@ impl Lidar {
     }
 
     /// The nearest pane along a ray nearer than `max`, `skip` aside.
-    pub(super) fn meet(&self, origin: [f64; 3], dir: [f64; 3], max: f64, skip: Option<usize>) -> Option<Meeting> {
+    pub(super) fn meet(
+        &self,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        max: f64,
+        skip: Option<usize>,
+    ) -> Option<Meeting> {
         let map = self.world_in_map();
         let to_world = map.inverse();
         let dir = to_world.rotation * Vector::from(dir);
@@ -128,7 +134,8 @@ impl Lidar {
             .filter_map(|(pane, p)| {
                 let b = &p.block;
                 let pose = Pose::new(b.center.into(), Vector::Z * b.yaw);
-                let hit = Cuboid::new(b.half.into()).cast_ray_and_get_normal(&pose, &ray, max, true)?;
+                let hit =
+                    Cuboid::new(b.half.into()).cast_ray_and_get_normal(&pose, &ray, max, true)?;
                 let along = dir.dot(hit.normal);
                 let cos = along.abs().min(1.0);
                 // The way through the glass is slanted less than the way to it.
@@ -162,27 +169,47 @@ impl Lidar {
             let distance = leg.gone + ahead;
             let strength = share / (distance * distance);
             let end = std::array::from_fn(|i| leg.origin[i] + leg.dir[i] * ahead);
-            (strength > floor).then(|| Echo { strength, distance, bend: Bend::to(end) })
+            (strength > floor).then(|| Echo {
+                strength,
+                distance,
+                bend: Bend::to(end),
+            })
         };
         let (surface, hit) = self.first_surface(leg.tick, leg.origin, leg.dir, self.sensor.range);
         let Some(pane) = self.meet(leg.origin, leg.dir, surface, leg.from) else {
             return hit.then(|| of(leg.share, surface)).flatten();
         };
         let gone = leg.gone + pane.distance;
-        let own = of(leg.share * (-(pane.cos.acos() / LOBE).powi(2)).exp(), pane.distance);
+        let own = of(
+            leg.share * (-(pane.cos.acos() / LOBE).powi(2)).exp(),
+            pane.distance,
+        );
         if leg.bounces == 0 {
             return own;
         }
         let point = std::array::from_fn(|i| leg.origin[i] + leg.dir[i] * pane.distance);
         let next = |dir: [f64; 3], share: f64| {
             let (from, bounces) = (Some(pane.pane), leg.bounces - 1);
-            self.echo(Leg { tick: leg.tick, origin: point, dir, gone, share: leg.share * share, from, bounces })
+            self.echo(Leg {
+                tick: leg.tick,
+                origin: point,
+                dir,
+                gone,
+                share: leg.share * share,
+                from,
+                bounces,
+            })
         };
         let reflected = reflectance(pane.cos, self.wavelength());
         let through = next(leg.dir, pane.clear * (1.0 - reflected).powi(2));
-        let image = next(pane.mirrored, reflected * reflected)
-            .map(|e| Echo { bend: e.bend.after(point), ..e });
-        [own, through, image].into_iter().flatten().max_by(|a, b| a.strength.total_cmp(&b.strength))
+        let image = next(pane.mirrored, reflected * reflected).map(|e| Echo {
+            bend: e.bend.after(point),
+            ..e
+        });
+        [own, through, image]
+            .into_iter()
+            .flatten()
+            .max_by(|a, b| a.strength.total_cmp(&b.strength))
     }
 
     /// What comes back along one ray from the lens, and whether a pane is the
@@ -191,10 +218,22 @@ impl Lidar {
     pub(super) fn look(&self, tick: u64, origin: [f64; 3], dir: [f64; 3]) -> (Option<Echo>, bool) {
         let (surface, hit) = self.first_surface(tick, origin, dir, self.sensor.range);
         if self.meet(origin, dir, surface, None).is_none() {
-            let echo = || Echo { strength: surface.powi(-2), distance: surface, bend: Bend::default() };
+            let echo = || Echo {
+                strength: surface.powi(-2),
+                distance: surface,
+                bend: Bend::default(),
+            };
             return (hit.then(echo), false);
         }
-        let leg = Leg { tick, origin, dir, gone: 0.0, share: 1.0, from: None, bounces: BOUNCES };
+        let leg = Leg {
+            tick,
+            origin,
+            dir,
+            gone: 0.0,
+            share: 1.0,
+            from: None,
+            bounces: BOUNCES,
+        };
         (self.echo(leg), true)
     }
 }

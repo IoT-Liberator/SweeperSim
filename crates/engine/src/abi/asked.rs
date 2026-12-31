@@ -4,10 +4,10 @@
 //! range are refused by the key's name, so that no run differs from what its
 //! caller thinks was asked for. A member that is null is as if it were not there.
 
-use sweepersim_error::Error;
 use crate::session::*;
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, num::NonZeroU64, path::PathBuf};
+use sweepersim_error::Error;
 
 /// The longest a button is held, in milliseconds.
 const LONGEST_HOLD_MS: u64 = 3_600_000;
@@ -23,8 +23,14 @@ impl<'a> Object<'a> {
     /// `value` as the object at `at`, which holds no key but those of `known`.
     fn new(value: &'a Value, at: &str, known: &[&str]) -> Result<Self, Error> {
         let name = if at.is_empty() { "the request" } else { at };
-        let members = value.as_object().ok_or_else(|| Error::refused(format!("{name} must be an object")))?;
-        let at = if at.is_empty() { String::new() } else { format!("{at}.") };
+        let members = value
+            .as_object()
+            .ok_or_else(|| Error::refused(format!("{name} must be an object")))?;
+        let at = if at.is_empty() {
+            String::new()
+        } else {
+            format!("{at}.")
+        };
         match members.keys().find(|key| !known.contains(&key.as_str())) {
             Some(key) => Err(Error::refused(format!("{at}{key}: no such key"))),
             None => Ok(Self { members, at }),
@@ -40,12 +46,21 @@ impl<'a> Object<'a> {
     }
 
     fn need(&self, key: &str) -> Result<&'a Value, Error> {
-        self.get(key).ok_or_else(|| Error::refused(format!("{} is missing", self.name(key))))
+        self.get(key)
+            .ok_or_else(|| Error::refused(format!("{} is missing", self.name(key))))
     }
 
     /// The member `key` as `read` takes it, where it is there.
-    fn read<T>(&self, key: &str, wanted: &str, read: impl FnOnce(&'a Value) -> Option<T>) -> Result<Option<T>, Error> {
-        let taken = |value| read(value).ok_or_else(|| Error::refused(format!("{} must be {wanted}", self.name(key))));
+    fn read<T>(
+        &self,
+        key: &str,
+        wanted: &str,
+        read: impl FnOnce(&'a Value) -> Option<T>,
+    ) -> Result<Option<T>, Error> {
+        let taken = |value| {
+            read(value)
+                .ok_or_else(|| Error::refused(format!("{} must be {wanted}", self.name(key))))
+        };
         self.get(key).map(taken).transpose()
     }
 
@@ -68,12 +83,17 @@ impl<'a> Object<'a> {
 
     fn whole(&self, key: &str, least: u64, most: u64) -> Result<Option<u64>, Error> {
         let wanted = format!("a whole number from {least} to {most}");
-        self.read(key, &wanted, |v| v.as_u64().filter(|n| (least..=most).contains(n)))
+        self.read(key, &wanted, |v| {
+            v.as_u64().filter(|n| (least..=most).contains(n))
+        })
     }
 
     /// A time in milliseconds, as the engine counts it.
     fn milliseconds(&self, key: &str, most: u64) -> Result<Option<VirtualDuration>, Error> {
-        Ok(self.whole(key, 1, most)?.and_then(|ms| ms.checked_mul(1_000_000)).map(VirtualDuration))
+        Ok(self
+            .whole(key, 1, most)?
+            .and_then(|ms| ms.checked_mul(1_000_000))
+            .map(VirtualDuration))
     }
 }
 
@@ -96,20 +116,38 @@ pub(super) struct Asked {
 
 pub(super) fn session(config: &Value) -> Result<Asked, Error> {
     const KEYS: [&str; 11] = [
-        "robot", "scene", "slots", "host", "pace", "map_saving", "end_ns", "signal_interval_ms", "record_power",
-        "record_descriptor", "events_descriptor",
+        "robot",
+        "scene",
+        "slots",
+        "host",
+        "pace",
+        "map_saving",
+        "end_ns",
+        "signal_interval_ms",
+        "record_power",
+        "record_descriptor",
+        "events_descriptor",
     ];
     let config = Object::new(config, "", &KEYS)?;
-    let filled = config.need("slots")?.as_object().ok_or_else(|| Error::refused("slots must be an object"))?;
+    let filled = config
+        .need("slots")?
+        .as_object()
+        .ok_or_else(|| Error::refused("slots must be an object"))?;
     let slots = filled
         .iter()
         .map(|(slot, filled)| Ok((SlotId(slot.clone()), image(slot, filled)?)))
         .collect::<Result<_, Error>>()?;
     let empty = Value::Object(Map::new());
-    let host = Object::new(config.get("host").unwrap_or(&empty), "host", &["unicorn_library", "shim_dir", "unicorn_worker"])?;
+    let host = Object::new(
+        config.get("host").unwrap_or(&empty),
+        "host",
+        &["unicorn_library", "shim_dir", "unicorn_worker"],
+    )?;
     let descriptor = |key| {
         let wanted = "an open file descriptor";
-        config.read(key, wanted, |v| v.as_u64().and_then(|n| i32::try_from(n).ok()))
+        config.read(key, wanted, |v| {
+            v.as_u64().and_then(|n| i32::try_from(n).ok())
+        })
     };
     Ok(Asked {
         robot: config.needed_text("robot")?.into(),
@@ -130,25 +168,41 @@ pub(super) fn session(config: &Value) -> Result<Asked, Error> {
 
 /// What fills `slot`: one file of one kind.
 fn image(slot: &str, filled: &Value) -> Result<SlotImage, Error> {
-    const KINDS: [&str; 6] =
-        ["image", "vendor_image", "boot_directory", "flash_image", "register_library", "firmware_library"];
+    const KINDS: [&str; 6] = [
+        "image",
+        "vendor_image",
+        "boot_directory",
+        "flash_image",
+        "register_library",
+        "firmware_library",
+    ];
     let at = format!("slots.{slot}");
     let mut known = KINDS.to_vec();
     known.push("kernel");
     let filled = Object::new(filled, &at, &known)?;
     let mut given = KINDS.into_iter().filter(|kind| filled.get(kind).is_some());
     let (Some(kind), None) = (given.next(), given.next()) else {
-        return Err(Error::refused(format!("{at} takes one of {}", KINDS.join(", "))));
+        return Err(Error::refused(format!(
+            "{at} takes one of {}",
+            KINDS.join(", ")
+        )));
     };
     if kind != "boot_directory" && filled.get("kernel").is_some() {
-        return Err(Error::refused(format!("{at}.kernel goes with boot_directory")));
+        return Err(Error::refused(format!(
+            "{at}.kernel goes with boot_directory"
+        )));
     }
     let file = PathBuf::from(filled.needed_text(kind)?);
     let vendor = |artifacts| SlotImage::Vendor { artifacts };
     Ok(match kind {
-        "image" => SlotImage::Custom { artifacts: ImageArtifacts::Raw(file) },
+        "image" => SlotImage::Custom {
+            artifacts: ImageArtifacts::Raw(file),
+        },
         "vendor_image" => vendor(ImageArtifacts::Raw(file)),
-        "boot_directory" => vendor(ImageArtifacts::BootDirectory { root: file, kernel: filled.path("kernel")? }),
+        "boot_directory" => vendor(ImageArtifacts::BootDirectory {
+            root: file,
+            kernel: filled.path("kernel")?,
+        }),
         "flash_image" => vendor(ImageArtifacts::FlashImage(file)),
         "register_library" => SlotImage::RegisterLibrary { path: file },
         _ => SlotImage::FirmwareLibrary { path: file },
@@ -156,14 +210,19 @@ fn image(slot: &str, filled: &Value) -> Result<SlotImage, Error> {
 }
 
 fn pace(value: &Value) -> Result<Pace, Error> {
-    let refused = || Error::refused("pace must be \"real_time\", \"maximum\" or a factor from 0.001 to 1e12");
+    let refused =
+        || Error::refused("pace must be \"real_time\", \"maximum\" or a factor from 0.001 to 1e12");
     match (value.as_str(), value.as_f64()) {
         (Some("real_time"), _) => Ok(Pace::RealTime),
         (Some("maximum"), _) => Ok(Pace::Maximum),
-        (None, Some(factor)) if (0.001..=1e12).contains(&factor) => match (factor * 1000.0).round() as u64 {
-            1000 => Ok(Pace::RealTime),
-            thousandths => NonZeroU64::new(thousandths).map(Pace::Factor).ok_or_else(refused),
-        },
+        (None, Some(factor)) if (0.001..=1e12).contains(&factor) => {
+            match (factor * 1000.0).round() as u64 {
+                1000 => Ok(Pace::RealTime),
+                thousandths => NonZeroU64::new(thousandths)
+                    .map(Pace::Factor)
+                    .ok_or_else(refused),
+            }
+        }
         _ => Err(refused()),
     }
 }
@@ -193,7 +252,9 @@ fn one<'a>(value: &'a Value, what: &str) -> Result<(&'a str, &'a Value), Error> 
             let (name, value) = map.iter().next().expect("one");
             Ok((name, value))
         }
-        _ => Err(Error::refused(format!("{what} is one name, alone or with its value"))),
+        _ => Err(Error::refused(format!(
+            "{what} is one name, alone or with its value"
+        ))),
     }
 }
 
@@ -214,12 +275,25 @@ pub(super) fn command(command: &Value) -> Result<Command, Error> {
             Some("imu_read") => Milestone::ImuRead,
             _ => return Err(Error::refused("run_until waits for mcu_reply or imu_read")),
         }),
-        "step" => Command::Step(VirtualDuration(value.as_u64().ok_or_else(|| Error::refused("step lasts a whole number of nanoseconds"))?)),
+        "step" => {
+            Command::Step(VirtualDuration(value.as_u64().ok_or_else(|| {
+                Error::refused("step lasts a whole number of nanoseconds")
+            })?))
+        }
         "pace" => Command::Pace(pace(value)?),
-        "trace" => Command::Trace(value.as_bool().ok_or_else(|| Error::refused("trace must be true or false"))?),
+        "trace" => Command::Trace(
+            value
+                .as_bool()
+                .ok_or_else(|| Error::refused("trace must be true or false"))?,
+        ),
         "robot_map" => Command::RobotMap(match value {
             Value::Null => None,
-            _ => Some(value.as_f64().filter(|s| *s > 0.0).ok_or_else(|| Error::refused("robot_map must be seconds above 0, or null"))?),
+            _ => Some(
+                value
+                    .as_f64()
+                    .filter(|s| *s > 0.0)
+                    .ok_or_else(|| Error::refused("robot_map must be seconds above 0, or null"))?,
+            ),
         }),
         "input" => input(value)?,
         _ => return Err(Error::refused(format!("no such command: {name}"))),
@@ -238,18 +312,27 @@ fn input(value: &Value) -> Result<Command, Error> {
             let button = Object::new(value, &at, &["id", "hold_ms"])?;
             let hold = button.milliseconds("hold_ms", LONGEST_HOLD_MS)?;
             let id = button.needed_text("id")?.into();
-            Input::Button { id, hold: hold.unwrap_or(VirtualDuration(250_000_000)) }
+            Input::Button {
+                id,
+                hold: hold.unwrap_or(VirtualDuration(250_000_000)),
+            }
         }
         "command" => {
             let command = Object::new(value, &at, &["id", "values"])?;
             let id: String = command.needed_text("id")?.into();
-            if command.get("values").is_some_and(|values| values.as_object().is_none_or(|v| !v.is_empty())) {
+            if command
+                .get("values")
+                .is_some_and(|values| values.as_object().is_none_or(|v| !v.is_empty()))
+            {
                 return Err(Error::refused(format!("the command {id} takes no values")));
             }
             Input::Command { id }
         }
         "drive" => match numbers(2).as_deref() {
-            Some(&[forward_m_s, yaw_rad_s]) => Input::Drive { forward_m_s, yaw_rad_s },
+            Some(&[forward_m_s, yaw_rad_s]) => Input::Drive {
+                forward_m_s,
+                yaw_rad_s,
+            },
             _ => return Err(Error::refused(format!("{at} must be [m_per_s, rad_per_s]"))),
         },
         "place" => match numbers(3).as_deref() {
@@ -266,10 +349,16 @@ fn input(value: &Value) -> Result<Command, Error> {
         }
         "console" => {
             let wrong = || Error::refused(format!("{at} must be pairs of hexadecimal digits"));
-            let hex = value.as_str().filter(|hex| hex.len() % 2 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+            let hex = value
+                .as_str()
+                .filter(|hex| hex.len() % 2 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
             let hex = hex.ok_or_else(wrong)?;
-            let bytes = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16));
-            return Ok(Command::Console(bytes.collect::<Result<_, _>>().map_err(|_| wrong())?));
+            let bytes = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16));
+            return Ok(Command::Console(
+                bytes.collect::<Result<_, _>>().map_err(|_| wrong())?,
+            ));
         }
         _ => return Err(Error::refused(format!("{at}: no such input"))),
     }))

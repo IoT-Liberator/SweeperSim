@@ -34,7 +34,9 @@ pub struct ApSpeed {
 
 impl Default for ApSpeed {
     fn default() -> Self {
-        Self { milli: DEFAULT_AP_SPEED_MILLI }
+        Self {
+            milli: DEFAULT_AP_SPEED_MILLI,
+        }
     }
 }
 
@@ -43,7 +45,11 @@ impl ApSpeed {
 
     /// `4`, `1.5`, `0.25`, `2.125`: digits, then at most three decimals.
     pub fn parse(text: &str) -> Result<Self, Error> {
-        let bad = || Error::refused(format!("--ap-speed {text}: expected a number in (0, 64] with at most three decimals"));
+        let bad = || {
+            Error::refused(format!(
+                "--ap-speed {text}: expected a number in (0, 64] with at most three decimals"
+            ))
+        };
         let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
         let (whole, fraction) = match text.trim().split_once('.') {
             Some((whole, fraction)) if digits(fraction) && fraction.len() <= 3 => (whole, fraction),
@@ -55,7 +61,10 @@ impl ApSpeed {
         }
         let whole: u32 = whole.parse().map_err(|_| bad())?;
         let fraction: u32 = format!("{fraction:0<3}").parse().map_err(|_| bad())?;
-        let milli = whole.checked_mul(1000).and_then(|m| m.checked_add(fraction)).ok_or_else(bad)?;
+        let milli = whole
+            .checked_mul(1000)
+            .and_then(|m| m.checked_add(fraction))
+            .ok_or_else(bad)?;
         if milli == 0 || milli > Self::MAX_MILLI {
             return Err(bad());
         }
@@ -79,7 +88,11 @@ impl std::fmt::Display for ApSpeed {
         if fraction == 0 {
             write!(f, "{whole}")
         } else {
-            write!(f, "{}", format!("{whole}.{fraction:03}").trim_end_matches('0'))
+            write!(
+                f,
+                "{}",
+                format!("{whole}.{fraction:03}").trim_end_matches('0')
+            )
         }
     }
 }
@@ -95,13 +108,26 @@ mod tests {
         assert!(ApSpeed::default().is_default());
         assert!(!ApSpeed::parse("1").unwrap().is_default());
         assert_eq!(ApSpeed::parse("1").unwrap().slice_bytes(), 400_000);
-        for (text, bytes, shown) in [("1", 400_000, "1"), ("4", 1_600_000, "4"), ("1.5", 600_000, "1.5"), ("0.25", 100_000, "0.25"), ("2.125", 850_000, "2.125"), ("64", 25_600_000, "64")] {
+        for (text, bytes, shown) in [
+            ("1", 400_000, "1"),
+            ("4", 1_600_000, "4"),
+            ("1.5", 600_000, "1.5"),
+            ("0.25", 100_000, "0.25"),
+            ("2.125", 850_000, "2.125"),
+            ("64", 25_600_000, "64"),
+        ] {
             let speed = ApSpeed::parse(text).unwrap();
-            assert_eq!((speed.slice_bytes(), speed.to_string().as_str()), (bytes, shown), "{text}");
+            assert_eq!(
+                (speed.slice_bytes(), speed.to_string().as_str()),
+                (bytes, shown),
+                "{text}"
+            );
         }
         assert!(ApSpeed::parse("4").unwrap().is_default());
         assert!(ApSpeed::parse("4.000").unwrap().is_default());
-        for bad in ["0", "0.000", "64.001", "1.0005", "-1", "1e3", "", ".5", "5.", "x", "4x"] {
+        for bad in [
+            "0", "0.000", "64.001", "1.0005", "-1", "1e3", "", ".5", "5.", "x", "4x",
+        ] {
             assert!(ApSpeed::parse(bad).is_err(), "{bad}");
         }
     }

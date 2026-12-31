@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What a run is given while it goes, applied to the Linux half as it stands.
 
-use sweepersim_error::Error;
 use super::*;
 use crate::{
     physics::disturbances::{record, Disturbance},
     session::FaultSpec,
 };
+use sweepersim_error::Error;
 
 /// Bytes the guest's console takes before it refuses more.
 const CONSOLE_INPUT: usize = 65_536;
@@ -14,9 +14,18 @@ const CONSOLE_INPUT: usize = 65_536;
 impl LinuxHalf {
     /// Type on the guest's console; `false`: its queue has no room, and
     /// nothing was taken.
-    pub(crate) fn type_on_console(&mut self, bytes: &[u8], out: &mut Listener) -> Result<bool, Error> {
+    pub(crate) fn type_on_console(
+        &mut self,
+        bytes: &[u8],
+        out: &mut Listener,
+    ) -> Result<bool, Error> {
         if self.chip.waiting(self.points.console) + bytes.len() > CONSOLE_INPUT {
-            self.tell(out, Report::Refused { why: "UART0 input queue full".into() })?;
+            self.tell(
+                out,
+                Report::Refused {
+                    why: "UART0 input queue full".into(),
+                },
+            )?;
             return Ok(false);
         }
         for &byte in bytes {
@@ -36,15 +45,28 @@ impl LinuxHalf {
     /// The change `spec` asks of the world or a part.
     pub(crate) fn disturbance(&self, spec: &FaultSpec, ending: bool) -> Result<Disturbance, Error> {
         match Disturbance::from_spec(spec, ending, &[], &self.floors)? {
-            Disturbance::Part { part, .. } if !self.parts.contains(&part) => Err(Error::fault(part.absent())),
+            Disturbance::Part { part, .. } if !self.parts.contains(&part) => {
+                Err(Error::fault(part.absent()))
+            }
             change => Ok(change),
         }
     }
 
     /// Say that the change `spec` asked for was made.
-    pub(crate) fn disturbed(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), Error> {
+    pub(crate) fn disturbed(
+        &mut self,
+        spec: &FaultSpec,
+        ending: bool,
+        out: &mut Listener,
+    ) -> Result<(), Error> {
         let at_ns = tick::ns(AP_CLOCK.tick(self.ticks));
-        self.tell(out, Report::Disturbance { record: record(spec, ending), at_ns })
+        self.tell(
+            out,
+            Report::Disturbance {
+                record: record(spec, ending),
+                at_ns,
+            },
+        )
     }
 
     /// Report the peripheral events of both processors from now on, or not.

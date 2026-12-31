@@ -48,7 +48,10 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/hypervisor-worker/src/main.rs", "virtualisation"),
     ("crates/hypervisor-worker/src/serve.rs", "virtualisation"),
     ("crates/hypervisor-worker/tests/", "virtualisation"),
-    ("crates/engine/src/processor/rk3308/tests.rs", "virtualisation"),
+    (
+        "crates/engine/src/processor/rk3308/tests.rs",
+        "virtualisation",
+    ),
     ("crates/engine/src/processor/tests.rs", "I/O"),
     // Threads.
     ("crates/unicorn-worker/src/main.rs", "threads"),
@@ -67,7 +70,10 @@ const PERMITTED: &[(&str, &str)] = &[
     ("gui/WinUI3/src/main.rs", "UI"),
     // Known, not justified by the above: reference numbers recorded per
     // system.
-    ("crates/engine/src/physics/tests/inertial.rs", "reference numbers"),
+    (
+        "crates/engine/src/physics/tests/inertial.rs",
+        "reference numbers",
+    ),
     (
         "crates/engine/src/robot_classes/roborock_s50/mcu/closed_loop/tests.rs",
         "reference numbers",

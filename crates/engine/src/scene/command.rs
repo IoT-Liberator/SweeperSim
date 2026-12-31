@@ -4,12 +4,17 @@
 
 use sweepersim_error::Error;
 fn number<T: std::str::FromStr>(s: Option<&str>) -> Result<T, Error> {
-    s.and_then(|s| s.parse().ok()).ok_or_else(|| Error::damaged("missing or invalid command argument"))
+    s.and_then(|s| s.parse().ok())
+        .ok_or_else(|| Error::damaged("missing or invalid command argument"))
 }
 
 fn finite(s: Option<&str>) -> Result<f64, Error> {
     let n: f64 = number(s)?;
-    if n.is_finite() { Ok(n) } else { Err(Error::damaged("non-finite number")) }
+    if n.is_finite() {
+        Ok(n)
+    } else {
+        Err(Error::damaged("non-finite number"))
+    }
 }
 
 /// The `lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH]
@@ -44,17 +49,43 @@ impl SceneSpec {
     pub(crate) fn parse(scene: &str) -> Result<Self, Error> {
         let (scene, ground) = crate::scene::geometry_files::GroundSpec::split(scene)?;
         let mut words = scene.split_ascii_whitespace();
-        if words.next() != Some("lidar") { return Err(Error::damaged("a scene command starts with lidar")); }
+        if words.next() != Some("lidar") {
+            return Err(Error::damaged("a scene command starts with lidar"));
+        }
         let width: usize = number(words.next())?;
         let height: usize = number(words.next())?;
         let cell = finite(words.next())?;
-        let start = [finite(words.next())?, finite(words.next())?, finite(words.next())?];
-        let grid = words.next().ok_or_else(|| Error::damaged("missing lidar grid"))?.to_owned();
+        let start = [
+            finite(words.next())?,
+            finite(words.next())?,
+            finite(words.next())?,
+        ];
+        let grid = words
+            .next()
+            .ok_or_else(|| Error::damaged("missing lidar grid"))?
+            .to_owned();
         let edge = if let Some(ax) = words.next() {
-            Some([finite(Some(ax))?, finite(words.next())?, finite(words.next())?, finite(words.next())?])
-        } else { None };
-        if words.next().is_some() { return Err(Error::damaged("extra lidar arguments")); }
-        Ok(Self { width, height, cell, start, grid, edge, ground })
+            Some([
+                finite(Some(ax))?,
+                finite(words.next())?,
+                finite(words.next())?,
+                finite(words.next())?,
+            ])
+        } else {
+            None
+        };
+        if words.next().is_some() {
+            return Err(Error::damaged("extra lidar arguments"));
+        }
+        Ok(Self {
+            width,
+            height,
+            cell,
+            start,
+            grid,
+            edge,
+            ground,
+        })
     }
 }
 
@@ -69,7 +100,15 @@ mod tests {
         assert_eq!(scene.start, [0.25, 0.25, 1.5]);
         assert_eq!(scene.edge, Some([0.0, 1.0, 2.0, 1.0]));
         assert_eq!(SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap().edge, None);
-        for bad in ["", "step 123", "scene 1 1 1 0 0 0 .", "lidar 1 1 1 0 0 0", "lidar 1 1 1 0 0 0 . 1", "lidar 1 1 1 0 0 0 . 1 2 3 NaN", "lidar 1 1 1 0 0 0 . 1 2 3 4 5"] {
+        for bad in [
+            "",
+            "step 123",
+            "scene 1 1 1 0 0 0 .",
+            "lidar 1 1 1 0 0 0",
+            "lidar 1 1 1 0 0 0 . 1",
+            "lidar 1 1 1 0 0 0 . 1 2 3 NaN",
+            "lidar 1 1 1 0 0 0 . 1 2 3 4 5",
+        ] {
             assert!(SceneSpec::parse(bad).is_err(), "{bad}");
         }
     }

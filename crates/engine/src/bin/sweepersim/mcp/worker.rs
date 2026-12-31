@@ -10,15 +10,9 @@
 //! the process's original standard output. Anything the firmware prints goes
 //! to the console file the server passed as standard error.
 
-use super::super::{options::{RunSpec, START_PRESS_AT}, run::session_config};
-use sweepersim_engine::{
-    derived::Slip,
-    derived::Travel,
-    host::{
-        json as host_json, request_board_features, robot_facts, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
-        LinkFaultRule, RecordInputs,
-    },
-    session::*,
+use super::super::{
+    options::{RunSpec, START_PRESS_AT},
+    run::session_config,
 };
 use serde_json::{json, Value};
 use std::{
@@ -28,6 +22,15 @@ use std::{
     path::PathBuf,
     sync::{mpsc, Arc},
     time::Duration,
+};
+use sweepersim_engine::{
+    derived::Slip,
+    derived::Travel,
+    host::{
+        json as host_json, request_board_features, robot_facts, EngineHost, HostSettings,
+        LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs,
+    },
+    session::*,
 };
 
 mod run_loop;
@@ -90,7 +93,9 @@ struct Console {
 
 impl Console {
     fn read_new(&mut self) -> Result<String, ()> {
-        let Some(file) = &mut self.file else { return Ok(String::new()) };
+        let Some(file) = &mut self.file else {
+            return Ok(String::new());
+        };
         let end = file.seek(SeekFrom::End(0)).unwrap_or(self.offset);
         if end > CONSOLE_LIMIT {
             return Err(());
@@ -99,7 +104,8 @@ impl Console {
             return Ok(String::new());
         }
         let mut bytes = vec![0; (end - self.offset) as usize];
-        if file.seek(SeekFrom::Start(self.offset)).is_err() || file.read_exact(&mut bytes).is_err() {
+        if file.seek(SeekFrom::Start(self.offset)).is_err() || file.read_exact(&mut bytes).is_err()
+        {
             return Ok(String::new());
         }
         // Keep a split UTF-8 character for the next read.
@@ -148,14 +154,23 @@ struct Worker {
 
 /// Board values whose changes are events of their own.
 const SWITCHES: [&str; 8] = [
-    "bin.removed", "cap.pressed", "wheel.left.hanging", "wheel.right.hanging",
-    "dock.present", "charger.gate", "charger.charging", "battery.cut",
+    "bin.removed",
+    "cap.pressed",
+    "wheel.left.hanging",
+    "wheel.right.hanging",
+    "dock.present",
+    "charger.gate",
+    "charger.charging",
+    "battery.cut",
 ];
 
 impl Worker {
     fn send(&mut self, value: &Value) {
         // A closed pipe means the server is gone; there is nobody to tell.
-        if writeln!(self.out, "{value}").and_then(|()| self.out.flush()).is_err() {
+        if writeln!(self.out, "{value}")
+            .and_then(|()| self.out.flush())
+            .is_err()
+        {
             end(0);
         }
     }
@@ -175,12 +190,19 @@ impl Worker {
                 limit: NonZeroUsize::new(4096).unwrap(),
                 max_bytes: NonZeroUsize::new(16 << 20).unwrap(),
             };
-            let Ok(page) = self.session.events(self.key, query) else { break };
+            let Ok(page) = self.session.events(self.key, query) else {
+                break;
+            };
             for entry in &page.items {
                 if let Event::Truth(t) = &entry.event {
                     if self.board {
                         let p = t.pose;
-                        self.truths.push(json!([entry.stamp.time.0 as f64 / MS as f64, p.position_m[0], p.position_m[1], p.rpy_rad[2]]));
+                        self.truths.push(json!([
+                            entry.stamp.time.0 as f64 / MS as f64,
+                            p.position_m[0],
+                            p.position_m[1],
+                            p.rpy_rad[2]
+                        ]));
                     }
                 }
                 if let Event::Signal { id, value } = &entry.event {
@@ -232,7 +254,8 @@ impl Worker {
             let pose = obs.truth.pose;
             self.pose = [pose.position_m[0], pose.position_m[1], pose.rpy_rad[2]];
             if !self.board && !obs.actuators.is_empty() {
-                let (mut duty, mut pulses, mut bumper, mut cliff) = ([0.0; 2], [0u64; 2], 0u32, 0u32);
+                let (mut duty, mut pulses, mut bumper, mut cliff) =
+                    ([0.0; 2], [0u64; 2], 0u32, 0u32);
                 let mut floors = 0u32;
                 let (mut gyro, mut accel) = ([0.0; 3], [0.0; 3]);
                 for a in &obs.actuators {
@@ -245,16 +268,25 @@ impl Worker {
                 for s in &obs.sensors {
                     let id = s.sensor.0.as_str();
                     match &s.value {
-                        SensorValue::EncoderCount { pulses: p, rim_speed_m_s } => {
+                        SensorValue::EncoderCount {
+                            pulses: p,
+                            rim_speed_m_s,
+                        } => {
                             let i = usize::from(id == "wheel.right.pulses");
                             pulses[i] = *p;
                             self.wheels[i] = *rim_speed_m_s;
                         }
-                        SensorValue::Imu { accel_m_s2, gyro_rad_s, .. } => {
+                        SensorValue::Imu {
+                            accel_m_s2,
+                            gyro_rad_s,
+                            ..
+                        } => {
                             accel = *accel_m_s2;
                             gyro = *gyro_rad_s;
                         }
-                        SensorValue::Bumper(true) => bumper |= if id == "bumper.left" { 1 } else { 2 },
+                        SensorValue::Bumper(true) => {
+                            bumper |= if id == "bumper.left" { 1 } else { 2 }
+                        }
                         // One bit for each floor sensor, in the order they come.
                         SensorValue::Cliff(on) => {
                             cliff |= u32::from(*on) << floors.min(31);
@@ -272,9 +304,21 @@ impl Worker {
                     }
                 }
                 row = json!([
-                    info.clock.committed.0 as f64 / MS as f64, self.pose[0], self.pose[1], self.pose[2],
-                    duty[0], duty[1], self.wheels[0], self.wheels[1], pulses[0], pulses[1], bumper, cliff,
-                    gyro[2], accel[0], accel[1]
+                    info.clock.committed.0 as f64 / MS as f64,
+                    self.pose[0],
+                    self.pose[1],
+                    self.pose[2],
+                    duty[0],
+                    duty[1],
+                    self.wheels[0],
+                    self.wheels[1],
+                    pulses[0],
+                    pulses[1],
+                    bumper,
+                    cliff,
+                    gyro[2],
+                    accel[0],
+                    accel[1]
                 ]);
             }
         }
@@ -321,10 +365,17 @@ impl Worker {
         for s in &obs.sensors {
             let id = s.sensor.0.as_str();
             let mut fields = match &s.value {
-                SensorValue::Imu { accel_m_s2, gyro_rad_s, .. } => {
+                SensorValue::Imu {
+                    accel_m_s2,
+                    gyro_rad_s,
+                    ..
+                } => {
                     json!({"frame":"imu","accel_m_s2":accel_m_s2,"gyro_rad_s":gyro_rad_s})
                 }
-                SensorValue::EncoderCount { pulses, rim_speed_m_s } => {
+                SensorValue::EncoderCount {
+                    pulses,
+                    rim_speed_m_s,
+                } => {
                     json!({"pulses":pulses.to_string(),"rim_speed_m_s":rim_speed_m_s})
                 }
                 SensorValue::Bumper(pressed) => json!({"pressed":pressed}),
@@ -377,8 +428,11 @@ impl Worker {
 
     fn done(&mut self, extra: Value) {
         let info = self.info();
-        let (state, t) = info.map_or(("failed", 0), |i| (state_name(i.state), i.clock.committed.0));
-        let mut body = json!({"state":state,"t":t,"inputs":self.inputs(),"observation":self.observation()});
+        let (state, t) = info.map_or(("failed", 0), |i| {
+            (state_name(i.state), i.clock.committed.0)
+        });
+        let mut body =
+            json!({"state":state,"t":t,"inputs":self.inputs(),"observation":self.observation()});
         if let (Some(body), Value::Object(extra)) = (body.as_object_mut(), extra) {
             body.extend(extra);
         }
@@ -389,14 +443,21 @@ impl Worker {
         let slot = SlotId(self.slots[1].clone());
         let result = if command["what"] == "registers" {
             self.session.cpu_state(self.key, &slot).map(|state| {
-                let registers: serde_json::Map<String, Value> =
-                    state.registers.iter().map(|r| (r.name.clone(), json!(format!("{:#010x}", r.value)))).collect();
+                let registers: serde_json::Map<String, Value> = state
+                    .registers
+                    .iter()
+                    .map(|r| (r.name.clone(), json!(format!("{:#010x}", r.value))))
+                    .collect();
                 json!({"registers":registers})
             })
         } else {
             let range = MemoryRange {
-                address: Address { space: AddressSpace::Physical, value: command["address"].as_u64().unwrap_or(0) },
-                bytes: NonZeroU32::new(command["bytes"].as_u64().unwrap_or(4) as u32).unwrap_or(NonZeroU32::MIN),
+                address: Address {
+                    space: AddressSpace::Physical,
+                    value: command["address"].as_u64().unwrap_or(0),
+                },
+                bytes: NonZeroU32::new(command["bytes"].as_u64().unwrap_or(4) as u32)
+                    .unwrap_or(NonZeroU32::MIN),
             };
             self.session.read_memory(self.key, &slot, range).map(|bytes| {
                 json!({"address":range.address.value,"hex":bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()})
@@ -411,12 +472,23 @@ impl Worker {
     fn input(&mut self, command: &Value) {
         let input = match command["bytes"].as_array() {
             Some(bytes) => Input::Bus {
-                channel: ChannelId(command["port"].as_str().map_or_else(|| format!("{}.uart0.rx", self.slots[0]), str::to_owned)),
-                bytes: bytes.iter().filter_map(Value::as_u64).map(|b| b as u8).collect(),
+                channel: ChannelId(
+                    command["port"]
+                        .as_str()
+                        .map_or_else(|| format!("{}.uart0.rx", self.slots[0]), str::to_owned),
+                ),
+                bytes: bytes
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .map(|b| b as u8)
+                    .collect(),
                 spacing: None,
             },
             None => match command["forward_m_s"].as_f64() {
-                Some(forward_m_s) => Input::Drive { forward_m_s, yaw_rad_s: command["yaw_rad_s"].as_f64().unwrap_or(0.0) },
+                Some(forward_m_s) => Input::Drive {
+                    forward_m_s,
+                    yaw_rad_s: command["yaw_rad_s"].as_f64().unwrap_or(0.0),
+                },
                 None => match command["command"].as_str() {
                     Some(id) => Input::Command { id: id.into() },
                     None => Input::Button {
@@ -428,23 +500,36 @@ impl Worker {
         };
         let input = match command["fault"].as_str() {
             Some(kind) => {
-                let mut parameters = vec![("active".to_string(), FaultValue::Boolean(command["active"] != false))];
+                let mut parameters = vec![(
+                    "active".to_string(),
+                    FaultValue::Boolean(command["active"] != false),
+                )];
                 for (name, value) in command["values"].as_object().into_iter().flatten() {
-                    parameters.push((name.clone(), FaultValue::Number(value.as_f64().unwrap_or(f64::NAN))));
+                    parameters.push((
+                        name.clone(),
+                        FaultValue::Number(value.as_f64().unwrap_or(f64::NAN)),
+                    ));
                 }
                 Input::Fault(FaultSpec {
                     kind: kind.into(),
                     target: FaultTarget::ModelPart(command["target"].as_str().unwrap_or("").into()),
                     parameters,
-                    duration: command["for_ms"].as_u64().map(|ms| VirtualDuration(ms * MS)),
+                    duration: command["for_ms"]
+                        .as_u64()
+                        .map(|ms| VirtualDuration(ms * MS)),
                 })
             }
             None => input,
         };
-        let when = command["at_ms"].as_u64().map_or(Landing::NextBoundary, |ms| Landing::At(VirtualTime(ms * MS)));
+        let when = command["at_ms"]
+            .as_u64()
+            .map_or(Landing::NextBoundary, |ms| {
+                Landing::At(VirtualTime(ms * MS))
+            });
         match self.session.inject(self.key, Injection { when, input }) {
             Ok(ticket) => {
-                self.tickets.push((command["ticket"].as_str().unwrap_or("").to_owned(), ticket));
+                self.tickets
+                    .push((command["ticket"].as_str().unwrap_or("").to_owned(), ticket));
                 self.done(json!({}));
             }
             Err(e) => self.done(json!({"error":failure(&e)})),
@@ -465,7 +550,9 @@ pub fn serve() -> std::process::ExitCode {
     let (tx, requests) = mpsc::channel::<Value>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
-            let Ok(Ok(value)) = line.map(|l| serde_json::from_str(&l)) else { break };
+            let Ok(Ok(value)) = line.map(|l| serde_json::from_str(&l)) else {
+                break;
+            };
             if tx.send(value).is_err() {
                 break;
             }
@@ -473,12 +560,19 @@ pub fn serve() -> std::process::ExitCode {
         // The server is gone: do not outlive it, even inside a firmware call.
         end(0);
     });
-    let Ok(init) = requests.recv() else { return std::process::ExitCode::SUCCESS };
+    let Ok(init) = requests.recv() else {
+        return std::process::ExitCode::SUCCESS;
+    };
     if let Some(seconds) = init["answer_within_s"].as_u64() {
         sweepersim_engine::set_wait_limit(std::time::Duration::from_secs(seconds));
     }
-    let console = Console { file: init["console"].as_str().and_then(|p| File::open(p).ok()), offset: 0 };
-    let Ok(mut worker) = open(&init, console, out) else { return std::process::ExitCode::SUCCESS };
+    let console = Console {
+        file: init["console"].as_str().and_then(|p| File::open(p).ok()),
+        offset: 0,
+    };
+    let Ok(mut worker) = open(&init, console, out) else {
+        return std::process::ExitCode::SUCCESS;
+    };
     worker.done(json!({}));
     while let Ok(command) = requests.recv() {
         match command["op"].as_str() {

@@ -16,10 +16,18 @@ impl Layer {
     fn face(&mut self, corners: &[[f64; 3]], out: [f64; 3]) {
         let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let (u, v) = (sub(corners[1], corners[0]), sub(corners[2], corners[0]));
-        let normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let normal = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
         let flip = normal[0] * out[0] + normal[1] * out[1] + normal[2] * out[2] < 0.0;
         for i in 1..corners.len() - 1 {
-            let (a, b) = if flip { (corners[i + 1], corners[i]) } else { (corners[i], corners[i + 1]) };
+            let (a, b) = if flip {
+                (corners[i + 1], corners[i])
+            } else {
+                (corners[i], corners[i + 1])
+            };
             self.0.push([corners[0], a, b]);
         }
     }
@@ -27,10 +35,18 @@ impl Layer {
     /// The faces of a convex solid, turned outwards.
     fn solid(&mut self, faces: &[Vec<[f64; 3]>]) {
         let all: Vec<[f64; 3]> = faces.iter().flatten().copied().collect();
-        let mean = |k: usize, of: &[[f64; 3]]| of.iter().map(|p| p[k]).sum::<f64>() / of.len() as f64;
+        let mean =
+            |k: usize, of: &[[f64; 3]]| of.iter().map(|p| p[k]).sum::<f64>() / of.len() as f64;
         let middle = [mean(0, &all), mean(1, &all), mean(2, &all)];
         for face in faces {
-            self.face(face, [mean(0, face) - middle[0], mean(1, face) - middle[1], mean(2, face) - middle[2]]);
+            self.face(
+                face,
+                [
+                    mean(0, face) - middle[0],
+                    mean(1, face) - middle[1],
+                    mean(2, face) - middle[2],
+                ],
+            );
         }
     }
 
@@ -41,7 +57,12 @@ impl Layer {
         let mut faces = vec![top.iter().map(|p| at(*p, high)).collect::<Vec<_>>()];
         for i in 0..n {
             let j = (i + 1) % n;
-            faces.push(vec![at(base[i], low), at(base[j], low), at(top[j], high), at(top[i], high)]);
+            faces.push(vec![
+                at(base[i], low),
+                at(base[j], low),
+                at(top[j], high),
+                at(top[i], high),
+            ]);
         }
         if bottom {
             faces.push(base.iter().map(|p| at(*p, low)).collect());
@@ -66,8 +87,16 @@ fn corners([x0, y0, x1, y1]: [f64; 4]) -> [[f64; 2]; 4] {
 /// The four corners of a strip, `half` to each side of its centre line.
 fn strip_outline(from: [f64; 2], to: [f64; 2], half: f64) -> [[f64; 2]; 4] {
     let length = (to[0] - from[0]).hypot(to[1] - from[1]);
-    let n = [-(to[1] - from[1]) / length * half, (to[0] - from[0]) / length * half];
-    [[from[0] - n[0], from[1] - n[1]], [to[0] - n[0], to[1] - n[1]], [to[0] + n[0], to[1] + n[1]], [from[0] + n[0], from[1] + n[1]]]
+    let n = [
+        -(to[1] - from[1]) / length * half,
+        (to[0] - from[0]) / length * half,
+    ];
+    [
+        [from[0] - n[0], from[1] - n[1]],
+        [to[0] - n[0], to[1] - n[1]],
+        [to[0] + n[0], to[1] + n[1]],
+        [from[0] + n[0], from[1] + n[1]],
+    ]
 }
 
 /// The floor layer: a tensor grid of rectangles cut at every edge of a drop
@@ -76,9 +105,17 @@ fn strip_outline(from: [f64; 2], to: [f64; 2], half: f64) -> [[f64; 2]; 4] {
 fn floor(plan: Plan, f: &Features, layer: &mut Layer) {
     let [w, h] = plan.size();
     let cuts = |axis: usize, end: f64| {
-        let mut v: Vec<f64> = (0..).map(|i| f64::from(i) * TILE).take_while(|v| *v < end).collect();
+        let mut v: Vec<f64> = (0..)
+            .map(|i| f64::from(i) * TILE)
+            .take_while(|v| *v < end)
+            .collect();
         v.push(end);
-        for r in f.drops.iter().chain(f.surfaces.iter().filter(|s| s.height == 0.0).map(|s| &s.rect)) {
+        for r in f.drops.iter().chain(
+            f.surfaces
+                .iter()
+                .filter(|s| s.height == 0.0)
+                .map(|s| &s.rect),
+        ) {
             v.extend([r[axis], r[axis + 2]]);
         }
         v.sort_by(f64::total_cmp);
@@ -89,16 +126,28 @@ fn floor(plan: Plan, f: &Features, layer: &mut Layer) {
     let (nx, ny) = (xs.len() - 1, ys.len() - 1);
     let void: Vec<bool> = (0..nx * ny)
         .map(|k| {
-            let p = [(xs[k % nx] + xs[k % nx + 1]) / 2.0, (ys[k / nx] + ys[k / nx + 1]) / 2.0];
+            let p = [
+                (xs[k % nx] + xs[k % nx + 1]) / 2.0,
+                (ys[k / nx] + ys[k / nx + 1]) / 2.0,
+            ];
             f.drops.iter().any(|r| Area::Rect(*r).holds(p, 0.0))
         })
         .collect();
-    let open = |i: isize, j: isize| i < 0 || j < 0 || i >= nx as isize || j >= ny as isize || !void[j as usize * nx + i as usize];
+    let open = |i: isize, j: isize| {
+        i < 0
+            || j < 0
+            || i >= nx as isize
+            || j >= ny as isize
+            || !void[j as usize * nx + i as usize]
+    };
     for k in 0..nx * ny {
         let (i, j) = (k % nx, k / nx);
         let z = if void[k] { -PIT } else { 0.0 };
         let [x0, y0, x1, y1] = [xs[i], ys[j], xs[i + 1], ys[j + 1]];
-        layer.face(&[[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0.0, 0.0, 1.0]);
+        layer.face(
+            &[[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]],
+            [0.0, 0.0, 1.0],
+        );
         if !void[k] {
             continue;
         }
@@ -110,7 +159,15 @@ fn floor(plan: Plan, f: &Features, layer: &mut Layer) {
             (open(i, j + 1), [x0, y1], [x1, y1], [0.0, -1.0, 0.0]),
         ] {
             if near {
-                layer.face(&[[a[0], a[1], -PIT], [b[0], b[1], -PIT], [b[0], b[1], 0.0], [a[0], a[1], 0.0]], out);
+                layer.face(
+                    &[
+                        [a[0], a[1], -PIT],
+                        [b[0], b[1], -PIT],
+                        [b[0], b[1], 0.0],
+                        [a[0], a[1], 0.0],
+                    ],
+                    out,
+                );
             }
         }
     }
@@ -129,11 +186,17 @@ fn walls(plan: Plan, grid: &[u8], soft: &[Soft], layer: &mut Layer) {
             let [w, d, h] = s.size;
             let rx = (cos.abs() * w + sin.abs() * d) / 2.0 + 0.002;
             let ry = (sin.abs() * w + cos.abs() * d) / 2.0 + 0.002;
-            ([s.at[0] - rx, s.at[0] + rx], [s.at[1] - ry, s.at[1] + ry], h + 0.005)
+            (
+                [s.at[0] - rx, s.at[0] + rx],
+                [s.at[1] - ry, s.at[1] + ry],
+                h + 0.005,
+            )
         })
         .collect();
     let (w, h, c) = (plan.width as isize, plan.height as isize, plan.cell);
-    let open = |i: isize, j: isize| i >= 0 && j >= 0 && i < w && j < h && !matches!(grid[(j * w + i) as usize], b'#' | b'?');
+    let open = |i: isize, j: isize| {
+        i >= 0 && j >= 0 && i < w && j < h && !matches!(grid[(j * w + i) as usize], b'#' | b'?')
+    };
     // Across x (faces along y), then across y.
     for (lines, along, turned) in [(w, h, false), (h, w, true)] {
         let cell = |line: isize, k: isize| if turned { open(k, line) } else { open(line, k) };
@@ -156,7 +219,11 @@ fn walls(plan: Plan, grid: &[u8], soft: &[Soft], layer: &mut Layer) {
                 }
                 let (u, a, b) = (line as f64 * c, from as f64 * c, k as f64 * c);
                 let p = |v: f64, z: f64| if turned { [v, u, z] } else { [u, v, z] };
-                let out = if turned { [0.0, f64::from(s), 0.0] } else { [f64::from(s), 0.0, 0.0] };
+                let out = if turned {
+                    [0.0, f64::from(s), 0.0]
+                } else {
+                    [f64::from(s), 0.0, 0.0]
+                };
                 let mut quad = |a: f64, b: f64, low: f64| {
                     if b - a > 1e-6 && WALL - low > 1e-6 {
                         layer.face(&[p(a, low), p(b, low), p(b, WALL), p(a, WALL)], out);
@@ -191,15 +258,32 @@ fn walls(plan: Plan, grid: &[u8], soft: &[Soft], layer: &mut Layer) {
 
 /// Turn the features of `doc` over the wall grid `base` into scene members.
 /// `meshed` is false for a scene the grid holds by itself.
-pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option<[f64; 3]>, robot: Chassis) -> Answer<Built> {
+pub fn build(
+    plan: Plan,
+    base: &[u8],
+    doc: &Value,
+    start: [f64; 3],
+    dock: Option<[f64; 3]>,
+    robot: Chassis,
+) -> Answer<Built> {
     let f = parse(plan, doc)?;
-    let meshed = MESHED.iter().any(|k| doc.get(*k).is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty())));
+    let meshed = MESHED.iter().any(|k| {
+        doc.get(*k)
+            .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+    });
     if meshed && doc.get("drop").is_some() {
-        return Err(bad("drop", "a step edge cannot be combined with surfaces, thresholds, legs, overhangs or drops")
-            .hint("Give the drop as drops: [{\"rect\":[x0,y0,x1,y1]}]."));
+        return Err(bad(
+            "drop",
+            "a step edge cannot be combined with surfaces, thresholds, legs, overhangs or drops",
+        )
+        .hint("Give the drop as drops: [{\"rect\":[x0,y0,x1,y1]}]."));
     }
     let n = plan.width * plan.height;
-    let mut out = Built { grid: base.to_vec(), no_go: vec![false; n], ..Built::default() };
+    let mut out = Built {
+        grid: base.to_vec(),
+        no_go: vec![false; n],
+        ..Built::default()
+    };
     let open = |p: [f64; 2]| {
         let (i, j) = ((p[0] / plan.cell) as usize, (p[1] / plan.cell) as usize);
         i < plan.width && j < plan.height && !matches!(base[j * plan.width + i], b'#' | b'?')
@@ -208,17 +292,33 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     // Areas the body cannot be in, by name.
     let mut blocked: Vec<(&str, Area)> = Vec::new();
     for s in &f.surfaces {
-        out.marks.push((match s.material { "low_pile_carpet" => 'c', "dry_tile" | "wet_tile_mop" => 't', _ => 'm' }, Area::Rect(s.rect)));
+        out.marks.push((
+            match s.material {
+                "low_pile_carpet" => 'c',
+                "dry_tile" | "wet_tile_mop" => 't',
+                _ => 'm',
+            },
+            Area::Rect(s.rect),
+        ));
     }
     for s in &f.strips {
-        out.marks.push(('=', Area::Strip(s.from, s.to, s.width / 2.0)));
+        out.marks
+            .push(('=', Area::Strip(s.from, s.to, s.width / 2.0)));
     }
     for s in &f.soft {
         let area = Area::Turned(s.at, [s.size[0] / 2.0, s.size[1] / 2.0], s.yaw);
         out.marks.push(('~', area));
         blocked.push(("a soft body", area));
         // Padding may touch a wall; a body set into one cannot settle.
-        if (0..n).any(|i| matches!(base[i], b'#') && Area::Turned(s.at, [s.size[0] / 2.0 - 0.08, s.size[1] / 2.0 - 0.08], s.yaw).holds(plan.centre(i), 0.0)) {
+        if (0..n).any(|i| {
+            matches!(base[i], b'#')
+                && Area::Turned(
+                    s.at,
+                    [s.size[0] / 2.0 - 0.08, s.size[1] / 2.0 - 0.08],
+                    s.yaw,
+                )
+                .holds(plan.centre(i), 0.0)
+        }) {
             return Err(bad("soft", "a body reaches more than 0.08 m into a wall"));
         }
     }
@@ -246,9 +346,13 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     }
     for (what, area) in &blocked {
         if area.holds([start[0], start[1]], robot.radius_m) {
-            return Err(bad("start_pose", format!("the robot would start on or against {what}")));
+            return Err(bad(
+                "start_pose",
+                format!("the robot would start on or against {what}"),
+            ));
         }
-        if dock.is_some_and(|d| !matches!(area, Area::Turned(..)) && area.holds([d[0], d[1]], 0.0)) {
+        if dock.is_some_and(|d| !matches!(area, Area::Turned(..)) && area.holds([d[0], d[1]], 0.0))
+        {
             return Err(bad("dock", format!("the dock stands on {what}")));
         }
         for i in 0..n {
@@ -258,15 +362,25 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     // What the lidar plane meets counts as wall for the map's evaluation.
     for i in 0..n {
         let p = plan.centre(i);
-        let low = f.overhangs.iter().any(|o| o.clearance <= robot.scan_m && o.clearance + o.thickness >= robot.scan_m && Area::Rect(o.rect).holds(p, 0.0));
-        let leg = f.legs.iter().any(|l| l.height >= robot.scan_m && Area::Disc(l.at, l.radius).holds(p, 0.0));
+        let low = f.overhangs.iter().any(|o| {
+            o.clearance <= robot.scan_m
+                && o.clearance + o.thickness >= robot.scan_m
+                && Area::Rect(o.rect).holds(p, 0.0)
+        });
+        let leg = f
+            .legs
+            .iter()
+            .any(|l| l.height >= robot.scan_m && Area::Disc(l.at, l.radius).holds(p, 0.0));
         if (low || leg) && out.grid[i] != b'?' {
             out.grid[i] = b'#';
         }
     }
     for l in &f.legs {
         // A leg thinner than a cell still marks the one it stands in.
-        let (i, j) = (((l.at[0] / plan.cell) as usize).min(plan.width - 1), ((l.at[1] / plan.cell) as usize).min(plan.height - 1));
+        let (i, j) = (
+            ((l.at[0] / plan.cell) as usize).min(plan.width - 1),
+            ((l.at[1] / plan.cell) as usize).min(plan.height - 1),
+        );
         if l.height >= robot.scan_m && open(l.at) {
             out.grid[j * plan.width + i] = b'#';
         }
@@ -282,7 +396,12 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
             ground.prism(&base, &top, 0.0, s.height, false);
         }
         for s in f.surfaces.iter().filter(|s| s.height > 0.0) {
-            let inner = [s.rect[0] + s.bevel, s.rect[1] + s.bevel, s.rect[2] - s.bevel, s.rect[3] - s.bevel];
+            let inner = [
+                s.rect[0] + s.bevel,
+                s.rect[1] + s.bevel,
+                s.rect[2] - s.bevel,
+                s.rect[3] - s.bevel,
+            ];
             ground.prism(&corners(s.rect), &corners(inner), 0.0, s.height, false);
         }
         for l in &f.legs {
@@ -295,9 +414,21 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
             obstacles.prism(&ring, &ring, 0.0, l.height, false);
         }
         for o in &f.overhangs {
-            obstacles.prism(&corners(o.rect), &corners(o.rect), o.clearance, o.clearance + o.thickness, true);
+            obstacles.prism(
+                &corners(o.rect),
+                &corners(o.rect),
+                o.clearance,
+                o.clearance + o.thickness,
+                true,
+            );
         }
-        let mut mesh = format!("mesh1 {} {} {} {}\n", plan.width, plan.height, plan.cell, std::str::from_utf8(&out.grid).expect("ascii"));
+        let mut mesh = format!(
+            "mesh1 {} {} {} {}\n",
+            plan.width,
+            plan.height,
+            plan.cell,
+            std::str::from_utf8(&out.grid).expect("ascii")
+        );
         ground.text(&mut mesh);
         obstacles.text(&mut mesh);
         mesh.push_str("0\n");
@@ -307,7 +438,10 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     let mut elements = String::new();
     let mut region = |material: &str, outline: [[f64; 2]; 4]| {
         let points: Vec<String> = outline.iter().flatten().map(f64::to_string).collect();
-        elements.push_str(&format!("<region surface=\"{material}\" polygon=\"{}\"/>\n", points.join(" ")));
+        elements.push_str(&format!(
+            "<region surface=\"{material}\" polygon=\"{}\"/>\n",
+            points.join(" ")
+        ));
     };
     for s in &f.surfaces {
         region(s.material, corners(s.rect));
@@ -317,13 +451,24 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
             region(material, strip_outline(s.from, s.to, s.width / 2.0));
         }
     }
-    for Pane { from: [x, y], to: [x2, y2], bottom, height, width } in &f.glass {
+    for Pane {
+        from: [x, y],
+        to: [x2, y2],
+        bottom,
+        height,
+        width,
+    } in &f.glass
+    {
         elements.push_str(&format!("<glass x=\"{x}\" y=\"{y}\" x2=\"{x2}\" y2=\"{y2}\" bottom=\"{bottom}\" height=\"{height}\" width=\"{width}\"/>\n"));
     }
     if !elements.is_empty() {
-        let head = format!("<surface width=\"{}\" height=\"{}\" cell=\"{}\">\n", plan.width, plan.height, plan.cell);
+        let head = format!(
+            "<surface width=\"{}\" height=\"{}\" cell=\"{}\">\n",
+            plan.width, plan.height, plan.cell
+        );
         out.members.push(("surface", "surfaces.xml"));
-        out.files.push(("surfaces.xml", format!("{head}{elements}</surface>\n")));
+        out.files
+            .push(("surfaces.xml", format!("{head}{elements}</surface>\n")));
     }
     if !f.soft.is_empty() {
         let mut xml = String::from("<soft>\n");
@@ -331,7 +476,11 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
             let [w, d, h] = s.size;
             let [x, y] = s.at;
             let line = if s.sofa {
-                format!("<upholstery center=\"{x} {y} {}\" size=\"{w} {d} {h}\" yaw=\"{}\"/>\n", h / 2.0 + 0.001, s.yaw)
+                format!(
+                    "<upholstery center=\"{x} {y} {}\" size=\"{w} {d} {h}\" yaw=\"{}\"/>\n",
+                    h / 2.0 + 0.001,
+                    s.yaw
+                )
             } else {
                 format!("<sack center=\"{x} {y} {}\" size=\"{w} {d} {h}\" floor=\"0.001\" yaw=\"{}\"/>\n", h * 0.41, s.yaw)
             };

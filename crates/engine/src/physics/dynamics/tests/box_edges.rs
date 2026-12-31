@@ -31,12 +31,19 @@ fn floor() -> [Block; 3] {
 
 /// Energy of motion, height and springs, J.
 fn energy(d: &Dynamics, model: &Model) -> f64 {
-    let height: f64 = d.links.iter().map(|&link| d.bodies[link].mass() * GRAVITY * d.bodies[link].translation().z).sum();
+    let height: f64 = d
+        .links
+        .iter()
+        .map(|&link| d.bodies[link].mass() * GRAVITY * d.bodies[link].translation().z)
+        .sum();
     let joints: f64 = model
         .joints
         .iter()
         .map(|joint| {
-            let id = d.multibody_joints.rigid_body_link(d.links[joint.child]).unwrap();
+            let id = d
+                .multibody_joints
+                .rigid_body_link(d.links[joint.child])
+                .unwrap();
             let multibody = d.multibody_joints.get_multibody(id.multibody).unwrap();
             let link = multibody.link(id.id).unwrap();
             let position = link.joint().coords()[free_axis(joint.kind) as usize];
@@ -55,7 +62,9 @@ fn motor_work(d: &Dynamics, duty: [f64; 2], before: [f64; 2]) -> f64 {
         .map(|i| {
             let wheel = &d.wheels[i];
             let given = |speed: f64| (duty[i] * wheel.stall - wheel.damping * speed) * speed * DT;
-            given(before[i]).max(given(d.state().wheels[i].speed)).max(0.0)
+            given(before[i])
+                .max(given(d.state().wheels[i].speed))
+                .max(0.0)
         })
         .sum()
 }
@@ -69,16 +78,28 @@ fn a_shoulder_clear_of_a_long_box_is_not_deep_inside_it() {
     let floor = Cuboid::new(Vector::new(500.0, 249.85, 0.05));
     let pose = Pose::from_parts(
         Vector::new(-33.74205617311878, -247.54832243680374, -3.759841627954354),
-        Rotation::from_xyzw(-0.07103588455823684, -0.9956329645293702, -0.0037698515798305667, -0.060454042592800086),
+        Rotation::from_xyzw(
+            -0.07103588455823684,
+            -0.9956329645293702,
+            -0.0037698515798305667,
+            -0.060454042592800086,
+        ),
     );
     let mut manifold = query::ContactManifold::new();
-    manifold.local_n1 = Vector::new(-0.17695592445621136, -0.6799549812807656, 0.7115812140798274);
+    manifold.local_n1 = Vector::new(
+        -0.17695592445621136,
+        -0.6799549812807656,
+        0.7115812140798274,
+    );
     let mut manifolds = vec![manifold];
     RobotContacts
         .chain(DefaultQueryDispatcher)
         .contact_manifolds(&pose, &shoulder, &floor, 0.02, &mut manifolds, &mut None)
         .unwrap();
-    for point in manifolds.iter().flat_map(|m: &query::ContactManifold<ContactManifoldData, ContactData>| &m.points) {
+    for point in manifolds
+        .iter()
+        .flat_map(|m: &query::ContactManifold<ContactManifoldData, ContactData>| &m.points)
+    {
         assert!(point.dist > -0.001, "{} m deep", -point.dist);
     }
 }
@@ -101,7 +122,12 @@ fn a_seam_does_not_throw_a_robot_driven_steadily() {
             block([0.0, 250.0, -0.05], [500.0, 250.0, 0.05], FRICTION),
             block([0.0, -250.0, -0.05], [500.0, 250.0, 0.05], FRICTION),
         ]));
-        let highest = (0..800).map(|_| { d.step(duty); d.height() }).fold(0.0, f64::max);
+        let highest = (0..800)
+            .map(|_| {
+                d.step(duty);
+                d.height()
+            })
+            .fold(0.0, f64::max);
         println!("{}: up to {:.1} mm", model.name, highest * 1e3);
         if highest > TIPPING {
             thrown.push(model.name);
@@ -116,7 +142,9 @@ fn on_a_flat_floor_no_robot_rises_or_gains_more_than_its_motors_give() {
         // A repeatable sequence (Knuth's 64-bit linear congruential one).
         let mut state = run_number;
         let mut between = |low: f64, high: f64| {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             low + (high - low) * (state >> 11) as f64 / (1u64 << 53) as f64
         };
         let mut d = Dynamics::new(model, FRICTION);
@@ -146,16 +174,22 @@ fn on_a_flat_floor_no_robot_rises_or_gains_more_than_its_motors_give() {
             .into_iter()
             // In these runs every robot meets a seam where a wrong contact shows:
             // some are thrown up, others only gain energy.
-            .map(|model| scope.spawn(move || {
-                let runs: Vec<_> = (18..27).map(|number| drive(&model, number)).collect();
-                (model.name, runs)
-            }))
+            .map(|model| {
+                scope.spawn(move || {
+                    let runs: Vec<_> = (18..27).map(|number| drive(&model, number)).collect();
+                    (model.name, runs)
+                })
+            })
             .collect();
         for robot in runs {
             let (name, runs) = robot.join().unwrap();
             let highest = runs.iter().map(|run| run.0).fold(0.0, f64::max);
             let gained = runs.iter().map(|run| run.1).fold(0.0, f64::max);
-            println!("{name}: up to {:.1} mm, {:.3} mJ in a step beyond the motors' work", highest * 1e3, gained * 1e3);
+            println!(
+                "{name}: up to {:.1} mm, {:.3} mJ in a step beyond the motors' work",
+                highest * 1e3,
+                gained * 1e3
+            );
             // Contacts and springs settle by less than 0.2 mJ in a step.
             if highest > TIPPING || gained > 0.001 {
                 wrong.push(name);

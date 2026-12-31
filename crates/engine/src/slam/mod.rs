@@ -5,22 +5,24 @@
 //! events in delivery order, then call `advance_to` with that tick.
 
 use sweepersim_error::Error;
-pub mod record;
 mod grid;
 mod inputs;
 mod matcher;
-mod packet;
 mod motion;
+mod packet;
+pub mod record;
 mod search;
 
 use grid::{Field, Grid};
+pub use grid::{GridView, CELL, SIZE};
 use inputs::{Assembler, TimedPacket};
+pub use inputs::{Input, Motion};
 #[cfg(test)]
 use matcher::Tracking;
-pub use inputs::{Input, Motion};
+pub use matcher::{
+    Config, DroppedInputs, Estimate, Matcher, PathPoint, Ray, State, Turn, TurnReport,
+};
 pub use packet::{Packet, Sample};
-pub use matcher::{Config, DroppedInputs, Estimate, Matcher, PathPoint, Ray, State, Turn, TurnReport};
-pub use grid::{GridView, CELL, SIZE};
 pub use search::Quality;
 use search::Window;
 
@@ -92,7 +94,9 @@ pub fn recorded_geometry(
     header: &std::collections::BTreeMap<String, String>,
 ) -> Result<Geometry, Error> {
     use crate::{description, slam::record};
-    let id = header.get("model").ok_or_else(|| Error::fault("missing model"))?;
+    let id = header
+        .get("model")
+        .ok_or_else(|| Error::fault("missing model"))?;
     if !description::builtin_model_ids().contains(&id.as_str()) {
         return Err(Error::fault(format!("unknown built-in model {id}")));
     }
@@ -102,7 +106,9 @@ pub fn recorded_geometry(
         if key == "scene" || (key == "lds_sector_time_s" && !header.contains_key(key)) {
             continue;
         }
-        let actual = header.get(key).ok_or_else(|| Error::fault(format!("missing {key}")))?;
+        let actual = header
+            .get(key)
+            .ok_or_else(|| Error::fault(format!("missing {key}")))?;
         let same = if let (Ok(a), Ok(b)) = (actual.parse::<f64>(), value.parse::<f64>()) {
             a.is_finite() && (a - b).abs() <= 1e-12
         } else {

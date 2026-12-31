@@ -7,13 +7,13 @@
 //! locked, and where that cannot be done the run goes on without a lock. The
 //! worker process reads and writes the image through its own handle.
 
-use sweepersim_error::Error;
 use crate::messages::Message;
 use std::{
     fs::{File, OpenOptions},
     io,
     path::Path,
 };
+use sweepersim_error::Error;
 
 /// The byte that stands for the whole image.
 const LOCKED_BYTE: u64 = 1 << 62;
@@ -29,10 +29,16 @@ impl ImageLock {
     /// `lock` answers false if another has the image.
     fn take_with(image: &Path, lock: impl Fn(&File) -> io::Result<bool>) -> Result<Self, Error> {
         let name = image.display().to_string();
-        let file = OpenOptions::new().read(true).write(true).open(image).map_err(|e| match e.kind() {
-            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Error::refused(Message::ImageReadOnly { file: &name }.text()),
-            _ => Error::io(format!("{name}: {e}"), e),
-        })?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(image)
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                    Error::refused(Message::ImageReadOnly { file: &name }.text())
+                }
+                _ => Error::io(format!("{name}: {e}"), e),
+            })?;
         if matches!(lock(&file), Ok(false)) {
             return Err(Error::fault(Message::ImageInUse { file: &name }.text()));
         }
@@ -77,14 +83,37 @@ fn lock(file: &File) -> io::Result<bool> {
     }
     #[link(name = "kernel32")]
     extern "system" {
-        fn LockFileEx(file: *mut c_void, flags: u32, reserved: u32, low: u32, high: u32, at: *mut Overlapped) -> i32;
+        fn LockFileEx(
+            file: *mut c_void,
+            flags: u32,
+            reserved: u32,
+            low: u32,
+            high: u32,
+            at: *mut Overlapped,
+        ) -> i32;
     }
     const EXCLUSIVE_WITHOUT_WAITING: u32 = 2 | 1;
     const LOCK_VIOLATION: i32 = 33;
-    let mut at = Overlapped { internal: 0, internal_high: 0, offset: LOCKED_BYTE as u32, offset_high: (LOCKED_BYTE >> 32) as u32, event: std::ptr::null_mut() };
+    let mut at = Overlapped {
+        internal: 0,
+        internal_high: 0,
+        offset: LOCKED_BYTE as u32,
+        offset_high: (LOCKED_BYTE >> 32) as u32,
+        event: std::ptr::null_mut(),
+    };
     // SAFETY: the handle is open while `file` lives, and `at` outlives the call,
     // which does not wait.
-    if unsafe { LockFileEx(file.as_raw_handle().cast(), EXCLUSIVE_WITHOUT_WAITING, 0, 1, 0, &mut at) } != 0 {
+    if unsafe {
+        LockFileEx(
+            file.as_raw_handle().cast(),
+            EXCLUSIVE_WITHOUT_WAITING,
+            0,
+            1,
+            0,
+            &mut at,
+        )
+    } != 0
+    {
         return Ok(true);
     }
     let error = io::Error::last_os_error();
@@ -103,7 +132,8 @@ mod tests {
 
     impl Image {
         fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("sweepersim-image-{name}-{}", std::process::id()));
+            let path = std::env::temp_dir()
+                .join(format!("sweepersim-image-{name}-{}", std::process::id()));
             std::fs::write(&path, [1; 16]).unwrap();
             Self(path)
         }
@@ -126,8 +156,13 @@ mod tests {
     fn a_second_run_is_refused_until_the_first_ends() {
         let image = Image::new("held");
         let first = ImageLock::take(&image.0).unwrap();
-        let refused = ImageLock::take(&image.0).err().expect("two runs hold one image");
-        assert!(refused.to_string().contains(image.0.to_str().unwrap()), "{refused}");
+        let refused = ImageLock::take(&image.0)
+            .err()
+            .expect("two runs hold one image");
+        assert!(
+            refused.to_string().contains(image.0.to_str().unwrap()),
+            "{refused}"
+        );
         // Whoever holds it, the run's own processes read and write it.
         std::fs::write(&image.0, [2; 16]).unwrap();
         assert_eq!(std::fs::read(&image.0).unwrap(), [2; 16]);
@@ -148,7 +183,10 @@ mod tests {
         range.l_type = libc::F_RDLCK as _;
         range.l_len = 1 << 40;
         // SAFETY: the descriptor is open and `range` outlives the call.
-        assert_eq!(unsafe { libc::fcntl(other.as_raw_fd(), libc::F_OFD_GETLK, &mut range) }, 0);
+        assert_eq!(
+            unsafe { libc::fcntl(other.as_raw_fd(), libc::F_OFD_GETLK, &mut range) },
+            0
+        );
         assert_eq!(i32::from(range.l_type), i32::from(libc::F_UNLCK));
     }
 
@@ -163,11 +201,23 @@ mod tests {
         let image = Image::new("read-only");
         image.writable(false);
         // Whoever may write it all the same (root) has nothing to be refused.
-        if std::fs::OpenOptions::new().write(true).open(&image.0).is_ok() {
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .open(&image.0)
+            .is_ok()
+        {
             return;
         }
-        let refused = ImageLock::take(&image.0).err().expect("an image that cannot be written is taken");
-        assert!(refused.to_string().contains(image.0.to_str().unwrap()), "{refused}");
-        assert!(refused.to_string().contains("can only be read"), "{refused}");
+        let refused = ImageLock::take(&image.0)
+            .err()
+            .expect("an image that cannot be written is taken");
+        assert!(
+            refused.to_string().contains(image.0.to_str().unwrap()),
+            "{refused}"
+        );
+        assert!(
+            refused.to_string().contains("can only be read"),
+            "{refused}"
+        );
     }
 }

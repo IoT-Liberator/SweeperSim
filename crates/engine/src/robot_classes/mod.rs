@@ -28,13 +28,14 @@ pub(crate) const PANEL_BUTTONS: [&str; 3] = ["start", "dock", "spot"];
 pub(crate) const IMAGE_BUTTONS: [&str; 2] = ["start", "dock"];
 
 use crate::{
-    library_runner::engine::LibrarySet, scene::command::SceneSpec,
+    description::Robot,
+    library_runner::engine::LibrarySet,
     observe::{readouts::Readouts, telemetry::Recorder},
     processor::{Inspect, Inspected},
-    description::Robot,
+    scene::command::SceneSpec,
     session::{
-        Capabilities, Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, RobotCommand, SceneState, SessionError, SlotId, SlotImage,
-        StampTiming, VirtualTime,
+        Capabilities, Event, Injection, Input, LocalTicks, Milestone, Observation, Pace,
+        RobotCommand, SceneState, SessionError, SlotId, SlotImage, StampTiming, VirtualTime,
     },
 };
 use std::{
@@ -43,7 +44,8 @@ use std::{
 };
 
 /// Why an emulated MCU does not take another kind of image.
-pub(crate) const RAW_MCU_IMAGE_ONLY: &str = "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet";
+pub(crate) const RAW_MCU_IMAGE_ONLY: &str =
+    "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet";
 
 /// What fills a robot's processors.
 #[derive(Clone)]
@@ -161,12 +163,21 @@ pub(crate) struct Happening {
 impl Happening {
     /// At a moment known exactly, with no processor's clock beside it.
     pub(crate) fn at(time: VirtualTime, event: Event) -> Self {
-        Self { time, timing: StampTiming::Exact, local: None, slot: None, event }
+        Self {
+            time,
+            timing: StampTiming::Exact,
+            local: None,
+            slot: None,
+            event,
+        }
     }
 
     /// The same, as what came out of the processor in `slot`.
     pub(crate) fn of(self, slot: &SlotId) -> Self {
-        Self { slot: Some(slot.clone()), ..self }
+        Self {
+            slot: Some(slot.clone()),
+            ..self
+        }
     }
 }
 
@@ -192,7 +203,10 @@ pub(crate) enum InputError {
 impl InputError {
     /// Refused: this robot has no such input.
     pub(crate) fn refused(detail: impl Into<String>) -> Self {
-        Self::Refused(SessionError::Unsupported { operation: "inject", detail: detail.into() })
+        Self::Refused(SessionError::Unsupported {
+            operation: "inject",
+            detail: detail.into(),
+        })
     }
 }
 
@@ -224,7 +238,12 @@ pub(crate) trait RunningRobot {
     /// Apply `input` now, or with `ending` end one that had a duration; the
     /// tick at which it ends by itself, if it does. `out` holds what it made
     /// happen, also on failure.
-    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, InputError>;
+    fn input(
+        &mut self,
+        input: &Input,
+        ending: bool,
+        out: &mut Vec<Happening>,
+    ) -> Result<Option<u64>, InputError>;
     /// Tell what is held back to be told later: what happened while the robot
     /// was made, events gathered in batches. Asked before the session says the
     /// robot is loaded, when a run stops and before tracing goes off.
@@ -312,13 +331,20 @@ pub(crate) struct Class {
     pub pair: Option<&'static EmulatedPair>,
 }
 
-const CLASSES: [&Class; 4] =
-    [&roborock_s50::CLASS, &roborock_s6_pure::CLASS, &mijia_g1::CLASS, &switchbot_k10_plus::CLASS];
+const CLASSES: [&Class; 4] = [
+    &roborock_s50::CLASS,
+    &roborock_s6_pure::CLASS,
+    &mijia_g1::CLASS,
+    &switchbot_k10_plus::CLASS,
+];
 
 /// The class of `board`; a board that no class knows, or none, runs firmware
 /// libraries.
 pub(crate) fn class_of(board: Option<&str>) -> &'static Class {
-    CLASSES.into_iter().find(|class| Some(class.board) == board).unwrap_or(&custom::CLASS)
+    CLASSES
+        .into_iter()
+        .find(|class| Some(class.board) == board)
+        .unwrap_or(&custom::CLASS)
 }
 
 /// The emulated pair of `robot`'s board, where it has one.

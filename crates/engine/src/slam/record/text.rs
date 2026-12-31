@@ -3,26 +3,49 @@
 
 use super::*;
 use crate::slam::{packet::SYNC, Packet, LDS_SLOTS};
-use sweepersim_error::Error;
 use std::fmt::Write as _;
+use sweepersim_error::Error;
 
 // ── Packets ─────────────────────────────────────────────────────────
 
 /// Decode a 22-byte packet's fields. Does not check the checksum.
 pub fn decode_packet(raw: &[u8; PACKET], tick: u64, sim: [i64; 4]) -> Result<LdsPacket, Error> {
     if raw[0] != SYNC {
-        return Err(Error::damaged(format!("packet starts with {:#04x}, not 0xfa", raw[0])));
+        return Err(Error::damaged(format!(
+            "packet starts with {:#04x}, not 0xfa",
+            raw[0]
+        )));
     }
     let (packet, checksum) = Packet::unpack(raw);
     if packet.slot >= LDS_SLOTS {
-        return Err(Error::damaged(format!("packet index byte {:#04x} is outside 0xa0..=0xf9", raw[1])));
+        return Err(Error::damaged(format!(
+            "packet index byte {:#04x} is outside 0xa0..=0xf9",
+            raw[1]
+        )));
     }
-    let Packet { slot, speed_q6, samples } = packet;
-    Ok(LdsPacket { tick, slot, speed_q6, samples, checksum, sim_sample_ticks: sim, raw: *raw })
+    let Packet {
+        slot,
+        speed_q6,
+        samples,
+    } = packet;
+    Ok(LdsPacket {
+        tick,
+        slot,
+        speed_q6,
+        samples,
+        checksum,
+        sim_sample_ticks: sim,
+        raw: *raw,
+    })
 }
 
 pub(super) fn encode_packet(p: &LdsPacket) -> [u8; PACKET] {
-    Packet { slot: p.slot, speed_q6: p.speed_q6, samples: p.samples }.pack(p.checksum)
+    Packet {
+        slot: p.slot,
+        speed_q6: p.speed_q6,
+        samples: p.samples,
+    }
+    .pack(p.checksum)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -38,7 +61,10 @@ fn unhex(text: &str) -> Result<Vec<u8>, Error> {
         return Err(Error::damaged(format!("bad hex '{text}'")));
     }
     (0..text.len() / 2)
-        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| Error::damaged(format!("bad hex '{text}'"))))
+        .map(|i| {
+            u8::from_str_radix(&text[2 * i..2 * i + 2], 16)
+                .map_err(|_| Error::damaged(format!("bad hex '{text}'")))
+        })
         .collect()
 }
 
@@ -66,7 +92,9 @@ fn unescape(value: &str) -> Result<String, Error> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            let h = value.get(i + 1..i + 3).ok_or_else(|| Error::damaged("truncated %-escape"))?;
+            let h = value
+                .get(i + 1..i + 3)
+                .ok_or_else(|| Error::damaged("truncated %-escape"))?;
             out.push(u8::from_str_radix(h, 16).map_err(|_| Error::damaged("bad %-escape"))?);
             i += 3;
         } else {
@@ -96,7 +124,12 @@ pub fn format_lds(p: &LdsPacket) -> String {
         let _ = write!(s, " {} {} {}", x.distance_mm, x.strength, x.flags);
     }
     let [a, b, c, d] = p.sim_sample_ticks;
-    let _ = write!(s, " check {} sim_sample_ticks {a} {b} {c} {d} raw {}", p.checksum, hex(&p.raw));
+    let _ = write!(
+        s,
+        " check {} sim_sample_ticks {a} {b} {c} {d} raw {}",
+        p.checksum,
+        hex(&p.raw)
+    );
     s
 }
 
@@ -131,17 +164,27 @@ struct Fields<'a> {
 
 impl<'a> Fields<'a> {
     fn next(&mut self, what: &str) -> Result<&'a str, Error> {
-        self.it.next().ok_or_else(|| Error::damaged(format!("missing {what}")))
+        self.it
+            .next()
+            .ok_or_else(|| Error::damaged(format!("missing {what}")))
     }
     fn num<T: std::str::FromStr>(&mut self, what: &str) -> Result<T, Error> {
         let t = self.next(what)?;
-        t.parse().map_err(|_| Error::damaged(format!("bad {what} '{t}'")))
+        t.parse()
+            .map_err(|_| Error::damaged(format!("bad {what} '{t}'")))
     }
     fn word(&mut self, expect: &str) -> Result<(), Error> {
         let t = self.next(expect)?;
-        if t == expect { Ok(()) } else { Err(Error::damaged(format!("expected '{expect}', found '{t}'"))) }
+        if t == expect {
+            Ok(())
+        } else {
+            Err(Error::damaged(format!("expected '{expect}', found '{t}'")))
+        }
     }
-    fn array<T: std::str::FromStr + Copy + Default, const N: usize>(&mut self, what: &str) -> Result<[T; N], Error> {
+    fn array<T: std::str::FromStr + Copy + Default, const N: usize>(
+        &mut self,
+        what: &str,
+    ) -> Result<[T; N], Error> {
         let mut out = [T::default(); N];
         for v in &mut out {
             *v = self.num(what)?;
@@ -170,7 +213,11 @@ fn parse_lds(f: &mut Fields) -> Result<LdsPacket, Error> {
         if distance_mm > 0x3fff || flags > 3 {
             return Err(Error::damaged("distance above 14 bits or flags above 3"));
         }
-        samples.push(LdsSample { distance_mm, strength, flags });
+        samples.push(LdsSample {
+            distance_mm,
+            strength,
+            flags,
+        });
     }
     f.word("check")?;
     let checksum = f.num("checksum")?;
@@ -179,8 +226,18 @@ fn parse_lds(f: &mut Fields) -> Result<LdsPacket, Error> {
     f.word("raw")?;
     let raw = unhex(f.next("raw hex")?)?;
     f.end()?;
-    let raw: [u8; PACKET] = raw.try_into().map_err(|_| Error::damaged(format!("raw is not {PACKET} bytes")))?;
-    let packet = LdsPacket { tick, slot, speed_q6, samples: samples.try_into().unwrap(), checksum, sim_sample_ticks, raw };
+    let raw: [u8; PACKET] = raw
+        .try_into()
+        .map_err(|_| Error::damaged(format!("raw is not {PACKET} bytes")))?;
+    let packet = LdsPacket {
+        tick,
+        slot,
+        speed_q6,
+        samples: samples.try_into().unwrap(),
+        checksum,
+        sim_sample_ticks,
+        raw,
+    };
     // The slot first: a packet cannot hold one past the last.
     if slot >= LDS_SLOTS || encode_packet(&packet) != raw {
         return Err(Error::damaged("fields disagree with the raw bytes"));
@@ -205,8 +262,19 @@ fn parse_motion(f: &mut Fields) -> Result<MotionReport, Error> {
     f.word("unk52")?;
     let unk = unhex(f.next("unk52")?)?;
     f.end()?;
-    let unknown_52: [u8; 4] = unk.try_into().map_err(|_| Error::damaged("unk52 is not 4 bytes"))?;
-    Ok(MotionReport { tick, accel, gyro, quat_xyzw, wheels, filtered_mean_counts, mcu_ms, unknown_52 })
+    let unknown_52: [u8; 4] = unk
+        .try_into()
+        .map_err(|_| Error::damaged("unk52 is not 4 bytes"))?;
+    Ok(MotionReport {
+        tick,
+        accel,
+        gyro,
+        quat_xyzw,
+        wheels,
+        filtered_mean_counts,
+        mcu_ms,
+        unknown_52,
+    })
 }
 
 /// Parse a recording. Errors name the 1-based line.
@@ -223,13 +291,17 @@ pub fn read(text: &str) -> Result<Dataset, Error> {
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
-        let mut f = Fields { it: line.split_whitespace() };
+        let mut f = Fields {
+            it: line.split_whitespace(),
+        };
         let kind = f.next("record type").map_err(at)?;
         let result: Result<(), Error> = (|| {
             match kind {
                 "H" => {
                     for pair in f.it.by_ref() {
-                        let (k, v) = pair.split_once('=').ok_or_else(|| Error::damaged(format!("'{pair}' is not key=value")))?;
+                        let (k, v) = pair
+                            .split_once('=')
+                            .ok_or_else(|| Error::damaged(format!("'{pair}' is not key=value")))?;
                         if set.header.insert(k.to_string(), unescape(v)?).is_some() {
                             return Err(Error::damaged(format!("duplicate header key '{k}'")));
                         }
@@ -242,13 +314,22 @@ pub fn read(text: &str) -> Result<Dataset, Error> {
                     let kind = f.num("tlv kind")?;
                     let payload = unhex(f.next("payload")?)?;
                     f.end()?;
-                    set.records.push(Record::Tlv(OtherTlv { tick, kind, payload }));
+                    set.records.push(Record::Tlv(OtherTlv {
+                        tick,
+                        kind,
+                        payload,
+                    }));
                 }
                 "T" => {
                     let tick = f.num("tick")?;
                     let [x_m, y_m, yaw_rad] = f.array("pose")?;
                     f.end()?;
-                    set.records.push(Record::Truth(Truth { tick, x_m, y_m, yaw_rad }));
+                    set.records.push(Record::Truth(Truth {
+                        tick,
+                        x_m,
+                        y_m,
+                        yaw_rad,
+                    }));
                 }
                 other => return Err(Error::damaged(format!("unknown record type '{other}'"))),
             }

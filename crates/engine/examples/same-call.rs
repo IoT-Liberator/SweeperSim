@@ -20,10 +20,25 @@ use std::{
 type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 extern "C" {
-    fn sweepersim_open_v1(config: *const c_char, session: *mut *mut c_void, refusal: Output, user: *mut c_void) -> i32;
-    fn sweepersim_command_v1(session: *mut c_void, command: *const c_char, reply: Output, user: *mut c_void) -> i32;
+    fn sweepersim_open_v1(
+        config: *const c_char,
+        session: *mut *mut c_void,
+        refusal: Output,
+        user: *mut c_void,
+    ) -> i32;
+    fn sweepersim_command_v1(
+        session: *mut c_void,
+        command: *const c_char,
+        reply: Output,
+        user: *mut c_void,
+    ) -> i32;
     fn sweepersim_read_v1(
-        session: *mut c_void, kind: u32, after: u64, rows: *mut c_void, capacity: u32, next: *mut u64,
+        session: *mut c_void,
+        kind: u32,
+        after: u64,
+        rows: *mut c_void,
+        capacity: u32,
+        next: *mut u64,
     ) -> i32;
     fn sweepersim_wait_v1(session: *mut c_void, after: u64, now: *mut u64) -> i32;
     fn sweepersim_close_v1(session: *mut c_void);
@@ -78,12 +93,20 @@ impl Session {
                 // the size of a mark row.
                 unsafe { sweepersim_read_v1(self.0, 5, 0, marks.as_mut_ptr().cast(), capacity, &mut next) };
             assert!(count >= 0, "reading the marks");
-            if marks.iter().take(count as usize).any(|mark| mark[1] as u32 == 5) {
+            if marks
+                .iter()
+                .take(count as usize)
+                .any(|mark| mark[1] as u32 == 5)
+            {
                 return;
             }
             let mut now = after;
             // SAFETY: an open session and a writable `now`.
-            assert_eq!(unsafe { sweepersim_wait_v1(self.0, after, &mut now) }, 1, "the run ended");
+            assert_eq!(
+                unsafe { sweepersim_wait_v1(self.0, after, &mut now) },
+                1,
+                "the run ended"
+            );
             after = now;
         }
     }
@@ -115,7 +138,12 @@ impl Session {
         assert!(count >= 0, "reading rows of kind {kind}");
         let all: Vec<u8> = rows.iter().flat_map(|word| word.to_le_bytes()).collect();
         for row in all.chunks_exact(bytes).take(count as usize) {
-            println!("{}", row.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+            println!(
+                "{}",
+                row.iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+            );
         }
     }
 }
@@ -140,15 +168,14 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let nanoseconds = |text: &str| (text.parse::<f64>().expect("SECONDS") * 1e9) as u64;
-    let config = |robot: &str, scene: &str, slots: Value| {
-        json!({"robot": robot, "scene": scene, "slots": slots, "pace": "maximum"})
-    };
+    let config = |robot: &str, scene: &str, slots: Value| json!({"robot": robot, "scene": scene, "slots": slots, "pace": "maximum"});
     let (session, commands, _files) = match words[..] {
         ["bench", image, scene, events] => {
             let mut config = config("roborock_s50", scene, json!({"mcu": {"image": image}}));
             config["signal_interval_ms"] = json!(20);
             let events = record(&mut config, "events_descriptor", events);
-            let button = |id: &str, hold: u64| json!({"input": {"button": {"id": id, "hold_ms": hold}}});
+            let button =
+                |id: &str, hold: u64| json!({"input": {"button": {"id": id, "hold_ms": hold}}});
             let step = |ns: u64| json!({"step": ns});
             let commands = vec![
                 json!("start"),
@@ -181,8 +208,16 @@ fn main() {
             (Session::open(&config), commands, files)
         }
         ["board", ap, mcu, scene, seconds, events, telemetry] => {
-            let kind = if mcu.ends_with(".bin") { "image" } else { "register_library" };
-            let mut config = config("roborock_s50", scene, json!({"ap": {"register_library": ap}, "mcu": {kind: mcu}}));
+            let kind = if mcu.ends_with(".bin") {
+                "image"
+            } else {
+                "register_library"
+            };
+            let mut config = config(
+                "roborock_s50",
+                scene,
+                json!({"ap": {"register_library": ap}, "mcu": {kind: mcu}}),
+            );
             config["end_ns"] = json!(nanoseconds(seconds));
             // With power, so that more is compared.
             config["record_power"] = json!(true);

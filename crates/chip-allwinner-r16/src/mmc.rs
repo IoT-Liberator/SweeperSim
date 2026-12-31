@@ -135,7 +135,13 @@ impl Card {
         ext_csd[241] = 10;
         ext_csd[248] = 10;
         ext_csd[504] = 1;
-        Self { disk, state: State::Idle, rca: 0, ext_csd, bus_test: Vec::new() }
+        Self {
+            disk,
+            state: State::Idle,
+            rca: 0,
+            ext_csd,
+            bus_test: Vec::new(),
+        }
     }
 
     fn status(&self) -> u32 {
@@ -220,7 +226,11 @@ impl Card {
                 (Response::None, None)
             }
             (6, Transfer) => {
-                let (access, at, value) = (argument >> 24 & 3, (argument >> 16 & 0xff) as usize, (argument >> 8) as u8);
+                let (access, at, value) = (
+                    argument >> 24 & 3,
+                    (argument >> 16 & 0xff) as usize,
+                    (argument >> 8) as u8,
+                );
                 if at < 192 {
                     match access {
                         1 => self.ext_csd[at] |= value,
@@ -327,7 +337,8 @@ impl Mmc {
 
     /// Level of the controller's interrupt line.
     pub fn irq(&self) -> bool {
-        let controller = self.stored(GCTRL) & INTERRUPT_ENABLE != 0 && self.rintr & self.stored(IMASK) != 0;
+        let controller =
+            self.stored(GCTRL) & INTERRUPT_ENABLE != 0 && self.rintr & self.stored(IMASK) != 0;
         controller || self.idst & self.stored(IDIE) != 0
     }
 
@@ -403,17 +414,24 @@ impl Mmc {
         }
         let length = self.stored(BCNTR) as usize;
         let block = self.stored(BLKSZ) as usize;
-        let Some(data) = data.filter(|_| length != 0 && block != 0 && length <= MAX_TRANSFER) else {
+        let Some(data) = data.filter(|_| length != 0 && block != 0 && length <= MAX_TRANSFER)
+        else {
             self.rintr |= DATA_TIMEOUT;
             return;
         };
         let write = command & WRITE != 0;
         let auto_stop = command & AUTO_STOP != 0;
-        let by_fifo = self.stored(GCTRL) & (ACCESS_BY_AHB) != 0 || self.stored(GCTRL) & DMA_ENABLE == 0;
+        let by_fifo =
+            self.stored(GCTRL) & (ACCESS_BY_AHB) != 0 || self.stored(GCTRL) & DMA_ENABLE == 0;
         self.fifo.clear();
         if by_fifo {
             if write {
-                self.collect = Some(Collect { data, length, bytes: Vec::with_capacity(length), auto_stop });
+                self.collect = Some(Collect {
+                    data,
+                    length,
+                    bytes: Vec::with_capacity(length),
+                    auto_stop,
+                });
                 return;
             }
             let mut bytes = vec![0; length];
@@ -439,13 +457,18 @@ impl Mmc {
     }
 
     fn push(&mut self, value: u32) {
-        let Some(collect) = self.collect.as_mut() else { return };
+        let Some(collect) = self.collect.as_mut() else {
+            return;
+        };
         collect.bytes.extend_from_slice(&value.to_le_bytes());
         if collect.bytes.len() < collect.length {
             return;
         }
         let collect = self.collect.take().expect("just used");
-        if self.card.write(&collect.data, &collect.bytes[..collect.length]) {
+        if self
+            .card
+            .write(&collect.data, &collect.bytes[..collect.length])
+        {
             self.finish(collect.length, collect.auto_stop);
         } else {
             self.rintr |= DATA_TIMEOUT;
@@ -454,7 +477,11 @@ impl Mmc {
 
     /// The descriptor list: `(address, length)` of each buffer. Ownership
     /// goes back to the driver.
-    fn descriptors(&mut self, length: usize, memory: &mut dyn GuestMemory) -> Option<Vec<(u32, usize)>> {
+    fn descriptors(
+        &mut self,
+        length: usize,
+        memory: &mut dyn GuestMemory,
+    ) -> Option<Vec<(u32, usize)>> {
         let mut at = self.stored(DLBA);
         let mut buffers = Vec::new();
         let mut covered = 0;
@@ -463,7 +490,9 @@ impl Mmc {
             if !memory.read(at, &mut raw) {
                 return None;
             }
-            let word = |i: usize| u32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().expect("four bytes"));
+            let word = |i: usize| {
+                u32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().expect("four bytes"))
+            };
             let (config, size, buffer, next) = (word(0), word(1) as usize, word(2), word(3));
             if config & DESCRIPTOR_OWNED == 0 {
                 self.idst |= IDMA_UNAVAILABLE;
@@ -495,7 +524,13 @@ impl Mmc {
         (covered == length).then_some(buffers)
     }
 
-    fn dma(&mut self, data: &Data, write: bool, length: usize, memory: &mut dyn GuestMemory) -> bool {
+    fn dma(
+        &mut self,
+        data: &Data,
+        write: bool,
+        length: usize,
+        memory: &mut dyn GuestMemory,
+    ) -> bool {
         let mut bytes = vec![0; length];
         let moved = (|| {
             let buffers = self.descriptors(length, memory)?;
@@ -505,7 +540,11 @@ impl Mmc {
             let mut done = 0;
             for (address, size) in buffers {
                 let part = &mut bytes[done..done + size];
-                let ok = if write { memory.read(address, part) } else { memory.write(address, part) };
+                let ok = if write {
+                    memory.read(address, part)
+                } else {
+                    memory.write(address, part)
+                };
                 ok.then_some(())?;
                 done += size;
             }

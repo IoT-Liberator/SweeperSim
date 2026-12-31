@@ -21,9 +21,15 @@ unsafe impl Send for Mapping {}
 unsafe impl Sync for Mapping {}
 
 fn local(name: &CStr) -> io::Result<Vec<u16>> {
-    let name = name.to_str().map_err(io::Error::other)?.trim_start_matches('/');
+    let name = name
+        .to_str()
+        .map_err(io::Error::other)?
+        .trim_start_matches('/');
     if name.is_empty() || name.contains(['/', '\\']) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid mapping name"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid mapping name",
+        ));
     }
     Ok(format!("Local\\{name}\0").encode_utf16().collect())
 }
@@ -39,14 +45,25 @@ impl Mapping {
 
     fn new_section(name: *const u16, len: usize) -> io::Result<Self> {
         if len == 0 || len > isize::MAX as usize {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid mapping size"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid mapping size",
+            ));
         }
         // SAFETY: `name` is null or NUL-terminated; the returned handle is checked, then owned
         // once.
         unsafe {
-            let raw = CreateFileMappingW(INVALID_HANDLE_VALUE, ptr::null(), PAGE_READWRITE,
-                ((len as u64) >> 32) as u32, len as u32, name);
-            if raw.is_null() { return Err(io::Error::last_os_error()); }
+            let raw = CreateFileMappingW(
+                INVALID_HANDLE_VALUE,
+                ptr::null(),
+                PAGE_READWRITE,
+                ((len as u64) >> 32) as u32,
+                len as u32,
+                name,
+            );
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
             let existed = GetLastError() == ERROR_ALREADY_EXISTS;
             let section = OwnedHandle::from_raw_handle(raw);
             if !name.is_null() && existed {
@@ -61,7 +78,9 @@ impl Mapping {
         // then owned once.
         unsafe {
             let raw = OpenFileMappingW(FILE_MAP_WRITE | FILE_MAP_READ, 0, local(name)?.as_ptr());
-            if raw.is_null() { return Err(io::Error::last_os_error()); }
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
             Self::map(OwnedHandle::from_raw_handle(raw), 0)
         }
     }
@@ -70,9 +89,21 @@ impl Mapping {
         // SAFETY: `section` is a live mapping object; the view is checked, and `info` is writable
         // for its size.
         unsafe {
-            let view = MapViewOfFile(section.as_raw_handle(), FILE_MAP_WRITE | FILE_MAP_READ, 0, 0, len);
-            if view.Value.is_null() { return Err(io::Error::last_os_error()); }
-            let mut map = Self { ptr: view.Value.cast(), len, _section: section };
+            let view = MapViewOfFile(
+                section.as_raw_handle(),
+                FILE_MAP_WRITE | FILE_MAP_READ,
+                0,
+                0,
+                len,
+            );
+            if view.Value.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let mut map = Self {
+                ptr: view.Value.cast(),
+                len,
+                _section: section,
+            };
             if len == 0 {
                 // Check the actual extent before examining any peer-supplied offsets.
                 let mut info = std::mem::zeroed::<MEMORY_BASIC_INFORMATION>();
@@ -85,20 +116,32 @@ impl Mapping {
         }
     }
 
-    pub fn as_ptr(&self) -> *mut u8 { self.ptr }
-    pub fn len(&self) -> usize { self.len }
-    pub fn is_empty(&self) -> bool { self.len == 0 }
+    pub fn as_ptr(&self) -> *mut u8 {
+        self.ptr
+    }
+    pub fn len(&self) -> usize {
+        self.len
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
 }
 
 impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: `ptr` is the view `map` made, unmapped only here.
-        unsafe { UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.ptr.cast() }); }
+        unsafe {
+            UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {
+                Value: self.ptr.cast(),
+            });
+        }
     }
 }
 
 // Windows has no separate unlink. Both peers retain a reference until drop.
-pub fn unlink(_: &CStr) -> io::Result<()> { Ok(()) }
+pub fn unlink(_: &CStr) -> io::Result<()> {
+    Ok(())
+}
 
 #[test]
 fn section_lives_until_last_view_closes() {
@@ -108,7 +151,9 @@ fn section_lives_until_last_view_closes() {
     let b = Mapping::open(&name).unwrap();
     assert_eq!(b.len(), 8192);
     // SAFETY: byte 5000 is inside the 8192-byte view `a`.
-    unsafe { a.as_ptr().add(5000).write(42); }
+    unsafe {
+        a.as_ptr().add(5000).write(42);
+    }
     drop(a);
     // SAFETY: byte 5000 is inside the view `b`, which keeps the section.
     assert_eq!(unsafe { b.as_ptr().add(5000).read() }, 42);

@@ -2,10 +2,10 @@
 //! Unilateral, rate-dependent contact on a mobile sack or a fixed padded
 //! frame. The indentation field lives in material coordinates. Geometry,
 //! sensor rays and the display read the same field. See docs/physics-models.md.
-use sweepersim_error::{Context, Error};
 use crate::physics::dynamics::DT;
 use rapier3d_f64::{parry::shape::SupportMap, prelude::*};
 use std::{f64::consts::TAU, path::Path, sync::Arc};
+use sweepersim_error::{Context, Error};
 
 const WEIGHT: f64 = 9.80665;
 pub const MAX_TRIANGLES: usize = 32768;
@@ -48,7 +48,10 @@ pub fn load(path: &Path) -> Result<Vec<Spec>, Error> {
         .and_then(|f| f.take(MAX_FILE + 1).read_to_string(&mut xml))
         .context(format!("soft {}: <soft>", path.display()))?;
     if xml.len() as u64 > MAX_FILE {
-        return Err(Error::damaged(format!("soft {}: <soft> exceeds {MAX_FILE} bytes", path.display())));
+        return Err(Error::damaged(format!(
+            "soft {}: <soft> exceeds {MAX_FILE} bytes",
+            path.display()
+        )));
     }
     parse(&xml).context(format!("soft {}", path.display()))
 }
@@ -65,13 +68,23 @@ pub fn parse(xml: &str) -> Result<Vec<Spec>, Error> {
         let kind = n.tag_name().name();
         let label = format!("<{kind}> #{}", bodies.len() + 1);
         let spec = parse_body(n).context(&label)?;
-        total += if spec.kind() == 1 { SACK_FACES } else { BOX_FACES };
+        total += if spec.kind() == 1 {
+            SACK_FACES
+        } else {
+            BOX_FACES
+        };
         if total > MAX_TRIANGLES {
-            return Err(Error::damaged(format!("{label}: <soft> exceeds {MAX_TRIANGLES} surface triangles")));
+            return Err(Error::damaged(format!(
+                "{label}: <soft> exceeds {MAX_TRIANGLES} surface triangles"
+            )));
         }
         for (i, other) in bodies.iter().enumerate() {
             if spec.penetrates(&other.pose, other) {
-                return Err(Error::damaged(format!("{label} overlaps <{}> #{}", other.element(), i + 1)));
+                return Err(Error::damaged(format!(
+                    "{label} overlaps <{}> #{}",
+                    other.element(),
+                    i + 1
+                )));
             }
         }
         bodies.push(spec);
@@ -125,7 +138,10 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, Error> {
     // Unlike dimensions and material parameters, poses are signed.
     let center = triple("center", -1000., 1000.)?;
     let half = triple("size", 0.05, 5.)? * 0.5;
-    let pose = Pose::from_parts(center, Rotation::from_rotation_z(number("yaw", 0., -TAU, TAU)?));
+    let pose = Pose::from_parts(
+        center,
+        Rotation::from_rotation_z(number("yaw", 0., -TAU, TAU)?),
+    );
     let sink = if sack {
         number("sink", 0.036, 0.01, 0.15)?
     } else {
@@ -137,7 +153,9 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, Error> {
     let material = if sack {
         let cut = number("floor", 0., -1000., 1000.)? - center.z;
         if cut < -half.z || half.z - cut < 0.01 {
-            return Err(Error::damaged("floor must intersect the ellipsoid and leave at least 0.01 m below its top"));
+            return Err(Error::damaged(
+                "floor must intersect the ellipsoid and leave at least 0.01 m below its top",
+            ));
         }
         Material::Sack {
             cut,
@@ -149,7 +167,9 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, Error> {
     } else {
         let thickness = number("thickness", 0.022, 0.002, 0.2)?;
         if thickness >= half.min_element() || sink >= thickness {
-            return Err(Error::damaged("require sink < thickness < smallest half size"));
+            return Err(Error::damaged(
+                "require sink < thickness < smallest half size",
+            ));
         }
         Material::Foam { thickness }
     };
@@ -170,7 +190,10 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, Error> {
 
 // Build both shapes while a failure can still identify the input element.
 // They remain in material coordinates as the body moves or the world resets.
-fn collision_shapes(h: Vector, material: Material) -> Result<(SharedShape, SharedShape, Vector), Error> {
+fn collision_shapes(
+    h: Vector,
+    material: Material,
+) -> Result<(SharedShape, SharedShape, Vector), Error> {
     match material {
         Material::Foam { thickness: t } => Ok((
             SharedShape::cuboid(h.x, h.y, h.z),
@@ -179,7 +202,8 @@ fn collision_shapes(h: Vector, material: Material) -> Result<(SharedShape, Share
         )),
         Material::Sack { cut, .. } => {
             let points: Vec<_> = mesh_for(h, material).0.iter().map(|n| n.rest).collect();
-            let envelope = SharedShape::convex_hull(&points).ok_or_else(|| Error::damaged("size and floor give a degenerate sack envelope"))?;
+            let envelope = SharedShape::convex_hull(&points)
+                .ok_or_else(|| Error::damaged("size and floor give a degenerate sack envelope"))?;
             // Unmeasured packed plug defaults: top at 55% of remaining height,
             // radius 52% of the foot with a 10% minimum reference for a ball.
             let top = h.z * 0.55 + cut * 0.45;
@@ -194,7 +218,8 @@ fn collision_shapes(h: Vector, material: Material) -> Result<(SharedShape, Share
                     plug.push(Vector::new(r * c, r * s, end));
                 }
             }
-            let core = SharedShape::convex_hull(&plug).ok_or_else(|| Error::damaged("size and floor give a degenerate packed plug"))?;
+            let core = SharedShape::convex_hull(&plug)
+                .ok_or_else(|| Error::damaged("size and floor give a degenerate packed plug"))?;
             Ok((envelope, core, Vector::Z * (bottom + z)))
         }
     }
@@ -211,7 +236,9 @@ struct Interior<'a>(&'a Spec);
 
 impl SupportMap for Interior<'_> {
     fn local_support_point(&self, dir: Vector) -> Vector {
-        self.0.local_support_point(dir).lerp(self.0.interior(), 1e-8)
+        self.0
+            .local_support_point(dir)
+            .lerp(self.0.interior(), 1e-8)
     }
 }
 
@@ -235,7 +262,9 @@ impl Spec {
         let query = Interior(self);
         // Parallel faces with a tiny gap can stall the iterative simplex
         // test. Use their exact support planes first, including the floor.
-        let separate = |d: Vector| query.local_support_point(d).dot(d) <= other.support_point(&relative, -d).dot(d);
+        let separate = |d: Vector| {
+            query.local_support_point(d).dot(d) <= other.support_point(&relative, -d).dot(d)
+        };
         for axis in [
             Vector::Z,
             Vector::X,
@@ -247,20 +276,30 @@ impl Spec {
                 return false;
             }
         }
-        rapier3d_f64::parry::query::details::intersection_test_support_map_support_map(&relative, &query, other)
+        rapier3d_f64::parry::query::details::intersection_test_support_map_support_map(
+            &relative, &query, other,
+        )
     }
 
     pub fn check_mesh(&self, scene: &crate::scene::mesh::MeshScene) -> Result<(), Error> {
         let bounds = Cuboid::new(self.half).compute_aabb(&self.pose);
         for (layer, shape) in scene.layers() {
-            let triangles = shape.as_trimesh().ok_or_else(|| Error::damaged("expected a triangle layer"))?;
+            let triangles = shape
+                .as_trimesh()
+                .ok_or_else(|| Error::damaged("expected a triangle layer"))?;
             for (i, face) in triangles.triangles().enumerate() {
-                if bounds.intersects(&face.compute_local_aabb()) && self.penetrates(&Pose::IDENTITY, &face) {
-                    return Err(Error::damaged(format!("overlaps mesh {layer:?} triangle {i}")));
+                if bounds.intersects(&face.compute_local_aabb())
+                    && self.penetrates(&Pose::IDENTITY, &face)
+                {
+                    return Err(Error::damaged(format!(
+                        "overlaps mesh {layer:?} triangle {i}"
+                    )));
                 }
             }
             if inside_solid(triangles, self.pose * self.interior())? {
-                return Err(Error::damaged(format!("overlaps a closed solid in mesh {layer:?}")));
+                return Err(Error::damaged(format!(
+                    "overlaps a closed solid in mesh {layer:?}"
+                )));
             }
         }
         Ok(())
@@ -279,7 +318,9 @@ fn inside_solid(mesh: &TriMesh, point: Vector) -> Result<bool, Error> {
     grouped
         .set_flags(mesh.flags() | TriMeshFlags::CONNECTED_COMPONENTS)
         .map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
-    let components = grouped.connected_components().ok_or_else(|| Error::damaged("cannot group mesh triangles"))?;
+    let components = grouped
+        .connected_components()
+        .ok_or_else(|| Error::damaged("cannot group mesh triangles"))?;
     for range in components.ranges.windows(2) {
         let faces = &components.grouped_faces[range[0]..range[1]];
         let mut angle = 0.;
@@ -356,7 +397,9 @@ impl Spec {
     /// relative to the original envelope, set is the local permanent flow.
     pub fn elastic(&self, depth: f64, set: f64, nz: f64) -> (f64, f64) {
         let (scale, cubic) = match self.material {
-            Material::Sack { rim_sink, retained, .. } => {
+            Material::Sack {
+                rim_sink, retained, ..
+            } => {
                 let sink = self.sink + (rim_sink - self.sink) * nz.min(0.).powi(2);
                 // Unmeasured cubic fraction at the reference load.
                 (sink * (1. - retained), 0.42)
@@ -409,7 +452,9 @@ pub struct Skin {
 
 impl Skin {
     pub fn triangles(&self) -> impl Iterator<Item = [Vector; 3]> + '_ {
-        self.faces.iter().map(|f| f.map(|i| self.pose * self.vertices[i]))
+        self.faces
+            .iter()
+            .map(|f| f.map(|i| self.pose * self.vertices[i]))
     }
 
     pub fn ray(&self, at: Vector, dir: Vector, max: f64) -> Option<f64> {
@@ -418,10 +463,20 @@ impl Skin {
 
     /// The cloth and the scanner are sampled at the same instant, even
     /// between two 400 Hz states. These bodies translate without rolling.
-    pub fn ray_between(&self, before: &Skin, u: f64, at: Vector, dir: Vector, max: f64) -> Option<f64> {
+    pub fn ray_between(
+        &self,
+        before: &Skin,
+        u: f64,
+        at: Vector,
+        dir: Vector,
+        max: f64,
+    ) -> Option<f64> {
         let mut pose = self.pose;
         pose.translation = before.pose.translation.lerp(pose.translation, u);
-        let ray = Ray::new(pose.inverse_transform_point(at), pose.rotation.inverse() * dir);
+        let ray = Ray::new(
+            pose.inverse_transform_point(at),
+            pose.rotation.inverse() * dir,
+        );
         Cuboid::new(self.half).cast_local_ray(&ray, max, true)?;
         let mut nearest = None;
         let moving = !Arc::ptr_eq(&before.vertices, &self.vertices) && u < 1.;
@@ -433,7 +488,9 @@ impl Skin {
                     self.vertices[i]
                 }
             });
-            if let Some(t) = Triangle::new(a, b, c).cast_local_ray(&ray, nearest.unwrap_or(max), false) {
+            if let Some(t) =
+                Triangle::new(a, b, c).cast_local_ray(&ray, nearest.unwrap_or(max), false)
+            {
                 nearest = Some(t);
             }
         }
@@ -550,7 +607,8 @@ fn mesh_for(h: Vector, material: Material) -> (Vec<Node>, Vec<[usize; 3]>) {
                             }));
                             if i > 0 && j > 0 {
                                 let k = grid.len() - 1;
-                                let [a, b, c, d] = [k - cols - 2, k - cols - 1, k, k - 1].map(|l| grid[l]);
+                                let [a, b, c, d] =
+                                    [k - cols - 2, k - cols - 1, k, k - 1].map(|l| grid[l]);
                                 if side == 0 {
                                     faces.extend([[b, a, c], [c, a, d]]);
                                 } else {
@@ -626,7 +684,12 @@ impl Furnishing {
     /// Resolve cloth samples between the load-bearing patches. A
     /// massless fold drapes over the links without adding another spring
     /// or contributing permanent flow. Its displacement relaxes normally.
-    pub fn drape(&mut self, shape: &dyn rapier3d_f64::parry::shape::Shape, part: &Pose, keep: impl Fn(Vector) -> bool) {
+    pub fn drape(
+        &mut self,
+        shape: &dyn rapier3d_f64::parry::shape::Shape,
+        part: &Pose,
+        keep: impl Fn(Vector) -> bool,
+    ) {
         let local = self.skin.pose.inv_mul(part);
         let bounds = shape.compute_aabb(&local);
         let limit = self.spec.limit();

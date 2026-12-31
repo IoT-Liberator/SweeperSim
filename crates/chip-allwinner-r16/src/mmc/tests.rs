@@ -15,10 +15,14 @@ impl Memory {
 
 impl GuestMemory for Memory {
     fn read(&mut self, address: u32, into: &mut [u8]) -> bool {
-        self.span(address, into.len()).map(|r| into.copy_from_slice(&self.0[r])).is_some()
+        self.span(address, into.len())
+            .map(|r| into.copy_from_slice(&self.0[r]))
+            .is_some()
     }
     fn write(&mut self, address: u32, from: &[u8]) -> bool {
-        self.span(address, from.len()).map(|r| self.0[r].copy_from_slice(from)).is_some()
+        self.span(address, from.len())
+            .map(|r| self.0[r].copy_from_slice(from))
+            .is_some()
     }
 }
 
@@ -35,9 +39,18 @@ impl Bench {
     /// A card of 64 sectors; sector n holds the byte n.
     fn new() -> Self {
         let dir = TempDir::new();
-        let image = dir.file("card", &(0..64 * SECTOR).map(|i| (i / SECTOR) as u8).collect::<Vec<_>>());
+        let image = dir.file(
+            "card",
+            &(0..64 * SECTOR)
+                .map(|i| (i / SECTOR) as u8)
+                .collect::<Vec<_>>(),
+        );
         let mmc = Mmc::new(Disk::open(&image, true).unwrap());
-        Self { mmc, memory: Memory(vec![0; 1 << 17]), _dir: dir }
+        Self {
+            mmc,
+            memory: Memory(vec![0; 1 << 17]),
+            _dir: dir,
+        }
     }
 
     fn set(&mut self, offset: u32, value: u32) {
@@ -59,8 +72,16 @@ impl Bench {
     /// Identify and select the card, as a driver's probe does.
     fn select(&mut self) {
         self.command(0, 0, 0);
-        assert_ne!(self.command(8, 0x1aa, RESPONSE) & RESPONSE_TIMEOUT, 0, "no SD card");
-        assert_ne!(self.command(55, 0, RESPONSE) & RESPONSE_TIMEOUT, 0, "no SD card");
+        assert_ne!(
+            self.command(8, 0x1aa, RESPONSE) & RESPONSE_TIMEOUT,
+            0,
+            "no SD card"
+        );
+        assert_ne!(
+            self.command(55, 0, RESPONSE) & RESPONSE_TIMEOUT,
+            0,
+            "no SD card"
+        );
         assert_eq!(self.command(1, 0x40ff_8000, RESPONSE) & RESPONSE_TIMEOUT, 0);
         assert_eq!(self.get(RESP0), 0xc0ff_8080);
         self.command(2, 0, RESPONSE | LONG_RESPONSE);
@@ -74,13 +95,26 @@ impl Bench {
     }
 
     /// One data command through a chain of descriptors, each `piece` bytes.
-    fn transfer(&mut self, index: u32, argument: u32, length: usize, piece: usize, write: bool) -> u32 {
+    fn transfer(
+        &mut self,
+        index: u32,
+        argument: u32,
+        length: usize,
+        piece: usize,
+        write: bool,
+    ) -> u32 {
         let table = RAM + 0x100;
         let pieces = length.div_ceil(piece);
         for i in 0..pieces {
             let last = i + 1 == pieces;
-            let config = DESCRIPTOR_OWNED | DESCRIPTOR_CHAINED | if last { DESCRIPTOR_LAST } else { 1 << 1 };
-            let words = [config, piece.min(length - i * piece) as u32, BUFFER + (i * piece) as u32, table + 16 * (i as u32 + 1)];
+            let config =
+                DESCRIPTOR_OWNED | DESCRIPTOR_CHAINED | if last { DESCRIPTOR_LAST } else { 1 << 1 };
+            let words = [
+                config,
+                piece.min(length - i * piece) as u32,
+                BUFFER + (i * piece) as u32,
+                table + 16 * (i as u32 + 1),
+            ];
             let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
             assert!(self.memory.write(table + 16 * i as u32, &bytes));
         }
@@ -90,7 +124,11 @@ impl Bench {
         self.set(DLBA, table);
         self.set(DMAC, 1 << 7 | 1 << 1);
         self.set(IDST, !0);
-        self.command(index, argument, RESPONSE | DATA_EXPECTED | if write { WRITE } else { 0 } | AUTO_STOP)
+        self.command(
+            index,
+            argument,
+            RESPONSE | DATA_EXPECTED | if write { WRITE } else { 0 } | AUTO_STOP,
+        )
     }
 }
 
@@ -114,14 +152,24 @@ fn blocks_move_by_dma_through_several_descriptors_and_raise_the_interrupt() {
     b.select();
     b.set(IMASK, DATA_OVER | AUTO_COMMAND_DONE);
     let status = b.transfer(18, 3, 4 * SECTOR, 700, false);
-    assert_eq!(status & (DATA_OVER | AUTO_COMMAND_DONE | DATA_TIMEOUT), DATA_OVER | AUTO_COMMAND_DONE);
+    assert_eq!(
+        status & (DATA_OVER | AUTO_COMMAND_DONE | DATA_TIMEOUT),
+        DATA_OVER | AUTO_COMMAND_DONE
+    );
     assert!(b.mmc.irq());
-    assert_eq!(b.get(IDST) & (IDMA_RECEIVE | IDMA_NORMAL), IDMA_RECEIVE | IDMA_NORMAL);
+    assert_eq!(
+        b.get(IDST) & (IDMA_RECEIVE | IDMA_NORMAL),
+        IDMA_RECEIVE | IDMA_NORMAL
+    );
     assert_ne!(b.get(GCTRL) & MEMORY_ACCESS_DONE, 0);
     let at = (BUFFER - RAM) as usize;
     let firsts: Vec<u8> = (0..4).map(|i| b.memory.0[at + i * SECTOR]).collect();
     assert_eq!(firsts, [3, 4, 5, 6]);
-    assert_eq!(b.memory.0[0x100 + 3] & 0x80, 0, "the descriptor went back to the driver");
+    assert_eq!(
+        b.memory.0[0x100 + 3] & 0x80,
+        0,
+        "the descriptor went back to the driver"
+    );
     b.set(RINTR, !0);
     assert!(!b.mmc.irq());
 
@@ -152,7 +200,10 @@ fn boot_partitions_read_as_zeros_and_keep_nothing() {
 fn an_access_past_the_card_or_outside_ram_is_an_error_not_a_crash() {
     let mut b = Bench::new();
     b.select();
-    assert_ne!(b.transfer(18, 63, 4 * SECTOR, 4 * SECTOR, false) & DATA_TIMEOUT, 0);
+    assert_ne!(
+        b.transfer(18, 63, 4 * SECTOR, 4 * SECTOR, false) & DATA_TIMEOUT,
+        0
+    );
     b.set(DLBA, 0x10);
     b.set(BCNTR, 512);
     assert_ne!(b.command(17, 0, RESPONSE | DATA_EXPECTED) & DATA_TIMEOUT, 0);

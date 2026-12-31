@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the Linux half tells the host: maps, progress, console and totals.
 
-use sweepersim_error::{Context, Error};
 use super::*;
+use sweepersim_error::{Context, Error};
 
 impl LinuxHalf {
     /// The OEM application's shared map `name` (`GridMap`, `SharedMapInfo`,
@@ -18,13 +18,17 @@ impl LinuxHalf {
             Ok(bytes) => return Ok(bytes),
             Err(miss) => miss,
         };
-        GuestMaps::refresh(&mut self.maps, ram).and_then(|maps| maps.read(ram, name)).ok_or(miss)
+        GuestMaps::refresh(&mut self.maps, ram)
+            .and_then(|maps| maps.read(ram, name))
+            .ok_or(miss)
     }
 
     /// Reports the robot's map when a period of [`RobotMap`] has ended.
     pub(super) fn publish_robot_map(&mut self, out: &mut Listener) -> Result<(), Error> {
         // A firmware library has no guest memory to read.
-        if self.chip.registers().is_empty() { return Ok(()); }
+        if self.chip.registers().is_empty() {
+            return Ok(());
+        }
         let now = self.ticks();
         let Some(map) = self.robot_map.as_mut().filter(|map| now >= map.next) else {
             return Ok(());
@@ -38,8 +42,13 @@ impl LinuxHalf {
                 Ok(info) => Ok((grid, info)),
             },
         };
-        self.tell(out, Report::MapRead(Box::new(MapRead::of(tick::ns(AP_CLOCK.tick(now)), &read))))?;
-        let Some(map) = self.robot_map.as_mut() else { return Ok(()) };
+        self.tell(
+            out,
+            Report::MapRead(Box::new(MapRead::of(tick::ns(AP_CLOCK.tick(now)), &read))),
+        )?;
+        let Some(map) = self.robot_map.as_mut() else {
+            return Ok(());
+        };
         for line in map.lines(now as f64 / HZ as f64, read) {
             self.tell(out, Report::RobotMap(line))?;
         }
@@ -73,33 +82,51 @@ impl LinuxHalf {
                 (Ok(walked), table) => {
                     let check = match table {
                         None => "",
-                        Some(r) if (r.bytes, r.inode, &r.frames) == (walked.bytes, walked.inode, &walked.frames) => {
+                        Some(r)
+                            if (r.bytes, r.inode, &r.frames)
+                                == (walked.bytes, walked.inode, &walked.frames) =>
+                        {
                             "=table"
                         }
                         Some(_) => "!=table",
                     };
                     let resident = walked.resident();
-                    (walked.inode, format!("walk{check}:{resident}/{}", walked.frames.len()))
+                    (
+                        walked.inode,
+                        format!("walk{check}:{resident}/{}", walked.frames.len()),
+                    )
                 }
                 (Err(miss), Some(r)) => (r.inode, format!("table:walk-{}", miss.word())),
                 (Err(miss), None) => (0, format!("walk-{}", miss.word())),
             };
             let Some(bytes) = bytes else {
-                files.push(MapFile { name, found: None, source, dumped: None });
+                files.push(MapFile {
+                    name,
+                    found: None,
+                    source,
+                    dumped: None,
+                });
                 continue;
             };
             // A hash, so that two logs show whether two runs saw the same map.
             let hash = crate::encoding::fnv1a64(&bytes);
             let file = dir.join(format!("{name}-{:07.1}.bin", at));
             std::fs::write(&file, &bytes).context(file.display())?;
-            files.push(MapFile { name, found: Some((bytes.len(), inode, hash)), source, dumped: Some(file) });
+            files.push(MapFile {
+                name,
+                found: Some((bytes.len(), inode, hash)),
+                source,
+                dumped: Some(file),
+            });
         }
         // The guest's own account at this exact virtual instant, as in `CORE`,
         // so that runs with and without the helper can be compared.
         let maps = Maps {
             at,
             files,
-            busy_s: self.count(self.points.executed) as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
+            busy_s: self.count(self.points.executed) as f64 * QUANTUM as f64
+                / self.slice_bytes as f64
+                / HZ as f64,
             idle_s: self.count(self.points.idle) as f64 / HZ as f64,
             host_us: started.elapsed().as_micros(),
         };
@@ -107,7 +134,10 @@ impl LinuxHalf {
     }
 
     pub(super) fn tail_has(&mut self, marker: &[u8]) -> bool {
-        self.tail.make_contiguous().windows(marker.len()).any(|window| window == marker)
+        self.tail
+            .make_contiguous()
+            .windows(marker.len())
+            .any(|window| window == marker)
     }
 
     pub(super) fn progress(&mut self, out: &mut Listener) -> Result<(), Error> {
@@ -126,7 +156,9 @@ impl LinuxHalf {
             sync_peak_us: self.link.sync_peak_us,
             idle_s: self.count(self.points.idle) as f64 / HZ as f64,
             // Virtual seconds the guest CPU would need for the code it ran.
-            busy_s: self.count(self.points.executed) as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
+            busy_s: self.count(self.points.executed) as f64 * QUANTUM as f64
+                / self.slice_bytes as f64
+                / HZ as f64,
             // Host seconds waiting on the worker, and the worker's own share.
             quanta: cost.quanta,
             wait_s: cost.wait.as_secs_f64(),
@@ -178,7 +210,11 @@ impl LinuxHalf {
             if milestone_line(line) {
                 self.tell(out, Report::Milestone(line.to_owned()))?;
             }
-            if self.press_at.is_some() && line == "APP_DONE" && !self.services && self.stop.is_none() {
+            if self.press_at.is_some()
+                && line == "APP_DONE"
+                && !self.services
+                && self.stop.is_none()
+            {
                 self.services = true;
                 let at = self.seconds_now();
                 self.tell(out, Report::ServicesUp { at })?;
@@ -224,7 +260,9 @@ impl LinuxHalf {
         };
         let clocks = Clocks {
             realtime: self.realtime,
-            epochs: link.last.map(|_| (link.ap_epoch, link.mcu_epoch, link.mcu_ticks)),
+            epochs: link
+                .last
+                .map(|_| (link.ap_epoch, link.mcu_epoch, link.mcu_ticks)),
             sync_gap_us: link.sync_gap_us,
             sync_peak_us: link.sync_peak_us,
             sleep_gap_peak_us: self.sleep_gap_peak_us,

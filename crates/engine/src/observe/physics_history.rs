@@ -83,7 +83,10 @@ struct Slot {
 
 impl Slot {
     const fn new() -> Self {
-        Self { stamp: AtomicU64::new(0), data: [const { AtomicU64::new(0) }; WORDS] }
+        Self {
+            stamp: AtomicU64::new(0),
+            data: [const { AtomicU64::new(0) }; WORDS],
+        }
     }
 
     // One writer at a time, via History::publish. As in true_pose.rs, the
@@ -159,7 +162,15 @@ impl<const N: usize> History<N> {
 
     fn claim(&self, generation: u64) -> bool {
         generation & 1 == 0
-            && self.generation.compare_exchange(generation, generation + 1, Ordering::Acquire, Ordering::Relaxed).is_ok()
+            && self
+                .generation
+                .compare_exchange(
+                    generation,
+                    generation + 1,
+                    Ordering::Acquire,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
     }
 
     /// A collision can only be between overlapping workers, never a reader.
@@ -187,7 +198,8 @@ impl<const N: usize> History<N> {
                 self.publisher.store(row.run, Ordering::Release);
             }
         }
-        self.generation.store(generation.wrapping_add(2), Ordering::Release);
+        self.generation
+            .store(generation.wrapping_add(2), Ordering::Release);
     }
 
     /// Returns (rows copied, oldest rows lost since the supplied cursor).
@@ -208,12 +220,17 @@ impl<const N: usize> History<N> {
             (end, 0)
         } else {
             let next = if run == owner { after + 1 } else { 1 };
-            let oldest = self.first.load(Ordering::Relaxed).max(end.saturating_sub(N as u64 - 1));
+            let oldest = self
+                .first
+                .load(Ordering::Relaxed)
+                .max(end.saturating_sub(N as u64 - 1));
             (oldest.max(next), oldest.saturating_sub(next))
         };
         let mut count = 0;
         for sequence in (start..=end).take(capacity) {
-            let Some(row) = self.slots[sequence as usize % N].read() else { break };
+            let Some(row) = self.slots[sequence as usize % N].read() else {
+                break;
+            };
             if row.run != owner || row.sequence != sequence {
                 break;
             }

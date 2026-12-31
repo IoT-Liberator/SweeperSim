@@ -83,7 +83,10 @@ fn newest_run_wins_and_a_busy_writer_never_blocks_a_new_one() {
     // A run change in the middle invalidates the whole batch.
     assert_eq!(h.read(2, 1, 4, |_, _| h.begin(3)), (0, 0));
     h.publish(sample(3, 1));
-    assert!(!h.claim(stale), "a stale writer could still claim the ring after the first row");
+    assert!(
+        !h.claim(stale),
+        "a stale writer could still claim the ring after the first row"
+    );
     h.publish(sample(3, 2));
     h.publish(sample(3, 3));
     assert_eq!(drain(&h, 3, 0, 4), (vec![1, 2, 3], 0));

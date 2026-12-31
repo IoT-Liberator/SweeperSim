@@ -2,7 +2,7 @@
 //! What the owner thread publishes of a session and its handle reads: the
 //! status, the events, the run's measured speed and how a run ends.
 
-use super::{pulse::Pulse, store::EventStore, handle::initial_observation};
+use super::{handle::initial_observation, pulse::Pulse, store::EventStore};
 use crate::messages::Message;
 use crate::robot_classes::Happening;
 use crate::session::*;
@@ -29,7 +29,9 @@ pub(crate) struct Metrics {
 
 impl Metrics {
     pub(super) fn active_ns(&self) -> u64 {
-        let running = self.running_since.map_or(Duration::ZERO, |since| since.elapsed());
+        let running = self
+            .running_since
+            .map_or(Duration::ZERO, |since| since.elapsed());
         (self.active + running).as_nanos() as u64
     }
 
@@ -180,8 +182,20 @@ impl Shared {
         self.pulse.beat();
     }
 
-    pub(crate) fn emit(&self, time: VirtualTime, timing: StampTiming, local: Option<LocalTicks>, event: Event) {
-        self.emit_told(Happening { time, timing, local, slot: None, event });
+    pub(crate) fn emit(
+        &self,
+        time: VirtualTime,
+        timing: StampTiming,
+        local: Option<LocalTicks>,
+        event: Event,
+    ) {
+        self.emit_told(Happening {
+            time,
+            timing,
+            local,
+            slot: None,
+            event,
+        });
     }
 
     /// [`emit`](Self::emit), as a robot told it.
@@ -200,7 +214,12 @@ impl Shared {
         status.clock = clock.clone();
         status.metrics.sample(clock.committed.0);
         drop(status);
-        self.emit(clock.committed, StampTiming::Exact, None, Event::State(SessionState::Paused));
+        self.emit(
+            clock.committed,
+            StampTiming::Exact,
+            None,
+            Event::State(SessionState::Paused),
+        );
         self.changed.notify_all();
         self.pulse.beat();
     }
@@ -237,7 +256,9 @@ impl Shared {
         if matches!(state, SessionState::Stopped | SessionState::Failed) {
             for outcome in status.injections.values_mut() {
                 if *outcome == InjectionStatus::Pending {
-                    *outcome = InjectionStatus::Cancelled { at: report.clock.committed };
+                    *outcome = InjectionStatus::Cancelled {
+                        at: report.clock.committed,
+                    };
                 }
             }
         }
@@ -256,9 +277,21 @@ impl Shared {
     pub(crate) fn fail(&self, backend: &str, detail: String, clock: Clock) {
         // A worker ended on the user's word fails for that reason.
         let detail = self.watch.given_up().unwrap_or(detail);
-        let error = SessionError::BackendFailure { backend: backend.into(), detail: detail.clone() };
-        self.emit(clock.committed, StampTiming::Exact, None, Event::Log(format!("{backend} failed: {detail}")));
-        self.land(SessionState::Failed, stop_report(StopReason::Failed(error), clock), StampTiming::Exact);
+        let error = SessionError::BackendFailure {
+            backend: backend.into(),
+            detail: detail.clone(),
+        };
+        self.emit(
+            clock.committed,
+            StampTiming::Exact,
+            None,
+            Event::Log(format!("{backend} failed: {detail}")),
+        );
+        self.land(
+            SessionState::Failed,
+            stop_report(StopReason::Failed(error), clock),
+            StampTiming::Exact,
+        );
     }
 
     pub(crate) fn injection(&self, id: u64, outcome: InjectionStatus) {
@@ -296,7 +329,8 @@ impl Drop for OwnerExit<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
             let clock = self.shared.status().clock.clone();
-            self.shared.fail(self.backend, Message::RunBroke.text(), clock);
+            self.shared
+                .fail(self.backend, Message::RunBroke.text(), clock);
         }
         self.shared.finished();
     }
@@ -311,7 +345,10 @@ mod tests {
     /// A run that was on for `active` seconds of wall time and is on again,
     /// with its samples as (virtual, wall) seconds.
     fn resumed(active: u64, samples: &[(u64, u64)]) -> Metrics {
-        let mut m = Metrics { active: Duration::from_secs(active), ..Metrics::default() };
+        let mut m = Metrics {
+            active: Duration::from_secs(active),
+            ..Metrics::default()
+        };
         m.running(true);
         m.samples = samples.iter().map(|&(v, w)| (v * S, w * S)).collect();
         m

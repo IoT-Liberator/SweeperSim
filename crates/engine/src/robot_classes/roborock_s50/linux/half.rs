@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Linux half: its state, and how it is opened.
 
-use sweepersim_error::Error;
-use crate::session::Removable;
 use super::*;
 use crate::processor::PointKind::{self, Circuit, Serial};
+use crate::session::Removable;
+use sweepersim_error::Error;
 
 /// The S50's LDS wire format addresses 360 samples per turn (90
 /// slots of four, see `encode_lds`). A scanner with another count would fold
 /// onto the same slots, so such a model is refused before it starts.
 /// A model without a scanner has the reference 360 bins and passes.
-pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str) -> Result<(), Error> {
+pub(super) fn check_scanner(
+    sensor: &crate::sensors::lidar::Sensor,
+    model: &str,
+) -> Result<(), Error> {
     if sensor.bins == 360 {
         return Ok(());
     }
@@ -85,13 +88,23 @@ impl Points {
 
     /// The number of a DLDO supply, 1 to 4.
     pub(super) fn supply(&self, point: Point) -> u64 {
-        self.supplies.iter().position(|&p| p == point).map_or(0, |at| at as u64 + 1)
+        self.supplies
+            .iter()
+            .position(|&p| p == point)
+            .map_or(0, |at| at as u64 + 1)
     }
 }
 
 /// What is wired to the AP.
-pub(super) fn ap_circuits(compass: &compass::Compass) -> Vec<sweepersim_worker_link::circuit::Circuit> {
-    compass.circuits.iter().chain(&compass.others).cloned().collect()
+pub(super) fn ap_circuits(
+    compass: &compass::Compass,
+) -> Vec<sweepersim_worker_link::circuit::Circuit> {
+    compass
+        .circuits
+        .iter()
+        .chain(&compass.others)
+        .cloned()
+        .collect()
 }
 
 pub(crate) struct LinuxHalf {
@@ -164,17 +177,32 @@ pub(crate) struct LinuxHalf {
 impl LinuxHalf {
     /// The half switched on at time zero, and the telemetry back for whoever
     /// records the body.
-    pub(crate) fn open(config: &Config, mut recorder: Option<Telemetry>) -> Result<(Self, Option<Telemetry>), Error> {
+    pub(crate) fn open(
+        config: &Config,
+        mut recorder: Option<Telemetry>,
+    ) -> Result<(Self, Option<Telemetry>), Error> {
         check_scanner(&config.robot.scanner(), &config.robot.name)?;
         let target = config.end;
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
-        let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
+        let options = ChipOptions {
+            end: target,
+            beside: config.parallel,
+            trace_reads: trace_qmc,
+        };
         let (chip, compass, image_sha256) = if let Some(path) = config.library.as_deref() {
-            if config.press_at.is_some() { return Err(Error::fault("a local AP has no OEM service schedule")); }
+            if config.press_at.is_some() {
+                return Err(Error::fault("a local AP has no OEM service schedule"));
+            }
             let compass = compass::Compass::new(&config.robot, world)?;
-            if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
-            (R16::library(path, &ap_circuits(&compass), options)?, compass, String::new())
+            if let Some(recorder) = &mut recorder {
+                recorder.qmc_sources(&compass.circuits);
+            }
+            (
+                R16::library(path, &ap_circuits(&compass), options)?,
+                compass,
+                String::new(),
+            )
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
@@ -183,18 +211,24 @@ impl LinuxHalf {
     }
 
     pub(super) fn open_linux(
-        config: &Config, recorder: &mut Option<Telemetry>,
-        world: compass::WorldField, options: ChipOptions,
+        config: &Config,
+        recorder: &mut Option<Telemetry>,
+        world: compass::WorldField,
+        options: ChipOptions,
     ) -> Result<(R16, compass::Compass, String), Error> {
         // Identity stays beside what boots, as the worker reads it.
         let (boot, beside, flash) = match &config.boot {
             BootSource::Directory(root) => (prepare_directory(config, root)?, root.clone(), None),
             BootSource::Flash(image) => {
                 if config.kernel.is_some() {
-                    return Err(Error::fault("another kernel goes with a boot directory, not with a flash image"));
+                    return Err(Error::fault(
+                        "another kernel goes with a boot directory, not with a flash image",
+                    ));
                 }
                 if config.map_saving {
-                    return Err(Error::fault("Map saving goes with a boot directory, not with a flash image"));
+                    return Err(Error::fault(
+                        "Map saving goes with a boot directory, not with a flash image",
+                    ));
                 }
                 let beside = image.parent().map(Path::to_path_buf).unwrap_or_default();
                 (boot_flash::prepare(image)?, beside, Some(image.clone()))
@@ -207,7 +241,10 @@ impl LinuxHalf {
             program,
             unicorn_lib: config.unicorn_lib.clone(),
             shim_dir: config.shim_dir.clone(),
-            sid_file: beside.join("sid16.bin").is_file().then(|| beside.join("sid16.bin")),
+            sid_file: beside
+                .join("sid16.bin")
+                .is_file()
+                .then(|| beside.join("sid16.bin")),
             flash,
         };
         let compass = compass::Compass::new(&config.robot, world)?;
@@ -232,16 +269,28 @@ impl LinuxHalf {
 
     /// A half with a program in the R16's place, for tests.
     #[cfg(test)]
-    pub(crate) fn scripted(config: &Config, program: Box<dyn crate::processor::allwinner_r16::Program>) -> Result<Self, Error> {
-        let compass = compass::Compass::new(&config.robot, compass::WorldField::resolve(&config.scene, None)?)?;
-        let options = ChipOptions { beside: config.parallel, ..ChipOptions::default() };
+    pub(crate) fn scripted(
+        config: &Config,
+        program: Box<dyn crate::processor::allwinner_r16::Program>,
+    ) -> Result<Self, Error> {
+        let compass = compass::Compass::new(
+            &config.robot,
+            compass::WorldField::resolve(&config.scene, None)?,
+        )?;
+        let options = ChipOptions {
+            beside: config.parallel,
+            ..ChipOptions::default()
+        };
         let chip = R16::running(program, &ap_circuits(&compass), options)?;
         Self::with_chip(config, Box::new(chip), compass, String::new(), None)
     }
 
     pub(super) fn with_chip(
-        config: &Config, chip: Box<dyn Processor>, compass: compass::Compass,
-        image_sha256: String, target: Option<u64>,
+        config: &Config,
+        chip: Box<dyn Processor>,
+        compass: compass::Compass,
+        image_sha256: String,
+        target: Option<u64>,
     ) -> Result<Self, Error> {
         let now = Instant::now();
         let points = Points::of(chip.as_ref(), &compass)?;
@@ -257,7 +306,11 @@ impl LinuxHalf {
             console_out: VecDeque::new(),
             page_cache: PageCache::default(),
             maps: None,
-            map_dump: if config.library.is_none() { MapDump::from_env() } else { None },
+            map_dump: if config.library.is_none() {
+                MapDump::from_env()
+            } else {
+                None
+            },
             robot_map: None,
             floors: config.robot.floor_names(),
             parts: config.robot.removable_parts().collect(),
@@ -284,7 +337,10 @@ impl LinuxHalf {
             stop: None,
             quit: false,
             stood: None,
-            tap: Tap { on: config.trace, ..Tap::default() },
+            tap: Tap {
+                on: config.trace,
+                ..Tap::default()
+            },
             linux_tap: LinuxTap::default(),
             slam: None,
             start: now,
@@ -305,7 +361,11 @@ impl LinuxHalf {
 
     /// Where the AP's program stands; 0 where no CPU is emulated.
     pub(super) fn pc(&self) -> u64 {
-        self.chip.registers().into_iter().find(|(name, _)| *name == "pc").map_or(0, |(_, pc)| pc)
+        self.chip
+            .registers()
+            .into_iter()
+            .find(|(name, _)| *name == "pc")
+            .map_or(0, |(_, pc)| pc)
     }
 
     pub(crate) fn seconds_now(&self) -> f64 {

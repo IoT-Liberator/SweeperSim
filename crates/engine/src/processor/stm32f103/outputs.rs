@@ -16,7 +16,9 @@ fn block<T>(mcu: &Mcu, address: u32, look: impl FnOnce(&dyn Fn(u32) -> u32) -> T
     let slot = bus.get(address)?;
     let peripheral = slot.peripheral.try_borrow().ok()?;
     let at = address - slot.start;
-    Some(look(&|offset| peripheral.peek(at + offset).unwrap_or_default()))
+    Some(look(&|offset| {
+        peripheral.peek(at + offset).unwrap_or_default()
+    }))
 }
 
 pub(super) fn peek(mcu: &Mcu, address: u32) -> u32 {
@@ -91,10 +93,16 @@ pub(super) fn mean(mcu: &Mcu, at: Pin, out: TimerOut) -> Value {
 fn mean_share(m: &Mcu, at: Pin, out: TimerOut) -> Option<f64> {
     // TIM8 is the advanced timer of APB2; the others are on APB1.
     let advanced = out.timer == 8;
-    let enabled = if advanced { peek(m, APB2) & (1 << 13) != 0 } else { peek(m, APB1) & (1 << (out.timer - 2)) != 0 };
+    let enabled = if advanced {
+        peek(m, APB2) & (1 << 13) != 0
+    } else {
+        peek(m, APB1) & (1 << (out.timer - 2)) != 0
+    };
     // PB3 is a JTAG pin until the debug port is remapped.
     let jtag = (at.port, at.pin) == (1, 3);
-    if peek(m, APB2) & (1 << (2 + at.port)) == 0 || (jtag && !matches!(m.sys().p.afio_swj_cfg(), 2 | 4)) {
+    if peek(m, APB2) & (1 << (2 + at.port)) == 0
+        || (jtag && !matches!(m.sys().p.afio_swj_cfg(), 2 | 4))
+    {
         return None;
     }
     let config = config(m, at);

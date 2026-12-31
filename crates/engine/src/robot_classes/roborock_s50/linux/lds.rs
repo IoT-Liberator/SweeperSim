@@ -21,10 +21,19 @@ pub(super) fn encode_lds(four: &[RaySample], rpm: f64) -> [u8; PACKET] {
         } else {
             (0, 0, 2)
         };
-        Sample { distance_mm, strength, flags }
+        Sample {
+            distance_mm,
+            strength,
+            flags,
+        }
     });
     let speed_q6 = (rpm * 64.0).round().clamp(0.0, 65535.0) as u16;
-    Packet { slot, speed_q6, samples }.encode()
+    Packet {
+        slot,
+        speed_q6,
+        samples,
+    }
+    .encode()
 }
 
 /// The scanner as the AP and the observer see it.
@@ -79,7 +88,11 @@ impl Scene {
     /// The turntable as of the last `spin`, as handed to the ray source.
     pub(super) fn table(&mut self) -> Table {
         self.tabled = true;
-        Table { driven: self.spindle.driven, rpm: self.spindle.rpm, start: None }
+        Table {
+            driven: self.spindle.driven,
+            rpm: self.spindle.rpm,
+            start: None,
+        }
     }
 
     /// Moves the turntable to `now` and reports what changed.
@@ -99,7 +112,9 @@ impl Scene {
             changes.push(if driven {
                 Scanner::MotorOff { rpm }
             } else {
-                Scanner::MotorOn { drive: self.spindle.drive }
+                Scanner::MotorOn {
+                    drive: self.spindle.drive,
+                }
             });
         }
         if self.spindle.scanning() != scanning {
@@ -108,10 +123,18 @@ impl Scene {
         }
         if self.spindle.scanning() && now >= self.next_speed {
             self.next_speed = (now / HZ + 1) * HZ;
-            let speed = Scanner::Speed { rpm, drive: self.spindle.drive, sent: self.sent, skipped: self.skipped };
+            let speed = Scanner::Speed {
+                rpm,
+                drive: self.spindle.drive,
+                sent: self.sent,
+                skipped: self.skipped,
+            };
             changes.push(speed);
         }
-        changes.into_iter().map(|change| Report::Scanner { at, change }).collect()
+        changes
+            .into_iter()
+            .map(|change| Report::Scanner { at, change })
+            .collect()
     }
 
     pub(super) fn ingest(&mut self, rays: &[RaySample], receiving: bool) {

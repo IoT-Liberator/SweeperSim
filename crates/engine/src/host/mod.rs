@@ -18,49 +18,49 @@ mod facts;
 mod feed;
 mod handle;
 mod history;
+pub mod json;
 pub(crate) mod lag;
 mod latest;
 mod offers;
-mod pulse;
-mod rows;
-pub(crate) mod trail;
-pub mod json;
 mod options;
 mod posted;
+mod pulse;
+mod rows;
 mod scene_files;
 mod session_loop;
 mod shared;
 mod store;
+pub(crate) mod trail;
 mod unread;
 
-pub use app_session::{AppSession, Recording, RunState};
-pub use capabilities::{emulated_capabilities, fault_kinds, fault_targets, native_capabilities};
-pub use facts::{firmware_names, robot_facts, robot_model, RobotFacts, ROBOT_RULE};
-pub(crate) use facts::seat;
-pub use offers::{offered_firmware, read_firmware, ExampleFirmware};
-pub use scene_files::{check_scene_geometry, scene_berth, scene_station};
-pub use event_file::{verdict, Closing, EventFile, WRITTEN_EVENT_BYTES};
-pub use history::Taken;
-pub use unread::{check_scene_version, unread_members};
-pub use rows::*;
-pub(crate) use rows::processor_number;
-pub(crate) use posted::{MapGrid, MapRead, Posted};
-pub(crate) use crate::robot_classes::MapRequest;
-pub(crate) use session_loop::Manner;
+pub use crate::description::ImageKind;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
+pub(crate) use crate::robot_classes::MapRequest;
 pub use crate::scene::geometry_files::MagneticField;
-pub use crate::description::ImageKind;
+pub use app_session::{AppSession, Recording, RunState};
+pub use capabilities::{emulated_capabilities, fault_kinds, fault_targets, native_capabilities};
+pub use event_file::{verdict, Closing, EventFile, WRITTEN_EVENT_BYTES};
+pub(crate) use facts::seat;
+pub use facts::{firmware_names, robot_facts, robot_model, RobotFacts, ROBOT_RULE};
+pub use history::Taken;
+pub use offers::{offered_firmware, read_firmware, ExampleFirmware};
+pub(crate) use posted::{MapGrid, MapRead, Posted};
+pub(crate) use rows::processor_number;
+pub use rows::*;
+pub use scene_files::{check_scene_geometry, scene_berth, scene_station};
+pub(crate) use session_loop::Manner;
+pub use unread::{check_scene_version, unread_members};
 
 use crate::derived::Berth;
+use crate::description::{ProcessorSpec, Robot, Role, Topology};
 use crate::messages::Message;
-use crate::session::*;
-use crate::description::{ProcessorSpec, Role, Robot, Topology};
 use crate::robot_classes::{class_of, emulated_pair, BoardRun, ClassOptions, RAW_MCU_IMAGE_ONLY};
-use capabilities::{images_for, native_for};
-pub(crate) use capabilities::{all_faults, buttons, channel, signal, slots};
+use crate::session::*;
 #[cfg(test)]
 use build::sample_ms;
+pub(crate) use capabilities::{all_faults, buttons, channel, signal, slots};
+use capabilities::{images_for, native_for};
 use facts::{chosen, describe, model_of};
 use handle::{Handle, HandleParts};
 use scene_files::scene_command;
@@ -86,13 +86,16 @@ pub struct HostSettings {
     pub unicorn_worker: Option<PathBuf>,
 }
 
+pub use crate::library_runner::engine::replay::{
+    recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport,
+};
 pub use crate::library_runner::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
 pub use crate::library_runner::stuck_library::{
-    declare_stuck_library, leave_if_library_stuck, set_library_load_limit, stuck_library, LIBRARY_LOAD_LIMIT,
+    declare_stuck_library, leave_if_library_stuck, set_library_load_limit, stuck_library,
+    LIBRARY_LOAD_LIMIT,
 };
-pub use options::request_board_features;
 pub use crate::session::RecordInputs;
-pub use crate::library_runner::engine::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
+pub use options::request_board_features;
 
 #[derive(Default)]
 struct Registry {
@@ -107,11 +110,16 @@ pub struct EngineHost {
 }
 
 fn invalid<T>(detail: impl Into<String>) -> SessionResult<T> {
-    Err(SessionError::InvalidArgument { detail: detail.into() })
+    Err(SessionError::InvalidArgument {
+        detail: detail.into(),
+    })
 }
 
 fn unsupported<T>(operation: &'static str, detail: impl Into<String>) -> SessionResult<T> {
-    Err(SessionError::Unsupported { operation, detail: detail.into() })
+    Err(SessionError::Unsupported {
+        operation,
+        detail: detail.into(),
+    })
 }
 
 fn existing(path: &Path, what: &str) -> SessionResult<()> {
@@ -128,7 +136,11 @@ fn at_time_zero() -> Clock {
         committed: VirtualTime(0),
         frontier: Frontier::Coherent,
         slots: BTreeMap::new(),
-        physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(crate::physics::SPANS_PER_SECOND).unwrap() },
+        physics: DomainClock {
+            at: VirtualTime(0),
+            ticks: 0,
+            ticks_per_second: NonZeroU64::new(crate::physics::SPANS_PER_SECOND).unwrap(),
+        },
     }
 }
 
@@ -141,10 +153,15 @@ pub(crate) struct Attach {
     pub robot_map: MapRequest,
 }
 
-
 impl EngineHost {
     pub fn new(settings: HostSettings) -> Self {
-        Self { settings, registry: Mutex::new(Registry { next: 1, ..Registry::default() }) }
+        Self {
+            settings,
+            registry: Mutex::new(Registry {
+                next: 1,
+                ..Registry::default()
+            }),
+        }
     }
 
     fn registry(&self) -> std::sync::MutexGuard<'_, Registry> {
@@ -158,8 +175,12 @@ impl EngineHost {
         config: SessionConfig,
         attach: Attach,
     ) -> SessionResult<Arc<Handle>> {
-        crate::library_runner::stuck_library::check()
-            .map_err(|e| SessionError::BackendFailure { backend: "robot".into(), detail: e.to_string() })?;
+        crate::library_runner::stuck_library::check().map_err(|e| {
+            SessionError::BackendFailure {
+                backend: "robot".into(),
+                detail: e.to_string(),
+            }
+        })?;
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -182,7 +203,10 @@ impl EngineHost {
             _ => at_time_zero(),
         };
         // Said once, as the session's first engine lines.
-        let unread = unread_members(Some(&config.scene.asset), Some(&config.robot.sdf.to_string_lossy()));
+        let unread = unread_members(
+            Some(&config.scene.asset),
+            Some(&config.robot.sdf.to_string_lossy()),
+        );
         let handle = Arc::new(Handle::new(HandleParts {
             id,
             role,
@@ -217,25 +241,35 @@ fn kind_of(image: &SlotImage) -> ImageKind {
 }
 
 fn check_set(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<()> {
-    crate::description::check(robot, filled).map_err(|r| SessionError::Refused { code: r.code, detail: r.detail })
+    crate::description::check(robot, filled).map_err(|r| SessionError::Refused {
+        code: r.code,
+        detail: r.detail,
+    })
 }
 
 /// Whether the robot `value` names may run with `filled`, a kind for each
 /// filled slot.
 pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<()> {
-    let robot = chosen(Some(value)).map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?.robot;
+    let robot = chosen(Some(value))
+        .map_err(|e| SessionError::InvalidArgument {
+            detail: e.to_string(),
+        })?
+        .robot;
     check_set(&robot, filled)
 }
 
 impl SessionHost for EngineHost {
     fn catalog(&self, extra: &[PathBuf]) -> SessionResult<Vec<RobotDescriptor>> {
         let extra = extra.iter().map(|path| path.to_string_lossy());
-        crate::description::builtin_model_ids().iter().map(|id| (*id).into()).chain(extra).map(|value| {
-            match crate::description::resolve_value(&value) {
+        crate::description::builtin_model_ids()
+            .iter()
+            .map(|id| (*id).into())
+            .chain(extra)
+            .map(|value| match crate::description::resolve_value(&value) {
                 Ok(found) => Ok(describe(model_of(&found), &found.robot)),
                 Err(message) => invalid(message.to_string()),
-            }
-        }).collect()
+            })
+            .collect()
     }
 
     fn create(&self, role: SessionRole, config: SessionConfig) -> SessionResult<Arc<dyn Session>> {
@@ -270,7 +304,10 @@ impl SessionHost for EngineHost {
             };
             let current = handle.info()?.key;
             if current != key {
-                return Err(SessionError::InvalidState { state: None, detail: "stale session key".into() });
+                return Err(SessionError::InvalidState {
+                    state: None,
+                    detail: "stale session key".into(),
+                });
             }
             if registry.application == Some(key.id.serial()) {
                 registry.application = None;
@@ -287,4 +324,3 @@ impl SessionHost for EngineHost {
 mod tests;
 #[cfg(test)]
 mod two_of_a_kind;
-

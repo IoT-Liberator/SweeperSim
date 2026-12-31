@@ -2,8 +2,8 @@
 //! The robot's side while docked: supply, pilot, pack and receivers.
 
 use super::*;
-use crate::sensors::battery::{Battery, ChargeLimits};
 use crate::observe::latest_io;
+use crate::sensors::battery::{Battery, ChargeLimits};
 use crate::tick;
 
 /// Belongs to the powered robot. Only the optics and the external supply
@@ -39,7 +39,8 @@ impl Charging {
         self.seated = false;
         self.pilot_active = false;
         self.contact_since = None;
-        self.pilot = station.and_then(|s| s.pilot)
+        self.pilot = station
+            .and_then(|s| s.pilot)
             .filter(|_| self.battery.cfg.pilot_divider.is_some());
         if let Some(station) = station {
             self.supply = station.supply;
@@ -65,7 +66,12 @@ impl Charging {
             return latest_io::NO_STATION;
         }
         latest_io::dock_flags(self.ir.masks)
-            | latest_io::dock_power_flags(self.seated, self.pilot_active, rated, self.battery.cell_a)
+            | latest_io::dock_power_flags(
+                self.seated,
+                self.pilot_active,
+                rated,
+                self.battery.cell_a,
+            )
     }
 
     pub fn next_sample(&self) -> u64 {
@@ -74,7 +80,13 @@ impl Charging {
 
     /// Integrate to `now`. `supply_on` is the board's supply switch. True
     /// while rated voltage stands at the contacts.
-    pub fn sample(&mut self, now: u64, motors_ma: f64, limits: ChargeLimits, supply_on: bool) -> bool {
+    pub fn sample(
+        &mut self,
+        now: u64,
+        motors_ma: f64,
+        limits: ChargeLimits,
+        supply_on: bool,
+    ) -> bool {
         let dt = now.saturating_sub(self.last) as f64 / tick::PER_SECOND as f64;
         self.last = self.last.max(now);
         // The dock starts its output only while both springs are loaded.
@@ -95,7 +107,8 @@ impl Charging {
             }
         }
         self.pilot_active = self.seated && !ready;
-        self.battery.sample(dt, powering.then_some(self.supply), motors_ma, limits);
+        self.battery
+            .sample(dt, powering.then_some(self.supply), motors_ma, limits);
         ready
     }
 }

@@ -20,7 +20,10 @@ use sweepersim_engine::session::*;
 
 fn config(slots: Vec<(&str, SlotImage)>) -> SessionConfig {
     let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
-    let slots = slots.into_iter().map(|(slot, image)| (SlotId(slot.into()), image)).collect();
+    let slots = slots
+        .into_iter()
+        .map(|(slot, image)| (SlotId(slot.into()), image))
+        .collect();
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();
     config.pace = Pace::Maximum;
     config
@@ -30,7 +33,9 @@ fn console(session: &AppSession) -> String {
     let mut rows = vec![ConsoleRow::default(); 4096];
     let taken = session.console(0, &mut rows).unwrap();
     let rows = rows[..taken.count].iter();
-    let bytes: Vec<u8> = rows.flat_map(|row| row.bytes[..row.length as usize].to_vec()).collect();
+    let bytes: Vec<u8> = rows
+        .flat_map(|row| row.bytes[..row.length as usize].to_vec())
+        .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -43,14 +48,22 @@ fn stops_a_start(session: AppSession, what: &str, wait_until_told: bool) {
     let start = thread::spawn(move || starting.start());
     let begun = Instant::now();
     while wait_until_told && !console(&session).contains("has not answered") {
-        assert!(begun.elapsed() < Duration::from_secs(30), "not said: {}", console(&session));
+        assert!(
+            begun.elapsed() < Duration::from_secs(30),
+            "not said: {}",
+            console(&session)
+        );
         thread::sleep(Duration::from_millis(20));
     }
     thread::sleep(Duration::from_millis(50));
     assert!(!start.is_finished());
     let asked = Instant::now();
     let ended = session.stop().unwrap();
-    assert!(asked.elapsed() < Duration::from_secs(20), "{:?}", asked.elapsed());
+    assert!(
+        asked.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        asked.elapsed()
+    );
     assert_eq!(ended.state, SessionState::Failed);
     let why = ended.error.unwrap();
     assert!(why.contains(what) && why.contains("without it"), "{why}");
@@ -69,12 +82,19 @@ fn stop_ends_the_start_of_a_library_that_does_not_return() {
     let temp = Scratch::new();
     let source = temp.0.join("hangs.c");
     let stalls = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/firmware/stalls.c");
-    std::fs::write(&source, format!("#define STALL_START\n#include \"{}\"\n", stalls.display())).unwrap();
+    std::fs::write(
+        &source,
+        format!("#define STALL_START\n#include \"{}\"\n", stalls.display()),
+    )
+    .unwrap();
     let library = files::library(&temp.0, "hangs");
     compile_c_library(&source, &library);
     for wait_until_told in [true, false] {
-        let slot = SlotImage::FirmwareLibrary { path: library.clone() };
-        let session = AppSession::open(config(vec![("all", slot)]), HostSettings::default(), None).unwrap();
+        let slot = SlotImage::FirmwareLibrary {
+            path: library.clone(),
+        };
+        let session =
+            AppSession::open(config(vec![("all", slot)]), HostSettings::default(), None).unwrap();
         stops_a_start(session, "hangs", wait_until_told);
     }
 }
@@ -99,15 +119,30 @@ fn stop_ends_the_start_of_a_worker_that_never_answers() {
         header.push_str(&format!("{field:08x}"));
     }
     let cpio = [header.as_bytes(), b"init\0\0"].concat();
-    let files: [(&str, &[u8]); 5] =
-        [("Image", &[0; 64]), ("params", &[0; 64]), ("fex.bin", b""), ("app/start", b"true"), ("flat.cpio", &cpio)];
+    let files: [(&str, &[u8]); 5] = [
+        ("Image", &[0; 64]),
+        ("params", &[0; 64]),
+        ("fex.bin", b""),
+        ("app/start", b"true"),
+        ("flat.cpio", &cpio),
+    ];
     for (name, bytes) in files {
         std::fs::write(root.join(name), bytes).unwrap();
     }
     let kernel = Some(root.join("Image"));
     let slots = vec![
-        ("ap", SlotImage::Custom { artifacts: ImageArtifacts::BootDirectory { root, kernel } }),
-        ("mcu", SlotImage::Custom { artifacts: ImageArtifacts::Raw(firmware) }),
+        (
+            "ap",
+            SlotImage::Custom {
+                artifacts: ImageArtifacts::BootDirectory { root, kernel },
+            },
+        ),
+        (
+            "mcu",
+            SlotImage::Custom {
+                artifacts: ImageArtifacts::Raw(firmware),
+            },
+        ),
     ];
     let host = HostSettings {
         unicorn_library: Some(temp.0.join("libunicorn")),

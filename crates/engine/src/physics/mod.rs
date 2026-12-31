@@ -28,13 +28,13 @@ pub(crate) mod duty_replay;
 pub(crate) mod dynamics;
 pub(crate) mod soft;
 use crate::{
-    sensors::imu,
-    sensors::lidar,
-    observe::{physics_history as history, readouts::Readouts},
     description,
     observe::latest_io,
-    scene::grid_boxes,
     observe::true_pose,
+    observe::{physics_history as history, readouts::Readouts},
+    scene::grid_boxes,
+    sensors::imu,
+    sensors::lidar,
     tick,
 };
 use std::sync::mpsc;
@@ -42,14 +42,14 @@ use std::thread::{self, JoinHandle};
 
 mod protocol;
 mod readings;
-mod worker;
-mod step_events;
 mod room;
 mod spare;
+mod step_events;
+mod worker;
 #[cfg(test)]
 pub(crate) use spare::{COLD as COLD_BODIES, SPARE};
-mod views;
 mod requests;
+mod views;
 pub use protocol::*;
 use readings::*;
 pub use worker::*;
@@ -93,12 +93,22 @@ impl PhysicsHandle {
         Self::with_robot(description::s50().clone(), Default::default(), false)
     }
 
-    pub(crate) fn with_robot(robot: std::sync::Arc<description::Robot>, readouts: std::sync::Arc<Readouts>, bench: bool) -> Self {
+    pub(crate) fn with_robot(
+        robot: std::sync::Arc<description::Robot>,
+        readouts: std::sync::Arc<Readouts>,
+        bench: bool,
+    ) -> Self {
         let (req_tx, req_rx) = mpsc::sync_channel::<Request>(0);
         let (rep_tx, rep_rx) = mpsc::sync_channel::<Reply>(0);
         let waiting = spare::SPARE.take_or_spawn(&robot.model);
         let model = robot.model.clone();
-        let join = waiting.run(spare::Run { robot, readouts, bench, requests: req_rx, replies: rep_tx });
+        let join = waiting.run(spare::Run {
+            robot,
+            readouts,
+            bench,
+            requests: req_rx,
+            replies: rep_tx,
+        });
         if crate::warmup::enabled() {
             spare::SPARE.prepare(model);
         }

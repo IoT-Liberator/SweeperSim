@@ -27,15 +27,22 @@ const PAGE: usize = 4096;
 const FIRST_FRAME: usize = RAM as usize / PAGE;
 
 /// The application's shared maps, as they are named in /dev/shm.
-pub(crate) const NAMES: [&str; 5] =
-    ["GridMap", "SharedMapInfo", "HistoricalAccessMap", "PersistInfo", "StateChange"];
+pub(crate) const NAMES: [&str; 5] = [
+    "GridMap",
+    "SharedMapInfo",
+    "HistoricalAccessMap",
+    "PersistInfo",
+    "StateChange",
+];
 
 fn word(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
 fn page(ram: &[u8], frame: u32) -> Option<&[u8]> {
-    let at = (frame as usize).checked_sub(FIRST_FRAME)?.checked_mul(PAGE)?;
+    let at = (frame as usize)
+        .checked_sub(FIRST_FRAME)?
+        .checked_mul(PAGE)?;
     ram.get(at..at + PAGE)
 }
 
@@ -114,7 +121,12 @@ impl<'a> Kernel<'a> {
     fn new(ram: &'a [u8]) -> Result<Self, Miss> {
         let kernel = Self { ram };
         match kernel.bytes(maker_kernel::BANNER_AT, maker_kernel::BANNER_LEN) {
-            Some(banner) if banner.starts_with(maker_kernel::BANNER_START) && banner.ends_with(maker_kernel::BANNER_END) => Ok(kernel),
+            Some(banner)
+                if banner.starts_with(maker_kernel::BANNER_START)
+                    && banner.ends_with(maker_kernel::BANNER_END) =>
+            {
+                Ok(kernel)
+            }
             _ => Err(Miss::Kernel),
         }
     }
@@ -147,7 +159,9 @@ impl<'a> Kernel<'a> {
             return None;
         }
         let back = |distance: u32| self.word(name_at.checked_sub(distance)?);
-        if back(maker_kernel::D_NAME)? != name_at || back(maker_kernel::D_NAME_LEN)? as usize != text.len() {
+        if back(maker_kernel::D_NAME)? != name_at
+            || back(maker_kernel::D_NAME_LEN)? as usize != text.len()
+        {
             return None;
         }
         let parent = back(maker_kernel::D_PARENT)?;
@@ -159,18 +173,29 @@ impl<'a> Kernel<'a> {
             return None;
         }
         let inode = back(maker_kernel::D_INODE)?;
-        if inode == 0 || self.field(inode, maker_kernel::I_OP)? != maker_kernel::SHMEM_INODE_OPERATIONS {
+        if inode == 0
+            || self.field(inode, maker_kernel::I_OP)? != maker_kernel::SHMEM_INODE_OPERATIONS
+        {
             return None;
         }
         let mapping = self.field(inode, maker_kernel::I_MAPPING)?;
-        if self.field(mapping, maker_kernel::A_HOST)? != inode || self.field(mapping, maker_kernel::A_OPS)? != maker_kernel::SHMEM_AOPS {
+        if self.field(mapping, maker_kernel::A_HOST)? != inode
+            || self.field(mapping, maker_kernel::A_OPS)? != maker_kernel::SHMEM_AOPS
+        {
             return None;
         }
         let size = u64::from(self.field(inode, maker_kernel::I_SIZE)?)
             | u64::from(self.field(inode, maker_kernel::I_SIZE + 4)?) << 32;
         // Larger than guest RAM cannot be a resident map.
-        let bytes = usize::try_from(size).ok().filter(|&bytes| bytes <= self.ram.len())?;
-        Some(File { dentry: name_at, inode, mapping, bytes })
+        let bytes = usize::try_from(size)
+            .ok()
+            .filter(|&bytes| bytes <= self.ram.len())?;
+        Some(File {
+            dentry: name_at,
+            inode,
+            mapping,
+            bytes,
+        })
     }
 
     /// Every live tmpfs file called `name`. One pass over RAM, comparing the
@@ -204,7 +229,9 @@ impl<'a> Kernel<'a> {
             return Ok(if index == 0 { root } else { 0 });
         }
         let mut node = root & !maker_kernel::INDIRECT;
-        let mut height = self.field(node, maker_kernel::N_HEIGHT).ok_or(Miss::Corrupt)?;
+        let mut height = self
+            .field(node, maker_kernel::N_HEIGHT)
+            .ok_or(Miss::Corrupt)?;
         if !(1..=6).contains(&height) {
             return Err(Miss::Corrupt);
         }
@@ -231,7 +258,9 @@ impl<'a> Kernel<'a> {
     /// the address_space and index it is found under.
     fn walk(&self, file: File) -> Result<Walked, Miss> {
         let mem_map = self.word(maker_kernel::MEM_MAP).ok_or(Miss::Corrupt)?;
-        let root = self.field(file.mapping, maker_kernel::A_RNODE).ok_or(Miss::Corrupt)?;
+        let root = self
+            .field(file.mapping, maker_kernel::A_RNODE)
+            .ok_or(Miss::Corrupt)?;
         let pages = file.bytes.div_ceil(PAGE);
         let mut frames = vec![0u32; pages];
         for (index, frame) in frames.iter_mut().enumerate() {
@@ -260,14 +289,22 @@ impl<'a> Kernel<'a> {
             }
             // A page that is not up to date is being zeroed or is the target of
             // a migration whose copy has not happened yet.
-            let flags = self.field(entry, maker_kernel::PG_FLAGS).ok_or(Miss::Corrupt)?;
+            let flags = self
+                .field(entry, maker_kernel::PG_FLAGS)
+                .ok_or(Miss::Corrupt)?;
             if flags & maker_kernel::PG_UPTODATE == 0 {
                 return Err(Miss::Busy);
             }
             *frame = number;
         }
-        let inode = self.field(file.inode, maker_kernel::I_INO).ok_or(Miss::Corrupt)?;
-        Ok(Walked { bytes: file.bytes, inode, frames })
+        let inode = self
+            .field(file.inode, maker_kernel::I_INO)
+            .ok_or(Miss::Corrupt)?;
+        Ok(Walked {
+            bytes: file.bytes,
+            inode,
+            frames,
+        })
     }
 }
 
@@ -391,7 +428,11 @@ impl GuestMaps {
                 frames,
             });
         }
-        Some(Self { anchor, generation, regions })
+        Some(Self {
+            anchor,
+            generation,
+            regions,
+        })
     }
 
     /// Look for the anchor at every page of guest RAM. 131,072 comparisons of

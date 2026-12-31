@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Direct IR paths at the current physics pose. Carrier demodulation is
 //! upstream of the GPIOs. Reflected light and automatic gain are unknown.
-use sweepersim_error::Error;
-use crate::{dock::{chassis, numbers}, sensors::lidar::Lidar, physics::Body};
+use crate::{
+    dock::{chassis, numbers},
+    physics::Body,
+    sensors::lidar::Lidar,
+};
 use rapier3d_f64::prelude::{Pose, Rotation, Vector};
 use roxmltree::Node;
 use std::f64::consts::{PI, TAU};
+use sweepersim_error::Error;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Receivers {
@@ -87,11 +91,11 @@ impl Receivers {
         let rx = child(ir, "electrical_channels")?;
         // One for each receiver, in the order of the board's receiver inputs.
         let nodes: Vec<_> = rx.children().filter(Node::is_element).collect();
-        let [a, b, c]: [Node; 3] = nodes.try_into().map_err(|_| Error::damaged("dock IR: expected three receiver channels"))?;
+        let [a, b, c]: [Node; 3] = nodes
+            .try_into()
+            .map_err(|_| Error::damaged("dock IR: expected three receiver channels"))?;
         let [a, b, c] = [a, b, c].map(Optic::parse);
-        Ok(Self {
-            eyes: [a?, b?, c?],
-        })
+        Ok(Self { eyes: [a?, b?, c?] })
     }
 }
 
@@ -105,9 +109,16 @@ impl Beacon {
         let together = match ir.attribute("sends") {
             None | Some("in_turn") => false,
             Some("together") => true,
-            Some(other) => return Err(Error::damaged(format!("dock IR: sends is in_turn or together, not {other}"))),
+            Some(other) => {
+                return Err(Error::damaged(format!(
+                    "dock IR: sends is in_turn or together, not {other}"
+                )))
+            }
         };
-        let overlap = match ir.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "centre_overlap"))) {
+        let overlap = match ir
+            .children()
+            .any(|n| n.has_tag_name(("urn:iot-liberator:sim", "centre_overlap")))
+        {
             true => Some(numbers::<1>(ir, "centre_overlap")?[0]),
             false => None,
         };
@@ -137,7 +148,8 @@ impl Beacon {
     /// Absolute oscillator phase is shared by the physics sampler and
     /// the MCU deadlines. Every frame starts with bit seven, MSB first.
     pub(crate) fn timing_ticks(&self) -> [u64; 4] {
-        self.timing_us.map(|us| u64::from(us) * (crate::tick::PER_MS / 1000))
+        self.timing_us
+            .map(|us| u64::from(us) * (crate::tick::PER_MS / 1000))
     }
 
     /// Mask bits follow the four emitters, inner left, inner right, outer left
@@ -153,7 +165,11 @@ impl Beacon {
                 // A shield between the two inner beams clips each near the
                 // centre line of the dock.
                 let origin = beam.pose.translation;
-                if slot < 2 && self.overlap.is_some_and(|overlap| at.translation.y * origin.y.signum() < -0.5 * overlap) {
+                if slot < 2
+                    && self.overlap.is_some_and(|overlap| {
+                        at.translation.y * origin.y.signum() < -0.5 * overlap
+                    })
+                {
                     continue;
                 }
                 let ray = at.translation - origin;

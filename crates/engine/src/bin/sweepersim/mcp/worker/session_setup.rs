@@ -7,21 +7,27 @@ use super::*;
 fn link_of(v: &Value) -> Option<LinkConfig> {
     v.as_object()?;
     let d = LinkConfig::default();
-    let faults = v["faults"].as_array().into_iter().flatten().filter_map(|f| {
-        let mut rule = LinkFaultRule::new(LinkFaultKind::parse(f["kind"].as_str()?)?);
-        rule.direction = match f["direction"].as_str() {
-            Some("ap_to_mcu") => Some(0),
-            Some("mcu_to_ap") => Some(1),
-            _ => None,
-        };
-        rule.probability = f["probability"].as_f64().unwrap_or(rule.probability);
-        rule.from_ms = f["from_ms"].as_u64().unwrap_or(0);
-        rule.to_ms = f["to_ms"].as_u64();
-        rule.delay_ms = f["delay_ms"].as_f64().unwrap_or(rule.delay_ms);
-        Some(rule)
-    });
+    let faults = v["faults"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| {
+            let mut rule = LinkFaultRule::new(LinkFaultKind::parse(f["kind"].as_str()?)?);
+            rule.direction = match f["direction"].as_str() {
+                Some("ap_to_mcu") => Some(0),
+                Some("mcu_to_ap") => Some(1),
+                _ => None,
+            };
+            rule.probability = f["probability"].as_f64().unwrap_or(rule.probability);
+            rule.from_ms = f["from_ms"].as_u64().unwrap_or(0);
+            rule.to_ms = f["to_ms"].as_u64();
+            rule.delay_ms = f["delay_ms"].as_f64().unwrap_or(rule.delay_ms);
+            Some(rule)
+        });
     Some(LinkConfig {
-        baud: v["baud"].as_u64().map_or(d.baud, |b| b.min(u64::from(u32::MAX)) as u32),
+        baud: v["baud"]
+            .as_u64()
+            .map_or(d.baud, |b| b.min(u64::from(u32::MAX)) as u32),
         latency_us: v["latency_us"].as_u64().unwrap_or(0),
         jitter_us: v["jitter_us"].as_u64().unwrap_or(0),
         seed: v["seed"].as_u64().unwrap_or(0),
@@ -35,7 +41,10 @@ fn record_of(v: &Value, slots: &[String; 2]) -> Option<RecordInputs> {
         from_ms: v["from_ms"].as_u64().unwrap_or(0),
         to_ms: v["to_ms"].as_u64(),
         max_bytes: v["max_mb"].as_u64().unwrap_or(256) << 20,
-        slot: v["slot"].as_str().and_then(|given| slots.iter().position(|slot| slot == given)).map(|i| i as u8),
+        slot: v["slot"]
+            .as_str()
+            .and_then(|given| slots.iter().position(|slot| slot == given))
+            .map(|i| i as u8),
     })
 }
 
@@ -45,7 +54,11 @@ fn path(v: &Value) -> Option<PathBuf> {
 
 pub(super) fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worker, ()> {
     let mut report = |error: Value| {
-        let _ = writeln!(out, "{}", json!({"done":{"state":"failed","t":0,"error":error}}));
+        let _ = writeln!(
+            out,
+            "{}",
+            json!({"done":{"state":"failed","t":0,"error":error}})
+        );
         let _ = out.flush();
     };
     let mut spec = RunSpec {
@@ -62,8 +75,12 @@ pub(super) fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> R
     };
     // The robot's processor slots, the navigating one first.
     let slots = match robot_facts(spec.robot.as_deref().unwrap_or_default()) {
-        Ok(facts) => <[String; 2]>::try_from(facts.slots.clone())
-            .unwrap_or_else(|_| [facts.slots.first().cloned().unwrap_or_default(), String::new()]),
+        Ok(facts) => <[String; 2]>::try_from(facts.slots.clone()).unwrap_or_else(|_| {
+            [
+                facts.slots.first().cloned().unwrap_or_default(),
+                String::new(),
+            ]
+        }),
         Err(message) => {
             report(json!({"code":"invalid_argument","message":message.to_string()}));
             return Err(());
@@ -75,9 +92,13 @@ pub(super) fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> R
         match (item["kind"].as_str(), index) {
             (Some(kind @ ("firmware_library" | "register_library")), _) => {
                 let registers = kind == "register_library";
-                spec.processors.extend(file.map(|file| (slot.to_string(), crate::options::Filled { registers, file })));
+                spec.processors.extend(
+                    file.map(|file| (slot.to_string(), crate::options::Filled { registers, file })),
+                );
             }
-            (Some("mcu_image"), _) => spec.firmware = file.map(|f| (f, crate::options::Origin::Custom)),
+            (Some("mcu_image"), _) => {
+                spec.firmware = file.map(|f| (f, crate::options::Origin::Custom))
+            }
             (Some("linux_boot"), _) if item["tree"].is_string() => {
                 spec.linux_image = file;
                 spec.device_tree = path(&item["tree"]);

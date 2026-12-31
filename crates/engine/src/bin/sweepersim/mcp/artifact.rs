@@ -26,7 +26,12 @@ fn file_digest(path: &Path) -> std::io::Result<String> {
     }
 }
 
-pub const KINDS: [&str; 4] = ["firmware_library", "register_library", "mcu_image", "linux_boot"];
+pub const KINDS: [&str; 4] = [
+    "firmware_library",
+    "register_library",
+    "mcu_image",
+    "linux_boot",
+];
 
 #[derive(Clone)]
 pub struct Artifact {
@@ -51,7 +56,13 @@ impl Artifact {
     /// This artifact with its files copied under `dir`, so that a rebuild
     /// cannot change what a batch runs. A flash image stays where it is.
     pub fn pin(&self, dir: &Path, id: &str) -> Answer<Artifact> {
-        let unreadable = || Fail::new("not_found", format!("The registered artifact {id} can no longer be read.")).hint("Rebuild it at the registered path, or register it again.");
+        let unreadable = || {
+            Fail::new(
+                "not_found",
+                format!("The registered artifact {id} can no longer be read."),
+            )
+            .hint("Rebuild it at the registered path, or register it again.")
+        };
         let mut pinned = self.clone();
         if self.is_flash_image() {
             return Ok(pinned);
@@ -59,11 +70,17 @@ impl Artifact {
         if self.tree.is_some() {
             let copy = |file: &Path, name: &str| {
                 let to = dir.join(format!("{id}.{name}"));
-                std::fs::copy(file, &to).map_err(|_| unreadable()).map(|_| to)
+                std::fs::copy(file, &to)
+                    .map_err(|_| unreadable())
+                    .map(|_| to)
             };
             pinned.path = copy(&self.path, "kernel")?;
             pinned.tree = self.tree.as_deref().map(|f| copy(f, "dtb")).transpose()?;
-            pinned.initrd = self.initrd.as_deref().map(|f| copy(f, "initrd")).transpose()?;
+            pinned.initrd = self
+                .initrd
+                .as_deref()
+                .map(|f| copy(f, "initrd"))
+                .transpose()?;
         } else if self.kind == "linux_boot" {
             let kernel = self.kernel.as_ref().ok_or_else(unreadable)?;
             pinned.path = dir.join(id);
@@ -72,7 +89,11 @@ impl Artifact {
             std::fs::copy(kernel, &copy).map_err(|_| unreadable())?;
             pinned.kernel = Some(copy);
         } else {
-            let extension = self.path.extension().and_then(|e| e.to_str()).unwrap_or("bin");
+            let extension = self
+                .path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("bin");
             pinned.path = dir.join(format!("{id}.{extension}"));
             std::fs::copy(&self.path, &pinned.path).map_err(|_| unreadable())?;
         }
@@ -83,7 +104,10 @@ impl Artifact {
     /// registration.
     fn refuse_identity(&self, file: &Path) -> Answer<()> {
         if self.origin == "client" && file.symlink_metadata().is_ok() {
-            return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
+            return Err(Fail::new(
+                "permission_denied",
+                "Device identity files are not accepted; remove sid16.bin.",
+            ));
         }
         Ok(())
     }
@@ -91,7 +115,13 @@ impl Artifact {
     /// Copy the current build into the session's directory, so that a
     /// rebuild cannot change a running session, and describe it.
     pub fn snapshot(&self, dir: &Path, slot: &str) -> Answer<(Value, String)> {
-        let unreadable = || Fail::new("not_found", format!("The registered {slot} artifact can no longer be read.")).hint("Rebuild it at the registered path, or register it again.");
+        let unreadable = || {
+            Fail::new(
+                "not_found",
+                format!("The registered {slot} artifact can no longer be read."),
+            )
+            .hint("Rebuild it at the registered path, or register it again.")
+        };
         if self.is_flash_image() {
             // The board reads a sid16.bin beside the image.
             self.refuse_identity(&self.path.with_file_name("sid16.bin"))?;
@@ -112,12 +142,20 @@ impl Artifact {
             self.refuse_identity(&self.path.join("sid16.bin"))?;
             let kernel = self.kernel.as_ref().ok_or_else(unreadable)?;
             let digest = digest(&std::fs::read(kernel).map_err(|_| unreadable())?);
-            return Ok((json!({"kind":self.kind,"path":self.path,"kernel":kernel}), digest));
+            return Ok((
+                json!({"kind":self.kind,"path":self.path,"kernel":kernel}),
+                digest,
+            ));
         }
         let bytes = std::fs::read(&self.path).map_err(|_| unreadable())?;
-        let extension = self.path.extension().and_then(|e| e.to_str()).unwrap_or("bin");
+        let extension = self
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("bin");
         let copy = dir.join(format!("{slot}-artifact.{extension}"));
-        std::fs::write(&copy, &bytes).map_err(|_| Fail::new("io_error", "Cannot write the session directory."))?;
+        std::fs::write(&copy, &bytes)
+            .map_err(|_| Fail::new("io_error", "Cannot write the session directory."))?;
         Ok((json!({"kind":self.kind,"path":copy}), digest(&bytes)))
     }
 }
@@ -143,5 +181,9 @@ fn copy_tree(from: &Path, to: &Path, depth: u8) -> std::io::Result<()> {
 }
 
 pub fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 48 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+    !id.is_empty()
+        && id.len() <= 48
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
 }

@@ -27,28 +27,28 @@ pub fn answering_late() -> Vec<u8> {
     tlv.resize(66, 0);
     let frame = sweepersim_s50_serial_link::encode(&tlv);
     let mut image = image(&[
-        0x480a, // ldr r0, =APB1ENR
-        0x490b, // ldr r1, =USART2EN
-        0x6001, // str r1, [r0]
-        0x480b, // ldr r0, =USART2
-        0x2145, // movs r1, #69
-        0x6081, // str r1, [r0, #8] (BRR)
-        0x490a, // ldr r1, =UE|TE|RE
-        0x60c1, // str r1, [r0, #12]
-        0x4c0a, // ldr r4, =delay
-        0x3c01, // wait: subs r4, #1
-        0xd1fd, // bne wait
-        0xa20a, // adr r2, frame
+        0x480a,                                       // ldr r0, =APB1ENR
+        0x490b,                                       // ldr r1, =USART2EN
+        0x6001,                                       // str r1, [r0]
+        0x480b,                                       // ldr r0, =USART2
+        0x2145,                                       // movs r1, #69
+        0x6081,                                       // str r1, [r0, #8] (BRR)
+        0x490a,                                       // ldr r1, =UE|TE|RE
+        0x60c1,                                       // str r1, [r0, #12]
+        0x4c0a,                                       // ldr r4, =delay
+        0x3c01,                                       // wait: subs r4, #1
+        0xd1fd,                                       // bne wait
+        0xa20a,                                       // adr r2, frame
         0x2500 | u16::try_from(frame.len()).unwrap(), // movs r5, #length
-        0x7811, // next: ldrb r1, [r2]
-        0x6803, // empty: ldr r3, [r0] (SR)
-        0x061b, // lsls r3, r3, #24 (TXE into sign)
-        0xd5fc, // bpl empty
-        0x6041, // str r1, [r0, #4]
-        0x3201, // adds r2, #1
-        0x3d01, // subs r5, #1
-        0xd1f7, // bne next
-        0xe7fe, // end: b end
+        0x7811,                                       // next: ldrb r1, [r2]
+        0x6803,                                       // empty: ldr r3, [r0] (SR)
+        0x061b,                                       // lsls r3, r3, #24 (TXE into sign)
+        0xd5fc,                                       // bpl empty
+        0x6041,                                       // str r1, [r0, #4]
+        0x3201,                                       // adds r2, #1
+        0x3d01,                                       // subs r5, #1
+        0xd1f7,                                       // bne next
+        0xe7fe,                                       // end: b end
     ]);
     for word in [0x4002_101cu32, 1 << 17, 0x4000_4400, 0x200c, 4_000_000] {
         image.extend(word.to_le_bytes());

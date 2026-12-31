@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::{sensors::lidar::{Lidar, Placement, Table}, description, slam::record};
+use crate::{
+    description,
+    sensors::lidar::{Lidar, Placement, Table},
+    slam::record,
+};
 use std::collections::BTreeMap;
 
 const START: u64 = 120 * MS;

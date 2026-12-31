@@ -94,10 +94,13 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     } else {
         slice::from_raw_parts(rays, count as usize)
     };
-    if input
-        .iter()
-        .any(|r| r.points.iter().chain(r.path.as_flattened()).chain(&r.z).any(|v| !v.is_finite()))
-    {
+    if input.iter().any(|r| {
+        r.points
+            .iter()
+            .chain(r.path.as_flattened())
+            .chain(&r.z)
+            .any(|v| !v.is_finite())
+    }) {
         return -1;
     }
     let mut flags = 0;

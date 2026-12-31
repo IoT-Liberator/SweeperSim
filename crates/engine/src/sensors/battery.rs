@@ -2,8 +2,8 @@
 //! Battery, charge sensing and thermistor. The physical pack survives scene
 //! changes. The board's firmware estimates the charge by itself.
 
-use sweepersim_error::Error;
 use roxmltree::Node;
+use sweepersim_error::Error;
 
 /// What the charger allows.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -57,21 +57,27 @@ impl Config {
                 .and_then(|v| v.text())
                 .and_then(|s| s.trim().parse::<f64>().ok())
                 .filter(|v| v.is_finite())
-                .ok_or_else(|| Error::damaged(format!("power_and_battery/{name}: missing or invalid")))
+                .ok_or_else(|| {
+                    Error::damaged(format!("power_and_battery/{name}: missing or invalid"))
+                })
         };
         let num = |name| read(e, name);
         let load = child(pack, "power_consumption_watts")
             .ok_or_else(|| Error::damaged("power_and_battery: missing power_consumption_watts"))?;
         let charger = child(pack, "charger")
-            .map(|c| Ok::<_, Error>(ChargeLimits {
-                charge_a: read(c, "current_a")?,
-                voltage_v: read(c, "voltage_v")?,
-                input_a: None,
-            }))
+            .map(|c| {
+                Ok::<_, Error>(ChargeLimits {
+                    charge_a: read(c, "current_a")?,
+                    voltage_v: read(c, "voltage_v")?,
+                    input_a: None,
+                })
+            })
             .transpose()?;
         let cfg = Self {
             charger,
-            pilot_divider: child(e, "pilot_divider").map(|_| num("pilot_divider")).transpose()?,
+            pilot_divider: child(e, "pilot_divider")
+                .map(|_| num("pilot_divider"))
+                .transpose()?,
             nominal_soc: num("nominal_soc")?,
             capacity_mah: read(pack, "capacity_mah")?,
             idle_w: read(load, "idle_standby")?,
@@ -103,7 +109,9 @@ impl Config {
             || cfg.ambient_c <= -273.15
             || cfg.pilot_divider.is_some_and(|ratio| ratio < 1.)
             || cfg.thermal_k_per_w < 0.0
-            || cfg.charger.is_some_and(|c| c.charge_a <= 0. || c.voltage_v <= 0.)
+            || cfg
+                .charger
+                .is_some_and(|c| c.charge_a <= 0. || c.voltage_v <= 0.)
             || [
                 cfg.capacity_mah,
                 cfg.resistance_ohm,
@@ -115,7 +123,9 @@ impl Config {
             .iter()
             .any(|&v| v <= 0.0)
         {
-            return Err(Error::damaged("power_and_battery: invalid pack curve, load or conversion scale"));
+            return Err(Error::damaged(
+                "power_and_battery: invalid pack curve, load or conversion scale",
+            ));
         }
         Ok(Some(cfg))
     }
@@ -218,7 +228,6 @@ impl Battery {
         };
         let equilibrium = c.ambient_c + amps * amps * r * c.thermal_k_per_w;
         self.temp_c += (equilibrium - self.temp_c) * (1. - (-seconds / c.thermal_tau_s).exp());
-
     }
 
     /// The thermistor's resistance over its resistance at 25 °C.

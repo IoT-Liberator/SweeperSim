@@ -2,17 +2,16 @@
 //! Private per-run telemetry. The producer owns the timeline, the file
 //! thread owns the descriptor. Only shutdown can wait for the writer.
 
-use sweepersim_error::{Context, Error};
 use crate::library_runner::stuck_library;
 use crate::{
-    observe::physics_history::PhysicsV1,
-    observe::latest_io::RobotLiveV1,
+    observe::latest_io::RobotLiveV1, observe::physics_history::PhysicsV1,
     observe::true_pose::TruthV1,
 };
 use std::fs::File;
 use std::io::{self, Write};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
+use sweepersim_error::{Context, Error};
 
 const HZ: u32 = crate::tick::PER_SECOND as u32;
 const BLOCK: usize = 32 * 1024;
@@ -84,7 +83,9 @@ impl Writer {
     pub(crate) fn finish(self) -> Result<(), Error> {
         let written = stuck_library::join(self.0)
             .ok_or_else(|| Error::fault("a library that does not answer leaves it unknown whether the telemetry was written"))?;
-        written.map_err(|_| Error::fault("Telemetry writer panicked"))?.context("Incomplete telemetry")
+        written
+            .map_err(|_| Error::fault("Telemetry writer panicked"))?
+            .context("Incomplete telemetry")
     }
 }
 
@@ -148,7 +149,9 @@ impl Recorder {
     pub(crate) fn sample(&mut self, p: &PhysicsV1, t: &TruthV1, l: &RobotLiveV1) {
         self.epoch = p.epoch;
         // SIL may latch the live row just after the physics boundary.
-        let Some(out) = self.begin(1, SAMPLE, l.ticks) else { return };
+        let Some(out) = self.begin(1, SAMPLE, l.ticks) else {
+            return;
+        };
         let start = out.len();
         le!(out; p.abi, p.size, p.run, p.epoch, p.sequence, p.ticks, p.roll, p.pitch);
         for n in p.accel {
@@ -185,7 +188,9 @@ impl Recorder {
     }
 
     pub(crate) fn imu(&mut self, ticks: u64, gyro: [i16; 3], accel: [i16; 3]) {
-        let Some(out) = self.begin(2, 12, ticks) else { return };
+        let Some(out) = self.begin(2, 12, ticks) else {
+            return;
+        };
         for n in gyro.into_iter().chain(accel) {
             le!(out; n);
         }
@@ -235,7 +240,12 @@ impl Recorder {
                 | u32::from(b.detector_v.is_some()) * DETECTOR
                 | u32::from(b.cut) * CUT;
             values[12..].copy_from_slice(&[
-                b.terminal_v, b.cell_a, b.soc, b.input_v, b.input_a, b.detector_v.unwrap_or_default(),
+                b.terminal_v,
+                b.cell_a,
+                b.soc,
+                b.input_v,
+                b.input_a,
+                b.detector_v.unwrap_or_default(),
             ]);
         }
         let values = values.map(|v| v as f32);
@@ -243,7 +253,9 @@ impl Recorder {
             self.failure = Some("nonfinite power reading");
             return;
         }
-        let Some(out) = self.begin(5, POWER, ticks) else { return };
+        let Some(out) = self.begin(5, POWER, ticks) else {
+            return;
+        };
         le!(out; flags);
         for value in values {
             le!(out; value);
@@ -256,8 +268,12 @@ impl Recorder {
 
     pub(crate) fn qmc_sources(&mut self, circuits: &[sweepersim_worker_link::circuit::Circuit]) {
         self.qmc = std::array::from_fn(|i| {
-            let compass = circuits.get(i).and_then(|c| sweepersim_chip_allwinner_r16::compass::Compass::read(c).ok());
-            compass.map_or((0, 0, [0.; 4]), |c| (c.bus, c.address, c.part.counts_per_ut))
+            let compass = circuits
+                .get(i)
+                .and_then(|c| sweepersim_chip_allwinner_r16::compass::Compass::read(c).ok());
+            compass.map_or((0, 0, [0.; 4]), |c| {
+                (c.bus, c.address, c.part.counts_per_ut)
+            })
         });
     }
 
@@ -269,8 +285,13 @@ impl Recorder {
         if !self.extended() || self.failure.is_some() {
             return;
         }
-        let slot = self.qmc.iter().position(|&(b, a, _)| (b, a) == (bus, address) && a != 0);
-        let read = slot.zip(<[u8; 7]>::try_from(record).ok()).filter(|(_, [meta, ..])| meta >> 5 <= 2);
+        let slot = self
+            .qmc
+            .iter()
+            .position(|&(b, a, _)| (b, a) == (bus, address) && a != 0);
+        let read = slot
+            .zip(<[u8; 7]>::try_from(record).ok())
+            .filter(|(_, [meta, ..])| meta >> 5 <= 2);
         let Some((slot, [meta, xyz @ ..])) = read else {
             self.failure = Some("invalid QMC source, mode or gain");
             return;
@@ -289,7 +310,10 @@ impl Recorder {
 
     pub(crate) fn digital(&mut self, ticks: u64, levels: u32) {
         let levels = levels & DIGITAL;
-        let changed = self.levels.replace(levels).map_or(DIGITAL, |old| old ^ levels);
+        let changed = self
+            .levels
+            .replace(levels)
+            .map_or(DIGITAL, |old| old ^ levels);
         if changed != 0 {
             if let Some(out) = self.begin(3, 8, ticks) {
                 le!(out; changed, levels);

@@ -26,13 +26,24 @@ impl<T> Latest<T> {
     /// `after` (0 at first). `next` is the revision now, and the rows are
     /// copied only when it differs from `after`. `None` when `out` is too
     /// short for them.
-    pub(crate) fn read<R: Copy>(&self, after: u64, out: &mut [R], rows: impl FnOnce(&T) -> &[R]) -> Option<Taken> {
+    pub(crate) fn read<R: Copy>(
+        &self,
+        after: u64,
+        out: &mut [R],
+        rows: impl FnOnce(&T) -> &[R],
+    ) -> Option<Taken> {
         if self.revision == after {
-            return Some(Taken { count: 0, next: after });
+            return Some(Taken {
+                count: 0,
+                next: after,
+            });
         }
         let rows = rows(&self.value);
         out.get_mut(..rows.len())?.copy_from_slice(rows);
-        Some(Taken { count: rows.len(), next: self.revision })
+        Some(Taken {
+            count: rows.len(),
+            next: self.revision,
+        })
     }
 }
 

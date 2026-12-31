@@ -17,7 +17,11 @@ pub(super) struct ToldMap {
 impl ToldMap {
     /// Posts that no map has been made yet.
     pub(super) fn new(posted: &Posted) -> Self {
-        let told = Self { status: MAP_NONE, why: "", path: Vec::new() };
+        let told = Self {
+            status: MAP_NONE,
+            why: "",
+            path: Vec::new(),
+        };
         posted.map(&MapRead::state(0, told.status, told.why));
         told
     }
@@ -28,7 +32,9 @@ impl ToldMap {
         if !line.starts_with(b"@") {
             return;
         }
-        let Some(told) = firmware_line(ns as f64 / 1e6, &String::from_utf8_lossy(line)) else { return };
+        let Some(told) = firmware_line(ns as f64 / 1e6, &String::from_utf8_lossy(line)) else {
+            return;
+        };
         let (mut pose, mut grid) = (None, None);
         match told {
             FirmwareLine::Pose(told) => {
@@ -70,11 +76,17 @@ pub(super) fn drive(path: &mut Vec<[f64; 2]>, to: [f64; 2]) {
 /// The box of `map`'s known cells as the robot's own map has them; none while
 /// no cell is known.
 fn known_box(map: &FirmwareMap) -> Option<MapGrid> {
-    MapGrid::of_known(map.origin, map.cell, map.width, &map.cells, |cell| match cell {
-        b'#' => 1,
-        b'.' => 2,
-        _ => 0,
-    })
+    MapGrid::of_known(
+        map.origin,
+        map.cell,
+        map.width,
+        &map.cells,
+        |cell| match cell {
+            b'#' => 1,
+            b'.' => 2,
+            _ => 0,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -98,9 +110,15 @@ mod tests {
         assert_eq!(block(&posted).0.status, MAP_NONE);
         told.line(5, [0.0; 2], b"@pose 1 2 0.5", &posted);
         let (head, _) = block(&posted);
-        assert_eq!((head.status, head.pose_valid, head.x, head.y, head.yaw), (MAP_NONE, 1, 1.0, 2.0, 0.5));
+        assert_eq!(
+            (head.status, head.pose_valid, head.x, head.y, head.yaw),
+            (MAP_NONE, 1, 1.0, 2.0, 0.5)
+        );
         let mut path = [[0.0; 2]; 4];
-        assert_eq!((posted.read_path(0, &mut path).unwrap().count, path[0]), (1, [1.0, 2.0]));
+        assert_eq!(
+            (posted.read_path(0, &mut path).unwrap().count, path[0]),
+            (1, [1.0, 2.0])
+        );
     }
 
     /// The box of known cells, rows from the lowest: neither turned nor
@@ -112,12 +130,20 @@ mod tests {
         let mut told = ToldMap::new(&posted);
         told.line(1, [0.0; 2], b"@map 4 3 0.1 -1.0 2.0 ?????#.?????", &posted);
         let (head, cells) = block(&posted);
-        assert_eq!((head.status, head.width, head.height, cells), (MAP_OK, 2, 1, vec![1, 2]));
-        assert!((head.left + 0.9).abs() < 1e-9 && (head.bottom - 2.1).abs() < 1e-9 && head.cell == 0.1);
+        assert_eq!(
+            (head.status, head.width, head.height, cells),
+            (MAP_OK, 2, 1, vec![1, 2])
+        );
+        assert!(
+            (head.left + 0.9).abs() < 1e-9 && (head.bottom - 2.1).abs() < 1e-9 && head.cell == 0.1
+        );
         told.line(2, [0.0; 2], b"@map 3 2 0.05 0 0 #.??.#", &posted);
         assert_eq!(block(&posted).1, [1, 2, 0, 0, 2, 1]);
         told.line(3, [0.0; 2], b"@map 2 1 0.05 0 0 ??", &posted);
-        assert_eq!((block(&posted).0.status, block(&posted).1), (MAP_EMPTY, vec![]));
+        assert_eq!(
+            (block(&posted).0.status, block(&posted).1),
+            (MAP_EMPTY, vec![])
+        );
     }
 
     #[test]
@@ -128,7 +154,10 @@ mod tests {
         told.line(1, [0.0; 2], b"@map 1 1 0.05 0 0 #", &posted);
         told.line(2, [0.0; 2], b"@map 2000 2000 0.05 0 0 #", &posted);
         let (head, cells) = block(&posted);
-        assert_eq!((head.status, &head.why[..5], cells), (MAP_UNREADABLE, &b"size\0"[..], vec![1]));
+        assert_eq!(
+            (head.status, &head.why[..5], cells),
+            (MAP_UNREADABLE, &b"size\0"[..], vec![1])
+        );
     }
 
     /// The pose a library tells is that of the instant: no lag.
@@ -140,11 +169,22 @@ mod tests {
         for step in 0..12u32 {
             let along = f64::from(step) * 0.2;
             let line = format!("@pose {along} 0 0");
-            told.line(u64::from(step) * 500_000_000, [3.0, 1.0 + along], line.as_bytes(), &posted);
+            told.line(
+                u64::from(step) * 500_000_000,
+                [3.0, 1.0 + along],
+                line.as_bytes(),
+                &posted,
+            );
         }
         let (head, _) = block(&posted);
         assert_eq!((head.pairs, head.fitted), (8, 1));
-        assert!((head.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-9 && head.rms < 1e-9, "{head:?}");
-        assert!((head.tx - 3.0).abs() < 1e-9 && (head.ty - 1.0).abs() < 1e-9, "{head:?}");
+        assert!(
+            (head.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-9 && head.rms < 1e-9,
+            "{head:?}"
+        );
+        assert!(
+            (head.tx - 3.0).abs() < 1e-9 && (head.ty - 1.0).abs() < 1e-9,
+            "{head:?}"
+        );
     }
 }

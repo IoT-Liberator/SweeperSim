@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::{processor::stm32f103::F103, description, robot_classes::roborock_s50::wiring::circuits::{s50_chip, Points}};
+use crate::{
+    description,
+    processor::stm32f103::F103,
+    robot_classes::roborock_s50::wiring::circuits::{s50_chip, Points},
+};
 use cortexsim_core::Mcu;
 
 const GPIOD_CRH: u32 = 0x4001_1404;
 const GPIOD_BSRR: u32 = 0x4001_1410;
 
 fn response() -> description::WallResponse {
-    description::s50().model.sensors.iter().find_map(|s| s.wall.clone()).unwrap()
+    description::s50()
+        .model
+        .sensors
+        .iter()
+        .find_map(|s| s.wall.clone())
+        .unwrap()
 }
 
 fn pinout() -> crate::robot_classes::roborock_s50::wiring::pinout::Pinout {
@@ -23,7 +32,11 @@ fn pin(mcu: &Mcu) -> Option<u16> {
 /// GPIOD clocked, PD9 and PD11 push-pull outputs at `select`.
 fn select(mcu: &Mcu, pd9: bool, pd11: bool) {
     mcu.periph_write(0x4002_1018, 4, mcu.periph_read(0x4002_1018, 4) | (1 << 5));
-    mcu.periph_write(GPIOD_CRH, 4, (mcu.periph_read(GPIOD_CRH, 4) & !0xf0f0) | 0x2020);
+    mcu.periph_write(
+        GPIOD_CRH,
+        4,
+        (mcu.periph_read(GPIOD_CRH, 4) & !0xf0f0) | 0x2020,
+    );
     let bit = |level: bool, pin: u32| if level { 1 << pin } else { 1 << (pin + 16) };
     mcu.periph_write(GPIOD_BSRR, 4, bit(pd9, 9) | bit(pd11, 11));
 }
@@ -32,8 +45,14 @@ fn select(mcu: &Mcu, pd9: bool, pd11: bool) {
 fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
-    b.attach_scene((60, 60, 0.05), &".".repeat(3600),
-        [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
+    b.attach_scene(
+        (60, 60, 0.05),
+        &".".repeat(3600),
+        [1.232, 1.5, std::f64::consts::PI],
+        None,
+        &crate::dock::fixture([1., 1.5, 0.]),
+    )
+    .unwrap();
     b.advance_motion(true);
     assert!(b.world.charging.as_ref().unwrap().seated);
     b.motion.as_mut().unwrap().wall.set(2759);
@@ -73,7 +92,16 @@ fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
     let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.drive(0., 0.);
-    let adc = |b: &McuHalf| b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 6).unwrap();
+    let adc = |b: &McuHalf| {
+        b.chip
+            .mcu
+            .sys()
+            .p
+            .gpio
+            .borrow()
+            .analog_pin_value(0, 6)
+            .unwrap()
+    };
     let initial = adc(&b);
     let grid = ".".repeat(3600);
     let at = [1.232, 1.5, std::f64::consts::PI];
@@ -91,11 +119,15 @@ fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
     let drained = adc(&b);
     assert!(drained < initial);
     for spec in [&station, &Default::default(), &station, &Default::default()] {
-        b.attach_scene((60, 60, 0.05), &grid, at, None, spec).unwrap();
+        b.attach_scene((60, 60, 0.05), &grid, at, None, spec)
+            .unwrap();
         b.advance_motion(true);
         assert_eq!(b.chip.mcu.periph_read(0x4000_6c04, 2), 0x4321);
         assert_eq!(b.chip.mcu.periph_read(0x4000_281c, 2), 0x2468);
-        assert_eq!(b.world.charging.as_ref().unwrap().seated, spec.dock.is_some());
+        assert_eq!(
+            b.world.charging.as_ref().unwrap().seated,
+            spec.dock.is_some()
+        );
         assert!(!b.chip.mcu.gpio_read_input(4, 3)); // fresh pilot or no station
         if spec.dock.is_none() {
             assert_eq!(adc(&b), drained);
@@ -181,11 +213,23 @@ fn the_ray_reaches_pa0_through_the_events_in_the_wall_phase() {
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
         .flat_map(|j| (0..40).map(move |i| (i, j)))
-        .map(|(i, j)| if i == 0 || j == 0 || i == 39 || j == 39 { '#' } else { '.' })
+        .map(|(i, j)| {
+            if i == 0 || j == 0 || i == 39 || j == 39 {
+                '#'
+            } else {
+                '.'
+            }
+        })
         .collect();
     // The south wall's face at y = 0.05, 10 mm from the shell.
     bench
-        .attach_scene((40, 40, 0.05), &grid, [1.0, 0.05 + 0.1765 + 0.010, 0.0], None, &Default::default())
+        .attach_scene(
+            (40, 40, 0.05),
+            &grid,
+            [1.0, 0.05 + 0.1765 + 0.010, 0.0],
+            None,
+            &Default::default(),
+        )
         .unwrap();
     select(&bench.chip.mcu, true, false);
     run(&mut bench, 20 * physics::SPAN);
@@ -206,7 +250,10 @@ fn the_ray_reaches_pa0_through_the_events_in_the_wall_phase() {
     assert_eq!(bench.motion.as_ref().unwrap().wall.code, None);
     select(&bench.chip.mcu, false, false);
     run(&mut bench, 40 * physics::SPAN);
-    assert_eq!(pin(&bench.chip.mcu), bench.motion.as_ref().unwrap().wall.code);
+    assert_eq!(
+        pin(&bench.chip.mcu),
+        bench.motion.as_ref().unwrap().wall.code
+    );
     assert!(pin(&bench.chip.mcu).is_some());
 }
 
@@ -218,16 +265,24 @@ fn robot_live_ledge_and_wall_match_the_analog_pins_in_both_phases() {
         .map(|n| if n < 40 { '#' } else { '.' })
         .collect();
     // South wall 10 mm from the shell, pit 5 mm behind the front pair.
-    bench.attach_scene(
-        (40, 40, 0.05), &grid, [1.0, 0.05 + 0.1765 + 0.010, 0.0],
-        Some([1.15, 0.05, 1.15, 1.5]), &Default::default(),
-    ).unwrap();
+    bench
+        .attach_scene(
+            (40, 40, 0.05),
+            &grid,
+            [1.0, 0.05 + 0.1765 + 0.010, 0.0],
+            Some([1.15, 0.05, 1.15, 1.5]),
+            &Default::default(),
+        )
+        .unwrap();
     for (tick, lit, want) in [
         (0, true, [300, 300, 2300, 2300]),
         (physics::SPAN, false, [300; 4]),
     ] {
         select(&bench.chip.mcu, !lit, false);
-        bench.chip.mcu.periph_write(GPIOD_BSRR, 4, if lit { 1 << 15 } else { 1 << 31 });
+        bench
+            .chip
+            .mcu
+            .periph_write(GPIOD_BSRR, 4, if lit { 1 << 15 } else { 1 << 31 });
         run(&mut bench, tick + 1);
         let row = bench.take_robot_live().unwrap();
         assert_eq!(row.ticks, tick);
@@ -236,11 +291,17 @@ fn robot_live_ledge_and_wall_match_the_analog_pins_in_both_phases() {
         assert_eq!(row.cliff_adc, want);
         let gpio = bench.chip.mcu.sys().p.gpio.borrow();
         let pins = [(2, 5), (0, 4), (2, 4), (0, 7)];
-        assert_eq!(pins.map(|(p, n)| gpio.analog_pin_value(p, n)), want.map(Some));
+        assert_eq!(
+            pins.map(|(p, n)| gpio.analog_pin_value(p, n)),
+            want.map(Some)
+        );
         assert_ne!(row.flags & latest_io::HAS_WALL, 0);
         assert_ne!(row.flags & latest_io::WALL_VALID, 0);
         assert_eq!(row.flags & latest_io::WALL_SELECTED != 0, lit);
         assert!(row.wall.abs_diff(2278) <= 1, "wall code {}", row.wall);
-        assert_eq!(pin(&bench.chip.mcu), Some(if lit { row.wall as u16 } else { 0 }));
+        assert_eq!(
+            pin(&bench.chip.mcu),
+            Some(if lit { row.wall as u16 } else { 0 })
+        );
     }
 }

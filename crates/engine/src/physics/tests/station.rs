@@ -7,7 +7,9 @@ use super::*;
 fn dock_front_stops_the_laser_and_bumper_in_grid_and_mesh_scenes() {
     for mesh in [false, true] {
         // The robot and dock point along opposite map Y directions.
-        let mut scan = sack_room().with_ground(&crate::dock::fixture([2., 1.45, -FRAC_PI_2])).unwrap();
+        let mut scan = sack_room()
+            .with_ground(&crate::dock::fixture([2., 1.45, -FRAC_PI_2]))
+            .unwrap();
         if mesh {
             scan = with_mesh(scan, &crate::scene::mesh::tests::square(4., 0.), &[], &[]);
         }
@@ -19,18 +21,33 @@ fn dock_front_stops_the_laser_and_bumper_in_grid_and_mesh_scenes() {
         let face = scan.ahead().end[1];
         assert!((face - 1.398).abs() < 1e-8, "wrong dock face {face}");
         // The spring plate top is a traversable surface for the caster.
-        let down = w.dynamics.floor_ray([0.354, 0., 0.05], [0., 0., -1.], 0.1).unwrap();
+        let down = w
+            .dynamics
+            .floor_ray([0.354, 0., 0.05], [0., 0., -1.], 0.1)
+            .unwrap();
         assert!((down - 0.049).abs() < 1e-8, "plate at {}", 0.05 - down);
         let events = steps(&mut w, &mut 0, 1200, [0.4; 2]);
-        let samples: Vec<_> = events.iter().filter_map(|e| match e.signal {
-            Signal::Dock { seated, .. } => Some((e.tick, seated)),
-            _ => None,
-        }).collect();
+        let samples: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e.signal {
+                Signal::Dock { seated, .. } => Some((e.tick, seated)),
+                _ => None,
+            })
+            .collect();
         assert_eq!(samples.first(), Some(&(0, false)));
         assert_eq!(samples.len(), 1200);
-        assert!(samples.iter().enumerate().all(|(i, s)| s.0 == SPAN * i as u64));
-        assert!(samples.iter().any(|s| s.1), "failed to seat at {:?}", w.body());
-        assert!(events.iter().any(|e| matches!(e.signal, Signal::Bumper { closed: true, .. })));
+        assert!(samples
+            .iter()
+            .enumerate()
+            .all(|(i, s)| s.0 == SPAN * i as u64));
+        assert!(
+            samples.iter().any(|s| s.1),
+            "failed to seat at {:?}",
+            w.body()
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e.signal, Signal::Bumper { closed: true, .. })));
         assert!((0.21..0.24).contains(&w.body().pose[0]));
         w.handle(Request::LoadLidar(Box::new(sack_room())));
         assert!(w.lidar.as_ref().unwrap().ahead().end[1] > 3.9);
@@ -58,7 +75,10 @@ fn every_wall_of_a_station_reaches_the_scanner_placement_and_physics() {
         let out = 1. - scan.dock_ray(from, towards, 2.).unwrap();
         assert!((out - 0.189).abs() < 0.002, "scanner at {y} m aside: {out}");
         let [x, side, _] = at(0.32, y, 0.);
-        assert!(!scan.can_place([x, side, 0.], 0.12025), "placed into the bay's wall at {y} m aside");
+        assert!(
+            !scan.can_place([x, side, 0.], 0.12025),
+            "placed into the bay's wall at {y} m aside"
+        );
     }
     let [x, side, _] = at(0.2786, 0., 0.);
     assert!(scan.can_place([x, side, 0.], 0.12025), "the seated place");
@@ -109,12 +129,17 @@ fn beacon_visibility_uses_the_pose_at_the_transmitted_bit() {
         .filter_map(|e| matches!(e.signal, Signal::DockIr { .. }).then_some(e.tick))
         .collect();
     // 0 and 20 ms fall exactly on physics boundaries. No ninth bit.
-    assert_eq!(inside, [4, 8, 12, 16, 24, 28].map(|ms| ms * crate::tick::PER_MS));
+    assert_eq!(
+        inside,
+        [4, 8, 12, 16, 24, 28].map(|ms| ms * crate::tick::PER_MS)
+    );
 }
 
 #[test]
 fn dock_contact_is_present_before_the_first_span_and_on_restart() {
-    let scan = sack_room().with_ground(&crate::dock::fixture([2., 1.232, -FRAC_PI_2])).unwrap();
+    let scan = sack_room()
+        .with_ground(&crate::dock::fixture([2., 1.232, -FRAC_PI_2]))
+        .unwrap();
     let mut w = Worker::new();
     w.handle(Request::LoadLidar(Box::new(scan)));
     for restarted in [false, true] {
@@ -122,8 +147,16 @@ fn dock_contact_is_present_before_the_first_span_and_on_restart() {
             w.handle(Request::BoardRestarted { edge: None });
         }
         let events = w.contact_update(0);
-        assert!(events.iter().any(|e| matches!(e.signal, Signal::Dock { seated: true, .. })));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e.signal, Signal::Dock { seated: true, .. })));
     }
     let events = steps(&mut w, &mut 0, 400, [0.; 2]);
-    assert_eq!(events.iter().filter(|e| matches!(e.signal, Signal::Dock { seated: true, .. })).count(), 400);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e.signal, Signal::Dock { seated: true, .. }))
+            .count(),
+        400
+    );
 }

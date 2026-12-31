@@ -9,48 +9,53 @@
 //! host.
 
 use sweepersim_error::{Context, Error};
-mod report_lines;
-mod half;
-mod inputs;
-mod slices;
-mod intake;
-mod output;
 mod boot_flash;
 mod boot_image;
 mod compass;
 mod console;
+mod half;
+mod inputs;
+mod intake;
 mod lds;
 mod maker_kernel;
 mod map_publish;
 pub(crate) mod maps;
 mod mcu_link;
+mod output;
 mod report;
+mod report_lines;
+mod slices;
 mod taps;
 
-pub(crate) use report_lines::line as report_line;
-pub(crate) use half::LinuxHalf;
+pub(crate) use crate::host::{MapGrid, MapRead};
 pub(crate) use console::McuLines;
+pub(crate) use half::LinuxHalf;
 use lds::*;
 pub(crate) use map_publish::*;
-pub(crate) use crate::host::{MapGrid, MapRead};
 pub(crate) use report::*;
+pub(crate) use report_lines::line as report_line;
 
-use half::*;
 use boot_image::*;
 use console::*;
+use half::*;
 use mcu_link::*;
 use taps::*;
 
+use crate::observe::telemetry::Recorder as Telemetry;
 use crate::processor::{
-    allwinner_r16::{ApSpeed, Boot, Options as ChipOptions, WorkerConfig, AP_CLOCK, R16, RAM, RAM_SIZE},
+    allwinner_r16::{
+        ApSpeed, Boot, Options as ChipOptions, WorkerConfig, AP_CLOCK, R16, RAM, RAM_SIZE,
+    },
     Happened, HostCost, Point, Processor, Reading, Value,
 };
-use crate::observe::telemetry::Recorder as Telemetry;
 use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, RaySample};
 use crate::robot_classes::roborock_s50::linux::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::{Spindle, Table};
 use crate::session::VirtualDuration;
-use crate::slam::{record::{self as slam_record, Epochs, Recorder}, AP_HZ};
+use crate::slam::{
+    record::{self as slam_record, Epochs, Recorder},
+    AP_HZ,
+};
 use crate::tick;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
@@ -117,12 +122,23 @@ pub(crate) struct Config {
 }
 
 /// How the run was set up, as its first reports say it.
-fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSource, world: compass::WorldField) -> Result<(), Error> {
+fn input_banner(
+    out: &mut Listener,
+    digest: &str,
+    custom: bool,
+    boot: &BootSource,
+    world: compass::WorldField,
+) -> Result<(), Error> {
     let source = if custom { "option" } else { "default" };
-    out(0, Report::Setup(match boot {
-        BootSource::Directory(_) => format!("Raw Image sha256={digest} source={source} · FEX · ATAGS · initramfs"),
-        BootSource::Flash(_) => format!("Kernel sha256={digest} source=flash image"),
-    }))?;
+    out(
+        0,
+        Report::Setup(match boot {
+            BootSource::Directory(_) => {
+                format!("Raw Image sha256={digest} source={source} · FEX · ATAGS · initramfs")
+            }
+            BootSource::Flash(_) => format!("Kernel sha256={digest} source=flash image"),
+        }),
+    )?;
     out(0, Report::Setup(world.banner()))
 }
 
@@ -150,7 +166,13 @@ impl LinuxHalf {
             let speed = format!(" · AP speed {}x", config.ap_speed);
             let engine = format!("UNICORN 2.1.4 ARMv7-A Cortex-A7 · sun8i · 512 MiB · explore{speed} · sweepersim-unicorn-worker");
             out(0, Report::Setup(engine))?;
-            input_banner(out, &self.image_sha256, config.kernel.is_some(), &config.boot, self.compass.world)?;
+            input_banner(
+                out,
+                &self.image_sha256,
+                config.kernel.is_some(),
+                &config.boot,
+                self.compass.world,
+            )?;
         }
         Ok(())
     }

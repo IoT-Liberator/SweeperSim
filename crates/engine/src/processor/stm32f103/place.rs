@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The STM32F103's places by name, and how a [`Point`] holds one.
 
-use sweepersim_error::Error;
 use crate::processor::{Point, PointKind};
 use cortexsim_core::peripherals::gpio::parse_pin_name;
+use sweepersim_error::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pin {
@@ -80,7 +80,8 @@ impl TimerOut {
 
     /// The outputs that can drive `at`.
     pub(crate) fn reaching(at: Pin) -> impl Iterator<Item = Self> {
-        [2, 3, 4, 5, 8].into_iter()
+        [2, 3, 4, 5, 8]
+            .into_iter()
             .flat_map(|timer| (1..=4).map(move |channel| Self { timer, channel }))
             .filter(move |out| out.reaches(at))
     }
@@ -105,13 +106,17 @@ pub(super) enum Place {
 }
 
 fn pin(name: &str) -> Option<Pin> {
-    parse_pin_name(name).map(|(port, pin)| Pin { port: port.into(), pin: pin.into() })
+    parse_pin_name(name).map(|(port, pin)| Pin {
+        port: port.into(),
+        pin: pin.into(),
+    })
 }
 
 fn timer_out(name: &str) -> Option<TimerOut> {
     let (timer, channel) = name.strip_prefix("TIM")?.split_once("_CH")?;
     let (timer, channel): (u8, u32) = (timer.parse().ok()?, channel.parse().ok()?);
-    (matches!(timer, 2..=5 | 8) && (1..=4).contains(&channel)).then_some(TimerOut { timer, channel })
+    (matches!(timer, 2..=5 | 8) && (1..=4).contains(&channel))
+        .then_some(TimerOut { timer, channel })
 }
 
 impl Place {
@@ -121,9 +126,12 @@ impl Place {
             return Some(Self::PinTimer(pin(at)?, timer_out(out)?));
         }
         if let Some(number) = name.strip_prefix("USART") {
-            return matches!(number, "1" | "2" | "3").then(|| Self::Serial(number.parse().unwrap()));
+            return matches!(number, "1" | "2" | "3")
+                .then(|| Self::Serial(number.parse().unwrap()));
         }
-        timer_out(name).map(Self::Timer).or_else(|| pin(name).map(Self::Pin))
+        timer_out(name)
+            .map(Self::Timer)
+            .or_else(|| pin(name).map(Self::Pin))
     }
 
     pub(crate) fn point(self) -> Point {
@@ -134,13 +142,21 @@ impl Place {
             Self::Timer(o) => 1 << 16 | out(o) << 8,
             Self::PinTimer(at, o) => 2 << 16 | out(o) << 8 | pin(at),
             Self::Serial(number) => 3 << 16 | u32::from(number),
-            Self::Circuit(circuit, quantity) => 4 << 16 | u32::from(circuit) << 8 | u32::from(quantity),
+            Self::Circuit(circuit, quantity) => {
+                4 << 16 | u32::from(circuit) << 8 | u32::from(quantity)
+            }
         })
     }
 
     pub(crate) fn of(point: Point) -> Self {
-        let at = Pin { port: (point.0 >> 4) & 15, pin: point.0 & 15 };
-        let out = TimerOut { timer: (point.0 >> 12) as u8 & 15, channel: (point.0 >> 8) & 15 };
+        let at = Pin {
+            port: (point.0 >> 4) & 15,
+            pin: point.0 & 15,
+        };
+        let out = TimerOut {
+            timer: (point.0 >> 12) as u8 & 15,
+            channel: (point.0 >> 8) & 15,
+        };
         match point.0 >> 16 {
             0 => Self::Pin(at),
             1 => Self::Timer(out),
@@ -173,8 +189,12 @@ pub(crate) fn point(name: &str, kind: PointKind) -> Result<Point, Error> {
         })
         .ok_or_else(|| Error::fault(format!("{name:?} is not a place for it")))?;
     match place {
-        Place::Pin(at) if kind == PointKind::Analog && !at.has_adc() => Err(Error::fault(format!("{at} has no ADC input"))),
-        Place::PinTimer(at, out) if !out.reaches(at) => Err(Error::fault(format!("{out} does not reach {at}"))),
+        Place::Pin(at) if kind == PointKind::Analog && !at.has_adc() => {
+            Err(Error::fault(format!("{at} has no ADC input")))
+        }
+        Place::PinTimer(at, out) if !out.reaches(at) => {
+            Err(Error::fault(format!("{out} does not reach {at}")))
+        }
         _ => Ok(place.point()),
     }
 }

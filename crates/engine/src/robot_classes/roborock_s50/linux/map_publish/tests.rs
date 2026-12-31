@@ -59,15 +59,30 @@ fn robot_map_rooms_are_sent_only_while_valid_and_only_on_the_floor() {
     let (grid, mut info) = two_rooms();
     let mut map = RobotMap::new(2.0, 0);
     let plain = map.lines(2.0, Ok((grid.clone(), info.clone())));
-    assert!(!plain.iter().any(|line| line.starts_with("ROBOT_MAP_ROOMS")), "{plain:?}");
+    assert!(
+        !plain.iter().any(|line| line.starts_with("ROBOT_MAP_ROOMS")),
+        "{plain:?}"
+    );
     info[ROOMS_VALID] = 1;
     // Two runs of three per row: (1, 3) (2, 3) twice.
-    let words = format!("x=500 y=600 w=6 h=2 cell_mm=50 size=1024 rooms=2 cells=12 rle={}", base64(&[1, 2, 2, 2, 1, 2, 2, 2]));
-    assert_eq!(map.lines(4.0, Ok((grid.clone(), info.clone())))[0], format!("ROBOT_MAP_ROOMS t=4.000 {words}"));
+    let words = format!(
+        "x=500 y=600 w=6 h=2 cell_mm=50 size=1024 rooms=2 cells=12 rle={}",
+        base64(&[1, 2, 2, 2, 1, 2, 2, 2])
+    );
+    assert_eq!(
+        map.lines(4.0, Ok((grid.clone(), info.clone())))[0],
+        format!("ROBOT_MAP_ROOMS t=4.000 {words}")
+    );
     let again = map.lines(6.0, Ok((grid.clone(), info.clone())));
-    assert!(again.iter().all(|line| line.starts_with("ROBOT_MAP_POSE")), "{again:?}");
+    assert!(
+        again.iter().all(|line| line.starts_with("ROBOT_MAP_POSE")),
+        "{again:?}"
+    );
     info[ROOMS_VALID] = 0;
-    assert_eq!(map.lines(8.0, Ok((grid.clone(), info.clone())))[0], "ROBOT_MAP_ROOMS t=8.000 rooms=0");
+    assert_eq!(
+        map.lines(8.0, Ok((grid.clone(), info.clone())))[0],
+        "ROBOT_MAP_ROOMS t=8.000 rooms=0"
+    );
     assert_eq!(map.lines(10.0, Ok((grid.clone(), info.clone()))).len(), 1);
     // A short file has no plane at all.
     info.truncate(INFO_PATH + 8);
@@ -79,7 +94,10 @@ fn robot_map_lines_say_changes_once_and_send_only_new_path_points() {
     let mut map = RobotMap::new(2.0, 0);
     assert_eq!((map.every, map.next), (48_000_000, 48_000_000));
     assert_eq!(RobotMap::new(2.0, 50_000_000).next, 96_000_000);
-    assert_eq!(map.lines(2.0, Err(("GridMap", "absent"))), ["ROBOT_MAP_STATUS t=2.000 state=none file=GridMap"]);
+    assert_eq!(
+        map.lines(2.0, Err(("GridMap", "absent"))),
+        ["ROBOT_MAP_STATUS t=2.000 state=none file=GridMap"]
+    );
     assert!(map.lines(4.0, Err(("GridMap", "absent"))).is_empty());
     let empty = vec![0u8; GRID * GRID];
     assert_eq!(
@@ -111,7 +129,10 @@ fn robot_map_lines_say_changes_once_and_send_only_new_path_points() {
     );
     // A shorter or rewritten path replaces the old one.
     let other = info(1, 5, 6, -1.25, &[(7, 8)]);
-    assert_eq!(map.lines(14.0, Ok((small_grid(), other)))[1..], ["ROBOT_MAP_PATH t=14.000 from=0 to=1 pts=7,8"]);
+    assert_eq!(
+        map.lines(14.0, Ok((small_grid(), other)))[1..],
+        ["ROBOT_MAP_PATH t=14.000 from=0 to=1 pts=7,8"]
+    );
     // A failed read is said once and leaves the memory alone.
     assert_eq!(
         map.lines(16.0, Err(("SharedMapInfo", "busy"))),
@@ -130,7 +151,11 @@ fn robot_map_lines_say_changes_once_and_send_only_new_path_points() {
     );
     // After the file is gone, everything is sent again.
     map.lines(22.0, Err(("GridMap", "absent")));
-    assert_eq!(map.lines(24.0, Ok((small_grid(), info(1, 5, 6, -1.25, &[(7, 8)])))).len(), 4);
+    assert_eq!(
+        map.lines(24.0, Ok((small_grid(), info(1, 5, 6, -1.25, &[(7, 8)]))))
+            .len(),
+        4
+    );
     // A path count beyond the file is cut to what the file holds.
     let mut long = info(1, 0, 0, 0.0, &[]);
     long[0x18..0x1c].copy_from_slice(&1000u32.to_le_bytes());
@@ -144,10 +169,22 @@ fn the_robot_map_reads_as_values_too() {
     let cells = read.grid.unwrap();
     assert_eq!((cells.width, cells.height, cells.cells.len()), (70, 2, 280));
     assert!((cells.left - (500.0 - 512.0) * 0.05).abs() < 1e-9);
-    assert_eq!(cells.cells.chunks_exact(2).filter(|cell| cell[0] == 2).count(), 70);
+    assert_eq!(
+        cells
+            .cells
+            .chunks_exact(2)
+            .filter(|cell| cell[0] == 2)
+            .count(),
+        70
+    );
     let (valid, [x, y, yaw]) = read.pose.unwrap();
-    assert!(valid && (x + 0.982).abs() < 1e-9 && (y + 2.2).abs() < 1e-9 && (yaw - 0.5).abs() < 1e-6);
+    assert!(
+        valid && (x + 0.982).abs() < 1e-9 && (y + 2.2).abs() < 1e-9 && (yaw - 0.5).abs() < 1e-6
+    );
     assert_eq!(read.path.unwrap().len(), 2);
-    assert_eq!(MapRead::of(0, &Err(("GridMap", "absent"))).status, crate::host::MAP_NONE);
+    assert_eq!(
+        MapRead::of(0, &Err(("GridMap", "absent"))).status,
+        crate::host::MAP_NONE
+    );
     assert!(MapRead::of(0, &Err(("GridMap", "busy"))).grid.is_none());
 }

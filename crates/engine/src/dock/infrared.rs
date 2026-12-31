@@ -85,18 +85,28 @@ impl Infrared {
         let phase = now % frame;
         let bit = phase / cell;
         let start = bit < 8 && phase % cell == 0;
-        let sending = if self.together { 0b1111 } else { 1 << ((now / frame) % 4) };
+        let sending = if self.together {
+            0b1111
+        } else {
+            1 << ((now / frame) % 4)
+        };
         let levels = std::array::from_fn(|i| {
             let seen = self.masks[i] & sending;
             if start && seen != 0 {
-                let long = (0..4).any(|e| seen & (1 << e) != 0 && self.codes[e] & (0x80 >> bit) != 0);
+                let long =
+                    (0..4).any(|e| seen & (1 << e) != 0 && self.codes[e] & (0x80 >> bit) != 0);
                 self.rises[i] = now + if long { one } else { zero };
                 false
             } else {
                 self.high[i] || self.rises[i] <= now
             }
         });
-        let rise = levels.iter().zip(self.rises).filter(|(high, _)| !**high).map(|(_, at)| at).min();
+        let rise = levels
+            .iter()
+            .zip(self.rises)
+            .filter(|(high, _)| !**high)
+            .map(|(_, at)| at)
+            .min();
         self.next = Some(rise.unwrap_or_else(|| crate::dock::ir_paths::next_pulse(now, timing)));
         let changed = std::array::from_fn(|i| (self.high[i] != levels[i]).then_some(levels[i]));
         for (falls, level) in self.falls.iter_mut().zip(changed) {

@@ -82,10 +82,7 @@ pub(crate) fn dock_power_flags(seated: bool, pilot: bool, rated: bool, cell_a: f
 }
 
 pub(crate) fn dock_flags([l, t, r]: [u8; 3]) -> u32 {
-    HAS_DOCK_IR
-        | u32::from(l & 15) << 16
-        | u32::from(t & 15) << 20
-        | u32::from(r & 15) << 24
+    HAS_DOCK_IR | u32::from(l & 15) << 16 | u32::from(t & 15) << 20 | u32::from(r & 15) << 24
 }
 
 pub const SIZE: u32 = std::mem::size_of::<RobotLiveV1>() as u32;
@@ -110,7 +107,10 @@ impl Slot {
         let stamp = self.stamp.load(Ordering::Acquire);
         if stamp & 1 != 0
             || self.owner.load(Ordering::Acquire) != row.run
-            || self.stamp.compare_exchange(stamp, stamp + 1, Ordering::Acquire, Ordering::Relaxed).is_err()
+            || self
+                .stamp
+                .compare_exchange(stamp, stamp + 1, Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
         {
             return;
         }
@@ -139,7 +139,8 @@ impl Slot {
             if self.stamp.load(Ordering::Relaxed) == stamp {
                 // SAFETY: inverse of publish, after checking the sequence lock.
                 let row = unsafe { std::mem::transmute::<[u64; WORDS], RobotLiveV1>(words) };
-                return (row.sequence != 0 && row.run == self.owner.load(Ordering::Acquire)).then_some(row);
+                return (row.sequence != 0 && row.run == self.owner.load(Ordering::Acquire))
+                    .then_some(row);
             }
         }
         None
@@ -157,18 +158,37 @@ mod tests {
         for amps in [-0.5, 0.] {
             assert_eq!(dock_power_flags(true, false, true, amps), steady);
         }
-        assert_eq!(dock_power_flags(true, false, true, 0.5), steady | CELL_CHARGING);
+        assert_eq!(
+            dock_power_flags(true, false, true, 0.5),
+            steady | CELL_CHARGING
+        );
     }
 
     fn sample(run: u32, n: u64) -> RobotLiveV1 {
         let x = n as f64;
         RobotLiveV1 {
-            abi: 1, size: SIZE, run, epoch: (n / 97) as u32, sequence: n, ticks: n * 180_000,
-            velocity: [-x, x], rim: [2. * x, -x], duty: [0.25, -0.5], pulses: [n, n * 7],
-            travel_mm: x, pose: [x, x * 2., x * 3.], rpm: 300. + x,
-            flags: n as u32, bumper: (n & 3) as u32, cliff: (n & 15) as u32, wall: n as u32,
-            cliff_adc: [n as u16; 4], raw_gyro: [n as i16; 3], raw_accel: [-(n as i32) as i16; 3],
-            imu_hz: 100, rays: n % 361,
+            abi: 1,
+            size: SIZE,
+            run,
+            epoch: (n / 97) as u32,
+            sequence: n,
+            ticks: n * 180_000,
+            velocity: [-x, x],
+            rim: [2. * x, -x],
+            duty: [0.25, -0.5],
+            pulses: [n, n * 7],
+            travel_mm: x,
+            pose: [x, x * 2., x * 3.],
+            rpm: 300. + x,
+            flags: n as u32,
+            bumper: (n & 3) as u32,
+            cliff: (n & 15) as u32,
+            wall: n as u32,
+            cliff_adc: [n as u16; 4],
+            raw_gyro: [n as i16; 3],
+            raw_accel: [-(n as i32) as i16; 3],
+            imu_hz: 100,
+            rays: n % 361,
         }
     }
 

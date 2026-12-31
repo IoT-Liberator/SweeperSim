@@ -14,7 +14,10 @@ pub struct Literal {
 /// Literals of Swift or Rust source; a Rust file's test module is left out.
 pub fn code(source: &str, swift: bool) -> Vec<Literal> {
     // Tests stand at the end of a file; other modules may use what they read.
-    let tests = ["#[cfg(test)]\nmod tests {", "#[cfg(test)]\npub(crate) mod tests {"];
+    let tests = [
+        "#[cfg(test)]\nmod tests {",
+        "#[cfg(test)]\npub(crate) mod tests {",
+    ];
     let source = match tests.iter().find_map(|start| source.find(start)) {
         Some(at) if !swift => &source[..at],
         _ => source,
@@ -26,7 +29,10 @@ pub fn code(source: &str, swift: bool) -> Vec<Literal> {
 }
 
 fn line_of(chars: &[char], at: usize) -> (usize, String) {
-    let start = chars[..at].iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
+    let start = chars[..at]
+        .iter()
+        .rposition(|&c| c == '\n')
+        .map_or(0, |i| i + 1);
     let line = chars[..start].iter().filter(|&&c| c == '\n').count() + 1;
     (line, chars[start..at].iter().collect())
 }
@@ -114,12 +120,25 @@ fn string(chars: &[char], at: &mut usize, swift: bool, out: &mut Vec<Literal>) {
         }
         *at += 1;
     }
-    out.push(Literal { line, text, before, markup: false });
+    out.push(Literal {
+        line,
+        text,
+        before,
+        markup: false,
+    });
 }
 
 /// The shown attributes of XAML that are not `$(key)`.
 pub fn markup(source: &str) -> Vec<Literal> {
-    const SHOWN: [&str; 7] = ["Text", "Content", "Header", "ToolTipService.ToolTip", "AutomationProperties.Name", "PlaceholderText", "Title"];
+    const SHOWN: [&str; 7] = [
+        "Text",
+        "Content",
+        "Header",
+        "ToolTipService.ToolTip",
+        "AutomationProperties.Name",
+        "PlaceholderText",
+        "Title",
+    ];
     let mut out = Vec::new();
     for (index, line) in source.lines().enumerate() {
         for name in SHOWN {
@@ -139,8 +158,16 @@ pub fn markup(source: &str) -> Vec<Literal> {
                     }
                 }
                 // Markup extensions, glyphs and units are not text.
-                if !rest.starts_with('{') && !rest.starts_with("&#") && rest.chars().filter(|c| c.is_alphabetic()).count() > 2 {
-                    out.push(Literal { line: index + 1, text: text.into(), before: String::new(), markup: true });
+                if !rest.starts_with('{')
+                    && !rest.starts_with("&#")
+                    && rest.chars().filter(|c| c.is_alphabetic()).count() > 2
+                {
+                    out.push(Literal {
+                        line: index + 1,
+                        text: text.into(),
+                        before: String::new(),
+                        markup: true,
+                    });
                 }
             }
         }

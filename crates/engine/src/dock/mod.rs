@@ -4,13 +4,13 @@
 use sweepersim_error::{Context, Error};
 pub(crate) mod ir_paths;
 
-use crate::{scene::geometry_files::GroundSpec, physics::Body, sensors::battery, description};
+use crate::{description, physics::Body, scene::geometry_files::GroundSpec, sensors::battery};
 use rapier3d_f64::prelude::{Pose, Rotation, Vector};
 use roxmltree::Node;
 use std::path::PathBuf;
 
-mod contacts;
 mod charging;
+mod contacts;
 mod infrared;
 pub(crate) use charging::*;
 pub(crate) use contacts::Contact;
@@ -68,14 +68,19 @@ struct Pilot {
 
 impl Pilot {
     fn parse(model: Node<'_, '_>, rated_v: f64) -> Result<Option<Self>, Error> {
-        if !model.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "pilot"))) {
+        if !model
+            .children()
+            .any(|n| n.has_tag_name(("urn:iot-liberator:sim", "pilot")))
+        {
             return Ok(None);
         }
         let [volts, ms] = numbers(model, "pilot")?;
         if volts <= 0. || volts >= rated_v || ms <= 0. || ms.fract() != 0. {
             return Err(Error::damaged("invalid dock pilot voltage or startup time"));
         }
-        let ticks = (ms as u64).checked_mul(crate::tick::PER_MS).ok_or_else(|| Error::damaged("dock startup time overflow"))?;
+        let ticks = (ms as u64)
+            .checked_mul(crate::tick::PER_MS)
+            .ok_or_else(|| Error::damaged("dock startup time overflow"))?;
         Ok(Some(Self { volts, ticks }))
     }
 }
@@ -113,8 +118,7 @@ fn pose([x, y, z, roll, pitch, yaw]: [f64; 6]) -> Pose {
 /// Body.pose is the axle projected onto the SDF floor, not the shell centre.
 pub(crate) fn chassis(body: &Body, shell_x: f64) -> Pose {
     let [x, y, yaw] = body.pose;
-    pose([x, y, body.z, body.roll, body.pitch, yaw])
-        * Pose::translation(shell_x, 0., 0.)
+    pose([x, y, body.z, body.roll, body.pitch, yaw]) * Pose::translation(shell_x, 0., 0.)
 }
 
 impl Dock {
@@ -167,17 +171,22 @@ impl Dock {
             })
         };
         let mut walls = vec![block(named("upright")?)?];
-        let others = collisions().filter(|n| !matches!(n.attribute("name"), Some("upright" | "plate")));
+        let others =
+            collisions().filter(|n| !matches!(n.attribute("name"), Some("upright" | "plate")));
         for item in others {
             walls.push(block(item)?);
         }
         let contacts = contacts(root)?;
         let supply = numbers(root, "supply")?;
-        let beacon = root.children().any(|n| n.has_tag_name(("urn:iot-liberator:sim", "beacon")));
+        let beacon = root
+            .children()
+            .any(|n| n.has_tag_name(("urn:iot-liberator:sim", "beacon")));
         let station = Self {
             base,
             board: robot.charging.clone(),
-            beacon: beacon.then(|| crate::dock::ir_paths::Beacon::parse(root, base, robot.shell_x)).transpose()?,
+            beacon: beacon
+                .then(|| crate::dock::ir_paths::Beacon::parse(root, base, robot.shell_x))
+                .transpose()?,
             shell_x: robot.shell_x,
             walls,
             plate: block(named("plate")?)?,
@@ -206,20 +215,28 @@ impl Dock {
         }
         Ok(Some(station))
     }
-
 }
 
 /// The `contacts` of a station's model.
 fn contacts<'a, 'd>(model: roxmltree::Node<'a, 'd>) -> Result<roxmltree::Node<'a, 'd>, Error> {
-    Ok(model.children().find(|n| n.tag_name().name() == "contacts").ok_or_else(|| Error::damaged("missing dock contacts"))?)
+    Ok(model
+        .children()
+        .find(|n| n.tag_name().name() == "contacts")
+        .ok_or_else(|| Error::damaged("missing dock contacts"))?)
 }
 
 /// Where the two sprung contacts are, from the station's origin.
 fn springs(contacts: roxmltree::Node) -> Result<[Contact; 2], Error> {
     let spring = |name| {
-        let child = contacts.children().find(|c| c.is_element() && c.tag_name().name() == name);
+        let child = contacts
+            .children()
+            .find(|c| c.is_element() && c.tag_name().name() == name);
         let parsed = child.and_then(|c| Contact::parse(c.text().unwrap_or_default()));
-        parsed.ok_or_else(|| Error::damaged(format!("dock {name}: expected x y z, and a yaw for an upright contact")))
+        parsed.ok_or_else(|| {
+            Error::damaged(format!(
+                "dock {name}: expected x y z, and a yaw for an upright contact"
+            ))
+        })
     };
     Ok([spring("left")?, spring("right")?])
 }
@@ -229,7 +246,11 @@ fn springs(contacts: roxmltree::Node) -> Result<[Contact; 2], Error> {
 /// half their stroke.
 pub(crate) fn contacts_out(description: &str) -> Result<f64, Error> {
     let document = roxmltree::Document::parse(description).context("dock")?;
-    let model = document.root_element().children().find(|n| n.has_tag_name("model")).ok_or_else(|| Error::damaged("dock model missing"))?;
+    let model = document
+        .root_element()
+        .children()
+        .find(|n| n.has_tag_name("model"))
+        .ok_or_else(|| Error::damaged("dock model missing"))?;
     let contacts = contacts(model)?;
     let depth = numbers::<1>(contacts, "travel")?[0] / 2.0;
     let [left, right] = springs(contacts)?;
@@ -238,8 +259,7 @@ pub(crate) fn contacts_out(description: &str) -> Result<f64, Error> {
 
 #[cfg(test)]
 pub(crate) fn fixture(at: [f64; 3]) -> GroundSpec {
-    let file =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50/dock.sdf");
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50/dock.sdf");
     GroundSpec {
         dock: Some(Placement { at, file }),
         ..Default::default()
@@ -248,4 +268,3 @@ pub(crate) fn fixture(at: [f64; 3]) -> GroundSpec {
 
 #[cfg(test)]
 mod tests;
-

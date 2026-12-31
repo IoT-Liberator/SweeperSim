@@ -5,8 +5,10 @@ use super::*;
 
 #[test]
 fn soft_step_restores_every_links_external_force_and_torque() {
-    let furniture =
-        crate::physics::soft::parse(r#"<soft><upholstery center="0.31 0 0.1" size="0.2 0.9 0.2"/></soft>"#).unwrap();
+    let furniture = crate::physics::soft::parse(
+        r#"<soft><upholstery center="0.31 0 0.1" size="0.2 0.9 0.2"/></soft>"#,
+    )
+    .unwrap();
     let mut d = settled(0.7);
     d.set_soft(&furniture, Pose::IDENTITY);
     let loads = |d: &Dynamics| {
@@ -32,7 +34,10 @@ fn soft_step_restores_every_links_external_force_and_torque() {
             loaded += usize::from(d.soft_stats(0).bumper > 0.);
             assert_eq!(loads(&d), before, "step {step}, preload {preload}");
         }
-        assert!(loaded > 1, "expected sustained bumper loading, preload {preload}");
+        assert!(
+            loaded > 1,
+            "expected sustained bumper loading, preload {preload}"
+        );
     }
 }
 
@@ -58,15 +63,24 @@ fn the_castor_roller_counts_whatever_the_joint_order() {
         );
     let model = Model::parse(&reordered).unwrap();
     let order: Vec<_> = model.joints.iter().map(|j| j.name.as_str()).collect();
-    assert_eq!(order[order.len() - 2..], ["caster_axle", "caster_arm_mount"]);
+    assert_eq!(
+        order[order.len() - 2..],
+        ["caster_axle", "caster_arm_mount"]
+    );
     let mut d = Dynamics::new(&model, 0.70);
     run(&mut d, 1.0, [0.0; 2]);
     let s = *d.state();
     let weight = model.links.iter().map(|l| l.mass).sum::<f64>() * GRAVITY;
     let loads = s.wheels[0].load + s.wheels[1].load + s.caster_load;
-    println!("castor {:.3} N, loads {loads:.3} N of {weight:.3} N", s.caster_load);
+    println!(
+        "castor {:.3} N, loads {loads:.3} N of {weight:.3} N",
+        s.caster_load
+    );
     assert_eq!(d.caster_links.len(), 3);
-    assert!((loads - weight).abs() < 0.01 * weight && s.caster_load > 4.0, "{loads}");
+    assert!(
+        (loads - weight).abs() < 0.01 * weight && s.caster_load > 4.0,
+        "{loads}"
+    );
 }
 
 #[test]
@@ -128,8 +142,17 @@ fn every_model_stands_level_on_the_floor() {
         // The narrow treads rock a standing robot a little: a light one on
         // a narrow track by 1.6e-6 rad at up to 1.1e-4 rad/s, a tenth of
         // a gyroscope count.
-        assert!(still.moved < 1e-6 && still.turned < 5e-6 && still.spin < 2e-4, "{}", model.name);
-        assert!(still.wheels.iter().all(|a| *a < 1e-5), "{} {:?}", model.name, still.wheels);
+        assert!(
+            still.moved < 1e-6 && still.turned < 5e-6 && still.spin < 2e-4,
+            "{}",
+            model.name
+        );
+        assert!(
+            still.wheels.iter().all(|a| *a < 1e-5),
+            "{} {:?}",
+            model.name,
+            still.wheels
+        );
     }
 }
 
@@ -168,7 +191,11 @@ fn the_orientation_quaternion_is_the_attitude() {
         rolled / DEG,
         s.attitude[2] / TAU
     );
-    assert!(s.attitude[2] > TAU && rolled > 2.0 * DEG, "{:?}", s.attitude);
+    assert!(
+        s.attitude[2] > TAU && rolled > 2.0 * DEG,
+        "{:?}",
+        s.attitude
+    );
     assert!(worst < 1e-12, "{worst}");
 }
 
@@ -188,8 +215,15 @@ fn released_in_hard_cases_nothing_drifts_or_gains_energy() {
         // takes back every substep: a hanging wheel module reads
         // 3e-4 m/s and 7e-9 J without moving.
         assert!(s.wheels.iter().all(|a| *a < 1e-4), "{name} {:?}", s.wheels);
-        assert!(s.moved < creep && s.turned < 10.0 * creep && s.spin < 1e-4, "{name}");
-        assert!(s.energy[1] <= s.energy[0] * 1.01 + 1e-12, "{name} {:?}", s.energy);
+        assert!(
+            s.moved < creep && s.turned < 10.0 * creep && s.spin < 1e-4,
+            "{name}"
+        );
+        assert!(
+            s.energy[1] <= s.energy[0] * 1.01 + 1e-12,
+            "{name} {:?}",
+            s.energy
+        );
     };
     // Full duty against a wall, wheels slipping, then released.
     let mut d = settled(0.70);
@@ -227,12 +261,29 @@ fn released_in_hard_cases_nothing_drifts_or_gains_energy() {
     let upper = edge - normal * 5.0;
     let lower = edge + normal * 5.0;
     d.set_floor(Some(&[
-        Block { center: [upper.x, upper.y, -0.5], half: [5.0, 5.0, 0.5], yaw: 30.0 * DEG, friction: 0.70 },
-        Block { center: [lower.x, lower.y, -0.51], half: [5.0, 5.0, 0.5], yaw: 30.0 * DEG, friction: 0.70 },
+        Block {
+            center: [upper.x, upper.y, -0.5],
+            half: [5.0, 5.0, 0.5],
+            yaw: 30.0 * DEG,
+            friction: 0.70,
+        },
+        Block {
+            center: [lower.x, lower.y, -0.51],
+            half: [5.0, 5.0, 0.5],
+            yaw: 30.0 * DEG,
+            friction: 0.70,
+        },
     ]));
     run(&mut d, 1.0, [0.0; 2]);
     let s = *d.state();
-    println!("across the step: roll {:.2}°, pitch {:.2}°, loads {:.2} {:.2} castor {:.2} N", s.attitude[0] / DEG, s.attitude[1] / DEG, s.wheels[0].load, s.wheels[1].load, s.caster_load);
+    println!(
+        "across the step: roll {:.2}°, pitch {:.2}°, loads {:.2} {:.2} castor {:.2} N",
+        s.attitude[0] / DEG,
+        s.attitude[1] / DEG,
+        s.wheels[0].load,
+        s.wheels[1].load,
+        s.caster_load
+    );
     assert!(s.attitude[0] > 1.0 * DEG, "{:?}", s.attitude);
     check("across a tilted step edge", &mut d, 1e-8);
 }
@@ -242,8 +293,14 @@ fn released_in_hard_cases_nothing_drifts_or_gains_energy() {
 #[test]
 fn body_velocities_belong_to_the_end_of_the_step() {
     let model = s50();
-    let drive = ["drive_left", "drive_right"]
-        .map(|name| model.joints.iter().find(|j| j.name == name).unwrap().clone());
+    let drive = ["drive_left", "drive_right"].map(|name| {
+        model
+            .joints
+            .iter()
+            .find(|j| j.name == name)
+            .unwrap()
+            .clone()
+    });
     // A wheel's spin relative to its hub is its joint speed, through a
     // hard impact at full duty.
     let mut d = settled(0.70);

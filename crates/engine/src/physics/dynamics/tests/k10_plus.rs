@@ -24,11 +24,20 @@ fn it_weighs_on_its_wheels_and_castor_what_the_scales_read() {
         assert!((load - grams(scale)).abs() < grams(15.0), "{read:?} N");
     }
     // Both wheels are fully in, and the robot lies still on them.
-    assert!(s.suspension.iter().all(|q| q.abs() < 1e-4), "{:?} m", s.suspension);
+    assert!(
+        s.suspension.iter().all(|q| q.abs() < 1e-4),
+        "{:?} m",
+        s.suspension
+    );
     let still = held_still(&mut d, &model, 0.0, 2.0);
     let creep = still.moved / 2.0;
     println!("loads {read:.3?} N; jitter {:.1e} m/s, spin {:.1e} rad/s, turned {:.1e} rad, creep {creep:.1e} m/s", still.jitter, still.spin, still.turned);
-    assert!(creep < 5e-6 && still.jitter < 1e-4 && still.spin < 1e-4, "{creep} m/s, {} m/s, {} rad/s", still.jitter, still.spin);
+    assert!(
+        creep < 5e-6 && still.jitter < 1e-4 && still.spin < 1e-4,
+        "{creep} m/s, {} m/s, {} rad/s",
+        still.jitter,
+        still.spin
+    );
 }
 
 #[test]
@@ -58,8 +67,15 @@ fn a_wheel_is_fully_in_from_610_g_on_it() {
 #[test]
 fn the_bumper_switch_clicks_at_3_mm_under_its_measured_force() {
     let model = k10_plus();
-    let slide = model.joints.iter().find(|j| j.name == "front_bumper_slide").unwrap();
-    assert_eq!((model.bumper_trigger, slide.limits), (0.003, Some([-0.004, 0.0])));
+    let slide = model
+        .joints
+        .iter()
+        .find(|j| j.name == "front_bumper_slide")
+        .unwrap();
+    assert_eq!(
+        (model.bumper_trigger, slide.limits),
+        (0.003, Some([-0.004, 0.0]))
+    );
     // Nose down on a kitchen scale the robot reads 420 g at the click: the
     // spring and the bumper's own 120 g, so the spring alone gives 300 g.
     let force = slide.spring_stiffness * (model.bumper_trigger + slide.spring_reference);
@@ -72,22 +88,45 @@ fn the_bumper_switch_clicks_at_3_mm_under_its_measured_force() {
 #[test]
 fn the_rear_lip_stays_inside_the_round_shell() {
     let model = k10_plus();
-    let lip: Vec<_> = model.links[0].collisions.iter().filter(|c| c.name.starts_with("rear_lip")).collect();
+    let lip: Vec<_> = model.links[0]
+        .collisions
+        .iter()
+        .filter(|c| c.name.starts_with("rear_lip"))
+        .collect();
     assert!(!lip.is_empty());
     let (mut widest, mut lowest, mut rearmost) = (0.0_f64, f64::MAX, f64::MAX);
     for piece in lip {
-        let Shape::Box { size } = piece.shape else { panic!("{}: not a box", piece.name) };
+        let Shape::Box { size } = piece.shape else {
+            panic!("{}: not a box", piece.name)
+        };
         let turned = crate::description::rotation(piece.pose);
         for corner in 0..8 {
-            let local: [f64; 3] = std::array::from_fn(|i| if corner >> i & 1 == 0 { -0.5 } else { 0.5 } * size[i]);
-            let at: [f64; 3] = std::array::from_fn(|i| piece.pose[i] + (0..3).map(|j| turned[i][j] * local[j]).sum::<f64>());
+            let local: [f64; 3] =
+                std::array::from_fn(|i| if corner >> i & 1 == 0 { -0.5 } else { 0.5 } * size[i]);
+            let at: [f64; 3] = std::array::from_fn(|i| {
+                piece.pose[i] + (0..3).map(|j| turned[i][j] * local[j]).sum::<f64>()
+            });
             let radius = at[0].hypot(at[1]);
-            assert!(radius < 0.123, "{}: a corner {:.1} mm from the middle", piece.name, radius * 1e3);
-            (widest, lowest, rearmost) = (widest.max(2.0 * at[1].abs()), lowest.min(at[2]), rearmost.min(at[0]));
+            assert!(
+                radius < 0.123,
+                "{}: a corner {:.1} mm from the middle",
+                piece.name,
+                radius * 1e3
+            );
+            (widest, lowest, rearmost) = (
+                widest.max(2.0 * at[1].abs()),
+                lowest.min(at[2]),
+                rearmost.min(at[0]),
+            );
         }
     }
     // As measured: 105 mm wide, its lowest edge 9 mm up, about 120 mm behind the axle.
-    assert!((widest - 0.105).abs() < 1e-6 && (lowest - 0.009).abs() < 2e-4 && (rearmost + 0.120).abs() < 5e-4, "{widest} {lowest} {rearmost}");
+    assert!(
+        (widest - 0.105).abs() < 1e-6
+            && (lowest - 0.009).abs() < 2e-4
+            && (rearmost + 0.120).abs() < 5e-4,
+        "{widest} {lowest} {rearmost}"
+    );
 }
 
 /// The robot in front of its station, tail to the bay: `x` and `y` from the
@@ -96,7 +135,9 @@ fn before_its_station(x: f64, y: f64, degrees: f64) -> (Dynamics, crate::dock::D
     let text = include_str!("../../../../../../robots/k10-plus/robot.sdf");
     let robot = crate::description::Robot::parse(text).unwrap();
     let spec = crate::dock::fixture([0.; 3]);
-    let dock = crate::dock::Dock::load_for(&spec, rapier3d_f64::prelude::Pose::IDENTITY, &robot).unwrap().unwrap();
+    let dock = crate::dock::Dock::load_for(&spec, rapier3d_f64::prelude::Pose::IDENTITY, &robot)
+        .unwrap()
+        .unwrap();
     let mut d = Dynamics::new(&k10_plus(), 0.68);
     d.add_dock(&dock, 0.5);
     d.place(x, y, degrees.to_radians());
@@ -107,7 +148,13 @@ fn before_its_station(x: f64, y: f64, degrees: f64) -> (Dynamics, crate::dock::D
 fn seated(d: &Dynamics, dock: &crate::dock::Dock) -> bool {
     let s = d.state();
     let pose = [s.axle[0], s.axle[1], s.attitude[2]];
-    dock.seated(&crate::physics::protocol::Body { pose, z: s.axle[2], roll: s.attitude[0], pitch: s.attitude[1], ..Default::default() })
+    dock.seated(&crate::physics::protocol::Body {
+        pose,
+        z: s.axle[2],
+        roll: s.attitude[0],
+        pitch: s.attitude[1],
+        ..Default::default()
+    })
 }
 
 /// Backing into the bay, the robot comes to rest on the station's mouth with
@@ -124,7 +171,12 @@ fn backing_into_its_bay_it_rests_seated_while_the_wheels_push() {
         for _ in 0..(0.5 * RATE) as usize {
             d.step_powered([-0.5; 2], 15.5);
             let s = d.state();
-            assert!(seated(&d, &dock), "{y} m aside, {degrees} degrees: at x {:.1} mm, {:.1} degrees", s.axle[0] * 1e3, s.attitude[2].to_degrees());
+            assert!(
+                seated(&d, &dock),
+                "{y} m aside, {degrees} degrees: at x {:.1} mm, {:.1} degrees",
+                s.axle[0] * 1e3,
+                s.attitude[2].to_degrees()
+            );
         }
     }
 }

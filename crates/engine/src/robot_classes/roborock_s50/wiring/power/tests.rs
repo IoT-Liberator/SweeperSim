@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::robot_classes::roborock_s50::wiring::circuits::{s50_chip, ChargerPoints};
 use crate::{
-    robot_classes::roborock_s50::wiring::circuits::{s50_chip, ChargerPoints},
+    description,
+    dock::{self, fixture, Dock},
+    processor::{stm32f103::F103, Processor, ResetCause},
 };
 use cortexsim_core::Mcu;
-use crate::{dock::{self, fixture, Dock}, processor::{stm32f103::F103, Processor, ResetCause}, description};
 use rapier3d_f64::prelude::Pose;
 
 fn electrical() -> battery::Config {
@@ -30,7 +32,10 @@ fn power() -> Side {
 /// The S50's chip with a program to reset to.
 fn chip_with_program() -> F103 {
     let (mut chip, _) = s50_chip();
-    chip.boot(&[0x2001_0000u32.to_le_bytes(), 0x0800_0009u32.to_le_bytes()].concat(), 64);
+    chip.boot(
+        &[0x2001_0000u32.to_le_bytes(), 0x0800_0009u32.to_le_bytes()].concat(),
+        64,
+    );
     chip
 }
 
@@ -42,7 +47,10 @@ struct Side {
 
 impl Side {
     fn new(power: PowerSection) -> Self {
-        Self { power, charging: dock::Charging::new(electrical()) }
+        Self {
+            power,
+            charging: dock::Charging::new(electrical()),
+        }
     }
 
     fn connect(&mut self, chip: &mut F103, now: u64) {
@@ -87,20 +95,41 @@ fn board_profile_controls_pins_and_phases() {
     assert!(parse(&xml).is_err(), "two sources in one phase");
     let xml = xml.replace("<sim:current_phase>1 0", "<sim:current_phase>0 1");
     let moved = Pinout::resolve(&description::Robot::parse(&xml).unwrap()).unwrap();
-    let mut board = Side::new(PowerSection::new(&electrical(), parse(&xml).unwrap(), &moved, points()).unwrap());
+    let mut board = Side::new(
+        PowerSection::new(&electrical(), parse(&xml).unwrap(), &moved, points()).unwrap(),
+    );
     assert_eq!(board.switched([false, true]), Some(0));
     assert!(board.switched([true, false]).unwrap() > 0);
     let (mut chip, _) = s50_chip();
     board.sample(&mut chip, 0);
-    assert!(chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 1).unwrap() > 0);
-    let shared = description::Robot::parse(&S50.replace("<sim:id_phase>0 1", "<sim:id_phase>0 0")).unwrap();
-    let wall = PowerSection::new(&electrical(), shared.power_circuit.clone().unwrap(), &pinout(), points());
-    assert!(wall.err().is_some_and(|why| why.to_string().contains("the wall shares")));
+    assert!(
+        chip.mcu
+            .sys()
+            .p
+            .gpio
+            .borrow()
+            .analog_pin_value(0, 1)
+            .unwrap()
+            > 0
+    );
+    let shared =
+        description::Robot::parse(&S50.replace("<sim:id_phase>0 1", "<sim:id_phase>0 0")).unwrap();
+    let wall = PowerSection::new(
+        &electrical(),
+        shared.power_circuit.clone().unwrap(),
+        &pinout(),
+        points(),
+    );
+    assert!(wall
+        .err()
+        .is_some_and(|why| why.to_string().contains("the wall shares")));
 }
 
 #[test]
 fn pilot_requires_unbroken_contact_and_gate_for_load() {
-    let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
+    let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY)
+        .unwrap()
+        .unwrap();
     let (mut chip, _) = s50_chip();
     let mut b = power();
     b.connect(&mut chip, 0);
@@ -129,7 +158,9 @@ fn pilot_requires_unbroken_contact_and_gate_for_load() {
 
 #[test]
 fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
-    let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
+    let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY)
+        .unwrap()
+        .unwrap();
     let mut chip = chip_with_program();
     let mut b = power();
     b.connect(&mut chip, 0);
@@ -217,5 +248,8 @@ fn a_robot_without_a_pack_model_stands_off_the_dock() {
     let (mut chip, _) = s50_chip();
     connect_without_pack(&mut chip, &pinout());
     let gpio = chip.mcu.sys().p.gpio.borrow();
-    assert_eq!([2, 5, 6].map(|pin| gpio.analog_pin_value(0, pin).unwrap()), [2070, 106, 3608]);
+    assert_eq!(
+        [2, 5, 6].map(|pin| gpio.analog_pin_value(0, pin).unwrap()),
+        [2070, 106, 3608]
+    );
 }

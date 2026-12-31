@@ -43,7 +43,10 @@ impl Tap {
 
     pub(super) fn flush(&mut self, now: u64) -> Option<Report> {
         self.flushed = self.flushed.max(now);
-        (!self.held.is_empty()).then(|| Report::McuEvents { rows: std::mem::take(&mut self.held), epochs: self.epochs })
+        (!self.held.is_empty()).then(|| Report::McuEvents {
+            rows: std::mem::take(&mut self.held),
+            epochs: self.epochs,
+        })
     }
 }
 
@@ -132,12 +135,25 @@ impl LinuxTap {
     /// 0. `now` is the AP time; an open burst waits until a whole slice has
     /// passed without a byte, unless `force`. Without `force`, nothing is
     /// sent before a batch or the period is due.
-    pub(super) fn batches(&mut self, clock: Option<(u64, u64)>, now: u64, force: bool) -> Vec<Vec<[u64; 4]>> {
-        let Some((ap_epoch, mcu_epoch)) = clock.filter(|_| self.on) else { return Vec::new() };
-        if self.burst.is_some_and(|(.., end)| force || now > end + 2 * QUANTUM) {
+    pub(super) fn batches(
+        &mut self,
+        clock: Option<(u64, u64)>,
+        now: u64,
+        force: bool,
+    ) -> Vec<Vec<[u64; 4]>> {
+        let Some((ap_epoch, mcu_epoch)) = clock.filter(|_| self.on) else {
+            return Vec::new();
+        };
+        if self
+            .burst
+            .is_some_and(|(.., end)| force || now > end + 2 * QUANTUM)
+        {
             self.close();
         }
-        if !force && self.held.len() < TAP_BATCH && now.saturating_sub(self.flushed) < LINUX_TAP_PERIOD {
+        if !force
+            && self.held.len() < TAP_BATCH
+            && now.saturating_sub(self.flushed) < LINUX_TAP_PERIOD
+        {
             return Vec::new();
         }
         self.flushed = self.flushed.max(now);

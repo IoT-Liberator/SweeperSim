@@ -2,8 +2,8 @@
 //! The matcher: each turn of the scanner matched against the map built from
 //! the turns before it.
 
-use sweepersim_error::Error;
 use super::*;
+use sweepersim_error::Error;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -243,7 +243,9 @@ impl Matcher {
                     || s.lens[0] < 0.0))
             || config.latency_ticks > AP_HZ / 2
         {
-            return Err(Error::fault("invalid matcher geometry or timing configuration"));
+            return Err(Error::fault(
+                "invalid matcher geometry or timing configuration",
+            ));
         }
         let capability = if !s.enabled {
             State::Unavailable

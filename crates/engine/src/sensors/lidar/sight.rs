@@ -11,18 +11,33 @@ impl Lidar {
         use rapier3d_f64::prelude::{Cuboid, Ray, RayCast, Vector};
         let dock = self.dock.as_ref()?;
         let ray = Ray::new(origin.into(), dir.into());
-        dock.walls.iter().chain([&dock.plate]).filter_map(|b| {
-            Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, max, true)
-        }).reduce(f64::min)
+        dock.walls
+            .iter()
+            .chain([&dock.plate])
+            .filter_map(|b| {
+                Cuboid::new(Vector::from(b.size) * 0.5).cast_ray(&b.pose, &ray, max, true)
+            })
+            .reduce(f64::min)
     }
 
     /// Scanner and beacon sample the same moving, deforming occluders.
-    pub(super) fn skin_ray(&self, tick: u64, origin: [f64; 3], dir: [f64; 3], bound: f64) -> Option<f64> {
-        self.skins.iter().enumerate().filter_map(|(i, skin)| {
-            let from = self.before.get(i).unwrap_or(skin);
-            let u = (tick.saturating_sub(self.skin_start) as f64 / crate::physics::SPAN as f64).min(1.);
-            skin.ray_between(from, u, origin.into(), dir.into(), bound)
-        }).reduce(f64::min)
+    pub(super) fn skin_ray(
+        &self,
+        tick: u64,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        bound: f64,
+    ) -> Option<f64> {
+        self.skins
+            .iter()
+            .enumerate()
+            .filter_map(|(i, skin)| {
+                let from = self.before.get(i).unwrap_or(skin);
+                let u = (tick.saturating_sub(self.skin_start) as f64 / crate::physics::SPAN as f64)
+                    .min(1.);
+                skin.ray_between(from, u, origin.into(), dir.into(), bound)
+            })
+            .reduce(f64::min)
     }
 
     /// Visibility between two world points at a transmitted edge. The
@@ -33,7 +48,9 @@ impl Lidar {
         let map = self.world_in_map();
         let start = Vector::from(from);
         let delta = Vector::from(to) - start;
-        let Some(dir) = delta.try_normalize() else { return true };
+        let Some(dir) = delta.try_normalize() else {
+            return true;
+        };
         let distance = delta.length();
         let p = map * start;
         let d = map.rotation * dir;
@@ -56,7 +73,10 @@ impl Lidar {
                     Pose::from_parts(b.center.into(), Rotation::from_rotation_z(b.yaw))
                 };
                 for b in &surface.fixtures {
-                    if Cuboid::new(b.half.into()).cast_ray(&pose(b), &ray, distance, true).is_some() {
+                    if Cuboid::new(b.half.into())
+                        .cast_ray(&pose(b), &ray, distance, true)
+                        .is_some()
+                    {
                         return false;
                     }
                 }
@@ -64,16 +84,20 @@ impl Lidar {
                     if from[2].min(to[2]) > b.center[2] + b.half[2] {
                         continue;
                     }
-                    if b.threshold_shape(*run, *high_right).and_then(|shape|
-                        shape.cast_ray(&pose(b), &ray, distance, true)
-                    ).is_some() {
+                    if b.threshold_shape(*run, *high_right)
+                        .and_then(|shape| shape.cast_ray(&pose(b), &ray, distance, true))
+                        .is_some()
+                    {
                         return false;
                     }
                 }
                 for ([x, y], [u, v], z) in surface.platform_bounds() {
                     let half = Vector::new(u - x, v - y, z) * 0.5;
                     let pose = Pose::from_translation(Vector::new(x, y, 0.) + half);
-                    if Cuboid::new(half).cast_ray(&pose, &Ray::new(p, d), distance, true).is_some() {
+                    if Cuboid::new(half)
+                        .cast_ray(&pose, &Ray::new(p, d), distance, true)
+                        .is_some()
+                    {
                         return false;
                     }
                 }

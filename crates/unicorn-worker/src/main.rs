@@ -20,19 +20,20 @@ use sweepersim_error::Error;
 mod board;
 mod engine;
 
-use sweepersim_chip_allwinner_r16::{disk::Disk, CIRCUIT_POINTS};
 use board::{Board, Boot, Decide};
 use engine::Ram;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use sweepersim_chip_allwinner_r16::{disk::Disk, CIRCUIT_POINTS};
+use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::endpoint::{Decider, WorkerArgs};
 use sweepersim_worker_link::layout::{Profile, PROFILE_ALLWINNER_R16};
-use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{
-    caps, op, BoardStatus, PointValue, QuantumReply, QuantumRequest, Regs, Text, Value, NOTIFY_DECISION,
+    caps, op, BoardStatus, PointValue, QuantumReply, QuantumRequest, Regs, Text, Value,
+    NOTIFY_DECISION,
 };
 use sweepersim_worker_link::serve::Served;
 use sweepersim_worker_link::{Envelope, IpcError, Worker};
-use std::path::PathBuf;
-use std::process::ExitCode;
 
 impl Decide for Decider<'_> {
     fn decide(&self, kind: u32) {
@@ -72,16 +73,26 @@ fn board_text(text: &str) -> Result<(Boot, Vec<Circuit>, Option<Disk>), Error> {
     for line in text.lines().filter(|l| !l.is_empty()) {
         let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
         let numbers = || -> Result<Vec<u64>, Error> {
-            let words = rest.split(' ').map(|w| w.strip_prefix("0x").map_or_else(|| w.parse(), |h| u64::from_str_radix(h, 16)));
-            words.collect::<Result<_, _>>().map_err(|_| Error::fault(format!("unreadable line {line:?}")))
+            let words = rest.split(' ').map(|w| {
+                w.strip_prefix("0x")
+                    .map_or_else(|| w.parse(), |h| u64::from_str_radix(h, 16))
+            });
+            words
+                .collect::<Result<_, _>>()
+                .map_err(|_| Error::fault(format!("unreadable line {line:?}")))
         };
         match key {
             "entry" => {
-                let [pc, r1, r2, cpsr] = numbers()?[..] else { return Err(Error::fault(format!("{line:?}: expected PC R1 R2 CPSR"))) };
-                (boot.pc, boot.r1, boot.r2, boot.cpsr) = (pc as u32, r1 as u32, r2 as u32, cpsr as u32);
+                let [pc, r1, r2, cpsr] = numbers()?[..] else {
+                    return Err(Error::fault(format!("{line:?}: expected PC R1 R2 CPSR")));
+                };
+                (boot.pc, boot.r1, boot.r2, boot.cpsr) =
+                    (pc as u32, r1 as u32, r2 as u32, cpsr as u32);
             }
             "kernel" => {
-                let [offset, len] = numbers()?[..] else { return Err(Error::fault(format!("{line:?}: expected OFFSET LENGTH"))) };
+                let [offset, len] = numbers()?[..] else {
+                    return Err(Error::fault(format!("{line:?}: expected OFFSET LENGTH")));
+                };
                 (boot.kernel_offset, boot.kernel_len) = (offset, len);
             }
             "budget" => boot.slice_budget = numbers()?.first().copied().unwrap_or(0),
@@ -124,12 +135,17 @@ fn stay_awake() {
             eprintln!("sweepersim-unicorn-worker: cannot raise the thread's quality of service");
         }
         type Id = *mut c_void;
-        let send0: unsafe extern "C" fn(Id, Id) -> Id = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let send0: unsafe extern "C" fn(Id, Id) -> Id =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
         let send_text: unsafe extern "C" fn(Id, Id, *const c_char) -> Id =
             std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
-        let begin: unsafe extern "C" fn(Id, Id, u64, Id) -> Id = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let begin: unsafe extern "C" fn(Id, Id, u64, Id) -> Id =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
         let pool = objc_autoreleasePoolPush();
-        let info = send0(objc_getClass(c"NSProcessInfo".as_ptr()), sel_registerName(c"processInfo".as_ptr()));
+        let info = send0(
+            objc_getClass(c"NSProcessInfo".as_ptr()),
+            sel_registerName(c"processInfo".as_ptr()),
+        );
         let reason = send_text(
             objc_getClass(c"NSString".as_ptr()),
             sel_registerName(c"stringWithUTF8String:".as_ptr()),
@@ -138,10 +154,17 @@ fn stay_awake() {
         let activity = if info.is_null() || reason.is_null() {
             std::ptr::null_mut()
         } else {
-            begin(info, sel_registerName(c"beginActivityWithOptions:reason:".as_ptr()), OPTIONS, reason)
+            begin(
+                info,
+                sel_registerName(c"beginActivityWithOptions:reason:".as_ptr()),
+                OPTIONS,
+                reason,
+            )
         };
         if activity.is_null() {
-            eprintln!("sweepersim-unicorn-worker: no process activity; App Nap may throttle the worker");
+            eprintln!(
+                "sweepersim-unicorn-worker: no process activity; App Nap may throttle the worker"
+            );
         } else {
             // Held for the life of the process.
             send0(activity, sel_registerName(c"retain".as_ptr()));
@@ -159,7 +182,9 @@ fn stay_awake() {}
 fn accept_profile(profile: &Profile) -> Result<(), Error> {
     let r16 = Profile::allwinner_r16();
     if profile.id != PROFILE_ALLWINNER_R16 {
-        return Err(Error::fault("this worker emulates only the Allwinner R16 profile"));
+        return Err(Error::fault(
+            "this worker emulates only the Allwinner R16 profile",
+        ));
     }
     let geometry = |p: &Profile| (p.ram_base, p.ram_size, p.mmio_base, p.mmio_size);
     if geometry(profile) != geometry(&r16) {
@@ -221,10 +246,19 @@ fn point(board: &mut Board, opcode: u32, command: &Envelope) -> Result<PointValu
     if opcode == op::GET_POINT {
         return Ok(PointValue::new(request.point, &io.value(request.point)));
     }
-    let value = request.value().ok_or_else(|| Error::fault("a value of an unknown kind"))?;
+    let value = request
+        .value()
+        .ok_or_else(|| Error::fault("a value of an unknown kind"))?;
     match &value {
-        Value::Numbers(numbers) if request.point >= CIRCUIT_POINTS => io.set(request.point, numbers),
-        _ => return Err(Error::fault(format!("point {:#x} does not take {value:?}", request.point))),
+        Value::Numbers(numbers) if request.point >= CIRCUIT_POINTS => {
+            io.set(request.point, numbers)
+        }
+        _ => {
+            return Err(Error::fault(format!(
+                "point {:#x} does not take {value:?}",
+                request.point
+            )))
+        }
     }
     Ok(PointValue::new(request.point, &value))
 }
@@ -232,12 +266,17 @@ fn point(board: &mut Board, opcode: u32, command: &Envelope) -> Result<PointValu
 fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
     let profile = worker.profile();
     let (host, len) = worker.ram();
-    let ram = Ram { host, base: profile.ram_base, size: len };
+    let ram = Ram {
+        host,
+        base: profile.ram_base,
+        size: len,
+    };
     let mmio = (profile.mmio_base, profile.mmio_size);
     sweepersim_worker_link::serve::serve(worker, |_, text| {
         // SAFETY: the RAM is the worker's shared region, which outlives every board `serve` makes.
         let mut opened = board_text(text).and_then(|(boot, circuits, disk)| unsafe {
-            let (unicorn, shims, sid) = (&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref());
+            let (unicorn, shims, sid) =
+                (&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref());
             Board::open(unicorn, shims, sid, disk, &circuits, ram, mmio, &boot)
         })?;
         let status = opened.status();
@@ -246,7 +285,11 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
 }
 
 impl Served for Board {
-    fn quantum(&mut self, request: &QuantumRequest, worker: &mut Worker) -> Result<QuantumReply, Error> {
+    fn quantum(
+        &mut self,
+        request: &QuantumRequest,
+        worker: &mut Worker,
+    ) -> Result<QuantumReply, Error> {
         let began = std::time::Instant::now();
         let (mut tx, mut rx, decider) = worker.split();
         let notify = request.flags & NOTIFY_DECISION != 0;

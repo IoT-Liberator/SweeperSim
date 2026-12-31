@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{ChannelId, InjectionTarget, Removable, SensorId, SessionKey, SlotId, Stamp, VirtualDuration, VirtualTime};
+use super::{
+    ChannelId, InjectionTarget, Removable, SensorId, SessionKey, SlotId, Stamp, VirtualDuration,
+    VirtualTime,
+};
 use std::num::{NonZeroU32, NonZeroU64};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,7 +117,9 @@ impl Input {
         Input::Fault(FaultSpec {
             kind: "place".into(),
             target: FaultTarget::ModelPart("robot".into()),
-            parameters: parameters.map(|(name, value)| (name.into(), FaultValue::Number(value))).into(),
+            parameters: parameters
+                .map(|(name, value)| (name.into(), FaultValue::Number(value)))
+                .into(),
             duration: None,
         })
     }

@@ -5,7 +5,12 @@ use crate::robot_classes::roborock_s50::linux::Pressed;
 /// The apps and the run checks match these lines byte for byte.
 #[test]
 fn the_apps_text_is_unchanged() {
-    let pressed = Pressed { acknowledged: true, any_pressed: false, count: 1, last: Some("KeyA") };
+    let pressed = Pressed {
+        acknowledged: true,
+        any_pressed: false,
+        count: 1,
+        last: Some("KeyA"),
+    };
     for (report, text) in [
         (
             Report::CleanPressed { at: 120.000_5, outcome: Ok(pressed) },

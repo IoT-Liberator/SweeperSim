@@ -15,10 +15,9 @@
 //! while the AP executes the slice, and the two exchange bytes only at the
 //! slice boundary, so AP bytes reach the MCU one slice (0.5 ms) later.
 
-use sweepersim_error::Error;
 use super::{
     link::{ApInputs, FromMcu, Mcu},
-    linux::{Config, Listener, LinuxHalf, Pressed, Publish, Report, KEY_MS, MCU_BOOT, QUANTUM},
+    linux::{Config, LinuxHalf, Listener, Pressed, Publish, Report, KEY_MS, MCU_BOOT, QUANTUM},
 };
 use crate::{
     observe::telemetry::Recorder as Telemetry,
@@ -26,6 +25,7 @@ use crate::{
     session::FaultSpec,
 };
 use std::time::{Duration, Instant};
+use sweepersim_error::Error;
 
 /// The MCU is stepped every 2 ms of AP time unless AP bytes are waiting.
 const PEER_QUANTUM: u64 = 48_000;
@@ -71,7 +71,9 @@ impl Halves {
         let mcu = open_mcu(recorder)?;
         let mut halves = Self::of(linux, mcu, config.parallel);
         if publish.board_view || publish.battery_soc.is_some() {
-            halves.mcu.configure(publish.battery_soc, publish.board_view)?;
+            halves
+                .mcu
+                .configure(publish.battery_soc, publish.board_view)?;
         }
         halves.linux.publish(config, publish)?;
         Ok(halves)
@@ -142,7 +144,10 @@ impl Halves {
             self.launch()?;
         }
         let Self { linux, mcu, .. } = self;
-        linux.finish_slice(&mut |at, bus, address, record| mcu.compass(at, bus, address, record), out)
+        linux.finish_slice(
+            &mut |at, bus, address, record| mcu.compass(at, bus, address, record),
+            out,
+        )
     }
 
     /// AP time the next slice commits: one quantum, or less to land exactly
@@ -308,7 +313,8 @@ impl Halves {
         self.launched += 1;
         self.fed += u64::from(pending.uart != 0);
         let table = self.linux.scanner_table();
-        self.mcu.begin(AP_CLOCK.tick(end) - AP_CLOCK.tick(last), pending, table)?;
+        self.mcu
+            .begin(AP_CLOCK.tick(end) - AP_CLOCK.tick(last), pending, table)?;
         self.linux.set_mcu_at(end);
         self.flying = true;
         Ok(())
@@ -349,11 +355,23 @@ impl Halves {
                     count: frame.key_count,
                     last: frame.last_key,
                 };
-                self.linux.tell(out, Report::CleanPressed { at, outcome: Ok(keys) })?;
+                self.linux.tell(
+                    out,
+                    Report::CleanPressed {
+                        at,
+                        outcome: Ok(keys),
+                    },
+                )?;
                 self.linux.clean = Some(acked);
             }
             Err(error) => {
-                self.linux.tell(out, Report::CleanPressed { at, outcome: Err(error.to_string()) })?;
+                self.linux.tell(
+                    out,
+                    Report::CleanPressed {
+                        at,
+                        outcome: Err(error.to_string()),
+                    },
+                )?;
                 self.linux.clean = Some(false);
                 self.linux.clean_error = Some(error.to_string());
             }
@@ -368,7 +386,12 @@ impl Halves {
 
     /// Change the world or a part as `spec` says; `ending`: undo what had a
     /// duration.
-    pub(super) fn disturb(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), Error> {
+    pub(super) fn disturb(
+        &mut self,
+        spec: &FaultSpec,
+        ending: bool,
+        out: &mut Listener,
+    ) -> Result<(), Error> {
         let change = self.linux.disturbance(spec, ending)?;
         // Before the link opens there is no interval to close, and opening it
         // here would shift the link.
@@ -385,7 +408,10 @@ impl Halves {
         if self.flying && self.held.is_none() {
             self.held = Some(self.mcu.finish()?);
         }
-        self.mcu.inspect(what)?.inspected.unwrap_or_else(|| Err(Error::fault("no answer")))
+        self.mcu
+            .inspect(what)?
+            .inspected
+            .unwrap_or_else(|| Err(Error::fault("no answer")))
     }
 
     /// After the last slice: the MCU's last interval, the totals and, after an

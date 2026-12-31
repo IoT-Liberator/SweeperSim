@@ -73,13 +73,15 @@ fn joints_run_past_their_stops_by_well_under_0_2_mm() {
                 low = low.min(d.state().bumper);
                 fastest = fastest.max(forward(d.state()));
             }
-            println!("post at y = {y}, {fastest:.3} m/s: shell {:.4} mm past its stop", (-0.009 - low) * 1e3);
+            println!(
+                "post at y = {y}, {fastest:.3} m/s: shell {:.4} mm past its stop",
+                (-0.009 - low) * 1e3
+            );
             assert!(-low > 0.0089, "{low}");
             worst = worst.max(-0.009 - low);
         }
     }
     assert!(worst < 1e-4, "{worst}");
-
 
     // The left wheel dropping into a pit at 0.42 m/s: 0.055 mm past its
     // stop with the model's limits; with the moving stops the wheel
@@ -98,7 +100,10 @@ fn joints_run_past_their_stops_by_well_under_0_2_mm() {
         d.step([1.0; 2]);
         low = low.min(d.state().suspension[0]);
     }
-    println!("pit at full duty: suspension {:.4} mm past its stop", (-0.014 - low) * 1e3);
+    println!(
+        "pit at full duty: suspension {:.4} mm past its stop",
+        (-0.014 - low) * 1e3
+    );
     assert!(-low > 0.0139 && -0.014 - low < 1.5e-4, "{low}");
 }
 
@@ -134,7 +139,12 @@ fn floor_sensors_see_a_step_down_before_the_wheels_reach_it() {
     };
     // On the upper floor both sensors see it 15 mm below them.
     let upper = ranges(&d);
-    assert!(upper.iter().all(|r| r.is_some_and(|r| (r - 0.015).abs() < 0.002)), "{upper:?}");
+    assert!(
+        upper
+            .iter()
+            .all(|r| r.is_some_and(|r| (r - 0.015).abs() < 0.002)),
+        "{upper:?}"
+    );
     let mut seen = None;
     let mut before = d.point([sensors[0][0], sensors[0][1], sensors[0][2]]).0;
     let mut worst: f64 = 0.0;
@@ -164,7 +174,11 @@ fn floor_sensors_see_a_step_down_before_the_wheels_reach_it() {
     );
     assert!(axle + WHEEL < edge, "{axle}");
     // The sensor past the edge sees the lower floor, 30 mm further down.
-    assert!(now.iter().any(|r| r.is_some_and(|r| (r - 0.045).abs() < 0.003)), "{now:?}");
+    assert!(
+        now.iter()
+            .any(|r| r.is_some_and(|r| (r - 0.045).abs() < 0.003)),
+        "{now:?}"
+    );
     assert!(worst < 1e-5, "{worst}");
 }
 
@@ -200,7 +214,11 @@ fn a_riser_against_the_castor_carries_no_floor_load() {
         (s.axle[0] - rest.axle[0]) * 1e3,
         speed(&s)
     );
-    assert!(s.axle[0] - rest.axle[0] > 0.0095 && speed(&s) < 1e-3, "{:?}", s.axle);
+    assert!(
+        s.axle[0] - rest.axle[0] > 0.0095 && speed(&s) < 1e-3,
+        "{:?}",
+        s.axle
+    );
     assert!(pushed > 1.0, "{pushed}");
     assert!(s.caster_load < rest.caster_load + 0.2, "{}", s.caster_load);
     assert!((loads - weight).abs() < 0.02 * weight, "{loads}");
@@ -215,8 +233,20 @@ fn a_wheel_beside_a_ledge_rests_on_it() {
     // to half a degree. The narrow tread alone drops into the gap.
     let rest = *settled(0.70).state();
     for (name, floor) in [
-        ("outside", [block([0.0, -2.465, -0.5], [5.0, 2.535, 0.5], 0.70), block([0.0, 2.6245, -0.5], [5.0, 2.5, 0.5], 0.70)]),
-        ("inside", [block([0.0, -2.5, -0.5], [5.0, 2.6145, 0.5], 0.70), block([0.0, 2.68, -0.5], [5.0, 2.5, 0.5], 0.70)]),
+        (
+            "outside",
+            [
+                block([0.0, -2.465, -0.5], [5.0, 2.535, 0.5], 0.70),
+                block([0.0, 2.6245, -0.5], [5.0, 2.5, 0.5], 0.70),
+            ],
+        ),
+        (
+            "inside",
+            [
+                block([0.0, -2.5, -0.5], [5.0, 2.6145, 0.5], 0.70),
+                block([0.0, 2.68, -0.5], [5.0, 2.5, 0.5], 0.70),
+            ],
+        ),
     ] {
         let mut d = Dynamics::new(&s50(), 0.70);
         d.set_floor(Some(&floor));
@@ -231,9 +261,17 @@ fn a_wheel_beside_a_ledge_rests_on_it() {
             s.wheels[1].load,
             s.caster_load
         );
-        assert!((s.suspension[0] - rest.suspension[0]).abs() < 0.001, "{:?}", s.suspension);
+        assert!(
+            (s.suspension[0] - rest.suspension[0]).abs() < 0.001,
+            "{:?}",
+            s.suspension
+        );
         assert!(s.attitude[0].abs() < 0.6 * DEG, "{:?}", s.attitude);
-        assert!((s.wheels[0].load - rest.wheels[0].load).abs() < 1.5, "{:?}", s.wheels);
+        assert!(
+            (s.wheels[0].load - rest.wheels[0].load).abs() < 1.5,
+            "{:?}",
+            s.wheels
+        );
         assert!(speed(&s) < 1e-4, "{:?}", s.velocity);
     }
 }
@@ -242,8 +280,13 @@ fn a_wheel_beside_a_ledge_rests_on_it() {
 fn a_floor_ray_without_a_direction_sees_nothing() {
     let d = settled(0.70);
     assert_eq!(d.floor_ray([0.0, 0.0, 0.05], [0.0; 3], 0.1), None);
-    assert_eq!(d.floor_ray([0.0, 0.0, 0.05], [f64::NAN, 0.0, -1.0], 0.1), None);
-    let down = d.floor_ray([0.0, 0.0, 0.05], [0.0, 0.0, -2.0], 0.1).unwrap();
+    assert_eq!(
+        d.floor_ray([0.0, 0.0, 0.05], [f64::NAN, 0.0, -1.0], 0.1),
+        None
+    );
+    let down = d
+        .floor_ray([0.0, 0.0, 0.05], [0.0, 0.0, -2.0], 0.1)
+        .unwrap();
     assert!((down - 0.05).abs() < 1e-12, "{down}");
 }
 
@@ -266,7 +309,11 @@ fn trace_over(floor: &[Block], yaw: f64, duty: [f64; 2]) -> Vec<[f64; 4]> {
 #[test]
 fn seams_between_coplanar_floor_boxes_jolt_the_robot() {
     let one = |x0: f64, x1: f64| {
-        block([(x0 + x1) / 2.0, 0.0, -0.05], [(x1 - x0) / 2.0, 5.0, 0.05], 0.70)
+        block(
+            [(x0 + x1) / 2.0, 0.0, -0.05],
+            [(x1 - x0) / 2.0, 5.0, 0.05],
+            0.70,
+        )
     };
     // One seam across the path, and a floor cut into 5 cm strips as a
     // cell-by-cell cover would give, against one box of the same kind.
@@ -326,20 +373,59 @@ const MODELS: [&str; sweepersim_robot_catalog::ROBOTS.len()] = {
 /// A closed box of a mesh layer, twelve triangles wound outwards, in a
 /// frame turned by `yaw` about +Z through `c`: `u` along the turned X
 /// axis, `v` along the turned Y axis.
-fn mesh_box(rows: &mut Vec<[f64; 9]>, c: [f64; 2], yaw: f64, [u0, u1]: [f64; 2], [v0, v1]: [f64; 2], [z0, z1]: [f64; 2]) {
+fn mesh_box(
+    rows: &mut Vec<[f64; 9]>,
+    c: [f64; 2],
+    yaw: f64,
+    [u0, u1]: [f64; 2],
+    [v0, v1]: [f64; 2],
+    [z0, z1]: [f64; 2],
+) {
     let (s, k) = yaw.sin_cos();
     let at = |u: f64, v: f64, z: f64| [c[0] + u * k - v * s, c[1] + u * s + v * k, z];
     let mut quad = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| {
         for t in [[a, b, c], [a, c, d]] {
-            rows.push([t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2], t[2][0], t[2][1], t[2][2]]);
+            rows.push([
+                t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2], t[2][0], t[2][1], t[2][2],
+            ]);
         }
     };
-    quad(at(u1, v0, z0), at(u1, v1, z0), at(u1, v1, z1), at(u1, v0, z1));
-    quad(at(u0, v0, z0), at(u0, v0, z1), at(u0, v1, z1), at(u0, v1, z0));
-    quad(at(u0, v1, z0), at(u1, v1, z0), at(u1, v1, z1), at(u0, v1, z1));
-    quad(at(u0, v0, z0), at(u0, v0, z1), at(u1, v0, z1), at(u1, v0, z0));
-    quad(at(u0, v0, z1), at(u1, v0, z1), at(u1, v1, z1), at(u0, v1, z1));
-    quad(at(u0, v0, z0), at(u0, v1, z0), at(u1, v1, z0), at(u1, v0, z0));
+    quad(
+        at(u1, v0, z0),
+        at(u1, v1, z0),
+        at(u1, v1, z1),
+        at(u1, v0, z1),
+    );
+    quad(
+        at(u0, v0, z0),
+        at(u0, v0, z1),
+        at(u0, v1, z1),
+        at(u0, v1, z0),
+    );
+    quad(
+        at(u0, v1, z0),
+        at(u1, v1, z0),
+        at(u1, v1, z1),
+        at(u0, v1, z1),
+    );
+    quad(
+        at(u0, v0, z0),
+        at(u0, v0, z1),
+        at(u1, v0, z1),
+        at(u1, v0, z0),
+    );
+    quad(
+        at(u0, v0, z1),
+        at(u1, v0, z1),
+        at(u1, v1, z1),
+        at(u0, v1, z1),
+    );
+    quad(
+        at(u0, v0, z0),
+        at(u0, v1, z0),
+        at(u1, v1, z0),
+        at(u1, v0, z0),
+    );
 }
 
 /// A mesh floor of boards 10 mm thick on a sub-floor, the top at z = 0:
@@ -382,7 +468,11 @@ fn a_roller_does_not_drop_into_a_groove_narrower_than_itself_running_nearly_alon
     // bottom, its walls held it and steered the robot along the groove.
     for text in MODELS {
         let model = Model::parse(text).unwrap();
-        let axle = model.joints.iter().find(|j| j.name == "caster_axle").unwrap();
+        let axle = model
+            .joints
+            .iter()
+            .find(|j| j.name == "caster_axle")
+            .unwrap();
         let roller = axle.child;
         let width = match model.links[roller].collisions[0].shape {
             Shape::Cylinder { length, .. } => length,
@@ -402,7 +492,8 @@ fn a_roller_does_not_drop_into_a_groove_narrower_than_itself_running_nearly_alon
                 let rest = centre(&d).z;
                 let yaw = d.state().attitude[2];
                 let swivel = d.state().swivel;
-                let (mut drop, mut side, mut turned, mut across) = (0.0_f64, 0.0_f64, 0.0_f64, f64::MIN);
+                let (mut drop, mut side, mut turned, mut across) =
+                    (0.0_f64, 0.0_f64, 0.0_f64, f64::MIN);
                 for _ in 0..1600 {
                     d.step([0.5; 2]);
                     let c = centre(&d);
@@ -427,7 +518,11 @@ fn a_roller_does_not_drop_into_a_groove_narrower_than_itself_running_nearly_alon
                     (s.attitude[2] - yaw) / DEG,
                     s.attitude[1] / DEG
                 );
-                assert!(across > gap + 0.02, "{} {gap} {angle}: {across}", model.name);
+                assert!(
+                    across > gap + 0.02,
+                    "{} {gap} {angle}: {across}",
+                    model.name
+                );
                 assert!(drop < 0.001, "{} {gap} {angle}: {drop}", model.name);
                 // Nor do the groove's edges hold the roller sideways.
                 assert!(side < 2.0, "{} {gap} {angle}: {side}", model.name);
@@ -470,16 +565,38 @@ fn on_a_mesh_floor_the_robot_turns_runs_and_stands_as_on_the_default_floor() {
             f.rest[1] / GYRO_COUNT,
             f.rest[2] / GYRO_COUNT,
         );
-        assert!((f.pivot[0] - expected).abs() < 0.07 * expected, "{name}: {}", f.pivot[0]);
-        assert!(f.pivot[1] < 0.005 && f.pivot[3].abs() < 0.01, "{name}: {:?}", f.pivot);
-        assert!(f.straight[1].abs() < 0.002 && f.straight[2].abs() < 0.2 * DEG, "{name}: {:?}", f.straight);
+        assert!(
+            (f.pivot[0] - expected).abs() < 0.07 * expected,
+            "{name}: {}",
+            f.pivot[0]
+        );
+        assert!(
+            f.pivot[1] < 0.005 && f.pivot[3].abs() < 0.01,
+            "{name}: {:?}",
+            f.pivot
+        );
+        assert!(
+            f.straight[1].abs() < 0.002 && f.straight[2].abs() < 0.2 * DEG,
+            "{name}: {:?}",
+            f.straight
+        );
         assert!(f.rest.iter().all(|w| *w < 1e-4), "{name}: {:?}", f.rest);
         rows.push(f);
     }
     // Within a few per cent of each other.
     let (a, b) = (&rows[0], &rows[1]);
-    assert!((a.pivot[0] - b.pivot[0]).abs() < 0.02 * a.pivot[0], "{} {}", a.pivot[0], b.pivot[0]);
-    assert!((a.straight[0] - b.straight[0]).abs() < 0.02 * a.straight[0], "{} {}", a.straight[0], b.straight[0]);
+    assert!(
+        (a.pivot[0] - b.pivot[0]).abs() < 0.02 * a.pivot[0],
+        "{} {}",
+        a.pivot[0],
+        b.pivot[0]
+    );
+    assert!(
+        (a.straight[0] - b.straight[0]).abs() < 0.02 * a.straight[0],
+        "{} {}",
+        a.straight[0],
+        b.straight[0]
+    );
 }
 
 #[test]
@@ -495,17 +612,28 @@ fn a_finely_cut_floor_gives_the_solver_nothing_from_under_the_body() {
     }
     let floor = crate::scene::mesh::tests::patch(&rows);
     let mut d = Dynamics::new(&s50(), 0.70);
-    d.install_mesh(&crate::scene::mesh::MeshScene::new(floor, None, None), Pose::IDENTITY, 0.5);
+    d.install_mesh(
+        &crate::scene::mesh::MeshScene::new(floor, None, None),
+        Pose::IDENTITY,
+        0.5,
+    );
     run(&mut d, 0.2, [0.3; 2]);
     let rolling = |c| d.hooks.treads.contains(&c) || d.hooks.shoulders.contains(&c);
     let (mut body, mut wheels) = (0, 0);
     for pair in d.narrow_phase.contact_pairs() {
-        let count: usize = pair.manifolds().iter().map(|m| m.data.solver_contacts.len()).sum();
+        let count: usize = pair
+            .manifolds()
+            .iter()
+            .map(|m| m.data.solver_contacts.len())
+            .sum();
         if rolling(pair.collider1) || rolling(pair.collider2) {
             wheels += count;
         } else {
             body += count;
         }
     }
-    assert!(body == 0 && wheels > 0, "{body} contacts under the body, {wheels} at the wheels");
+    assert!(
+        body == 0 && wheels > 0,
+        "{body} contacts under the body, {wheels} at the wheels"
+    );
 }

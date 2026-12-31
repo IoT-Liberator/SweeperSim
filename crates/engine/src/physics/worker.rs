@@ -117,7 +117,10 @@ pub(super) struct Worker {
     /// In a scene with a mesh, the mesh, which the wall-follow ray meets
     /// instead, and the pose that carries the world frame into its map
     /// frame.
-    pub(super) mesh: Option<(std::sync::Arc<crate::scene::mesh::MeshScene>, rapier3d_f64::prelude::Pose)>,
+    pub(super) mesh: Option<(
+        std::sync::Arc<crate::scene::mesh::MeshScene>,
+        rapier3d_f64::prelude::Pose,
+    )>,
     /// Whether the main and the side brush motor are driven.
     pub(super) brushes: [bool; 2],
     /// The fan turns: with the brushes and the wheels it shakes the body.
@@ -175,7 +178,11 @@ impl Worker {
             imu: None,
             noise: imu::Noise::new(
                 model.sensors.iter().find_map(|s| s.imu),
-                model.sensors.iter().find_map(|s| s.imu).map_or(description::IMU_SEED, |f| f.seed),
+                model
+                    .sensors
+                    .iter()
+                    .find_map(|s| s.imu)
+                    .map_or(description::IMU_SEED, |f| f.seed),
             ),
             seed_mix: 0,
             faults: Default::default(),
@@ -194,7 +201,11 @@ impl Worker {
         Touch {
             contact: s.touching,
             wheel_drop: std::array::from_fn(|i| s.suspension[i] <= self.fit.wheel_drop[i]),
-            lds_cap: self.fit.lds_cap.zip(s.lds_cap).map(|(trigger, q)| -q >= trigger),
+            lds_cap: self
+                .fit
+                .lds_cap
+                .zip(s.lds_cap)
+                .map(|(trigger, q)| -q >= trigger),
         }
     }
 
@@ -216,7 +227,9 @@ impl Worker {
     }
 
     pub(super) fn path(&self) -> Path {
-        self.span.as_ref().map_or_else(|| Path::still(self.body()), |s| s.path)
+        self.span
+            .as_ref()
+            .map_or_else(|| Path::still(self.body()), |s| s.path)
     }
 
     /// Approximate bristle engagement from the physical floor under the
@@ -230,16 +243,23 @@ impl Worker {
             let local = [at[0] + x, at[1] + y, at[2]];
             let offset = apply(&turn, std::array::from_fn(|i| local[i] - self.fit.axle[i]));
             let origin = std::array::from_fn(|k| axle[k] + offset[k]);
-            self.dynamics.floor_ray(origin, down, at[2] + travel)
+            self.dynamics
+                .floor_ray(origin, down, at[2] + travel)
                 .map_or(0., |gap| (1. + (at[2] - gap) / travel).clamp(0., 2.))
         };
         let [main, side] = spec.position;
         let travel = spec.travel.min(spec.roller_radius - main[2]);
         let roller = [-spec.half_width, 0., spec.half_width]
-            .map(|y| engagement(main, 0., y, travel)).iter().sum::<f64>() / 3.;
+            .map(|y| engagement(main, 0., y, travel))
+            .iter()
+            .sum::<f64>()
+            / 3.;
         let r = spec.sweep;
         let sweep = [(r, 0.), (-r, 0.), (0., r), (0., -r)]
-            .map(|(x, y)| engagement(side, x, y, side[2])).iter().sum::<f64>() / 4.;
+            .map(|(x, y)| engagement(side, x, y, side[2]))
+            .iter()
+            .sum::<f64>()
+            / 4.;
         [roller, sweep]
     }
 
@@ -259,7 +279,10 @@ impl Worker {
                 .floor_ray(origin, apply(&turn, ray.look), ray.range)
                 .unwrap_or(ray.range);
         }
-        for (value, (sight, ray)) in floor.iter_mut().zip(self.faults.cliff.iter().zip(&self.fit.floor)) {
+        for (value, (sight, ray)) in floor
+            .iter_mut()
+            .zip(self.faults.cliff.iter().zip(&self.fit.floor))
+        {
             match sight {
                 crate::physics::disturbances::Sight::Clear => {}
                 crate::physics::disturbances::Sight::Dark => *value = ray.range,
@@ -274,16 +297,30 @@ impl Worker {
                 Some((mesh, to_map)) => {
                     use rapier3d_f64::prelude::Vector;
                     let at = *to_map * Vector::from(origin);
-                    let look = to_map.rotation * Vector::from(apply(&turn, w.look)).try_normalize()?;
+                    let look =
+                        to_map.rotation * Vector::from(apply(&turn, w.look)).try_normalize()?;
                     mesh.ray([at.x, at.y, at.z], [look.x, look.y, look.z], w.range)
                 }
             };
-            let ray = self.lidar.as_ref().and_then(|scan|
-                scan.dock_ray(origin, apply(&turn, w.look), ray.unwrap_or(w.range))
-            ).or(ray);
-            let soft = self.dynamics.furnishings.iter().filter_map(|b|
-                b.skin.ray(origin.into(), apply(&turn, w.look).into(), ray.unwrap_or(w.range))
-            ).reduce(f64::min);
+            let ray = self
+                .lidar
+                .as_ref()
+                .and_then(|scan| {
+                    scan.dock_ray(origin, apply(&turn, w.look), ray.unwrap_or(w.range))
+                })
+                .or(ray);
+            let soft = self
+                .dynamics
+                .furnishings
+                .iter()
+                .filter_map(|b| {
+                    b.skin.ray(
+                        origin.into(),
+                        apply(&turn, w.look).into(),
+                        ray.unwrap_or(w.range),
+                    )
+                })
+                .reduce(f64::min);
             soft.or(ray).map(|ray| (ray - w.edge).max(0.0))
         });
         let wall = match self.faults.wall {
@@ -300,7 +337,11 @@ impl Worker {
                 || (self.reading.clicked && -s.bumper >= self.fit.bumper_release),
             // A shell pushed in without a contact (springing back) keeps
             // the side of the contact that pushed it.
-            side: s.bumper_contact.or(if -s.bumper > 0.0 { self.reading.side } else { None }),
+            side: s.bumper_contact.or(if -s.bumper > 0.0 {
+                self.reading.side
+            } else {
+                None
+            }),
             floor,
             wall,
         }
@@ -310,8 +351,14 @@ impl Worker {
         let scan = self.lidar.as_ref()?;
         let dock = scan.dock.as_ref()?;
         let rx = &dock.board.as_ref()?.receivers;
-        let seen = dock.beacon.as_ref().map_or([0; 3], |beacon| beacon.visible(now, rx, body, scan));
-        Some(Signal::Dock { seated: dock.seated(body), masks: self.faults.ir(seen) })
+        let seen = dock
+            .beacon
+            .as_ref()
+            .map_or([0; 3], |beacon| beacon.visible(now, rx, body, scan));
+        Some(Signal::Dock {
+            seated: dock.seated(body),
+            masks: self.faults.ir(seen),
+        })
     }
 
     /// Re-evaluate the optical paths at actual bit starts. A start on the
@@ -319,12 +366,16 @@ impl Worker {
     pub(super) fn dock_pulses(&self, path: Path, now: u64, events: &mut Vec<Event>) {
         let Some(scan) = &self.lidar else { return };
         let Some(dock) = &scan.dock else { return };
-        let Some(receivers) = dock.board.as_ref().map(|board| &board.receivers) else { return };
+        let Some(receivers) = dock.board.as_ref().map(|board| &board.receivers) else {
+            return;
+        };
         let Some(beacon) = &dock.beacon else { return };
         let timing = beacon.timing_ticks();
         let mut tick = crate::dock::ir_paths::next_pulse(now, timing);
         while tick < path.start + SPAN {
-            let masks = self.faults.ir(beacon.visible(tick, receivers, &path.at(tick), scan));
+            let masks = self
+                .faults
+                .ir(beacon.visible(tick, receivers, &path.at(tick), scan));
             events.push(Event {
                 tick,
                 signal: Signal::DockIr { masks },
@@ -339,11 +390,18 @@ impl Worker {
         self.integrate(now, duty, None).0
     }
 
-    pub(super) fn integrate(&mut self, now: u64, duty: [f64; 2], supply_v: Option<f64>)
-        -> (Vec<Event>, Option<[f64; 2]>)
-    {
+    pub(super) fn integrate(
+        &mut self,
+        now: u64,
+        duty: [f64; 2],
+        supply_v: Option<f64>,
+    ) -> (Vec<Event>, Option<[f64; 2]>) {
         if let Some(span) = &self.span {
-            assert_eq!(now, span.path.start + SPAN, "physics step off its 2.5 ms schedule");
+            assert_eq!(
+                now,
+                span.path.start + SPAN,
+                "physics step off its 2.5 ms schedule"
+            );
         }
         self.flush(now);
         let from = self.body();
@@ -370,12 +428,29 @@ impl Worker {
         // the instant its quantity crosses the threshold.
         let (s0, m0) = levels(&self.fit, &before);
         let (s1, m1) = levels(&self.fit, &after);
-        self.bumper_events(now, &before, &after, [s0, s1].map(|s| self.faults.switches(s)), &mut events);
-        travel_events(&self.fit, now, &before, &after, self.reassert_travel.then_some(now), &mut events);
+        self.bumper_events(
+            now,
+            &before,
+            &after,
+            [s0, s1].map(|s| self.faults.switches(s)),
+            &mut events,
+        );
+        travel_events(
+            &self.fit,
+            now,
+            &before,
+            &after,
+            self.reassert_travel.then_some(now),
+            &mut events,
+        );
         self.reassert_travel = false;
         self.floor_events(now, &before, &after, [m0, m1], &mut events);
         self.wall_event(now, &before, &mut events);
-        let path = Path { start: now, from, to: self.body() };
+        let path = Path {
+            start: now,
+            from,
+            to: self.body(),
+        };
         if let Some(signal) = dock {
             events.push(Event { tick: now, signal });
             self.dock_pulses(path, now, &mut events);
@@ -421,7 +496,11 @@ impl Worker {
     /// gravity through roll and pitch, and the body's angular velocity.
     pub(super) fn sample(&mut self) -> ImuSample {
         let (accel, gyro) = self.imu();
-        ImuSample { raw: imu::bosch_raw(accel, gyro), accel, gyro }
+        ImuSample {
+            raw: imu::bosch_raw(accel, gyro),
+            accel,
+            gyro,
+        }
     }
 
     pub(super) fn imu(&mut self) -> ([f64; 3], [f64; 3]) {
@@ -444,7 +523,11 @@ impl Worker {
                     self.dynamics.point(self.imu_point()).1,
                     s.angular_velocity,
                     self.body(),
-                    imu::Activity { brush: self.brushes.contains(&true), fan: self.fan, drive: false },
+                    imu::Activity {
+                        brush: self.brushes.contains(&true),
+                        fan: self.fan,
+                        drive: false,
+                    },
                 )
             }
         };
@@ -453,7 +536,12 @@ impl Worker {
         let kinematic = match self.imu {
             // Two samples in the same span see the same motion.
             Some(Sampled { span, force, .. }) if span == start => force,
-            Some(Sampled { span: last, velocity: before, attitude: previous, .. }) if last < start => {
+            Some(Sampled {
+                span: last,
+                velocity: before,
+                attitude: previous,
+                ..
+            }) if last < start => {
                 let dt = (start - last) as f64 / crate::tick::PER_SECOND as f64;
                 let accel = std::array::from_fn(|i| (velocity[i] - before[i]) / dt);
                 // Rotated with the attitude halfway between the samples.
@@ -462,14 +550,20 @@ impl Worker {
             }
             _ => [0.0; 3],
         };
-        self.imu = Some(Sampled { span: start, velocity, attitude, force: kinematic });
+        self.imu = Some(Sampled {
+            span: start,
+            velocity,
+            attitude,
+            force: kinematic,
+        });
         let up = unapply(&now, [0.0, 0.0, imu::GRAVITY]);
         let accel = std::array::from_fn(|i| kinematic[i] + up[i]);
         let gyro = unapply(&now, spin);
         // Noise and vibration are a function of the sample's tick.
         let (mut accel, mut gyro) = self.noise.apply(start, activity, accel, gyro);
         if let Some((gyro_rms, accel_rms, seed)) = self.faults.imu_noise {
-            (accel, gyro) = imu::Noise::white(gyro_rms, accel_rms, seed ^ self.seed_mix).apply(start, activity, accel, gyro);
+            (accel, gyro) = imu::Noise::white(gyro_rms, accel_rms, seed ^ self.seed_mix)
+                .apply(start, activity, accel, gyro);
         }
         for i in 0..3 {
             gyro[i] += self.faults.imu_bias[0][i];
@@ -494,8 +588,13 @@ impl Worker {
                 }
             }
             ImuBias { gyro, accel } => self.faults.imu_bias = [gyro, accel],
-            ImuNoise { gyro_rms, accel_rms, seed } => {
-                self.faults.imu_noise = (gyro_rms != 0. || accel_rms != 0.).then_some((gyro_rms, accel_rms, seed));
+            ImuNoise {
+                gyro_rms,
+                accel_rms,
+                seed,
+            } => {
+                self.faults.imu_noise =
+                    (gyro_rms != 0. || accel_rms != 0.).then_some((gyro_rms, accel_rms, seed));
             }
             Lift(on) => match (on, self.faults.held) {
                 (true, None) => {
@@ -514,15 +613,23 @@ impl Worker {
             },
             Place(at) => {
                 let pose = self.lidar.as_ref().map_or(at, |scan| scan.to_world(at));
-                let z = self.faults.held.take().map_or_else(|| self.dynamics.height(), |held| held.0);
+                let z = self
+                    .faults
+                    .held
+                    .take()
+                    .map_or_else(|| self.dynamics.height(), |held| held.0);
                 self.dynamics.hand(None);
                 self.set_down(pose, z);
             }
             Push(force) => {
                 // The force is named in the scene; the world is turned by its start.
-                let turn = self.lidar.as_ref().map_or(0., |scan| scan.to_scene([0.; 3])[2]);
+                let turn = self
+                    .lidar
+                    .as_ref()
+                    .map_or(0., |scan| scan.to_scene([0.; 3])[2]);
                 let (s, c) = turn.sin_cos();
-                self.dynamics.push([c * force[0] + s * force[1], -s * force[0] + c * force[1]]);
+                self.dynamics
+                    .push([c * force[0] + s * force[1], -s * force[0] + c * force[1]]);
             }
             // Switches the board owns; see the board models.
             Part { .. } | Cap { .. } => {}
@@ -553,7 +660,10 @@ impl Worker {
                 }
                 Signal::Drop { side, lifted } => touch.wheel_drop[side] = lifted,
                 Signal::Cap { pressed } => touch.lds_cap = Some(pressed),
-                Signal::Part { .. } | Signal::Wall { .. } | Signal::Dock { .. } | Signal::DockIr { .. } => {}
+                Signal::Part { .. }
+                | Signal::Wall { .. }
+                | Signal::Dock { .. }
+                | Signal::DockIr { .. } => {}
             }
         }
         (pulses, switches, missing, touch)
@@ -562,7 +672,9 @@ impl Worker {
     /// The wall-follow code before `tick`, as [`Self::inputs_at`] has the
     /// other levels.
     pub(super) fn wall_at(&self, tick: u64) -> Option<f64> {
-        let Some(span) = &self.span else { return self.wall };
+        let Some(span) = &self.span else {
+            return self.wall;
+        };
         span.events
             .iter()
             .take_while(|e| e.tick < tick)

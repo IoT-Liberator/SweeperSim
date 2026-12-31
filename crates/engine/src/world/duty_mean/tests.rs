@@ -10,7 +10,13 @@ const PULSE: u64 = 43_200;
 /// two boundaries, each sample holding until the next.
 fn window_of(edges: &[(u64, [f64; 2])]) -> Window {
     let mut mean = DutyMean::default();
-    let level_at = |t: u64| edges.iter().rev().find(|(at, _)| *at <= t).map_or([0.0; 2], |e| e.1);
+    let level_at = |t: u64| {
+        edges
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= t)
+            .map_or([0.0; 2], |e| e.1)
+    };
     let mut times: Vec<u64> = (0..=2 * SPAN).step_by(64).chain([SPAN, 2 * SPAN]).collect();
     times.sort();
     times.dedup();
@@ -36,7 +42,13 @@ fn a_constant_duty_is_returned_exactly() {
                 mean.sample((k - 1) * SPAN + t, [d, -d]);
             }
             let w = mean.boundary(k * SPAN, [d, -d]);
-            assert_eq!(w, Window { mean: Some([d, -d]), changes: 0 });
+            assert_eq!(
+                w,
+                Window {
+                    mean: Some([d, -d]),
+                    changes: 0
+                }
+            );
         }
     }
 }
@@ -47,14 +59,25 @@ fn a_short_pulse_has_the_same_weight_wherever_it_lies_in_the_span() {
     let mut first = None;
     // Within the span, touching its start, touching its end, off the
     // 64-tick sampling grid.
-    for at in [0, 1, 1_000, 64 * 700 + 17, 90_000, SPAN - PULSE - 64, SPAN - PULSE] {
+    for at in [
+        0,
+        1,
+        1_000,
+        64 * 700 + 17,
+        90_000,
+        SPAN - PULSE - 64,
+        SPAN - PULSE,
+    ] {
         let start = SPAN + at;
         let w = window_of(&[(start, [0.8, 0.0]), (start + PULSE, [0.0; 2])]);
         let got = w.mean.unwrap();
         // The edges are seen on the sampling grid: up to 64 ticks late
         // at each end, which can move the pulse but not its length by
         // more than the grid.
-        assert!((got[0] - wanted).abs() <= 64.0 / SPAN as f64 * 0.8, "at {at}: {got:?} vs {wanted}");
+        assert!(
+            (got[0] - wanted).abs() <= 64.0 / SPAN as f64 * 0.8,
+            "at {at}: {got:?} vs {wanted}"
+        );
         assert_eq!(got[1], 0.0);
         // Both edges, except the start edge that is the boundary sample
         // itself, which belongs to this window's base.
@@ -66,7 +89,9 @@ fn a_short_pulse_has_the_same_weight_wherever_it_lies_in_the_span() {
         .into_iter()
         .map(|at| {
             let start = (SPAN / 64 + 1) * 64 + at - at % 64;
-            window_of(&[(start, [0.8, 0.0]), (start + PULSE, [0.0; 2])]).mean.unwrap()[0]
+            window_of(&[(start, [0.8, 0.0]), (start + PULSE, [0.0; 2])])
+                .mean
+                .unwrap()[0]
         })
         .collect();
     assert!(on_grid.windows(2).all(|w| w[0] == w[1]), "{on_grid:?}");
@@ -86,7 +111,10 @@ fn a_pulse_across_the_boundary_is_split_by_time() {
     let second = mean.boundary(3 * SPAN, [0.0; 2]);
     let part = |ticks: u64| ticks as f64 / SPAN as f64 * 0.5;
     assert_eq!(first.mean, Some([part(before), -part(before)]));
-    assert_eq!(second.mean, Some([part(PULSE - before), -part(PULSE - before)]));
+    assert_eq!(
+        second.mean,
+        Some([part(PULSE - before), -part(PULSE - before)])
+    );
     // One edge in each of the windows (the first at its start edge, the
     // boundary sample that already shows the pulse is not a change of
     // the window that follows).

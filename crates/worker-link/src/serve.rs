@@ -2,12 +2,12 @@
 //! The command loop of a worker process: what each of the host's commands does
 //! with the board it runs.
 
-use sweepersim_error::Error;
 use crate::endpoint::{IpcError, Worker};
 use crate::proto::{
     op, status, BoardStatus, BoardText, DrainReply, PointValue, QuantumReply, QuantumRequest, Regs,
 };
 use crate::Envelope;
+use sweepersim_error::Error;
 
 /// The board that a worker runs. An error is told to the host as text.
 pub trait Served {

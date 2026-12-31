@@ -5,15 +5,30 @@ use super::*;
 
 impl Adapter {
     /// Advance the open session; `command` carries ms and conditions.
-    pub(super) fn advance(&mut self, ms: Option<u64>, until: Vec<Value>, tick: &mut Tick) -> Answer<Value> {
+    pub(super) fn advance(
+        &mut self,
+        ms: Option<u64>,
+        until: Vec<Value>,
+        tick: &mut Tick,
+    ) -> Answer<Value> {
         let live = self.current.as_mut().expect("checked by the caller");
         if live.state != "paused" {
-            return Err(Fail::new("invalid_state", "Operation is unavailable in this state.")
-                .hint(if live.state == "created" { "Call session_start first." } else { "The session has ended; session_reset starts it again." }));
+            return Err(
+                Fail::new("invalid_state", "Operation is unavailable in this state.").hint(
+                    if live.state == "created" {
+                        "Call session_start first."
+                    } else {
+                        "The session has ended; session_reset starts it again."
+                    },
+                ),
+            );
         }
         let from = live.record.t_ns;
         if ms.is_some_and(|ms| from / 1_000_000 + ms > MAX_SESSION_MS) {
-            return Err(Fail::new("limit_exceeded", "A session covers at most 4 hours of virtual time."));
+            return Err(Fail::new(
+                "limit_exceeded",
+                "A session covers at most 4 hours of virtual time.",
+            ));
         }
         let done = self.exchange(json!({"op":"run","ms":ms,"until":until}), tick);
         let live = self.current.as_mut().expect("still open");
@@ -43,29 +58,47 @@ impl Adapter {
     /// The robot of the open session.
     fn open_robot(&self) -> Option<&RobotFacts> {
         let live = self.current.as_ref()?;
-        self.models.iter().find(|m| m.facts.id == live.recipe.model).map(|m| &m.facts)
+        self.models
+            .iter()
+            .find(|m| m.facts.id == live.recipe.model)
+            .map(|m| &m.facts)
     }
 
     /// [`Self::open_robot`], where the caller has seen that a session is open.
     pub(super) fn facts(&self) -> RobotFacts {
-        self.open_robot().expect("a session's robot is one of the server's").clone()
+        self.open_robot()
+            .expect("a session's robot is one of the server's")
+            .clone()
     }
 
     /// The processor slots of the open session's robot.
     pub(super) fn processor_slots(&self) -> Vec<String> {
-        self.open_robot().map_or_else(Vec::new, |robot| robot.slots.clone())
+        self.open_robot()
+            .map_or_else(Vec::new, |robot| robot.slots.clone())
     }
 
     pub(super) fn send_input(&mut self, input: Value) -> Answer<String> {
         let live = self.current.as_mut().expect("checked by the caller");
         if live.tickets.len() >= MAX_INPUTS {
-            return Err(Fail::new("limit_exceeded", "A session takes at most 64 inputs.").hint("session_reset starts over."));
+            return Err(
+                Fail::new("limit_exceeded", "A session takes at most 64 inputs.")
+                    .hint("session_reset starts over."),
+            );
         }
         let linked = live.recipe.link.is_some()
-            || self.models.iter().any(|m| m.facts.id == live.recipe.model && m.facts.slots.len() > 1);
-        if input["fault"].as_str().is_some_and(|f| f.starts_with("link_")) && !linked {
-            return Err(Fail::new("unsupported", "This session has no processor link.")
-                .hint("Two processors with a firmware library each have one."));
+            || self
+                .models
+                .iter()
+                .any(|m| m.facts.id == live.recipe.model && m.facts.slots.len() > 1);
+        if input["fault"]
+            .as_str()
+            .is_some_and(|f| f.starts_with("link_"))
+            && !linked
+        {
+            return Err(
+                Fail::new("unsupported", "This session has no processor link.")
+                    .hint("Two processors with a firmware library each have one."),
+            );
         }
         self.tickets_made += 1;
         let ticket = format!("i{}", self.tickets_made);
@@ -73,7 +106,11 @@ impl Adapter {
         command["op"] = json!("input");
         command["ticket"] = json!(ticket);
         self.exchange(command, &mut |_, _| false)?;
-        self.current.as_mut().expect("still open").journal.push(input);
+        self.current
+            .as_mut()
+            .expect("still open")
+            .journal
+            .push(input);
         Ok(ticket)
     }
 
@@ -85,7 +122,10 @@ impl Adapter {
             }
             (None, Some(id)) => {
                 if self.current.is_some() {
-                    return Err(Fail::new("limit_exceeded", "Close the open session first: one robot at a time."));
+                    return Err(Fail::new(
+                        "limit_exceeded",
+                        "Close the open session first: one robot at a time.",
+                    ));
                 }
                 id.to_owned()
             }
@@ -99,9 +139,15 @@ impl Adapter {
         let token = format!("s{}", self.sessions_made + 1);
         if let Err(fail) = self.rerun(&run, upto, tick) {
             // The session the replay opened stays, for its records to be read.
-            if self.current.as_ref().is_some_and(|live| live.token == token) {
+            if self
+                .current
+                .as_ref()
+                .is_some_and(|live| live.token == token)
+            {
                 let hint = fail.hint.clone().unwrap_or_default();
-                return Err(fail.hint(format!("The replay is open as session {token}. {hint}").trim_end()));
+                return Err(
+                    fail.hint(format!("The replay is open as session {token}. {hint}").trim_end())
+                );
             }
             return Err(fail);
         }
@@ -124,7 +170,10 @@ impl Adapter {
         self.open(run.recipe.clone(), true, 0, token)?;
         self.sessions_made += 1;
         for op in &run.journal {
-            let now = self.current.as_ref().map_or(0, |l| l.record.t_ns / 1_000_000);
+            let now = self
+                .current
+                .as_ref()
+                .map_or(0, |l| l.record.t_ns / 1_000_000);
             if upto.is_some_and(|u| now >= u) {
                 break;
             }
@@ -145,9 +194,14 @@ impl Adapter {
     pub(super) fn export_steps(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
         only_without(args, &["session"], "steps are exported from a kept run")?;
         if self.current.is_some() {
-            return Err(Fail::new("limit_exceeded", "Close the open session first: the run is made again."));
+            return Err(Fail::new(
+                "limit_exceeded",
+                "Close the open session first: the run is made again.",
+            ));
         }
-        let source = args["run"].as_str().ok_or_else(|| invalid("Steps are exported from a kept run; give run."))?;
+        let source = args["run"]
+            .as_str()
+            .ok_or_else(|| invalid("Steps are exported from a kept run; give run."))?;
         let mut run = self.run(source)?.clone();
         self.check_recorded_slot(&run.recipe.model, args)?;
         let name = args["path"].as_str().unwrap_or("");
@@ -163,7 +217,10 @@ impl Adapter {
         let outcome = self.rerun(&run, None, tick);
         // A run that crashed reproduces when it crashes the same way.
         let opened = self.current.is_some();
-        let same = self.current.as_ref().is_some_and(|live| digest_of(&live.record) == digest_of(&run.record));
+        let same = self
+            .current
+            .as_ref()
+            .is_some_and(|live| digest_of(&live.record) == digest_of(&run.record));
         // The session made for the export is not a run of the client's.
         if let Some((_, id)) = self.retire() {
             self.runs.retain(|(name, _)| *name != id);
@@ -174,10 +231,15 @@ impl Adapter {
                 let _ = std::fs::remove_file(&target);
             }
             outcome?;
-            return Err(Fail::new("invalid_state", "The run no longer reproduces: a library or scene changed since.")
-                .hint("Record while the run is made: session_create record_inputs."));
+            return Err(Fail::new(
+                "invalid_state",
+                "The run no longer reproduces: a library or scene changed since.",
+            )
+            .hint("Record while the run is made: session_create record_inputs."));
         }
-        let bytes = std::fs::metadata(&target).map_err(|_| Fail::new("io_error", "The recording was not written."))?.len();
+        let bytes = std::fs::metadata(&target)
+            .map_err(|_| Fail::new("io_error", "The recording was not written."))?
+            .len();
         let mut reply = json!({"saved":name,"bytes":bytes,"what":"steps"});
         stamp(&mut reply, wall_ms(began), run.record.t_ns / 1_000_000);
         Ok(reply)
@@ -190,15 +252,28 @@ impl Adapter {
         let until = args["until"].as_array().cloned().unwrap_or_default();
         check_conditions(&until, board)?;
         // A board without for_ms runs to its configured end.
-        let ms = if board { args["for_ms"].as_u64() } else { Some(args["for_ms"].as_u64().unwrap_or(10_000)) };
+        let ms = if board {
+            args["for_ms"].as_u64()
+        } else {
+            Some(args["for_ms"].as_u64().unwrap_or(10_000))
+        };
         if args["wait"] == false {
             if live.state != "paused" {
-                return Err(Fail::new("invalid_state", "Operation is unavailable in this state."));
+                return Err(Fail::new(
+                    "invalid_state",
+                    "Operation is unavailable in this state.",
+                ));
             }
             if ms.is_some_and(|ms| from / 1_000_000 + ms > MAX_SESSION_MS) {
-                return Err(Fail::new("limit_exceeded", "A session covers at most 4 hours of virtual time."));
+                return Err(Fail::new(
+                    "limit_exceeded",
+                    "A session covers at most 4 hours of virtual time.",
+                ));
             }
-            live.process.as_mut().expect("idle").send(&json!({"op":"run","ms":ms,"until":until}));
+            live.process
+                .as_mut()
+                .expect("idle")
+                .send(&json!({"op":"run","ms":ms,"until":until}));
             live.running_from = Some(from);
             live.started = Some(std::time::Instant::now());
             live.last_wall = None;
@@ -206,7 +281,10 @@ impl Adapter {
             live.last_stop = Value::Null;
             return Ok(envelope(live));
         }
-        let before = (live.record.tally, live.record.lines.len() + live.record.lines_dropped as usize);
+        let before = (
+            live.record.tally,
+            live.record.lines.len() + live.record.lines_dropped as usize,
+        );
         let began = std::time::Instant::now();
         self.advance(ms, until, tick)?;
         let spent = wall_ms(began);
@@ -219,7 +297,14 @@ impl Adapter {
         stamp(&mut reply, spent, (record.t_ns - from) / 1_000_000);
         let pose = record.observation["truth"]["position_m"].clone();
         let printed = (record.lines.len() + record.lines_dropped as usize).saturating_sub(before.1);
-        let tail: Vec<String> = record.lines.iter().rev().take(printed.min(5)).rev().map(|(_, l)| l.chars().take(200).collect()).collect();
+        let tail: Vec<String> = record
+            .lines
+            .iter()
+            .rev()
+            .take(printed.min(5))
+            .rev()
+            .map(|(_, l)| l.chars().take(200).collect())
+            .collect();
         reply["summary"] = json!({"position_m":pose,"yaw_rad":record.observation["truth"]["rpy_rad"][2],
             "bumps":record.tally.bumps - before.0.bumps,"cliffs":record.tally.cliffs - before.0.cliffs,
             "console_lines":printed,"console_tail":tail});

@@ -8,10 +8,12 @@
 //! revision that says whether it changed. Reading them never waits for the run,
 //! and a run waits for none of them.
 
-use sweepersim_error::{Context, Error};
 use crate::{
+    host::{
+        derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost,
+        HostSettings, Taken,
+    },
     host::{rows::*, verdict, Closing, EventFile},
-    host::{derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
     library_runner::stuck_library,
     observe::readouts::Readouts,
     observe::{telemetry, true_pose},
@@ -31,6 +33,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+use sweepersim_error::{Context, Error};
 
 /// How long an input may take to be taken before its call returns.
 const ANSWER: Duration = Duration::from_secs(5);
@@ -49,13 +52,20 @@ fn record(
     }
     file.take(session, key, |_| {})?;
     let closing = Closing::of(session, key);
-    let report = closing.info.as_ref().and_then(|info| info.last_stop.clone()).ok_or_else(|| Error::fault("the run ended without a report"))?;
+    let report = closing
+        .info
+        .as_ref()
+        .and_then(|info| info.last_stop.clone())
+        .ok_or_else(|| Error::fault("the run ended without a report"))?;
     let lost = file.counts().1;
     let (code, message) = verdict(&report, end, lost);
-    file.end(key, &closing, Some(&report), (code, &message)).context("writing events")?;
+    file.end(key, &closing, Some(&report), (code, &message))
+        .context("writing events")?;
     match lost {
         0 => Ok(()),
-        _ => Err(Error::fault(format!("{lost} events were lost before the recording took them"))),
+        _ => Err(Error::fault(format!(
+            "{lost} events were lost before the recording took them"
+        ))),
     }
 }
 
@@ -185,12 +195,18 @@ impl AppSession {
     ) -> Result<SessionConfig, Error> {
         Ok(SessionConfig {
             robot: crate::host::robot_model(Some(robot))?,
-            scene: SceneConfig { asset: scene, start: StartPose::Dock },
+            scene: SceneConfig {
+                asset: scene,
+                start: StartPose::Dock,
+            },
             slots,
             seed: 0,
             pace: Pace::RealTime,
             coupling: Coupling::Parallel,
-            recording: RecordingConfig { max_trace_bytes: super::WRITTEN_EVENT_BYTES, signal_interval: None },
+            recording: RecordingConfig {
+                max_trace_bytes: super::WRITTEN_EVENT_BYTES,
+                signal_interval: None,
+            },
             battery_soc: None,
             board: BoardOptions::default(),
             libraries: Default::default(),
@@ -199,13 +215,20 @@ impl AppSession {
     }
 
     /// Make and validate a session, without starting it.
-    pub fn open(config: SessionConfig, host: HostSettings, record: Option<Recording>) -> Result<Self, Error> {
+    pub fn open(
+        config: SessionConfig,
+        host: HostSettings,
+        record: Option<Recording>,
+    ) -> Result<Self, Error> {
         stuck_library::check()?;
         crate::warmup::enable();
         let robot = config.robot.id.clone();
         let host = EngineHost::new(host);
         let map = crate::host::MapRequest::default();
-        let (recorder, writer) = record.map(|r| telemetry::start(r.file, r.power)).transpose()?.unzip();
+        let (recorder, writer) = record
+            .map(|r| telemetry::start(r.file, r.power))
+            .transpose()?
+            .unzip();
         let attach = Attach {
             telemetry: recorder,
             robot_map: map.clone(),
@@ -213,20 +236,32 @@ impl AppSession {
         let source = config.robot.sdf.to_string_lossy().into_owned();
         let model = crate::host::chosen(Some(&source));
         let kept = config.clone();
-        let session = host.create_attached(SessionRole::Application, config, attach).sentence()?;
+        let session = host
+            .create_attached(SessionRole::Application, config, attach)
+            .sentence()?;
         let robot_description = model?.robot;
-        let pin_channels = (class_of(robot_description.board.as_deref()).pin_channels)(&robot_description);
+        let pin_channels =
+            (class_of(robot_description.board.as_deref()).pin_channels)(&robot_description);
         let capabilities = session.info().sentence()?.capabilities;
         let feed = Feed::new(
-            capabilities.signals.iter().map(|signal| signal.id.0.as_str()),
-            capabilities.channels.iter().map(|channel| channel.id.0.as_str()),
+            capabilities
+                .signals
+                .iter()
+                .map(|signal| signal.id.0.as_str()),
+            capabilities
+                .channels
+                .iter()
+                .map(|channel| channel.id.0.as_str()),
             crate::description::lanes(&robot_description.processors),
         );
         let readouts = session.published();
         readouts.posted.keep();
         let commands = capabilities.commands;
         let controls = capabilities.controls();
-        let mcu_console = capabilities.mcu_console.as_ref().map(|channel| channel.0.clone());
+        let mcu_console = capabilities
+            .mcu_console
+            .as_ref()
+            .map(|channel| channel.0.clone());
         Ok(Self {
             readouts,
             pin_channels,
@@ -316,10 +351,11 @@ impl AppSession {
         let mut feed = lock(&self.feed);
         let mut ids = vec![None; self.pin_channels.len()];
         for row in &mut out[..taken.count] {
-            let number = (row.channel as usize).saturating_sub(1).min(self.pin_channels.len() - 1);
-            row.channel = *ids[number].get_or_insert_with(|| {
-                feed.names.id(CHANNEL_NAMES, &self.pin_channels[number])
-            });
+            let number = (row.channel as usize)
+                .saturating_sub(1)
+                .min(self.pin_channels.len() - 1);
+            row.channel = *ids[number]
+                .get_or_insert_with(|| feed.names.id(CHANNEL_NAMES, &self.pin_channels[number]));
         }
         Some(taken)
     }
@@ -375,7 +411,10 @@ impl AppSession {
             read.before_start += early;
             // Where all of a batch came before the run, the next may not.
             if kept > 0 || lost > 0 || early == 0 {
-                return Some(Taken { count: kept, next: after + lost + kept as u64 });
+                return Some(Taken {
+                    count: kept,
+                    next: after + lost + kept as u64,
+                });
             }
         }
     }
@@ -389,8 +428,14 @@ impl AppSession {
     /// The newest sample of every bearing of the scanner: a latest state.
     pub fn scan(&self, after: u64, out: &mut [RayRow]) -> Option<Taken> {
         // A scanner that stands sees nothing, whoever sampled it last.
-        let stands = |flags| flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING) == true_pose::FLAG_HEAD;
-        if self.readouts.truth().is_some_and(|truth| stands(truth.flags)) {
+        let stands = |flags| {
+            flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING) == true_pose::FLAG_HEAD
+        };
+        if self
+            .readouts
+            .truth()
+            .is_some_and(|truth| stands(truth.flags))
+        {
             self.readouts.posted.no_scan();
         }
         self.readouts.posted.read_scan(after, out)
@@ -421,8 +466,13 @@ impl AppSession {
     fn look(&self, states: &mut States) {
         let Ok(info) = self.info() else { return };
         let metrics = |query| self.session.metrics(info.key, query).ok();
-        let (Some(run), Some(latest)) = (metrics(MetricsQuery::Run), metrics(MetricsQuery::Latest)) else { return };
-        let speed = latest.real_time_ratio.filter(|_| info.state == SessionState::Running);
+        let (Some(run), Some(latest)) = (metrics(MetricsQuery::Run), metrics(MetricsQuery::Latest))
+        else {
+            return;
+        };
+        let speed = latest
+            .real_time_ratio
+            .filter(|_| info.state == SessionState::Running);
         let gap = self.readouts.posted.read_gap();
         let flags = u32::from(speed.is_some()) * PROGRESS_SPEED
             | u32::from(gap.is_some()) * PROGRESS_GAP
@@ -435,7 +485,12 @@ impl AppSession {
             flags,
             reserved: 0,
         });
-        states.counters.set(run.counters.iter().map(|(name, value)| ValueRow::new(name, *value)).collect());
+        states.counters.set(
+            run.counters
+                .iter()
+                .map(|(name, value)| ValueRow::new(name, *value))
+                .collect(),
+        );
     }
 
     /// The virtual and the wall clock: a latest state.
@@ -474,11 +529,19 @@ impl AppSession {
         let States { sums, derived, .. } = &mut *states;
         let sums = sums.get_or_insert_with(|| {
             let made = Derived::new(&self.config, &self.config.robot.sdf.to_string_lossy());
-            made.map_err(|error| self.session.say(format!("no distances or coverage: {error}"))).ok()
+            made.map_err(|error| {
+                self.session
+                    .say(format!("no distances or coverage: {error}"))
+            })
+            .ok()
         });
         if let Some(sums) = sums {
             let slipped = self.readouts.history.slipped();
-            if let Some(row) = self.readouts.posted.driven(|driven| sums.row(driven, slipped)) {
+            if let Some(row) = self
+                .readouts
+                .posted
+                .driven(|driven| sums.row(driven, slipped))
+            {
                 derived.set(row);
             }
         }
@@ -500,10 +563,17 @@ impl AppSession {
         }
         let info = self.info()?;
         let error = match &info.last_stop {
-            Some(StopReport { reason: StopReason::Failed(error), .. }) => Some(sentence(error)),
+            Some(StopReport {
+                reason: StopReason::Failed(error),
+                ..
+            }) => Some(sentence(error)),
             _ => None,
         };
-        Ok(RunState { state: info.state, ns: info.clock.committed.0, error })
+        Ok(RunState {
+            state: info.state,
+            ns: info.clock.committed.0,
+            error,
+        })
     }
 
     /// Record the run into `out`, as the command line writes its output of an
@@ -519,11 +589,14 @@ impl AppSession {
         if info.state != SessionState::Created {
             return Err(Error::fault("a run is recorded from its start"));
         }
-        let file = EventFile::begin(out, &info).context("writing events")?.untraced();
+        let file = EventFile::begin(out, &info)
+            .context("writing events")?
+            .untraced();
         let (session, key, end) = (self.session.clone(), info.key, info.config.end);
         let builder = std::thread::Builder::new().name("sweepersim-events".into());
-        let writer = stuck_library::spawn_beside_load(builder, move || record(file, &session, key, end))
-            .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
+        let writer =
+            stuck_library::spawn_beside_load(builder, move || record(file, &session, key, end))
+                .map_err(|e| Error::fault(e.to_string()).caused_by(e))?;
         *lock(&self.events) = Some(writer);
         Ok(())
     }
@@ -565,7 +638,9 @@ impl AppSession {
         self.unless_stopped(|| {
             let info = self.info()?;
             if info.state == SessionState::Running {
-                self.session.pause(info.key, PauseCause::Requested).sentence()?;
+                self.session
+                    .pause(info.key, PauseCause::Requested)
+                    .sentence()?;
             }
             Ok(())
         })
@@ -585,16 +660,23 @@ impl AppSession {
     pub fn run_until(&self, milestone: Milestone) -> Result<(), Error> {
         self.pause()?;
         let key = self.info()?.key;
-        let request = RunUntil { reaching: Some(milestone), ..RunUntil::default() };
+        let request = RunUntil {
+            reaching: Some(milestone),
+            ..RunUntil::default()
+        };
         *lock(&self.awaited) = Some(self.session.run_until(key, request).sentence()?);
         Ok(())
     }
 
     /// Let a run that waits for a [`Milestone`] go on without waiting.
     fn stop_waiting(&self) -> Result<(), Error> {
-        let Some(ticket) = lock(&self.awaited).take() else { return Ok(()) };
+        let Some(ticket) = lock(&self.awaited).take() else {
+            return Ok(());
+        };
         if let RunProgress::Running(_) = self.session.poll_run(ticket).sentence()? {
-            self.session.pause(ticket.session, PauseCause::Requested).sentence()?;
+            self.session
+                .pause(ticket.session, PauseCause::Requested)
+                .sentence()?;
             self.session.resume(ticket.session).sentence()?;
         }
         Ok(())
@@ -604,8 +686,13 @@ impl AppSession {
     pub fn step(&self, length: VirtualDuration) -> Result<(), Error> {
         let info = self.info()?;
         // To the tick: that many after where the run stands.
-        let deadline = VirtualTime(tick::ns(tick::from_ns(info.clock.committed.0.saturating_add(length.0))));
-        let request = RunUntil { deadline: Some(deadline), ..RunUntil::default() };
+        let deadline = VirtualTime(tick::ns(tick::from_ns(
+            info.clock.committed.0.saturating_add(length.0),
+        )));
+        let request = RunUntil {
+            deadline: Some(deadline),
+            ..RunUntil::default()
+        };
         let ticket = self.session.run_until(info.key, request).sentence()?;
         while let RunProgress::Running(_) = self.session.poll_run(ticket).sentence()? {
             if let Some(why) = self.session.shared().watch.overdue() {
@@ -650,17 +737,23 @@ impl AppSession {
             self.stop_waiting()?;
         }
         let info = self.info()?;
-        let request = Injection { when: Landing::NextBoundary, input };
+        let request = Injection {
+            when: Landing::NextBoundary,
+            input,
+        };
         let ticket = self.session.inject(info.key, request).sentence()?;
         let begun = Instant::now();
         loop {
             match self.session.poll_injection(ticket).sentence()? {
                 InjectionStatus::Rejected(error) => return Err(Error::fault(sentence(&error))),
                 InjectionStatus::Pending => {}
-                InjectionStatus::Applied { .. } | InjectionStatus::Cancelled { .. } => return Ok(()),
+                InjectionStatus::Applied { .. } | InjectionStatus::Cancelled { .. } => {
+                    return Ok(())
+                }
             }
             let state = self.info()?.state;
-            if !outcome_comes(state, self.session.applies_while_still()) || begun.elapsed() > ANSWER {
+            if !outcome_comes(state, self.session.applies_while_still()) || begun.elapsed() > ANSWER
+            {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -670,8 +763,17 @@ impl AppSession {
     /// Type `bytes` into the console that takes them.
     pub fn type_console(&self, bytes: Vec<u8>) -> Result<(), Error> {
         let info = self.info()?;
-        let channel = info.capabilities.channels.iter().find(|c| c.can_inject).ok_or_else(|| Error::fault("this robot has no console to type into"))?;
-        self.input(Input::Bus { channel: channel.id.clone(), bytes, spacing: None })
+        let channel = info
+            .capabilities
+            .channels
+            .iter()
+            .find(|c| c.can_inject)
+            .ok_or_else(|| Error::fault("this robot has no console to type into"))?;
+        self.input(Input::Bus {
+            channel: channel.id.clone(),
+            bytes,
+            spacing: None,
+        })
     }
 
     /// End the run and its recording; where it stood. A recording

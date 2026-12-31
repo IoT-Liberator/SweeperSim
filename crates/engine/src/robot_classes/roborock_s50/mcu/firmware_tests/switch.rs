@@ -2,7 +2,11 @@
 //! Exercise the real suspension and scanner link. The test rig acts on
 //! mechanics only. The MCU chooses its own debounce and protection.
 use crate::session::Removable;
-use crate::{physics::{Event, Reply, Request, Signal}, McuHalf, Options, tick::PER_MS};
+use crate::{
+    physics::{Event, Reply, Request, Signal},
+    tick::PER_MS,
+    McuHalf, Options,
+};
 
 fn pins(b: &McuHalf) -> [bool; 4] {
     [(3, 2), (3, 1), (3, 0), (2, 13)].map(|(p, n)| b.chip.mcu.gpio_read_input(p, n))
@@ -49,16 +53,36 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
-    crate::robot_classes::roborock_s50::wiring::switches::apply(&mut b.chip, &b.pinout, b.world.switches.advance(at + 1 + PER_MS));
+    crate::robot_classes::roborock_s50::wiring::switches::apply(
+        &mut b.chip,
+        &b.pinout,
+        b.world.switches.advance(at + 1 + PER_MS),
+    );
     assert!(!b.world.switches.pressed && b.world.switches.cap());
     assert!(!b.chip.mcu.gpio_read_input(3, 0));
-    crate::robot_classes::roborock_s50::wiring::switches::apply(&mut b.chip, &b.pinout, [b.world.switches.compression(false)]);
+    crate::robot_classes::roborock_s50::wiring::switches::apply(
+        &mut b.chip,
+        &b.pinout,
+        [b.world.switches.compression(false)],
+    );
     assert!(b.chip.mcu.gpio_read_input(3, 0));
     b.press_cap(1);
-    crate::robot_classes::roborock_s50::wiring::switches::apply(&mut b.chip, &b.pinout, [b.world.switches.compression(true)]);
-    crate::robot_classes::roborock_s50::wiring::switches::apply(&mut b.chip, &b.pinout, [b.world.switches.compression(false)]);
+    crate::robot_classes::roborock_s50::wiring::switches::apply(
+        &mut b.chip,
+        &b.pinout,
+        [b.world.switches.compression(true)],
+    );
+    crate::robot_classes::roborock_s50::wiring::switches::apply(
+        &mut b.chip,
+        &b.pinout,
+        [b.world.switches.compression(false)],
+    );
     assert!(!b.chip.mcu.gpio_read_input(3, 0));
-    crate::robot_classes::roborock_s50::wiring::switches::apply(&mut b.chip, &b.pinout, b.world.switches.advance(b.ticks + PER_MS));
+    crate::robot_classes::roborock_s50::wiring::switches::apply(
+        &mut b.chip,
+        &b.pinout,
+        b.world.switches.advance(b.ticks + PER_MS),
+    );
     assert!(b.chip.mcu.gpio_read_input(3, 0));
 }
 
@@ -81,7 +105,12 @@ fn real_mcu_switches_and_protection() {
     let mut inhibited = false;
     let mut levels = pins(&b);
     for ms in 0..run_ticks / PER_MS {
-        let rig = |req| assert!(matches!(b.world.physics.as_ref().unwrap().send(req), Reply::Ok));
+        let rig = |req| {
+            assert!(matches!(
+                b.world.physics.as_ref().unwrap().send(req),
+                Reply::Ok
+            ))
+        };
         match ms {
             4000 => b.press_cap(5), // shorter than debounce
             4200 => b.fit(Removable::DustBin, false),
@@ -108,12 +137,14 @@ fn real_mcu_switches_and_protection() {
             levels = pins(&b);
             eprintln!("{} ms drop L/R, cap and bin GPIO={levels:?}", ms + 1);
         }
-        let drive = crate::robot_classes::roborock_s50::wiring::motors::read_drive(&b.chip, &b.pinout);
+        let drive =
+            crate::robot_classes::roborock_s50::wiring::motors::read_drive(&b.chip, &b.pinout);
         for (i, start) in [5000, 7000].into_iter().enumerate() {
             if (start - 100..start).contains(&ms) && drive.iter().all(|v| v.abs() > 0.) {
                 moving[i] = true;
             }
-            if (start..start + 1000).contains(&ms) && b.world.switches.lifted[i] && drive == [0.; 2] {
+            if (start..start + 1000).contains(&ms) && b.world.switches.lifted[i] && drive == [0.; 2]
+            {
                 first_brake[i].get_or_insert(ms + 1);
             }
         }

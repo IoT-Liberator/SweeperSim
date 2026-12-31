@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{*, text::encode_packet};
+use super::{text::encode_packet, *};
 use std::fmt::Write as _;
 
 fn packet(slot: u8) -> LdsPacket {
-    let samples = [(1234, 120, 0), (0, 0, 2), (16383, 7, 1), (500, 120, 0)]
-        .map(|(distance_mm, strength, flags)| LdsSample { distance_mm, strength, flags });
+    let samples = [(1234, 120, 0), (0, 0, 2), (16383, 7, 1), (500, 120, 0)].map(
+        |(distance_mm, strength, flags)| LdsSample {
+            distance_mm,
+            strength,
+            flags,
+        },
+    );
     let mut p = LdsPacket {
         tick: 1000,
         slot,
@@ -26,7 +31,18 @@ fn tlv_frame(kind: u8, value: &[u8]) -> Vec<u8> {
 
 fn tlv7(seed: f32, wheels: [i32; 2], ms: u64) -> Vec<u8> {
     let mut v = Vec::new();
-    for x in [seed, 2.0 * seed, 9.81, 0.01, -0.02, 0.5, 0.0, 0.0, 0.25, 0.75] {
+    for x in [
+        seed,
+        2.0 * seed,
+        9.81,
+        0.01,
+        -0.02,
+        0.5,
+        0.0,
+        0.0,
+        0.25,
+        0.75,
+    ] {
         v.extend_from_slice(&x.to_le_bytes());
     }
     for w in wheels {
@@ -40,7 +56,10 @@ fn tlv7(seed: f32, wheels: [i32; 2], ms: u64) -> Vec<u8> {
 }
 
 fn header() -> Vec<Vec<(String, String)>> {
-    vec![vec![("model".into(), "toy_bot".into()), ("scene".into(), "my house.json".into())]]
+    vec![vec![
+        ("model".into(), "toy_bot".into()),
+        ("scene".into(), "my house.json".into()),
+    ]]
 }
 
 /// A record with every type of line, as the recorder writes it.
@@ -86,11 +105,17 @@ fn every_record_type_round_trips() {
     // MCU ticks 630..660 are AP ticks 110..120 against epochs (100, 600).
     assert_eq!(l.sim_sample_ticks, [110, 113, 117, 120]);
     let m = set.motion().next().unwrap();
-    assert_eq!((m.tick, m.wheels, m.mcu_ms, m.unknown_52), (160, [10, -20], 40, [1, 2, 3, 4]));
+    assert_eq!(
+        (m.tick, m.wheels, m.mcu_ms, m.unknown_52),
+        (160, [10, -20], 40, [1, 2, 3, 4])
+    );
     assert_eq!(m.accel, [0.1, 0.2, 9.81]);
     assert_eq!(m.quat_xyzw, [0.0, 0.0, 0.25, 0.75]);
     let e = set.other().next().unwrap();
-    assert_eq!((e.tick, e.kind, e.payload.clone()), (160, 3, vec![1, 0xaa, 0xa9]));
+    assert_eq!(
+        (e.tick, e.kind, e.payload.clone()),
+        (160, 3, vec![1, 0xaa, 0xa9])
+    );
     // AP tick 150 is MCU tick 750: halfway between the two poses.
     let t = set.truth().next().unwrap();
     assert_eq!((t.tick, t.x_m, t.y_m), (150, 1.5, 2.5));
@@ -105,7 +130,10 @@ fn every_record_type_round_trips() {
             Record::Truth(p) => format_truth(p),
         });
     }
-    let body: Vec<&str> = text.lines().filter(|l| !l.starts_with('H') && !l.starts_with("# end")).collect();
+    let body: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.starts_with('H') && !l.starts_with("# end"))
+        .collect();
     assert_eq!(again, body);
     assert!(text.ends_with("# end L=1 M=1 E=1 T=1 pose_late=0 pose_missing=0\n"));
 }
@@ -130,12 +158,24 @@ fn errors_name_the_line() {
     let cases = [
         (format!("{MAGIC}\nX 1 2\n"), "line 2: unknown record type"),
         (format!("{MAGIC}\nT 1 2\n"), "line 2: missing pose"),
-        (format!("{MAGIC}\nH a=1\nH a=2\n"), "line 3: duplicate header key"),
-        (format!("{MAGIC}\n{}\n", good.replace("raw fa", "raw fb")), "line 2: "),
-        (format!("{MAGIC}\n\n{}\n", good.replace("slot 1", "slot 2")), "line 3: fields disagree"),
+        (
+            format!("{MAGIC}\nH a=1\nH a=2\n"),
+            "line 3: duplicate header key",
+        ),
+        (
+            format!("{MAGIC}\n{}\n", good.replace("raw fa", "raw fb")),
+            "line 2: ",
+        ),
+        (
+            format!("{MAGIC}\n\n{}\n", good.replace("slot 1", "slot 2")),
+            "line 3: fields disagree",
+        ),
         ("# slam-record v0\n".to_string(), "line 1: expected"),
         (format!("{MAGIC}\nE 1 2 zz\n"), "line 2: bad hex"),
-        (format!("{MAGIC}\nT 1 2 3 4 5\n"), "line 2: unexpected extra field"),
+        (
+            format!("{MAGIC}\nT 1 2 3 4 5\n"),
+            "line 2: unexpected extra field",
+        ),
     ];
     for (text, want) in cases {
         let e = read(&text).unwrap_err();
@@ -155,7 +195,17 @@ fn f32_and_f64_print_exactly() {
         mcu_ms: u64::MAX,
         unknown_52: [0; 4],
     };
-    let set = read(&format!("{MAGIC}\n{}\n{}\n", format_motion(&m), format_truth(&Truth { tick: 2, x_m: 0.1 + 0.2, y_m: 1e-300, yaw_rad: -7.0 }))).unwrap();
+    let set = read(&format!(
+        "{MAGIC}\n{}\n{}\n",
+        format_motion(&m),
+        format_truth(&Truth {
+            tick: 2,
+            x_m: 0.1 + 0.2,
+            y_m: 1e-300,
+            yaw_rad: -7.0
+        })
+    ))
+    .unwrap();
     assert_eq!(set.motion().next().unwrap(), &m);
     assert_eq!(set.truth().next().unwrap().x_m, 0.1 + 0.2);
 }
@@ -164,7 +214,11 @@ fn f32_and_f64_print_exactly() {
 fn recorder_resyncs_and_skips_special_frames() {
     let clock = Epochs { ap: 0, mcu: 0 };
     let mut rec = Recorder::new(Vec::new(), &header()).unwrap();
-    for b in [1u8, 2, 3].into_iter().chain(packet(2).raw).chain(packet(3).raw) {
+    for b in [1u8, 2, 3]
+        .into_iter()
+        .chain(packet(2).raw)
+        .chain(packet(3).raw)
+    {
         rec.lds_byte(5, b, clock);
     }
     assert_eq!((rec.counts.lds, rec.counts.pose_missing), (2, 2));
@@ -190,13 +244,18 @@ fn header_of_the_selected_model() {
     // Bins turn clockwise: successive bins of a still robot in an open
     // room end at decreasing world angles.
     let grid = ".".repeat(40 * 40);
-    let lidar = crate::sensors::lidar::Lidar::new(40, 40, 0.5, &grid, [0.0; 3], 0, [10.0, 10.0, 0.0])
-        .unwrap()
-        .with_sensor(robot.scanner());
+    let lidar =
+        crate::sensors::lidar::Lidar::new(40, 40, 0.5, &grid, [0.0; 3], 0, [10.0, 10.0, 0.0])
+            .unwrap()
+            .with_sensor(robot.scanner());
     let rays = lidar.preview_rays();
-    let angle = |n: usize| (rays[n].end[1] - rays[n].origin[1]).atan2(rays[n].end[0] - rays[n].origin[0]);
+    let angle =
+        |n: usize| (rays[n].end[1] - rays[n].origin[1]).atan2(rays[n].end[0] - rays[n].origin[0]);
     let step = (angle(1) - angle(0) + std::f64::consts::TAU).rem_euclid(std::f64::consts::TAU);
-    assert!(step > std::f64::consts::PI, "bins must turn clockwise, step {step}");
+    assert!(
+        step > std::f64::consts::PI,
+        "bins must turn clockwise, step {step}"
+    );
 }
 
 /// Reproject recorded scans into the scene frame, for the geometry
@@ -209,9 +268,14 @@ fn header_of_the_selected_model() {
 /// `no_lens`, `none` (neither) - all but the pose ones use the per-sample pose.
 #[test]
 fn reproject_recorded_scans() {
-    let Ok(input) = std::env::var("SLAM_REPROJECT_IN") else { return };
+    let Ok(input) = std::env::var("SLAM_REPROJECT_IN") else {
+        return;
+    };
     let out = std::env::var("SLAM_REPROJECT_OUT").unwrap();
-    let scans: usize = std::env::var("SLAM_REPROJECT_SCANS").ok().and_then(|v| v.parse().ok()).unwrap_or(12);
+    let scans: usize = std::env::var("SLAM_REPROJECT_SCANS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(12);
     let set = read(&std::fs::read_to_string(input).unwrap()).unwrap();
     let h = |k: &str| set.header[k].parse::<f64>().unwrap();
     let sensor = crate::sensors::lidar::Sensor {
@@ -232,11 +296,19 @@ fn reproject_recorded_scans() {
     let packets: Vec<&LdsPacket> = set.lds().collect();
     // Pose at an AP tick, from the T records (heading unwrapped by the shortest turn).
     let pose = |tick: i64| -> [f64; 3] {
-        let at = truth.partition_point(|t| (t.tick as i64) <= tick).clamp(1, truth.len() - 1);
+        let at = truth
+            .partition_point(|t| (t.tick as i64) <= tick)
+            .clamp(1, truth.len() - 1);
         let (a, b) = (truth[at - 1], truth[at]);
-        let f = ((tick - a.tick as i64) as f64 / (b.tick as i64 - a.tick as i64).max(1) as f64).clamp(0.0, 1.0);
-        let turn = (b.yaw_rad - a.yaw_rad + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
-        [a.x_m + f * (b.x_m - a.x_m), a.y_m + f * (b.y_m - a.y_m), a.yaw_rad + f * turn]
+        let f = ((tick - a.tick as i64) as f64 / (b.tick as i64 - a.tick as i64).max(1) as f64)
+            .clamp(0.0, 1.0);
+        let turn = (b.yaw_rad - a.yaw_rad + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        [
+            a.x_m + f * (b.x_m - a.x_m),
+            a.y_m + f * (b.y_m - a.y_m),
+            a.yaw_rad + f * turn,
+        ]
     };
     let starts: Vec<usize> = (0..packets.len().saturating_sub(90))
         .filter(|&i| packets[i].slot == 0 && (0..90).all(|k| packets[i + k].slot as usize == k))
@@ -256,7 +328,14 @@ fn reproject_recorded_scans() {
                 let bin = (4 * k + i) as u64;
                 let range = f64::from(sample.distance_mm) / 1000.0;
                 let sample_pose = pose(p.sim_sample_ticks[i]);
-                for variant in ["all", "packet_pose", "scan_pose", "no_sector", "no_lens", "none"] {
+                for variant in [
+                    "all",
+                    "packet_pose",
+                    "scan_pose",
+                    "no_sector",
+                    "no_lens",
+                    "none",
+                ] {
                     let at = match variant {
                         "packet_pose" => packet_pose,
                         "scan_pose" => scan_pose,
@@ -270,10 +349,19 @@ fn reproject_recorded_scans() {
                         fit.sector_time = 0.0;
                     }
                     let angle = fit.beam_angle_at(at[2], bin, spin);
-                    let lens = if matches!(variant, "no_lens" | "none") { [0.0; 2] } else { sensor.lens_offset(angle) };
+                    let lens = if matches!(variant, "no_lens" | "none") {
+                        [0.0; 2]
+                    } else {
+                        sensor.lens_offset(angle)
+                    };
                     let (dy, dx) = angle.sin_cos();
                     let o = [axis[0] + lens[0], axis[1] + lens[1]];
-                    let _ = writeln!(csv, "{n},{variant},{},{},{range}", o[0] + range * dx, o[1] + range * dy);
+                    let _ = writeln!(
+                        csv,
+                        "{n},{variant},{},{},{range}",
+                        o[0] + range * dx,
+                        o[1] + range * dy
+                    );
                 }
             }
         }
