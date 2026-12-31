@@ -135,7 +135,7 @@ The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's
 </sim:beam>
 ```
 
-`sim:finish` says what the scanner makes of a surface with a finish that a [scene](../docs/scene-format.md#surface-xml) names: `black_gloss`, `black_matt` or `black_window`, in its attribute `name`, one element each:
+`sim:finish` says what the scanner makes of a surface with a finish that a [scene](../docs/scene-format.md#surface-xml) names: `black_gloss`, `black_matt` or `black_window`, in its attribute `name`, one element each. The name `glass` is the scanner's too, though no scene gives it as a finish: its table is the share lost of what comes back through a [pane](../docs/physics-models.md#glass) or by way of it, the angle the one on the pane.
 
 ```xml
 <sim:finish name="black_matt">
@@ -146,7 +146,7 @@ The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's
 </sim:finish>
 ```
 
-The rows go by rising distance. Between the figures the share is taken straight, beyond them the nearest holds ([physics](../docs/physics-models.md#finishes)). A finish without an element is any surface.
+The rows go by rising distance. Between the figures the share is taken straight, beyond them the nearest holds ([physics](../docs/physics-models.md#finishes)). A finish without an element is any surface; without one for `glass` nothing more is lost there.
 
 `sim:range_noise` is the error of the ranges, two gaussian parts, each as a standard deviation in mm at no distance and in mm for each metre:
 
