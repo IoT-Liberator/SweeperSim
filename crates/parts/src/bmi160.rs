@@ -3,12 +3,21 @@
 //! its registers, power modes, sample clock and data-ready line. The motion is
 //! the caller's to give; no fusion or calibration is inferred.
 //!
+//! Each sample goes through the low-pass filter that ACC_CONF and GYR_CONF
+//! set, with the -3 dB points of BST-BMI160-DS000-09 (§2.4). The sheet does
+//! not give the filter's order: it is taken to be the first, so it is late by
+//! about 4 ms at the S50's setting. The motion counts as standing from one
+//! sample to the next. The accelerometer's low power mode averages instead
+//! and passes unfiltered.
+//!
 //! Times are in ticks of the clock named to [`Bmi160::new`]. Two count: the
 //! board's, which paces the samples, and the one since the part was powered,
 //! which times its commands (`since`). A board that reboots its chip powers
 //! the part anew.
 //!
 //! Taken from CortexSim's F103 model.
+
+use std::f64::consts::TAU;
 
 const GRAVITY: f64 = 9.806_65;
 /// What a count of the accelerometer stands for at ±2 g, m/s^2.
@@ -34,6 +43,11 @@ const ACC: u8 = 0x80;
 const STATUS: usize = 0x1b;
 const INT_STATUS: usize = 0x1d;
 const DRDY: u8 = 0x10;
+/// -3 dB points in Hz in normal mode, by the output data rate's code: the
+/// gyroscope's from 25 Hz (code 6) on, the accelerometer's from 12.5 Hz (5).
+/// OSR2 halves them and OSR4 quarters them.
+const GYR_HZ: [f64; 8] = [10.7, 20.8, 39.9, 74.6, 136.6, 254.6, 523.9, 890.0];
+const ACC_HZ: [f64; 8] = [5.06, 10.12, 20.25, 40.5, 80.0, 162.0, 324.0, 684.0];
 
 /// GYR first, ACC second. A zero period is a suspended or invalid ODR.
 /// The S50 supplies both sensor channels on the same board time grid.
@@ -82,6 +96,10 @@ pub struct Bmi160 {
     shadow: [u8; 15],
     /// Specific force and angular rate that the part feels.
     motion: ([f64; 3], [f64; 3]),
+    /// What each filter last gave, gyroscope first.
+    held: [Option<[f64; 3]>; 2],
+    /// How much too fast the part's own clock runs, as a share.
+    clock_error: f64,
     next: Option<u64>,
     /// The level it holds its interrupt line at.
     line: bool,
@@ -106,6 +124,8 @@ impl Bmi160 {
             shadow_id: [0; 2],
             shadow: [0; 15],
             motion: ([0.0, 0.0, GRAVITY], [0.0; 3]),
+            held: [None; 2],
+            clock_error: 0.0,
             next: None,
             line: false,
             samples: 0,
@@ -117,9 +137,10 @@ impl Bmi160 {
 
     /// Power the part anew: its registers and clock start over.
     pub fn power_up(&mut self, since: u64) {
-        let motion = self.motion;
+        // What the part feels and how its oscillator was made stay.
+        let (motion, clock_error) = (self.motion, self.clock_error);
         *self = Self::new(self.hz);
-        self.motion = motion;
+        (self.motion, self.clock_error) = (motion, clock_error);
         self.reset(since);
     }
 
@@ -159,6 +180,50 @@ impl Bmi160 {
         self.motion.1 = gyro;
     }
 
+    /// The share by which the part's own clock runs fast against the
+    /// board's: its samples and its sensor time come that much sooner. The
+    /// data sheet allows 0.01 either way.
+    pub fn set_clock_error(&mut self, share: f64) {
+        self.clock_error = share;
+    }
+
+    /// The -3 dB point in Hz and the output data rate of sensor `i`,
+    /// gyroscope first; none where it does not filter.
+    fn filter(&self, i: usize) -> Option<(f64, f64)> {
+        let conf = self.regs[[0x42, 0x40][i]];
+        let (code, mode) = (usize::from(conf & 15), conf >> 4);
+        // ACC_CONF's top bit is the low power mode, which has no filter.
+        let (table, first) = [(&GYR_HZ, 6), (&ACC_HZ, 5)][i];
+        let share = match mode {
+            0 => 0.25,
+            1 => 0.5,
+            2 => 1.0,
+            _ => return None,
+        };
+        let hz = table.get(code.checked_sub(first)?)?;
+        Some((hz * share, 100.0 * 2_f64.powi(code as i32 - 8)))
+    }
+
+    /// The motion as the filters give it to the sample whose channels are
+    /// `due`: specific force and angular rate.
+    fn low_pass(&mut self, due: u8, periods: [u64; 2]) -> ([f64; 3], [f64; 3]) {
+        let mut out = [self.motion.1, self.motion.0];
+        for (i, value) in out.iter_mut().enumerate() {
+            if periods[i] == 0 {
+                self.held[i] = None;
+            }
+            if due & [GYR, ACC][i] == 0 {
+                continue;
+            }
+            if let (Some(held), Some((hz, rate))) = (self.held[i], self.filter(i)) {
+                let left = (-TAU * hz / rate).exp();
+                *value = std::array::from_fn(|k| value[k] + (held[k] - value[k]) * left);
+            }
+            self.held[i] = Some(*value);
+        }
+        (out[1], out[0])
+    }
+
     fn stream(&mut self, since: u64) -> Stream {
         self.settle(since);
         self.configured()
@@ -189,7 +254,7 @@ impl Bmi160 {
     pub fn rate(&mut self, since: u64) -> Option<u64> {
         let stream = self.stream(since);
         let period = stream.period.filter(|_| !stream.starting)?;
-        Some(self.hz.div_ceil(period))
+        Some((self.hz + period / 2) / period)
     }
 
     /// Whether the firmware has enabled the interrupt output.
@@ -215,6 +280,7 @@ impl Bmi160 {
         let Some(period) = stream.period else {
             self.line = false;
             (self.next, self.samples, self.latched) = (None, 0, None);
+            self.held = [None; 2];
             return;
         };
         if !stream.asserted || stream.irq_high.is_none() {
@@ -244,7 +310,9 @@ impl Bmi160 {
         }
         let rising = self.samples % 2 == 0;
         if rising {
-            let (gyro, accel) = counts(self.motion.0, self.motion.1);
+            let due = stream.due(self.samples / 2);
+            let (accel, gyro) = self.low_pass(due, stream.periods);
+            let (gyro, accel) = counts(accel, gyro);
             if let Some(pair) = self.measure(since, self.samples / 2, gyro, accel) {
                 self.latched = Some(pair);
             }
@@ -309,6 +377,7 @@ impl Bmi160 {
         self.regs[0x40..=0x43].copy_from_slice(&[0x28, 3, 0x28, 0]);
         self.modes = [0; 2];
         self.ready_at = [0; 2];
+        self.held = [None; 2];
     }
 
     fn settle(&mut self, now: u64) {
@@ -364,7 +433,8 @@ impl Bmi160 {
             if !valid || !matches!(self.modes[i], 1 | 2) {
                 continue;
             }
-            periods[i] = (hz * 256).div_ceil(100u64 << code);
+            let nominal = (hz * 256).div_ceil(100u64 << code);
+            periods[i] = (nominal as f64 / (1.0 + self.clock_error)).round() as u64;
             starting |= (r[3] >> (2 + 2 * i)) & 3 != self.modes[i];
         }
         // Both outputs have the same DRDY polarity and mapping on the S50.
@@ -406,7 +476,8 @@ impl Bmi160 {
             if byte & 0x80 != 0 {
                 // Capture data and the 25.6 kHz counter together for a burst.
                 let elapsed = u128::from(now.saturating_sub(self.epoch));
-                let st = (elapsed * 25_600 / u128::from(self.hz)) as u32;
+                let nominal = (elapsed * 25_600 / u128::from(self.hz)) as f64;
+                let st = (nominal * (1.0 + self.clock_error)) as u64 as u32;
                 self.shadow[..12].copy_from_slice(&self.regs[0x0c..0x18]);
                 self.shadow[12..].copy_from_slice(&st.to_le_bytes()[..3]);
                 self.shadow_id = self.sample_id;
