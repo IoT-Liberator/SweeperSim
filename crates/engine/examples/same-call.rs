@@ -101,8 +101,8 @@ impl Session {
                 return;
             }
             let mut now = after;
-            // SAFETY: an open session and a writable `now`.
             assert_eq!(
+                // SAFETY: an open session and a writable `now`.
                 unsafe { sweepersim_wait_v1(self.0, after, &mut now) },
                 1,
                 "the run ended"

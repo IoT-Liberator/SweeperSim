@@ -42,8 +42,8 @@ fn main() {
     }
     let raw = Mapping::open(&std::ffi::CString::new(args.shm.clone()).unwrap())
         .ok()
-        // SAFETY: `map` is returned beside the region, so it stays mapped while the region is used.
         .and_then(|map| {
+            // SAFETY: `map` is returned beside the region, so it stays mapped while the region is used.
             unsafe { Region::open(map.as_ptr(), map.len()) }
                 .ok()
                 .map(|region| (map, region))

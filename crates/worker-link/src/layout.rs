@@ -562,8 +562,8 @@ mod tests {
         // SAFETY: `map` is mapped for the whole test.
         let reopened = unsafe { Region::open(map.as_ptr(), map.len()) }.unwrap();
         assert_eq!(reopened.layout(), region.layout());
-        // SAFETY: `map` is mapped for the whole test.
         assert!(matches!(
+            // SAFETY: `map` is mapped for the whole test.
             unsafe { Region::open(map.as_ptr(), map.len() - 4096) },
             Err(LayoutError::Size { .. })
         ));

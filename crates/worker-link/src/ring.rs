@@ -528,13 +528,13 @@ mod tests {
     fn each_end_is_claimed_once_and_released_on_drop() {
         let ring = OwnedRing::new(4).unwrap();
         let (tx, rx) = ring.split().unwrap();
-        // SAFETY: `ring` owns the memory and outlives the result.
         assert!(matches!(
+            // SAFETY: `ring` owns the memory and outlives the result.
             unsafe { ring.ptr().producer() },
             Err(RingError::Claimed)
         ));
-        // SAFETY: `ring` owns the memory and outlives the result.
         assert!(matches!(
+            // SAFETY: `ring` owns the memory and outlives the result.
             unsafe { ring.ptr().consumer() },
             Err(RingError::Claimed)
         ));

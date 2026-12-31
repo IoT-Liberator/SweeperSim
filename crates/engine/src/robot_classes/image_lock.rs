@@ -182,8 +182,8 @@ mod tests {
         let mut range: libc::flock = unsafe { std::mem::zeroed() };
         range.l_type = libc::F_RDLCK as _;
         range.l_len = 1 << 40;
-        // SAFETY: the descriptor is open and `range` outlives the call.
         assert_eq!(
+            // SAFETY: the descriptor is open and `range` outlives the call.
             unsafe { libc::fcntl(other.as_raw_fd(), libc::F_OFD_GETLK, &mut range) },
             0
         );

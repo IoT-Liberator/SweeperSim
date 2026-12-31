@@ -163,9 +163,9 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
         if description.is_null() {
             return Err(Error::damaged("no description is named"));
         }
-        // SAFETY: both paths given to `text` are not null, and the caller passes C
-        // strings.
         let text = |path| {
+            // SAFETY: both paths given to `text` are not null, and the caller passes
+            // C strings.
             unsafe { CStr::from_ptr(path) }
                 .to_str()
                 .map_err(|e| Error::damaged(e.to_string()).caused_by(e))
