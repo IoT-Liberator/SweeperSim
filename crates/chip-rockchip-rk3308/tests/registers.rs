@@ -731,3 +731,29 @@ fn the_tsadc_converts_one_channel_when_software_starts_it() {
     assert_eq!(get(c, TSADC + 0x24), DIE_CODE);
     assert_eq!(c.next_event(), None);
 }
+
+/// What the outside does at a moment known ahead: not before it, and both
+/// edges of a pulse when time has passed over them.
+#[test]
+fn a_pad_driven_ahead_changes_at_its_moment() {
+    let c = &mut Rk3308::new();
+    let pin = Pin::new(0, 'A', 2);
+    let pad = |c: &mut Rk3308| get(c, GPIO0 + 0x50) >> 2 & 1;
+    // An interrupt on the rising edge.
+    set(c, GPIO0 + 0x38, 1 << 2);
+    set(c, GPIO0 + 0x3c, 1 << 2);
+    set(c, GPIO0 + 0x30, 1 << 2);
+    c.drive_at(200, pin, Some(true));
+    c.drive_at(100, pin, Some(false));
+    c.drive_at(300, pin, Some(false));
+    assert_eq!(c.next_event(), Some(100));
+    c.advance(199);
+    assert_eq!(pad(c), 0);
+    assert_eq!(c.next_event(), Some(200));
+    c.advance(200);
+    assert_eq!(pad(c), 1);
+    assert!(c.irq(40));
+    c.advance(1_000);
+    assert_eq!(pad(c), 0);
+    assert_eq!(c.next_event(), None);
+}

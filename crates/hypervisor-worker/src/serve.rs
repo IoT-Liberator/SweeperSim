@@ -7,6 +7,10 @@
 //! `RUN_QUANTUM`: run for `step` ticks; `wake_limit` also bounds the run when
 //! it is nearer. Once the guest has ended, a quantum is a fault.
 //!
+//! A `PIN` event in the host's ring puts a level on a pad of an `rk3308` board,
+//! or lets it go, when the guest's counter reaches the event's tick: a change
+//! whose moment the host knows needs no quantum that ends there.
+//!
 //! Profile `a64-virt`: the host has loaded RAM; `INIT`'s one line is
 //! `entry PC TREE`, both addresses in hex or decimal. UART 0 is the PL011.
 //!
@@ -32,7 +36,7 @@ mod worker {
     use crate::wiring::Wiring;
     use crate::{fdt, linux, rk3308, Native};
     use std::collections::VecDeque;
-    use sweepersim_chip_rockchip_rk3308::{boot, Nand};
+    use sweepersim_chip_rockchip_rk3308::{boot, Nand, Pin};
     use sweepersim_cpu::vcpu::{Reg, Vcpu};
     use sweepersim_error::{Context, Error};
     use sweepersim_rockchip_nand::Geometry;
@@ -42,7 +46,7 @@ mod worker {
         caps, op, path, power, stop, BoardStatus, PointValue, QuantumReply, QuantumRequest, Regs,
         Text, Value, NOTIFY_DECISION,
     };
-    use sweepersim_worker_link::ring::{PushError, GUEST_POWER, UART_RX};
+    use sweepersim_worker_link::ring::{PushError, GUEST_POWER, PIN, UART_RX};
     use sweepersim_worker_link::serve::Served;
     use sweepersim_worker_link::{Envelope, Event, IpcError, Payload, Worker};
 
@@ -51,6 +55,19 @@ mod worker {
 
     fn scale(value: u64, from: u64, to: u64) -> u64 {
         (u128::from(value) * u128::from(to) / u128::from(from.max(1))) as u64
+    }
+
+    /// When, in the chip's nanoseconds, a `PIN` event puts what on which pad.
+    fn pad_change(event: &Event) -> Option<(u64, Pin, Option<bool>)> {
+        let level = match event.pin_value()? {
+            Value::Level(level) => Some(level),
+            Value::Open => None,
+            _ => return None,
+        };
+        // Rounded down, as the chip's time is from the counter's: at 24 MHz it
+        // is the very tick of the counter.
+        let at = scale(event.tick, TICK_HZ, 1_000_000_000);
+        Some((at, Pin::numbered(event.value)?, level))
     }
 
     /// The chip and what is wired to it.
@@ -142,6 +159,10 @@ mod worker {
                         (UART_RX, port, Some(chip)) if port < Rk3308Board::UARTS => {
                             chip.uart_receive(port, &[event.value as u8]);
                         }
+                        (PIN, _, Some(chip)) => match pad_change(&event) {
+                            Some((at, pin, level)) => chip.drive_at(at, pin, level),
+                            None => stray = Some(event),
+                        },
                         _ => stray = Some(event),
                     },
                 )

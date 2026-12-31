@@ -48,6 +48,7 @@ use saradc::Saradc;
 pub use saradc::REFERENCE_MV as ADC_REFERENCE_MV;
 use sdmmc::Sdmmc;
 use spi::Spi;
+use std::collections::VecDeque;
 use sweepersim_cpu::GuestRam;
 use timer::Timer;
 use tsadc::Tsadc;
@@ -300,6 +301,8 @@ pub struct Rk3308 {
     sdio: Sdmmc,
     dmac: [Dmac; 2],
     signals: Vec<Connection>,
+    /// What the outside does to pads at moments known ahead, earliest first.
+    ahead: VecDeque<(u64, Pin, Option<bool>)>,
     analogs: Vec<(usize, Box<dyn Analog>)>,
     /// The stubs touched, one bit each, and those not yet taken.
     stubbed: u32,
@@ -331,6 +334,7 @@ impl Rk3308 {
             sdio: Sdmmc::default(),
             dmac: Default::default(),
             signals: Vec::new(),
+            ahead: VecDeque::new(),
             analogs: Vec::new(),
             stubbed: 0,
             newly_stubbed: Vec::new(),
@@ -528,6 +532,20 @@ impl Rk3308 {
             connection.signal.advance(self.now);
         }
         self.follow_signals();
+        while let Some(&(at, pin, level)) = self.ahead.front() {
+            if at > self.now {
+                break;
+            }
+            self.ahead.pop_front();
+            self.drive(pin, level);
+        }
+    }
+
+    /// Drive a pad from outside, or let it go, from the moment `at` on. Of
+    /// changes of one moment the one given first is made first.
+    pub fn drive_at(&mut self, at: u64, pin: Pin, level: Option<bool>) {
+        let after = self.ahead.partition_point(|&(other, ..)| other <= at);
+        self.ahead.insert(after, (at, pin, level));
     }
 
     /// When the chip changes something by itself next.
@@ -538,6 +556,7 @@ impl Rk3308 {
             .chain(self.saradc.due())
             .chain(self.tsadc.due())
             .chain(self.timer.due())
+            .chain(self.ahead.front().map(|&(at, ..)| at))
             .min()
     }
 
