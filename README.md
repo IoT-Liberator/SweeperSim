@@ -10,7 +10,7 @@
 
 ## What it looks like
 
-![A SwitchBot K10+ tilts as it drives over a 7 mm sill, its lidar's rays mirrored in the shower's glass](docs/images/sill.webp)
+![A SwitchBot K10+ tilts as it drives over a 7 mm sill, its side brush turning and its lidar's rays mirrored in the shower's glass](docs/images/sill.webp)
 
 A K10+ drives over the sill of the shower, at about a third of real speed, steered by a small test library. It tilts as each wheel climbs and drops. The lines in magenta are rays that the glass has mirrored.
 
