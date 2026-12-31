@@ -307,6 +307,23 @@ fn chassis_fixtures_have_consistent_geometry_and_floor_surfaces() {
 }
 
 #[test]
+fn a_release_displacement_is_at_most_the_trigger() {
+    let with = |value: &str| {
+        let element = format!("</sim:trigger_displacement><sim:release_displacement>{value}</sim:release_displacement>");
+        Model::parse(&BUILT_IN.replacen("</sim:trigger_displacement>", &element, 1))
+    };
+    let trigger = Model::parse(BUILT_IN).unwrap().bumper_release;
+    assert_eq!(trigger, 0.0045);
+    assert_eq!(with("0.001").unwrap().bumper_release, 0.001);
+    for refused in ["0", "0.005"] {
+        assert_eq!(
+            with(refused).unwrap_err().to_string(),
+            "joint front_bumper_slide/sim:release_displacement: must be positive and at most the trigger"
+        );
+    }
+}
+
+#[test]
 fn missing_and_malformed_elements_are_named() {
     let broken = BUILT_IN.replace("<effort>0.65</effort>", "<effort>strong</effort>");
     assert_eq!(

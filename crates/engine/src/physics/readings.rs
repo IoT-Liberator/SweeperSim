@@ -122,6 +122,8 @@ pub(super) struct Fit {
     /// The floor sensors in the description's order.
     pub(super) floor: Vec<FloorRay>,
     pub(super) bumper_trigger: f64,
+    /// Where the closed switches open again, m; at most the trigger.
+    pub(super) bumper_release: f64,
     pub(super) wheel_drop: [f64; 2],
     pub(super) lds_cap: Option<f64>,
     /// Static tyre friction of the first named floor surface: every floor's,
@@ -216,6 +218,7 @@ impl Fit {
             scanner: named("lds").map_or([0.0; 3], |s| place(s).0),
             floor,
             bumper_trigger: model.bumper_trigger,
+            bumper_release: model.bumper_release,
             wheel_drop: model.wheel_drop_trigger,
             lds_cap: model.lds_cap_trigger,
             floor_friction: model.floor_friction.first().map_or(0.7, |f| f.1[0]),
@@ -276,6 +279,9 @@ pub(super) struct Reading {
     /// Bumper shell displacement, m, positive pushed in, and the lateral
     /// position of the contact that pushes it.
     pub(super) bumper: f64,
+    /// The shell has passed the trigger and not yet come back past the
+    /// release: its switches are operated.
+    pub(super) clicked: bool,
     pub(super) side: Option<f64>,
     /// Floor sensor ranges, m; the full range when nothing is in view.
     pub(super) floor: [f64; FLOOR_MAX],
@@ -294,11 +300,10 @@ pub(super) struct Touch {
 
 /// The switch and floor sensor levels for one reading.
 pub(super) fn levels(fit: &Fit, r: &Reading) -> (u8, u8) {
-    let pressed = r.bumper >= fit.bumper_trigger;
     let mut switches = 0;
     if let Some(y) = r.side {
-        switches |= u8::from(pressed && y >= -CENTRE_BAND);
-        switches |= u8::from(pressed && y <= CENTRE_BAND) << 1;
+        switches |= u8::from(r.clicked && y >= -CENTRE_BAND);
+        switches |= u8::from(r.clicked && y <= CENTRE_BAND) << 1;
     }
     let mut missing = 0;
     for (i, sensor) in fit.floor.iter().enumerate() {

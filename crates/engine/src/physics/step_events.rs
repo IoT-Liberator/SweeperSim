@@ -55,10 +55,12 @@ impl Worker {
 
     /// The bumper switches, from the levels before and after the step.
     pub(super) fn bumper_events(&mut self, now: u64, before: &Reading, after: &Reading, [s0, s1]: [u8; 2], events: &mut Vec<Event>) {
+        let level_passed = if after.clicked { self.fit.bumper_trigger } else { self.fit.bumper_release };
+        let mid = crossing(now, before.bumper, after.bumper, level_passed);
         for side in 0..2 {
             let bit = 1 << side;
             let mut level = self.switches & bit;
-            for (tick, want) in [(now, s0 & bit), (crossing(now, before.bumper, after.bumper, self.fit.bumper_trigger), s1 & bit)] {
+            for (tick, want) in [(now, s0 & bit), (mid, s1 & bit)] {
                 if want != level {
                     level = want;
                     events.push(Event {

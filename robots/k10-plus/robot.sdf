@@ -668,6 +668,9 @@
         </dynamics>
       </axis>
       <sim:trigger_displacement>0.003</sim:trigger_displacement>
+      <!-- Where the closed switches open again. Not measured: fitted to how long
+           the recorded presses of one real robot last while it backs off. -->
+      <sim:release_displacement>0.0005</sim:release_displacement>
       <sim:angular_coverage_rad>3.141593</sim:angular_coverage_rad>
       <!-- They overlap by some 10 degrees each way, as a shell that clicks left,
            right or both when pushed from the front; the overlap is estimated. -->

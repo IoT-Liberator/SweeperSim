@@ -45,7 +45,7 @@ const ELEMENTS: &[(&str, &str)] = &[
                motor_feedback pilot power_and_battery processors profile sensors station supply track_width \
                wheel_motor wires"),
     ("imu", "noise_enabled"),
-    ("joint", "angular_coverage_rad encoder left_switch_angle_range right_switch_angle_range rotor_inertia \
+    ("joint", "angular_coverage_rad encoder left_switch_angle_range release_displacement right_switch_angle_range rotor_inertia \
                trigger_directions trigger_displacement wheel_drop_switch_trigger"),
     ("sensor", "adc_response beam beam_elevation_deg blind_bins blind_sector_deg cap_radius finish fov_rad lens_offset noise_seed phase_deg \
                 qmc range_noise receiver_xy sector_time threshold_trigger vibration"),

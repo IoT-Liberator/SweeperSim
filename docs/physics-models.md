@@ -20,7 +20,8 @@ coordinates of tens of metres, and the floor's boxes are longer than that.
   smaller in radius. The narrow tread avoids scrub in a turn on the spot. The
   shoulder catches ledges and narrow grooves.
 - **Bumper.** Only the front arc (`sim:angular_coverage_rad`) moves with the
-  bumper. The rest of the circle is fixed to the chassis.
+  bumper. The rest of the circle is fixed to the chassis. Its switches close at
+  `sim:trigger_displacement` and open below `sim:release_displacement`.
 - **Drive motors.** Torque is `duty × effort − damping × speed`. With a
   `sim:wheel_motor` on the emulated MCU path it is `Kt × (duty × V − Ke × ω) / R`
   at the loaded pack voltage; zero duty brakes, a disconnected bridge coasts.

@@ -44,7 +44,7 @@ A `sim:` element that the format does not have is not an error, since a file of 
 1. `<sdf>` with one `<model name="NAME">`.
 2. Links `wheel_left` and `wheel_right`, mirrored across the X axis (the same x, opposite y, the left one positive), each with a cylinder collision `tyre`.
 3. A joint `drive_left` with `sim:encoder`, which has `sim:ticks_per_wheel_revolution`.
-4. A joint `front_bumper_slide` and a link `front_bumper` with a collision `shell`. The shell is a cylinder around the whole robot, also on a square one: it touches as a circle, and its radius is the figure `body.radius`. The joint has `axis/limit/lower`, the travel backwards as a negative number, and `sim:trigger_displacement`, at most that travel.
+4. A joint `front_bumper_slide` and a link `front_bumper` with a collision `shell`. The shell is a cylinder around the whole robot, also on a square one: it touches as a circle, and its radius is the figure `body.radius`. The joint has `axis/limit/lower`, the travel backwards as a negative number, and `sim:trigger_displacement`, at most that travel. `sim:release_displacement`, if given, is where the closed switches open again, above 0 and at most the trigger; without it they open at the trigger.
 5. A link `chassis`, the first in the file and the root of the joints' tree.
 6. [`sim:processors`](#processors-board-and-profile).
 7. In every link an `inertial` with `mass` and `inertia` (`ixx`, `iyy`, `izz`; no products), all positive. A collision is a cylinder, a box or a sphere. Every joint has a `type`, `parent`, `child` and, unless fixed, `axis/xyz`; limits include 0, and a drive has none. The joints join all links into one tree.

@@ -248,3 +248,96 @@ fn a_restarted_board_is_told_every_input_again() {
     w.step(now + SPAN, [0.0; 2]);
     assert_eq!(w.path().from, before);
 }
+
+/// Wheel speed backwards after the switch of a K10+ closes, m/s against ms:
+/// the medians of 530 bumps of one real robot. Its wheels change sign 89 ms
+/// after the press, 31 to the command and 58 until they follow it.
+const BACKING: [(f64, f64); 8] = [
+    (89., 0.), (109., -0.032), (129., -0.043), (149., -0.060), (169., -0.074),
+    (189., -0.086), (209., -0.097), (229., -0.106),
+];
+
+/// The K10+ drives into a wall heading `yaw` off straight at it, pushes on as
+/// the recorded one does and backs off at its speeds. For each switch that
+/// closes: how long it stays closed, ms.
+fn k10_plus_press(yaw: f64) -> Vec<f64> {
+    let model = description::Model::parse(include_str!("../../../../../robots/k10-plus/robot.sdf")).unwrap();
+    let mut w = Worker::with_model(&model);
+    let scan = lidar::Lidar::new(80, 80, 0.05, &room(80, 80), [3.6, 2.0, yaw], 0, [0.0; 3])
+        .unwrap()
+        .with_sensor(description::s50().scanner());
+    w.handle(Request::LoadLidar(Box::new(scan)));
+    let (mut integ, mut events, mut pressed, mut reversed) = ([0.0; 2], Vec::new(), None, None);
+    for k in 0..1600 {
+        let now = k * SPAN;
+        let since = pressed.map(|p| (now as f64 - p as f64) / 72_000.0);
+        let rim = [0, 1].map(|i| w.dynamics.state().wheels[i].speed * w.fit.wheel[i]);
+        let target = match since {
+            Some(t) if t >= BACKING[0].0 => {
+                if reversed.is_none() {
+                    // Held against the wall until here: start afresh.
+                    integ = [0.0; 2];
+                    reversed = Some(t);
+                }
+                let i = BACKING.iter().position(|&(at, _)| t < at).unwrap_or(BACKING.len() - 1);
+                // The loop follows some 10 ms late.
+                let ((t0, v0), (t1, v1)) = (BACKING[i - 1], BACKING[i]);
+                let t = if i < BACKING.len() - 1 { t + 10.0 } else { t };
+                (v0 + (v1 - v0) * (t - t0) / (t1 - t0)).max(BACKING[BACKING.len() - 1].1)
+            }
+            _ => 0.085,
+        };
+        // A stiff loop: the wheels do as the recorded ones did.
+        let duty = std::array::from_fn(|i| {
+            integ[i] = (integ[i] + 0.3 * (target - rim[i])).clamp(-1.0, 1.0);
+            (integ[i] + 6.0 * (target - rim[i])).clamp(-1.0, 1.0)
+        });
+        let step = w.step(now, duty);
+        pressed = pressed.or(step.iter().find(|e| matches!(e.signal, Signal::Bumper { closed: true, .. })).map(|e| e.tick));
+        events.extend(step);
+    }
+    assert!(reversed.is_some(), "the robot backs off");
+    (0..2)
+        .filter_map(|side| {
+            let changes = channel(&events, |s| match *s {
+                Signal::Bumper { side: k, closed } if k == side => Some(closed),
+                _ => None,
+            });
+            let &(down, _) = changes.first()?;
+            let &(up, closed) = changes.get(1).expect("the switch opens again");
+            assert!(!closed);
+            Some((up - down) as f64 / 72_000.0)
+        })
+        .collect()
+}
+
+/// The real robot's switch stays closed 188 ms head on; half of its bumps lie
+/// within 167 to 201 ms.
+#[test]
+fn the_k10_plus_switch_stays_closed_while_the_robot_backs_off() {
+    let front = k10_plus_press(0.0);
+    println!("head on {front:.0?} ms");
+    assert_eq!(front.len(), 2);
+    assert!(front.iter().all(|ms| (167.0..=201.0).contains(ms)), "{front:?}");
+}
+
+/// Without `sim:release_displacement` a switch is closed exactly while the
+/// shell is at or past the trigger.
+#[test]
+fn without_a_release_figure_the_switches_open_where_they_close() {
+    let mut w = Worker::new();
+    assert_eq!(w.fit.bumper_release, w.fit.bumper_trigger);
+    let scan = lidar::Lidar::new(80, 80, 0.05, &room(80, 80), [3.6, 2.0, 0.3], 0, [0.0; 3])
+        .unwrap()
+        .with_sensor(description::s50().scanner());
+    w.handle(Request::LoadLidar(Box::new(scan)));
+    let (mut now, mut clicks) = (0, 0);
+    for (spans, duty) in [(900, 0.4), (200, -0.3), (400, 0.4)] {
+        for _ in 0..spans {
+            steps(&mut w, &mut now, 1, [duty; 2]);
+            assert_eq!(w.reading.clicked, w.reading.bumper >= w.fit.bumper_trigger);
+            clicks += u32::from(w.reading.clicked);
+        }
+    }
+    assert!(clicks > 0);
+}
