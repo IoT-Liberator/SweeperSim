@@ -4,6 +4,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ## Unreleased
 
+- **Chip ID, on Fedora:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
 - **SwitchBot K10+:** each wheel is on an arm that swings about a pin ahead of it, as on the robot, instead of sliding straight up. Pushing hard against something that does not give can now swing a wheel down and lift that side.
 - **A simulation that cannot start** is handled alike on the three systems: at the first start the built-in scene opens and the app says why; later the run before stays.
 - **Files have a version.** Scene files carry `"version": 1`, robot and station descriptions `<sim:version>1</sim:version>`. A file without one is version 1; a newer one is refused. A member nothing reads is named once, so a misspelt one is seen.

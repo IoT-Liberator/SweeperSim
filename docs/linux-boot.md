@@ -59,8 +59,10 @@ The command line is the image's `bootargs` (written into `/chosen` of a
 device tree); ATAG guests get `maxcpus=1` added, there being one core. The
 kernel runs as it is, decompressing itself.
 
-A `sid16.bin` beside the image is used by `sweepersim`,
-not accepted from an MCP client. There is no network. Two runs must not use one
+A `sid16.bin` beside the image gives the chip's 16-byte ID; `--chip-id-file
+FILE`, or on Fedora the [Chip ID](user-guide.md#chip-id) field, gives it from
+elsewhere. An MCP client can give neither.
+There is no network. Two runs must not use one
 image at the same time: the second is refused, unless the file system it lies on
 has no locks.
 

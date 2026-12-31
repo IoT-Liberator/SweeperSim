@@ -162,6 +162,20 @@ The apps remember the robot you last started from this form and each robot's fil
 
 macOS also has **File > Open Scene…** and a list of the packaged and opened scenes. The scene cannot be changed while a session runs.
 
+### Chip ID
+
+The S50's Linux processor, like the real chip, has a 16-byte unique ID. Without it the robot's original navigation may not run. On Fedora, where the Linux processor is emulated, the settings have a **Chip ID** field for it: paste the 32 hexadecimal digits (spaces, line breaks, colons, dashes and `0x` are dropped). They are read in the order of the bytes of the chip's ID area from its lowest address; a tool that prints four 32-bit words shows the bytes of each word reversed. The field is hidden like a password.
+
+| The field says | Meaning |
+| --- | --- |
+| Found beside the image | The field is empty and a `sid16.bin` (16 bytes) beside the image or in the boot directory is used |
+| Given here | The field's ID is used, also where there is such a file |
+| Paste your chip's ID here | There is neither. The Flatpak sees only the image you choose, never a file beside it, so this is the way there |
+
+It is the number of your own chip: the simulator makes none up and changes no check of the robot's programs. **Do not share it.** The app keeps it in a file of its own for each robot model, `chip_id_MODEL.bin` in `~/.config/sweepersim/` (in the Flatpak, in the app's own configuration folder), readable by you only, and removes it when you empty the field. It is not in the preferences or the saved paths. The robot's own programs can read the number and may print it: look through a run's console and recordings before you share them.
+
+The command line takes a file, never the number: `sweepersim run --chip-id-file FILE`.
+
 ### Saved paths
 
 Each app can save one preset: the robot, the scene and the files of both processors of an emulated board. **Load** puts the paths back into the form for you to check; removing the preset keeps your files.
