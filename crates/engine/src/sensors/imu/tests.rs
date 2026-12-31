@@ -265,7 +265,10 @@ fn vibration_has_the_figures_of_each_axis_and_state() {
                 "{activity:?} axis {i}: {got}"
             );
             let mean = axis.iter().sum::<f64>() / axis.len() as f64;
-            assert!(mean.abs() <= 0.03 * want, "{activity:?} axis {i}: mean {mean}");
+            assert!(
+                mean.abs() <= 0.03 * want,
+                "{activity:?} axis {i}: mean {mean}"
+            );
         }
         for (i, j) in [(0, 1), (0, 2), (1, 2), (0, 3), (2, 5)] {
             let dot: f64 = axes[i].iter().zip(&axes[j]).map(|(a, b)| a * b).sum();

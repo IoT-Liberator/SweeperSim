@@ -1278,7 +1278,10 @@ fn an_angle_zero_error_turns_every_beam_clockwise() {
 /// ahead: the beams leave farther clockwise than the software counts.
 #[test]
 fn the_measured_s50_sees_a_wall_ahead_a_little_to_the_left() {
-    let unit = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/units/first.sdf");
+    let unit = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../robots/s50/units/first.sdf"
+    );
     let resolved = crate::description::resolve_value(unit).unwrap();
     let true_one = resolved.robot.scanner();
     let counted = Sensor {

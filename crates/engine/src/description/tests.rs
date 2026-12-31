@@ -1247,10 +1247,7 @@ fn a_description_has_room_for_the_errors_of_one_robot() {
             "<sim:scale_error>0</sim:scale_error>",
             "<sim:scale_error>-0.01</sim:scale_error>",
         )
-        .replace(
-            "<sim:zero_error_deg>0<",
-            "<sim:zero_error_deg>0.5<",
-        );
+        .replace("<sim:zero_error_deg>0<", "<sim:zero_error_deg>0.5<");
     let own = Robot::parse(&own).unwrap();
     assert_eq!(imu(&own).gyro_bias_mean, [0.02, 0.0, 0.0]);
     assert_eq!(imu(&own).gyro_scale_error, [0.0, 0.0, -0.01]);
