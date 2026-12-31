@@ -2,6 +2,10 @@
 //! Successive approximation ADC, the first controller version of
 //! `drivers/iio/adc/rockchip_saradc.c` (the RK3399 data, which the RK3308 node
 //! falls back to): one 10-bit conversion per write to the control register.
+//!
+//! The voltages come from outside the converter, from the sources that a host
+//! connects with `Rk3308::connect_analog`. A K10+'s are the parts in
+//! `crates/hypervisor-worker/src/wired.rs`.
 
 const DATA: u32 = 0x00;
 const STATUS: u32 = 0x04;

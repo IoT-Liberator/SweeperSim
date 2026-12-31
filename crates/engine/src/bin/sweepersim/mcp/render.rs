@@ -2,7 +2,7 @@
 //! Pictures of a run without a GUI: a small raster with a PNG encoder, and
 //! the same views as SVG.
 
-use crate::record::{Record, Sample};
+use crate::run_evaluation::{Record, Sample};
 use std::fmt::Write as _;
 use sweepersim_engine::derived::to_scene;
 

@@ -4,7 +4,7 @@
 
 use super::fail::Fail;
 use super::workspace::TempDir;
-use crate::record::Record;
+use crate::run_evaluation::Record;
 use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},

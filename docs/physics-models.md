@@ -116,7 +116,8 @@ A scene names the [finish](scene-format.md#surface-xml) of a thing; the
 robot's description says what its scanner makes of each finish, with
 [`sim:finish`](../robots/README.md#the-scanner): the share of rays with no echo
 by distance and angle of incidence, and how much farther than the surface the
-scanner reads. A scanner without figures for a finish sees any surface.
+scanner reads. A scanner without figures for a finish sees any surface. The
+rule is in [`finish.rs`](../crates/engine/src/sensors/lidar/finish.rs).
 
 A sample takes the finish of the place where its light ended, after the beam and
 any glass have made one reading of it. It is lost with the share that the table
@@ -126,8 +127,9 @@ is follows from the run's seed and the sample's number. The incidence is taken
 in the scan plane.
 
 Only the K10+'s scanner has figures, from three cleanings of one real K10+ in
-one bathroom. Black is lost near: within half a metre and at 30 degrees or more
-a glossy black bin returns little or nothing, and at a metre almost every time.
+one bathroom. Black is lost near. Of the rays at a glossy black bin, half or more
+get no echo within half a metre at 30 degrees or more; at a metre and up to 30
+degrees nearly all get one.
 
 ## Glass
 

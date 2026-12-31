@@ -3,7 +3,7 @@
 //! Native WinUI 3 host. All session and device state belongs to sweepersim-gui-shared.
 mod appended;
 mod awake;
-mod constants;
+mod constant_buffers;
 mod dock;
 mod gpu;
 mod input;

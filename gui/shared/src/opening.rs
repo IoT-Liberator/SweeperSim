@@ -193,6 +193,15 @@ fn open(cfg: &mut Settings, speed: usize, mesh: bool, beside: &Starting) -> Resu
 
 /// Start `cfg`, and where that fails `built_in` with the same robot, if it can
 /// be read. Where both fail, the settings and the reason are the first ones.
+///
+/// Each app asks for a `built_in` at its first start:
+/// - Windows, `start` in `gui/WinUI3/src/window.rs` through [`Opening::first`]:
+///   where both fail it shows a message box and ends, its window being made
+///   from the first session.
+/// - Linux, `State::new` in `gui/GTK4/src/main.rs`, and macOS, `App::new` in
+///   `gui/mac/src/app/mod.rs`, both through `SessionHost::with_built_in`: where
+///   both fail the window stays and says why. The Mac app starts no run by
+///   itself, so its first start is the first Run.
 fn open_or(
     mut cfg: Settings,
     built_in: Option<Settings>,

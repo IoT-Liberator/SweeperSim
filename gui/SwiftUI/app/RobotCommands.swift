@@ -242,7 +242,7 @@ enum AboutPanel {
     NSApp.orderFrontStandardAboutPanel(options: [
       .applicationName: L.appName,
       .credits: credits,
-      NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): L.aboutCopyrightLine,
+      NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): L.aboutCopyright,
     ])
   }
 }

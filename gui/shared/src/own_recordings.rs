@@ -12,42 +12,33 @@ use std::{
 /// The runs whose recordings stay; an hour's run fills some 100 MB.
 const KEPT: usize = 10;
 
-/// A name for the recording of a run nobody chose one for: `linux-UUID.tlm`,
-/// as the macOS app has named them, where it is telemetry, else
-/// `run-PROCESS-TIME.jsonl`.
+/// A name for the recording of a run nobody chose one for:
+/// `run-PROCESS-TIME.tlm` where it is telemetry, else `run-PROCESS-TIME.jsonl`.
 pub(crate) fn new_name(telemetry: bool) -> String {
-    if !telemetry {
-        let now = SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        return format!("run-{}-{}.jsonl", std::process::id(), now.as_nanos());
-    }
-    // Each new state has keys of its own, from the system's random numbers.
-    let random = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0);
-    let (a, b) = (random(), random());
-    format!(
-        "linux-{:08X}-{:04X}-4{:03X}-{:04X}-{:012X}.tlm",
-        a >> 32,
-        (a >> 16) & 0xffff,
-        a & 0xfff,
-        (b >> 48) & 0x3fff | 0x8000,
-        b & 0xffff_ffff_ffff
-    )
+    let now = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let kind = if telemetry { "tlm" } else { "jsonl" };
+    format!("run-{}-{}.{kind}", std::process::id(), now.as_nanos())
 }
 
 /// The recording that `file` is one of, if the app named it.
 fn recording_of(file: &str) -> Option<&str> {
     let (name, kind) = file.rsplit_once('.')?;
+    if !matches!(kind, "tlm" | "jsonl") {
+        return None;
+    }
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    // `linux-UUID` is what releases up to 0.2.1 named telemetry: their files
+    // are the app's to remove too.
     let own = if let Some(uuid) = name.strip_prefix("linux-") {
         let hex = |b: u8| b.is_ascii_digit() || (b'A'..=b'F').contains(&b);
         let groups: Vec<&str> = uuid.split('-').collect();
-        matches!(kind, "tlm" | "jsonl")
-            && groups.iter().map(|group| group.len()).eq([8, 4, 4, 4, 12])
+        groups.iter().map(|group| group.len()).eq([8, 4, 4, 4, 12])
             && groups.iter().all(|group| group.bytes().all(hex))
     } else {
         let numbers = name.strip_prefix("run-").and_then(|n| n.split_once('-'));
-        kind == "jsonl" && numbers.is_some_and(|(process, time)| digits(process) && digits(time))
+        numbers.is_some_and(|(process, time)| digits(process) && digits(time))
     };
     own.then_some(name)
 }
@@ -126,12 +117,17 @@ mod tests {
         for kind in ["tlm", "jsonl"] {
             assert_eq!(recording_of(&format!("{uuid}.{kind}")), Some(uuid));
         }
-        assert_eq!(recording_of("run-12-345.jsonl"), Some("run-12-345"));
+        for kind in ["tlm", "jsonl"] {
+            assert_eq!(
+                recording_of(&format!("run-12-345.{kind}")),
+                Some("run-12-345")
+            );
+        }
         for named in [
             "linux-kitchen.tlm",
             "run-kitchen.jsonl",
             "run-3.jsonl",
-            "run-12-345.tlm",
+            "run-12-345.txt",
             &format!("{uuid} copy.tlm"),
             &format!("{uuid}-kept.tlm"),
             &format!("{uuid}.tlm.bak"),

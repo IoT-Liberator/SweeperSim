@@ -92,7 +92,7 @@ An attribute or child element that these three do not define, or one of them giv
 </sim:wires>
 ```
 
-The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). A signal for a direction or a switch has `active`: the level that runs the motor forward, or that the switch gives when operated. A floor sensor's wire has the sensor's name, one for each, up to four. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), and one with the K10+'s every signal of [`k10-plus/robot.sdf`](k10-plus/robot.sdf), where the lists are. A signal the board does not have, a pin or timer output used twice, an analog signal on a pin without an ADC input and a timer output that cannot reach its pin are refused. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
+The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). A signal for a direction or a switch has `active`: the level that runs the motor forward, or that the switch gives when operated. On the S50's board the bumpers' and keys' wires may leave it out, for `high` and `low`. A floor sensor's wire has the sensor's name, one for each, up to four. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), and one with the K10+'s every signal of [`k10-plus/robot.sdf`](k10-plus/robot.sdf), where the lists are. A signal the board does not have, a pin or timer output used twice, an analog signal on a pin without an ADC input and a timer output that cannot reach its pin are refused. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
 
 The K10+'s `radio_link`, the port to its radio processor, may be left out. A description with it takes the phone app's commands in a run of a flash image, and the run's MCU console shows what goes over the link ([frames](k10-plus/README.md#the-link-to-the-radio-processor)); one without it takes none.
 
@@ -125,7 +125,7 @@ The S50's board needs the first three beside its motion processor. A pin that a 
 
 ## The scanner
 
-The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's own elements. Beside them, all optional: `sim:lens_offset` (the lens's distance from the turning axis, m, and its angle), `sim:blind_bins` or `sim:blind_sector_deg` with `sim:cap_radius` and `sim:receiver_xy` (what the cover hides), `sim:sector_time` (s), `sim:beam_elevation_deg` (how far upwards of the scanner's plane the beam leaves; 0 without it), `sim:phase_deg` (where bin 0 points, degrees clockwise from forward; 98.4, the S50's convention, for a description that does not say it), and `sim:beam`, the width of the laser's beam:
+The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's own elements. Beside them, all optional: `sim:lens_offset` (the lens's distance from the turning axis, m, and its angle), what the cover hides (below), `sim:sector_time` (s), `sim:beam_elevation_deg` (how far upwards of the scanner's plane the beam leaves; 0 without it), `sim:phase_deg` (where bin 0 points, degrees clockwise from forward; 98.4, the S50's convention, for a description that does not say it), and `sim:beam`, the width of the laser's beam:
 
 ```xml
 <sim:beam>
@@ -158,6 +158,8 @@ The rows go by rising distance. Between the figures the share is taken straight,
 ```
 
 Without it, or with zeros, ranges are exact. Raise the figures to see when a map breaks. Only a K10+'s scanner was measured; the S50 and the S6 Pure use its figures ([physics](../docs/physics-models.md#range-noise)). The inertial sensor's noise, bias and vibration are in its own `sensor` ([physics](../docs/physics-models.md#inertial-sensor)).
+
+What the cover hides is given in one of two ways, by what is known of it. `sim:blind_bins`, a first and last sample index, is for gaps measured in a scanner's own output, where the cover's shape is not known: the same samples are lost at any distance. `sim:blind_sector_deg`, a centre and width, is a post of the cap, with `sim:cap_radius` and `sim:receiver_xy`: the laser and the receiver each lose it, the receiver by the distance of what is hit. A description with `sim:blind_bins` is read by those alone.
 
 `divergence_deg` is the angle in the scan plane between the directions where the light has 1/e² of its strength on the axis, as a reading shows it: what the head turns during a sample is in it. Returns nearer to each other than `merge_step` of their distance are read as one, at their centroid ([physics](../docs/physics-models.md#the-beam)). The wavelength sets the index of glass. Without `sim:beam`, or with no divergence, the beam is a line.
 

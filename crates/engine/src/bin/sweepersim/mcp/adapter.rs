@@ -12,7 +12,7 @@ use super::render;
 use super::resources::{RESOURCES, TEMPLATE};
 use super::worker::CHUNK_MS;
 use super::workspace::{TempDir, Workspace};
-use crate::record::{self, Record, Sample, COLUMNS};
+use crate::run_evaluation::{self, Record, Sample, COLUMNS};
 use crate::scene::Scene;
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
@@ -624,7 +624,9 @@ fn wall_ms(began: std::time::Instant) -> u64 {
 /// Host time and virtual seconds per host second.
 fn stamp(reply: &mut Value, spent_ms: u64, virtual_ms: u64) {
     reply["wall_ms"] = json!(spent_ms);
-    reply["wall_rate"] = json!(record::round(virtual_ms as f64 / spent_ms.max(1) as f64));
+    reply["wall_rate"] = json!(run_evaluation::round(
+        virtual_ms as f64 / spent_ms.max(1) as f64
+    ));
 }
 
 /// Equal runs have equal digests: samples, events and console, no wall time.

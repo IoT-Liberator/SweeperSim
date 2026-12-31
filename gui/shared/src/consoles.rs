@@ -2,6 +2,7 @@
 //! The two consoles an app shows: the Linux console and the MCU console, put
 //! together from the rows of their channels. What the engine itself says stands
 //! in the Linux console.
+use crate::strings as s;
 use std::{borrow::Cow, collections::VecDeque};
 use sweepersim_engine::host::{ConsoleRow, PinRow};
 
@@ -38,10 +39,29 @@ fn line(bytes: &[u8]) -> Cow<'_, str> {
         .rposition(|b| !matches!(b, b'\r' | b'\n'))
         .map_or(0, |last| last + 1);
     let text = String::from_utf8_lossy(&bytes[..end]);
+    if let Some(short) = map_record(&text) {
+        return short.into();
+    }
     match text.char_indices().nth(LINE_CHARS) {
         Some((cut, _)) => format!("{}…", &text[..cut]).into(),
         None => text,
     }
+}
+
+/// A firmware's `@map WIDTH HEIGHT CELL_M X0 Y0 CELLS` line without its cells,
+/// which are data for the map view and would fill a console with rows of `?`
+/// and `.`: the record's head and how many cells it holds.
+fn map_record(text: &str) -> Option<String> {
+    let parts: Vec<&str> = text.splitn(7, ' ').collect();
+    let ["@map", width, height, cell, x0, y0, _cells] = parts[..] else {
+        return None;
+    };
+    let cells = width
+        .parse::<u32>()
+        .ok()?
+        .checked_mul(height.parse().ok()?)?;
+    let cells = s::console_map_cells(cells.into());
+    Some(format!("@map {width} {height} {cell} {x0} {y0} ({cells})"))
 }
 
 /// How a console's text went on from `old` to `new`: the lines gone at its
@@ -304,6 +324,23 @@ mod tests {
         assert_eq!(shown(&rows), [cut.clone(), "$ ".into()]);
         // It shows before it has ended, too.
         assert_eq!(shown(&rows[..2]), [cut]);
+    }
+
+    #[test]
+    fn a_map_is_shown_by_its_size_not_its_cells() {
+        let mut console = Console::default();
+        let cells = "?".repeat(4096);
+        console.push(b"@map 100 100 0.05 -1 -2 ", false);
+        console.push(cells.as_bytes(), false);
+        // Before it has ended, too.
+        let short = format!("@map 100 100 0.05 -1 -2 ({})", s::console_map_cells(10000));
+        assert_eq!(console.lines().collect::<Vec<_>>(), [short.as_str()]);
+        console.push(cells.as_bytes(), true);
+        console.push(b"@map of the hall is ready", true);
+        assert_eq!(
+            console.lines().collect::<Vec<_>>(),
+            [short.as_str(), "@map of the hall is ready"]
+        );
     }
 
     #[test]

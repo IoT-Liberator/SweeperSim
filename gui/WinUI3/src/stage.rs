@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! WinUI rendering adapter. Geometry, camera framing and joint poses come from gui/shared.
-use super::constants::{PartConstants, SceneConstants};
+use super::constant_buffers::{PartConstants, SceneConstants};
 use super::gpu::{Part, Renderer, MAX_VERTICES};
 use naui_core::{Bitmap, Painter, Rect};
 use std::path::Path;

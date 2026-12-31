@@ -388,7 +388,7 @@
          <Image x:Name="AboutIcon" Width="64" Height="64" VerticalAlignment="Top"/>
          <StackPanel Spacing="4">
           <TextBlock x:Name="AboutName" Text="$(app.name)" FontWeight="SemiBold"/>
-          <TextBlock Text="$(about.copyright_line)"/>
+          <TextBlock Text="$(about.copyright)"/>
           <TextBlock MaxWidth="560" TextWrapping="Wrap" Text="$(about.license)"/>
           <TextBlock Text="$(about.family_short)"/>
           <TextBlock x:Name="AboutRobots" MaxWidth="560" TextWrapping="Wrap"/>

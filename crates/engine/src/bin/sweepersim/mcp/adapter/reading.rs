@@ -306,7 +306,7 @@ impl Adapter {
                 row.extend(columns.iter().filter(|c| **c != 0).map(|c| {
                     s.values()
                         .get(*c)
-                        .map_or(Value::Null, |v| json!(record::round(*v)))
+                        .map_or(Value::Null, |v| json!(run_evaluation::round(*v)))
                 }));
                 Value::Array(row)
             })
@@ -426,7 +426,7 @@ impl Adapter {
         }
         Ok(
             json!({"comparison":table,"identical":digest_of(a) == digest_of(b),"first_divergence_ms":diverged,
-            "max_separation_m":record::round(apart),"artifacts":{"a":a.artifacts,"b":b.artifacts},
+            "max_separation_m":run_evaluation::round(apart),"artifacts":{"a":a.artifacts,"b":b.artifacts},
             "scenes":[a.scene.id, b.scene.id]}),
         )
     }

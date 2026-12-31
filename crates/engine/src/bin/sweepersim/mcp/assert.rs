@@ -3,7 +3,7 @@
 //! each result says what was seen.
 
 use super::fail::{invalid, Answer};
-use crate::record::{round, Record, Sample};
+use crate::run_evaluation::{round, Record, Sample};
 use serde_json::{json, Map, Value};
 use sweepersim_engine::derived::wrap;
 

@@ -67,3 +67,51 @@ fn switch_contacts_drive_the_described_inputs_at_their_active_level() {
         }
     }
 }
+
+#[test]
+fn bumper_and_key_levels_are_the_wires_own() {
+    let shipped = Pinout::resolve(crate::description::s50()).unwrap();
+    let unsaid = S50
+        .replace("\"bumper_left\" active=\"high\"", "\"bumper_left\"")
+        .replace("\"key_start\" active=\"low\"", "\"key_start\"");
+    assert_ne!(unsaid, S50);
+    let unsaid = Pinout::resolve(&Robot::parse(&unsaid).unwrap()).unwrap();
+    assert_eq!(unsaid, shipped);
+
+    let turned = S50
+        .replace(
+            "\"bumper_left\" active=\"high\"",
+            "\"bumper_left\" active=\"low\"",
+        )
+        .replace(
+            "\"key_start\" active=\"low\"",
+            "\"key_start\" active=\"high\"",
+        );
+    let robot = Robot::parse(&turned).unwrap();
+    let pinout = Pinout::resolve(&robot).unwrap();
+    let mut chip = F103::default();
+    chip.mcu.init();
+    restore(&mut chip, &pinout, &robot, &SwitchesAndKeys::default());
+    idle_keys(&mut chip, &pinout);
+    assert_eq!(
+        (bumpers(&chip, &pinout), pressed_keys(&chip, &pinout)),
+        (0, 0)
+    );
+    set_bumper(&mut chip, &pinout, 0, true);
+    assert_eq!(bumpers(&chip, &pinout), 1);
+    assert!(!chip.get(pinout.bumpers[0].point).high());
+}
+
+#[test]
+fn a_bumper_the_firmware_pulls_up_reads_open_from_power_up() {
+    let robot = crate::description::s50();
+    let pinout = Pinout::resolve(robot).unwrap();
+    let mut chip = F103::default();
+    chip.mcu.init();
+    // PD8 and PD10 as inputs pulled up.
+    chip.mcu.periph_write(0x4001_1404, 4, 0x4444_4848);
+    chip.mcu.periph_write(0x4001_1410, 4, (1 << 8) | (1 << 10));
+    assert_eq!(bumpers(&chip, &pinout), 3, "nothing drives them yet");
+    restore(&mut chip, &pinout, robot, &SwitchesAndKeys::default());
+    assert_eq!(bumpers(&chip, &pinout), 0);
+}

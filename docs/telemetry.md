@@ -11,7 +11,7 @@ The apps write a log of a run without being asked. The MCU bench writes none.
 
 | App | For each run | Where | How long it stays |
 | --- | --- | --- | --- |
-| macOS | A recording, `linux-UUID.tlm` and `linux-UUID.jsonl`, unless you name one | `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/` | The newest ten that the app named itself; older ones are deleted when a run starts |
+| macOS | A recording, `run-….tlm` and `run-….jsonl`, unless you name one | `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/` | The newest ten that the app named itself; older ones are deleted when a run starts |
 | Linux | A log of events, `run-….jsonl`, unless you name a recording | `~/.local/share/sweepersim/recordings/` (under `$XDG_DATA_HOME` if that is set); the Flatpak: `~/.var/app/org.iot_liberator.SweeperSim/data/sweepersim/recordings/` | The newest ten; older ones are deleted when a run starts |
 | Windows | The same as Linux | `%LOCALAPPDATA%\sweepersim\recordings\` | The newest ten, as on Linux |
 
@@ -22,9 +22,9 @@ that folder.
 
 A recording into a file that you name is never deleted by an app. To keep one
 that an app named, copy it elsewhere or rename it. The deleting takes only files
-with the names the app gives, in the folder above: on macOS `linux-UUID`, on
-Linux and Windows `run-*.jsonl`. Do not give a recording of your own such a name
-there.
+with the names the app gives, in the folder above: `run-NUMBER-NUMBER` with
+`.tlm` or `.jsonl`, and `linux-UUID`, which releases up to 0.2.1 gave on macOS.
+Do not give a recording of your own such a name there.
 
 Another folder: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch, on every
 system. On macOS also, after the variable and in this order,
@@ -85,7 +85,7 @@ sections) after checking every record and the index. With `--stream` it writes
 CSV.
 
 ```sh
-run="$HOME/Library/Application Support/org.iot-liberator.sweepersim/recordings/linux-UUID"
+run="$HOME/Library/Application Support/org.iot-liberator.sweepersim/recordings/run-NUMBER-NUMBER"
 python3 tools/telemetry/telemetry.py "$run.tlm"
 python3 tools/telemetry/telemetry.py --list-channels
 python3 tools/telemetry/telemetry.py "$run.tlm" --start 5 --end 25 --stream sample \

@@ -14,7 +14,7 @@ plus
 # Link names of the robot meshes, and a line of the vendor log the probe replays.
 self_test.rs|The test firmware has started 
 # The kernel file of a boot directory.
-launch.rs|Image
+engine_inputs.rs|Image
 # A font name of the toolkit.
 Adwaita Sans
 # The licence holder.
