@@ -5,6 +5,7 @@ One directory per robot, holding everything about it:
 ```text
 robots/NAME/
   robot.sdf     description: links, joints, motors, sensors and, in sim: elements, the rest
+  units/        single robots of the model (optional, see below)
   dock.sdf      description of the station, for robots that have one (s50 and k10-plus)
   robot/        mesh of the robot: scene.json, mesh.bin, diffuse-N.png (optional)
   dock/         mesh of the station, in the same format (optional)
@@ -55,6 +56,42 @@ A `sim:` element that the format does not have is not an error, since a file of 
 12. `sim:floor_friction`, one element for each floor with `sim:mu_static` and `sim:mu_kinetic`. The first is used where a scene names no floor; a scene that names one the table lacks is refused.
 
 Sensors are optional: a robot lists only what it has ([names](../docs/firmware-names.md)). `sweepersim names --robot FILE` reads a description and its meshes and says what is wrong.
+
+## One robot of a model
+
+A description in `robots/NAME/robot.sdf` is the model: what is the same in every robot of it. What manufacture leaves open on one robot, such as how far the scanner's beam rises or a gyro's bias, goes into a file of that robot: `robots/NAME/units/*.sdf`, or any file of yours, wherever you keep it. It includes the model and changes some values ([SDFormat's parameters](http://sdformat.org/tutorials/pose_semantics_docs/param_passing_proposal/1.7)), and it is opened like any description: `--robot FILE`, or in an app. `sweepersim names --robot FILE` shows what it changes, from what to what. An example to copy, [one K10+](k10-plus/units/first.sdf) in short:
+
+```xml
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim" xmlns:experimental="http://sdformat.org/schemas/experimental">
+  <model name="switchbot_k10_plus">
+    <include>
+      <uri>model://switchbot_k10_plus</uri>
+      <experimental:params>
+        <sensor element_id="chassis::lds" action="modify">
+          <sim:beam_elevation_deg sim:uncertainty="0.05" sim:tolerance="0.25 1.75" sim:source="how you measured it">0.96</sim:beam_elevation_deg>
+        </sensor>
+      </experimental:params>
+    </include>
+  </model>
+</sdf>
+```
+
+- `<uri>` is `model://` and a built-in name, which works from anywhere, or a `.sdf` file beside or above yours (`../robot.sdf`). The meshes, drawings and station are those of the included model.
+- The `<model>` has the included model's name and holds the one include, nothing else. The included file includes nothing itself.
+- `element_id` is the names of links, joints and sensors joined by `::`, and the element's tag is that of its target. `action="modify"` changes values the model states: the elements inside are found by their tag (and `name`), and a value the model does not state cannot be modified. `action="add"` puts a new element into the target, either on a direct child of a modified element or on an element of its own with a `name`, whose `element_id` then names the parent. `remove` and `replace` are not read.
+- A changed value may say of itself `sim:uncertainty` (one standard deviation, in the value's unit), `sim:tolerance` (the lowest and highest a maker allows) and `sim:source` (how it was found). The simulation does not read them; a program that keeps a calibration does. Without `sim:tolerance` no range is known.
+
+What a robot's own error can be given in:
+
+| Error | Element | Without it |
+| --- | --- | --- |
+| Gyro and accelerometer bias, rad/s and m/s², in the robot's axes | `imu/…/noise/bias_mean`, added to the draw of `bias_stddev` | 0 |
+| Gyro scale: how much too much it reads, as a share | `sim:scale_error` in an axis of `angular_velocity` | 0 |
+| Scanner angle zero, degrees clockwise; what the robot's software counts with stays | `sim:zero_error_deg` in the `lds` sensor | 0 |
+| Scanner beam rise, degrees | `sim:beam_elevation_deg` | 0 |
+| Left and right way per pulse | `sim:ticks_per_wheel_revolution` of each drive joint | as the model says |
+
+A drawn bias is replaced, not added to, when the unit also sets `bias_stddev` to 0. The model has to state a figure, at its nominal value, for a unit to change it.
 
 ## Side brushes
 
@@ -125,7 +162,7 @@ The S50's board needs the first three beside its motion processor. A pin that a 
 
 ## The scanner
 
-The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's own elements. Beside them, all optional: `sim:lens_offset` (the lens's distance from the turning axis, m, and its angle), what the cover hides (below), `sim:sector_time` (s), `sim:beam_elevation_deg` (how far upwards of the scanner's plane the beam leaves; 0 without it), `sim:phase_deg` (where bin 0 points, degrees clockwise from forward; 98.4, the S50's convention, for a description that does not say it), and `sim:beam`, the width of the laser's beam:
+The `lidar` sensor `lds` gives the sample count, the range and the rate in SDF's own elements. Beside them, all optional: `sim:lens_offset` (the lens's distance from the turning axis, m, and its angle), what the cover hides (below), `sim:sector_time` (s), `sim:beam_elevation_deg` (how far upwards of the scanner's plane the beam leaves; 0 without it), `sim:zero_error_deg` (how much farther clockwise one robot's beams leave than its software counts with; 0 without it), `sim:phase_deg` (where bin 0 points, degrees clockwise from forward; 98.4, the S50's convention, for a description that does not say it), and `sim:beam`, the width of the laser's beam:
 
 ```xml
 <sim:beam>
