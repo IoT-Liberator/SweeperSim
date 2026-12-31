@@ -10,7 +10,34 @@ impl Worker {
         if self.truth.is_idle() {
             return;
         }
-        let frame = match &self.lidar {
+        let frame = self.truth_frame(now, body);
+        let published = self.truth.publish(&frame);
+
+        // Independent of the latest-only slot: the desktop's standalone
+        // bench may start while Linux or the example firmware is running.
+        // The viewer is out of the worker while its rows are read from it.
+        let Some(mut viewer) = self.viewer.take() else { return };
+        let (run, epoch) = self.truth.identity();
+        // Latest-only surface snapshots at 50 Hz of virtual time.
+        if viewer.sequence % 8 == 0 {
+            let skins = self.lidar.as_ref().map_or(&[][..], |scan| scan.skins.as_slice());
+            viewer.readouts.skin.publish(run, epoch, skins);
+        }
+        viewer.sequence += 1;
+        let before = viewer.velocity.replace(self.dynamics.state().velocity);
+        let row = self.history_row(now, body, &frame, before, &viewer);
+        viewer.readouts.history.publish(row);
+        let live = self.live_row(body, &frame, &row, viewer.sweep_start);
+        viewer.boundary = Some(live);
+        if !viewer.bench && viewer.recording && record_step(row.sequence) {
+            viewer.captured = Some(Box::new(Captured { physics: row, truth: published, live }));
+        }
+        self.viewer = Some(viewer);
+    }
+
+    /// The true pose and the turntable, in the scene's frame where there is one.
+    fn truth_frame(&self, now: u64, body: &Body) -> true_pose::Frame {
+        match &self.lidar {
             Some(scan) => {
                 let pose = scan.to_scene(body.pose);
                 let at = scan.to_scene(body.scanner);
@@ -41,28 +68,28 @@ impl Worker {
                 floor_z: 0.0,
                 scanner: None,
             },
-        };
-        let published = self.truth.publish(&frame);
+        }
+    }
 
-        // Independent of the latest-only slot: the desktop's standalone
-        // bench may start while Linux or the example firmware is running.
-        let Some(viewer) = &mut self.viewer else { return };
+    /// The step as the views keep it; `before` is the last step's velocity.
+    fn history_row(
+        &self,
+        now: u64,
+        body: &Body,
+        frame: &true_pose::Frame,
+        before: Option<[f64; 3]>,
+        viewer: &Viewer,
+    ) -> history::PhysicsV1 {
         let s = self.dynamics.state();
         let roller = self.dynamics.roller_angle();
         let turn = body.rotation();
-        let mut force = match viewer.velocity.replace(s.velocity) {
+        let mut force = match before {
             Some(before) => std::array::from_fn(|i| (s.velocity[i] - before[i]) / dynamics::DT),
             None => [0.0; 3],
         };
         force[2] += imu::GRAVITY;
         let (run, epoch) = self.truth.identity();
-        // Latest-only surface snapshots at 50 Hz of virtual time.
-        if viewer.sequence % 8 == 0 {
-            let skins = self.lidar.as_ref().map_or(&[][..], |scan| scan.skins.as_slice());
-            viewer.readouts.skin.publish(run, epoch, skins);
-        }
-        viewer.sequence += 1;
-        let row = history::PhysicsV1 {
+        history::PhysicsV1 {
             abi: 1,
             size: history::SIZE,
             run,
@@ -95,37 +122,40 @@ impl Worker {
                 | u32::from(self.brushes[0]) * history::MAIN_BRUSH
                 | u32::from(self.brushes[1]) * history::SIDE_BRUSH,
             model: self.fit.model,
-        };
-        viewer.readouts.history.publish(row);
-        {
-            let live = latest_io::RobotLiveV1 {
-                abi: 1,
-                size: latest_io::SIZE,
-                run,
-                epoch,
-                sequence: row.sequence,
-                ticks: now,
-                velocity: [unapply(&turn, s.velocity)[0], row.yaw_rate],
-                rim: row.rim,
-                travel_mm: (-s.bumper).max(0.0) * 1000.0,
-                pose: frame.pose,
-                rpm: row.rpm,
-                // Sequential bins wrap once per turn, so the latest sweep
-                // fills one bearing per sample until all have been seen.
-                rays: match (&self.lidar, frame.scanner) {
-                    (Some(scan), Some(head)) if head.spinning => {
-                        scan.sample_count().saturating_sub(viewer.sweep_start).min(u64::from(head.bins))
-                    }
-                    _ => 0,
-                },
-                flags: (row.flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING))
-                    | (((1 << self.fit.floor.len().min(4)) - 1) * latest_io::FIRST_CLIFF),
-                ..Default::default()
-            };
-            viewer.boundary = Some(live);
-            if !viewer.bench && viewer.recording && record_step(row.sequence) {
-                viewer.captured = Some(Box::new(Captured { physics: row, truth: published, live }));
-            }
+        }
+    }
+
+    /// A viewer's half of the live row; the board fills in its pins.
+    fn live_row(
+        &self,
+        body: &Body,
+        frame: &true_pose::Frame,
+        row: &history::PhysicsV1,
+        sweep_start: u64,
+    ) -> latest_io::RobotLiveV1 {
+        latest_io::RobotLiveV1 {
+            abi: 1,
+            size: latest_io::SIZE,
+            run: row.run,
+            epoch: row.epoch,
+            sequence: row.sequence,
+            ticks: row.ticks,
+            velocity: [unapply(&body.rotation(), self.dynamics.state().velocity)[0], row.yaw_rate],
+            rim: row.rim,
+            travel_mm: (-row.bumper).max(0.0) * 1000.0,
+            pose: frame.pose,
+            rpm: row.rpm,
+            // Sequential bins wrap once per turn, so the latest sweep
+            // fills one bearing per sample until all have been seen.
+            rays: match (&self.lidar, frame.scanner) {
+                (Some(scan), Some(head)) if head.spinning => {
+                    scan.sample_count().saturating_sub(sweep_start).min(u64::from(head.bins))
+                }
+                _ => 0,
+            },
+            flags: (row.flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING))
+                | (((1 << self.fit.floor.len().min(4)) - 1) * latest_io::FIRST_CLIFF),
+            ..Default::default()
         }
     }
 
