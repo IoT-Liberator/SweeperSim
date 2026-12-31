@@ -15,12 +15,14 @@
 //!
 //! Going through, light loses what the faces reflect (Fresnel) and what the
 //! glass takes up or scatters on the slanting way through its thickness
-//! (Beer-Lambert, the pane's `extinction`), both ways.
+//! (Beer-Lambert, the pane's `extinction`), both ways. What a real scanner
+//! loses of these returns beyond that is its description's to say (see
+//! `finish`).
 //!
 //! Fitted on scans of a K10+ in a bathroom with a shower (incidence 0 to 80
 //! degrees, up to 3.5 m): the echo's strength head on equals that of a wall at
 //! the same distance, its fall with the angle is [`LOBE`], and the shower's
-//! glass takes up far more light than clean glass ([`Pane::EXTINCTION`]).
+//! glass takes up [`Pane::EXTINCTION`].
 
 use super::beam::Echo;
 use super::*;
@@ -35,6 +37,9 @@ const LOBE: f64 = 3.0 * TAU / 360.0;
 const WAVELENGTH: f64 = 800.0;
 /// Panes one path may meet.
 const BOUNCES: usize = 3;
+/// A reading this near to the first pane's face along its way, m, is the
+/// pane's own echo.
+const OWN_ECHO: f64 = 0.01;
 
 /// Where panes turned a return's light on its way, and where it ended.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -150,6 +155,20 @@ impl Lidar {
                 })
             })
             .min_by(|a, b| a.distance.total_cmp(&b.distance))
+    }
+
+    /// The angle of incidence, radians, on the first pane of a sample that
+    /// came back through it or by way of it. None for a pane's own echo and
+    /// for a sample that met no pane.
+    pub(super) fn passed_glass(&self, ray: &Ray) -> Option<f64> {
+        let turned = ray.bend.turns > 0;
+        // Where the first straight piece of the way ends.
+        let first = if turned { ray.bend.places[0] } else { ray.end };
+        let way: [f64; 3] = std::array::from_fn(|i| first[i] - ray.origin[i]);
+        let length = way.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let dir = way.map(|v| v / length);
+        let pane = self.meet(ray.origin, dir, length + OWN_ECHO, None)?;
+        (turned || length - pane.distance > OWN_ECHO).then(|| pane.cos.acos())
     }
 
     /// The scanner's wavelength, nm.

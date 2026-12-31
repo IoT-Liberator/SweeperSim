@@ -4,8 +4,8 @@
   <tiles zones="A" x="0.872" y="0.822" dx="0.6" dy="1.2" stagger="0" depth="0.00005" span="0.006"/>
   <tiles zones="B" x="2.020" y="3.190" dx="0.6" dy="1.2" stagger="0" depth="0.00005" span="0.006"/>
   <!-- The shower's glass: the fixed pane and, behind it, the open sliding door. -->
-  <glass x="2.117" y="2.086" x2="2.764" y2="2.086" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
-  <glass x="2.130" y="2.071" x2="2.762" y2="2.071" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
+  <glass x="2.117" y="2.086" x2="2.764" y2="2.086" bottom="0.009" height="1.941" width="0.008"/>
+  <glass x="2.130" y="2.071" x2="2.762" y2="2.071" bottom="0.009" height="1.941" width="0.008"/>
   <!-- The black things, for the scanner: each box holds its thing with some room to spare. -->
   <!-- The pedal bin, its box begun clear of the wall behind it. -->
   <finish name="black_gloss" x="0.230" y="1.910" x2="0.425" y2="1.910" width="0.220" bottom="0" height="0.3"/>

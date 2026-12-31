@@ -12,7 +12,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **SwitchBot K10+:** its bumper switches stay closed longer while it backs off, as on a real one: they open nearer to the bumper's rest than they close.
 - **The Bathroom** is corrected with scans of the real room: walls, the water station, the shower's glass, sill and slope. It has no rug any more.
 - **The Bathroom's toilet** is drawn and built anew: 360 × 530 mm with its rim at 400 mm, its lower edge at 100 mm and the bulge under it in the middle, down to 63 mm.
-- **Glass** lets more of the lidar's beam through, and a scene can say how clear a pane is (`extinction`).
+- **Glass** lets more of the lidar's beam through, a scene can say how clear a pane is (`extinction`), and the SwitchBot K10+'s scanner loses some of what comes back through it, as a real one does.
 - **Black things** are partly unseen by the SwitchBot K10+'s scanner, as on a real one, most of all close up: a scene says what is black ([`<finish>`](docs/scene-format.md#surface-xml)) and the robot's description what its scanner makes of it. The Bathroom's bin, legs, shower posts and water station have their finishes.
 - **Consoles** show a firmware's `@map` line by its size, without its cells.
 - **Telemetry files** that an app names itself are called `run-NUMBER-NUMBER.tlm`, as its logs are.

@@ -153,10 +153,28 @@ nothing comes back. A path meets at most three panes. A ray that meets no pane
 is cast as without glass. The incidence on the surface at the end of a way is
 left out: the recordings are told no better with a cosine of it.
 
-The 3°, that a pane head on returns as much as a wall, and the 65 per metre of
+A real receiver loses more than this of what comes back through a pane or by
+way of it, and how much is the scanner's: its description gives it as
+[`sim:finish`](../robots/README.md#the-scanner) `glass`, a table like a
+finish's, with the angle of incidence on the pane. A sample that reads anything
+but the pane's own echo, after a pane, is lost with that share, decided by the
+run's seed and the sample's number; a mirrored way loses as one that goes
+through. A scanner without the table loses nothing more.
+
+The 3°, that a pane head on returns as much as a wall, and the 30 per metre of
 a pane that states no extinction are fitted on scans of a K10+ in a bathroom
 with a shower of two panes, one behind the other: one scanner and one shower.
-Clean glass takes up far less, so a scene that means clean glass says so.
+Glass takes up near infrared light by the iron in it, so no figure fits every
+pane: low-iron glass takes up less, tinted glass more, and a scene that means
+one of them says so.
+
+The K10+'s table is the mean of two cleanings, one in a lit room and one in a
+dark one. With the table of either, the share read behind the panes in the
+other, by angle and distance of the wall, is within 10 points (rms); by angle
+alone within 16, and with one extinction for everything within 23. Two other
+rules did worse and are not in the model: a chance for every return that grows
+with its strength (19 points), and a random factor on the strength of every
+return, the strongest then winning (22).
 
 The reading of a mirrored return, behind the pane, is all the firmware and the
 robot's own map get. Besides it, a ray carries the path its light took: up to

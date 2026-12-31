@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Surfaces with a finish. The scene says where a thing has a finish the
-//! format names (`<finish>`), the scanner's description what that finish does
-//! to its rays: the share that brings nothing back, by distance and angle of
-//! incidence, and how much farther than the surface it reads. A sample takes
-//! the finish that its true end lies in. A finish the scanner says nothing
-//! about is any surface.
+//! Surfaces with a finish, and glass. The scene says where a thing has a
+//! finish the format names (`<finish>`) or stands a pane (`<glass>`), the
+//! scanner's description what that does to its rays: the share that brings
+//! nothing back, by distance and angle of incidence, and how much farther than
+//! the surface it reads. A sample takes the finish that its true end lies in,
+//! and, if it came back through a pane or by way of it, what the scanner loses
+//! at [`GLASS`]. What the scanner says nothing about is as if it had no
+//! finish.
 
 use super::*;
 use crate::sensors::noise::uniform;
 
-/// Which stream of random values decides whether a sample is lost.
+/// The name under which a description says what its scanner loses at glass.
+/// No finish of a scene: a scene says where glass is with `<glass>`.
+pub(crate) const GLASS: &str = "glass";
+/// Which streams of random values decide whether a sample is lost.
 const LOSS: u64 = 2;
+const GLASS_LOSS: u64 = 3;
 /// How far a second ray is turned aside to find how the surface runs, rad.
 const ASIDE: f64 = 0.002;
 
@@ -58,14 +64,36 @@ impl Answer {
     }
 }
 
+/// No echo of this sample comes back.
+fn lose(ray: &mut Ray) {
+    ray.distance = 0.0;
+    ray.bend = Bend::default();
+}
+
 impl Lidar {
+    fn answer(&self, name: &str) -> Option<&Answer> {
+        self.answers.iter().find(|a| a.name == name)
+    }
+
     /// Give sample number `n`, cast as if every surface were alike, what the
-    /// finish at its end makes of it.
+    /// glass on its way and the finish at its end make of it.
     pub(super) fn apply_finish(&self, ray: &mut Ray, n: u64) {
+        if ray.distance == 0.0 {
+            return;
+        }
+        if let Some(answer) = self.answer(GLASS) {
+            let share = self
+                .passed_glass(ray)
+                .map(|incidence| answer.lost_share(ray.distance, incidence));
+            if share.is_some_and(|share| uniform(self.seed, GLASS_LOSS, n, 0, 0) < share) {
+                lose(ray);
+                return;
+            }
+        }
         let Some(ground) = self.ground.as_deref() else {
             return;
         };
-        if ground.finishes.is_empty() || self.answers.is_empty() || ray.distance == 0.0 {
+        if ground.finishes.is_empty() || self.answers.is_empty() {
             return;
         }
         // Where the light ended, and where its last straight piece began.
@@ -78,13 +106,12 @@ impl Lidar {
         let Some(finish) = ground.finishes.iter().rev().find(|f| f.holds(world.into())) else {
             return;
         };
-        let Some(answer) = self.answers.iter().find(|a| a.name == finish.name) else {
+        let Some(answer) = self.answer(finish.name) else {
             return;
         };
         let share = answer.lost_share(ray.distance, self.incidence(ray.tick, from, end));
         if uniform(self.seed, LOSS, n, 0, 0) < share {
-            ray.distance = 0.0;
-            ray.bend = Bend::default();
+            lose(ray);
         } else if answer.offset != 0.0 {
             self.reread(ray, ray.distance + answer.offset);
         }
