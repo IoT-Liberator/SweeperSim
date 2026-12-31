@@ -218,6 +218,9 @@ impl EngineHost {
             };
             (unicorn.clone(), shim.clone(), Some(worker))
         };
+        if let Some(file) = &config.board.chip_id_file {
+            existing(file, "chip ID file")?;
+        }
         if let Pace::Factor(_) = config.pace {
             return unsupported("create", "the board paces at 1x or not at all");
         }
@@ -266,6 +269,7 @@ impl EngineHost {
                 parallel,
                 speed: board.ap_speed,
                 map_saving: board.map_saving,
+                chip_id_file: board.chip_id_file.clone(),
                 record_slam: record_slam.clone(),
                 magnetic_field_ut: board.magnetic_field_ut,
                 board_view: board.board_access,

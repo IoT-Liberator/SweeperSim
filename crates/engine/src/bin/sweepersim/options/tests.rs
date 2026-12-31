@@ -55,6 +55,8 @@ fn magnetic_field_option_overrides_config_and_rejects_nonfinite_components() {
 fn map_saving_is_off_unless_asked_for() {
     assert!(!parse(&[]).unwrap().map_saving);
     assert!(parse(&["--map-saving".to_string()]).unwrap().map_saving);
+    let given = parse(&["--chip-id-file=mine.bin".to_string()]).unwrap();
+    assert_eq!(given.chip_id_file, Some("mine.bin".into()));
     assert!(
         !parse(&["--map-saving=false".to_string()])
             .unwrap()

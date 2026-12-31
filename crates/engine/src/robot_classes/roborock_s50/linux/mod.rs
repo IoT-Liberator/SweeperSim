@@ -119,6 +119,8 @@ pub(crate) struct Config {
     /// Start the robot's Linux with the phone app's "Map saving" setting on
     /// (`--map-saving`). Off leaves the boot exactly as it was.
     pub map_saving: bool,
+    /// The chip ID file given for this run; else the one beside the image.
+    pub chip_id_file: Option<PathBuf>,
 }
 
 /// How the run was set up, as its first reports say it.

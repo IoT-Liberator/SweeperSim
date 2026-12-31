@@ -43,6 +43,7 @@ pub(super) const CLASS: Class = Class {
     board: "k10_plus_mainboard",
     emulated: true,
     register_libraries: false,
+    chip_id: false,
     takes,
     open,
     link,

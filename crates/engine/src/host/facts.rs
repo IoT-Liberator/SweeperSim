@@ -229,6 +229,7 @@ pub(super) fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
         profile: robot.model.profile,
         processors: processor_info(robot),
         library_robot_map: crate::description::LIBRARIES_TELL_THE_MAP,
+        chip_id: class_of(robot.board.as_deref()).chip_id,
         choices: crate::description::choices(robot)
             .into_iter()
             .map(|set| {

@@ -215,6 +215,7 @@ fn config(setup: &Setup) -> Result<(Config, Motion), Error> {
         trace: setup.trace,
         ap_speed: options.speed,
         map_saving: options.map_saving,
+        chip_id_file: options.chip_id_file.clone(),
         magnetic_field_ut: options.magnetic_field_ut,
     };
     Ok((

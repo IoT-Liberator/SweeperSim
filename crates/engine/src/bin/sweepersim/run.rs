@@ -165,6 +165,7 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
         board: BoardOptions {
             ap_speed: spec.ap_speed,
             map_saving: spec.map_saving,
+            chip_id_file: spec.chip_id_file.clone(),
             magnetic_field_ut: spec.magnetic_field_ut,
             without_stand_in: spec.no_stand_in,
             record_slam: spec.record_slam.clone(),

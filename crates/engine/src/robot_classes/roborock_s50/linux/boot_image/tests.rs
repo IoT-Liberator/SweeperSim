@@ -26,6 +26,7 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
         trace: false,
         ap_speed: ApSpeed::default(),
         map_saving: false,
+        chip_id_file: None,
     };
     let synthetic = b"synthetic custom input";
     std::fs::write(&file, synthetic).unwrap();
@@ -116,6 +117,7 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
         trace: false,
         ap_speed: ApSpeed::default(),
         map_saving: false,
+        chip_id_file: None,
     };
     let at = 0xc076_c614usize - 0xc000_8000;
     let mut diagnostic = vec![0x5a; at + 16];

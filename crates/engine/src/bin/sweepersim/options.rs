@@ -109,6 +109,8 @@ pub struct RunSpec {
     pub unicorn_worker: Option<PathBuf>,
     pub ap_speed: sweepersim_engine::host::ApSpeed,
     pub map_saving: bool,
+    /// The file of the Linux chip's ID; the ID itself is never an argument.
+    pub chip_id_file: Option<PathBuf>,
     /// Leave the MCU alone's link to what `--send` puts there.
     pub no_stand_in: bool,
     pub serial: bool,
@@ -482,6 +484,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
             spec.ap_speed = sweepersim_engine::host::ApSpeed::parse(&text(&value)?)?
         }
         "map_saving" | "processors.ap.map_saving" => spec.map_saving = flag(&value)?,
+        "chip_id_file" | "processors.ap.chip_id_file" => spec.chip_id_file = Some(path(&value)?),
         "no_stand_in" | "processors.mcu.no_stand_in" => spec.no_stand_in = flag(&value)?,
         "sync" | "run.sync" => {
             spec.serial = match text(&value)?.as_str() {

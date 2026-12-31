@@ -70,6 +70,19 @@ pub enum ImageArtifacts {
     },
 }
 
+impl ImageArtifacts {
+    /// Where a Linux chip's ID file lies for this image, if nothing else
+    /// names one: in a boot directory, beside a flash image.
+    pub fn chip_id_beside(&self) -> Option<PathBuf> {
+        let folder = match self {
+            Self::BootDirectory { root, .. } => root.as_path(),
+            Self::FlashImage(image) => image.parent().unwrap_or(std::path::Path::new("")),
+            Self::Raw(_) | Self::Elf(_) | Self::Kernel { .. } => return None,
+        };
+        Some(folder.join("sid16.bin"))
+    }
+}
+
 /// Robot assets and backend-independent identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RobotModel {
@@ -177,6 +190,9 @@ pub struct RobotDescriptor {
     /// Whether a run of firmware libraries tells the robot's own map and the
     /// path it believes.
     pub library_robot_map: bool,
+    /// Whether the emulated Linux chip has an ID of its own, which a run can be
+    /// given a file of ([`BoardOptions::chip_id_file`]).
+    pub chip_id: bool,
     /// Every set of processors a session of this robot may fill.
     pub choices: Vec<BTreeMap<SlotId, ImageKind>>,
     /// Why the robot's sets hold firmware libraries only.
@@ -264,6 +280,9 @@ pub struct BoardOptions {
     pub record_slam: Option<PathBuf>,
     /// The MCU alone: nothing stands in for the Linux processor on its link.
     pub without_stand_in: bool,
+    /// The file of the Linux chip's 16-byte ID, in place of the one beside its
+    /// image. Only its path is ever held here.
+    pub chip_id_file: Option<PathBuf>,
 }
 
 /// The options of a session of firmware libraries.
@@ -384,6 +403,19 @@ fn classify_images<'a>(images: impl IntoIterator<Item = &'a SlotImage>) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chip_id_file_lies_in_a_boot_directory_or_beside_a_flash_image() {
+        let directory = ImageArtifacts::BootDirectory {
+            root: "boot".into(),
+            kernel: None,
+        };
+        let image = ImageArtifacts::FlashImage("disk/emmc.img".into());
+        let beside = |of: &ImageArtifacts| of.chip_id_beside();
+        assert_eq!(beside(&directory), Some(PathBuf::from("boot/sid16.bin")));
+        assert_eq!(beside(&image), Some(PathBuf::from("disk/sid16.bin")));
+        assert_eq!(beside(&ImageArtifacts::Raw("mcu.bin".into())), None);
+    }
 
     #[test]
     fn vendor_and_own_images_share_emulated_mode_family() {
