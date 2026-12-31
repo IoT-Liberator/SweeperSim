@@ -4,8 +4,13 @@
 //!
 //! The image may lie on a network system, whose locks can bar others from the
 //! bytes they cover, or which has none. So one byte far beyond the image is
-//! locked, and where that cannot be done the run goes on without a lock. The
-//! worker process reads and writes the image through its own handle.
+//! locked, and where that cannot be done the run goes on without a lock.
+//!
+//! The image is written by the worker process that runs the guest, through its
+//! own handle: `unicorn-worker` for the S50 (its `flash` disk), or
+//! `hypervisor-worker` for the K10+ (`open_rk3308`, the NAND). The person is
+//! told before the run that it changes the image: `description/choices.rs`
+//! gives each such image's form that warning.
 
 use crate::messages::Message;
 use std::{
