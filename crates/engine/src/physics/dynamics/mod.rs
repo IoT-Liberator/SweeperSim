@@ -28,7 +28,7 @@
 //! torque line comes from the winding resistance, torque constant, back
 //! EMF and loaded supply, with the same friction and contact solver.
 
-use crate::description::{JointKind, Model, Shape};
+use crate::description::{JointKind, Model, Shape, Travel};
 use rapier3d_f64::glamx::EulerRot;
 use rapier3d_f64::parry::query::details::NormalConstraints;
 use rapier3d_f64::parry::query::{
@@ -181,8 +181,8 @@ pub struct State {
     pub angular_velocity: [f64; 3],
     /// Left, right.
     pub wheels: [WheelState; 2],
-    /// Suspension displacement, left and right, m; positive retracts the
-    /// wheel into the shell.
+    /// Suspension height, left and right, m; positive retracts the wheel into
+    /// the shell. See [`Travel`].
     pub suspension: [f64; 2],
     /// Bumper shell displacement, m; negative pushes it back.
     pub bumper: f64,
@@ -235,7 +235,10 @@ struct Preload {
     /// Spring reference: beyond the stop when the spring holds the joint on
     /// it, short of it when the load does.
     reference: f64,
-    loaded: bool,
+    /// Where a load holds the joint on its stop: the wheel's height for each
+    /// unit of the joint's coordinate, which turns the stop's stiffness at the
+    /// wheel into the joint's.
+    loaded: Option<f64>,
 }
 
 mod compliant;
@@ -288,6 +291,7 @@ pub struct Dynamics {
     wheels: [Wheel; 2],
     wheel_motor: Option<crate::description::WheelMotor>,
     suspension: [MultibodyJointHandle; 2],
+    travel: [Travel; 2],
     bumper: MultibodyJointHandle,
     bumper_link: usize,
     hooks: Hooks,

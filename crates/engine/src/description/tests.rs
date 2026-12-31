@@ -478,6 +478,27 @@ fn a_release_displacement_is_at_most_the_trigger() {
 }
 
 #[test]
+fn an_arm_turns_about_a_sideways_axis_through_a_pivot_off_its_axle() {
+    let k10 = include_str!("../../../../robots/k10-plus/robot.sdf");
+    assert!(Model::parse(k10).is_ok());
+    // Turning the other way, about another axis, and a pivot above the axle.
+    let broken = [
+        ("<xyz>0 1 0</xyz>", "<xyz>0 -1 0</xyz>"),
+        ("<xyz>0 1 0</xyz>", "<xyz>1 0 0</xyz>"),
+        ("0.041 0 -0.008", "0 0 -0.008"),
+    ];
+    for (from, to) in broken {
+        let at = k10.find(r#"<joint name="suspension_left""#).unwrap();
+        let text = format!("{}{}", &k10[..at], k10[at..].replacen(from, to, 1));
+        let error = Model::parse(&text).unwrap_err().to_string();
+        assert!(
+            error.starts_with("joint suspension_left: must be"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn missing_and_malformed_elements_are_named() {
     let broken = BUILT_IN.replace("<effort>0.65</effort>", "<effort>strong</effort>");
     assert_eq!(

@@ -498,24 +498,31 @@
         </surface>
       </collision>
     </link>
-    <!-- Measured: standing, a wheel is at its upper stop; it hangs 20 mm lower;
+    <!-- Each wheel is on an arm that swings about a pin ahead of its axle and
+         below it: 41 mm ahead and 22 mm above the floor standing, an estimate
+         from a published teardown photo of the sister model, the K10+ Pro.
+         The motor is on the arm, so its torque turns the arm, not the chassis.
+         Measured: standing, a wheel is at its upper stop; it hangs 20 mm lower;
          a load of 5.98 N on the tyre pushes it onto the stop, which is the
          spring's 4.9 N there and the weight of hub and wheel. The force hanging,
-         and with it the stiffness, is estimated,
-         as is the point where the wheel drop switch operates: see README.md. -->
-    <joint name="suspension_left" type="prismatic">
+         and with it the stiffness, is estimated, as is the point where the
+         wheel drop switch operates: see README.md. The joint's figures are
+         the arm's angle and torques: 0 to -27.7 degrees is the 20 mm of
+         travel, -0.7788 rad x 0.258 Nm/rad is 4.9 N at 41 mm. -->
+    <joint name="suspension_left" type="revolute">
+      <pose>0.041 0 -0.008 0 0 0</pose>
       <parent>chassis</parent>
       <child>hub_left</child>
       <axis>
-        <xyz>0 0 1</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
-          <lower>-0.02</lower>
+          <lower>-0.484072</lower>
           <upper>0</upper>
         </limit>
         <dynamics>
-          <spring_stiffness>150</spring_stiffness>
-          <spring_reference>-0.032667</spring_reference>
-          <damping>15</damping>
+          <spring_stiffness>0.25797</spring_stiffness>
+          <spring_reference>-0.778771</spring_reference>
+          <damping>0.025215</damping>
         </dynamics>
       </axis>
       <sim:wheel_drop_switch_trigger>-0.0164</sim:wheel_drop_switch_trigger>
@@ -589,19 +596,20 @@
         </surface>
       </collision>
     </link>
-    <joint name="suspension_right" type="prismatic">
+    <joint name="suspension_right" type="revolute">
+      <pose>0.041 0 -0.008 0 0 0</pose>
       <parent>chassis</parent>
       <child>hub_right</child>
       <axis>
-        <xyz>0 0 1</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
-          <lower>-0.02</lower>
+          <lower>-0.484072</lower>
           <upper>0</upper>
         </limit>
         <dynamics>
-          <spring_stiffness>150</spring_stiffness>
-          <spring_reference>-0.032667</spring_reference>
-          <damping>15</damping>
+          <spring_stiffness>0.25797</spring_stiffness>
+          <spring_reference>-0.778771</spring_reference>
+          <damping>0.025215</damping>
         </dynamics>
       </axis>
       <sim:wheel_drop_switch_trigger>-0.0164</sim:wheel_drop_switch_trigger>

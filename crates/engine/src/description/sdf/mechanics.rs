@@ -121,9 +121,29 @@ impl Model {
         let mut encoder_ticks = [0.0; 2];
         let mut encoder_rate = [None; 2];
         for (i, side) in ["left", "right"].into_iter().enumerate() {
-            let (suspension, _) = joint(&format!("suspension_{side}"), JointKind::Prismatic)?;
-            wheel_drop_trigger[i] = suspension.sim_num("wheel_drop_switch_trigger")?;
             let (drive, motor) = joint(&format!("drive_{side}"), JointKind::Revolute)?;
+            let name = format!("suspension_{side}");
+            let suspension = model.named("joint", &name)?;
+            let hung = joints.iter().find(|j| j.name == name).expect("named above");
+            // A slide, or an arm whose pivot lies ahead of the axle or behind
+            // it and whose positive angle lifts the wheel.
+            let fits = match hung.kind {
+                JointKind::Prismatic => true,
+                JointKind::Revolute => {
+                    hung.axis[0].abs() < 1e-5
+                        && hung.axis[2].abs() < 1e-5
+                        && hung.travel(motor.origin).lever() > 1e-3
+                }
+                JointKind::Fixed => false,
+            };
+            if !fits {
+                return Err(Error::damaged(format!(
+                    "{}: must be prismatic, or revolute about a sideways axis through a pivot \
+                     ahead of the wheel or behind it, positive lifting the wheel",
+                    suspension.path
+                )));
+            }
+            wheel_drop_trigger[i] = suspension.sim_num("wheel_drop_switch_trigger")?;
             encoder_ticks[i] = drive
                 .sim("encoder")?
                 .sim_num("ticks_per_wheel_revolution")?;

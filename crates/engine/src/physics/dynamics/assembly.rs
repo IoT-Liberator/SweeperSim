@@ -57,8 +57,9 @@ impl Dynamics {
             treads,
             shoulders: all_shoulders,
         } = built;
-        let (mut multibody_joints, handles, stops) = add_joints(model, &links, &bodies);
-        let preloads = tune_joints(model, &handles, &mut multibody_joints);
+        let levers = stop_levers(model);
+        let (mut multibody_joints, handles, stops) = add_joints(model, &links, &bodies, &levers);
+        let preloads = tune_joints(model, &handles, &levers, &mut multibody_joints);
 
         // `Model::parse` checks that these joints exist.
         let joint = |name: &str| {
@@ -151,6 +152,7 @@ impl Dynamics {
             wheels,
             wheel_motor: model.wheel_motor,
             suspension: [joint("suspension_left").1, joint("suspension_right").1],
+            travel: model.travel(),
             bumper: bumper_handle,
             bumper_link,
             hooks: Hooks {
@@ -402,13 +404,14 @@ fn add_joints(
     model: &Model,
     links: &[RigidBodyHandle],
     bodies: &RigidBodySet,
+    levers: &[Option<f64>],
 ) -> (MultibodyJointSet, Vec<MultibodyJointHandle>, Vec<Stop>) {
     // Every joint becomes a multibody joint whose frame has its X axis
     // along the model axis, so the free coordinate is LinX or AngX.
     let mut multibody_joints = MultibodyJointSet::new();
     let mut handles = Vec::new();
     let mut stops = Vec::new();
-    for joint in &model.joints {
+    for (joint, &lever) in model.joints.iter().zip(levers) {
         let frame = Pose::from_parts(
             Vector::from(joint.origin),
             match joint.kind {
@@ -428,13 +431,10 @@ fn add_joints(
             .contacts_enabled(false);
         // A loaded stop lies a backstop past the joint's limit.
         let limits = joint.limits.map(|mut limits| {
-            if joint.kind == JointKind::Prismatic && loaded_stop(joint) {
+            if let Some(lever) = lever {
                 let past = if joint.spring_reference < 0.0 { 1 } else { 0 };
-                limits[past] += if past == 1 {
-                    LOADED_STOP_BACKSTOP
-                } else {
-                    -LOADED_STOP_BACKSTOP
-                };
+                let backstop = LOADED_STOP_BACKSTOP / lever;
+                limits[past] += if past == 1 { backstop } else { -backstop };
             }
             limits
         });
@@ -463,6 +463,23 @@ fn add_joints(
     (multibody_joints, handles, stops)
 }
 
+/// For each joint that rests on a loaded stop, the height of its wheel for
+/// each unit of its coordinate (1 for a slide, and for any other sliding
+/// joint); none for every other joint.
+fn stop_levers(model: &Model) -> Vec<Option<f64>> {
+    let travel = model.travel();
+    let levers = model.joints.iter().map(|joint| {
+        let lever = match joint.name.as_str() {
+            "suspension_left" => travel[0].lever(),
+            "suspension_right" => travel[1].lever(),
+            _ if joint.kind == JointKind::Prismatic => 1.0,
+            _ => return None,
+        };
+        loaded_stop(joint).then_some(lever)
+    });
+    levers.collect()
+}
+
 /// Whether the spring pushes the joint away from a stop it has in the model
 /// pose, so that only a load holds it there.
 fn loaded_stop(joint: &crate::description::Joint) -> bool {
@@ -477,6 +494,7 @@ fn loaded_stop(joint: &crate::description::Joint) -> bool {
 fn tune_joints(
     model: &Model,
     handles: &[MultibodyJointHandle],
+    levers: &[Option<f64>],
     multibody_joints: &mut MultibodyJointSet,
 ) -> Vec<Preload> {
     // Joint springs, damping and dry friction, once every joint is in
@@ -488,7 +506,7 @@ fn tune_joints(
         multibody.damping_mut().fill(0.0);
     }
     let mut preloads = Vec::new();
-    for (joint, handle) in model.joints.iter().zip(handles) {
+    for ((joint, handle), &lever) in model.joints.iter().zip(handles).zip(levers) {
         if joint.kind == JointKind::Fixed {
             continue;
         }
@@ -499,15 +517,16 @@ fn tune_joints(
             link.joint
                 .set_spring(axis, joint.spring_stiffness, joint.spring_reference);
             let (reference, stop) = (joint.spring_reference, joint.limits.unwrap_or_default());
-            let loaded = joint.kind == JointKind::Prismatic && loaded_stop(joint);
-            if loaded || (stop[1] == 0.0 && reference > 0.0) || (stop[0] == 0.0 && reference < 0.0)
+            if lever.is_some()
+                || (stop[1] == 0.0 && reference > 0.0)
+                || (stop[0] == 0.0 && reference < 0.0)
             {
                 preloads.push(Preload {
                     joint: *handle,
                     axis,
                     stiffness: joint.spring_stiffness,
                     reference,
-                    loaded,
+                    loaded: lever,
                 });
             }
         }

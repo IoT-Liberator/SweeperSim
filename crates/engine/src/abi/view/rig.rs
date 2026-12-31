@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Stateless, additive view ABI. All model/presentation transforms use neutral
 //! world-space vertices in millimetres. Layout and camera belong to the caller.
+use crate::description::Travel;
 use crate::host::PhysicsRow;
 use crate::observe::{
     physics_history::{self as history, PhysicsV1, SIZE},
@@ -81,7 +82,21 @@ fn pose(f: &PhysicsV1, pivots: &Pivots, main: f64, side: f64) -> Output {
     m[Scanner as usize] = body * pivot(Scanner, Mat::from_rotation_z(head));
     m[Beam as usize] = m[Scanner as usize];
     for (i, arm, wheel) in [(0, ArmL, Left), (1, ArmR, Right)] {
-        let hub = body * translate(Vec3::Z * (1000. * f.suspension[i]));
+        // An arm's drawing puts its bone's pivot where the arm turns; a
+        // slide's puts it on the axle.
+        let [at, axle] = [arm, wheel].map(|b| Vec3::from_array(pivots[b as usize].map(f64::from)));
+        let height = 1000. * f.suspension[i];
+        let ahead = at.x - axle.x;
+        let hub = if at == Vec3::ZERO || ahead.abs() < 0.001 {
+            body * translate(Vec3::Z * height)
+        } else {
+            let travel = Travel::Arm {
+                reach: ahead.abs(),
+                rise: axle.z - at.z,
+            };
+            let turn = travel.coordinate(height) * ahead.signum();
+            body * pivot(arm, Mat::from_rotation_y(turn))
+        };
         m[arm as usize] = hub;
         m[wheel as usize] = hub * pivot(wheel, Mat::from_rotation_y(f.angle[i]));
     }

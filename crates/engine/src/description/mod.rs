@@ -321,8 +321,8 @@ pub struct Model {
     /// Bearings in the body frame covered by the left and right bumper
     /// switches, rad, about the shell's axis.
     pub bumper_switches: [[f64; 2]; 2],
-    /// Suspension displacement at which the left and right wheel-drop
-    /// switches close, m (negative: wheel extended).
+    /// Suspension height at which the left and right wheel-drop switches
+    /// close, m (negative: wheel extended). See [`Travel`].
     pub wheel_drop_trigger: [f64; 2],
     /// Electrical drive model when supplied. Other robots retain joint effort and damping.
     pub wheel_motor: Option<WheelMotor>,
@@ -380,6 +380,50 @@ pub enum JointKind {
     Fixed,
 }
 
+/// How a wheel travels on its suspension joint. Everything that speaks of a
+/// suspension's height means the axle's height above its place in the model
+/// pose, m, and gets it from the joint's coordinate here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Travel {
+    /// A slide: the coordinate is the height.
+    Slide,
+    /// An arm that turns about a sideways pivot: the coordinate is its angle,
+    /// positive lifting the wheel. `reach` is how far the pivot lies from the
+    /// axle fore and aft, `rise` how far the axle lies above the pivot.
+    Arm { reach: f64, rise: f64 },
+}
+
+impl Travel {
+    pub fn height(self, coordinate: f64) -> f64 {
+        match self {
+            Self::Slide => coordinate,
+            Self::Arm { reach, rise } => {
+                let (sin, cos) = coordinate.sin_cos();
+                reach * sin + rise * (cos - 1.0)
+            }
+        }
+    }
+
+    /// The coordinate that puts the wheel at `height`.
+    pub fn coordinate(self, height: f64) -> f64 {
+        match self {
+            Self::Slide => height,
+            Self::Arm { reach, rise } => {
+                let along = (height + rise) / reach.hypot(rise);
+                along.clamp(-1.0, 1.0).asin() - rise.atan2(reach)
+            }
+        }
+    }
+
+    /// Height for each unit of the coordinate, at the model pose.
+    pub fn lever(self) -> f64 {
+        match self {
+            Self::Slide => 1.0,
+            Self::Arm { reach, .. } => reach,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Joint {
     pub name: String,
@@ -410,6 +454,35 @@ pub struct Joint {
     /// absent). It resists only the joint's relative motion; the child
     /// link's tensor is its own, without it.
     pub rotor_inertia: f64,
+}
+
+impl Joint {
+    /// How this suspension joint moves a wheel whose axle is at `axle` in the
+    /// model frame.
+    pub(crate) fn travel(&self, axle: [f64; 3]) -> Travel {
+        match self.kind {
+            JointKind::Revolute => Travel::Arm {
+                reach: (self.origin[0] - axle[0]) * self.axis[1],
+                rise: axle[2] - self.origin[2],
+            },
+            _ => Travel::Slide,
+        }
+    }
+}
+
+impl Model {
+    /// How the left and right wheels travel.
+    pub(crate) fn travel(&self) -> [Travel; 2] {
+        // `parse` checks that these joints exist.
+        let joint = |name: &str| {
+            let found = self.joints.iter().find(|j| j.name == name);
+            found.expect("checked by Model::parse")
+        };
+        ["left", "right"].map(|side| {
+            let axle = joint(&format!("drive_{side}")).origin;
+            joint(&format!("suspension_{side}")).travel(axle)
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
