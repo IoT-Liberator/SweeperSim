@@ -6,8 +6,8 @@ use super::place::{Pin, TimerOut};
 use crate::processor::Value;
 use cortexsim_core::Mcu;
 
-const APB2: u32 = 0x4002_1018;
-const APB1: u32 = APB2 + 4;
+pub(super) const APB2: u32 = 0x4002_1018;
+pub(super) const APB1: u32 = APB2 + 4;
 
 /// Look into the register block at `address`, found once, without touching it.
 /// [`Mcu::periph_peek`] searches the whole map for every register.
@@ -97,14 +97,13 @@ fn mean_share(m: &Mcu, at: Pin, out: TimerOut) -> Option<f64> {
     if peek(m, APB2) & (1 << (2 + at.port)) == 0 || (jtag && !matches!(m.sys().p.afio_swj_cfg(), 2 | 4)) {
         return None;
     }
-    let bit = at.pin;
-    let config = (peek(m, at.register(4 * (bit / 8))) >> (4 * (bit % 8))) & 15;
+    let config = config(m, at);
     if config & 3 == 0 {
         return None; // input
     }
     if config >> 2 == 0 {
         // Includes a loader's blink and a forced GPIO state.
-        return Some(if peek(m, at.register(0x0c)) & (1 << bit) != 0 { 1. } else { 0. });
+        return Some(if latch(m, at) { 1. } else { 0. });
     }
     if config >> 2 != 2 || !enabled || !routed(m, out, at) {
         return None;

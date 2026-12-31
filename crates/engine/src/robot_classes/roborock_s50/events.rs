@@ -18,7 +18,7 @@ use crate::{
     },
     tick,
 };
-use std::{num::NonZeroU64, path::PathBuf};
+use std::num::NonZeroU64;
 
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Outcome {
@@ -35,7 +35,6 @@ pub(crate) struct Reader {
     now: u64,
     mcu_ticks: u64,
     committed_mcu: Option<u64>,
-    map_dir: Option<PathBuf>,
     /// The slot names of the two processors.
     slots: [String; 2],
     /// The session's ticket of the press the Linux half makes by itself.
@@ -53,8 +52,8 @@ fn rounded(value: f64, decimals: usize) -> f64 {
 }
 
 impl Reader {
-    pub(crate) fn new(map_dir: Option<PathBuf>, slots: [String; 2], scheduled: Option<u64>) -> Self {
-        Self { now: 0, mcu_ticks: 0, committed_mcu: None, map_dir, slots, scheduled }
+    pub(crate) fn new(slots: [String; 2], scheduled: Option<u64>) -> Self {
+        Self { now: 0, mcu_ticks: 0, committed_mcu: None, slots, scheduled }
     }
 
     /// The half's virtual time as of its latest report.
@@ -234,6 +233,10 @@ impl Reader {
                 let log = self.log(report);
                 out.events.push(Happening { slot: slot_of("ap.", &self.slots), ..log });
             }
+            Report::McuNotice(_) => {
+                let log = self.log(report);
+                out.events.push(Happening { slot: slot_of("mcu.", &self.slots), ..log });
+            }
             Report::Setup(_)
             | Report::Milestone(_)
             | Report::McuReadyAfterReset { .. }
@@ -280,8 +283,12 @@ impl Reader {
     fn estimate(&self, maps: &Maps) -> Option<Happening> {
         let raw: Vec<_> = maps.files.iter().filter_map(|file| {
             let (bytes, _, hash) = file.found?;
-            let path = self.map_dir.as_deref().map(|dir| dir.join(format!("{}-{:07.1}.bin", file.name, maps.at)));
-            Some(RawEstimate { name: file.name.into(), bytes: bytes as u64, digest: format!("fnv1a64:{hash:016x}"), file: path })
+            Some(RawEstimate {
+                name: file.name.into(),
+                bytes: bytes as u64,
+                digest: format!("fnv1a64:{hash:016x}"),
+                file: file.dumped.clone(),
+            })
         }).collect();
         (!raw.is_empty()).then(|| {
             self.event(Event::Estimate(FirmwareEstimate {

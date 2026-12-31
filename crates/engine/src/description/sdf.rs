@@ -82,9 +82,6 @@ impl Robot {
                 .ok_or_else(|| Error::damaged(format!("{}: empty", e.path)))
         }).transpose()?;
         let mechanical = Model::parse(text)?;
-        if mechanical.sensors.iter().filter(|s| s.name.starts_with("cliff_")).count() > crate::pins::CLIFF_MAX {
-            return Err(Error::damaged("at most eight floor sensors"));
-        }
         let wires = wires(&model)?;
         let circuits = circuits(&model)?;
         // What names a processor names one the robot has.

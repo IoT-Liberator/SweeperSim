@@ -85,16 +85,14 @@ impl LinuxHalf {
                 (Err(miss), None) => (0, format!("walk-{}", miss.word())),
             };
             let Some(bytes) = bytes else {
-                files.push(MapFile { name, found: None, source });
+                files.push(MapFile { name, found: None, source, dumped: None });
                 continue;
             };
-            // FNV-1a, so that two logs show whether two runs saw the same map.
-            let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-            });
-            files.push(MapFile { name, found: Some((bytes.len(), inode, hash)), source });
+            // A hash, so that two logs show whether two runs saw the same map.
+            let hash = crate::encoding::fnv1a64(&bytes);
             let file = dir.join(format!("{name}-{:07.1}.bin", at));
             std::fs::write(&file, &bytes).context(file.display())?;
+            files.push(MapFile { name, found: Some((bytes.len(), inode, hash)), source, dumped: Some(file) });
         }
         // The guest's own account at this exact virtual instant, as in `CORE`,
         // so that runs with and without the helper can be compared.

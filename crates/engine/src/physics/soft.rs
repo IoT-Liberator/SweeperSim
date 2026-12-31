@@ -441,7 +441,7 @@ impl Skin {
     }
 }
 
-pub struct Body {
+pub struct Furnishing {
     pub spec: Spec,
     pub skin: Skin,
     pub velocity: Vector,
@@ -566,7 +566,7 @@ fn mesh_for(h: Vector, material: Material) -> (Vec<Node>, Vec<[usize; 3]>) {
     (nodes, faces)
 }
 
-impl Body {
+impl Furnishing {
     pub fn new(spec: Spec) -> Self {
         let (nodes, faces) = mesh(&spec);
         let points: Vec<_> = nodes.iter().map(|n| n.rest).collect();

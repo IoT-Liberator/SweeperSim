@@ -75,9 +75,17 @@ impl Viewer {
     }
 }
 
+/// What an IMU sample leaves for the next: the span it was taken in, the IMU
+/// point's velocity and attitude, and the force it found.
+#[derive(Clone, Copy)]
+pub(super) struct Sampled {
+    span: u64,
+    velocity: [f64; 3],
+    attitude: [f64; 3],
+    force: [f64; 3],
+}
+
 pub(super) struct Worker {
-    /// The robot this body is built from.
-    pub(super) model: description::Model,
     pub(super) cleaning: Option<description::CleaningDrives>,
     pub(super) fit: Fit,
     pub(super) dynamics: dynamics::Dynamics,
@@ -110,14 +118,12 @@ pub(super) struct Worker {
     /// instead, and the pose that carries the world frame into its map
     /// frame.
     pub(super) mesh: Option<(std::sync::Arc<crate::scene::mesh::MeshScene>, rapier3d_f64::prelude::Pose)>,
-    pub(super) illuminated: bool,
     /// Whether the main and the side brush motor are driven.
     pub(super) brushes: [bool; 2],
     /// The fan turns: with the brushes and the wheels it shakes the body.
     pub(super) fan: bool,
-    /// The previous IMU sample's span, IMU point velocity and attitude,
-    /// and its specific force.
-    pub(super) imu: Option<(u64, [f64; 3], [f64; 3], [f64; 3])>,
+    /// The previous IMU sample.
+    pub(super) imu: Option<Sampled>,
     pub(super) noise: imu::Noise,
     /// Zero without a session seed: the model's own noise sequence.
     pub(super) seed_mix: u64,
@@ -146,7 +152,6 @@ impl Worker {
         let origin = dynamics.state().origin;
         dynamics.place(origin[0] - axle[0], origin[1] - axle[1], 0.0);
         let mut worker = Self {
-            model: model.clone(),
             cleaning: None,
             fit,
             dynamics,
@@ -165,7 +170,6 @@ impl Worker {
             wall: None,
             walls: Vec::new(),
             mesh: None,
-            illuminated: false,
             brushes: [false; 2],
             fan: false,
             imu: None,
@@ -247,18 +251,18 @@ impl Worker {
         let turn = body.rotation();
         let axle = [body.pose[0], body.pose[1], body.z];
         let mut floor = [0.0; FLOOR_MAX];
-        for (i, (at, look, range, _)) in self.fit.floor.iter().enumerate() {
-            let offset = apply(&turn, *at);
+        for (i, ray) in self.fit.floor.iter().enumerate() {
+            let offset = apply(&turn, ray.at);
             let origin = std::array::from_fn(|k| axle[k] + offset[k]);
             floor[i] = self
                 .dynamics
-                .floor_ray(origin, apply(&turn, *look), *range)
-                .unwrap_or(*range);
+                .floor_ray(origin, apply(&turn, ray.look), ray.range)
+                .unwrap_or(ray.range);
         }
-        for (value, (sight, (_, _, range, _))) in floor.iter_mut().zip(self.faults.cliff.iter().zip(&self.fit.floor)) {
+        for (value, (sight, ray)) in floor.iter_mut().zip(self.faults.cliff.iter().zip(&self.fit.floor)) {
             match sight {
                 crate::physics::disturbances::Sight::Clear => {}
-                crate::physics::disturbances::Sight::Dark => *value = *range,
+                crate::physics::disturbances::Sight::Dark => *value = ray.range,
                 crate::physics::disturbances::Sight::Blocked => *value = 0.0,
             }
         }
@@ -441,8 +445,8 @@ impl Worker {
         let now = mid.rotation();
         let kinematic = match self.imu {
             // Two samples in the same span see the same motion.
-            Some((last, _, _, accel)) if last == start => accel,
-            Some((last, before, previous, _)) if last < start => {
+            Some(Sampled { span, force, .. }) if span == start => force,
+            Some(Sampled { span: last, velocity: before, attitude: previous, .. }) if last < start => {
                 let dt = (start - last) as f64 / crate::tick::PER_SECOND as f64;
                 let accel = std::array::from_fn(|i| (velocity[i] - before[i]) / dt);
                 // Rotated with the attitude halfway between the samples.
@@ -451,7 +455,7 @@ impl Worker {
             }
             _ => [0.0; 3],
         };
-        self.imu = Some((start, velocity, attitude, kinematic));
+        self.imu = Some(Sampled { span: start, velocity, attitude, force: kinematic });
         let up = unapply(&now, [0.0, 0.0, imu::GRAVITY]);
         let accel = std::array::from_fn(|i| kinematic[i] + up[i]);
         let gyro = unapply(&now, spin);

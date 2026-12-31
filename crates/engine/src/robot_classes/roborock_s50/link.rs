@@ -40,6 +40,8 @@ pub(crate) struct FromMcu {
     pub ticks: u64,
     pub events: Vec<[u64; 4]>,
     pub resets: Vec<(u64, &'static str)>,
+    /// Lines the chip said about itself.
+    pub notices: Vec<String>,
     /// Decoded TLV 7 reports since the MCU first booted.
     pub received: u64,
     /// Version replies (TLV 1, 64 bytes) since the MCU first booted.

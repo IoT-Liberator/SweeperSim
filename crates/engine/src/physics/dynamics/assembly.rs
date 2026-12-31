@@ -394,11 +394,15 @@ fn add_joints(
             .local_frame1(bodies[parent].position().inv_mul(&frame))
             .local_frame2(bodies[child].position().inv_mul(&frame))
             .contacts_enabled(false);
-        if let Some(mut limits) = joint.limits {
+        // A loaded stop lies a backstop past the joint's limit.
+        let limits = joint.limits.map(|mut limits| {
             if joint.kind == JointKind::Prismatic && loaded_stop(joint) {
                 let past = if joint.spring_reference < 0.0 { 1 } else { 0 };
                 limits[past] += if past == 1 { LOADED_STOP_BACKSTOP } else { -LOADED_STOP_BACKSTOP };
             }
+            limits
+        });
+        if let Some(limits) = limits {
             // Rapier engages a multibody limit only once the joint is past
             // it. A rigid limit pushes it back exactly onto the stop and
             // lets go, so a wheel hanging on its stop chatters there. A
@@ -412,11 +416,7 @@ fn add_joints(
             .insert(parent, child, builder.build(), true)
             .unwrap_or_else(|| panic!("joint {}: the model must be a tree", joint.name));
         handles.push(handle);
-        if let Some(mut limits) = joint.limits {
-            if joint.kind == JointKind::Prismatic && loaded_stop(joint) {
-                let past = if joint.spring_reference < 0.0 { 1 } else { 0 };
-                limits[past] += if past == 1 { LOADED_STOP_BACKSTOP } else { -LOADED_STOP_BACKSTOP };
-            }
+        if let Some(limits) = limits {
             stops.push(Stop {
                 joint: handle,
                 axis: free_axis(joint.kind),

@@ -87,10 +87,10 @@ impl Worker {
             rpm: frame.scanner.map_or(0.0, |h| h.rpm),
             flags: u32::from(frame.scanner.is_some()) * true_pose::FLAG_HEAD
                 | u32::from(frame.scanner.is_some_and(|h| h.spinning)) * true_pose::FLAG_SPINNING
-                | u32::from(s.wheels[0].slipping) << 2
-                | u32::from(s.wheels[1].slipping) << 3
-                | u32::from(s.lds_cap.is_some()) << 4
-                | u32::from(roller.is_some()) << 5
+                | u32::from(s.wheels[0].slipping) * history::SLIP_LEFT
+                | u32::from(s.wheels[1].slipping) * history::SLIP_RIGHT
+                | u32::from(s.lds_cap.is_some()) * history::CAP
+                | u32::from(roller.is_some()) * history::ROLLER
                 | u32::from(viewer.bench) * history::BENCH
                 | u32::from(self.brushes[0]) * history::MAIN_BRUSH
                 | u32::from(self.brushes[1]) * history::SIDE_BRUSH,
@@ -133,8 +133,8 @@ impl Worker {
         self.view(true)
     }
 
-    /// The state at the latest instant named; `describe` renders the LiDAR
-    /// JSON, which is most of the cost.
+    /// The state at the latest instant named; `describe` copies the rays too,
+    /// which is most of the cost.
     pub(super) fn view(&self, describe: bool) -> Snapshot {
         let tick = self.clock;
         let body = self.path().at(tick);

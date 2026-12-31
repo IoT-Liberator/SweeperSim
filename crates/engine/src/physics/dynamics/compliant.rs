@@ -3,7 +3,7 @@
 //! rigid stop and frame contact. Skin reactions are external link loads
 //! for one step. See docs/physics-models.md for the reduced material model.
 use super::*;
-use crate::physics::soft::{Body, Material, Spec};
+use crate::physics::soft::{Furnishing, Material, Spec};
 
 struct Hit {
     link: usize,
@@ -39,7 +39,7 @@ impl Dynamics {
         for spec in specs {
             let mut s = spec.clone();
             s.pose = map_to_world * s.pose;
-            let mut body = Body::new(s);
+            let mut body = Furnishing::new(s);
             body.core = self.colliders.insert(
                 ColliderBuilder::new(spec.core.clone())
                     .position(body.skin.pose * Pose::from_translation(spec.offset))
@@ -53,7 +53,7 @@ impl Dynamics {
         }
     }
 
-    fn impressions(&self, body: &Body) -> Vec<Hit> {
+    fn impressions(&self, body: &Furnishing) -> Vec<Hit> {
         use rapier3d_f64::parry::query::details::contact_support_map_support_map;
         let mut hits = Vec::new();
         let pose = &body.skin.pose;

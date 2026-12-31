@@ -13,6 +13,7 @@ use sweepersim_worker_link::proto::{
     WATCHED_POINTS,
 };
 use sweepersim_worker_link::{Event, Host, Profile, PushError, RamWords};
+use super::HostCost;
 use crate::{messages::Message, waits};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -37,18 +38,6 @@ pub(crate) fn locate(name: &str, explicit: Option<&Path>, variable: &str) -> Res
         Ok(_) => Err(Error::fault(Message::WorkerNotAFile { file: &file, path: &shown }.text())),
         Err(e) => Err(Error::fault(Message::WorkerMissing { file: &file, path: &shown, why: &e.to_string() }.text())),
     }
-}
-
-/// Host time spent on a worker. Diagnostic only.
-#[derive(Default, Clone, Copy)]
-pub(crate) struct IpcStats {
-    pub quanta: u64,
-    /// Host time from posting a quantum to holding its reply.
-    pub wait: Duration,
-    /// Of that, the time the worker itself spent on the quanta.
-    pub worker: Duration,
-    /// Extra round trips for a full ring (`DELIVER`, `DRAIN`).
-    pub saturated: u64,
 }
 
 /// What a worker is started with.
@@ -79,7 +68,8 @@ pub(crate) struct Client {
     /// Bytes the guest transmitted during the last quantum, in order, and what
     /// else happened.
     pub sent: Vec<Event>,
-    pub stats: IpcStats,
+    /// Host time spent on the worker; `describe` is left empty.
+    pub stats: HostCost,
     posted: Option<Instant>,
     /// Why a quantum could not be posted: the reason its end reports.
     failed: Option<String>,
@@ -118,7 +108,7 @@ impl Client {
             watch,
             pending: Vec::with_capacity(64),
             sent: Vec::with_capacity(4096),
-            stats: IpcStats::default(),
+            stats: HostCost::default(),
             posted: None,
             failed: None,
         };
@@ -134,7 +124,7 @@ impl Client {
 
     fn load_and_init(&mut self) -> Result<(), Error> {
         for (offset, bytes) in &self.loads {
-            // Not through a slice: the K10+'s map is read from this memory meanwhile.
+            // Not through a slice: a map is read from this memory meanwhile.
             if !self.host.load(*offset, bytes) {
                 return Err(Error::fault(format!("RAM load out of bounds at {offset:#x}")));
             }

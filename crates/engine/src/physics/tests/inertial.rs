@@ -146,12 +146,11 @@ fn an_ideal_imu_gives_the_recorded_sequence() {
         ]
     );
     // The fingerprint includes raw f64 bits. MSVC's release math differs
-    // in low bits. This value comes from the original, unported physics
-    // on x64 Windows. The raw sensor words above are common to both.
+    // in low bits. This value is measured on x64 Windows. The raw sensor words above are common to both.
     let expected = if cfg!(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc")) {
         0xbd12_d507_cebd_be65
     } else if cfg!(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")) {
-        // Fedora x86_64, measured on the original engine, same raw IMU words.
+        // Measured on x86_64 Linux; the same raw IMU words.
         0x293d_063a_d3a4_aaac
     } else {
         0x16e0_7208_7e2f_7f39

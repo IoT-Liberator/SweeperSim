@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
+use super::{*, text::encode_packet};
+use std::fmt::Write as _;
 
 fn packet(slot: u8) -> LdsPacket {
     let samples = [(1234, 120, 0), (0, 0, 2), (16383, 7, 1), (500, 120, 0)]
@@ -278,4 +279,28 @@ fn reproject_recorded_scans() {
         }
     }
     std::fs::write(out, csv).unwrap();
+}
+
+/// A record that cannot be written is the system's failure, not a damaged
+/// file.
+#[test]
+fn a_failed_write_is_not_called_damage() {
+    struct Full;
+    impl std::io::Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::StorageFull.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let error = Recorder::new(Full, &[]).err().unwrap();
+    assert_eq!(error.kind(), sweepersim_error::Kind::Fault, "{error}");
+}
+
+#[test]
+fn a_packet_line_with_a_slot_past_the_last_is_refused() {
+    let line = format_lds(&packet(0)).replace("slot 0 ", "slot 200 ");
+    let said = read(&format!("{MAGIC}\n{line}\n")).unwrap_err().to_string();
+    assert!(said.contains("line 2"), "{said}");
 }

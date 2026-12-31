@@ -325,6 +325,7 @@ fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<From
         ticks: bench.ticks,
         events: std::mem::take(&mut bench.events),
         resets: std::mem::take(&mut bench.resets),
+        notices: std::mem::take(&mut bench.notices),
         received: bench.motion.as_ref().map_or(0, |m| m.received),
         replies: bench.replies,
         rx_inactive: bench.rx_inactive as u64,

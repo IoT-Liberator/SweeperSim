@@ -184,7 +184,9 @@ impl Slot {
             fence(Ordering::Acquire);
             if self.seq.load(Ordering::Relaxed) == before {
                 let t = unpack(&copy);
-                return (t.sequence > 0).then_some(t);
+                // A new run hides an older one's row, also where its empty
+                // snapshot found the slot busy.
+                return (t.sequence > 0 && t.run >= self.owner.load(Ordering::Acquire)).then_some(t);
             }
         }
         None
@@ -249,11 +251,6 @@ impl Writer {
 
     pub fn is_idle(&self) -> bool {
         self.run == 0
-    }
-
-    /// The world was reset: the next snapshot is marked as a new epoch.
-    pub fn restarted(&self) -> Self {
-        Self { run: self.run, epoch: self.epoch.wrapping_add(1), sequence: self.sequence, slot: self.slot.clone() }
     }
 
     /// Return the producer's row even if a newer run now owns the slot.

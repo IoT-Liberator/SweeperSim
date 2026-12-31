@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! How a board's emulated chips are run: what a session or a command line chose.
 
-use crate::{processor::allwinner_r16::ApSpeed, scene::grid_boxes::MagneticField};
+use crate::{processor::allwinner_r16::ApSpeed, scene::geometry_files::MagneticField};
 use std::path::PathBuf;
 
 #[derive(Default)]

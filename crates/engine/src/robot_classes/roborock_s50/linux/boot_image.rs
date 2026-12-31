@@ -8,8 +8,8 @@ pub(super) fn asset(root: &Path, name: &str) -> Result<Vec<u8>, Error> {
     std::fs::read(root.join(name)).context(format!("cannot read {name}"))
 }
 
-// The old host's own two-instruction diagnostic stub, which skips the power
-// coprocessor's initialisation. Never boot an Image that carries it.
+// A two-instruction diagnostic stub that skips the power coprocessor's
+// initialisation. Never boot an Image that carries it.
 pub(super) const PROBE: usize = 0xc076_c614 - 0xc000_8000;
 
 pub(super) const DIAGNOSTIC_STUB: [u8; 8] = 0xe12f_ff1e_e3e0_0012u64.to_le_bytes();
@@ -229,3 +229,38 @@ pub(super) fn seed_map_saving(script: &[u8]) -> Result<Vec<u8>, Error> {
     }
     Err(Error::fault(format!("Map saving: the boot script app/start has no line \"{DATA_MOUNT}\"")))
 }
+
+/// The boot image of a directory with a kernel and its parts.
+pub(super) fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, Error> {
+    let image = kernel(config)?;
+    let mut params = asset(root, "params")?;
+    if !(52..0x7f00).contains(&params.len()) {
+        return Err(Error::fault("invalid boot parameter block"));
+    }
+    let fex = asset(root, "fex.bin")?;
+    if fex.len() > 0x0800_0000 - 0x0300_0000 {
+        return Err(Error::fault("invalid FEX length"));
+    }
+    let mut script = asset(root, "app/start")?;
+    if config.map_saving {
+        script = seed_map_saving(&script)?;
+    }
+    let initrd = initramfs(&asset(root, "flat.cpio")?, &script)?;
+    if initrd.len() > RAM_SIZE - 0x0800_0000 {
+        return Err(Error::fault("initramfs does not fit in RAM"));
+    }
+    if params.starts_with(&DTB_MAGIC) {
+        set_initrd_range(&mut params, RAM + 0x0800_0000, initrd.len() as u32)?;
+    } else {
+        params[48..52].copy_from_slice(&(initrd.len() as u32).to_le_bytes());
+    }
+    Ok(BootImage {
+        kernel_offset: 0x8000,
+        kernel: image,
+        loads: vec![(0x100, params), (0x0300_0000, fex), (0x0800_0000, initrd)],
+        r2: RAM + 0x100,
+    })
+}
+
+#[cfg(test)]
+mod tests;

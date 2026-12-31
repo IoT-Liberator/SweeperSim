@@ -50,13 +50,14 @@ impl Model {
             }
         }
 
-        // The physics reads each as a ray down to the floor, four of them.
+        // The physics reads each as a ray down to the floor.
         let floor = sensors.iter().filter(|s: &&Sensor| s.name.starts_with("cliff_"));
         if let Some(other) = floor.clone().find(|s| s.kind != "lidar") {
             return Err(Error::damaged(format!("{} is a {}: a floor sensor is a ray sensor (type lidar)", other.name, other.kind)));
         }
-        if floor.count() > 4 {
-            return Err(Error::damaged("a robot has at most four floor sensors (names starting cliff_)"));
+        let most = crate::pins::CLIFF_MAX;
+        if floor.count() > most {
+            return Err(Error::damaged(format!("a robot has at most {most} floor sensors (names starting cliff_)")));
         }
 
         // The parts the dynamics drives or reads by name.
@@ -126,7 +127,7 @@ impl Model {
             encoder_ticks,
             encoder_rate,
             dock_receivers: dock_receivers(&model)?,
-            main_brush: main_brush(&model),
+            main_brush: main_brush(&model)?,
             side_brushes: side_brushes(&model)?,
             lds_cap_trigger,
             floor_friction: floor_friction(&model)?,
@@ -314,17 +315,26 @@ pub(super) fn mop_says(model: &Element, tag: &str) -> bool {
         .is_ok_and(|v| v.node.text().is_some_and(|t| t.trim() == "true"))
 }
 
+/// A figure of a brush, which must be above zero.
+fn brush_figure(brush: &Element, tag: &str) -> Result<f64, Error> {
+    let number = brush.sim_num(tag)?;
+    if number > 0.0 {
+        Ok(number)
+    } else {
+        Err(Error::damaged(format!("{}/sim:{tag}: must be positive", brush.path)))
+    }
+}
+
 /// The main brush that sweeps: a drawing takes its place and width.
-pub(super) fn main_brush(model: &Element) -> Option<crate::session::MainBrush> {
-    let tools = model.sim("cleaning_mechanisms").ok()?;
+pub(super) fn main_brush(model: &Element) -> Result<Option<crate::session::MainBrush>, Error> {
+    let Ok(tools) = model.sim("cleaning_mechanisms") else { return Ok(None) };
     let covered = mop_says(model, "attached") && mop_says(model, "disables_main_brush");
-    let brush = tools.sim("main_brush").ok().filter(|_| !covered)?;
-    let positive = |tag| brush.sim_num(tag).ok().filter(|n| *n > 0.0);
-    Some(crate::session::MainBrush {
-        position: brush.sim("position").ok()?.numbers().ok()?,
-        width: positive("width")?,
-        rpm: positive("rpm")?,
-    })
+    let Some(brush) = tools.sim("main_brush").ok().filter(|_| !covered) else { return Ok(None) };
+    Ok(Some(crate::session::MainBrush {
+        position: brush.sim("position")?.numbers()?,
+        width: brush_figure(&brush, "width")?,
+        rpm: brush_figure(&brush, "rpm")?,
+    }))
 }
 
 /// The side brushes: one of `sim:side_brush`, or a pair of `sim:side_brushes`.
@@ -333,12 +343,9 @@ pub(super) fn side_brushes(model: &Element) -> Result<Vec<crate::session::SideBr
     let Ok(tools) = model.sim("cleaning_mechanisms") else { return Ok(Vec::new()) };
     let mut brushes = Vec::new();
     for brush in ["side_brush", "side_brushes"].iter().filter_map(|tag| tools.sim(tag).ok()) {
-        let positive = |tag| brush.sim_num(tag).ok().filter(|n| *n > 0.0);
-        let (Some(sweep_radius), Some(rpm_normal), Some(rpm_wall_follow)) =
-            (positive("sweep_radius"), positive("rpm_normal"), positive("rpm_wall_follow"))
-        else {
-            continue;
-        };
+        let sweep_radius = brush_figure(&brush, "sweep_radius")?;
+        let rpm_normal = brush_figure(&brush, "rpm_normal")?;
+        let rpm_wall_follow = brush_figure(&brush, "rpm_wall_follow")?;
         let blades = match brush.sim("blades") {
             Ok(item) => {
                 let n = item.number()?;
@@ -350,12 +357,16 @@ pub(super) fn side_brushes(model: &Element) -> Result<Vec<crate::session::SideBr
             Err(_) => 3,
         };
         let blade_yaw = brush.sim("blade_yaw").map_or(Ok(0.0), |item| item.number())?;
+        let before = brushes.len();
         for place in ["position", "left_position", "right_position"] {
-            if let Some(position) = brush.sim(place).ok().and_then(|p| p.numbers().ok()) {
+            if let Ok(position) = brush.sim(place) {
                 brushes.push(crate::session::SideBrush {
-                    position, sweep_radius, rpm_normal, rpm_wall_follow, blades, blade_yaw,
+                    position: position.numbers()?, sweep_radius, rpm_normal, rpm_wall_follow, blades, blade_yaw,
                 });
             }
+        }
+        if brushes.len() == before {
+            return Err(Error::damaged(format!("{}: has no position", brush.path)));
         }
     }
     Ok(brushes)

@@ -131,3 +131,14 @@ fn a_scene_command_is_one_lidar_line() {
     assert!(scene_command("lidar 1 1 1 0 0 0 0\nquit").is_err());
     assert_eq!(scene_command("lidar 1 1 1 0 0 0 0\r\n").unwrap(), "lidar 1 1 1 0 0 0 0");
 }
+
+/// A file that is too large says so, rather than being cut and then called
+/// broken.
+#[test]
+fn a_scene_file_over_the_limit_says_so() {
+    let path = std::env::temp_dir().join(format!("sweepersim-large-scene-{}.json", std::process::id()));
+    std::fs::write(&path, format!("{{\"name\":\"{}\"}}", "a".repeat(super::MAX_SCENE))).unwrap();
+    let said = super::scene_file(&path).unwrap_err().to_string();
+    std::fs::remove_file(path).unwrap();
+    assert!(said.contains("may hold"), "{said}");
+}

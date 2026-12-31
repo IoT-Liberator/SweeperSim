@@ -30,7 +30,7 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 | `dock.present` | bool | 1: the station gives its full supply |
 | `adapter.voltage` | V | from the station; 0 away from it |
 | `adapter.current` | A | from the station; 0 away from it |
-| `battery.voltage` | V | code at the pack; 0 when the pack has cut itself off |
+| `battery.voltage` | V | 0 when the pack has cut itself off |
 | `battery.current` | count | size only, no sign. Amperes: code times `battery.current.charge` while the station supplies, else times `battery.current.discharge` |
 | `battery.temperature` | count | divider with an NTC, equal resistors at 25 °C. r = code / 4096; °C = 1 / (1/298.15 + ln(r / (1 − r)) / `battery.temperature.beta`) − 273.15 |
 | `charger.charging` | bool | 1: current flows into the cells |

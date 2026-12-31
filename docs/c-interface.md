@@ -1,6 +1,6 @@
 # The C interface
 
-How a program runs a robot through the engine's library, as the desktop apps do. The header [`session.h`](../crates/engine/src/abi/session.h) is the reference: every function, the configuration and command texts, the rows a program reads and their layouts. This page is the way into it. To write firmware instead, see the [firmware interface](firmware-interface.md); to drive runs from a script or an agent, the [command line and MCP](mcp.md) are simpler.
+How a program runs a robot through the engine's library. The header [`session.h`](../crates/engine/src/abi/session.h) is the reference: every function, the configuration and command texts, the rows a program reads and their layouts. This page is the way into it. To write firmware instead, see the [firmware interface](firmware-interface.md); to drive runs from a script or an agent, the [command line and MCP](mcp.md) are simpler.
 
 ## A session from start to end
 

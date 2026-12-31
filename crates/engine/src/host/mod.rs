@@ -6,7 +6,7 @@
 //! Each session owns its robot on one thread (`sweepersim-robot`) behind a
 //! mailbox; client calls are validated against the published state and
 //! capabilities. Several sessions can exist in one process, each with its own
-//! robot, with a process-wide limit on the map dump directory.
+//! robot.
 
 mod app_session;
 mod capabilities;
@@ -28,6 +28,7 @@ mod options;
 mod posted;
 mod scene_files;
 mod session_loop;
+mod shared;
 mod store;
 mod unread;
 
@@ -47,7 +48,7 @@ pub(crate) use crate::robot_classes::MapRequest;
 pub(crate) use session_loop::Manner;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
-pub use crate::scene::grid_boxes::MagneticField;
+pub use crate::scene::geometry_files::MagneticField;
 pub use crate::description::ImageKind;
 
 use crate::derived::Berth;
@@ -124,7 +125,7 @@ fn at_time_zero() -> Clock {
         committed: VirtualTime(0),
         frontier: Frontier::Coherent,
         slots: BTreeMap::new(),
-        physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
+        physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(crate::physics::SPANS_PER_SECOND).unwrap() },
     }
 }
 
@@ -146,6 +147,15 @@ struct Built {
     start: Pose,
 }
 
+/// How often a run is sampled, ms: every 200 unless the session asks otherwise.
+fn sample_ms(config: &SessionConfig) -> SessionResult<u64> {
+    match config.recording.signal_interval {
+        None => Ok(200),
+        Some(interval) if interval.0 >= MS && interval.0 % MS == 0 => Ok(interval.0 / MS),
+        Some(_) => invalid("samples are whole milliseconds"),
+    }
+}
+
 impl EngineHost {
     pub fn new(settings: HostSettings) -> Self {
         Self { settings, registry: Mutex::new(Registry { next: 1, ..Registry::default() }) }
@@ -161,7 +171,7 @@ impl EngineHost {
         }
         // A session's model belongs to it: read it once.
         let source = config.robot.sdf.to_string_lossy();
-        let choice = crate::description::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
+        let choice = crate::description::resolve_value(&source)
             .map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;
         if choice.id() != config.robot.id {
             return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
@@ -197,11 +207,7 @@ impl EngineHost {
                     existing(path, &format!("{name} library"))?;
                     Ok(path.clone())
                 };
-                let sample_ms = match config.recording.signal_interval {
-                    None => 200,
-                    Some(interval) if interval.0 >= MS && interval.0 % MS == 0 => interval.0 / MS,
-                    Some(_) => return invalid("native samples are whole milliseconds"),
-                };
+                let sample_ms = sample_ms(config)?;
                 options::check(&choice.robot, config)?;
                 let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::encoding::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
@@ -307,7 +313,7 @@ impl EngineHost {
         }
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
-        let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
+        let sample_ms = sample_ms(config)?;
         let (board_view, without_stand_in) = (config.board.board_access, config.board.without_stand_in);
         let (capabilities, backend) = if alone {
             let image = &config.slots[&SlotId(names[1].clone())];

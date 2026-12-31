@@ -57,6 +57,13 @@ pub use worker::*;
 /// Ticks per physics step: 2.5 ms.
 pub const SPAN: u64 = tick::PER_MS * 5 / 2;
 const _: () = assert!(SPAN as f64 == dynamics::DT * tick::PER_SECOND as f64);
+/// The physics clock's rate.
+pub(crate) const SPANS_PER_SECOND: u64 = tick::PER_SECOND / SPAN;
+
+/// Spans that lie wholly before `ns` of virtual time.
+pub(crate) fn spans_at(ns: u64) -> u64 {
+    ns / tick::ns(SPAN)
+}
 /// Steps of zero duty (one second) the robot gets to settle on the floor
 /// before time starts: it was standing there before the board powered up.
 const SETTLE: usize = 400;

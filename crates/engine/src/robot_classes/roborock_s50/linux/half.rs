@@ -32,37 +32,6 @@ pub(super) struct BootImage {
     pub(super) r2: u32,
 }
 
-fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, Error> {
-    let image = kernel(config)?;
-    let mut params = asset(root, "params")?;
-    if !(52..0x7f00).contains(&params.len()) {
-        return Err(Error::fault("invalid boot parameter block"));
-    }
-    let fex = asset(root, "fex.bin")?;
-    if fex.len() > 0x0800_0000 - 0x0300_0000 {
-        return Err(Error::fault("invalid FEX length"));
-    }
-    let mut script = asset(root, "app/start")?;
-    if config.map_saving {
-        script = seed_map_saving(&script)?;
-    }
-    let initrd = initramfs(&asset(root, "flat.cpio")?, &script)?;
-    if initrd.len() > RAM_SIZE - 0x0800_0000 {
-        return Err(Error::fault("initramfs does not fit in RAM"));
-    }
-    if params.starts_with(&DTB_MAGIC) {
-        set_initrd_range(&mut params, RAM + 0x0800_0000, initrd.len() as u32)?;
-    } else {
-        params[48..52].copy_from_slice(&(initrd.len() as u32).to_le_bytes());
-    }
-    Ok(BootImage {
-        kernel_offset: 0x8000,
-        kernel: image,
-        loads: vec![(0x100, params), (0x0300_0000, fex), (0x0800_0000, initrd)],
-        r2: RAM + 0x100,
-    })
-}
-
 /// The AP's points that the S50 is wired to.
 pub(super) struct Points {
     pub(super) console: Point,

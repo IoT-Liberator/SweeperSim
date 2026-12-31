@@ -149,7 +149,10 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
             give(why.to_string().as_bytes());
             return 1;
         }
-        Err(_) => return 1,
+        Err(_) => {
+            give(super::super::PANICKED.as_bytes());
+            return 1;
+        }
     };
     let meshes: Vec<&Mesh> = std::iter::once(&model.robot).chain(&model.station).collect();
     let described: Vec<Value> = meshes.iter().map(|mesh| described(mesh)).collect();
@@ -219,6 +222,9 @@ pub unsafe extern "C" fn sweepersim_native_view_drawing_v1(
             give(why.to_string().as_bytes());
             1
         }
-        Err(_) => 1,
+        Err(_) => {
+            give(super::super::PANICKED.as_bytes());
+            1
+        }
     }
 }

@@ -80,7 +80,7 @@ impl Worker {
 
     /// One control tick, as [`Request::Tick`] has it.
     pub(super) fn tick(
-        &mut self, now: u64, duty: [f64; 2], illuminated: bool, brushes: [bool; 2], fan: bool, imu: bool,
+        &mut self, now: u64, duty: [f64; 2], brushes: [bool; 2], fan: bool, imu: bool,
     ) -> TickReply {
         self.fan = fan;
         // The boundary rule of `Step`: the first call starts the grid; after
@@ -90,7 +90,6 @@ impl Worker {
         let mut brush_contact = [0.; 2];
         let supply_v = self.supply_v;
         let (events, winding_a) = if boundary {
-            self.illuminated = illuminated;
             self.brushes = brushes;
             if supply_v.is_some() {
                 brush_contact = self.cleaning.as_ref().map_or([0.; 2], |c| self.brush_contact(c));
@@ -225,8 +224,7 @@ impl Worker {
                 self.dynamics.block_wheel(side, blocked);
                 Reply::Ok
             }
-            Request::Step { now, duty, illuminated, brushes, fan, supply_v } => {
-                self.illuminated = illuminated;
+            Request::Step { now, duty, brushes, fan, supply_v } => {
                 self.brushes = brushes;
                 self.fan = fan;
                 let brush_contact = self.cleaning.as_ref()
@@ -249,11 +247,10 @@ impl Worker {
             Request::Tick {
                 now,
                 duty,
-                illuminated,
                 brushes,
                 fan,
                 imu,
-            } => Reply::Tick(Box::new(self.tick(now, duty, illuminated, brushes, fan, imu))),
+            } => Reply::Tick(Box::new(self.tick(now, duty, brushes, fan, imu))),
             Request::TakeBoard => {
                 let mut step = std::mem::take(&mut self.board_step);
                 step.wheel_drop = self.touch.wheel_drop;
@@ -330,8 +327,8 @@ impl Worker {
             Request::ContactUpdate(now) => Reply::ContactUpdate(self.contact_update(now)),
             #[cfg(test)]
             Request::Snapshot => Reply::Snapshot(self.snapshot()),
-            Request::Reset { keep, edge } => {
-                self.reset(keep, edge);
+            Request::BoardRestarted { edge } => {
+                self.board_restarted(edge);
                 Reply::Ok
             }
             Request::Shutdown => Reply::Ok,
@@ -353,44 +350,22 @@ impl Worker {
         }
     }
 
-    /// See [`Request::Reset`].
-    fn reset(&mut self, keep: bool, edge: Option<[f64; 4]>) {
-        if keep {
-            // The restarted board's inputs are at rest; the next
-            // ContactUpdate or step reports the levels again.
-            if let Some(span) = &mut self.span {
-                span.events.clear();
-                span.inputs = (0, 0);
-                span.touch.wheel_drop = [false; 2];
-                span.touch.lds_cap = self.fit.lds_cap.map(|_| false);
-                span.wall = None;
-            }
-            self.reassert_travel = true;
-            self.switches = 0;
-            self.missing = 0;
-            self.wall = None;
-        } else {
-            let lidar = self.lidar.take();
-            let truth = self.truth.restarted();
-            let mut viewer = self.viewer.take();
-            if let Some(v) = &mut viewer {
-                v.velocity = None;
-                v.boundary = None;
-                v.captured = None;
-                v.sweep_start = lidar.as_ref().map_or(0, |scan| scan.sample_count());
-            }
-            let (seed_mix, noise) = (self.seed_mix, self.noise.reseeded(0));
-            *self = Self::with_model(&self.model.clone());
-            (self.seed_mix, self.noise) = (seed_mix, noise);
-            self.viewer = viewer;
-            self.lidar = lidar;
-            self.truth = truth;
+    /// See [`Request::BoardRestarted`].
+    fn board_restarted(&mut self, edge: Option<[f64; 4]>) {
+        // The restarted board's inputs are at rest; the next ContactUpdate or
+        // step reports the levels again.
+        if let Some(span) = &mut self.span {
+            span.events.clear();
+            span.inputs = (0, 0);
+            span.touch.wheel_drop = [false; 2];
+            span.touch.lds_cap = self.fit.lds_cap.map(|_| false);
+            span.wall = None;
         }
+        self.reassert_travel = true;
+        self.switches = 0;
+        self.missing = 0;
+        self.wall = None;
         self.edge = edge;
-        if keep {
-            self.build_static_scene();
-        } else {
-            self.build_scene();
-        }
+        self.build_static_scene();
     }
 }

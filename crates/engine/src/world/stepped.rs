@@ -83,7 +83,12 @@ impl World {
             let supply = self.span_supply(duty, out);
             self.physics.as_ref().expect("an open world").send(Request::Supply(supply));
         }
-        let reply = self.physics_tick(now, duty, out, imu);
+        let mut reply = self.physics_tick(now, duty, out, imu);
+        // The row tells the command at its tick, as under `step`; the mean
+        // is what the span is driven with.
+        if let Some(row) = &mut reply.live {
+            row.duty = sampled;
+        }
         if boundary {
             self.take_span(now, duty, out, &mut timed);
         }
@@ -92,8 +97,8 @@ impl World {
 
     fn physics_tick(&mut self, now: u64, duty: [f64; 2], out: &dyn Outputs, imu: bool) -> Box<TickReply> {
         let physics = self.physics.as_ref().expect("an open world");
-        let (illuminated, brushes, fan) = (out.emitters_lit(), out.brushes_driven(), out.fan_driven());
-        let request = Request::Tick { now, duty, illuminated, brushes, fan, imu };
+        let (brushes, fan) = (out.brushes_driven(), out.fan_driven());
+        let request = Request::Tick { now, duty, brushes, fan, imu };
         match physics.send(request) {
             Reply::Tick(reply) => reply,
             _ => unreachable!("the physics thread answers Tick with Tick"),

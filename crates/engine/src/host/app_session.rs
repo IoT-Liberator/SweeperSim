@@ -68,7 +68,8 @@ struct States {
     counters: Latest<Vec<ValueRow>>,
     derived: Latest<DerivedRow>,
     /// What the derived values need of the scene, made on their first read.
-    sums: Option<Derived>,
+    /// None before the first read, `Some(None)` where it could not be made.
+    sums: Option<Option<Derived>>,
 }
 
 #[derive(Default)]
@@ -127,6 +128,25 @@ pub struct AppSession {
     stop_asked: AtomicBool,
     /// Held while the run is being stopped, which two threads may ask.
     stopping: Mutex<()>,
+}
+
+/// Whether an input's outcome arrives while the run is left in `state`: a run
+/// that stands still takes it only where it applies inputs at once, and else
+/// with its next step.
+fn outcome_comes(state: SessionState, applies_while_still: bool) -> bool {
+    state == SessionState::Running || (state == SessionState::Paused && applies_while_still)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paused_run_that_takes_inputs_at_its_next_step_is_not_waited_for() {
+        assert!(!outcome_comes(SessionState::Paused, false));
+        assert!(outcome_comes(SessionState::Paused, true));
+        assert!(outcome_comes(SessionState::Running, false));
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -190,7 +210,7 @@ impl AppSession {
             robot_map: map.clone(),
         };
         let source = config.robot.sdf.to_string_lossy().into_owned();
-        let model = crate::host::chosen(Some(source.strip_prefix("builtin:").unwrap_or(&source)));
+        let model = crate::host::chosen(Some(&source));
         let kept = config.clone();
         let session = host.create_attached(SessionRole::Application, config, attach).sentence()?;
         let robot_description = model?.robot;
@@ -450,11 +470,11 @@ impl AppSession {
     /// state, summed as the run goes. The first call reads the scene.
     pub fn derived(&self, after: u64, out: &mut [DerivedRow]) -> Option<Taken> {
         let mut states = lock(&self.latest);
-        if states.sums.is_none() {
-            let source = self.config.robot.sdf.to_string_lossy();
-            states.sums = Derived::new(&self.config, source.strip_prefix("builtin:").unwrap_or(&source)).ok();
-        }
         let States { sums, derived, .. } = &mut *states;
+        let sums = sums.get_or_insert_with(|| {
+            let made = Derived::new(&self.config, &self.config.robot.sdf.to_string_lossy());
+            made.map_err(|error| self.session.say(format!("no distances or coverage: {error}"))).ok()
+        });
         if let Some(sums) = sums {
             let slipped = self.readouts.history.slipped();
             if let Some(row) = self.readouts.posted.driven(|driven| sums.row(driven, slipped)) {
@@ -638,10 +658,8 @@ impl AppSession {
                 InjectionStatus::Pending => {}
                 InjectionStatus::Applied { .. } | InjectionStatus::Cancelled { .. } => return Ok(()),
             }
-            // Libraries take an input at their next tick.
             let state = self.info()?.state;
-            let waits = state == SessionState::Running || (state == SessionState::Paused && info.mode != RunMode::FirmwareLibraries);
-            if !waits || begun.elapsed() > ANSWER {
+            if !outcome_comes(state, self.session.applies_while_still()) || begun.elapsed() > ANSWER {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -684,7 +702,9 @@ impl AppSession {
         // Nothing follows: the recording takes what there is and ends.
         self.session.shared().pulse.end();
         let writer = lock(&self.events).take();
-        let events = writer.and_then(stuck_library::join).map_or(Ok(()), |written| {
+        let events = writer.map_or(Ok(()), |writer| {
+            let written = stuck_library::join(writer)
+                .ok_or_else(|| Error::fault("a library that does not answer leaves it unknown whether the events were written"))?;
             written.unwrap_or_else(|_| Err(Error::fault("the events' writer panicked")))
         });
         self.host.destroy(key).sentence()?;

@@ -334,12 +334,12 @@ fn the_s50_lens_shifts_the_bearing_as_the_geometry_predicts() {
         near(seen, (lens_y / wall).atan());
         found.push((measured, seen.to_degrees()));
     }
-    // The report: 1.07 degrees at 0.15 m, fading with range.
+    // 1.07 degrees at 0.15 m, fading with range.
     assert!((found[0].1 + 1.07).abs() < 0.05, "{found:?}");
     assert!((found[1].1 + 0.1385).abs() < 0.01, "{found:?}");
     assert!(found[2].1 < 0.0 && found[2].1 > -0.03, "{found:?}");
     // Taking the same range from the axis would give 0.93 degrees at
-    // 0.15 m, which the report does not.
+    // 0.15 m.
     assert!(((lens_y / 0.15).atan().to_degrees() + 0.93).abs() < 0.01);
 }
 
@@ -421,7 +421,7 @@ fn sector_timing_turns_the_beam_by_the_vendor_correction() {
         let want = f64::from(steps) * (1.0_f64 - 1800.0 * 512e-6).to_radians();
         assert!((wrapped - want).abs() < 1e-9, "bin {bin}: {wrapped} vs {want}");
     }
-    // The largest correction is the report's 1.33 degrees.
+    // The largest correction is 1.33 degrees.
     assert!((17.0 * (1.0 - 1800.0 * 512e-6) - 1.33_f64).abs() < 0.01);
     // It follows the speed the head has: at 150 rpm it turns half as far.
     let slow = timed(11, Some(150.0)) - nominal(11);

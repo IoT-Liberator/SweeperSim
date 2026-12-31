@@ -61,6 +61,8 @@ pub(crate) struct F103 {
     now: u64,
     until: u64,
     events: Vec<VmEvent>,
+    /// What the chip's circuits have to tell, until the next slice ends.
+    notice: Option<&'static str>,
 }
 
 impl Default for F103 {
@@ -74,6 +76,7 @@ impl Default for F103 {
             now: 0,
             until: 0,
             events: Vec::new(),
+            notice: None,
         }
     }
 }
@@ -145,6 +148,7 @@ impl Processor for F103 {
     }
 
     fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
+        out.extend(self.notice.take().map(|line| Happened::Notice { line: line.into(), ends: None }));
         if self.until <= self.now {
             return Ok(self.now);
         }
@@ -365,8 +369,8 @@ pub(crate) fn code(share: f64) -> u16 {
 /// on APB1.
 fn clocked(mcu: &Mcu, number: u8) -> bool {
     let (register, bit) = match number {
-        1 => (0x4002_1018, 14),
-        n => (0x4002_101c, 15 + n),
+        1 => (outputs::APB2, 14),
+        n => (outputs::APB1, 15 + n),
     };
     peek(mcu, register) & (1 << bit) != 0
 }

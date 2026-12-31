@@ -3,7 +3,7 @@
 //! engine and reads from it. [`crate::host`] runs the sessions.
 //!
 //! The traits define a public Rust surface without exposing backend objects,
-//! the worker transport, or the Swift ABI. Implementations serialize requests
+//! the worker transport, or the C ABI. Implementations serialize requests
 //! on an engine owner.
 
 mod capabilities;

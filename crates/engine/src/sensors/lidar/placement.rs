@@ -4,13 +4,13 @@
 use super::*;
 
 impl Lidar {
-    /// Check a circular footprint centred on the world axle. The map edge,
-    /// unknown cells and occupied cells exclude overlap. Tangency is allowed.
     #[cfg(test)]
     pub fn can_place(&self, pose: [f64; 3], radius: f64) -> bool {
         self.can_place_for(pose, radius, &crate::description::s50().model)
     }
 
+    /// Check a circular footprint centred on the world axle. The map edge,
+    /// unknown cells and occupied cells exclude overlap. Tangency is allowed.
     pub(crate) fn can_place_for(&self, pose: [f64; 3], radius: f64, model: &crate::description::Model) -> bool {
         let [x, y, _] = map_pose(self.start, pose);
         if let Some(dock) = &self.dock {

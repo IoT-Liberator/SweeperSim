@@ -65,7 +65,7 @@ fn lines(trace: &str) -> Result<(u64, Vec<Line>), Error> {
         out.push(Line {
             start: words.first().and_then(|w| w.parse().ok()).ok_or_else(|| Error::fault(format!("bad line {line:?}")))?,
             duty: [num(1)?, num(2)?],
-            // Older traces use the mechanical reference law.
+            // A line without a supply drives the wheels by the duty alone.
             supply_v: if words.len() > 9 { Some(num(9)?) } else { None },
             pose: [num(3)?, num(4)?, num(5)?],
             text: words[3..6].join(" "),
@@ -84,7 +84,6 @@ impl Outputs for Unpowered {
     fn wheels_powered(&self) -> bool { false }
     fn cleaning(&self) -> [f64; 3] { [0.; 3] }
     fn fan_powered(&self) -> bool { false }
-    fn emitters_lit(&self) -> bool { false }
     fn charger(&self) -> (crate::sensors::battery::ChargeLimits, bool) { Default::default() }
 }
 
@@ -150,7 +149,7 @@ pub(crate) fn replay(
 }
 
 fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option<f64>) -> Result<[f64; 3], Error> {
-    match phy.send(physics::Request::Step { now, duty, illuminated: true, brushes: [false; 2], fan: false, supply_v }) {
+    match phy.send(physics::Request::Step { now, duty, brushes: [false; 2], fan: false, supply_v }) {
         physics::Reply::Step(_) => {}
         _ => return Err(Error::fault("the physics thread did not answer Step")),
     }
@@ -163,7 +162,7 @@ fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option
 /// Replay `trace` with the S50 on an empty floor: a line for each pose and one
 /// for the totals, and whether every pose matched the trace.
 pub fn replay_s50(trace: &str) -> Result<(String, bool), Error> {
-    let robot = crate::description::resolve(&[], None)?.robot;
+    let robot = crate::description::resolve_value(crate::description::default_id())?.robot;
     let report = replay(trace, None, std::sync::Arc::new(robot))?;
     let mut lines = String::new();
     for pose in &report.poses {

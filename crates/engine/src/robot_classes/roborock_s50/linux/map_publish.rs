@@ -23,9 +23,8 @@ impl MapDump {
     }
 }
 
-/// What a run tells beyond its events. Kept apart from
-/// [`Config`], which the session host fills field by field. All of it is off
-/// unless asked for.
+/// What a run tells beyond its events. Kept apart from [`Config`]. All of it is
+/// off unless asked for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Publish {
     /// Read the robot's own map every this many virtual seconds, until an app
@@ -377,3 +376,6 @@ pub(super) fn encode_rooms(grid: &[u8], plane: &[u8]) -> Option<String> {
         base64(&runs)
     ))
 }
+
+#[cfg(test)]
+mod tests;

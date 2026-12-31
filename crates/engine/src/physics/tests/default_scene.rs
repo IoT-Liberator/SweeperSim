@@ -43,16 +43,12 @@ impl Drive {
     fn run(&mut self, seconds: f64, speed: f64) {
         for _ in 0..(seconds * 400.0) as u64 {
             let rim = self.rig.rim();
-            let mut duty = [0.0; 2];
-            if speed != 0.0 {
-                for i in 0..2 {
-                    let error = speed - rim[i];
-                    self.rig.integ[i] = (self.rig.integ[i] + 0.03 * error).clamp(-1.0, 1.0);
-                    duty[i] = (self.rig.integ[i] + 0.8 * error).clamp(-1.0, 1.0);
-                }
+            let duty = if speed != 0.0 {
+                wheel_pi(&mut self.rig.integ, [speed; 2], rim)
             } else {
                 self.rig.integ = [0.0; 2];
-            }
+                [0.0; 2]
+            };
             for event in self.rig.w.step(self.rig.k * SPAN, duty) {
                 match event.signal {
                     Signal::Dock { seated, .. } => self.seated = seated,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Writes the engine's sentences from the string table of the apps.
+//! Writes what the engine takes from the tree: its sentences, from the string
+//! table of the apps, and the packaged scenes.
 fn main() {
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     std::fs::write(out.join("scenes.rs"), packaged_scenes()).unwrap();

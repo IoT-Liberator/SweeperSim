@@ -52,7 +52,6 @@ fn the_marks_lie_under_the_drawn_blades() {
     }
 }
 
-/// The layout the Mac app reads by offsets (view.h).
 #[test]
 fn telemetry_fed_in_pieces_gives_the_electrical_channels() {
     let mut bytes = b"RSimTLM2".to_vec();

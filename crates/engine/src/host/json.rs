@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! JSON rendering of the typed contract values, for newline-delimited
-//! outputs of the headless runner and, later, MCP results. Hand-written,
+//! outputs of the headless runner. Hand-written,
 //! like the rest of the engine's JSON; numbers that JSON cannot carry
 //! (NaN, infinities) become `null`.
 

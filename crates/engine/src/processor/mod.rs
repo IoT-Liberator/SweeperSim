@@ -87,7 +87,8 @@ pub(crate) enum ResetCause {
 /// What left a chip, or happened to it, during a slice.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Happened {
-    /// `at`: the end of the slice in which the byte left the port.
+    /// `at`: when it left the port, or the end of the slice where the chip
+    /// cannot say.
     Byte { at: u64, port: Point, byte: u8 },
     /// Words exchanged with a device on a synchronous bus of the chip.
     /// `since_reset`: ticks from the chip's latest reset to the exchange.
@@ -106,7 +107,7 @@ pub(crate) enum Happened {
 
 /// What running a chip has cost the host, for a run's closing account.
 /// Nothing its firmware sees depends on it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct HostCost {
     /// How the emulation is reached.
     pub describe: String,

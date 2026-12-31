@@ -4,7 +4,7 @@
 //! At each 2.5 ms boundary the physics worker integrates the span that starts
 //! there with the duties held, which are the time-weighted means of the drive
 //! outputs over the span that ended at that boundary (see
-//! [`motors::DutyMean`]): a pulse shorter than a span acts through its
+//! [`super::duty_mean::DutyMean`]): a pulse shorter than a span acts through its
 //! length, wherever it falls, and the actuation stays one span behind the
 //! electronics. Every input change it returns carries its own tick
 //! inside that span; the queue applies it exactly at that tick, the owner of
@@ -29,7 +29,7 @@ pub(crate) trait SpanWatch: Send {
     fn span(&mut self, now: u64, duty: [f64; 2], pose: [f64; 3], supply_v: Option<f64>);
 }
 
-pub(crate) struct Body {
+pub(crate) struct Motion {
     /// Next physics boundary, and the first one: the span grid.
     pub(crate) next: Option<u64>,
     pub(crate) started: Option<u64>,
@@ -41,8 +41,6 @@ pub(crate) struct Body {
 
     #[cfg(test)]
     pub(crate) watch: Option<Box<dyn SpanWatch>>,
-    /// The robot as the latest snapshot saw it.
-    pub(crate) pose: physics::Body,
     /// Rim speeds at the latest snapshot, m/s.
     pub(crate) wheels: [f64; 2],
     /// The stair edge of the room.
@@ -53,7 +51,7 @@ pub(crate) struct Body {
     pub(super) captured: Option<Box<physics::Captured>>,
 }
 
-impl Body {
+impl Motion {
     /// A body whose first span starts at `now`.
     pub(super) fn new(now: u64) -> Self {
         Self {
@@ -64,7 +62,6 @@ impl Body {
 
             #[cfg(test)]
             watch: None,
-            pose: Default::default(),
             wheels: Default::default(),
             edge: None,
             live: None,
@@ -74,7 +71,6 @@ impl Body {
 
     /// Go on as `old`, whose electronics restarted.
     pub(super) fn take_over(&mut self, old: Self) {
-        self.pose = old.pose;
         self.wheels = old.wheels;
         self.next = old.next;
         self.started = old.started;
@@ -92,9 +88,8 @@ impl Body {
         self.pending.make_contiguous().sort_by_key(|e| e.tick);
     }
 
-    /// Take the robot's state from a worker snapshot.
+    /// Take the rim speeds from a worker snapshot.
     pub(crate) fn observe(&mut self, snap: &physics::Snapshot) {
-        self.pose = physics::Body { pose: snap.pose, z: snap.z, roll: snap.roll, pitch: snap.pitch, ..self.pose };
         self.wheels = snap.wheels;
     }
 }
@@ -183,12 +178,11 @@ impl World {
         if let Some(watch) = self.body.as_mut().and_then(|body| body.watch.as_mut()) {
             watch.boundary(now, window.changes, duty);
         }
-        let illuminated = out.emitters_lit();
         let (brushes, fan) = (out.brushes_driven(), out.fan_driven());
         let supply_v = self.span_supply(duty, out);
         let Some(body) = &mut self.body else { return };
         let physics = self.physics.as_ref().expect("a moving body");
-        let Reply::Step(step) = physics.send(Request::Step { supply_v, now, duty, illuminated, brushes, fan }) else { unreachable!() };
+        let Reply::Step(step) = physics.send(Request::Step { supply_v, now, duty, brushes, fan }) else { unreachable!() };
         body.duty = duty;
         let pack_v = self.charging.as_ref().map(|c| c.battery.terminal_v);
         let load = motors::Load { winding_a: step.winding_a, pack_v, brush_contact: step.brush_contact };

@@ -13,37 +13,7 @@
 //! further `Kind` variants without touching the cover or the stair cut.
 
 use sweepersim_error::Error;
-use std::f64::consts::TAU;
-
-/// Uniform field in scene axes (+Z up), in microtesla. Keep full precision
-/// through the scene command, the run banner and the recording header.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MagneticField(pub(crate) [f64; 3]);
-
-impl std::str::FromStr for MagneticField {
-    type Err = Error;
-
-    fn from_str(text: &str) -> Result<Self, Error> {
-        let bad = "magneticFieldUt expects three finite components X,Y,Z in microtesla";
-        let mut parts = text.split(',');
-        let mut xyz = [0.0; 3];
-        for component in &mut xyz {
-            *component = parts.next().and_then(|v| v.trim().parse::<f64>().ok())
-                .filter(|v| v.is_finite()).ok_or_else(|| Error::damaged(bad))?;
-        }
-        if parts.next().is_some() {
-            return Err(Error::damaged(bad));
-        }
-        Ok(Self(xyz))
-    }
-}
-
-impl std::fmt::Display for MagneticField {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let [x, y, z] = self.0;
-        write!(f, "{x},{y},{z}")
-    }
-}
+use crate::derived::wrap;
 
 /// What a box is, mechanically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,8 +23,7 @@ pub enum Kind {
     /// Unmapped space (`?`) and the one-cell frame around the grid. Acts as an
     /// invisible wall so the robot cannot leave the known map.
     Unknown,
-    /// Walkable floor; zone 0 is `.`, zones 1..=10 are `A`..`J`. Each zone can
-    /// later get its own friction.
+    /// Walkable floor; zone 0 is `.`, zones 1..=10 are `A`..`J`.
     Floor { zone: u8 },
     /// Lowered surface under the stair edge strip.
     Pit,
@@ -92,8 +61,7 @@ impl Default for Options {
     }
 }
 
-/// Depth of the region without floor beyond a stair edge. This repeats the
-/// private `TREAD` of `bench/switch_inputs.rs`; the stair tests compare both.
+/// Depth of the region without floor beyond a stair edge, m.
 const TREAD: f64 = 0.30;
 /// Width of the columns used to cut a slanted strip out of the floor. A
 /// column is sampled at its middle, so the cut is off by at most half of this
@@ -122,7 +90,7 @@ pub fn open_floor(edge: [f64; 4], options: Options) -> Result<Vec<Slab>, Error> 
     if !edge.iter().all(|c| c.is_finite()) || !(length > 1e-9) {
         return Err(Error::damaged("Degenerate stair edge"));
     }
-    // Along the edge and toward the pit, as `contact::unsupported` has it.
+    // Along the edge and toward the pit, on the edge's right-hand side.
     let (u, n) = (
         [(bx - ax) / length, (by - ay) / length],
         [(by - ay) / length, -(bx - ax) / length],
@@ -293,9 +261,8 @@ fn cover(width: usize, height: usize, mut labels: Vec<u8>) -> Vec<([isize; 4], u
     out
 }
 
-/// The region without floor beyond a stair edge, as `contact::unsupported`
-/// defines it: right-hand side of the segment, depth `TREAD`, between the
-/// segment's end normals.
+/// The region without floor beyond a stair edge: right-hand side of the
+/// segment, depth `TREAD`, between the segment's end normals.
 enum Strip {
     /// Edge parallel to an axis: the strip is one rectangle, cut exactly.
     Exact(Rect),
@@ -509,16 +476,6 @@ impl Scene {
         self.slabs
             .iter()
             .any(|b| matches!(b.kind, Kind::Wall | Kind::Unknown) && b.covers(x, y))
-    }
-}
-
-/// Wrap an angle into (-pi, pi].
-fn wrap(a: f64) -> f64 {
-    let r = a.rem_euclid(TAU);
-    if r > TAU / 2.0 {
-        r - TAU
-    } else {
-        r
     }
 }
 

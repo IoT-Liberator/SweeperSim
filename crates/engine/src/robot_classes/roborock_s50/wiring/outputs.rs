@@ -2,7 +2,7 @@
 //! What the S50's microcontroller drives, as the body asks for it.
 
 use crate::{
-    processor::{stm32f103::F103, Processor, Reading, Value},
+    processor::{stm32f103::F103, Processor, Reading},
     robot_classes::roborock_s50::wiring::{motors, pinout::Pinout, power::PowerSection},
     sensors::battery::ChargeLimits,
     world::Outputs,
@@ -26,9 +26,6 @@ impl Outputs for Driven<'_> {
     }
     fn fan_powered(&self) -> bool {
         self.chip.get(self.pinout.fan_power).high()
-    }
-    fn emitters_lit(&self) -> bool {
-        self.chip.get(self.pinout.floor_emitter) == Value::Level(true)
     }
     fn charger(&self) -> (ChargeLimits, bool) {
         self.power.map_or_else(Default::default, |power| power.charger(self.chip))

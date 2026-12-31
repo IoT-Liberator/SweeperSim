@@ -67,6 +67,9 @@ impl Link {
     pub(super) fn note(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), Error> {
         self.mcu_ticks = frame.ticks;
         self.inactive = frame.rx_inactive;
+        for line in &frame.notices {
+            out(now, Report::McuNotice(line.clone()))?;
+        }
         for (tick, source) in &frame.resets {
             self.resets += 1;
             self.booting = true;

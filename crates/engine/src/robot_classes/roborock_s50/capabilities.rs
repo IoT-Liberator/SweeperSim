@@ -72,7 +72,7 @@ pub(crate) fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTi
         focus_mcu: Some(SlotId(names[1].clone())),
         sync_step: false,
         native_tick: false,
-        buttons: buttons(&["start", "dock", "spot"]),
+        buttons: buttons(&crate::robot_classes::PANEL_BUTTONS),
         // The processor link and halts belong to firmware sessions.
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
         drive: false,

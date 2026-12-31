@@ -16,8 +16,7 @@ const LENGTH: usize = 80;
 /// description of `robot` (an id or a file) and the station the scene stands.
 /// A file that cannot be read says so when it is loaded, not here.
 pub fn unread_members(scene: Option<&Path>, robot: Option<&str>) -> Vec<String> {
-    let value = robot.map(|value| value.strip_prefix("builtin:").unwrap_or(value));
-    let chosen = crate::description::resolve_value(value.unwrap_or(crate::description::default_id())).ok();
+    let chosen = crate::description::resolve_value(robot.unwrap_or(crate::description::default_id())).ok();
     let mut said = Vec::new();
     if let Some(scene) = scene {
         let text = crate::scene::json::read_bounded(&scene.to_path_buf()).unwrap_or_default();

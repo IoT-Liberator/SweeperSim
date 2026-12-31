@@ -35,12 +35,12 @@ and `SWEEPERSIM_RECORDINGS_DIR` set while building the app.
 
 | App | How to record | Electrical and compass channels (`RSimTLM2`) |
 | --- | --- | --- |
-| macOS | Automatic for board and firmware library runs, not for the STM32 bench, or into a new file named in **Session settings**. | Choose **Record electrical channels** there, or set `SWEEPERSIM_TELEMETRY_POWER=1` when starting the app. |
+| macOS | Automatic for board and firmware library runs, not for the STM32 bench, or into a new file named in **Session settings**. | Choose **Record electrical channels** there. |
 | Linux (GTK) | Name a new file in **Session settings**, or `--record FILE.tlm`. | Tick **Record power and both compasses · TLM2**, or add `--power`. |
 | Windows | Name a **New telemetry file** in the session settings. | Choose **Include electrical channels**. |
 
 The extra channels exist for board runs only; firmware library runs write
-`RSimTLM1`. Linux and Windows ignore the environment variable.
+`RSimTLM1`.
 
 A recording is two files:
 
@@ -59,10 +59,6 @@ is in neither file, whether or not an app's window shows it. To keep it, use
 
 On Linux and Windows a name without `.tlm` gets `.jsonl` added for the events.
 Both files must be new.
-
-```sh
-SWEEPERSIM_TELEMETRY_POWER=1 dist/SweeperSim.app/Contents/MacOS/SweeperSim
-```
 
 ## Open in the viewer
 

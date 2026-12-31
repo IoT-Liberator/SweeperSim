@@ -86,7 +86,7 @@ pub(super) fn native_for(robot: &Robot) -> Capabilities {
         event_timing: StampTiming::Exact,
         slots: robot.processors.iter().filter(|p| p.role != Role::Neither)
             .map(|p| (SlotId(p.name.clone()), library.clone())).collect(),
-        channels: ["start", "dock", "spot"]
+        channels: robot.buttons()
             .iter()
             .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
             // What a firmware library prints.
@@ -99,11 +99,10 @@ pub(super) fn native_for(robot: &Robot) -> Capabilities {
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),
         ],
         focus_mcu: robot.slot(Role::Motion).map(|name| SlotId(name.into())),
-        // A control tick contains four physics integrations.
         sync_step: true,
         native_tick: true,
         // The turret cap's switch is an input of firmware sessions only.
-        buttons: buttons(&robot.buttons()).into_iter().chain(["cap".into()]).collect(),
+        buttons: buttons(&robot.buttons()).into_iter().chain(robot.model.lds_cap_trigger.map(|_| "cap".into())).collect(),
         fault_kinds: all_faults(),
         drive: false,
         milestones: BTreeSet::new(),

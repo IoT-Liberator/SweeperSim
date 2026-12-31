@@ -30,7 +30,6 @@
 
 use sweepersim_error::{Context, Error};
 use crate::scene::mesh::{Layer, MeshScene};
-use crate::scene::grid_boxes::MagneticField;
 use crate::scene::floor_relief::{Region, Surface, LEVEL, REGION_TOLERANCE};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -220,16 +219,6 @@ pub struct FloorRegion {
 }
 
 impl Ground {
-    /// Read what `spec` names for this grid, with the world origin at the
-    /// map pose `start`. Nothing named, nothing loaded.
-    ///
-    /// With both a mesh and a surface the mesh owns every surface the robot
-    /// can touch, and the relief only raises or lowers the level floor of
-    /// the mesh's floor layer (see `dynamics`): a surface with platforms,
-    /// thresholds or skirting is refused, since the mesh has its own levels
-    /// and edges, and so is a rug or a drain within reach of a floor face
-    /// that is not level (a riser or a ramp of the floor layer), which the
-    /// floor's shift towards the relief would raise or lower with it.
     #[cfg(test)]
     pub fn load(
         spec: &GroundSpec,
@@ -242,6 +231,16 @@ impl Ground {
         Self::load_for(spec, width, height, cell, grid, start, crate::description::s50())
     }
 
+    /// Read what `spec` names for this grid, with the world origin at the
+    /// map pose `start`. Nothing named, nothing loaded.
+    ///
+    /// With both a mesh and a surface the mesh owns every surface the robot
+    /// can touch, and the relief only raises or lowers the level floor of
+    /// the mesh's floor layer (see `dynamics`): a surface with platforms,
+    /// thresholds or skirting is refused, since the mesh has its own levels
+    /// and edges, and so is a rug or a drain within reach of a floor face
+    /// that is not level (a riser or a ramp of the floor layer), which the
+    /// floor's shift towards the relief would raise or lower with it.
     pub(crate) fn load_for(
         spec: &GroundSpec, width: usize, height: usize, cell: f64, grid: &str,
         start: [f64; 3], robot: &crate::description::Robot,
@@ -378,6 +377,36 @@ impl Ground {
             }
         }
         Ok(())
+    }
+}
+
+/// Uniform field in scene axes (+Z up), in microtesla. Keep full precision
+/// through the scene command, the run banner and the recording header.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MagneticField(pub(crate) [f64; 3]);
+
+impl std::str::FromStr for MagneticField {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let bad = "magneticFieldUt expects three finite components X,Y,Z in microtesla";
+        let mut parts = text.split(',');
+        let mut xyz = [0.0; 3];
+        for component in &mut xyz {
+            *component = parts.next().and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite()).ok_or_else(|| Error::damaged(bad))?;
+        }
+        if parts.next().is_some() {
+            return Err(Error::damaged(bad));
+        }
+        Ok(Self(xyz))
+    }
+}
+
+impl std::fmt::Display for MagneticField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [x, y, z] = self.0;
+        write!(f, "{x},{y},{z}")
     }
 }
 

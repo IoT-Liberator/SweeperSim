@@ -2,14 +2,13 @@
 //! The robots as JSON, for the apps.
 
 use sweepersim_error::Error;
-use super::{WriteFn, FAILED, OK, PANIC};
+use super::{answer, WriteFn, FAILED};
 use crate::host::{EngineHost, HostSettings};
 use crate::description::ImageKind;
 use crate::session::{Geometry, RangerKind, RobotCommand, RobotDescriptor, SessionHost};
 use serde_json::{json, Value};
 use std::{
     ffi::{c_char, c_int, c_void, CStr},
-    panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
 };
 
@@ -30,8 +29,10 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
     out: Option<WriteFn>,
     user: *mut c_void,
 ) -> c_int {
-    catch_unwind(AssertUnwindSafe(|| {
-        let Some(out) = out else { return FAILED };
+    if out.is_none() {
+        return FAILED;
+    }
+    let run = || {
         let paths = |json: *const c_char| -> Result<Vec<PathBuf>, Error> {
             if json.is_null() {
                 return Ok(Vec::new());
@@ -40,28 +41,14 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
             let text = unsafe { CStr::from_ptr(json) }.to_str().map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
             serde_json::from_str(text).map_err(|e| Error::refused(e.to_string()).caused_by(e))
         };
-        let extra = paths(extra_json);
-        let examples = paths(examples_json);
-        let listed = extra.and_then(|extra| EngineHost::new(HostSettings::default()).catalog(&extra).map_err(|e| Error::refused(e.to_string()).caused_by(e)));
-        let (status, text) = match listed {
-            Ok(robots) => {
-                match examples {
-                    Ok(examples) => {
-                        let examples = crate::host::read_firmware(&examples);
-                        let robots: Vec<Value> = robots.iter().map(|r| robot(r, &examples)).collect();
-                        (OK, json!({"version": 1, "robots": robots}).to_string())
-                    }
-                    Err(message) => (FAILED, message.to_string()),
-                }
-            }
-            Err(message) => (FAILED, message.to_string()),
-        };
-        // SAFETY: `out` is callable with `user`, by the caller's promise; `text` lives
-        // through the call.
-        unsafe { out(user, text.as_ptr(), text.len()) };
-        status
-    }))
-    .unwrap_or(PANIC)
+        let extra = paths(extra_json)?;
+        let robots = EngineHost::new(HostSettings::default()).catalog(&extra).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+        let examples = crate::host::read_firmware(&paths(examples_json)?);
+        let robots: Vec<Value> = robots.iter().map(|r| robot(r, &examples)).collect();
+        Ok(json!({"version": 1, "robots": robots}).to_string())
+    };
+    // SAFETY: `out` is callable with `user`, by the caller's promise.
+    unsafe { answer(out, user, run) }
 }
 
 fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Value {

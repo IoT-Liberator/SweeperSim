@@ -6,6 +6,7 @@ use sweepersim_error::{Context, Error};
 #[cfg(test)]
 mod firmware_tests {
     mod clean;
+    mod dock;
     mod switch;
     mod wheel;
 }
@@ -93,6 +94,8 @@ pub(crate) struct McuHalf {
     pub(crate) ap_idle: Option<bool>,
     pub(crate) happened: Vec<Happened>,
     pub(crate) resets: Vec<(u64, &'static str)>,
+    /// Lines the chip said about itself that nobody has been told yet.
+    pub(crate) notices: Vec<String>,
     /// Every reset the firmware has asked for.
     pub(crate) reset_count: u64,
     pub(crate) rx_inactive: usize,
@@ -155,6 +158,7 @@ impl McuHalf {
             ap_idle: Default::default(),
             happened: Default::default(),
             resets: Default::default(),
+            notices: Default::default(),
             reset_count: 0,
             rx_inactive: Default::default(),
             chip,
@@ -275,7 +279,8 @@ impl McuHalf {
             }
             rec.digital(self.ticks, bits);
         }
-        for (channel, now, was) in [(8, keys, self.pins[0]), (9, bumpers, self.pins[1])] {
+        use crate::robot_classes::library::{BUMPERS_CHANNEL, KEYS_CHANNEL};
+        for (channel, now, was) in [(KEYS_CHANNEL, keys, self.pins[0]), (BUMPERS_CHANNEL, bumpers, self.pins[1])] {
             if now != was {
                 self.events.push([self.ticks, channel, now.into(), 0]);
                 self.pins[channel as usize - 8] = now;
@@ -392,7 +397,8 @@ impl McuHalf {
                     }
                 }
                 Happened::Transfer { .. } => {}
-                Happened::Pin { .. } | Happened::BusState { .. } | Happened::Notice { .. } => {
+                Happened::Notice { line, .. } => self.notices.push(line),
+                Happened::Pin { .. } | Happened::BusState { .. } => {
                     unreachable!("the F103 reports no such thing")
                 },
             }

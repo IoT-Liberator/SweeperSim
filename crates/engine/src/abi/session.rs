@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Open, command, read and close: a session as an app drives it through C,
+//! Open, command, read and close: a session as a program drives it through C,
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
 use sweepersim_error::Error;
 use super::{
     asked::{self, Command},
-    WriteFn, FAILED, OK, PANIC,
+    answer, WriteFn,
 };
 use crate::{
     host::{AppSession, HostSettings, Recording, RunState, Taken},
@@ -41,7 +41,6 @@ const READ_REGISTERS: u32 = 19;
 const READ_REPORTS: u32 = 20;
 const READ_DERIVED: u32 = 21;
 const READ_CLOUD: u32 = 22;
-const PANICKED: &str = "the engine panicked";
 
 /// # Safety
 /// `text` is null or a NUL-terminated string.
@@ -138,23 +137,6 @@ fn command(session: &AppSession, command: &Value) -> Result<Value, Error> {
         Command::Console(bytes) => session.type_console(bytes)?,
     }
     Ok(reply(session, &session.state()?))
-}
-
-/// Give `write` the outcome and return its status.
-///
-/// # Safety
-/// `write` is callable with `user`.
-unsafe fn answer(write: Option<WriteFn>, user: *mut c_void, run: impl FnOnce() -> Result<String, Error>) -> c_int {
-    let (status, text) = match catch_unwind(AssertUnwindSafe(run)) {
-        Ok(Ok(text)) => (OK, text),
-        Ok(Err(why)) => (FAILED, why.to_string()),
-        Err(_) => (PANIC, PANICKED.into()),
-    };
-    if let Some(write) = write {
-        // SAFETY: the caller's callback and its pointer.
-        unsafe { write(user, text.as_ptr(), text.len()) };
-    }
-    status
 }
 
 /// See `session.h`.

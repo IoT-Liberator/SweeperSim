@@ -146,7 +146,7 @@ impl Alone {
             opts,
             bench,
             halted: None,
-            reader: Reader::new(None, board_slots(setup.robot()), None),
+            reader: Reader::new(board_slots(setup.robot()), None),
             slot,
             processor,
             scene: setup.scene_state.clone(),
@@ -339,6 +339,9 @@ impl Alone {
             let report = Report::McuEvents { rows, epochs: Some((0, 0)) };
             out.extend(self.reader.read(ap_ticks, &report).events);
         }
+        for line in std::mem::take(&mut half.notices) {
+            out.extend(self.reader.read(ap_ticks, &Report::McuNotice(line)).events);
+        }
         if std::mem::take(&mut half.gave_up) {
             out.push(Happening::at(VirtualTime(tick::ns(half.ticks)), Event::Log(mcu::UNANSWERED.into())));
         }
@@ -462,7 +465,7 @@ impl RunningRobot for Alone {
                     committed: at,
                     frontier: Frontier::Coherent,
                     slots: [(SlotId(self.slot.clone()), domain(self.half.ticks, tick::PER_SECOND))].into(),
-                    physics: domain(at.0 / 2_500_000, 400),
+                    physics: domain(crate::physics::spans_at(at.0), crate::physics::SPANS_PER_SECOND),
                 },
                 scene: self.scene.clone(),
                 truth: self.truth.clone(),

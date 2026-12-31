@@ -50,3 +50,16 @@ fn a_library_that_cannot_run_is_refused_with_a_sentence() {
     std::fs::remove_file(other).unwrap();
 }
 
+
+/// Storage that cannot be written is the run's failure, not a line nobody
+/// reads.
+#[test]
+fn storage_that_cannot_be_kept_is_reported() {
+    let robot = crate::description::s50().clone();
+    let file = test_library("counter");
+    let nowhere = std::env::temp_dir().join("sweepersim-no-such-folder").join("mcu.bin");
+    let mut firmware = Firmware::start(&file, &seat(&robot, "mcu", Role::Motion), Some(nowhere)).unwrap();
+    let said = firmware.keep_storage().unwrap_err().to_string();
+    assert!(said.contains("persistent storage") && said.contains("mcu.bin"), "{said}");
+    std::fs::remove_file(file).unwrap();
+}

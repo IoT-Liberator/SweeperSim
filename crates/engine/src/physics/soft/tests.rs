@@ -33,7 +33,7 @@ fn one_kilogram_calibration_hardening_and_damping_are_passive() {
 #[test]
 fn local_set_survives_a_minute_foam_recovers_and_stops_at_wood() {
     for s in parse(SAMPLE).unwrap() {
-        let mut b = Body::new(s);
+        let mut b = Furnishing::new(s);
         let left = Vector::NEG_X * b.spec.half.x;
         let peak = b.spec.limit();
         b.press(left, Vector::NEG_X, 2. * peak);
@@ -61,7 +61,7 @@ fn local_set_survives_a_minute_foam_recovers_and_stops_at_wood() {
 #[test]
 fn recontact_must_reach_the_recovering_cloth() {
     for s in parse(SAMPLE).unwrap() {
-        let mut b = Body::new(s);
+        let mut b = Furnishing::new(s);
         let at = Vector::NEG_X * b.spec.half.x;
         b.press(at, -Vector::X, 0.015);
         b.relax();
@@ -87,7 +87,7 @@ fn foam_seams_stay_closed_under_edge_and_corner_presses() {
     spec.pose = Pose::IDENTITY;
     let h = spec.half;
     for seam in [h.with_z(0.), h] {
-        let mut b = Body::new(spec.clone());
+        let mut b = Furnishing::new(spec.clone());
         let before = b.skin.clone();
         let site = seam - Vector::Y * 0.008 - Vector::Z * 0.005;
         b.press(site, Vector::X, 0.020);
@@ -118,7 +118,7 @@ fn foam_seams_stay_closed_under_edge_and_corner_presses() {
 
 #[test]
 fn rays_follow_the_displaced_surface_and_resolve_substeps() {
-    let mut b = Body::new(parse(SAMPLE).unwrap().remove(1));
+    let mut b = Furnishing::new(parse(SAMPLE).unwrap().remove(1));
     let before = b.skin.clone();
     let at = Vector::new(1., 2., 0.20);
     let cast = |skin: &Skin, u| skin.ray_between(&before, u, at, Vector::X, 4.).unwrap();

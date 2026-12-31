@@ -35,7 +35,7 @@ pub fn check_scene_geometry(
 
 /// The `lidar ...` command for a scene file: the JSON scene format, or a
 /// file that already holds the command; the geometry it names comes with it
-/// (see `ground`).
+/// (see `scene::geometry_files`).
 pub(super) fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<String> {
     let command =
         crate::scene::json::scene_file(asset).map_err(|e| SessionError::InvalidArgument { detail: e.to_string() })?;

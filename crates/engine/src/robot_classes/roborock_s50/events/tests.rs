@@ -3,7 +3,7 @@ use super::*;
 use crate::robot_classes::roborock_s50::linux::{Clocks, MapFile, Pressed, Progress};
 
 fn reader() -> Reader {
-    Reader::new(Some("/dumps".into()), ["ap".into(), "mcu".into()], Some(4))
+    Reader::new(["ap".into(), "mcu".into()], Some(4))
 }
 
 /// The board repeats a guest's `LDS_` line by itself; it stays a line.
@@ -91,8 +91,9 @@ fn mcu_events_and_maps_become_channel_events_and_raw_estimates() {
     let maps = Maps {
         at: 30.0,
         files: vec![
-            MapFile { name: "GridMap", found: Some((1024, 77, 0x00ff_00ff_00ff_00ff)), source: "walk:4/4".into() },
-            MapFile { name: "ChargerPose", found: None, source: "walk-none".into() },
+            MapFile { name: "GridMap", found: Some((1024, 77, 0x00ff_00ff_00ff_00ff)), source: "walk:4/4".into(),
+                dumped: Some("/dumps/GridMap-00030.0.bin".into()) },
+            MapFile { name: "ChargerPose", found: None, source: "walk-none".into(), dumped: None },
         ],
         busy_s: 1.0,
         idle_s: 2.0,
@@ -128,4 +129,12 @@ fn mcu_events_carry_their_own_time() {
     assert_eq!(stamp(&sense.events), (VirtualTime(3_000_000), StampTiming::Exact));
     let unknown = p.read(heard, &Report::McuConsole { text: "boot".into(), at: None });
     assert_eq!(stamp(&unknown.events), (VirtualTime(0), StampTiming::NotBefore));
+}
+
+/// What a chip says about itself is the run's to show, under its processor.
+#[test]
+fn the_motion_chip_s_notice_is_told_as_its_own() {
+    let events = reader().read(0, &Report::McuNotice("BMI160 range unsupported.".into())).events;
+    assert_eq!(events[0].event, Event::Log("BMI160 range unsupported.".into()));
+    assert_eq!(events[0].slot, Some(crate::session::SlotId("mcu".into())));
 }

@@ -17,17 +17,26 @@ use crate::{
 use std::{num::NonZeroU64, sync::Arc};
 
 const MS: u64 = 1_000_000;
-const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
+use super::PANEL_BUTTONS as BUTTONS;
 /// The pin channels every board has: what its keys and bumpers read.
 pub(crate) const KEYS: &str = "panel.keys";
 pub(crate) const BUMPERS: &str = "bumpers";
-/// The names of the channels a library run's pin rows number from 1. It tells
-/// only of the keys, 8, and the bumpers, 9 ([`Drawing`]); the numbers before
-/// them are those of an emulated board's buses.
-const PIN_CHANNELS: [&str; 9] = ["", "", "", "", "", "", "", KEYS, BUMPERS];
+/// The numbers of those two in a run's pin rows; the numbers before them are
+/// those of an emulated board's buses.
+pub(crate) const KEYS_CHANNEL: u64 = 8;
+pub(crate) const BUMPERS_CHANNEL: u64 = 9;
 
+/// The names of the channels a library run's pin rows number from 1: it tells
+/// only of the keys and the bumpers ([`Drawing`]).
 pub(super) fn pin_channels(_: &Robot) -> Vec<String> {
-    PIN_CHANNELS.map(String::from).to_vec()
+    (1..=BUMPERS_CHANNEL)
+        .map(|number| match number {
+            KEYS_CHANNEL => KEYS,
+            BUMPERS_CHANNEL => BUMPERS,
+            _ => "",
+        })
+        .map(String::from)
+        .collect()
 }
 
 /// What a session of firmware libraries takes beside its libraries' own
@@ -56,7 +65,7 @@ pub(crate) fn clock(ms: u64, processors: &[ProcessorSpec]) -> Clock {
             .map(|p| (SlotId(p.name.clone()), domain(ms, 1000)))
             .collect(),
         // The 2.5 ms physics span that holds the committed instant.
-        physics: domain(ms * 2 / 5, 400),
+        physics: domain(crate::physics::spans_at(at.0), crate::physics::SPANS_PER_SECOND),
     }
 }
 
@@ -323,6 +332,6 @@ impl RunningRobot for LibraryRobot {
     fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), Error> {
         let at = VirtualTime(self.engine.ms() * MS);
         self.console(at, true, out);
-        Ok(())
+        self.engine.keep_storage()
     }
 }

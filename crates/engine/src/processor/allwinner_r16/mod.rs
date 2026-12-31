@@ -21,7 +21,7 @@ pub use ap_speed::ApSpeed;
 #[cfg(test)]
 pub(crate) use library::{Port, Program};
 
-use super::worker_client::{Client, IpcStats, Start};
+use super::worker_client::{Client, Start};
 use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
@@ -48,7 +48,6 @@ pub(crate) fn board_names(chip: &str) -> Option<(&'static str, String)> {
 pub(crate) const HZ: u64 = 24_000_000;
 /// The architected counter: the only source of the emulation's virtual time.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(HZ);
-const CLOCK: tick::Clock = tick::Clock::new(HZ);
 /// Where the chip's RAM starts, and how much of it there is.
 pub(crate) const RAM: u32 = R16_RAM_BASE;
 pub(crate) const RAM_SIZE: usize = R16_RAM_SIZE as usize;
@@ -68,11 +67,11 @@ const SLEPT: Point = Point(u32::MAX - 12);
 const TRACE: Point = Point(u32::MAX - 11);
 /// Bytes a port has sent: this and the port's number.
 const SENT: u32 = u32::MAX - 8;
-const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
+const WORKER_PROGRAM: &str = "sweepersim-unicorn-worker";
 
 /// Where the worker that emulates the chip is.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, Error> {
-    super::worker_client::locate(DIRECTORY_PROGRAM, explicit, "SWEEPERSIM_UNICORN_WORKER")
+    super::worker_client::locate(WORKER_PROGRAM, explicit, "SWEEPERSIM_UNICORN_WORKER")
 }
 
 /// The points every slice reads: what [`Processor::get`] and
@@ -122,7 +121,7 @@ trait Core {
     fn decision(&mut self) -> Result<Option<u32>, Error>;
     fn finish(&mut self) -> Result<QuantumReply, Error>;
     fn restart(&mut self) -> Result<(), Error>;
-    fn cost(&self) -> IpcStats;
+    fn cost(&self) -> HostCost;
     fn describe(&self) -> String;
 }
 
@@ -167,8 +166,8 @@ impl Core for Client {
         Client::restart(self)
     }
 
-    fn cost(&self) -> IpcStats {
-        self.stats
+    fn cost(&self) -> HostCost {
+        self.stats.clone()
     }
 
     fn describe(&self) -> String {
@@ -304,7 +303,7 @@ impl R16 {
 
     /// One event of the ring as the chip's caller sees it.
     fn happened(&mut self, event: Event) -> Option<Happened> {
-        let at = self.base + CLOCK.tick(event.tick);
+        let at = self.base + AP_CLOCK.tick(event.tick);
         Some(match event.kind {
             UART_TX => Happened::Byte { at, port: Point(UART + u32::from(event.port)), byte: event.value as u8 },
             PIN => {
@@ -397,7 +396,7 @@ impl Processor for R16 {
     }
 
     fn now(&self) -> u64 {
-        self.base + CLOCK.tick(self.core.status().ticks)
+        self.base + AP_CLOCK.tick(self.core.status().ticks)
     }
 
     fn begin(&mut self, until: u64) -> Result<u64, Error> {
@@ -409,7 +408,7 @@ impl Processor for R16 {
         }
         let certain = self.core.status().may_sleep == 0;
         let ask = self.options.beside && !certain;
-        let step = CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
+        let step = AP_CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
         let mut sets = [ShortValue::default(); QUANTUM_SETS];
         for (set, compass) in sets.iter_mut().zip(&self.compasses) {
             *set = compass.field;
@@ -525,8 +524,7 @@ impl Processor for R16 {
     }
 
     fn report(&self) -> HostCost {
-        let IpcStats { quanta, wait, worker, saturated } = self.core.cost();
-        HostCost { describe: self.core.describe(), quanta, wait, worker, saturated }
+        HostCost { describe: self.core.describe(), ..self.core.cost() }
     }
 }
 

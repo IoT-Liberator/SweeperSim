@@ -21,7 +21,7 @@ impl Worker {
     /// infinite floor without a plan. A scene with a mesh takes the mesh's
     /// floor and obstacles instead of the grid's, the stair edge with them;
     /// a relief changes the floor's height under the wheels, and floor
-    /// regions of a mesh their friction (see `ground`).
+    /// regions of a mesh their friction (see `scene::geometry_files`).
     pub(super) fn build_scene(&mut self) {
         self.build_static_scene();
         if let Some(scan) = &self.lidar {
@@ -82,7 +82,7 @@ impl Worker {
         }
         let (width, height, cell, grid, start) = scan.plan();
         let options = grid_boxes::Options::default();
-        // A degenerate edge cuts no floor, as contact::unsupported has it.
+        // A degenerate edge cuts no floor.
         let edge = self.edge.filter(|e| grid_boxes::open_floor(*e, options).is_ok());
         let plan = grid_boxes::build(width, height, cell, grid, edge, options)
             .expect("Lidar::new checked the floor plan")

@@ -166,10 +166,7 @@ fn physical_cap_crossing_reaches_the_snapshot_at_its_tick_and_survives_reset() {
     w.flush(first + 1);
     assert_eq!(w.snapshot().lds_cap, Some(true));
     steps(&mut w, &mut now, 160, [0.; 2]);
-    w.handle(Request::Reset {
-        keep: true,
-        edge: None,
-    });
+    w.handle(Request::BoardRestarted { edge: None });
     let edges = w.contact_update(now);
     assert!(edges.contains(&Event {
         tick: now,
@@ -240,7 +237,7 @@ fn a_restarted_board_is_told_every_input_again() {
     let now = 1200 * SPAN;
     let events = w.step(now, [0.4; 2]);
     assert!(w.snapshot().bumper == 0b11);
-    w.handle(Request::Reset { keep: true, edge: None });
+    w.handle(Request::BoardRestarted { edge: None });
     assert!(w.snapshot().pending.is_empty() && w.snapshot().bumper == 0);
     let Reply::ContactUpdate(again) = w.handle(Request::ContactUpdate(now + 5)) else { panic!() };
     let switch = |side| Event { tick: now + 5, signal: Signal::Bumper { side, closed: true } };
@@ -250,8 +247,4 @@ fn a_restarted_board_is_told_every_input_again() {
     let before = w.path().to;
     w.step(now + SPAN, [0.0; 2]);
     assert_eq!(w.path().from, before);
-    // A fresh start puts the robot back at the origin, in the same room.
-    w.handle(Request::Reset { keep: false, edge: None });
-    assert!(w.span.is_none() && w.lidar.is_some());
-    assert!(w.body().pose.iter().all(|v| v.abs() < 1e-9), "{:?}", w.body());
 }

@@ -82,7 +82,8 @@ pub(crate) fn start(file: File, power: bool) -> Result<(Recorder, Writer), Error
 impl Writer {
     /// Call after dropping the sole producer, including on an early stop.
     pub(crate) fn finish(self) -> Result<(), Error> {
-        let Some(written) = stuck_library::join(self.0) else { return Ok(()) };
+        let written = stuck_library::join(self.0)
+            .ok_or_else(|| Error::fault("a library that does not answer leaves it unknown whether the telemetry was written"))?;
         written.map_err(|_| Error::fault("Telemetry writer panicked"))?.context("Incomplete telemetry")
     }
 }

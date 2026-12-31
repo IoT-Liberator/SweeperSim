@@ -40,7 +40,7 @@ fn what_two_chips_of_one_kind_do_is_told_apart() {
     let mut store = EventStore::new(key, 1 << 20, &processors);
     for (mine, byte) in [b'F', b'R'].into_iter().enumerate() {
         // A reader tells a motion processor's reports: its own slot is second.
-        let mut reader = Reader::new(None, [SLOTS[1 - mine].into(), SLOTS[mine].into()], None);
+        let mut reader = Reader::new([SLOTS[1 - mine].into(), SLOTS[mine].into()], None);
         let reports = [
             Report::McuEvents { rows: echoed(byte), epochs: Some((0, 0)) },
             Report::McuConsole { text: format!("chip {}", char::from(byte)), at: Some(0) },
@@ -51,7 +51,7 @@ fn what_two_chips_of_one_kind_do_is_told_apart() {
         }
     }
     // What the navigating processor says about itself.
-    let mut reader = Reader::new(None, SLOTS.map(String::from), None);
+    let mut reader = Reader::new(SLOTS.map(String::from), None);
     reader.read(0, &Report::Notice("says front".into())).events.into_iter().for_each(|h| store.push(h));
 
     let of = |slot: &str| {

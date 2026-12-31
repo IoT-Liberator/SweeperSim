@@ -251,7 +251,6 @@ It takes the options of `run`, with a scene JSON file and `--for`. `--keep DIR` 
 | `--robot ID\|FILE`, `SWEEPERSIM_ROBOT` | Built-in robot id, or an SDF description of your own; the option wins |
 | `SWEEPERSIM_SCENE` | Scene to offer first, if the build recorded no other |
 | `SWEEPERSIM_RECORDINGS_DIR` | [Recording folder](telemetry.md#what-the-apps-write), on every system |
-| `SWEEPERSIM_TELEMETRY_POWER=1` | Add electrical channels to board recordings |
 | `SWEEPERSIM_LABEL_SVG` | SVG artwork for the S50's label plate. The `LabelSVG` user default can also supply the file. |
 
 Start the executable inside the bundle to pass these:

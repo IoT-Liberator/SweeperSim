@@ -107,6 +107,8 @@ pub(crate) struct Sensed {
     pub gyro: [f64; 3],
     /// Rising edges of the wheels' encoders.
     pub pulses: [u64; 2],
+    /// Signed speed of the tyres' rims, m/s, as of the latest span.
+    pub rim: [f64; 2],
     pub bumpers: [bool; 2],
     /// A bit for each floor sensor without floor.
     pub cliff: u32,
@@ -196,10 +198,6 @@ impl Outputs for Driven<'_> {
     }
     fn fan_powered(&self) -> bool {
         self.asserted(self.wiring.fan_power)
-    }
-    /// The floor sensors' model lights them itself, from their pins.
-    fn emitters_lit(&self) -> bool {
-        true
     }
     /// The charger is enabled by a pin and takes its power from the station
     /// by itself: no switch of the board's stands before it.
@@ -466,6 +464,7 @@ impl SwitchbotK10Plus {
     /// says nothing of either.
     fn publish_live(&mut self) {
         let Some(mut row) = self.world.take_live() else { return };
+        self.sensed.rim = row.rim;
         let body = self.sensed;
         row.pulses = body.pulses;
         row.bumper = u32::from(body.bumpers[0]) | u32::from(body.bumpers[1]) << 1;

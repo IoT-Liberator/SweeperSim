@@ -10,6 +10,7 @@
 
 use sweepersim_error::Error;
 mod body;
+mod duty_mean;
 mod stepped;
 #[cfg(test)]
 mod tests;
@@ -25,7 +26,7 @@ use crate::{
     scene::geometry_files::GroundSpec,
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
 };
-use body::Body;
+use body::Motion;
 #[cfg(test)]
 pub(crate) use body::SpanWatch;
 use std::{collections::VecDeque, sync::Arc};
@@ -50,8 +51,6 @@ pub(crate) trait Outputs {
     }
     /// The fan's supply switch, which also powers its tachometer.
     fn fan_powered(&self) -> bool;
-    /// The emitters of the floor sensors are lit.
-    fn emitters_lit(&self) -> bool;
     /// What the charger asks for, and the supply switch.
     fn charger(&self) -> (ChargeLimits, bool);
 }
@@ -133,7 +132,7 @@ pub(crate) struct World {
     /// The physics thread, from the first time the body moves.
     pub(crate) physics: Option<PhysicsHandle>,
     /// The body in motion: its span grid and what is computed ahead.
-    pub(crate) body: Option<Body>,
+    pub(crate) body: Option<Motion>,
     pub(crate) switches: switches_and_keys::SwitchesAndKeys,
     pub(crate) charging: Option<Charging>,
     /// Where a viewer reads this body; one of its own until its owner says.
@@ -142,7 +141,7 @@ pub(crate) struct World {
     pub(crate) motors: motors::Feedback,
     /// The wheel duty over the span that runs, and when it was last looked at
     /// by a stepped body.
-    mean: motors::DutyMean,
+    mean: duty_mean::DutyMean,
     seen_at: u64,
     /// The wall-follow receiver's level as the body last saw it, when stepped
     /// by the caller.
@@ -267,7 +266,7 @@ impl World {
         let mut changes = Vec::new();
         self.motors = self.connect_motors(now, out, &mut changes);
         self.mean = Default::default();
-        self.body = Some(Body::new(now));
+        self.body = Some(Motion::new(now));
         changes
     }
 
@@ -288,7 +287,7 @@ impl World {
                 changes.push(Change::Contact(self.switches.cap_state()));
             }
             let physics = self.physics.as_ref().expect("a moving body");
-            physics.send(Request::Reset { keep: true, edge: body.edge });
+            physics.send(Request::BoardRestarted { edge: body.edge });
             if let Reply::ContactUpdate(events) = physics.send(Request::ContactUpdate(now)) {
                 body.queue(events);
             }

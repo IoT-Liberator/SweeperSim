@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Optional wheel-scale relief, and floor regions with a surface of their
-//! own (their friction, see `ground`). SI units in the same frame as the
-//! lidar grid. See `docs/scene-format.md`.
+//! own (their friction, see `scene::geometry_files`). SI units in the same
+//! frame as the lidar grid. See `docs/scene-format.md`.
 use sweepersim_error::{Context, Error};
 use std::{f64::consts::TAU, path::Path};
 
@@ -79,7 +79,7 @@ pub const REGION_TOLERANCE: f64 = 0.001;
 /// A region of the floor with a surface of its own: the name of an entry
 /// of the robot model's `sim:floor_friction` table, and its outline in
 /// plan, map metres (a rectangle is stored as its four corners). See
-/// `ground` for the triangles it takes and `docs/scene-format.md`.
+/// `scene::geometry_files` for the triangles it takes and `docs/scene-format.md`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Region {
     pub surface: String,
@@ -202,13 +202,13 @@ pub struct Surface {
     pub thresholds: Vec<(crate::physics::dynamics::Block, f64, bool)>,
     pub fixtures: Vec<crate::physics::dynamics::Block>,
     /// Panes of glass, standing on the finished floor. Neither relief nor
-    /// walls: `ground` takes them out, for the scanner and the contacts.
+    /// walls: `scene::geometry_files` takes them out, for the scanner and the contacts.
     pub glass: Vec<Pane>,
     /// Finishes, seated as the panes are. They are no solids: `ground` takes
     /// them out, for the scanner.
     pub finishes: Vec<Finish>,
     /// Floor regions with a surface of their own, in file order. They are
-    /// not relief: `ground` takes them out of the surface.
+    /// not relief: `scene::geometry_files` takes them out of the surface.
     pub regions: Vec<Region>,
 }
 

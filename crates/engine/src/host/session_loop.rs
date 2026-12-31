@@ -3,7 +3,8 @@
 //! and what the robot tells published, on the session's own thread.
 
 use sweepersim_error::Error;
-use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
+use super::handle::{Command, Launch};
+use super::shared::{stop_report, OwnerExit, Shared};
 use crate::observe::readouts::Readouts;
 use crate::library_runner::stuck_library;
 use crate::{
@@ -324,8 +325,6 @@ impl<'a> Owner<'a> {
                 return self.fail(error);
             }
         } else {
-            if matches!(reason, StopReason::Deadline) {
-            }
             self.settle();
         }
         // A pause on request adds no event, so that the run publishes what an

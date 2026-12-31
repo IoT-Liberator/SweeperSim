@@ -61,8 +61,8 @@ pub const FIRST_CLIFF: u32 = 1 << 8;
 /// left / top / right. The older v1 reader ignores unknown flag bits.
 pub const HAS_DOCK_IR: u32 = 1 << 12;
 
-/// Bits 13..15 and 28..29 use reserved space. Earlier recordings and
-/// SIL rows have no station power observations. Never infer them from IR.
+/// Bits 13..15 and 28..29 use reserved space. SIL rows have no station power
+/// observations; never infer them from IR.
 pub const HAS_DOCK_POWER: u32 = 1 << 13;
 pub const DOCK_SEATED: u32 = 1 << 14;
 pub const DOCK_PILOT: u32 = 1 << 15;

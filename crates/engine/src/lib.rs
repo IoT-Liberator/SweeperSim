@@ -5,7 +5,7 @@
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 compile_error!("the simulator runs on macOS, Linux and Windows");
 
-// The desktop apps' C interface.
+// The C interface.
 mod abi;
 pub mod derived;
 mod description;

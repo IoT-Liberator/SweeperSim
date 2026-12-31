@@ -302,8 +302,7 @@ fn moved(config: &SessionConfig, session: &dyn Session, key: SessionKey) -> Resu
     let start = session.observation(key).map_err(admission)?.truth.pose;
     let pose = [start.position_m[0], start.position_m[1], start.rpy_rad[2]];
     let source = config.robot.sdf.to_string_lossy();
-    let value = source.strip_prefix("builtin:").unwrap_or(&source);
-    let berth = scene_berth(&config.scene.asset, value).map_err(config_error)?;
+    let berth = scene_berth(&config.scene.asset, &source).map_err(config_error)?;
     Ok(Moved { travel: Travel::from(pose), pose, berth })
 }
 

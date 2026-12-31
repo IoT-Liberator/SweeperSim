@@ -216,7 +216,6 @@ impl Running {
             let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, telemetry, setup.readouts.clone())?;
             Ok(Box::new(mcu) as Box<dyn Mcu>)
         })?;
-        let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(Into::into);
         let ticket = setup.scheduled.first().map(|(ticket, _)| *ticket);
         let [x, y, yaw] = setup.scene.start;
         let start = GroundTruth {
@@ -230,7 +229,7 @@ impl Running {
         let mut running = Self {
             halves,
             told: Told {
-                reader: Reader::new(map_dir, slots.clone(), ticket),
+                reader: Reader::new(slots.clone(), ticket),
                 truth: start,
                 scene: setup.scene_state.clone(),
                 slots,
@@ -317,7 +316,7 @@ impl Running {
             ]
             .into_iter()
             .collect(),
-            physics: domain(committed.0 / 2_500_000, 400),
+            physics: domain(crate::physics::spans_at(committed.0), crate::physics::SPANS_PER_SECOND),
         }
     }
 }

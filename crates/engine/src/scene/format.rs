@@ -9,8 +9,8 @@ use crate::messages::Message;
 pub(crate) const VERSION: u64 = 1;
 
 /// Every member a scene file may have. `comment` is for whoever reads the file.
-/// `wall` and `stairs` are read by nothing:
-/// the public scenes carried them for the tests of the Mac app.
+/// `wall` and `stairs` are read by nothing, and
+/// a file that has them is not told about them.
 const MEMBERS: [&str; 21] = [
     "version", "width", "height", "cell", "grid", "dockApproach", "dock", "dockFile", "drop", "magneticFieldUt",
     "mesh", "surface", "soft", "view", "name", "description", "comment", "segments", "start", "wall", "stairs",

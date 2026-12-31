@@ -66,6 +66,11 @@ pub struct PhysicsV1 {
 pub const SIZE: u32 = std::mem::size_of::<PhysicsV1>() as u32;
 const _: () = assert!(SIZE == 232);
 pub const CAPACITY: usize = 8192; // 20.48 seconds of virtual time.
+/// The bits of [`PhysicsV1::flags`] beside the truth's scanner bits.
+pub const SLIP_LEFT: u32 = 1 << 2;
+pub const SLIP_RIGHT: u32 = 1 << 3;
+pub const CAP: u32 = 1 << 4;
+pub const ROLLER: u32 = 1 << 5;
 pub const BENCH: u32 = 1 << 6;
 pub const MAIN_BRUSH: u32 = 1 << 7;
 pub const SIDE_BRUSH: u32 = 1 << 8;

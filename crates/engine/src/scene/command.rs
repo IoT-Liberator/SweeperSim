@@ -24,7 +24,7 @@ pub(crate) struct SceneSpec {
     pub grid: String,
     /// Step edge: floor to the right of A->B, within the tread, is missing.
     pub edge: Option<[f64; 4]>,
-    /// Geometry beside the grid (see `ground`).
+    /// Geometry beside the grid (see `scene::geometry_files`).
     pub ground: crate::scene::geometry_files::GroundSpec,
 }
 

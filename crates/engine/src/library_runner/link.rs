@@ -329,7 +329,7 @@ impl Link {
             lane.bursts,
             payload.len(),
             tick::ns(tick),
-            arrival.map_or_else(|| Error::fault("null"), |a| Error::fault(tick::ns(a).to_string())),
+            arrival.map_or_else(|| "null".into(), |a| tick::ns(a).to_string()),
         ));
     }
 

@@ -120,7 +120,7 @@ const INPUTS: &[Row<Source>] = &[
     row("dock.present", "bool", &[Present], "1: the station gives its full supply"),
     row("adapter.voltage", "V", &[AdapterVoltage], "from the station; 0 away from it"),
     row("adapter.current", "A", &[AdapterCurrent], "from the station; 0 away from it"),
-    row("battery.voltage", "V", &[BatteryVoltage], "code at the pack; 0 when the pack has cut itself off"),
+    row("battery.voltage", "V", &[BatteryVoltage], "0 when the pack has cut itself off"),
     row("battery.current", "count", &[BatteryCurrent], "size only, no sign. Amperes: code times `battery.current.charge` while the station supplies, else times `battery.current.discharge`"),
     row("battery.temperature", "count", &[BatteryTemperature], "divider with an NTC, equal resistors at 25 °C. r = code / 4096; °C = 1 / (1/298.15 + ln(r / (1 − r)) / `battery.temperature.beta`) − 273.15"),
     row("charger.charging", "bool", &[Charging], "1: current flows into the cells"),
@@ -216,12 +216,15 @@ fn has(robot: &Robot, source: Source) -> bool {
     match source {
         Current(_) => robot.model.wheel_motor.is_some(),
         Gyro(_) | Accel(_) => has_imu(robot),
-        // The code at a pin is known only for a board that is wired here.
-        FloorCode(_) => crate::description::board_wired(robot),
+        // The code at a pin is known only for a board that is wired here, and
+        // for the receivers it has.
+        FloorCode(i) => crate::description::board_wired(robot) && floor::receivers(robot).contains(&Some(i)),
         WallCode => has_wall_sensor(robot),
         Cap => robot.model.lds_cap_trigger.is_some(),
         Bin => robot.has_removable(Removable::DustBin),
-        BatteryVoltage | BatteryCurrent | BatteryTemperature => robot.charging.is_some(),
+        BatteryVoltage => robot.charging.is_some(),
+        // Only the S50's circuit turns these into codes.
+        BatteryCurrent | BatteryTemperature => robot.power_circuit.is_some(),
         IrLevel(_) => has_receivers(robot),
         Pilot | Present | AdapterVoltage | AdapterCurrent | Charging => has_contacts(robot),
         FanTach => robot.motor_feedback.is_some(),
@@ -298,7 +301,7 @@ pub(crate) fn outputs(robot: &Robot, role: Role) -> Vec<Output> {
             let has = match sink {
                 Sink::Lidar => robot.lidar.is_some(),
                 Sink::ChargerGate | Sink::ChargerCurrent => has_contacts(robot),
-                Sink::Led(_) => crate::description::board_wired(robot),
+                Sink::Led(i) => robot.wires.contains_key(&format!("lamp_{i}")),
                 Sink::WheelDuty(_) | Sink::MainBrush | Sink::SideBrush | Sink::Fan => true,
             };
             if has && wired_to(role, Some(sink)) {
@@ -326,7 +329,9 @@ fn at_pin(robot: &Robot, source: Source, view: &Board) -> Option<(f64, f64)> {
         Present => flag(io::DOCK_PRESENT),
         AdapterVoltage => view.adapter_v,
         AdapterCurrent => view.adapter_a,
-        BatteryVoltage => f64::from(view.battery_adc[0]),
+        // The S50's circuit gives a code; any other pack is read in volts.
+        BatteryVoltage if robot.power_circuit.is_some() => f64::from(view.battery_adc[0]),
+        BatteryVoltage => view.battery_v,
         BatteryCurrent => f64::from(view.battery_adc[1]),
         BatteryTemperature => f64::from(view.battery_adc[2]),
         Charging => flag(io::CHARGING),

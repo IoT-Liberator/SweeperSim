@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::robot_classes::roborock_s50::mcu::switch_inputs::unsupported;
 use std::time::Instant;
+
+/// The region without floor beyond a stair edge, which the scene's pit
+/// reproduces: right-hand side of the segment, `TREAD` deep, between the
+/// segment's end normals.
+fn unsupported([ax, ay, bx, by]: [f64; 4], x: f64, y: f64) -> bool {
+    let (u, v) = (bx - ax, by - ay);
+    let dot = (x - ax) * u + (y - ay) * v;
+    let length2 = u * u + v * v;
+    let down = (x - ax) * v - (y - ay) * u;
+    dot >= 0.0 && dot <= length2 && down > 0.0 && down * down <= TREAD * TREAD * length2
+}
 
 /// Tiny xorshift64* generator so tests are deterministic without crates.
 struct Rng(u64);
@@ -484,4 +494,13 @@ fn a_stair_edge_far_longer_than_the_floor_is_cut_over_the_floor_only() {
     let scene = build(w, h, cell, &g, Some([0.0, 1.0, 1e15, 2e14]), o).unwrap();
     assert!(matches!(scene.surface_at(1.0, 1.1), Some((_, Kind::Pit))), "beyond the edge");
     assert!(matches!(scene.surface_at(1.0, 1.5), Some((_, Kind::Floor { .. }))), "on the floor");
+}
+
+#[test]
+fn finite_tread_only() {
+    let line = [2., 4., 2., 3.];
+    assert!(!unsupported(line, 2.1, 3.2));
+    assert!(unsupported(line, 1.9, 3.2));
+    assert!(!unsupported(line, 1.9, 4.1));
+    assert!(!unsupported(line, 1.6, 3.2));
 }

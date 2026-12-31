@@ -244,7 +244,7 @@ mod compliant;
 mod soft_contact;
 
 pub struct Dynamics {
-    pub(crate) furnishings: Vec<crate::physics::soft::Body>,
+    pub(crate) furnishings: Vec<crate::physics::soft::Furnishing>,
     soft_contacts: Vec<compliant::Reaction>,
     pipeline: PhysicsPipeline,
     params: IntegrationParameters,

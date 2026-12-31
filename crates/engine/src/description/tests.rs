@@ -7,10 +7,6 @@ const MJSTG1: &str = include_str!("../../../../robots/mjstg1/robot.sdf");
 const S6_PURE: &str = include_str!("../../../../robots/s6-pure/robot.sdf");
 const CHASSIS_FIXTURES: [&str; 3] = [BUILT_IN, MJSTG1, S6_PURE];
 
-fn args(list: &[&str]) -> Vec<OsString> {
-    list.iter().map(OsString::from).collect()
-}
-
 fn sdf(name: &str) -> String {
     format!("{}/../../robots/{name}", env!("CARGO_MANIFEST_DIR"))
 }
@@ -49,7 +45,7 @@ fn built_in_ids_are_the_sdf_model_names_in_any_spelling() {
 fn all_embedded_models_parse_through_the_resolver() {
     assert_eq!(BUILT_INS.len(), sweepersim_robot_catalog::ROBOTS.len());
     for (id, _) in BUILT_INS {
-        assert_eq!(resolve(&args(&["s50", "--robot", id]), None).unwrap().id(), id);
+        assert_eq!(resolve_value(id).unwrap().id(), id);
     }
 }
 
@@ -74,6 +70,7 @@ fn a_path_that_looks_like_an_id_is_a_file_first() {
     assert_eq!(resolve_value(path).unwrap().id(), "xiaomi_mijia_g1_mjstg1");
     // Without separator or suffix, ids come first even if a file would match.
     assert_eq!(resolve_value("roborock_s50").unwrap().source, "builtin:roborock_s50");
+    assert_eq!(resolve_value("builtin:roborock_s50").unwrap().source, "builtin:roborock_s50");
     // A path-like value naming no file is not an id either.
     assert!(resolve_value("roborock_s50.sdf").unwrap_err().to_string().contains("not an existing file"));
     let _ = std::fs::remove_dir_all(dir);
@@ -104,19 +101,6 @@ fn a_broken_file_reports_its_name_and_the_parser_message() {
     std::fs::write(&file, "not xml").unwrap();
     assert!(resolve_value(path).unwrap_err().to_string().starts_with(&format!("robot model {path}: ")));
     let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn the_command_line_wins_over_the_environment() {
-    let env = Some(OsStr::new("xiaomi-mijia-g1-mjstg1"));
-    let id = |a: &[&str], env| resolve(&args(a), env).map(|c| c.id().to_string());
-    assert_eq!(id(&["s50"], None).unwrap(), "roborock_s50");
-    assert_eq!(id(&["s50"], Some(OsStr::new(""))).unwrap(), "roborock_s50");
-    assert_eq!(id(&["s50", "--live"], Some(OsStr::new("roborock-s6-pure"))).unwrap(), "roborock_s6_pure");
-    assert_eq!(id(&["s50", "--robot", "switchbot-k10-plus"], None).unwrap(), "switchbot_k10_plus");
-    assert!(id(&["s50", "--robot", "nonsense"], env).is_err());
-    assert!(id(&["s50", "--robot"], env).unwrap_err().to_string().contains("needs a value"));
-    assert!(id(&["s50"], Some(OsStr::new("nonsense"))).is_err());
 }
 
 #[test]
@@ -657,7 +641,7 @@ fn a_slot_name_cannot_take_the_engines_signals() {
         let renamed = renamed.replace("processor=\"mcu\"", &format!("processor=\"{name}\""));
         Robot::parse(&renamed.replace(">mcu:", &format!(">{name}:")))
     };
-    for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"] {
+    for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine", "all"] {
         let error = named(name).err().unwrap_or_else(|| panic!("{name} loads")).to_string();
         assert!(error.to_string().contains("the engine's"), "{name}: {error}");
     }
@@ -707,7 +691,7 @@ fn a_fifth_floor_sensor_or_one_that_is_no_ray_is_refused() {
     let sensor = &BUILT_IN[start..end];
     let mut fifth = BUILT_IN.to_string();
     fifth.insert_str(end, &sensor.replace("cliff_front_left", "cliff_rear"));
-    assert!(Robot::parse(&fifth).unwrap_err().to_string().contains("at most four floor sensors"));
+    assert!(Robot::parse(&fifth).unwrap_err().to_string().contains("at most 4 floor sensors"));
     let other = BUILT_IN.replace(sensor, &sensor.replace(r#"type="lidar""#, r#"type="sonar""#));
     assert!(Robot::parse(&other).unwrap_err().to_string().contains("cliff_front_left is a sonar"));
 }
@@ -769,5 +753,24 @@ fn side_brushes_say_their_blades() {
     for wrong in ["7", "0", "2.5"] {
         let text = BUILT_IN.replace("<sim:blades>3<", &format!("<sim:blades>{wrong}<"));
         assert!(Robot::parse(&text).unwrap_err().to_string().contains("1 to 6 blades"), "{wrong}");
+    }
+}
+
+/// A brush block that lacks a figure or whose place cannot be read is an
+/// error, not a robot without that brush.
+#[test]
+fn an_incomplete_brush_is_refused() {
+    // A robot without motor figures: nothing else reads its brushes.
+    let text = MJSTG1;
+    for (block, tag) in [("main_brush", "rpm"), ("main_brush", "position"), ("side_brushes", "sweep_radius")] {
+        let start = text.find(&format!("<sim:{block}>")).unwrap();
+        let (open, close) = (format!("<sim:{tag}>"), format!("</sim:{tag}>"));
+        let from = start + text[start..].find(&open).unwrap();
+        let to = from + text[from..].find(&close).unwrap() + close.len();
+        for broken in ["", &format!("{open}x{close}")] {
+            let sdf = format!("{}{broken}{}", &text[..from], &text[to..]);
+            let said = Robot::parse(&sdf).err().unwrap_or_else(|| panic!("{block}/{tag} {broken:?} was taken"));
+            assert!(said.to_string().contains(block), "{said}");
+        }
     }
 }

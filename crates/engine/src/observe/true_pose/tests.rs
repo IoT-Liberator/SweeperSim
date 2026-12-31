@@ -115,10 +115,19 @@ fn a_newer_run_takes_the_slot_and_an_older_one_stops_publishing() {
     assert_eq!(latest(), None, "the older run published after a newer one began");
     b.publish(&frame(3.0));
     assert_eq!(latest().unwrap().pose[0], 3.0);
-    let mut c = b.restarted();
-    c.publish(&frame(4.0));
-    let t = latest().unwrap();
-    assert_eq!((t.epoch, t.sequence), (1, 2));
     Writer::idle().publish(&frame(5.0));
-    assert_eq!(latest().unwrap().pose[0], 4.0);
+    assert_eq!(latest().unwrap().pose[0], 3.0);
+}
+
+#[test]
+fn a_new_run_hides_old_truth_even_where_it_could_not_empty_the_slot() {
+    let frame = Frame { ticks: 1, pose: [1.0, 0.0, 0.0], z: 0.0, roll: 0.0, pitch: 0.0, floor_z: 0.0, scanner: None };
+    let slot = Arc::new(Slot::new());
+    Writer::begin(slot.clone()).publish(&frame);
+    assert!(slot.read().is_some());
+    // A writer is inside the slot while the next run begins.
+    slot.seq.fetch_add(1, Ordering::Relaxed);
+    let _next = Writer::begin(slot.clone());
+    slot.seq.fetch_add(1, Ordering::Relaxed);
+    assert_eq!(slot.read(), None);
 }

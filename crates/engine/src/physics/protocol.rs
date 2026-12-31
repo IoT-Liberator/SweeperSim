@@ -38,13 +38,13 @@ pub struct Event {
 }
 
 /// What one step produces for the MCU. Only this module's tests read it:
-/// the binary takes the events from `Reply::Step`.
+/// the engine takes the events from `Reply::Step`.
 #[cfg(test)]
 #[derive(Debug, Default)]
 pub struct Stimuli {
     /// Input changes inside the span that the step integrated, ordered by
-    /// tick; changes at the same tick keep the order encoders, bumper,
-    /// floor sensors, wall sensor, dock.
+    /// tick; changes at the same tick keep the order encoders, bumper, wheel
+    /// drop and scanner cap, floor sensors, wall sensor, dock.
     pub events: Vec<Event>,
 }
 
@@ -94,7 +94,7 @@ impl Body {
     }
 }
 
-/// Full snapshot for JSON serialisation on the MCU thread, at the latest
+/// Full snapshot for the MCU thread, rays included, at the latest
 /// instant the worker has been told about.
 #[derive(Debug, Default)]
 pub struct Snapshot {
@@ -142,15 +142,13 @@ pub enum Request {
     /// Enable recording from the first boundary, independent of UI readers.
     Record,
     /// Integrate the span `[now, now + SPAN)` with the duties read at `now`
-    /// and return its input changes. `illuminated` says whether the floor
-    /// sensors' emitters are on at `now`, `brushes` whether the main and the
-    /// side brush motor and `fan` the fan's are driven then.
+    /// and return its input changes. `brushes` says whether the main and the
+    /// side brush motor and `fan` whether the fan's are driven at `now`.
     Step {
         /// None where no supply is modelled: the duties alone drive the wheels.
         supply_v: Option<f64>,
         now: u64,
         duty: [f64; 2],
-        illuminated: bool,
         brushes: [bool; 2],
         fan: bool,
     },
@@ -172,12 +170,12 @@ pub enum Request {
     /// worker: when a physics boundary falls at `now` (the first call, or
     /// `now` is the end of the current span: the rule and the assertion of
     /// [`Request::Step`]) the span from `now` is integrated with `duty` and
-    /// `illuminated` and `brushes`, which are ignored otherwise; `fan` holds
+    /// `brushes`, which are ignored otherwise; `fan` holds
     /// from this tick's sample on, at a boundary or not; the LiDAR is advanced
     /// through `now`; then the reply is built from the state at `now`: the
     /// rays acquired since the last `Tick` or `Observe`, an IMU sample of
     /// the current span when `imu` is set, and the snapshot fields without
-    /// the LiDAR JSON. It leaves the worker exactly where `Step`,
+    /// the copies of the rays. It leaves the worker exactly where `Step`,
     /// `Observe`, `Imu` and `Snapshot` would, in that order. A caller on a
     /// grid that does not hit every boundary (1 ms against 2.5 ms) sends
     /// the `Tick` at the boundary instant itself.
@@ -187,13 +185,12 @@ pub enum Request {
     Tick {
         now: u64,
         duty: [f64; 2],
-        illuminated: bool,
         brushes: [bool; 2],
         fan: bool,
         imu: bool,
     },
     /// Motor supply for the electrical drive model from the next `Tick` on;
-    /// none is the mechanical input of native ABI v1.
+    /// with none the duties alone drive the wheels.
     Supply(Option<f64>),
     /// Take what the steps since the last one hold for the board model.
     TakeBoard,
@@ -227,17 +224,15 @@ pub enum Request {
     /// told, as events at the given tick (after the scene changed, or when
     /// the board restarted).
     ContactUpdate(u64),
-    /// Return a full snapshot for JSON.
+    /// Return a full snapshot.
     // Sent only by this module's tests; the engine takes its snapshots with
     // `LidarFlushSnapshot` and `Tick`.
     #[cfg(test)]
     Snapshot,
-    /// Reset worker state. `keep` keeps the robot where it is and as it
-    /// moves, with the span schedule, for a board that restarted; the
-    /// events not yet applied are dropped and every input is reported
-    /// again. Otherwise the robot starts afresh at the origin.
-    Reset {
-        keep: bool,
+    /// The board restarted: the robot stays where it is and as it moves, with
+    /// the span schedule; the events not yet applied are dropped and every
+    /// input is reported again.
+    BoardRestarted {
         edge: Option<[f64; 4]>,
     },
     /// Terminate the worker.

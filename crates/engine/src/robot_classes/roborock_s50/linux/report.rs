@@ -63,6 +63,8 @@ pub(crate) enum Report {
     MapRead(Box<super::MapRead>),
     /// What a chip says about itself.
     Notice(String),
+    /// The motion processor's chip says something about itself.
+    McuNotice(String),
     ScannerTotals { sent: u64, skipped: u64, rays: u64 },
     ExploreOk,
     ExploreUnresolved(Option<String>),
@@ -130,6 +132,8 @@ pub(crate) struct MapFile {
     pub found: Option<(usize, u32, u64)>,
     /// Where its pages were found.
     pub source: String,
+    /// The copy written to the dump directory, when the run dumps its maps.
+    pub dumped: Option<std::path::PathBuf>,
 }
 
 pub(crate) struct LinkTotals {

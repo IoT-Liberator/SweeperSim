@@ -3,7 +3,8 @@
 //! owner that advances virtual time in 1 ms ticks.
 
 use sweepersim_error::Error;
-use super::handle::{stop_report, Handle, HandleParts};
+use super::handle::{Handle, HandleParts};
+use super::shared::stop_report;
 use super::session_loop::{RobotPlan, Scheduled};
 use super::*;
 use crate::{
@@ -905,4 +906,26 @@ fn each_kind_of_session_says_which_controls_it_has() {
     let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
     run.slots = [(SlotId("linux".into()), flash)].into();
     assert_eq!(super::images_for(&run, &k10()).controls(), both);
+}
+
+/// A library run is offered the keys and the cap switch its robot has.
+#[test]
+fn a_library_run_offers_the_robot_s_own_buttons() {
+    let of = |id: &str| native_capabilities(Some(id)).unwrap();
+    let g1 = of("xiaomi_mijia_g1_mjstg1");
+    assert!(!g1.buttons.contains("cap"));
+    for robot in [g1, of("roborock_s50")] {
+        let keys: Vec<_> = robot.channels.iter().filter_map(|c| c.id.0.strip_prefix("panel.key.")).collect();
+        assert!(keys.iter().all(|key| robot.buttons.contains(*key)), "{keys:?} {:?}", robot.buttons);
+    }
+    assert!(of("roborock_s50").buttons.contains("cap"));
+}
+
+#[test]
+fn a_fraction_of_a_millisecond_is_refused_not_rounded() {
+    let mut asked = config(None);
+    for (ns, taken) in [(MS, Some(1)), (MS + MS / 2, None), (MS / 2, None)] {
+        asked.recording.signal_interval = Some(VirtualDuration(ns));
+        assert_eq!(super::sample_ms(&asked).ok(), taken, "{ns} ns");
+    }
 }
