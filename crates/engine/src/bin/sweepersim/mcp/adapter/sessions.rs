@@ -170,9 +170,16 @@ impl Adapter {
             live.last_stop = stop;
         }
         let advanced = (live.record.t_ns - from) / 1_000_000;
-        live.journal.push(json!({"op":"run","ms":advanced}));
+        Self::journal_run(live, advanced);
         live.last_wall = live.started.take().map(|began| (wall_ms(began), advanced));
         outcome.map(drop)
+    }
+
+    /// Note a run of `ms` that ran. A replay of one that crashed runs one more:
+    /// the step that failed, which moved no time on.
+    pub(super) fn journal_run(live: &mut Live, ms: u64) {
+        let ms = ms + u64::from(live.record.crash.is_some());
+        live.journal.push(json!({"op":"run","ms":ms}));
     }
 
     pub(super) fn live(&mut self, args: &Value) -> Answer<&mut Live> {

@@ -16,7 +16,7 @@ use std::{
         Arc, Mutex,
     },
 };
-use sweepersim_engine::host::{robot_facts, robot_model, RobotFacts};
+use sweepersim_engine::host::{robot_facts, robot_model, scene_station, RobotFacts};
 
 /// What is compared of one run.
 #[derive(Clone, Debug, PartialEq)]
@@ -177,8 +177,9 @@ fn shared(spec: &RunSpec) -> Result<(), Error> {
 }
 
 /// Where the runs start: a robot that begins on its station is seated there.
-fn start_of(spec: &RunSpec, scene: &Scene, robot: &RobotFacts) -> Result<[f64; 3], Error> {
-    Ok(spec.start.or(robot.seated_start(scene.station_at())?).unwrap_or(scene.start))
+fn start_of(spec: &RunSpec, file: &Path, scene: &Scene, robot: &RobotFacts) -> Result<[f64; 3], Error> {
+    let station = scene_station(file).map_err(|e| Error::refused(e.to_string()).caused_by(e))?;
+    Ok(spec.start.or(robot.seated_start(station.map(|(_, at)| at))?).unwrap_or(scene.start))
 }
 
 /// One run in a process of its own, as `sweepersim run` does it.
@@ -218,7 +219,7 @@ fn repeat(args: &[String]) -> Result<Exit, Error> {
         None => robot_model(None)?.id,
     };
     let robot = robot_facts(&value)?;
-    let start = start_of(&spec, &scene, &robot)?;
+    let start = start_of(&spec, &path, &scene, &robot)?;
     let read = |name: String, file: &Path| -> Result<(String, Figures), Error> {
         let text = std::fs::read_to_string(file).context(file.display())?;
         let figures = figures(&text, scene.clone(), &robot, start).context(file.display())?;
@@ -352,11 +353,13 @@ mod tests {
 
     #[test]
     fn runs_of_a_robot_that_starts_docked_are_measured_from_its_seat() {
-        let scene = Scene::from_file(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes/bathroom/bathroom.json"))).unwrap();
+        let file = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes/default/house.json"));
+        let scene = Scene::from_file(file).unwrap();
         let robot = robot_facts("switchbot_k10_plus").unwrap();
-        let seat = robot.seated_start(scene.station_at()).unwrap().unwrap();
-        assert_eq!(start_of(&RunSpec::default(), &scene, &robot).unwrap(), seat);
-        assert_ne!(seat, scene.start);
+        let start = start_of(&RunSpec::default(), file, &scene, &robot).unwrap();
+        // Backed onto the house's station, not where a robot without one waits.
+        assert_eq!(Some(start), robot.seated_start(scene.dock).unwrap());
+        assert_ne!(start, scene.start);
     }
 
     #[test]

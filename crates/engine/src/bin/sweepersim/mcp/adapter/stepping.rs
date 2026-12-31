@@ -18,7 +18,7 @@ impl Adapter {
         let done = self.exchange(json!({"op":"run","ms":ms,"until":until}), tick);
         let live = self.current.as_mut().expect("still open");
         let advanced = (live.record.t_ns - from) / 1_000_000;
-        live.journal.push(json!({"op":"run","ms":advanced}));
+        Self::journal_run(live, advanced);
         let done = done?;
         live.last_stop = stop_of(&done, &until);
         Ok(done)
