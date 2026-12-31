@@ -90,7 +90,6 @@ const SET_ONE_REG: c_ulong = iow::<OneReg>(0xac);
 const ARM_VCPU_INIT: c_ulong = iow::<VcpuInit>(0xae);
 const ARM_PREFERRED_TARGET: c_ulong = ior::<VcpuInit>(0xaf);
 
-const CAP_ARM_EL1_32BIT: c_ulong = 93;
 const CAP_IMMEDIATE_EXIT: c_ulong = 136;
 const CAP_ARM_USER_IRQ: c_ulong = 144;
 
@@ -178,12 +177,9 @@ fn extension(fd: c_int, capability: c_ulong) -> bool {
     unsafe { ioctl(fd, CHECK_EXTENSION, capability) > 0 }
 }
 
-/// Whether KVM opens, and whether its guests may be AArch32 at EL1.
-pub fn probe() -> (bool, bool) {
-    match open() {
-        Ok(kvm) => (true, extension(kvm.as_raw_fd(), CAP_ARM_EL1_32BIT)),
-        Err(_) => (false, false),
-    }
+/// Whether KVM opens.
+pub fn probe() -> bool {
+    open().is_ok()
 }
 
 /// The signal only has to interrupt `KVM_RUN`.

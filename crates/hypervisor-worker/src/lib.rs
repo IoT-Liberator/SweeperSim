@@ -29,13 +29,13 @@ pub type Native = kvm::Kvm;
 /// What this host's hypervisor offers this process.
 pub fn host() -> sweepersim_cpu::Host {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let (present, el1_32) = (hvf::available(), false);
+    let present = hvf::available();
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    let (present, el1_32) = kvm::probe();
+    let present = kvm::probe();
     #[cfg(not(any(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "linux", target_arch = "aarch64")
     )))]
-    let (present, el1_32) = (false, false);
-    sweepersim_cpu::probe_host(present, el1_32)
+    let present = false;
+    sweepersim_cpu::probe_host(present)
 }

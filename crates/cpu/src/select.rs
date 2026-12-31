@@ -50,8 +50,6 @@ pub struct Host {
     pub kind: HostKind,
     /// The hypervisor is present and this process may use it.
     pub hypervisor: bool,
-    /// Its guests may run AArch32 at EL1.
-    pub el1_32: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +84,11 @@ fn virtualised(guest: Guest, host: Host) -> Result<Selected, Error> {
             ))
         }
         HostKind::MacAarch64 => Selected::Hvf,
+        HostKind::LinuxAarch64 if guest == Guest::Aarch32 => {
+            return Err(Error::unsupported(
+                "no 32-bit vCPU is made on KVM: a 32-bit ARM guest can only be emulated",
+            ))
+        }
         HostKind::LinuxAarch64 => Selected::Kvm,
     };
     if !host.hypervisor {
@@ -96,11 +99,6 @@ fn virtualised(guest: Guest, host: Host) -> Result<Selected, Error> {
             }
             _ => "/dev/kvm cannot be opened",
         }));
-    }
-    if guest == Guest::Aarch32 && !host.el1_32 {
-        return Err(Error::unsupported(
-            "this host's cores have no AArch32 at EL1",
-        ));
     }
     Ok(kind)
 }
@@ -126,9 +124,9 @@ pub fn select(choice: Choice, guest: Guest, host: Host) -> Result<Selected, Erro
     }
 }
 
-/// This host, as built. `hypervisor` and `el1_32` come from the backend's own
-/// probe, which needs its system library.
-pub fn probe_host(hypervisor: bool, el1_32: bool) -> Host {
+/// This host, as built. `hypervisor` comes from the backend's own probe, which
+/// needs its system library.
+pub fn probe_host(hypervisor: bool) -> Host {
     let kind = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         HostKind::MacAarch64
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
@@ -138,23 +136,15 @@ pub fn probe_host(hypervisor: bool, el1_32: bool) -> Host {
     } else {
         HostKind::Other
     };
-    Host {
-        kind,
-        hypervisor,
-        el1_32,
-    }
+    Host { kind, hypervisor }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn host(kind: HostKind, hypervisor: bool, el1_32: bool) -> Host {
-        Host {
-            kind,
-            hypervisor,
-            el1_32,
-        }
+    fn host(kind: HostKind, hypervisor: bool) -> Host {
+        Host { kind, hypervisor }
     }
 
     #[test]
@@ -162,11 +152,10 @@ mod tests {
         use Choice::*;
         use Guest::*;
         use HostKind::*;
-        let mac = host(MacAarch64, true, false);
-        let a72 = host(LinuxAarch64, true, true);
-        let no32 = host(LinuxAarch64, true, false);
-        let x86 = host(Other, false, false);
-        for h in [mac, a72, no32, x86] {
+        let mac = host(MacAarch64, true);
+        let linux = host(LinuxAarch64, true);
+        let x86 = host(Other, false);
+        for h in [mac, linux, x86] {
             assert_eq!(select(Auto, CortexM, h).unwrap(), Selected::Emulation);
             assert!(select(Virtualize, CortexM, h).is_err());
         }
@@ -180,13 +169,13 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("built for arm only"));
-        assert_eq!(select(Auto, Aarch32, a72).unwrap(), Selected::Kvm);
-        assert_eq!(select(Emulate, Aarch32, a72).unwrap(), Selected::Emulation);
-        assert_eq!(select(Auto, Aarch32, no32).unwrap(), Selected::Emulation);
-        assert!(select(Virtualize, Aarch32, no32)
+        // The KVM worker makes 64-bit vCPUs only, whatever the cores can do.
+        assert_eq!(select(Auto, Aarch32, linux).unwrap(), Selected::Emulation);
+        assert_eq!(select(Emulate, Aarch32, linux).unwrap(), Selected::Emulation);
+        assert!(select(Virtualize, Aarch32, linux)
             .unwrap_err()
             .to_string()
-            .contains("AArch32 at EL1"));
+            .contains("no 32-bit vCPU"));
         assert_eq!(select(Auto, Aarch32, x86).unwrap(), Selected::Emulation);
         assert!(select(Auto, Aarch64, x86)
             .unwrap_err()
@@ -199,7 +188,7 @@ mod tests {
         let why = select(
             Choice::Virtualize,
             Guest::Aarch64,
-            host(HostKind::MacAarch64, false, false),
+            host(HostKind::MacAarch64, false),
         )
         .unwrap_err();
         assert!(why.to_string().contains("com.apple.security.hypervisor"));

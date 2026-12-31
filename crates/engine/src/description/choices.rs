@@ -81,7 +81,7 @@ pub(crate) const LIBRARIES_TELL_THE_MAP: bool = true;
 /// permission to do so is found out when the guest starts.
 pub(crate) fn virtualises_arm64() -> bool {
     use sweepersim_cpu::{probe_host, select, Choice, Guest};
-    select(Choice::Virtualize, Guest::Aarch64, probe_host(true, false)).is_ok()
+    select(Choice::Virtualize, Guest::Aarch64, probe_host(true)).is_ok()
 }
 
 fn known(chip: &str) -> Option<Chip> {
