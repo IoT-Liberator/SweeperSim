@@ -691,7 +691,7 @@ fn a_fifth_floor_sensor_or_one_that_is_no_ray_is_refused() {
     let sensor = &BUILT_IN[start..end];
     let mut fifth = BUILT_IN.to_string();
     fifth.insert_str(end, &sensor.replace("cliff_front_left", "cliff_rear"));
-    assert!(Robot::parse(&fifth).unwrap_err().to_string().contains("at most four floor sensors"));
+    assert!(Robot::parse(&fifth).unwrap_err().to_string().contains("at most 4 floor sensors"));
     let other = BUILT_IN.replace(sensor, &sensor.replace(r#"type="lidar""#, r#"type="sonar""#));
     assert!(Robot::parse(&other).unwrap_err().to_string().contains("cliff_front_left is a sonar"));
 }
@@ -760,8 +760,9 @@ fn side_brushes_say_their_blades() {
 /// error, not a robot without that brush.
 #[test]
 fn an_incomplete_brush_is_refused() {
-    let text = include_str!("../../../../robots/s50/robot.sdf");
-    for (block, tag) in [("main_brush", "rpm"), ("side_brush", "sweep_radius"), ("side_brush", "position")] {
+    // A robot without motor figures: nothing else reads its brushes.
+    let text = MJSTG1;
+    for (block, tag) in [("main_brush", "rpm"), ("main_brush", "position"), ("side_brushes", "sweep_radius")] {
         let start = text.find(&format!("<sim:{block}>")).unwrap();
         let (open, close) = (format!("<sim:{tag}>"), format!("</sim:{tag}>"));
         let from = start + text[start..].find(&open).unwrap();
