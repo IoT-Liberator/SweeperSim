@@ -80,7 +80,7 @@ const R16_IMAGES: &[ImageForm] = &[
     },
 ];
 
-/// The mapping program of the RK3308's board has its map read from memory.
+/// The RK3308's board has the robot's map read from memory.
 const RK3308_IMAGES: &[ImageForm] = &[ImageForm {
     files: &["flash_image"],
     warning: Some(Message::ImageChanges),

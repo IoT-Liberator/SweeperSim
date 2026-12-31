@@ -53,7 +53,7 @@ pub(super) fn bootargs(robot: &Robot, slot: &str) -> Result<String, Error> {
 
 pub(super) struct Running {
     machine: SwitchbotK10Plus,
-    /// The mapping program's grid, for an app that asks for it.
+    /// The robot's own grid, for an app that asks for it.
     map: map::Reading,
     /// The processor's slot, as the description calls it.
     slot: String,
