@@ -159,7 +159,7 @@ The K10+'s `radio_link`, the port to its radio processor, may be left out. A des
 | `4052` or `sgm48752`, analog switch | pin of the converter, two for one with two outputs | `select`: two pins, bit 0 first; `supply_switch`: the pin of the switch in front of the adapter's supply; `wall_input`: the input of the wall receiver; `pack_divider`: volts of the pack for each volt at its input |
 | `icm43600`, inertial sensor | I²C bus, address | `int`: the interrupt pin |
 | `hym8563`, real-time clock | I²C bus, address | `int`: the interrupt pin; `set`: what it shows at power-on, as `2026-01-01T12:00:00` |
-| `camsense_x2`, scanner | serial port | `supply`: the pin of its supply; `zero`: the bearing of its angle zero, degrees clockwise from forward |
+| `camsense_x2`, scanner | serial port | `supply`: the pin of its supply. Its angle zero is `sim:phase_deg` of the `lds` sensor |
 | `reflective`, floor sensor, named after its `sensor` | pin of the converter | `emitter`: the pin of its lamp; `active`: the level of that pin that lights the lamp, `high` unless said; `floor`, `dark`: volts over floor and over nothing |
 | `qmc`, compass | two-wire bus, address | `supply`: the regulator output that powers it; the rest of the part is in the `sim:qmc` of the sensor of the same name |
 | `axp22x`, power controller | none | one `register=value` for each register the boot loader has set |

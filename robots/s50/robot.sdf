@@ -398,8 +398,9 @@
           <sim:near_counts>3415</sim:near_counts> <!-- hit nearer than 5 mm: the 5 mm knot -->
         </sim:adc_response>
       </sensor>
-      <!-- QMC on TWI1, common DLDO3 supply. The addresses and trim
-           come from a single S50 [measured]. The positions are estimates,
+      <!-- QMC on TWI1, common DLDO3 supply. The addresses come from a
+           single S50 [measured]. The factory trim is each chip's own: none
+           here, one robot's in units/. The positions are estimates,
            the axis orientation is unmeasured and assumed to be that of the
            chassis. The independent seeds are parameters of the simulation.
            The analogue parameters are not measured on this robot.
@@ -411,7 +412,7 @@
       <sensor name="compass_right" type="magnetometer">
         <pose>0.120 -0.085 0.015 0 0 0</pose>
         <sim:qmc>
-          <sim:trim measured="true">0 1 0</sim:trim>
+          <sim:trim measured="false">0 0 0</sim:trim>
           <sim:characteristics measured="false">
             <sim:noise_rms_ut>0.2 0.2 2</sim:noise_rms_ut>
             <sim:offset_limit_ut>1</sim:offset_limit_ut>
@@ -427,7 +428,7 @@
       <sensor name="compass_left" type="magnetometer">
         <pose>0.120 0.085 0.015 0 0 0</pose>
         <sim:qmc>
-          <sim:trim measured="true">0 -3 15</sim:trim>
+          <sim:trim measured="false">0 0 0</sim:trim>
           <sim:characteristics measured="false">
             <sim:noise_rms_ut>0.2 0.2 2</sim:noise_rms_ut>
             <sim:offset_limit_ut>1</sim:offset_limit_ut>

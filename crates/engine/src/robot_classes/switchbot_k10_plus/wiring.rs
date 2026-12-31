@@ -61,9 +61,6 @@ pub(crate) struct Wiring {
     pub imu_latency: Point,
     pub scanner_power: Level,
     pub scanner_ranges: Point,
-    /// The bearing of the scanner's angle zero, degrees clockwise from
-    /// forward.
-    pub scanner_zero: f64,
     pub console: Point,
     /// The port to the radio processor, if the description wires it.
     pub radio_link: Option<Point>,
@@ -188,7 +185,6 @@ impl Wiring {
             imu_latency: point_of("imu.latency")?,
             scanner_power: level(&mut wires, "scanner_power")?,
             scanner_ranges: point_of("scanner.ranges")?,
-            scanner_zero: number("scanner", "zero")?,
             console: wires.point("service_console", PointKind::Serial)?,
             radio_link: robot
                 .wires

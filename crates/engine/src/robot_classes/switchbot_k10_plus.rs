@@ -145,7 +145,6 @@ pub(crate) struct SwitchbotK10Plus {
     ranges_changed: bool,
     /// The bearing of bin 0 of the body's scanner, degrees clockwise from
     /// forward.
-    phase_deg: f64,
     /// The scanner's turns a minute while it is supplied.
     rpm: f64,
     next_scan: u64,
@@ -293,7 +292,6 @@ impl SwitchbotK10Plus {
             world,
             ranges: vec![0.0; bins],
             ranges_changed: true,
-            phase_deg: scanner.phase.to_degrees(),
             rpm: scanner.hz * 60.0,
             next_scan: 0,
             head_start: None,
@@ -513,13 +511,11 @@ impl SwitchbotK10Plus {
         .asserted(self.wiring.scanner_power);
         let rate = self.rpm;
         let bins = self.ranges.len();
-        let step = 360.0 / bins as f64;
-        // The module counts from its angle zero as it is supplied.
+        // The module counts from its angle zero, sample 0, as it is supplied.
         self.head_start = supplied.then(|| {
             self.head_start.unwrap_or_else(|| {
-                let zero = (self.wiring.scanner_zero - self.phase_deg) / step;
                 let lead = rate / 60.0 * bins as f64 * SCAN_LEAD as f64 / tick::PER_SECOND as f64;
-                (now, (zero + lead).round().rem_euclid(bins as f64) as u64)
+                (now, lead.round().rem_euclid(bins as f64) as u64)
             })
         });
         let rpm = if supplied { rate } else { 0.0 };
@@ -546,9 +542,8 @@ impl SwitchbotK10Plus {
             self.readouts.posted.scan(&rays);
         }
         for ray in rays {
-            // The beam's bearing, clockwise from forward, is the bin's.
-            let degrees = self.phase_deg + ray.bin as f64 * step - self.wiring.scanner_zero;
-            let at = (degrees.rem_euclid(360.0) / step).round() as usize % bins;
+            // A sample is one of the module's own angles, in order.
+            let at = ray.bin as usize % bins;
             let millimetres = if ray.blocked {
                 0.0
             } else {

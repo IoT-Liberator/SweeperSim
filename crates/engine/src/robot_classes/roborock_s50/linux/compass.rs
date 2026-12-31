@@ -185,7 +185,7 @@ mod tests {
         );
         assert_eq!(wired[0].part.min_mv, 2400);
         assert_eq!(wired[1].part.noise_rms_ut, [0.2, 0.2, 2.0]);
-        assert_eq!([wired[0].trim, wired[1].trim], [[0, 1, 0], [0, -3, 15]]);
+        assert_eq!([wired[0].trim, wired[1].trim], [[0; 3]; 2]);
         assert_ne!(wired[0].seed, wired[1].seed);
         for (rpy, expected) in [
             ([0.0, 0.0, FRAC_PI_2], [20.0, -10.0, -40.0]),
