@@ -31,13 +31,13 @@ Drag to move the house, scroll or pinch to zoom, and use the two arrows above it
 
 Press **B · Dock / Home**. The robot drives back, sits down on its station and charges.
 
-![The robot on its station](images/guide/station.webp)
+![The robot back on its station under a small table, seen from above, with the path it drove](images/guide/station.webp)
 
 ## 4. Look inside
 
 Four screens show the same run. Change them at the top, or with **⌘1** to **⌘4** (**Ctrl+1** to **Ctrl+4** on Windows and Linux).
 
-- **MCU Focus** shows the small processor that drives the motors and reads the sensors, with what goes over its wires. Only a robot that has one has this screen: the S50 does, the K10+ does not.
+- **MCU Focus** shows the small processor that drives the motors and reads the sensors, with what goes over its wires. The demo firmware does not use the serial and SPI buses, so they read "Not simulated". Only a robot that has one has this screen: the S50 does, the K10+ does not.
 
   ![The S50's microcontroller with its motors, sensors and buses](images/guide/mcu-focus.webp)
 
