@@ -21,7 +21,7 @@ pub const DRIVE_TURNING: f64 = 0.001;
 pub const BODY_TURNING: f64 = std::f64::consts::PI / 6.0;
 
 /// Actuator activity that shakes the chassis: the drive wheels, the brushes
-/// and the fan. [`Activity::any`] combines them.
+/// and the fan.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Activity {
     pub drive: bool,
@@ -43,6 +43,7 @@ impl Activity {
         }
     }
 
+    #[cfg(test)]
     pub fn any(self) -> bool {
         self.drive || self.brush || self.fan
     }
