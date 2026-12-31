@@ -7,23 +7,22 @@ struct LayerChips: View {
   let run: RobotRun
 
   var body: some View {
-    let toggles = LayerToggles(ui: ui, run: run)
     let groups = SceneLayerKind.groups.indices
     GlassEffectContainer(spacing: 6) {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 6) {
-          ForEach(groups, id: \.self) { toggles.group($0) }
+          ForEach(groups, id: \.self) { LayerToggles(ui: ui, run: run, groups: $0..<$0 + 1) }
         }
         .toggleStyle(ChipToggleStyle()).fixedSize()
         .padding(4).glassEffect(.regular, in: Capsule())
         VStack(alignment: .leading, spacing: 6) {
           ForEach(groups, id: \.self) { group in
-            HStack(spacing: 6) { toggles.group(group) }
+            HStack(spacing: 6) { LayerToggles(ui: ui, run: run, groups: group..<group + 1) }
               .padding(4).glassEffect(.regular, in: Capsule())
           }
         }
         .toggleStyle(ChipToggleStyle()).fixedSize()
-        Menu(L.layerGroup) { toggles }
+        Menu(L.layerGroup) { LayerToggles(ui: ui, run: run) }
           .menuStyle(.borderlessButton).fixedSize()
           .padding(.horizontal, 10).frame(minHeight: 32).glassEffect(.regular, in: Capsule())
       }
@@ -34,15 +33,18 @@ struct LayerChips: View {
 }
 
 /// The scene's layers, as the chips over the scene and the menus offer them.
+/// Always put on screen as a view: toggles taken from a function of one that is
+/// not itself on screen keep showing their first state.
 struct LayerToggles: View {
   @ObservedObject var ui: RobotUI
   let run: RobotRun
+  var groups = SceneLayerKind.groups.indices
 
   var body: some View {
-    ForEach(SceneLayerKind.groups.indices, id: \.self) { group($0) }
+    ForEach(groups, id: \.self) { group($0) }
   }
 
-  func group(_ index: Int) -> some View {
+  private func group(_ index: Int) -> some View {
     ForEach(SceneLayerKind.groups[index], id: \.self) { toggle($0) }
   }
 
