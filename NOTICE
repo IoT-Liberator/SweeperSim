@@ -6,8 +6,9 @@ LICENCES BY PART
 The application (SwiftUI, GTK4 and WinUI 3 front ends), the engine, the
 example firmware, the robot and dock descriptions, meshes and textures
 (robots/), the default house (scenes/default/),
-the icon, the banner, the documentation and the developer tools are licensed
-under the Apache License 2.0 (see LICENSE), except for the parts below.
+the icon (gui/shared/icons/README.md), the banner, the documentation and the
+developer tools are licensed under the Apache License 2.0 (see LICENSE), except
+for the parts below.
 
 crates/cortexsim-core, CortexSim's MCU emulator, is used under the MIT
 License. It derives from STM32F1-emulator and STM32-emulator by danish9661,
@@ -59,7 +60,7 @@ MODELS, TEXTURES AND FONTS
 The meshes and textures under robots/, and under examples/box-robot/, are this
 project's own work. The files are their source. The lettering in the textures
 was drawn with the macOS system font when they were made, except the K10+
-robot's, which the script that generates that model draws from blocks. No font file,
+robot's, which is drawn from blocks. No font file,
 photograph or picture file of a vendor is included.
 
 Models of robots and stations carry the names of their makers (Roborock, Xiaomi
