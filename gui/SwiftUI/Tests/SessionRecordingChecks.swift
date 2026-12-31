@@ -38,7 +38,8 @@ extension SessionChecks {
     return Set((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
   }
 
-  /// A run that does not open or does not load leaves no recording.
+  /// A run that does not open or does not load leaves no recording. At the
+  /// first start the built-in scene opens instead; later the run shown stays.
   @MainActor static func checkRecordedFailures(runtime: URL) async throws {
     let fm = FileManager.default
     let scratch = fm.temporaryDirectory.appendingPathComponent("failures \(UUID().uuidString)")
@@ -47,13 +48,29 @@ extension SessionChecks {
     let empty = scratch.appendingPathComponent("library")
     try Data("x".utf8).write(to: empty)
     for (name, scene) in [("open", scratch.appendingPathComponent("no house")), ("load", room)] {
-      let before = recordings()
+      let bad = ["robot": "roborock_s50", "scene": scene.path, "whole": empty.path]
+      var before = recordings()
       let run = try await RobotRun.open()
-      run.launch(["robot": "roborock_s50", "scene": scene.path, "whole": empty.path])
+      var shown: URL?
+      run.showsScene = { shown = $0 }
+      run.launch(bad)
+      try await until { (run.virtualSeconds ?? 0) > 0 }
+      precondition(run.running && run.failure != nil && shown != nil, "\(name): \(run.phase)")
+      await finish(run)
+      let built = recordings().subtracting(before)
+      precondition(built.count == 2, "\(name): the built-in run and the one that did not start left \(built)")
+
+      before = recordings()
+      let (kept, log, seconds) = (run.shownRun, run.rawOutputURL, run.virtualSeconds)
+      run.failure = nil
+      run.launch(bad)
       try await until { !run.running }
       precondition(run.phase == L.phaseError && run.failure != nil, run.phase)
+      precondition(
+        run.shownRun == kept && run.rawOutputURL == log && run.virtualSeconds == seconds,
+        "\(name): the run before is gone")
       let files = recordings().subtracting(before)
-      precondition(files.isEmpty && run.rawOutputURL == nil, "\(name): a run that did not start left \(files)")
+      precondition(files.isEmpty, "\(name): a run that did not start left \(files)")
     }
     print("RECORDED_FAILURES_OK")
   }

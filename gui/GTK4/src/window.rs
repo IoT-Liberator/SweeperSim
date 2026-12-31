@@ -59,7 +59,7 @@ pub(super) fn build(
     saver: Option<Arc<Saver>>,
     robot: Option<OpenedFile>,
 ) {
-    let state = Rc::new(RefCell::new(State::new(opts)));
+    let state = Rc::new(RefCell::new(State::new(opts, check.is_some())));
     let win = adw::ApplicationWindow::builder()
         .application(app)
         .title("SweeperSim")
@@ -277,6 +277,10 @@ impl Ui {
                 let mut s = state.borrow_mut();
                 s.poll((now - last).as_secs_f64().min(0.1));
                 last = now;
+                // After the poll: a start clears what was said before.
+                if let Some(why) = self.scenes.failure() {
+                    s.host.problem = why;
+                }
                 if s.host.closed(s.run.as_ref()) {
                     drop(s);
                     awake.hold(&app, &win, false);

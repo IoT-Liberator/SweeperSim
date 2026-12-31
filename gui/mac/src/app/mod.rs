@@ -118,7 +118,9 @@ impl App {
             (Preferences::load(&file), Saver::new(file))
         });
         let applied = Form::or_default(&first(&config, kept.as_ref().map(|kept| &kept.0)));
-        let mut host = SessionHost::new(Settings::default()).without_mesh();
+        let mut host = SessionHost::new(Settings::default())
+            .without_mesh()
+            .with_built_in(Settings::default_scene());
         if let Some((kept, _)) = &kept {
             host.chosen = kept.chosen.clone();
         }
@@ -159,8 +161,8 @@ impl App {
                 self.run = Some(opened.session);
                 self.forget_counted();
             }
-            Some(Err(_)) => self.drop_run(),
-            None => {}
+            // The host says why; the run before stays.
+            Some(Err(_)) | None => {}
         }
         self.host.start_pending(self.run.as_ref());
         // A start clears what was said before: the writer's word comes after.

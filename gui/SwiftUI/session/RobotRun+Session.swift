@@ -48,7 +48,8 @@ extension RobotRun {
   func start(in other: URL? = nil) {
     guard !running else { return }
     guard let scene = other ?? SceneLibrary.shared.current else { return refuse(L.errorNoScene) }
-    begin(["run": scene.path], bench: chosen.bench, records: chosen.power)
+    let next = nextChoice
+    begin(["run": scene.path], bench: next.bench, records: next.power)
   }
 
   /// Start one run of settings of the caller's own, as the checks do
@@ -57,12 +58,17 @@ extension RobotRun {
     begin(["start": settings], bench: bench, records: settings["power"] as? Bool == true)
   }
 
-  /// Returns at once: the session opens off the main thread.
+  /// Returns at once: the session opens off the main thread. The run that is
+  /// shown stays until the new one is there.
   private func begin(_ action: Any, bench: Bool, records: Bool) {
     guard !running else { return }
-    clear()
     do { try handle.act(action) } catch { return refuse(error.localizedDescription) }
-    readRobot()
+    failure = nil
+    if shownRun == 0 {
+      clear()
+      adoptChoice()
+      readRobot()
+    }
     lastStart = (bench, records)
     loading(bench: bench, records: records)
     poll(now: true)
@@ -70,15 +76,15 @@ extension RobotRun {
 
   /// A start that was refused at once.
   private func refuse(_ why: String) {
-    clear()
+    if shownRun == 0 { clear() }
     fail(why)
     linuxConsole.note(why)
   }
 
   /// A start has been asked: until its run is there, it loads.
-  private func loading(bench: Bool, records: Bool) {
+  func loading(bench: Bool, records: Bool) {
     isBenchRun = bench
-    recordsPower = records
+    if shownRun == 0 { recordsPower = records }
     launching = true
     resetting = false
     stopping = false
@@ -120,21 +126,19 @@ extension RobotRun {
   func reset() {
     guard let last = lastStart, !launching else { return }
     if running {
-      // The run is shown until the next one starts to load.
       resetting = true
     } else {
-      clear()
-      readRobot()
-      lastStart = last
+      failure = nil
       loading(bench: last.bench, records: last.records)
     }
     tell("again")
   }
 
-  /// The run that is shown ends for the one that now loads.
+  /// The run that is shown makes way for the one that is now there.
   func startOver() {
     let last = lastStart
     clear()
+    adoptChoice()
     readRobot()
     lastStart = last
     loading(bench: last?.bench == true, records: last?.records == true)

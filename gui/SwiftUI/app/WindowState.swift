@@ -132,6 +132,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     dockHeight = stored > 0 ? stored : Self.defaultDockHeight
     // The scene opens whole and does not chase the robot until asked.
     lens.follow = false
+    run.showsScene = { [weak scenes] url in
+      if scenes?.current != url { scenes?.open(url) }
+    }
     sceneWatch = scenes.$current.dropFirst().removeDuplicates().sink { [weak self] _ in
       // Published before it is set: load once the new scene is in place.
       Task { @MainActor in self?.loadScene() }
@@ -196,25 +199,25 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     }
   }
 
-  private func startRun() {
-    guard run.robot.file != nil else { return launchRun() }
+  private func startRun(in scene: URL? = nil) {
+    guard run.nextRobotFile != nil else { return launchRun(in: scene) }
     guard !rereading else { return }
     rereading = true
     Task {
       await run.rereadOwnRobot()
       rereading = false
-      launchRun()
+      launchRun(in: scene)
     }
   }
 
-  private func launchRun() {
-    run.start()
+  private func launchRun(in scene: URL?) {
+    run.start(in: scene)
     if run.running {
       used = true
       UserDefaults.standard.set(true, forKey: FirstRun.key)
     }
     // The bench has nothing else to show than the MCU.
-    if run.isBench && run.running { screen = .mcuFocus }
+    if run.lastStart?.bench == true && run.running { screen = .mcuFocus }
   }
 
   /// A file dropped on the window or handed to the app: a scene is opened as
@@ -261,9 +264,10 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
       while run.running {
         do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
       }
-      if let scene { scenes.open(scene) }
+      // With a run shown, the other scene is shown once it has started.
+      if let scene, !run.hasRun { scenes.open(scene) }
       run.takeChoice()
-      startRun()
+      startRun(in: scene)
     }
   }
   func stop() { run.stop() }

@@ -95,6 +95,11 @@ impl Scenes {
     }
 
     /// A session has started: remember its scene if it came from a file.
+    /// Why what was to be remembered could not be written; once.
+    pub(crate) fn failure(&self) -> Option<String> {
+        self.saver.as_ref().and_then(|saver| saver.failure())
+    }
+
     pub(crate) fn opened(&self) {
         // What the settings applied for this session.
         let chosen = self.state.borrow().host.chosen.clone();
