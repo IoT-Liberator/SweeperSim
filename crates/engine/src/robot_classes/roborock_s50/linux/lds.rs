@@ -160,3 +160,6 @@ impl Scene {
         rays
     }
 }
+
+#[cfg(test)]
+mod tests;
