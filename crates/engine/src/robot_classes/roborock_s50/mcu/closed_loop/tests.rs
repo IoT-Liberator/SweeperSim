@@ -253,7 +253,7 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
         while bench.ticks < end {
             bench.advance_motion(true);
             if bench.ticks % (4 * physics::SPAN) == 0 {
-                let (g, a) = bench.world.imu().unwrap().0;
+                let (g, a) = bench.world.imu().unwrap().raw;
                 bench.chip.with_imu("imu", |imu| imu.load(g, a));
             }
             if let Some(slot) = slot {

@@ -5,7 +5,7 @@
 use sweepersim_error::{Context, Error};
 use crate::{
     processor::allwinner_r16::AP_CLOCK,
-    physics::{TickReply, SPAN},
+    physics::{ImuSample, TickReply, SPAN},
     sensors::lidar,
     tick,
     world::{Timed, World},
@@ -358,7 +358,7 @@ impl Engine {
             }
         }
         if let Some(record) = &mut self.recorder {
-            if let Some(((gyro, accel), _, _)) = reply.imu {
+            if let Some(ImuSample { raw: (gyro, accel), .. }) = reply.imu {
                 record.imu(now, gyro, accel);
             }
             if let Some(s) = &reply.captured {
@@ -374,7 +374,7 @@ impl Engine {
         sensors.wheels = reply.wheels;
         sensors.bumper = reply.bumper.into();
         sensors.cliff = reply.cliff.into();
-        if let Some(((gyro_raw, accel_raw), accel, gyro)) = reply.imu {
+        if let Some(ImuSample { raw: (gyro_raw, accel_raw), accel, gyro }) = reply.imu {
             sensors.accel = accel;
             sensors.gyro = gyro;
             sensors.raw_gyro = gyro_raw;

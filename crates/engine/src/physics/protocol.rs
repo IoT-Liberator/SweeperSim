@@ -250,8 +250,8 @@ pub struct TickReply {
     /// Input changes of the step taken in this tick; empty when none was.
     #[cfg(test)]
     pub stimuli: Stimuli,
-    /// The IMU sample (raw words, accelerometer, gyro) when it was asked for.
-    pub imu: Option<(([i16; 3], [i16; 3]), [f64; 3], [f64; 3])>,
+    /// The IMU sample, when it was asked for.
+    pub imu: Option<ImuSample>,
     /// Axle pose in the robot's own frame, as [`Snapshot::pose`], height of
     /// the axle point, roll and pitch.
     #[cfg(test)]
@@ -297,13 +297,20 @@ pub struct StepReply {
     pub live: Option<latest_io::RobotLiveV1>,
 }
 
+/// One sample of the inertial sensor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImuSample {
+    /// The chip's words: gyro, accelerometer.
+    pub raw: ([i16; 3], [i16; 3]),
+    /// m/s².
+    pub accel: [f64; 3],
+    /// rad/s.
+    pub gyro: [f64; 3],
+}
+
 pub enum Reply {
     Step(StepReply),
-    Imu {
-        raw: ([i16; 3], [i16; 3]),
-        accel: [f64; 3],
-        gyro: [f64; 3],
-    },
+    Imu(ImuSample),
     Snapshot(Snapshot),
     /// The answer to [`Request::Pose`].
     Pose([f64; 3]),

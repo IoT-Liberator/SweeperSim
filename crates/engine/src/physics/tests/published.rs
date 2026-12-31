@@ -109,7 +109,7 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
             assert_eq!(row.rim, actual.wheels);
             assert_eq!(row.duty, duty);
             assert_eq!((row.bumper, row.cliff), (actual.bumper.into(), actual.cliff.into()));
-            assert_eq!((row.raw_gyro, row.raw_accel), actual.imu.unwrap().0);
+            assert_eq!((row.raw_gyro, row.raw_accel), actual.imu.unwrap().raw);
             assert_eq!(row.imu_hz, 1000);
             assert_eq!(row.flags, 0xf00 | latest_io::SIL | latest_io::IMU_VALID | true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING);
             assert!((row.rpm - 300.).abs() < 1e-9);

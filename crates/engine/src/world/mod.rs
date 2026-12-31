@@ -21,7 +21,7 @@ use crate::session::Removable;
 use crate::{
     dock::Charging,
     observe::{latest_io, readouts::Readouts},
-    physics::{self, PhysicsHandle, Reply, Request},
+    physics::{self, ImuSample, PhysicsHandle, Reply, Request},
     description::Robot,
     scene::geometry_files::GroundSpec,
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
@@ -500,10 +500,10 @@ impl World {
         self.physics.as_ref().expect("a moving body").send(Request::Record);
     }
 
-    /// One IMU sample of the current span: its words, m/s^2 and rad/s.
-    pub(crate) fn imu(&self) -> Option<(([i16; 3], [i16; 3]), [f64; 3], [f64; 3])> {
+    /// One IMU sample of the current span.
+    pub(crate) fn imu(&self) -> Option<ImuSample> {
         match self.physics.as_ref()?.send(Request::Imu) {
-            Reply::Imu { raw, accel, gyro } => Some((raw, accel, gyro)),
+            Reply::Imu(sample) => Some(sample),
             _ => unreachable!(),
         }
     }

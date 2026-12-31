@@ -21,7 +21,7 @@ use super::{library::{self, LibraryRobot}, Class, ClassOptions, CommandLink, Pro
 use crate::{
     session::{SlotId, SlotImage},
     observe::{latest_io, readouts::Readouts},
-    physics::disturbances::Disturbance,
+    physics::{disturbances::Disturbance, ImuSample},
     processor::{Happened, Level, Processor, Value},
     description::Robot,
     sensors::{
@@ -532,7 +532,7 @@ impl SwitchbotK10Plus {
                     self.show_pack_voltage();
                 }
                 Change::Span => {
-                    if let Some((_, accel, gyro)) = self.world.imu() {
+                    if let Some(ImuSample { accel, gyro, .. }) = self.world.imu() {
                         self.motion(accel, gyro);
                     }
                 }
