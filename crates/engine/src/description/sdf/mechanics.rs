@@ -71,6 +71,16 @@ impl Model {
         joint("caster_swivel", JointKind::Revolute)?;
         let (bumper, bumper_joint) = joint("front_bumper_slide", JointKind::Prismatic)?;
         let bumper_trigger = bumper.sim_num("trigger_displacement")?;
+        let bumper_release = match bumper.sim("release_displacement") {
+            Ok(e) => e.number()?,
+            Err(_) => bumper_trigger,
+        };
+        if !(bumper_release > 0.0 && bumper_release <= bumper_trigger) {
+            return Err(Error::damaged(format!(
+                "{}/sim:release_displacement: must be positive and at most the trigger",
+                bumper.path
+            )));
+        }
         let bumper_coverage = bumper.sim_num("angular_coverage_rad")?;
         if !(bumper_coverage > 0.0 && bumper_coverage <= std::f64::consts::TAU + 1e-6) {
             return Err(Error::damaged(format!("{}/sim:angular_coverage_rad: must be within (0, 2π]", bumper.path)));
@@ -120,6 +130,7 @@ impl Model {
             joints,
             sensors,
             bumper_trigger,
+            bumper_release,
             bumper_coverage,
             bumper_switches,
             wheel_drop_trigger,

@@ -296,6 +296,9 @@ pub struct Model {
     pub sensors: Vec<Sensor>,
     /// Bumper shell displacement that closes its switches, m.
     pub bumper_trigger: f64,
+    /// `sim:release_displacement`: the displacement below which closed
+    /// switches open again, m; the trigger when the file gives none.
+    pub bumper_release: f64,
     /// `sim:angular_coverage_rad`: width of the front arc of the shell that
     /// moves with the bumper, centred on +X, rad.
     pub bumper_coverage: f64,

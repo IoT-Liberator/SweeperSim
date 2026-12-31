@@ -83,6 +83,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Outline of the dust bin's lip | follows the round rear of the shell and stays inside it | photographs from behind, the drawing | the three pieces of the lip, `rear_lip`, `rear_lip_middle` and `rear_lip_end`, each shorter than the next narrower one |
 | Bumper travel | 4 mm | ruler | the limit of `front_bumper_slide` |
 | Bumper switch | clicks at 3 mm; the bumper goes on 1 mm more. The K10+ lowered nose down onto a kitchen scale reads 420 g at the click: the spring and the bumper's own weight, so with the estimated 120 g of bumper the spring gives 300 g, 2.94 N | ruler, kitchen scale | `trigger_displacement`; with the force at rest, the bumper's `spring_stiffness` |
+| Bumper switch opening again | 0.5 mm | estimate: fitted to how long the presses of one real robot last (median 158 ms, frontal 188, side 152) | `release_displacement` |
 | Force holding the bumper out at rest | 0.35 N | estimate | `spring_reference` |
 | Left and right bumper switch near the middle | a push from the front clicks left, right or both | observation; the overlap of 10 degrees each way is an estimate | the switches' angle ranges |
 | Friction of the bumper's rubber lip | 0.6 | estimate: not measured, it changes with dust, damp and material | `mu` of the collision `shell`; against a wall the lower of the two counts, the wall's 0.5 |

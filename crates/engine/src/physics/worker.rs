@@ -296,6 +296,8 @@ impl Worker {
             suspension: s.suspension,
             cap: s.lds_cap,
             bumper: -s.bumper,
+            clicked: -s.bumper >= self.fit.bumper_trigger
+                || (self.reading.clicked && -s.bumper >= self.fit.bumper_release),
             // A shell pushed in without a contact (springing back) keeps
             // the side of the contact that pushed it.
             side: s.bumper_contact.or(if -s.bumper > 0.0 { self.reading.side } else { None }),
