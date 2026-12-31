@@ -4,7 +4,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ## Unreleased
 
-- **Chip ID, on Fedora:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
+- **Chip ID:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Linux Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
 - **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.
 - **SwitchBot K10+:** each wheel is on an arm that swings about a pin ahead of it, as on the robot, instead of sliding straight up. Pushing hard against something that does not give can now swing a wheel down and lift that side.
 - **A simulation that cannot start** is handled alike on the three systems: at the first start the built-in scene opens and the app says why; later the run before stays.

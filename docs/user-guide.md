@@ -164,7 +164,7 @@ macOS also has **File > Open Scene…** and a list of the packaged and opened sc
 
 ### Chip ID
 
-The S50's Linux processor, like the real chip, has a 16-byte unique ID. Without it the robot's original navigation may not run. On Fedora, where the Linux processor is emulated, the settings have a **Chip ID** field for it: paste the 32 hexadecimal digits (spaces, line breaks, colons, dashes and `0x` are dropped). They are the file's bytes in order, as `xxd -p sid16.bin` prints them; some tools print four 32-bit words instead, with each word's bytes reversed. The field is hidden like a password.
+The S50's Linux processor, like the real chip, has a 16-byte unique ID. Without it the robot's original navigation may not run. Where the Linux processor is emulated, the session settings of all three apps have a **Chip ID** field for it, under the Linux image or directory: paste the 32 hexadecimal digits (spaces, line breaks, colons, dashes and `0x` are dropped). They are the file's bytes in order, as `xxd -p sid16.bin` prints them; some tools print four 32-bit words instead, with each word's bytes reversed. The field is hidden like a password; show it with the eye button (macOS, Fedora) or by holding the reveal button (Windows, which offers it for what you have just typed or pasted, not for a kept ID).
 
 | The field says | Meaning |
 | --- | --- |
@@ -172,7 +172,7 @@ The S50's Linux processor, like the real chip, has a 16-byte unique ID. Without 
 | Given here | The field's ID is used, also where there is such a file |
 | Paste your chip's ID here | There is neither. The Flatpak sees only the image you choose, never a file beside it, so this is the way there |
 
-It is the number of your own chip: the simulator makes none up and changes no check of the robot's programs. **Do not share it.** The app keeps it in a file of its own for each robot model, `chip_id_MODEL.bin` in `~/.config/sweepersim/` (in the Flatpak, in the app's own configuration folder), readable by you only, and removes it when you empty the field. It is not in the preferences or the saved paths. The robot's own programs can read the number and may print it: look through a run's console and recordings before you share them.
+It is the number of your own chip: the simulator makes none up and changes no check of the robot's programs. **Do not share it.** The app keeps it in a file of its own for each robot model, `chip_id_MODEL.bin` (Fedora: `~/.config/sweepersim/`, in the Flatpak its own configuration folder; macOS: the app's folder in `~/Library/Application Support/`, both readable by you only; Windows: `%LOCALAPPDATA%\SweeperSim\`, protected as your profile is), and removes it when you empty the field. It is not in the preferences or the saved paths. The robot's own programs can read the number and may print it: look through a run's console and recordings before you share them.
 
 The command line takes a file, never the number: `sweepersim run --chip-id-file FILE`.
 
