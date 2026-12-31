@@ -33,7 +33,7 @@ fn room(boxes: &[[f64; 4]], panes: &str, mesh: bool) -> Lidar {
         let floor = patch(&crate::scene::mesh::tests::square(3., 0.));
         Arc::new(MeshScene::new(floor, Some(patch(&walls)), None))
     });
-    let ground = Ground { mesh, relief: None, regions: Vec::new(), glass: surface.glass };
+    let ground = Ground { mesh, relief: None, regions: Vec::new(), glass: surface.glass, finishes: Vec::new() };
     let sensor = Sensor { range: 8., ..Sensor::REFERENCE };
     Lidar::new(N, N, 0.05, &grid, [0.; 3], 0, [0.; 3])
         .unwrap()

@@ -127,6 +127,15 @@ impl<'a, 'input> Element<'a, 'input> {
         }
     }
 
+    /// The numbers, however many, separated by white space.
+    pub(super) fn list(&self) -> Result<Vec<f64>, Error> {
+        let text = self.node.text().unwrap_or_default();
+        text.split_ascii_whitespace()
+            .map(|w| w.parse().ok().filter(|n: &f64| n.is_finite()))
+            .collect::<Option<_>>()
+            .ok_or_else(|| Error::damaged(format!("{}: expected numbers", self.path)))
+    }
+
     /// Exactly `N` numbers separated by white space.
     pub(super) fn numbers<const N: usize>(&self) -> Result<[f64; N], Error> {
         let mut values = [0.0; N];

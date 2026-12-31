@@ -6,6 +6,24 @@
   <!-- The shower's glass: the fixed pane and, behind it, the open sliding door. -->
   <glass x="2.117" y="2.072" x2="2.764" y2="2.072" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
   <glass x="2.130" y="2.057" x2="2.762" y2="2.057" bottom="0.009" height="1.941" width="0.008" extinction="65"/>
+  <!-- The black things, for the scanner: each box holds its thing with some room to spare. -->
+  <!-- The pedal bin, its box begun clear of the wall behind it. -->
+  <finish name="black_gloss" x="0.230" y="1.910" x2="0.425" y2="1.910" width="0.220" bottom="0" height="0.3"/>
+  <!-- The cabinet's eight legs. -->
+  <finish name="black_matt" x="1.571" y="0.277" x2="1.661" y2="0.277" width="0.090" bottom="0" height="0.2"/>
+  <finish name="black_matt" x="1.571" y="0.559" x2="1.661" y2="0.559" width="0.090" bottom="0" height="0.2"/>
+  <finish name="black_matt" x="2.146" y="0.563" x2="2.236" y2="0.563" width="0.090" bottom="0" height="0.2"/>
+  <finish name="black_matt" x="2.152" y="0.257" x2="2.242" y2="0.257" width="0.090" bottom="0" height="0.2"/>
+  <finish name="black_matt" x="2.858" y="0.256" x2="2.948" y2="0.256" width="0.090" bottom="0" height="0.2"/>
+  <finish name="black_matt" x="2.865" y="0.559" x2="2.955" y2="0.559" width="0.090" bottom="0" height="0.2"/>
+  <finish name="black_matt" x="3.435" y="0.255" x2="3.525" y2="0.255" width="0.090" bottom="0" height="0.2"/>
+  <finish name="black_matt" x="3.436" y="0.556" x2="3.526" y2="0.556" width="0.090" bottom="0" height="0.2"/>
+  <!-- The shower's black posts. -->
+  <finish name="black_matt" x="2.097" y="2.059" x2="2.135" y2="2.059" width="0.040" bottom="0" height="1.95"/>
+  <finish name="black_matt" x="2.757" y="2.083" x2="2.786" y2="2.083" width="0.028" bottom="0" height="1.95"/>
+  <finish name="black_matt" x="3.341" y="2.084" x2="3.370" y2="2.084" width="0.028" bottom="0" height="1.95"/>
+  <!-- The black band across the water station's front. -->
+  <finish name="black_window" x="1.265" y="0.660" x2="1.410" y2="0.660" width="0.030" bottom="0.040" height="0.070"/>
   <!-- Friction by the robot model's surfaces. The sill is rubber: low_pile_carpet is the nearest
        to the 0.9 assumed for it. -->
   <region surface="dry_tile" x="0.210" y="0.165" width="3.461" height="1.891"/>

@@ -11,7 +11,7 @@ pub(crate) fn gaussian(seed: u64, stream: u64, n: u64, channel: u64) -> f64 {
 }
 
 /// Uniform in (0, 1).
-fn uniform(seed: u64, stream: u64, n: u64, channel: u64, draw: u64) -> f64 {
+pub(crate) fn uniform(seed: u64, stream: u64, n: u64, channel: u64, draw: u64) -> f64 {
     let mut z = mix(seed);
     for part in [stream, n, channel << 1 | draw] {
         z = mix(z ^ part);

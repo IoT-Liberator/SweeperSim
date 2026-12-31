@@ -11,6 +11,8 @@ use crate::scene::geometry_files::{Ground, GroundSpec};
 mod beam;
 mod casting;
 mod cover;
+mod finish;
+pub(crate) use finish::Answer;
 mod furnishings;
 mod glass;
 mod placement;
@@ -132,6 +134,8 @@ pub struct Lidar {
     sensor: Sensor,
     seed: u64,
     cap: Cover,
+    /// What the scanner makes of the scene's finishes.
+    answers: Arc<[Answer]>,
     /// The turntable as the board drives it, once it has said.
     table: Option<Table>,
     /// Samples the turntable has turned through, fractions included. Only
@@ -189,6 +193,7 @@ impl Lidar {
             sensor: Sensor::REFERENCE,
             seed: SEED,
             cap: Cover::default(),
+            answers: Arc::default(),
             table: None,
             turn: 0.0,
             dark: false,
@@ -213,6 +218,7 @@ impl Lidar {
 
     pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::description::Robot) -> Result<Self, Error> {
         self.cap.clone_from(&robot.cap);
+        self.answers = robot.finishes.as_slice().into();
         if spec.is_empty() {
             return Ok(self);
         }
@@ -396,9 +402,11 @@ impl Lidar {
     }
 
     /// The `n`th sample as the scanner reports it: [`Self::sample`], the true
-    /// range, with the noise of that sample and of its turn.
+    /// range, with what a finish makes of it and the noise of that sample and
+    /// of its turn.
     fn measure(&self, n: u64, tick: u64, scanner: [f64; 3], at: &Placement) -> Ray {
         let mut ray = self.sample(tick, n % self.sensor.bins, scanner, at);
+        self.apply_finish(&mut ray, n);
         let RangeNoise { ray: each, turn } = self.sensor.noise;
         if ray.distance == 0.0 || self.sensor.noise == RangeNoise::default() {
             return ray;
@@ -406,7 +414,14 @@ impl Lidar {
         let d = ray.distance;
         let error = (each[0] + each[1] * d) * gaussian(self.seed, RAY, n, 0)
             + (turn[0] + turn[1] * d) * gaussian(self.seed, TURN, n / self.sensor.bins, 0);
-        let read = (d + error).clamp(self.sensor.range_min, self.sensor.range);
+        self.reread(&mut ray, d + error);
+        ray
+    }
+
+    /// Move the echo of `ray` to `read` m, within the scanner's range.
+    fn reread(&self, ray: &mut Ray, read: f64) {
+        let d = ray.distance;
+        let read = read.clamp(self.sensor.range_min, self.sensor.range);
         let turns = ray.bend.turns as usize;
         if turns > 0 {
             // The true end of a mirrored way moves along its last leg.
@@ -418,7 +433,6 @@ impl Lidar {
         }
         ray.end = std::array::from_fn(|i| ray.origin[i] + (ray.end[i] - ray.origin[i]) * read / d);
         ray.distance = read;
-        ray
     }
 
     fn mesh(&self) -> Option<&crate::scene::mesh::MeshScene> {
