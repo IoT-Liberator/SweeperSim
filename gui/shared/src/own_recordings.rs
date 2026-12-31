@@ -118,7 +118,10 @@ mod tests {
             assert_eq!(recording_of(&format!("{uuid}.{kind}")), Some(uuid));
         }
         for kind in ["tlm", "jsonl"] {
-            assert_eq!(recording_of(&format!("run-12-345.{kind}")), Some("run-12-345"));
+            assert_eq!(
+                recording_of(&format!("run-12-345.{kind}")),
+                Some("run-12-345")
+            );
         }
         for named in [
             "linux-kitchen.tlm",

@@ -56,7 +56,10 @@ fn map_record(text: &str) -> Option<String> {
     let ["@map", width, height, cell, x0, y0, _cells] = parts[..] else {
         return None;
     };
-    let cells = width.parse::<u32>().ok()?.checked_mul(height.parse().ok()?)?;
+    let cells = width
+        .parse::<u32>()
+        .ok()?
+        .checked_mul(height.parse().ok()?)?;
     let cells = s::console_map_cells(cells.into());
     Some(format!("@map {width} {height} {cell} {x0} {y0} ({cells})"))
 }
