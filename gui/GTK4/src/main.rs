@@ -103,6 +103,10 @@ impl State {
             frames: 0,
             mesh_frames: 0,
         };
+        // A self-test reads and keeps nothing of the person's.
+        if !test {
+            s.host.keep_chip_ids_in(config_folder());
+        }
         s.restart(opts);
         s
     }

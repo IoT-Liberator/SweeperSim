@@ -632,6 +632,10 @@ kernel_default = "From the boot directory"
 boot_directory = "Linux boot directory"
 none_selected = "None selected"
 bundled_example = { args = { name = "str" }, text = "Built-in example: {name}" }
+chip_id = "Chip ID"
+chip_id_beside = "Found beside the image."
+chip_id_given = "Given here."
+chip_id_missing = "Paste your chip's ID here. Without it the robot's original navigation may not run."
 map_saving = "Map saving"
 map_saving_note = "The robot keeps its map and divides it into rooms after a full cleaning that ends on the dock."
 goes_on = "The current simulation continues until you start a new session."
@@ -671,6 +675,8 @@ no_robot_library = "Choose the robot library."
 no_mcu_library = "Choose an MCU library."
 no_nav_library = "Choose a Linux library."
 no_boot = "Choose a Linux boot directory."
+chip_id_characters = "A chip ID holds hexadecimal digits only."
+chip_id_length = { args = { count = "int" }, text = "A chip ID has 32 hexadecimal digits, not {count}." }
 new_recording = "Choose a new recording file."
 recording_exists = { args = { file = "str" }, text = "{file} is already there. Choose a new recording file." }
 unreadable = { args = { file = "str", why = "str" }, text = "{file} cannot be read: {why}" }

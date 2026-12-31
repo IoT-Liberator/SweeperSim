@@ -47,6 +47,14 @@ pub struct Settings {
     pub power: bool,
     #[serde(skip)]
     pub start_at: Option<f64>,
+    /// Where the app keeps chip IDs, one file for each robot model; none
+    /// keeps and reads none.
+    #[serde(skip)]
+    pub chip_id_folder: Option<PathBuf>,
+    /// The ID to keep or remove before the run opens, as the settings changed
+    /// it.
+    #[serde(skip)]
+    pub chip_id: Option<crate::chip_id::Edit>,
     /// What `--robot` takes; empty means the default robot.
     pub robot: String,
     /// The empty library fields are still to get the robot's example ones.
@@ -218,6 +226,7 @@ impl Settings {
     /// channels stay chosen where the app's own recording holds them.
     pub fn repeat(&self) -> Self {
         Self {
+            chip_id: None,
             record: Default::default(),
             power: self.power && own_telemetry(),
             start_at: None,

@@ -5,6 +5,7 @@ pub mod board;
 pub mod brush_floor;
 pub mod catalog;
 pub mod channels;
+pub mod chip_id;
 pub mod choices;
 pub mod chosen;
 pub mod chunks;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One run of the engine as an app has it: starting it, commanding it, and what
 //! the views draw, taken from what its reader has read since the last take.
+use crate::chip_id;
 use crate::point_cloud::PointCloud;
 use crate::{
     board::Board,
@@ -176,6 +177,7 @@ impl Session {
         )
         .map_err(|e| e.to_string())?;
         asked.board.map_saving = board && config.map_saving;
+        asked.board.chip_id_file = chip_id::for_run(&config, &robot)?;
         if bench {
             asked.recording.signal_interval = Some(BENCH_SAMPLE);
         }
