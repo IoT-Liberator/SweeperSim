@@ -43,7 +43,6 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/unicorn-worker/src/engine.rs", "I/O"),
     ("crates/unicorn-worker/tests/common/mod.rs", "I/O"),
     ("crates/unicorn-worker/tests/stops.rs", "I/O"),
-    ("crates/unicorn-worker/tests/worker.rs", "I/O"),
     // I/O: virtualisation, which also depends on the computer's processor.
     ("crates/cpu/src/select.rs", "virtualisation"),
     ("crates/hypervisor-worker/src/lib.rs", "virtualisation"),
