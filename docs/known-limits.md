@@ -43,7 +43,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - The station's infrared is modelled with estimated places and apertures, and without reflections.
 - The station's shape and contact places, the charge current and the reading of the station's voltage are estimates.
 - Its radio chip (RTL8762C) is not emulated. In a run of its flash image two commands of the phone app, start cleaning and return to the station, are given to its programs in the chip's place; everything else the app does goes through the maker's servers, which are not there. So the app's mapping run, which explores the rooms first, cannot be started.
-- In the bathroom its original programs once stood for some seconds at the edge of the rug, the underside resting on it and the wheels slipping. Real robots do get caught on such a rug, so this may be right; the physics alone does not show it, and the cause is not known.
+- With a light rug in the bathroom, which the scene no longer has, its original programs once stood for some seconds at its edge, the underside resting on the rug and the wheels slipping. Real robots do get caught on such a rug, so this may be right; the physics alone does not show it, and the cause is not known.
 - A mop cloth or water tank put on during a run changes only its switch: no mass, friction or brush change.
 - Its processor is given one core; the RK3308 has four. With four, as virtualised, the kernel's infrared timer runs late and its receivers decode nothing.
 - Its real-time clock starts each run at the date of the robot description: what a program writes to it is forgotten at the end of the run. Its timer and clock output do nothing.
