@@ -5,7 +5,7 @@ use crate::host::SCAN_RAYS;
 use sweepersim_error::Error;
 
 /// The scanner `lds`, `forward` of the drive axle. Its blind bins and posts and
-/// its cap go into `cap`, what it makes of finishes into `finishes`.
+/// its cap go into `cap`, what it makes of finishes and glass into `finishes`.
 pub(super) fn scanner(
     sensor: &Element,
     forward: f64,
@@ -164,8 +164,11 @@ pub(super) fn scanner(
 
 /// One `sim:finish`: the table of the share of rays lost, and the offset.
 fn finish(element: &Element) -> Result<lidar::Answer, Error> {
-    let name = crate::scene::floor_relief::finish_name(element.name())
-        .map_err(|e| Error::damaged(format!("{}: {e}", element.path)).caused_by(e))?;
+    let name = match element.name() {
+        lidar::GLASS => lidar::GLASS,
+        other => crate::scene::floor_relief::finish_name(other)
+            .map_err(|e| Error::damaged(format!("{}: {e}", element.path)).caused_by(e))?,
+    };
     let damaged = |e: &Element, what: &str| Error::damaged(format!("{}: expected {what}", e.path));
     let mut incidences = Vec::new();
     let mut lost: Vec<(f64, Vec<f64>)> = Vec::new();

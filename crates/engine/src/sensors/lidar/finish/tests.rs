@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Made-up rooms with a black thing in them.
+//! Made-up rooms with a black thing or a pane of glass in them.
 
 use super::*;
 use crate::scene::floor_relief::Surface;
@@ -27,7 +27,7 @@ fn room(elements: &str, answers: &[Answer]) -> Lidar {
         mesh: None,
         relief: None,
         regions: Vec::new(),
-        glass: Vec::new(),
+        glass: surface.glass,
         finishes: surface.finishes,
     };
     let mut scan = Lidar::new(N, N, 0.05, &grid, [0.; 3], 0, [0.; 3])
@@ -154,6 +154,53 @@ fn a_finish_read_farther_moves_the_reading_along_the_ray() {
     assert!((ray.end[0] - ray.origin[0] - ray.distance).abs() < 1e-9);
 }
 
+/// A pane along x = 2, clear enough for every way through it to be read.
+const PANE: &str =
+    r#"<glass x="2" y="0" x2="2" y2="3" bottom="0" height=".5" width=".01" extinction="0"/>"#;
+
+/// A scanner that loses `share` of what comes back through or off glass.
+fn at_glass(share: f64) -> Answer {
+    Answer {
+        name: "glass",
+        incidences: vec![0.0],
+        lost: vec![(1.0, vec![share])],
+        offset: 0.0,
+    }
+}
+
+#[test]
+fn a_scanner_that_loses_at_glass_loses_what_comes_through_a_pane_or_off_it() {
+    let (plain, lossy) = (room(PANE, &[]), room(PANE, &[at_glass(1.0)]));
+    // Through the pane to the wall behind, and off the pane to the wall in
+    // front of it.
+    for (far, degrees, turns) in [(1.95, 30., 0), (1.0, 80., 1)] {
+        let seen = read(&plain, 0, far, degrees);
+        assert!(seen.distance > 0., "{degrees}");
+        assert_eq!(seen.bend.turns, turns, "{degrees}");
+        let gone = read(&lossy, 0, far, degrees);
+        assert!(gone.distance == 0.0 && gone.bend == Bend::default());
+    }
+    let share = lost(&room(PANE, &[at_glass(0.3)]), 1.95, 30.);
+    assert!((share - 0.3).abs() < 0.03, "{share}");
+}
+
+#[test]
+fn the_panes_own_echo_and_a_way_beside_it_lose_nothing_at_glass() {
+    let (plain, lossy) = (room(PANE, &[]), room(PANE, &[at_glass(1.0)]));
+    // Head on to the pane, and away from it.
+    for degrees in [0., 180.] {
+        let seen = read(&plain, 0, 1.95, degrees);
+        assert!(seen.distance > 0.);
+        assert_eq!(read(&lossy, 0, 1.95, degrees), seen);
+    }
+}
+
+#[test]
+fn a_scene_cannot_name_glass_as_a_finish() {
+    let xml = r#"<surface width="1" height="1" cell="1"><finish name="glass" x="0" y="0" x2="1" y2="0" width=".1" bottom="0" height="1"/></surface>"#;
+    assert!(Surface::parse(xml, 1, 1, 1.0, ".", [0.; 3]).is_err());
+}
+
 #[test]
 fn a_finish_the_format_does_not_name_is_refused_by_name() {
     let xml = r#"<surface width="1" height="1" cell="1"><finish name="pink" x="0" y="0" x2="1" y2="0" width=".1" bottom="0" height="1"/></surface>"#;
@@ -173,6 +220,9 @@ fn only_the_k10_plus_says_how_its_scanner_answers() {
         .unwrap()
         .robot;
     let names: Vec<_> = k10.finishes.iter().map(|a| a.name).collect();
-    assert_eq!(names, ["black_gloss", "black_matt", "black_window"]);
+    assert_eq!(
+        names,
+        ["black_gloss", "black_matt", "black_window", "glass"]
+    );
     assert!(crate::description::s50().finishes.is_empty());
 }

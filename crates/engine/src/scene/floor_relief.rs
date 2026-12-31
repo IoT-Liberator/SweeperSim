@@ -224,9 +224,9 @@ pub struct Pane {
 }
 
 impl Pane {
-    /// Of a pane whose scene does not say: that of the one shower pane
-    /// measured with a scanner, far more than clean glass takes up.
-    pub const EXTINCTION: f64 = 65.0;
+    /// Of a pane whose scene does not say: that of the one glazing measured
+    /// with a scanner, an ordinary shower's.
+    pub const EXTINCTION: f64 = 30.0;
 }
 
 /// The finishes a scene can name. What one does to a ray is the scanner's to
@@ -735,6 +735,8 @@ mod glass_tests {
             ([2., 0.5, 0.53], [1., 0.005, 0.5])
         );
         assert_eq!(s.solids(), ["platform"]);
+        // A pane that states no extinction has that of the one measured.
+        assert_eq!(s.glass[0].extinction, 30.0);
         let alone =
             parse(r#"<glass x="1" y=".5" x2="3" y2=".5" bottom="0" height="1" width=".01"/>"#)
                 .unwrap();

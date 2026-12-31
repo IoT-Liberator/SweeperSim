@@ -360,6 +360,19 @@
           <sim:lost_pct>0.62 5 12 15 29 30 18</sim:lost_pct>
           <sim:range_offset_mm>21</sim:range_offset_mm>
         </sim:finish>
+        <!-- What is lost of the light that comes back through a pane of glass or
+             by way of it, beyond what the glass takes: the share of rays that
+             read the wall behind in the model and not on the robot, mean of two
+             cleanings of one real K10+ in a bathroom with two panes one behind
+             the other. Rows as above; the angle is the one on the pane. At 5
+             degrees: the rays with no echo there. -->
+        <sim:finish name="glass">
+          <sim:incidence_deg>5 13.5 27.5 42.5 55 65</sim:incidence_deg>
+          <sim:lost_pct>0.64 1 57 9 7 25 83</sim:lost_pct>
+          <sim:lost_pct>1.63 1 8 10 14 18 60</sim:lost_pct>
+          <sim:lost_pct>2.49 1 10 16 19 52 87</sim:lost_pct>
+          <sim:lost_pct>3.21 1 10 12 47 86 87</sim:lost_pct>
+        </sim:finish>
         <always_on>true</always_on>
         <update_rate>5.2</update_rate>
         <lidar>

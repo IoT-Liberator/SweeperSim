@@ -13,7 +13,7 @@ mod beam;
 mod casting;
 mod cover;
 mod finish;
-pub(crate) use finish::Answer;
+pub(crate) use finish::{Answer, GLASS};
 mod furnishings;
 mod glass;
 mod placement;
