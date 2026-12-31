@@ -2,12 +2,19 @@
 //! TDK InvenSense ICM-43600, a six axis IMU on I2C, as far as InvenSense's
 //! Linux driver for it (`inv_mpu`, `icm43600`) uses it: reset, the indirect
 //! register banks, the data registers, the FIFO's 16 byte packets and its
-//! interrupt. Samples are ideal: no noise, no filter delay, 25 degrees.
+//! interrupt. Samples are late by the low-pass filter that GYRO_CONFIG1 and
+//! ACCEL_CONFIG1 set, as TDK's data sheet of the ICM-42607-P (DS-000417 1.2,
+//! pages 23, 58 and 59), a part with the same registers, has it: first order.
+//! The fixed anti-alias filter in front of it has no published figures and is
+//! left out. So is the accelerometer's low power mode, which averages instead,
+//! over times the sheet does not give: it passes unfiltered. The part adds no
+//! noise and reads 25 degrees.
 //!
 //! Unconfirmed: the identity byte (the driver takes any) and the unit of the
 //! packets' timestamps. Axes are the part's own.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::f64::consts::TAU;
 
 const SIGNAL_PATH_RESET: u8 = 0x02;
 const INTERRUPT_CONFIG: u8 = 0x06;
@@ -16,6 +23,8 @@ const DATA_END: u8 = DATA + 14;
 const POWER: u8 = 0x1f;
 const GYRO_CONFIG: u8 = 0x20;
 const ACCEL_CONFIG: u8 = 0x21;
+const GYRO_FILTER: u8 = 0x23;
+const ACCEL_FILTER: u8 = 0x24;
 const FIFO_CONFIG: u8 = 0x28;
 const WATERMARK_LOW: u8 = 0x29;
 const WATERMARK_HIGH: u8 = 0x2a;
@@ -49,6 +58,9 @@ const PACKET: usize = 16;
 const FIFO_BYTES: usize = 1024;
 const PULSE: u64 = 100_000;
 const GRAVITY: f64 = 9.806_65;
+/// -3 dB points of the filters in Hz, by the low three bits of their
+/// registers; 0 bypasses one.
+const BANDWIDTHS: [f64; 8] = [0.0, 180.0, 121.0, 73.0, 53.0, 34.0, 25.0, 16.0];
 
 /// One part, as its bus, its interrupt line and the body that moves it see it.
 /// Times are nanoseconds.
@@ -60,6 +72,12 @@ pub struct Icm43600 {
     addressing: bool,
     accel: [f64; 3],
     gyro: [f64; 3],
+    /// What the filters gave at `since`, when their input or their setting
+    /// last changed: accelerometer, then gyroscope.
+    held: [[f64; 3]; 2],
+    since: u64,
+    /// The data registers as the read under way found them.
+    data: [u8; 14],
     now: u64,
     /// When the next sample is taken.
     next: Option<u64>,
@@ -75,6 +93,9 @@ impl Icm43600 {
         let mut registers = [0; 128];
         registers[usize::from(WHO_AM_I)] = 0x4e;
         registers[usize::from(FIFO_CONFIG)] = BYPASS;
+        // Both filters at 180 Hz.
+        registers[usize::from(GYRO_FILTER)] = 0x31;
+        registers[usize::from(ACCEL_FILTER)] = 0x41;
         Self {
             registers,
             banked: BTreeMap::new(),
@@ -82,6 +103,9 @@ impl Icm43600 {
             addressing: false,
             accel: [0.0, 0.0, GRAVITY],
             gyro: [0.0; 3],
+            held: [[0.0, 0.0, GRAVITY], [0.0; 3]],
+            since: 0,
+            data: [0; 14],
             now: 0,
             next: None,
             raised: None,
@@ -116,18 +140,49 @@ impl Icm43600 {
         }
     }
 
-    /// Temperature, accelerometer and gyroscope, high bytes first.
-    fn sample(&self) -> [u8; 14] {
+    /// What the filters give at `at`, accelerometer then gyroscope. The input
+    /// has stood since `since`, so this is the filter's exact answer however
+    /// often the part was advanced in between.
+    fn filtered(&self, at: u64) -> [[f64; 3]; 2] {
+        let seconds = at.saturating_sub(self.since) as f64 * 1e-9;
+        let sensors = [(ACCEL_FILTER, self.accel), (GYRO_FILTER, self.gyro)];
+        std::array::from_fn(|sensor| {
+            let (config, input) = sensors[sensor];
+            // The accelerometer goes through its filter in low noise mode only.
+            let averaging = sensor == 0 && self.register(POWER) & 0x03 != 0x03;
+            let hz = if averaging {
+                0.0
+            } else {
+                BANDWIDTHS[usize::from(self.register(config) & 7)]
+            };
+            let left = if hz > 0.0 {
+                (-seconds * TAU * hz).exp()
+            } else {
+                0.0
+            };
+            std::array::from_fn(|i| input[i] + (self.held[sensor][i] - input[i]) * left)
+        })
+    }
+
+    /// Before an input or a filter changes: note where the filters stand.
+    fn hold(&mut self) {
+        self.held = self.filtered(self.now);
+        self.since = self.now;
+    }
+
+    /// Temperature, accelerometer and gyroscope at `at`, high bytes first.
+    fn sample(&self, at: u64) -> [u8; 14] {
         let range = |config| self.register(config) >> 5 & 3;
         // Full scales of 16, 8, 4 and 2 g; 2000, 1000, 500 and 250 degrees a
         // second.
         let accel_counts = f64::from(2048 << range(ACCEL_CONFIG)) / GRAVITY;
         let gyro_counts = [16.4, 32.8, 65.5, 131.0][usize::from(range(GYRO_CONFIG))];
         let mut bytes = [0; 14];
+        let [accel, gyro] = self.filtered(at);
         let values = [0.0]
             .into_iter()
-            .chain(self.accel.map(|a| a * accel_counts))
-            .chain(self.gyro.map(|w| w.to_degrees() * gyro_counts));
+            .chain(accel.map(|a| a * accel_counts))
+            .chain(gyro.map(|w| w.to_degrees() * gyro_counts));
         for (to, value) in bytes.chunks_mut(2).zip(values) {
             to.copy_from_slice(&(value.round() as i16).to_be_bytes());
         }
@@ -139,7 +194,7 @@ impl Icm43600 {
         let mut pulse = self.register(INTERRUPT_SOURCE) & READY_ROUTE != 0;
         let sensors = self.banked.get(&FIFO_SENSORS).copied().unwrap_or(0) & 3;
         if self.register(FIFO_CONFIG) & BYPASS == 0 && sensors != 0 {
-            let sample = self.sample();
+            let sample = self.sample(at);
             // Header: accelerometer, gyroscope, timestamp; then the values, a
             // byte of temperature and the time in units of 16 us.
             self.fifo.push_back(0x68);
@@ -181,10 +236,14 @@ impl Icm43600 {
     fn write_register(&mut self, at: u8, value: u8) {
         match at {
             SIGNAL_PATH_RESET if value & SOFT_RESET != 0 => {
-                let (accel, gyro, now) = (self.accel, self.gyro, self.now);
+                self.hold();
+                let (accel, gyro, held) = (self.accel, self.gyro, self.held);
+                let now = self.now;
                 *self = Self {
                     accel,
                     gyro,
+                    held,
+                    since: now,
                     now,
                     status: RESET_DONE,
                     ..Self::new()
@@ -198,6 +257,7 @@ impl Icm43600 {
                     | u16::from(self.register(ADDRESS_WRITE));
                 self.banked.insert(at, value);
             }
+            POWER | GYRO_FILTER | ACCEL_FILTER => self.hold(),
             _ => {}
         }
         self.registers[usize::from(at & 0x7f)] = value;
@@ -213,7 +273,7 @@ impl Icm43600 {
                 std::mem::take(&mut self.status)
             }
             DATA_READY_STATUS => std::mem::take(&mut self.ready),
-            DATA..DATA_END => self.sample()[usize::from(at - DATA)],
+            DATA..DATA_END => self.data[usize::from(at - DATA)],
             FIFO_COUNT_HIGH | FIFO_COUNT_LOW => {
                 let count = self.fifo_count();
                 (count as u16).to_be_bytes()[usize::from(at - FIFO_COUNT_HIGH)]
@@ -239,6 +299,7 @@ impl Icm43600 {
     /// readings never stand still and firmware may wait until they move: the
     /// noise is the caller's to give.
     pub fn set_motion(&mut self, accel: [f64; 3], gyro: [f64; 3]) {
+        self.hold();
         self.accel = accel;
         self.gyro = gyro;
     }
@@ -261,6 +322,11 @@ impl Icm43600 {
 
     pub fn start(&mut self, read: bool) {
         self.addressing = !read;
+        // One moment for a whole read: a value that is still settling must not
+        // change between its two bytes.
+        if read && self.pointer < DATA_END {
+            self.data = self.sample(self.now);
+        }
     }
 
     /// `true`: acknowledged.
