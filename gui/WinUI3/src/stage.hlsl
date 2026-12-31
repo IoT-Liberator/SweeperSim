@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Rust structs of the same names are in constants.rs.
+// The Rust structs of the same names are in constant_buffers.rs.
 cbuffer SceneConstants : register(b0) {
   row_major float4x4 projection;
   row_major float4x4 joints[32];

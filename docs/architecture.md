@@ -36,7 +36,7 @@ The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h)
 | `sweepersim-stm32` | Beside an emulated Linux: the S50's microcontroller and the body |
 | `sweepersim-physics` | Rigid and soft bodies, scanner rays |
 | `sweepersim-loader`, `sweepersim-library` | Load a firmware library under a time limit; make its next copies ready |
-| `sweepersim-events`, `sweepersim-telemetry` | Write recordings |
+| `sweepersim-events`, `sweepersim-telemetry` | Write a run's log of events and its telemetry |
 
 The emulated Allwinner R16 runs in the process `sweepersim-unicorn-worker`, a virtualised processor in `sweepersim-hypervisor-worker`.
 
@@ -79,22 +79,22 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | Folder | Contents |
 | --- | --- |
 | `abi/` | The C interface: the robots, the sessions of `session.h` for other programs, `soft_preview.rs`, a scene's soft bodies before a run, `view/` presentation state. |
-| `bin/` | The command line in `sweepersim/`, the MCP server in `sweepersim/mcp/`, `record.rs` and `scene.rs`, which score a recording for `repeat` and the server alike, and the `sweepersim-slam-replay.rs` entry point to `slam_replay/`. |
+| `bin/` | The command line in `sweepersim/`, the MCP server in `sweepersim/mcp/`, `run_evaluation.rs` and `scene.rs`, with which `repeat` and the server score a run alike, and the `sweepersim-slam-replay.rs` entry point to `slam_replay/`. |
 | `processor/` | The `Processor` interface covers time, named points, serial ports, registers and memory. `stm32f103/` and `allwinner_r16/` serve the S50's MCU and Linux processor. `rk3308/` serves the K10+'s virtualised processor. `worker_client.rs` talks to a chip running in a separate process. |
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
-| `host/` | Runs sessions on their own threads, behind the contract of `session/`; `session_loop.rs` drives a robot class. |
+| `host/` | Runs sessions on their own threads, behind the contract of `session/`; `session_loop.rs` drives a robot class. `event_file.rs` writes a run's `.jsonl` log of events, for the apps and the command line; nothing here reads it back. |
 | `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `RunningRobot`; `custom.rs` is the one for a board no class knows; It also names the channels of the pin rows and, where both processors of its board are emulated, says what their sessions implement. A class that needs the wiring of its board has it in a folder of its own (`roborock_s50/wiring/`). |
-| `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
-| `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
+| `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history. `telemetry.rs` writes the `.tlm` file of [telemetry](telemetry.md), which the program does not read back: the tools in `tools/telemetry/` do. |
+| `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. Where the travel of the bumper and the floor under a sensor open and close their switches is here (`worker.rs`, `step_events.rs`). |
 | `encoding.rs` | Base64 and FNV-1a 64, for the engine and its programs. |
 | `pins.rs` | Step measurements and the S50 board values that the firmware library runner reads and drives. |
-| `world/` | The robot's body in its room and the parts no chip holds (switches, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |
+| `world/` | The robot's body in its room and the parts no chip holds (keys and contacts, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |
 | `description/` | Robot descriptions read from SDF, and which one is selected. |
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
 | `sensors/` | What the board senses at its pins: scanner, IMU, encoders, buttons, battery, motor read-back. |
 | `session/` | The contract of a session: types and traits, no backend. |
-| `library_runner/` | Firmware libraries as a robot's processors with no emulated chip (`engine.rs`), the link, recording and replay; register libraries. |
+| `library_runner/` | Firmware libraries as a robot's processors with no emulated chip (`engine.rs`), the link, register libraries. `recording.rs` keeps what goes into and out of the libraries, step by step, in a file that `sweepersim replay` reads. |
 | `slam/` | The simulator's own odometry, scan matching and mapping. |
 | `tick.rs` | Conversion between the engine's 72 MHz clock, nanoseconds and processor cycles. |
 | `warmup.rs` | The desktop session switch for preparing the next physics worker and firmware library copies. |
@@ -105,6 +105,6 @@ Each robot class coordinates firmware and the shared world on the session timeli
 
 1. The processor runs to the next scheduling point. The S50 class coordinates the MCU and the Linux processor. The K10+ class runs its RK3308 guest in the hypervisor worker. The library runner calls each firmware library every 1 ms.
 2. The world advances with the actuator settings. At each 2.5 ms boundary, the physics worker steps rigid and soft bodies against the scene and dock. It timestamps sensor changes within that span.
-3. The world returns measurements and changes, including encoder edges, LiDAR rays, IMU samples and the bumper, cliff and dock states. The robot class applies pin changes at their ticks or supplies measurements at the library's next call. The `observe` modules publish state for viewers and recordings.
+3. The world returns measurements and changes, including encoder edges, LiDAR rays, IMU samples and the bumper, cliff and dock states. The robot class applies pin changes at their ticks or supplies measurements at the library's next call. The `observe` modules publish state for viewers and telemetry.
 
 Wall time can delay a virtual step. A virtualised RK3308 guest follows the host clock, so its steps can vary between runs.

@@ -2,7 +2,7 @@
 //! Direct3D 11 off-screen renderer for the scene and the articulated model.
 //! COM handles retain their resources. Graphics calls stay on the WinUI thread.
 use crate::appended::Appended;
-use crate::constants::{DotConstants, PartConstants, SceneConstants, SweptConstants};
+use crate::constant_buffers::{DotConstants, PartConstants, SceneConstants, SweptConstants};
 use sweepersim_gui_shared::{
     brush_floor::{BrushFloor, Corner},
     point_cloud::{self, PointCloud},

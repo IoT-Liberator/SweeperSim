@@ -11,7 +11,7 @@
 use sweepersim_error::Error;
 mod mcp;
 mod options;
-mod record;
+mod run_evaluation;
 mod repeat;
 mod replay;
 mod run;

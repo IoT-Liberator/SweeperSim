@@ -3,7 +3,7 @@
 //! are compared by their spread. Every figure comes from a run's recording,
 //! so a recording from elsewhere in the same format stands beside them.
 
-use super::record::Record;
+use super::run_evaluation::Record;
 use super::scene::Scene;
 use super::{exit, options::RunSpec, Exit};
 use serde_json::Value;

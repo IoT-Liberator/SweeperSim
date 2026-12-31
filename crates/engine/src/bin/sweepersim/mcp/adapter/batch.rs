@@ -4,7 +4,7 @@
 //! scenarios and, but for host times, the same at any parallelism.
 
 use super::*;
-use crate::record::Record;
+use crate::run_evaluation::Record;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 

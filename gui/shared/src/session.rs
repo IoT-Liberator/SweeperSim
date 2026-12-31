@@ -12,7 +12,7 @@ use crate::{
     engine_run::{Command, EngineRun, Update},
     err,
     geometry::{self, Geometry},
-    launch,
+    engine_inputs,
     map::RobotMap,
     mcu_live,
     mcu_readouts::KEY_HOLD,
@@ -170,14 +170,14 @@ impl Session {
         let geometry = geometry::read(value)?;
         let robot = catalog::robot(value)?;
         let mut asked =
-            AppSession::config(value, config.scene.clone(), launch::slots(&config, &robot)?)
+            AppSession::config(value, config.scene.clone(), engine_inputs::slots(&config, &robot)?)
                 .map_err(|e| e.to_string())?;
         asked.board.map_saving = board && config.map_saving;
         if bench {
             asked.recording.signal_interval = Some(BENCH_SAMPLE);
         }
         let host = if board {
-            launch::host()
+            engine_inputs::host()
         } else {
             Default::default()
         };
