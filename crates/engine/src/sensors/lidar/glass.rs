@@ -163,11 +163,7 @@ impl Lidar {
     pub(super) fn passed_glass(&self, ray: &Ray) -> Option<f64> {
         let turned = ray.bend.turns > 0;
         // Where the first straight piece of the way ends.
-        let first = if turned {
-            ray.bend.places[0]
-        } else {
-            ray.end
-        };
+        let first = if turned { ray.bend.places[0] } else { ray.end };
         let way: [f64; 3] = std::array::from_fn(|i| first[i] - ray.origin[i]);
         let length = way.iter().map(|v| v * v).sum::<f64>().sqrt();
         let dir = way.map(|v| v / length);
