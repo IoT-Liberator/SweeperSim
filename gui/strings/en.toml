@@ -5,7 +5,7 @@
 # GNOME) and macos, windows or linux where a platform needs its own words.
 # Every other language file translates every key.
 #
-# To add a sentence, add `key = "..."` under a [section] here and use it as
+# To add a sentence, give it a key under a [section] here and use it as
 # `L.sectionKey` in Swift, `s::section_key()` in Rust and `$(section.key)` in
 # the WinUI markup. The builds generate these; a test refuses text written in
 # code.
@@ -132,6 +132,7 @@ hide = "Hide panels"
 firmware_console = "Firmware"
 
 [console]
+map_cells = { args = { n = "int" }, plural = "n", one = "{n} cell", other = "{n} cells" }
 command = "Command"
 send = "Send"
 empty = "No output yet. Run the simulation."
