@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use sweepersim_gui_shared::{
+    chip_id,
     setup::{Change, File, Setup},
     strings as s, Settings,
 };
@@ -46,6 +47,10 @@ pub(super) enum FormChange {
     WholeRobot(bool),
     LibraryBoard(bool),
     MapSaving(bool),
+    /// What the chip ID field holds.
+    ChipId(String),
+    /// The job that reads the disk for the chip ID field has finished.
+    ChipIdLooked,
     Power(bool),
     /// The new telemetry file; empty records where runs are recorded.
     Record(PathBuf),
@@ -130,6 +135,7 @@ impl Form {
             FormChange::WholeRobot(on) => self.set(Change::WholeRobot(on))?,
             FormChange::LibraryBoard(on) => self.set(Change::LibraryBoard(on))?,
             FormChange::MapSaving(on) => self.setup.map_saving = on,
+            FormChange::ChipId(text) => self.setup.set_chip_id(&text),
             FormChange::Power(on) => self.power = on,
             FormChange::Record(file) => self.record = file,
             FormChange::File(name, path) => self.paths[index(named(&name)?)] = path,
@@ -148,8 +154,8 @@ impl Form {
                     ..Self::of(&cfg)?
                 };
             }
-            // The handle does these: they are about two forms.
-            FormChange::Open | FormChange::Apply => {}
+            // The handle does these: they are about two forms, or a job.
+            FormChange::Open | FormChange::Apply | FormChange::ChipIdLooked => {}
         }
         Ok(())
     }
@@ -177,9 +183,20 @@ impl Form {
         done.map(|()| cfg)
     }
 
-    /// A run has taken the choices: a recording file is one run's.
+    /// What a job is to read from the disk for the chip ID field.
+    pub(super) fn chip_id_ask(&self, folder: &Path) -> Option<chip_id::Ask> {
+        self.setup.chip_id_ask(folder, |file| self.path(file))
+    }
+
+    pub(super) fn chip_id_looked(&mut self, looked: chip_id::Looked) {
+        self.setup.chip_id_looked(looked);
+    }
+
+    /// A run has taken the choices: a recording file is one run's, and the
+    /// chip ID is in its file.
     pub(super) fn used(&mut self) {
         self.record = PathBuf::new();
+        self.setup.chip_id_used();
     }
 
     /// The same choices, as far as a run is concerned.
@@ -214,7 +231,12 @@ impl Form {
                     "selected": r.selected})
             })
             .collect();
+        let chip_id = setup.chip_id(|file| self.path(file)).map(|row| {
+            json!({"text": row.text, "note": row.note, "wrong": row.wrong,
+                "unread": row.unread})
+        });
         json!({
+            "chip_id": chip_id,
             "robots": robots,
             "robot": robot,
             "gone_robot": setup.gone_robot().filter(|_| gone_robot),

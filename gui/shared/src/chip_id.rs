@@ -147,6 +147,9 @@ pub struct Row {
     /// The state, or nothing while the disk has not been read.
     pub note: String,
     pub wrong: bool,
+    /// While the disk has not been read for the image chosen now: a word that
+    /// differs for each question, for an app that asks when it changes.
+    pub unread: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -196,7 +199,20 @@ impl Field {
                 false,
             ),
         };
-        Row { text, note, wrong }
+        let unread = looked
+            .is_none()
+            .then(|| format!("{robot} {}", beside.unwrap_or(Path::new("")).display()));
+        Row {
+            text,
+            note,
+            wrong,
+            unread,
+        }
+    }
+
+    /// A run has taken what was typed; the file has it from now on.
+    pub(crate) fn used(&mut self) {
+        *self = Self::default();
     }
 
     /// An untouched field changes nothing: what is kept may not be read yet.

@@ -633,6 +633,7 @@ boot_directory = "Linux boot directory"
 none_selected = "None selected"
 bundled_example = { args = { name = "str" }, text = "Built-in example: {name}" }
 chip_id = "Chip ID"
+chip_id_show = "Show chip ID"
 chip_id_beside = "Found beside the image."
 chip_id_given = "Given here."
 chip_id_missing = "Paste your chip's ID here. Without it the robot's original navigation may not run."

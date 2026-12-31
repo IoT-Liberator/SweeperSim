@@ -697,6 +697,11 @@ impl Setup {
         })
     }
 
+    /// A run has taken the form's choices: what was typed is kept by now.
+    pub fn chip_id_used(&mut self) {
+        self.chip_id.used();
+    }
+
     /// The change to the kept ID that the field asks for, or why it is wrong.
     fn chip_id_edit(&self) -> Result<Option<chip_id::Edit>> {
         if !self.offers_chip_id() {

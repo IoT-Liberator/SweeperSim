@@ -131,6 +131,8 @@ void sweepersim_app_poll_v1(sweepersim_app *, sweepersim_app_state *state);
      {"robot": line}, {"robot_file": path}  the latter after its "read_robot" job
      {"processor": [row, option]}, {"whole_robot": bool},
      {"library_board": bool}, {"map_saving": bool}, {"power": bool}
+     {"chip_id": text}  the chip ID field
+     "chip_id_looked"  the "chip_id" job has finished
      {"record": path, or empty}
      {"file": [field, path]}, {"back": field}  put its default back
      {"loaded": text}  what the "load" job of the board paths has given
