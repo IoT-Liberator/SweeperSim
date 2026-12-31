@@ -419,6 +419,11 @@ impl Worker {
     /// One IMU sample from the current span: the IMU point's acceleration
     /// as the change of its velocity since the previous sample's span,
     /// gravity through roll and pitch, and the body's angular velocity.
+    pub(super) fn sample(&mut self) -> ImuSample {
+        let (accel, gyro) = self.imu();
+        ImuSample { raw: imu::bosch_raw(accel, gyro), accel, gyro }
+    }
+
     pub(super) fn imu(&mut self) -> ([f64; 3], [f64; 3]) {
         let (start, velocity, spin, mid, activity) = match &self.span {
             Some(s) => (

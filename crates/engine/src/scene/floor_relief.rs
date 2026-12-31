@@ -12,6 +12,51 @@ pub const ENVELOPE_RADIUS: f64 = 0.20;
 /// within about 2.6° of level.
 pub const LEVEL: f64 = 0.999;
 
+fn finite(s: &str) -> Result<f64, Error> {
+    s.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| Error::damaged(format!("invalid surface number {s}")))
+}
+
+/// An element of the file, read by its attributes.
+#[derive(Clone, Copy)]
+struct Element<'a, 'i>(roxmltree::Node<'a, 'i>);
+
+impl Element<'_, '_> {
+    fn number(&self, key: &str) -> Result<f64, Error> {
+        finite(self.0.attribute(key).ok_or_else(|| Error::damaged(format!("missing {key}")))?)
+    }
+
+    fn positive(&self, key: &str) -> Result<f64, Error> {
+        let value = self.number(key)?;
+        if value > 0. {
+            Ok(value)
+        } else {
+            Err(Error::damaged(format!("nonpositive {key}")))
+        }
+    }
+
+    fn platform(&self, origin: [f64; 2]) -> Result<Platform, Error> {
+        Ok(Platform {
+            min: origin,
+            max: [origin[0] + self.positive("width")?, origin[1] + self.positive("height")?],
+            rise: self.positive("rise")?,
+        })
+    }
+
+    fn rug(&self, origin: [f64; 2]) -> Result<Rug, Error> {
+        Ok(Rug {
+            origin,
+            width: self.positive("width")?,
+            height: self.positive("height")?,
+            rise: self.positive("rise")?,
+            edge: self.positive("edge")?,
+            texture: self.number("texture")?,
+        })
+    }
+}
+
 struct Tile {
     origin: [f64; 2],
     dx: f64,
@@ -289,19 +334,11 @@ impl Surface {
     ) -> Result<Self, Error> {
         let doc = roxmltree::Document::parse(xml).map_err(|e| Error::damaged(e.to_string()).caused_by(e))?;
         let root = doc.root_element();
-        let finite = |s: &str| {
-            s.parse::<f64>()
-                .ok()
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| Error::damaged(format!("invalid surface number {s}")))
-        };
-        let num = |n: roxmltree::Node, key: &str| {
-            finite(n.attribute(key).ok_or_else(|| Error::damaged(format!("missing {key}")))?)
-        };
+        let whole = Element(root);
         if !root.has_tag_name("surface")
-            || num(root, "width")? != w as f64
-            || num(root, "height")? != h as f64
-            || num(root, "cell")? != cell
+            || whole.number("width")? != w as f64
+            || whole.number("height")? != h as f64
+            || whole.number("cell")? != cell
         {
             return Err(Error::damaged("surface does not match lidar grid"));
         }
@@ -329,144 +366,139 @@ impl Surface {
                 s.regions.push(Region::parse(n, finite)?);
                 continue;
             }
-            let a = |k| num(n, k);
-            let pos = |k| {
-                a(k).and_then(|v| {
-                    if v > 0. {
-                        Ok(v)
-                    } else {
-                        Err(Error::damaged(format!("nonpositive {k}")))
-                    }
-                })
-            };
-            let origin = [a("x")?, a("y")?];
+            let element = Element(n);
+            let origin = [element.number("x")?, element.number("y")?];
             match n.tag_name().name() {
-                "platform" => s.platforms.push(Platform {
-                    min: origin,
-                    max: [origin[0] + pos("width")?, origin[1] + pos("height")?],
-                    rise: pos("rise")?,
-                }),
-                "skirting" | "threshold" | "glass" | "finish" => {
-                    // Solid strips, specified by their centreline endpoints.
-                    // Keep the scanner grid unchanged at the LDS plane.
-                    let dx = a("x2")? - origin[0];
-                    let dy = a("y2")? - origin[1];
-                    let len = dx.hypot(dy);
-                    let height = pos("height")?;
-                    if len == 0. {
-                        return Err(Error::damaged("zero length strip"));
-                    }
-                    let x = origin[0] + dx / 2. - start[0];
-                    let y = origin[1] + dy / 2. - start[1];
-                    let pane = n.has_tag_name("glass");
-                    let finish = n
-                        .has_tag_name("finish")
-                        .then(|| finish_name(n.attribute("name").ok_or_else(|| Error::damaged("missing name"))?))
-                        .transpose()?;
-                    let bottom = if pane || finish.is_some() { a("bottom")? } else { 0. };
-                    if bottom < 0. {
-                        return Err(Error::damaged("negative bottom"));
-                    }
-                    let strip = crate::physics::dynamics::Block {
-                        center: [cos * x + sin * y, cos * y - sin * x, bottom + height / 2.],
-                        half: [len / 2., pos("width")? / 2., height / 2.],
-                        yaw: dy.atan2(dx) - start[2],
-                        friction: if pane || finish.is_some() { crate::physics::WALL_FRICTION } else { pos("friction")? },
-                    };
-                    if let Some(name) = finish {
-                        s.finishes.push(Finish { name, block: strip });
-                    } else if pane {
-                        let extinction = match n.attribute("extinction") {
-                            Some(_) => a("extinction")?,
-                            None => Pane::EXTINCTION,
-                        };
-                        if extinction < 0. {
-                            return Err(Error::damaged("negative extinction"));
-                        }
-                        s.glass.push(Pane { block: strip, extinction });
-                    } else if n.has_tag_name("threshold") {
-                        let run = pos("bevel")?;
-                        if run >= strip.half[1] {
-                            return Err(Error::damaged("threshold needs a flat crown"));
-                        }
-                        let right = match n.attribute("high") {
-                            Some("right") => true,
-                            None => false,
-                            _ => return Err(Error::damaged("orient strip with high side on right")),
-                        };
-                        s.thresholds.push((strip, run, right));
-                    } else {
-                        s.fixtures.push(strip);
-                    }
-                }
-                "tiles" => {
-                    for zone in n.attribute("zones").ok_or_else(|| Error::damaged("missing zones"))?.bytes() {
-                        if !(b'A'..=b'J').contains(&zone) {
-                            return Err(Error::damaged("unknown tile zone"));
-                        }
-                        s.tiles[(zone - b'A') as usize] = Some(Tile {
-                            origin,
-                            dx: pos("dx")?,
-                            dy: pos("dy")?,
-                            depth: pos("depth")?,
-                            span: pos("span")?,
-                            stagger: a("stagger")?,
-                        });
-                    }
-                }
-                "rug" => {
-                    s.rug = Some(Rug {
-                        origin,
-                        width: pos("width")?,
-                        height: pos("height")?,
-                        rise: pos("rise")?,
-                        edge: pos("edge")?,
-                        texture: a("texture")?,
-                    })
-                }
-                "drain" => {
-                    let p = n
-                        .attribute("polygon")
-                        .ok_or_else(|| Error::damaged("missing perimeter"))?
-                        .split_whitespace()
-                        .map(finite)
-                        .collect::<Result<Vec<_>, _>>()?;
-                    if p.len() < 6 || p.len() % 2 != 0 || !s.planes.is_empty() {
-                        return Err(Error::damaged("expected one polygon"));
-                    }
-                    let (xs, ys) = (p.iter().step_by(2), p.iter().skip(1).step_by(2));
-                    s.drain_bounds = Some([
-                        [xs.clone().copied().fold(f64::INFINITY, f64::min), ys.clone().copied().fold(f64::INFINITY, f64::min)],
-                        [xs.copied().fold(f64::NEG_INFINITY, f64::max), ys.copied().fold(f64::NEG_INFINITY, f64::max)],
-                    ]);
-                    for i in (0..p.len()).step_by(2) {
-                        let nx = p[(i + 3) % p.len()] - p[i + 1];
-                        let ny = p[i] - p[(i + 2) % p.len()];
-                        let c = nx * p[i] + ny * p[i + 1];
-                        let d = c - nx * origin[0] - ny * origin[1];
-                        if d <= 0. {
-                            return Err(Error::damaged("expected CCW polygon around drain"));
-                        }
-                        let scale = pos("drop")? / d;
-                        s.planes.push([nx * scale, ny * scale, -c * scale]);
-                    }
-                }
+                "platform" => s.platforms.push(element.platform(origin)?),
+                "skirting" | "threshold" | "glass" | "finish" => s.add_strip(&element, origin)?,
+                "tiles" => s.add_tiles(&element, origin)?,
+                "rug" => s.rug = Some(element.rug(origin)?),
+                "drain" => s.add_drain(&element, origin)?,
                 _ => return Err(Error::damaged("unknown surface element")),
             }
         }
-        // Seat the trim, the panes and the finishes on their own finished floor, independent
-        // of XML order.
-        let mut fixtures = std::mem::take(&mut s.fixtures);
-        let mut glass = std::mem::take(&mut s.glass);
-        let mut finishes = std::mem::take(&mut s.finishes);
+        s.seat_strips();
+        Ok(s)
+    }
+
+    /// A solid strip, specified by its centreline endpoints. The scanner grid
+    /// stays unchanged at the LDS plane.
+    fn add_strip(&mut self, element: &Element, origin: [f64; 2]) -> Result<(), Error> {
+        let Element(n) = *element;
+        let (sin, cos, start) = (self.sin, self.cos, self.start);
+        let dx = element.number("x2")? - origin[0];
+        let dy = element.number("y2")? - origin[1];
+        let len = dx.hypot(dy);
+        let height = element.positive("height")?;
+        if len == 0. {
+            return Err(Error::damaged("zero length strip"));
+        }
+        let x = origin[0] + dx / 2. - start[0];
+        let y = origin[1] + dy / 2. - start[1];
+        let pane = n.has_tag_name("glass");
+        let finish = n
+            .has_tag_name("finish")
+            .then(|| finish_name(n.attribute("name").ok_or_else(|| Error::damaged("missing name"))?))
+            .transpose()?;
+        let bottom = if pane || finish.is_some() { element.number("bottom")? } else { 0. };
+        if bottom < 0. {
+            return Err(Error::damaged("negative bottom"));
+        }
+        let strip = crate::physics::dynamics::Block {
+            center: [cos * x + sin * y, cos * y - sin * x, bottom + height / 2.],
+            half: [len / 2., element.positive("width")? / 2., height / 2.],
+            yaw: dy.atan2(dx) - start[2],
+            friction: if pane || finish.is_some() { crate::physics::WALL_FRICTION } else { element.positive("friction")? },
+        };
+        if let Some(name) = finish {
+            self.finishes.push(Finish { name, block: strip });
+        } else if pane {
+            let extinction = match n.attribute("extinction") {
+                Some(_) => element.number("extinction")?,
+                None => Pane::EXTINCTION,
+            };
+            if extinction < 0. {
+                return Err(Error::damaged("negative extinction"));
+            }
+            self.glass.push(Pane { block: strip, extinction });
+        } else if n.has_tag_name("threshold") {
+            let run = element.positive("bevel")?;
+            if run >= strip.half[1] {
+                return Err(Error::damaged("threshold needs a flat crown"));
+            }
+            let right = match n.attribute("high") {
+                Some("right") => true,
+                None => false,
+                _ => return Err(Error::damaged("orient strip with high side on right")),
+            };
+            self.thresholds.push((strip, run, right));
+        } else {
+            self.fixtures.push(strip);
+        }
+        Ok(())
+    }
+
+    fn add_tiles(&mut self, element: &Element, origin: [f64; 2]) -> Result<(), Error> {
+        for zone in element.0.attribute("zones").ok_or_else(|| Error::damaged("missing zones"))?.bytes() {
+            if !(b'A'..=b'J').contains(&zone) {
+                return Err(Error::damaged("unknown tile zone"));
+            }
+            self.tiles[(zone - b'A') as usize] = Some(Tile {
+                origin,
+                dx: element.positive("dx")?,
+                dy: element.positive("dy")?,
+                depth: element.positive("depth")?,
+                span: element.positive("span")?,
+                stagger: element.number("stagger")?,
+            });
+        }
+        Ok(())
+    }
+
+    /// The falls towards a drain inside its perimeter.
+    fn add_drain(&mut self, element: &Element, origin: [f64; 2]) -> Result<(), Error> {
+        let p = element
+            .0
+            .attribute("polygon")
+            .ok_or_else(|| Error::damaged("missing perimeter"))?
+            .split_whitespace()
+            .map(finite)
+            .collect::<Result<Vec<_>, _>>()?;
+        if p.len() < 6 || p.len() % 2 != 0 || !self.planes.is_empty() {
+            return Err(Error::damaged("expected one polygon"));
+        }
+        let (xs, ys) = (p.iter().step_by(2), p.iter().skip(1).step_by(2));
+        self.drain_bounds = Some([
+            [xs.clone().copied().fold(f64::INFINITY, f64::min), ys.clone().copied().fold(f64::INFINITY, f64::min)],
+            [xs.copied().fold(f64::NEG_INFINITY, f64::max), ys.copied().fold(f64::NEG_INFINITY, f64::max)],
+        ]);
+        for i in (0..p.len()).step_by(2) {
+            let nx = p[(i + 3) % p.len()] - p[i + 1];
+            let ny = p[i] - p[(i + 2) % p.len()];
+            let c = nx * p[i] + ny * p[i + 1];
+            let d = c - nx * origin[0] - ny * origin[1];
+            if d <= 0. {
+                return Err(Error::damaged("expected CCW polygon around drain"));
+            }
+            let scale = element.positive("drop")? / d;
+            self.planes.push([nx * scale, ny * scale, -c * scale]);
+        }
+        Ok(())
+    }
+
+    /// Seat the trim, the panes and the finishes on their own finished floor,
+    /// independent of XML order.
+    fn seat_strips(&mut self) {
+        let mut fixtures = std::mem::take(&mut self.fixtures);
+        let mut glass = std::mem::take(&mut self.glass);
+        let mut finishes = std::mem::take(&mut self.finishes);
         let panes = glass.iter_mut().map(|p| &mut p.block);
         for strip in fixtures.iter_mut().chain(panes).chain(finishes.iter_mut().map(|f| &mut f.block)) {
             let [u, v, _] = strip.center;
-            let (x, y) = s.map(u, v);
-            strip.center[2] += s.level(x, y, 0.);
+            let (x, y) = self.map(u, v);
+            strip.center[2] += self.level(x, y, 0.);
         }
-        (s.fixtures, s.glass, s.finishes) = (fixtures, glass, finishes);
-        Ok(s)
+        (self.fixtures, self.glass, self.finishes) = (fixtures, glass, finishes);
     }
 
     fn map(&self, u: f64, v: f64) -> (f64, f64) {

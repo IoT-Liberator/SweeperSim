@@ -4,15 +4,15 @@
 use super::*;
 
 /// IMU samples every fourth span, as DRDY does.
-fn imu_run(duty: [f64; 2], spans: u64) -> (Worker, Vec<(([i16; 3], [i16; 3]), [f64; 3], [f64; 3])>) {
+fn imu_run(duty: [f64; 2], spans: u64) -> (Worker, Vec<ImuSample>) {
     let mut w = Worker::new();
     w.noise = imu_noise(false, false);
     let mut samples = Vec::new();
     for k in 0..spans {
         w.step(k * SPAN, duty);
         if k % 4 == 1 {
-            let Reply::Imu { raw, accel, gyro } = w.handle(Request::Imu) else { panic!() };
-            samples.push((raw, accel, gyro));
+            let Reply::Imu(sample) = w.handle(Request::Imu) else { panic!() };
+            samples.push(sample);
         }
     }
     (w, samples)
@@ -28,10 +28,10 @@ fn imu_at_rest_reads_gravity_alone() {
         "at rest: pitch {:.4}° roll {:.4}°, raw {:?}, level would read {:?}",
         body.pitch / DEG,
         body.roll / DEG,
-        samples.last().unwrap().0,
+        samples.last().unwrap().raw,
         imu::bosch_raw([0.0, 0.0, imu::GRAVITY], [0.0; 3])
     );
-    for (raw, accel, _) in &samples[2..] {
+    for &ImuSample { raw, accel, .. } in &samples[2..] {
         assert_eq!(raw.0, [0; 3]);
         for i in 0..3 {
             assert!((raw.1[i] - level.1[i]).abs() <= 1, "{raw:?} vs {level:?}");
@@ -48,7 +48,7 @@ fn imu_in_a_pivot_sees_the_centripetal_acceleration() {
     let (w, samples) = imu_run([-0.4, 0.4], 1200);
     let body = w.path().at(w.clock);
     let up = unapply(&body.rotation(), [0.0, 0.0, imu::GRAVITY]);
-    let (_, accel, gyro) = *samples.last().unwrap();
+    let ImuSample { accel, gyro, .. } = *samples.last().unwrap();
     let rate = gyro[2];
     let expected = -rate * rate * 0.11;
     let kinematic = [accel[0] - up[0], accel[1] - up[1]];
@@ -90,7 +90,7 @@ fn standing_still_the_imu_words_hold_on_the_default_and_a_mesh_floor() {
             }
         }
         let samples = &r.samples[from..];
-        let spread = |word: fn(&Sample) -> [i16; 3]| -> [i32; 3] {
+        let spread = |word: fn(&ImuSample) -> [i16; 3]| -> [i32; 3] {
             std::array::from_fn(|i| {
                 let values = samples.iter().map(|s| i32::from(word(s)[i]));
                 values.clone().max().unwrap() - values.min().unwrap()
@@ -115,7 +115,7 @@ fn standing_still_the_imu_words_hold_on_the_default_and_a_mesh_floor() {
 
 /// Share of comparisons with the sample four before (40 ms) in which
 /// every accelerometer axis differs by at most the firmware's 25 mg.
-fn share_within_25_mg(samples: &[Sample]) -> f64 {
+fn share_within_25_mg(samples: &[ImuSample]) -> f64 {
     let mg = |a: i16, b: i16| f64::from((i32::from(a) - i32::from(b)).abs()) * 1000.0 / 16384.0;
     let pairs = samples.len() - 4;
     let quiet = (4..samples.len())

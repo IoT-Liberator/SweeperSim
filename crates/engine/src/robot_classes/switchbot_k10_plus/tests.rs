@@ -4,7 +4,7 @@
 use sweepersim_error::Error;
 use crate::{physics::disturbances::Disturbance, session::Removable};
 use super::*;
-use crate::processor::{Point, PointKind, ResetCause};
+use crate::processor::{HostCost, Point, PointKind, ResetCause};
 use crate::description::Role;
 use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
@@ -118,6 +118,16 @@ impl Processor for StandIn {
     fn read(&self, _: u64, _: usize) -> Result<Cow<'_, [u8]>, Error> {
         Err(Error::fault("no memory"))
     }
+    fn report(&self) -> HostCost {
+        HostCost { describe: "stand-in".into(), quanta: 4, ..Default::default() }
+    }
+}
+
+#[test]
+fn a_run_s_account_says_what_its_processor_cost_the_host() {
+    let (class, _) = open();
+    let line = class.account();
+    assert!(line.starts_with("IPC stand-in quanta=4 host_wait=0.000s"), "{line}");
 }
 
 /// A walled room of 4 by 3 m, the robot in its middle heading along x.

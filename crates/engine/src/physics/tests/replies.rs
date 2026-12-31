@@ -34,7 +34,7 @@ fn the_same_requests_give_bit_identical_replies() {
             };
             log.push(format!("{:?}", s.events));
             if k % 4 == 1 {
-                if let Reply::Imu { raw, accel, gyro } = w.handle(Request::Imu) {
+                if let Reply::Imu(ImuSample { raw, accel, gyro }) = w.handle(Request::Imu) {
                     log.push(format!("{raw:?} {accel:?} {gyro:?}"));
                 }
             }
@@ -94,8 +94,8 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
         };
         let Reply::Observation { pose, rays: seen, .. } = six.handle(Request::Observe(now)) else { panic!() };
         let sample = imu.then(|| {
-            let Reply::Imu { raw, accel, gyro } = six.handle(Request::Imu) else { panic!() };
-            (raw, accel, gyro)
+            let Reply::Imu(sample) = six.handle(Request::Imu) else { panic!() };
+            sample
         });
         let Reply::Snapshot(snap) = six.handle(Request::Snapshot) else { panic!() };
         let want = TickReply {

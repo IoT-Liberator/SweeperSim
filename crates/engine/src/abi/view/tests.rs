@@ -15,7 +15,7 @@ fn the_marks_lie_under_the_drawn_blades() {
         let model = robot_model(&file, None).unwrap();
         let manifest = &model.robot.manifest;
         let mut view = View::default();
-        view.mark(entry.id, 1, [0.; 6], SECONDS, 0);
+        view.mark(&built_in(entry.id).unwrap(), 1, [0.; 6], SECONDS, 0);
         let row = PhysicsRow::from(PhysicsV1 { model: entry.id, ..Default::default() });
         let pivots = std::array::from_fn(|i| manifest.pivots.get(BONES[i]).copied().unwrap_or_default());
         let matrices = rig_pose(entry.id, &row, true, &pivots, model.rpm, [0., SECONDS]).unwrap().0;

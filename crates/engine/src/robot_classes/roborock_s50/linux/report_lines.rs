@@ -179,20 +179,7 @@ pub(crate) fn line(report: &Report) -> String {
             line.push('}');
             line
         }
-        Report::Worker(w) => {
-            let per_quantum = |total: std::time::Duration| total.as_secs_f64() * 1e6 / w.quanta.max(1) as f64;
-            format!(
-                "IPC {} quanta={} host_wait={:.3}s worker={:.3}s wait_per_quantum_us={:.2} \
-                 overhead_per_quantum_us={:.2} saturated={}",
-                w.describe,
-                w.quanta,
-                w.wait.as_secs_f64(),
-                w.worker.as_secs_f64(),
-                per_quantum(w.wait),
-                per_quantum(w.wait.saturating_sub(w.worker)),
-                w.saturated,
-            )
-        }
+        Report::Worker(w) => w.line(),
         Report::Coupling { slices, with_ap_bytes, caught_up, ap_waited_s, mcu_host_s } => format!(
             "SYNC parallel slices={slices} with_ap_bytes={with_ap_bytes} caught_up={caught_up} \
              ap_waited={ap_waited_s:.3}s mcu_host={mcu_host_s:.3}s"

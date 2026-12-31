@@ -4,51 +4,6 @@
 
 use super::*;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Sample {
-    pub distance_mm: u16,
-    pub strength: u16,
-    pub flags: u8,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Packet {
-    pub slot: u8,
-    pub speed_q6: u16,
-    pub samples: [Sample; 4],
-}
-
-impl Packet {
-    /// Decode an AP packet independently of the recording format.
-    pub fn decode(raw: &[u8; 22]) -> Result<Self, &'static str> {
-        let slot = raw[1].wrapping_sub(0xa0);
-        if raw[0] != 0xfa || slot >= LDS_SLOTS {
-            return Err("invalid LDS header");
-        }
-        let word = |i| u16::from_le_bytes([raw[i], raw[i + 1]]);
-        let sum = (0..20)
-            .step_by(2)
-            .fold(0u32, |sum, i| 2 * sum + u32::from(word(i)));
-        if ((sum & 32767) + (sum >> 15)) & 32767 != u32::from(word(20)) {
-            return Err("invalid LDS checksum");
-        }
-        let samples = std::array::from_fn(|i| {
-            let at = 4 + 4 * i;
-            let d = word(at);
-            Sample {
-                distance_mm: d & 0x3fff,
-                strength: word(at + 2),
-                flags: (d >> 14) as u8,
-            }
-        });
-        Ok(Self {
-            slot,
-            speed_q6: word(2),
-            samples,
-        })
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct Motion {
     pub wheels: [i32; 2],

@@ -9,6 +9,7 @@ description = "Models of the Rockchip RK3308 peripherals: clocks, pins, GPIO, UA
 [dependencies]
 sweepersim-cpu = { path = "../cpu" }
 sweepersim-error = { path = "../error" }
+sweepersim-rockchip-nand = { path = "../rockchip-nand" }
 
 [dev-dependencies]
 sweepersim-mutated-input = { path = "../mutated-input" }

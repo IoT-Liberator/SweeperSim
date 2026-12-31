@@ -29,6 +29,7 @@ pub use trace::events_csv;
 use std::collections::VecDeque;
 use std::mem::size_of;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 
 const LIMIT: usize = 48_000;
 const SWEEPS: usize = 36_000;
@@ -89,6 +90,8 @@ pub struct View {
     revision: u64,
     last_time: Option<f64>,
     stream: Stream,
+    /// The brushes of the run's own description, where the owner knows it.
+    brushes: Option<Arc<Brush>>,
 }
 
 /// Whether a step has the main and the side brush motor driven.
@@ -97,6 +100,17 @@ fn driven(p: &PhysicsV1) -> [bool; 2] {
 }
 
 impl View {
+    /// Paint with these brushes, those of the description the run was made
+    /// from. A view that is told none takes the built-in robot's that the
+    /// steps' profile names.
+    pub fn fit(&mut self, main: Option<MainBrush>, side: &[SideBrush]) {
+        self.brushes = Some(Arc::new(Brush { main, side: side.to_vec() }));
+    }
+
+    fn brushes(&self, model: u32) -> Option<Arc<Brush>> {
+        self.brushes.clone().or_else(|| built_in(model))
+    }
+
     fn push(&mut self, p: PhysicsV1) {
         if let Some(q) = self.rows.back() {
             if (p.run, p.epoch, p.model) != (q.run, q.epoch, q.model) {
@@ -142,15 +156,13 @@ impl View {
         else {
             return;
         };
-        let model = self.rows[i].model;
+        let Some(geometry) = self.brushes(self.rows[i].model) else {
+            self.last_time = None;
+            return;
+        };
         if self.last_time.is_some_and(|last| last >= t) {
             return;
         }
-        if sweepersim_robot_catalog::by_id(model).is_none() {
-            self.last_time = None;
-            return;
-        }
-        let geometry = brush(model);
         let [main, side] = driven(&self.rows[i]);
         let on = [main && geometry.main.is_some(), side && !geometry.side.is_empty()];
         if on == [false; 2] {
@@ -172,7 +184,7 @@ impl View {
                     let f = j as f64 / steps as f64;
                     let values = std::array::from_fn(|k| a[k] + (current[k] - a[k]) * f);
                     self.mark(
-                        model,
+                        &geometry,
                         ((start + dt * f) * tick::PER_SECOND as f64).round() as u64,
                         values,
                         phase[1] + (seconds[1] - phase[1]) * f,
@@ -182,10 +194,10 @@ impl View {
                 return;
             }
         }
-        self.mark(model, tick, current, seconds[1], 0);
+        self.mark(&geometry, tick, current, seconds[1], 0);
     }
 
-    fn mark(&mut self, model: u32, tick: u64, position: [f64; 6], side_seconds: f64, join: u32) {
+    fn mark(&mut self, geometry: &Brush, tick: u64, position: [f64; 6], side_seconds: f64, join: u32) {
         let [x, y, yaw, z, roll, pitch] = position;
         let (sn, cs) = yaw.sin_cos();
         let (sr, cr) = roll.sin_cos();
@@ -199,7 +211,6 @@ impl View {
                 (z - sp * u + cp * sr * v) as f32,
             ]
         };
-        let geometry = brush(model);
         let (a, b) = geometry.main.as_ref().map_or_else(Default::default, |main| {
             let [x, y, _] = main.position;
             (world(x, y + main.width / 2.), world(x, y - main.width / 2.))
@@ -314,14 +325,16 @@ struct Brush {
     main: Option<MainBrush>,
     side: Vec<SideBrush>,
 }
-fn brush(model: u32) -> &'static Brush {
+/// Those of the built-in robot whose profile is `model`.
+fn built_in(model: u32) -> Option<Arc<Brush>> {
     use sweepersim_robot_catalog::ROBOTS;
-    static DATA: [std::sync::OnceLock<Brush>; ROBOTS.len()] = [const { std::sync::OnceLock::new() }; ROBOTS.len()];
-    let i = ROBOTS.iter().position(|r| r.id == model).expect("a built-in robot");
-    DATA[i].get_or_init(|| {
+    static DATA: [std::sync::OnceLock<Arc<Brush>>; ROBOTS.len()] = [const { std::sync::OnceLock::new() }; ROBOTS.len()];
+    let i = ROBOTS.iter().position(|r| r.id == model)?;
+    let read = || {
         let robot = Robot::parse(ROBOTS[i].sdf).expect("a built-in description").model;
-        Brush { main: robot.main_brush, side: robot.side_brushes }
-    })
+        Arc::new(Brush { main: robot.main_brush, side: robot.side_brushes })
+    };
+    Some(DATA[i].get_or_init(read).clone())
 }
 
 #[no_mangle]
@@ -356,7 +369,7 @@ macro_rules! api {
         }
     }
 }
-api!(sweepersim_native_view_reset_v1(v){let revision=v.revision.wrapping_add(1);*v=View{revision,..Default::default()};0});
+api!(sweepersim_native_view_reset_v1(v){let revision=v.revision.wrapping_add(1);*v=View{revision,brushes:v.brushes.take(),..Default::default()};0});
 api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
     if count==0{return 0}
     if rows.is_null() || count as usize>LIMIT{return -1}

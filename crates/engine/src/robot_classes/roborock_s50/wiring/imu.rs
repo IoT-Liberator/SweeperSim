@@ -3,6 +3,7 @@
 //! is due, what it latched and its data-ready line.
 
 use crate::{
+    physics::ImuSample,
     processor::{Processor, Reading, Value},
     robot_classes::roborock_s50::wiring::circuits::ImuPoints,
     sensors::imu::Mounting,
@@ -37,7 +38,7 @@ impl McuHalf {
         let before = self.imu_samples();
         let latches = self.chip.get(imu.latches).high();
         let motion = match &mut self.motion {
-            Some(m) if latches => self.world.imu().map(|(_, accel, gyro)| {
+            Some(m) if latches => self.world.imu().map(|ImuSample { accel, gyro, .. }| {
                 (m.accel, m.gyro) = (accel, gyro);
                 (accel, gyro)
             }),

@@ -159,10 +159,35 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
         let header = guest()[0x38..0x3c].to_vec();
         assert_eq!(&*chip.read(0x20_0038, 4).unwrap(), header);
         assert_eq!(chip.registers().len(), 2);
+        let cost = chip.report();
+        assert!(cost.quanta > 0 && cost.describe.contains("pid="), "{}", cost.line());
         let now = chip.now();
         chip.reset(ResetCause::Software).unwrap();
         assert_eq!(chip.now(), now);
     }
+}
+
+#[test]
+#[ignore = "creates a VM and needs the built worker"]
+fn a_value_the_worker_refuses_at_once_fails_the_next_slice() {
+    let files = Files::new("refused");
+    let mut chip = Rk3308::open(Config {
+        program: worker(),
+        ram_bytes: RAM,
+        kernel: Some((files.file("Image", guest()), files.file("tree.dtb", &fdt::build(RAM, 1, "", None)))),
+        initrd: None,
+        flash: None,
+        bootargs: String::new(),
+        cpus: 1,
+        circuits: Vec::new(),
+        end: None,
+    })
+    .unwrap();
+    let pad = chip.point("GPIO0_A2", PointKind::Pin).unwrap();
+    // Too long to go with a slice, and no value for a pad.
+    chip.set(pad, Value::Numbers(vec![0.0; 4]));
+    let why = chip.begin(chip.now() + PER_MS).unwrap_err().to_string();
+    assert!(why.contains("does not take"), "{why}");
 }
 
 /// The part of `rk3308.dtsi` a stock kernel needs to talk on UART2.

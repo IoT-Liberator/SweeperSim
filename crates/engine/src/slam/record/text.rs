@@ -1,46 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The text of a recording: the packet codec, each record's line, and the
-//! reader.
+//! The text of a recording: each record's line, and the reader.
 
 use super::*;
-use crate::slam::LDS_SLOTS;
+use crate::slam::{packet::SYNC, Packet, LDS_SLOTS};
 use sweepersim_error::Error;
 use std::fmt::Write as _;
 
-pub(super) const SYNC: u8 = 0xfa;
-const FIRST_SLOT: u8 = 0xa0;
-
-// ── Packet codec (the wire layout of `linux::lds::encode_lds`) ──────────
+// ── Packets ─────────────────────────────────────────────────────────
 
 /// Decode a 22-byte packet's fields. Does not check the checksum.
 pub fn decode_packet(raw: &[u8; PACKET], tick: u64, sim: [i64; 4]) -> Result<LdsPacket, Error> {
     if raw[0] != SYNC {
         return Err(Error::damaged(format!("packet starts with {:#04x}, not 0xfa", raw[0])));
     }
-    let slot = raw[1].wrapping_sub(FIRST_SLOT);
-    if slot >= LDS_SLOTS {
+    let (packet, checksum) = Packet::unpack(raw);
+    if packet.slot >= LDS_SLOTS {
         return Err(Error::damaged(format!("packet index byte {:#04x} is outside 0xa0..=0xf9", raw[1])));
     }
-    let word = |at: usize| u16::from_le_bytes([raw[at], raw[at + 1]]);
-    let samples = std::array::from_fn(|i| {
-        let d = word(4 + 4 * i);
-        LdsSample { distance_mm: d & 0x3fff, strength: word(6 + 4 * i), flags: (d >> 14) as u8 }
-    });
-    Ok(LdsPacket { tick, slot, speed_q6: word(2), samples, checksum: word(20), sim_sample_ticks: sim, raw: *raw })
+    let Packet { slot, speed_q6, samples } = packet;
+    Ok(LdsPacket { tick, slot, speed_q6, samples, checksum, sim_sample_ticks: sim, raw: *raw })
 }
 
 pub(super) fn encode_packet(p: &LdsPacket) -> [u8; PACKET] {
-    let mut raw = [0u8; PACKET];
-    raw[0] = SYNC;
-    raw[1] = FIRST_SLOT + p.slot;
-    raw[2..4].copy_from_slice(&p.speed_q6.to_le_bytes());
-    for (i, s) in p.samples.iter().enumerate() {
-        let d = (s.distance_mm & 0x3fff) | (u16::from(s.flags & 3) << 14);
-        raw[4 + 4 * i..6 + 4 * i].copy_from_slice(&d.to_le_bytes());
-        raw[6 + 4 * i..8 + 4 * i].copy_from_slice(&s.strength.to_le_bytes());
-    }
-    raw[20..].copy_from_slice(&p.checksum.to_le_bytes());
-    raw
+    Packet { slot: p.slot, speed_q6: p.speed_q6, samples: p.samples }.pack(p.checksum)
 }
 
 fn hex(bytes: &[u8]) -> String {

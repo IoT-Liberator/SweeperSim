@@ -73,6 +73,7 @@ struct Reference {
     lights: Vec<(Output, f64)>,
     charger: Option<(Output, Output)>,
     console: Port,
+    step_s: f64,
     track: f64,
     pulse_m: f64,
     reverse_until_ns: u64,
@@ -166,6 +167,7 @@ impl Firmware for Reference {
                 .find_output("charger.gate")
                 .zip(robot.find_output("charger.current")),
             console: robot.port("console")?,
+            step_s: robot.step_ns() as f64 / 1e9,
             track: robot.figure("wheel.track")?,
             pulse_m: std::f64::consts::TAU * robot.figure("wheel.radius")?
                 / robot.figure("wheel.pulses_per_turn")?,
@@ -184,7 +186,7 @@ impl Firmware for Reference {
             .flatten()
             .any(|input| step.is_on(*input));
         let wanted = self.navigate(step);
-        self.drive(step, 0.001, wanted);
+        self.drive(step, self.step_s, wanted);
         if docked {
             self.duty = [0.0; 2];
             self.integral = [0.0; 2];

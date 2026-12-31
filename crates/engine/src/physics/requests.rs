@@ -106,17 +106,14 @@ impl Worker {
             }
             None => (None, Vec::new()),
         };
-        let imu = imu.then(|| {
-            let (accel, gyro) = self.imu();
-            (imu::bosch_raw(accel, gyro), accel, gyro)
-        });
+        let imu = imu.then(|| self.sample());
         let snap = self.view(false);
         // Native SIL consumes Tick at 1 ms with an IMU sample. At a 2.5 ms
         // boundary inside a control tick, wait for that tick's actual inputs.
         // The pins are the board's: the caller completes the row and
         // publishes it.
         let (mut live, mut captured) = (None, None);
-        if let (Some(v), Some(((gyro, accel), _, _))) = (&mut self.viewer, imu) {
+        if let (Some(v), Some(ImuSample { raw: (gyro, accel), .. })) = (&mut self.viewer, imu) {
             if let (false, Some(mut row)) = (v.bench, v.boundary.take()) {
                 row.ticks = now;
                 row.pose = scene_pose.unwrap_or(snap.pose);
@@ -240,9 +237,7 @@ impl Worker {
             }
             Request::Pose => Reply::Pose(self.body().pose),
             Request::Imu => {
-                let (accel, gyro) = self.imu();
-                let raw = imu::bosch_raw(accel, gyro);
-                Reply::Imu { raw, accel, gyro }
+                Reply::Imu(self.sample())
             }
             Request::Tick {
                 now,

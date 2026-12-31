@@ -52,12 +52,6 @@ fn start_viewer(w: &mut Worker, readouts: &std::sync::Arc<Readouts>, bench: bool
 }
 
 // ── IMU rig: the worker driven the way the firmware does ──
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Sample {
-    raw: ([i16; 3], [i16; 3]),
-    accel: [f64; 3],
-    gyro: [f64; 3],
-}
 
 struct Rig {
     w: Worker,
@@ -66,7 +60,7 @@ struct Rig {
     half_track: f64,
     /// Every IMU sample: raw gyro and accelerometer words, and the
     /// accelerometer and gyro values they come from.
-    samples: Vec<Sample>,
+    samples: Vec<ImuSample>,
     speed: Vec<f64>,
     /// Also ask what must not move the sequence: a snapshot, a flush
     /// and a second sample of the same span.
@@ -110,14 +104,14 @@ impl Rig {
         self.w.step(self.k * SPAN, duty);
         // An IMU sample every fourth span.
         if self.k % 4 == 1 {
-            let Reply::Imu { raw, accel, gyro } = self.w.handle(Request::Imu) else { panic!() };
-            self.samples.push(Sample { raw, accel, gyro });
+            let Reply::Imu(sample) = self.w.handle(Request::Imu) else { panic!() };
+            self.samples.push(sample);
             if self.busy {
                 self.w.handle(Request::Snapshot);
                 self.w.handle(Request::LidarFlush(self.k * SPAN + 1));
                 let again = self.w.handle(Request::Imu);
-                let Reply::Imu { raw: raw2, accel: accel2, gyro: gyro2 } = again else { panic!() };
-                assert_eq!((raw, accel, gyro), (raw2, accel2, gyro2), "two samples of one span");
+                let Reply::Imu(again) = again else { panic!() };
+                assert_eq!(sample, again, "two samples of one span");
             }
             self.speed.push({
                 let r = self.rim();
@@ -157,7 +151,7 @@ mod default_scene;
 mod mats;
 
 /// FNV-1a over the bits of every sample.
-fn fingerprint(samples: &[Sample]) -> u64 {
+fn fingerprint(samples: &[ImuSample]) -> u64 {
     let mut hash = 0xCBF2_9CE4_8422_2325u64;
     let mut eat = |bytes: &[u8]| {
         for b in bytes {

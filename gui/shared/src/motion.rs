@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robot's motion as the views keep it: the physics steps, and the floor its
 //! brushes have swept.
-use crate::brush_floor::BrushFloor;
+use crate::{brush_floor::BrushFloor, geometry::Geometry};
 use std::collections::VecDeque;
 use sweepersim_engine::{
     host::PhysicsRow,
@@ -29,6 +29,14 @@ pub struct Motion {
 }
 
 impl Motion {
+    /// The motion of the robot drawn as `geometry` says, whose brushes paint
+    /// the floor.
+    pub(crate) fn of(geometry: &Geometry) -> Self {
+        let mut motion = Self::default();
+        motion.view.fit(geometry.main_brush, &geometry.side_brushes);
+        motion
+    }
+
     pub(crate) fn take(&mut self, rows: &[PhysicsRow]) {
         self.view.push_rows(rows);
         if let Some(row) = self.view.cursor(u64::MAX) {

@@ -305,6 +305,8 @@ impl RunningRobot for Running {
             let line = Event::ConsoleLine { channel: self.console(), bytes: line };
             out.push(Happening::at(at, line).of(&SlotId(self.slot.clone())));
         }
+        let at = VirtualTime(tick::ns(self.machine.now()));
+        out.push(Happening::at(at, Event::Log(self.machine.account())).of(&SlotId(self.slot.clone())));
         Ok(())
     }
 }

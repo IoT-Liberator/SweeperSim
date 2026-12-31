@@ -120,6 +120,24 @@ pub(crate) struct HostCost {
     pub saturated: u64,
 }
 
+impl HostCost {
+    /// The line of a run's account that says it.
+    pub(crate) fn line(&self) -> String {
+        let per_quantum = |total: Duration| total.as_secs_f64() * 1e6 / self.quanta.max(1) as f64;
+        format!(
+            "IPC {} quanta={} host_wait={:.3}s worker={:.3}s wait_per_quantum_us={:.2} \
+             overhead_per_quantum_us={:.2} saturated={}",
+            self.describe,
+            self.quanta,
+            self.wait.as_secs_f64(),
+            self.worker.as_secs_f64(),
+            per_quantum(self.wait),
+            per_quantum(self.wait.saturating_sub(self.worker)),
+            self.saturated,
+        )
+    }
+}
+
 pub(crate) trait Processor {
     /// The point that a place name of the description's `sim:wires` means,
     /// such as `PB1`, `TIM3_CH4`, `PB10/TIM2_CH3` or `USART2` on an STM32, or
