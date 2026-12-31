@@ -9,7 +9,7 @@ fn reason_text(e: &SessionError) -> String {
         SessionError::InvalidArgument { detail } => detail.clone(),
         SessionError::Refused { detail, .. } => detail.clone(),
         SessionError::Unsupported { detail, .. } => detail.clone(),
-        SessionError::BackendFailure { detail, .. } => detail.clone(),
+        SessionError::NotAnswering { detail } | SessionError::BackendFailure { detail, .. } => detail.clone(),
     }
 }
 
@@ -19,6 +19,7 @@ pub(super) fn code_of(e: &SessionError) -> &'static str {
         SessionError::InvalidArgument { .. } => "invalid_argument",
         SessionError::Refused { code, .. } => code,
         SessionError::Unsupported { .. } => "unsupported",
+        SessionError::NotAnswering { .. } => "firmware_hung",
         SessionError::BackendFailure { .. } => "firmware_error",
     }
 }

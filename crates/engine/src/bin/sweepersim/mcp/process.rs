@@ -192,6 +192,15 @@ impl Process {
         message.get_mut("done").map(Value::take)
     }
 
+    /// A command's reply. The worker's engine may see a call that does not
+    /// return before this watchdog does; the run ends the same way.
+    fn reply(&mut self, done: Value, record: &mut Record) -> Result<Value, Fail> {
+        if done["error"]["code"] == "firmware_hung" {
+            return Err(self.hung(record));
+        }
+        Ok(done)
+    }
+
     /// Take what has arrived without waiting; the reply of a command started
     /// earlier if it is there.
     pub fn poll(&mut self, record: &mut Record) -> Result<Option<Value>, Fail> {
@@ -199,7 +208,7 @@ impl Process {
             match self.messages.try_recv() {
                 Ok(mut message) => {
                     if let Some(done) = self.absorb(&mut message, record) {
-                        return Ok(Some(done));
+                        return self.reply(done, record).map(Some);
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -228,7 +237,7 @@ impl Process {
             match message {
                 Ok(mut message) => {
                     if let Some(done) = self.absorb(&mut message, record) {
-                        return Ok(done);
+                        return self.reply(done, record);
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}

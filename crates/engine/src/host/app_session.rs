@@ -160,6 +160,7 @@ fn sentence(error: &SessionError) -> String {
         SessionError::Unsupported { detail, .. }
         | SessionError::InvalidState { detail, .. }
         | SessionError::InvalidArgument { detail }
+        | SessionError::NotAnswering { detail }
         | SessionError::BackendFailure { detail, .. } => detail.clone(),
     }
 }

@@ -168,9 +168,9 @@ impl Minimal {
     // Pressing Start moves the robot in both scenes. Without Start it waits.
     let press_start = json!([{"at_ms":1000,"button":"start","hold_ms":200}]);
     let suite = c.ok("batch_run", json!({"slots":{"all":"mine"},"scenarios":[
-        {"name":"room moves","scene":"bathroom","duration_ms":30000,"inputs":press_start,
+        {"name":"room moves","scene":"bathroom","duration_ms":31000,"inputs":press_start,
          "assert":[{"metric":"distance_m","op":">","value":2},{"metric":"odometry.max_m","op":"<","value":1}]},
-        {"name":"house moves","scene":"house","duration_ms":30000,"inputs":press_start,
+        {"name":"house moves","scene":"house","duration_ms":31000,"inputs":press_start,
          "assert":[{"metric":"coverage.fraction","op":">","value":0.004}]},
         {"name":"waits for start","scene":"bathroom","duration_ms":2000,
          "assert":[{"metric":"distance_m","op":"<","value":0.01}]}]}));

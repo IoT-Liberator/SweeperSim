@@ -28,7 +28,7 @@ fn config_error(message: impl std::fmt::Display) -> Exit {
 /// backend's capabilities, not the run.
 fn admission(error: SessionError) -> Exit {
     match error {
-        SessionError::BackendFailure { .. } => exit(3, format!("run failure: {error}")),
+        SessionError::BackendFailure { .. } | SessionError::NotAnswering { .. } => exit(3, format!("run failure: {error}")),
         _ => config_error(error),
     }
 }

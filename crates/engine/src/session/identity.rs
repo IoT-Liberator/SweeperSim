@@ -68,6 +68,11 @@ pub enum SessionError {
         code: &'static str,
         detail: String,
     },
+    /// A library or a worker does not come back from a call; `detail` says
+    /// which and for how long.
+    NotAnswering {
+        detail: String,
+    },
     BackendFailure {
         backend: String,
         detail: String,
@@ -83,6 +88,7 @@ impl fmt::Display for SessionError {
             Self::InvalidState { state, detail } => write!(f, "invalid state {state:?}: {detail}"),
             Self::InvalidArgument { detail } => write!(f, "invalid argument: {detail}"),
             Self::Refused { code, detail } => write!(f, "{detail} [{code}]"),
+            Self::NotAnswering { detail } => f.write_str(detail),
             Self::BackendFailure { backend, detail } => write!(f, "{backend}: {detail}"),
         }
     }

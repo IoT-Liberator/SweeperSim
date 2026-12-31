@@ -474,6 +474,9 @@ pub fn serve() -> std::process::ExitCode {
         end(0);
     });
     let Ok(init) = requests.recv() else { return std::process::ExitCode::SUCCESS };
+    if let Some(seconds) = init["answer_within_s"].as_u64() {
+        sweepersim_engine::set_wait_limit(std::time::Duration::from_secs(seconds));
+    }
     let console = Console { file: init["console"].as_str().and_then(|p| File::open(p).ok()), offset: 0 };
     let Ok(mut worker) = open(&init, console, out) else { return std::process::ExitCode::SUCCESS };
     worker.done(json!({}));

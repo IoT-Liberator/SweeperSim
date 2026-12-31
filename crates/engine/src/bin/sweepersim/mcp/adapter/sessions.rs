@@ -78,12 +78,12 @@ impl Adapter {
                 .map_err(|_| Fail::new("backend_failure", "Cannot write the persistent storage."))?;
         }
         let storage = (!board).then_some(storage);
-        let init = json!({"robot":model.source,"link":recipe.link,"record":recipe.record,"storage":storage,"scene":scene_file,"slots":slots,"start":recipe.start,"seed":recipe.seed,
+        // A board may be silent while it loads; give it more time.
+        let limit = Duration::from_secs(if board { self.options.hang * 6 } else { self.options.hang });
+        let init = json!({"answer_within_s":limit.as_secs(),"robot":model.source,"link":recipe.link,"record":recipe.record,"storage":storage,"scene":scene_file,"slots":slots,"start":recipe.start,"seed":recipe.seed,
             "serial":recipe.serial,"duration_ns":duration_ns,"battery_soc":recipe.battery_soc,
             "host":{"unicorn":self.options.unicorn,"shim":self.options.shim,"worker":self.options.worker}});
         let scrub = self.scrub(&dir.0, &copies);
-        // A board may be silent while it loads; give it more time.
-        let limit = Duration::from_secs(if board { self.options.hang * 6 } else { self.options.hang });
         let seated = model.facts.seated_start(recipe.scene.station_at()).map_err(|e| invalid(e.to_string()))?;
         let start = recipe.start.or(seated).unwrap_or(recipe.scene.start);
         let mut record = Record::new(recipe.scene.clone(), &model.facts, start, Value::Object(described));

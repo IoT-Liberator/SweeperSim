@@ -20,7 +20,8 @@ fn limit() -> Duration {
     Duration::from_millis(LIMIT_MS.load(Ordering::Relaxed))
 }
 
-/// For tests, which cannot wait for the ten seconds.
+/// How long a call may take before the session says that it does not answer:
+/// ten seconds, unless a program or a test has a limit of its own.
 #[doc(hidden)]
 pub fn set_wait_limit(limit: Duration) {
     LIMIT_MS.store(limit.as_millis() as u64, Ordering::Relaxed);

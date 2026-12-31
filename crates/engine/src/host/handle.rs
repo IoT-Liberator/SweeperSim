@@ -502,7 +502,7 @@ impl Session for Handle {
                 let status = self.wait(self.shared.status(), |s| s.run != serial || watch.overdue().is_some());
                 if status.run == serial {
                     if let Some(why) = watch.overdue() {
-                        return Err(SessionError::InvalidState { state: Some(status.state), detail: why });
+                        return Err(SessionError::NotAnswering { detail: why });
                     }
                 }
                 let serial = serial.unwrap_or_default();
@@ -655,7 +655,7 @@ impl Session for Handle {
         let status = self.wait(self.shared.status(), |s| s.run != Some(serial) || watch.overdue().is_some());
         if status.run == Some(serial) {
             if let Some(why) = watch.overdue() {
-                return Err(SessionError::InvalidState { state: Some(status.state), detail: why });
+                return Err(SessionError::NotAnswering { detail: why });
             }
         }
         status
