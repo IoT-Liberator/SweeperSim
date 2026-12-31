@@ -1271,3 +1271,41 @@ fn an_angle_zero_error_turns_every_beam_clockwise() {
     let turned = off.beam_angle(17, 30.0) - sensor.beam_angle(17, 30.0);
     assert!((turned + 0.02).abs() < 1e-12, "{turned}");
 }
+
+/// The sign of the measured S50's angle zero. Its software counts with the
+/// model's zero; straight driving came out 0.7 degrees to the left in that
+/// frame. So a wall square ahead must be nearest a little to the left of
+/// ahead: the beams leave farther clockwise than the software counts.
+#[test]
+fn the_measured_s50_sees_a_wall_ahead_a_little_to_the_left() {
+    let unit = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/units/first.sdf");
+    let resolved = crate::description::resolve_value(unit).unwrap();
+    let true_one = resolved.robot.scanner();
+    let counted = Sensor {
+        zero_error: 0.0,
+        ..true_one
+    };
+    let spin = true_one.hz * TAU;
+    // A wall across x = 2 m, seen from the origin: its points where the
+    // software puts them, then the normal of the line through them.
+    let points: Vec<[f64; 2]> = (0..true_one.bins)
+        .filter_map(|bin| {
+            let real = true_one.beam_angle_at(0.0, bin, spin);
+            (real.cos() > 0.8).then(|| {
+                let range = 2.0 / real.cos();
+                let told = counted.beam_angle_at(0.0, bin, spin);
+                [range * told.cos(), range * told.sin()]
+            })
+        })
+        .collect();
+    let n = points.len() as f64;
+    let mean: [f64; 2] = std::array::from_fn(|i| points.iter().map(|p| p[i]).sum::<f64>() / n);
+    // x against y: the wall runs along y.
+    let (mut xy, mut yy) = (0.0, 0.0);
+    for p in &points {
+        xy += (p[0] - mean[0]) * (p[1] - mean[1]);
+        yy += (p[1] - mean[1]).powi(2);
+    }
+    let normal = (-xy / yy).atan().to_degrees();
+    assert!((normal - 0.7).abs() < 0.05, "{normal}");
+}
