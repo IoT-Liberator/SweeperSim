@@ -469,7 +469,6 @@ impl Vcpu for Hvf {
         let ran = unsafe { hv_vcpu_run(self.vcpu) };
         // SAFETY: no arguments.
         self.counter = unsafe { mach_absolute_time() }.wrapping_sub(offset);
-        watchdog.disarm();
         check("hv_vcpu_run", ran)?;
         // SAFETY: the exit record of this vCPU, written before `hv_vcpu_run` returned.
         match unsafe { (*self.exit).reason } {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Forces a vCPU out at a host time, from a thread of its own, for both
-//! hypervisors. Moving the time later costs one atomic store, so arming on
-//! every entry is cheap.
+//! hypervisors. A vCPU arms before every entry and does not disarm after it:
+//! while the arrangement made is no later than the one asked for, arming is a
+//! load, which the thread that spins on the time does not feel.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex};
@@ -126,9 +127,15 @@ impl Watchdog {
         })
     }
 
-    /// Fire `ns` from now, replacing any earlier arrangement.
+    /// Fire no later than `ns` from now. An arrangement to fire before that
+    /// stays: the owner takes a firing that comes early as any other exit and
+    /// arms again. None is left once it has fired, or after
+    /// [`Watchdog::disarm`].
     pub fn arm(&self, ns: u64) {
         let at = self.shared.now().saturating_add(ns);
+        if self.shared.at.load(SeqCst) <= at {
+            return;
+        }
         self.shared.at.store(at, SeqCst);
         // The thread wakes `spin_ns` before what it sleeps towards and looks
         // again: only a deadline that leaves less than half of that to spin,
@@ -196,6 +203,34 @@ mod tests {
         assert_eq!(dog.shared.woken.load(SeqCst), 1, "the first only");
         dog.arm(HOUR / 2);
         assert_eq!(dog.shared.woken.load(SeqCst), 2);
+    }
+
+    /// An earlier arrangement is kept; one that has fired is forgotten, or the
+    /// vCPU that armed once would run on past every later deadline.
+    #[test]
+    fn a_later_deadline_changes_nothing_until_the_earlier_one_has_fired() {
+        const HOUR: u64 = 3_600_000_000_000;
+        let fired = Arc::new(AtomicU32::new(0));
+        let count = fired.clone();
+        let dog = Watchdog::new(move || {
+            count.fetch_add(1, SeqCst);
+        })
+        .unwrap();
+        dog.arm(HOUR);
+        let kept = dog.shared.at.load(SeqCst);
+        dog.arm(2 * HOUR);
+        assert_eq!(dog.shared.at.load(SeqCst), kept);
+        for round in 1..=100 {
+            dog.arm(20_000);
+            let began = Instant::now();
+            while fired.load(SeqCst) < round {
+                assert!(
+                    began.elapsed() < Duration::from_secs(20),
+                    "never fired again"
+                );
+                std::hint::spin_loop();
+            }
+        }
     }
 
     /// Another CPU kicks while it holds the devices: it must not wait for

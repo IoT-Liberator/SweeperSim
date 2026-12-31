@@ -271,3 +271,41 @@ fn measure() {
         );
     }
 }
+
+/// The watchdog is not armed again while an earlier arrangement stands. No
+/// deadline may be lost by that: many slices of every length, most of them
+/// shorter than an exit takes, of a guest that never leaves by itself and of
+/// one that leaves all the time.
+#[test]
+#[ignore = "creates a VM: run through sign-run.sh"]
+fn no_deadline_is_lost_over_many_entries() {
+    // A lost deadline leaves the guest running for ever.
+    let done = Arc::new(AtomicU32::new(0));
+    let finished = done.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(120));
+        if finished.load(SeqCst) == 0 {
+            eprintln!("a deadline was lost: the guest ran on for two minutes");
+            std::process::abort();
+        }
+    });
+    const SLICES: u64 = 200_000;
+    for (mode, what) in [(1, "busy"), (3, "reading a device")] {
+        let (mut machine, _) = boot(mode, u64::MAX);
+        let us = machine.hz() / 1_000_000;
+        let mut late = 0;
+        for n in 0..SLICES {
+            let deadline = machine.now() + us * (1 + n * 7919 % 40);
+            assert_eq!(machine.run_until(deadline).unwrap(), Stop::Deadline);
+            assert!(machine.now() >= deadline, "{what}: slice {n}");
+            late += u64::from(machine.now() - deadline > 1000 * us);
+        }
+        println!(
+            "{what}: {late} of {SLICES} slices more than 1 ms late, {:?}",
+            machine.stats
+        );
+        // Only a host that takes the CPU away delays one so long.
+        assert!(late < SLICES / 100, "{what}: {late}");
+    }
+    done.store(1, SeqCst);
+}
