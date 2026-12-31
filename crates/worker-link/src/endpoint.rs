@@ -13,6 +13,7 @@ use crate::layout::{
 use crate::proto::{caps, op, status, Envelope, Payload};
 use crate::ring::{Consumer, Drainer, Event, Producer, Pusher};
 use crate::shm::{self, Mapping};
+use crate::speed::full_speed;
 use crate::wake::{Channel, Wait};
 use std::ffi::{CString, OsString};
 use std::fmt;
@@ -27,12 +28,15 @@ use sweepersim_error::Error;
 /// How long a waiting host sleeps between checks that its worker lives.
 const LIVENESS: Duration = Duration::from_millis(20);
 
+/// How long an idle worker sleeps between looks at its command bell.
+const IDLE: Duration = Duration::from_secs(1);
+
 /// How long a worker that stays awake spins for its next command before it
 /// sleeps. In a run the host posts it as soon as its microcontroller and
 /// physics have caught up, within a few milliseconds even on a slow machine;
 /// a longer wait is a pause, a stop, a debugger or a run held back to real
 /// time, and costs one bound of a core before the worker sleeps.
-const AWAKE: Duration = Duration::from_millis(5);
+pub const AWAKE: Duration = Duration::from_millis(5);
 /// Threads of a run that are busy at once: the application processor, the
 /// microcontroller, the physics and the user interface.
 const BUSY_THREADS: usize = 4;
@@ -895,6 +899,8 @@ pub struct Worker {
     spin: Duration,
     /// Spun for the next command where this is longer than `spin`.
     awake: Duration,
+    /// The system is asked for full speed while commands come.
+    eager: bool,
     // Owns the memory every field above points into; dropped last.
     _map: Mapping,
 }
@@ -975,16 +981,19 @@ impl Worker {
             generation: 0,
             spin: args.spin,
             awake: Duration::ZERO,
+            eager: false,
             _map: map,
         })
     }
 
     /// From now on wait for each command awake: spin until it comes, and
     /// sleep only when it takes longer than a run ever does. Costs a core
-    /// while a run goes; nothing changes on a machine with too few.
+    /// while a run goes; a machine with too few does not spin. While commands
+    /// come the thread asks for [`full_speed`].
     pub fn stay_awake(&mut self) {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
         self.awake = awake_bound(cores);
+        self.eager = true;
     }
 
     pub fn profile(&self) -> crate::layout::Profile {
@@ -1035,6 +1044,9 @@ impl Worker {
             )));
         }
         let mut spin = self.spin.max(self.awake);
+        // The first wait of an eager worker lasts no longer than a run's do:
+        // past it, full speed is given back.
+        let mut limit = if self.eager { AWAKE } else { IDLE };
         loop {
             let latest = self.region.mailbox().worker_bell.value();
             if latest != self.seq {
@@ -1050,17 +1062,23 @@ impl Worker {
                     )));
                 }
                 self.awaiting = true;
+                if self.eager {
+                    full_speed(true);
+                }
                 return Ok(&self.command);
             }
-            match self.region.mailbox().worker_bell.wait(
-                self.seq,
-                spin,
-                Some(Duration::from_secs(1)),
-                &self.channel,
-            ) {
+            match self
+                .region
+                .mailbox()
+                .worker_bell
+                .wait(self.seq, spin, Some(limit), &self.channel)
+            {
                 Wait::Changed(_) => {}
                 // An idle worker does not wake up to spin again.
-                Wait::TimedOut => spin = self.spin,
+                Wait::TimedOut => {
+                    full_speed(false);
+                    (spin, limit) = (self.spin, IDLE);
+                }
                 Wait::PeerGone => return Err(IpcError::HostGone),
             }
         }
