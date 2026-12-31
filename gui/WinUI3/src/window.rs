@@ -214,9 +214,6 @@ struct Starting {
     closing: bool,
     /// A self-test, which ends where its session does not start.
     test: bool,
-    /// Why the session asked for did not start; the built-in scene is opened
-    /// then.
-    refused: Option<String>,
     /// The window, which a message about the start belongs to.
     owner: HWND,
     win: Window,
@@ -252,32 +249,24 @@ fn start() -> Result<()> {
                     // A failure leaves the window as it was made.
                     let _ = place(&starting.win, starting.owner, &kept);
                     starting.kept = kept;
-                    starting.startup = Startup::Session(Opening::new(cfg));
+                    starting.startup = Startup::Session(if starting.test {
+                        Opening::new(cfg)
+                    } else {
+                        Opening::first(cfg, Settings::default_scene())
+                    });
                     return None;
                 }
                 Err(why) => Err(why),
             },
-            Startup::Session(opening) => match opening.take()?.1 {
-                Err(why) if starting.refused.is_none() && !starting.closing && !starting.test => {
-                    starting.refused = Some(why);
-                    starting.startup = Startup::Session(Opening::new(Settings::default_scene()));
-                    return None;
-                }
-                opened => opened,
-            },
+            Startup::Session(opening) => opening.take()?.1,
         };
         let starting = slot.take()?;
         let (screen, kept) = (starting.screen, starting.kept);
-        // With nothing to show, the first reason is the one to say.
-        let opened = match (opened, &starting.refused) {
-            (Err(_), Some(why)) => Err(why.clone()),
-            (opened, _) => opened,
-        };
-        let ways = (starting.closing, starting.refused);
-        Some((screen, kept, ways, starting.owner, opened))
+        Some((screen, kept, starting.closing, starting.owner, opened))
     });
     match taken {
-        Some((screen, kept, (closing, refused), _, Ok(opened))) => {
+        Some((screen, kept, closing, _, Ok(mut opened))) => {
+            let refused = opened.instead_of.take();
             screen(opened, kept)?;
             if let Some(why) = refused {
                 access(|s| {
@@ -293,8 +282,8 @@ fn start() -> Result<()> {
             }
             Ok(())
         }
-        Some((_, _, (true, _), _, Err(_))) => exit(0),
-        Some((_, _, _, owner, Err(why))) => {
+        Some((_, _, true, _, Err(_))) => exit(0),
+        Some((_, _, false, owner, Err(why))) => {
             report(owner, &why);
             exit(1)
         }
@@ -445,7 +434,6 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             startup: Startup::Settings(settings),
             closing: false,
             test: testing,
-            refused: None,
             owner,
             win: placed,
             kept: Default::default(),

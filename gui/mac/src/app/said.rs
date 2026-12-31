@@ -12,6 +12,8 @@ pub(super) struct Said {
     fault: String,
     log_file: Option<String>,
     recording: Option<String>,
+    /// The scene of the run, which the window is to show.
+    scene: Option<String>,
     commands: Vec<Command>,
     parts: Option<Had>,
 }
@@ -92,6 +94,7 @@ impl Said {
             recording: run
                 .and_then(Session::recording_file)
                 .map(|path| path.display().to_string()),
+            scene: run.map(|run| run.config.scene.display().to_string()),
             commands: commands
                 .iter()
                 .map(|command| Command {

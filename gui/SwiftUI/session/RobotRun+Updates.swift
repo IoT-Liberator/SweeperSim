@@ -12,7 +12,7 @@ private struct Said: Decodable {
     let removable: [Fitted]
   }
   let phase, fault: String
-  let log_file, recording: String?
+  let log_file, recording, scene: String?
   let commands: [PhoneCommand]
   let parts: Parts?
 }
@@ -63,16 +63,28 @@ extension RobotRun {
       closed()
     }
     let starting = flags & SWEEPERSIM_APP_STARTING != 0
-    if resetting && (starting || state.run != shownRun) { startOver() }
+    if resetting && (starting || state.run != shownRun), let last = lastStart {
+      resetting = false
+      loading(bench: last.bench, records: last.records)
+    }
     // While a session starts, the run and its rows are still the old ones.
     if starting { return }
-    if launching && (state.run == 0 || state.run == staleRun) {
-      let said = handle.read(Said.self, "said")
-      let why = failure ?? said?.fault ?? ""
-      fail(why)
-      linuxConsole.note(why)
-      if let said { (phase, toldFault) = (said.phase, said.fault) }
-      return
+    if launching {
+      if state.run != 0 && state.run != shownRun && state.run != staleRun {
+        if shownRun != 0 { startOver() }
+      } else if flags & SWEEPERSIM_APP_BUSY == 0 {
+        // No session came: the run before, if any, stays as it is.
+        let said = handle.read(Said.self, "said")
+        let why = said?.fault ?? ""
+        fail(why)
+        linuxConsole.note(why)
+        if let said { (phase, toldFault) = (said.phase, said.fault) }
+        // The window may show the scene that did not open.
+        if shownRun != 0 { showScene(said) }
+        return
+      } else {
+        return
+      }
     }
     guard state.run != 0, state.run != staleRun else { return }
     if state.run != shownRun { show(state) }
@@ -113,6 +125,8 @@ extension RobotRun {
     taken = sweepersim_app_state()
     taken.said_revision = .max
     toldFault = ""
+    // Where the first start could not open the scene chosen, another one runs.
+    showScene(handle.read(Said.self, "said"))
     cloudList = state.cloud_list
     cloudRead = 0
     isBenchRun = state.flags & SWEEPERSIM_APP_BENCH != 0
@@ -127,6 +141,11 @@ extension RobotRun {
       brushes.attach(physics.shared)
       robotLive.attach { [weak self] in self?.newestRow }
     }
+  }
+
+  private func showScene(_ said: Said?) {
+    guard let scene = said?.scene else { return }
+    showsScene?(URL(fileURLWithPath: scene, isDirectory: false).standardizedFileURL)
   }
 
   private func takeSaid() {

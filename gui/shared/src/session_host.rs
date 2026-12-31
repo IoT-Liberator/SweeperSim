@@ -26,6 +26,8 @@ pub struct SessionHost {
     lacks_scene: bool,
     /// Why the last start failed.
     failure: Option<String>,
+    /// What the first start opens where it fails, until it was asked for.
+    built_in: Option<Settings>,
 }
 
 impl SessionHost {
@@ -41,7 +43,15 @@ impl SessionHost {
             mesh: true,
             lacks_scene: false,
             failure: None,
+            built_in: None,
         }
+    }
+
+    /// Where the first start fails, `built_in` opens and the warning says why.
+    /// Only where that fails too is the start a failure.
+    pub fn with_built_in(mut self, built_in: Settings) -> Self {
+        self.built_in = Some(built_in);
+        self
     }
 
     /// For an app that draws the scene its own way.
@@ -165,7 +175,8 @@ impl SessionHost {
         self.lacks_scene = false;
         self.failure = None;
         self.settings = settings.repeat();
-        self.opening = Some(Opening::for_app(settings, self.speed, self.mesh));
+        let built_in = self.built_in.take();
+        self.opening = Some(Opening::for_app(settings, built_in, self.speed, self.mesh));
         true
     }
 
@@ -175,6 +186,9 @@ impl SessionHost {
         // Chosen anew while the session started.
         if let Ok(opened) = &mut opened {
             opened.session.set_speed(self.speed);
+            if let Some(why) = &opened.instead_of {
+                self.problem.clone_from(why);
+            }
         }
         self.opening = None;
         self.settings = settings.repeat();
@@ -239,6 +253,49 @@ mod tests {
         .flatten()
         .next()
         .expect("the start never finished")
+    }
+
+    /// A built-in start that does: the examples, in a room of the sources.
+    fn built_in() -> Settings {
+        Settings {
+            scene: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../crates/engine/tests/fixtures/room.json"),
+            ..Settings::example()
+        }
+    }
+
+    #[test]
+    fn a_first_start_that_fails_opens_the_built_in_one_and_says_why() {
+        let gone = || without_a_scene("first.json");
+        let mut host = SessionHost::new(Settings::default()).with_built_in(built_in());
+        host.restart(gone(), None);
+        assert!(host.start_pending(None));
+        let run = opened(&mut host).expect("the built-in scene").session;
+        assert_eq!(host.settings.scene, built_in().scene);
+        assert!(host.problem.contains("first.json"), "{}", host.problem);
+        assert!(host.failure().is_none());
+        assert_eq!(run.config.scene, built_in().scene);
+
+        // Only the first: a later one leaves the run before it, and fails.
+        host.restart(gone(), None);
+        assert!(
+            host.start_pending(None),
+            "the run was not polled, so it is over"
+        );
+        assert!(opened(&mut host).is_err());
+        assert!(host.failure().is_some());
+    }
+
+    #[test]
+    fn where_the_built_in_one_fails_too_the_first_reason_is_said() {
+        let mut host =
+            SessionHost::new(Settings::default()).with_built_in(without_a_scene("built-in.json"));
+        host.restart(without_a_scene("first.json"), None);
+        assert!(host.start_pending(None));
+        let why = opened(&mut host).err().expect("no session");
+        assert!(why.contains("first.json"), "{why}");
+        assert_eq!(host.settings.scene, PathBuf::from("first.json"));
+        assert!(host.lacks_scene() && host.failure() == Some(why.as_str()));
     }
 
     #[test]

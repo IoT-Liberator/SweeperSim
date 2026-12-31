@@ -70,10 +70,16 @@ pub(crate) struct State {
     pub(crate) mesh_frames: u64,
 }
 impl State {
-    pub(crate) fn new(opts: Settings) -> Self {
+    /// `test`: a self-test, which ends where its session does not start.
+    pub(crate) fn new(opts: Settings, test: bool) -> Self {
+        let host = SessionHost::new(opts.clone());
         let mut s = State {
             run: None,
-            host: SessionHost::new(opts.clone()),
+            host: if test {
+                host
+            } else {
+                host.with_built_in(Settings::default_scene())
+            },
             view: SceneView::opening(),
             camera: Default::default(),
             version: 0,

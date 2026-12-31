@@ -15,6 +15,8 @@ use sweepersim_engine::host::{stuck_library, AppSession};
 pub struct Opened {
     pub session: Session,
     pub mesh: Result<scene::Display>,
+    /// Why the start asked for failed, where the built-in one opened instead.
+    pub instead_of: Option<String>,
 }
 
 /// What a click on Run and Pause does.
@@ -135,6 +137,11 @@ impl Starting {
         let _ = (moment, run);
     }
 
+    /// A Stop has been asked.
+    fn stopped(&self) -> bool {
+        self.lock().asked
+    }
+
     /// Stop the run that is starting, now or as soon as it starts.
     fn stop(&self) {
         let mut beside = self.lock();
@@ -167,6 +174,52 @@ fn stop_aside(run: &Arc<AppSession>) {
         .spawn(move || run.stop());
 }
 
+/// Read the robot and start a session with `cfg`, which is filled in.
+fn open(cfg: &mut Settings, speed: usize, mesh: bool, beside: &Starting) -> Result<Opened> {
+    catalog::read(cfg.robot_value())?;
+    cfg.fill_offered();
+    let session = Session::start_beside(cfg.clone(), speed, beside)?;
+    let mesh = if mesh {
+        scene::mesh(&session.config.scene, &session.scene)
+    } else {
+        Ok(Default::default())
+    };
+    Ok(Opened {
+        session,
+        mesh,
+        instead_of: None,
+    })
+}
+
+/// Start `cfg`, and where that fails `built_in` with the same robot, if it can
+/// be read. Where both fail, the settings and the reason are the first ones.
+fn open_or(
+    mut cfg: Settings,
+    built_in: Option<Settings>,
+    speed: usize,
+    mesh: bool,
+    beside: &Starting,
+) -> (Settings, Result<Opened>) {
+    let opened = open(&mut cfg, speed, mesh, beside);
+    let (Err(why), Some(mut other)) = (&opened, built_in) else {
+        return (cfg, opened);
+    };
+    // Stopped on purpose: nothing else is to start.
+    if beside.stopped() {
+        return (cfg, opened);
+    }
+    if catalog::robot(cfg.robot_value()).is_ok() {
+        other.robot.clone_from(&cfg.robot);
+    }
+    match open(&mut other, speed, mesh, beside) {
+        Ok(mut built_in) => {
+            built_in.instead_of = Some(why.clone());
+            (other, Ok(built_in))
+        }
+        Err(_) => (cfg, opened),
+    }
+}
+
 /// A session starting off the thread that draws.
 pub struct Opening {
     starting: Starting,
@@ -177,11 +230,21 @@ pub struct Opening {
 impl Opening {
     /// Read the robots again, fill in the offered libraries and start.
     pub fn new(cfg: Settings) -> Self {
-        Self::for_app(cfg, choices::real_time(), true)
+        Self::for_app(cfg, None, choices::real_time(), true)
+    }
+    /// As [`new`](Self::new), for an app's first start: where `cfg` does not
+    /// start, `built_in` does, and [`Opened::instead_of`] says why.
+    pub fn first(cfg: Settings, built_in: Settings) -> Self {
+        Self::for_app(cfg, Some(built_in), choices::real_time(), true)
     }
     /// As [`new`](Self::new), for a run at the speed at `speed` in the list,
     /// with the scene's display mesh only where `mesh` asks for it.
-    pub(crate) fn for_app(mut cfg: Settings, speed: usize, mesh: bool) -> Self {
+    pub(crate) fn for_app(
+        cfg: Settings,
+        built_in: Option<Settings>,
+        speed: usize,
+        mesh: bool,
+    ) -> Self {
         crate::robot_model::read_again();
         // No thread may start where a stuck library holds the loader.
         if let Some(why) = stuck_library() {
@@ -196,17 +259,7 @@ impl Opening {
         let beside = starting.clone();
         let work = Pending::run(move || {
             beside.reached(Moment::Opening, None);
-            let opened = catalog::read(cfg.robot_value()).and_then(|()| {
-                cfg.fill_offered();
-                let session = Session::start_beside(cfg.clone(), speed, &beside)?;
-                let mesh = if mesh {
-                    scene::mesh(&session.config.scene, &session.scene)
-                } else {
-                    Ok(Default::default())
-                };
-                Ok(Opened { session, mesh })
-            });
-            (cfg, opened)
+            open_or(cfg, built_in, speed, mesh, &beside)
         });
         Self {
             starting,

@@ -53,7 +53,7 @@ final class RobotRun {
   /// A description of the user's own may have changed since it was read. Read
   /// it again, off the thread that draws, before a session starts with it.
   func rereadOwnRobot() async {
-    guard let file = robot.file else { return }
+    guard let file = nextRobotFile else { return }
     await Task.detached { _ = try? RobotCatalog.reread(file) }.value
   }
   /// Read the description of the user's own at `path`, off the thread that
@@ -67,14 +67,24 @@ final class RobotRun {
       return nil
     }.value
   }
-  /// Take the choices the session screen has applied. A running session keeps
-  /// its own.
+  /// Take the choices the session screen has applied. A run that is shown keeps
+  /// its own until the next one is there, so that it stays if that one fails.
   func takeChoice() {
-    guard !running, let next = handle.read(RunChoice.self, "chosen"), next != chosen else { return }
-    let robotChanged = next.robot != chosen.robot
-    // A stopped bench's last state belongs to the choices it ran with.
-    if robotChanged || bench != nil { clear() }
+    guard !running, shownRun == 0, nextChoice != chosen else { return }
     lastStart = nil
+    adoptChoice()
+  }
+  /// The choices a start would take now.
+  var nextChoice: RunChoice { handle.read(RunChoice.self, "chosen") ?? chosen }
+  /// The file of the robot a start would take, if it is the user's own.
+  var nextRobotFile: String? {
+    let next = nextChoice.robot
+    return RobotRecord.named(next) == nil ? next : nil
+  }
+  func adoptChoice() {
+    let next = nextChoice
+    guard next != chosen else { return }
+    let robotChanged = next.robot != chosen.robot
     chosen = next
     if robotChanged {
       robot = .resolve(next.robot)
@@ -232,6 +242,10 @@ final class RobotRun {
   @ObservationIgnored var watch: TruthWatch?
   @ObservationIgnored let softSkin = SoftSkinFeed()
   @ObservationIgnored var poller: Timer?
+  /// The window is to show the scene of the run.
+  @ObservationIgnored var showsScene: (@MainActor (URL) -> Void)?
+  /// A run is shown, going or ended.
+  var hasRun: Bool { shownRun != 0 }
   /// A quit waits for the run's files.
   @ObservationIgnored var whenClosed: (@MainActor () -> Void)?
   /// The state the last poll gave.
@@ -283,7 +297,7 @@ final class RobotRun {
 
   /// Forget what is shown of the run.
   func clear() {
-    staleRun = last.run
+    if shownRun != 0 { staleRun = shownRun }
     shownRun = 0
     taken = sweepersim_app_state()
     toldFault = ""

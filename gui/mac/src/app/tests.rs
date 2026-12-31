@@ -270,17 +270,34 @@ fn a_refusal_comes_from_do_and_the_runs_own_from_said() {
 }
 
 #[test]
-fn a_scene_that_is_missing_is_named() {
+fn a_scene_that_is_missing_at_the_first_start_opens_the_built_in_one() {
     let mut app = Handle::open();
-    app.act(json!({"start": {
+    let missing = json!({"start": {
         "scene": "no-such-scene.json",
         "whole": files::built(&files::build_dir(), "minimal_universal"),
-    }}));
-    let failed = app.until("the failure", |_, s| s.flags & BUSY == 0);
-    assert_eq!(failed.run, 0);
+    }});
+    app.act(missing.clone());
+    let built_in = running(&mut app);
+    assert_eq!(built_in.run, 1);
     let said = app.said();
-    assert_eq!(said["phase"], "Error");
     assert_eq!(said["fault"], "no-such-scene.json does not exist.");
+    let scene = said["scene"].as_str().unwrap().to_owned();
+    assert!(Path::new(&scene).is_file(), "{said}");
+
+    // With a run open, a start that fails keeps it, and says why.
+    app.act(json!("stop"));
+    app.until("the end", |_, s| s.flags & (RUNNING | BUSY) == 0);
+    let tick = app.poll().tick;
+    app.act(missing);
+    let failed = app.until("the failure", |app, s| {
+        s.flags & BUSY == 0 && app.said()["fault"] != ""
+    });
+    assert_eq!((failed.run, failed.tick), (1, tick));
+    assert!(!app.rows::<LiveRow>(LIVE, 0).is_empty());
+    assert!(!app.said()["parts"].is_null());
+    assert_eq!(app.said()["scene"], scene.as_str());
+    assert_eq!(app.said()["fault"], "no-such-scene.json does not exist.");
+    app.close();
 }
 
 #[test]
