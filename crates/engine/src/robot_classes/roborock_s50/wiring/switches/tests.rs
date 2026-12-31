@@ -79,15 +79,24 @@ fn bumper_and_key_levels_are_the_wires_own() {
     assert_eq!(unsaid, shipped);
 
     let turned = S50
-        .replace("\"bumper_left\" active=\"high\"", "\"bumper_left\" active=\"low\"")
-        .replace("\"key_start\" active=\"low\"", "\"key_start\" active=\"high\"");
+        .replace(
+            "\"bumper_left\" active=\"high\"",
+            "\"bumper_left\" active=\"low\"",
+        )
+        .replace(
+            "\"key_start\" active=\"low\"",
+            "\"key_start\" active=\"high\"",
+        );
     let robot = Robot::parse(&turned).unwrap();
     let pinout = Pinout::resolve(&robot).unwrap();
     let mut chip = F103::default();
     chip.mcu.init();
     restore(&mut chip, &pinout, &robot, &SwitchesAndKeys::default());
     idle_keys(&mut chip, &pinout);
-    assert_eq!((bumpers(&chip, &pinout), pressed_keys(&chip, &pinout)), (0, 0));
+    assert_eq!(
+        (bumpers(&chip, &pinout), pressed_keys(&chip, &pinout)),
+        (0, 0)
+    );
     set_bumper(&mut chip, &pinout, 0, true);
     assert_eq!(bumpers(&chip, &pinout), 1);
     assert!(!chip.get(pinout.bumpers[0].point).high());

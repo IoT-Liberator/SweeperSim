@@ -11,10 +11,10 @@
 use sweepersim_error::Error;
 mod mcp;
 mod options;
-mod run_evaluation;
 mod repeat;
 mod replay;
 mod run;
+mod run_evaluation;
 mod scene;
 
 use std::process::ExitCode;
