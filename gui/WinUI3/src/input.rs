@@ -7,6 +7,7 @@ use crate::{access, get};
 use naui_windows::Canvas;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
+use naui_winui3::Microsoft::UI::Xaml::Controls::PasswordBox;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextChangedEventHandler;
 use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler};
@@ -309,6 +310,10 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         get::<TextBox>(root, name)?
             .TextChanged(&TextChangedEventHandler::new(|_, _| refresh_now()))?;
     }
+    get::<PasswordBox>(root, "ChipId")?.PasswordChanged(&RoutedEventHandler::new(|_, _| {
+        access(|s| s.chip_id_typed())?;
+        refresh_now()
+    }))?;
     get::<NavigationView>(root, "Nav")?.SelectionChanged(&TypedEventHandler::<
         NavigationView,
         NavigationViewSelectionChangedEventArgs,

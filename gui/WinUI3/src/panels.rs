@@ -197,6 +197,7 @@ impl Screen {
             self.root.ActualHeight()? < SHORT_HEIGHT,
         )?;
         self.fields()?;
+        self.chip_id_look()?;
         self.trace_while_shown(parts)?;
 
         self.scene_view.map = map;

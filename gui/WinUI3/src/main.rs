@@ -122,6 +122,8 @@ pub(crate) struct Screen {
     pub(crate) setup_options: RefCell<[(String, Vec<String>); 3]>,
     /// The house last seen on the settings page.
     pub(crate) setup_house: std::cell::Cell<usize>,
+    /// What the disk was last asked for the chip ID field.
+    pub(crate) chip_id_asked: Option<sweepersim_gui_shared::chip_id::Ask>,
     /// The place the physics history is shown at.
     pub(crate) physics_cursor: sweepersim_gui_shared::timeline::Cursor,
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,

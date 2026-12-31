@@ -3,8 +3,8 @@
 use super::*;
 use crate::remembered::config_folder;
 use naui_winui3::IWindowNative;
-use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
+use naui_winui3::Microsoft::UI::Xaml::Controls::{Control, PasswordBox};
 use naui_winui3::Microsoft::UI::Xaml::{UIElement, Visibility};
 use std::path::PathBuf;
 use sweepersim_gui_shared::catalog;
@@ -283,6 +283,16 @@ impl Screen {
             self.show(&note, field.note.is_some())?;
             self.block(&note, field.note.as_deref().unwrap_or(""))?;
         }
+        let chip_id = setup.chip_id(|file| self.path_text(file));
+        let kept = self.host.chip_id_folder().is_some();
+        self.show("ChipIdRow", kept && chip_id.is_some())?;
+        if let Some(row) = chip_id {
+            let field = get::<PasswordBox>(&self.root, "ChipId")?;
+            if field.Password()? != row.text {
+                field.SetPassword(&HSTRING::from(row.text))?;
+            }
+            self.block("ChipIdNote", &row.note)?;
+        }
         let warning = setup.warning(|file| self.path_text(file));
         self.block("FileWarning", warning.unwrap_or(""))?;
         self.show("FileWarning", warning.is_some())?;
@@ -298,13 +308,51 @@ impl Screen {
         self.show("BoardActions", setup.is_board())?;
         self.show("Power", setup.is_board())
     }
+    /// Take what the chip ID field holds. Only its own changes and "Start
+    /// session" do: a field not yet drawn must not empty a kept ID.
+    pub(crate) fn chip_id_typed(&self) -> Result<()> {
+        let text = get::<PasswordBox>(&self.root, "ChipId")?.Password()?;
+        if let Some(setup) = self.setup.borrow_mut().as_mut() {
+            if setup.chip_id(|file| self.path_text(file)).is_some() {
+                setup.set_chip_id(&text.to_string());
+            }
+        }
+        Ok(())
+    }
+    /// Read the disk for the chip ID field, off the window's thread, where
+    /// the question is a new one.
+    pub(crate) fn chip_id_look(&mut self) -> Result<()> {
+        let Some(folder) = self.host.chip_id_folder() else {
+            return Ok(());
+        };
+        let ask = self
+            .setup
+            .borrow()
+            .as_ref()
+            .and_then(|setup| setup.chip_id_ask(folder, |file| self.path_text(file)));
+        let Some(ask) = ask.filter(|ask| self.chip_id_asked.as_ref() != Some(ask)) else {
+            return Ok(());
+        };
+        self.chip_id_asked = Some(ask.clone());
+        self.off_thread(
+            move || ask.look(),
+            |screen, looked| {
+                if let Some(setup) = screen.setup.borrow_mut().as_mut() {
+                    setup.chip_id_looked(looked);
+                }
+                screen.show_setup()
+            },
+        );
+        Ok(())
+    }
     pub fn fields(&self) -> Result<()> {
         self.scene_choice()?;
         self.take_choices()?;
         self.show_setup()
     }
-    pub(crate) fn populate(&self, cfg: &Settings) -> Result<()> {
+    pub(crate) fn populate(&mut self, cfg: &Settings) -> Result<()> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg).map_err(fail)?);
+        self.chip_id_asked = None;
         let houses = sweepersim_gui_shared::scenes();
         let house = house_of(&houses, &cfg.scene.to_string_lossy());
         self.select("House", house)?;
@@ -330,6 +378,8 @@ impl Screen {
             record: path("Record")?,
             ..Default::default()
         };
+        // What was pasted a moment ago may not have been told yet.
+        self.chip_id_typed()?;
         if let Some(setup) = self.setup.borrow().as_ref() {
             setup
                 .apply(&mut cfg, |file| self.path_text(file))
