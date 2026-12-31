@@ -109,6 +109,32 @@ pub(crate) enum ClassOptions {
 }
 
 impl Setup {
+    /// A run with no set end, no battery level, nothing recorded or asked for
+    /// and only what every class takes; a caller overrides what differs.
+    pub(crate) fn new(
+        processors: Processors,
+        scene: SceneSpec,
+        scene_state: Arc<SceneState>,
+        readouts: Arc<Readouts>,
+        sample_ms: u64,
+    ) -> Self {
+        Self {
+            processors,
+            scene,
+            end: None,
+            sample_ms,
+            scene_state,
+            readouts,
+            battery_soc: None,
+            trace: false,
+            telemetry: None,
+            map_request: Default::default(),
+            pace: Pace::Maximum,
+            scheduled: Vec::new(),
+            options: Default::default(),
+        }
+    }
+
     /// The description of the robot that runs.
     pub(crate) fn robot(&self) -> &Arc<Robot> {
         match &self.processors {
