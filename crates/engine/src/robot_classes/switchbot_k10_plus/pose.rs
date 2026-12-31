@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Where the K10+'s mapping program holds the robot to be, in the frame of its
-//! map, read like the grid: from memory the guest goes on writing.
+//! Where the K10+'s navigation program holds the robot to be, in the frame of
+//! its map, read like the grid: from memory the guest goes on writing.
 //!
 //! The program keeps a description of a square map: the side in metres, twice
 //! (f32), the side in cells of 5 cm, twice (u32), and behind them x and y (m)

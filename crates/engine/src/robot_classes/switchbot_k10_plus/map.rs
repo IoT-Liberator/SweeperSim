@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The map the K10+'s mapping program holds, read from the processor's memory
+//! The map the K10+'s network program holds, read from the processor's memory
 //! while the guest goes on writing it. All of that memory is the guest's: every
 //! address and size in it is checked, and the work on it is bounded.
 //!
-//! The program keeps its grid in a record that begins at an 8-byte boundary:
+//! It is that program's copy of the mapping program's map, cut to what is
+//! known: stop the network program and the grid stays as it was, though the
+//! robot goes on mapping. The mapping program's own grids have another form.
+//!
+//! The network program keeps its grid in a record that begins at an 8-byte boundary:
 //! the cell size (f32, 0.05 m), width and height (i32), x and y of the outer
 //! corner of the first cell (f32, m), four unused bytes, then the addresses
 //! (64 bits each) at which the cells begin, end, and their room ends. The cells
