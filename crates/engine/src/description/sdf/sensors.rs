@@ -341,20 +341,35 @@ impl Sensor {
                 };
                 let vibration = match sensor.sim("vibration") {
                     Ok(block) => {
-                        let rms = |tag: &str| -> Result<f64, Error> {
-                            let value = block.sim_num(tag)?;
-                            if value < 0.0 {
+                        let rms = |tag: &str| -> Result<[f64; 3], Error> {
+                            let value = block.sim(tag)?;
+                            let axes = match value.list()?[..] {
+                                [all] => [all; 3],
+                                [x, y, z] => [x, y, z],
+                                _ => [-1.0; 3],
+                            };
+                            if axes.iter().any(|&v| v < 0.0) {
                                 return Err(Error::damaged(format!(
-                                    "{}/sim:{tag}: must not be negative",
-                                    block.path
+                                    "{}: expected one figure, or one for each axis, not negative",
+                                    value.path
                                 )));
                             }
-                            Ok(value)
+                            Ok(axes)
                         };
+                        let or = |tag: &str, absent: [f64; 3]| match block.sim(tag) {
+                            Ok(_) => rms(tag),
+                            Err(_) => Ok(absent),
+                        };
+                        let active_rms = rms("active_rms")?;
+                        let gyro_rms = or("gyro_rms", [0.0; 3])?;
                         Vibration {
                             enabled: block.sim("enabled")?.boolean()?,
-                            active_rms: rms("active_rms")?,
+                            active_rms,
                             rest_rms: rms("rest_rms")?,
+                            turning_rms: or("turning_rms", active_rms)?,
+                            fan_rms: or("fan_rms", active_rms)?,
+                            gyro_rms,
+                            gyro_turning_rms: or("gyro_turning_rms", gyro_rms)?,
                         }
                     }
                     Err(_) => Vibration::default(),
@@ -388,6 +403,19 @@ impl Sensor {
             .ok()
             .map(|e| WallResponse::parse(&e))
             .transpose()?;
+        let clock_error = match sensor.sim("clock_error") {
+            Ok(e) => {
+                let share = e.number()?;
+                if !(-0.1..=0.1).contains(&share) {
+                    return Err(Error::damaged(format!(
+                        "{}: expected a share from -0.1 to 0.1",
+                        e.path
+                    )));
+                }
+                share
+            }
+            Err(_) => 0.0,
+        };
         Ok(Self {
             name: sensor.name().to_string(),
             kind: sensor
@@ -400,6 +428,7 @@ impl Sensor {
             update_rate: sensor.optional("update_rate")?,
             lidar,
             imu,
+            clock_error,
             qmc: sensor
                 .sim("qmc")
                 .ok()

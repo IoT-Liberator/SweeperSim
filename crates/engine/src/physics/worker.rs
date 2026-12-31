@@ -511,6 +511,7 @@ impl Worker {
                 s.spin,
                 s.path.at(s.path.start + SPAN / 2),
                 imu::Activity {
+                    turning: s.spin[2].abs() > imu::BODY_TURNING,
                     brush: self.brushes.contains(&true),
                     fan: self.fan,
                     ..imu::Activity::of_drive(s.duty, s.wheels)
@@ -527,6 +528,7 @@ impl Worker {
                         brush: self.brushes.contains(&true),
                         fan: self.fan,
                         drive: false,
+                        turning: false,
                     },
                 )
             }

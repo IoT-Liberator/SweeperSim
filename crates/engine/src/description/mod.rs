@@ -502,6 +502,9 @@ pub struct Sensor {
     pub update_rate: Option<f64>,
     pub lidar: Option<LidarScan>,
     pub imu: Option<ImuNoise>,
+    /// `sim:clock_error` of an inertial sensor: the share by which its chip's
+    /// own clock runs fast, so that it samples that much faster.
+    pub clock_error: f64,
     /// QMC electronics. The sensor pose describes the mounting.
     pub qmc: Option<Qmc>,
     /// `sim:threshold_trigger`: range below which a floor sensor sees floor, m.
@@ -586,15 +589,25 @@ pub struct ImuNoise {
 /// The IMU seed of a model without `sim:noise_seed`.
 pub const IMU_SEED: u64 = 0x5EED;
 
-/// `sim:vibration` of an IMU sensor: accelerometer vibration tied to what
-/// runs in the robot. Absent means off.
+/// `sim:vibration` of an IMU sensor: vibration tied to what the robot does,
+/// as RMS in the body's x, y and z, the accelerometer's in m/s² and the
+/// gyroscope's in rad/s. A figure given once counts for all three axes.
+/// Absent means off.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vibration {
     pub enabled: bool,
-    /// RMS per accelerometer axis while an actuator runs, m/s².
-    pub active_rms: f64,
-    /// RMS per axis at rest, m/s².
-    pub rest_rms: f64,
+    /// While a wheel or a brush runs.
+    pub active_rms: [f64; 3],
+    /// Standing with nothing running.
+    pub rest_rms: [f64; 3],
+    /// Driving while turning fast; absent, `active_rms`.
+    pub turning_rms: [f64; 3],
+    /// Standing with only the fan; absent, `active_rms`.
+    pub fan_rms: [f64; 3],
+    /// The gyroscope's while the wheels run; absent, none.
+    pub gyro_rms: [f64; 3],
+    /// The gyroscope's while turning fast; absent, `gyro_rms`.
+    pub gyro_turning_rms: [f64; 3],
 }
 
 #[cfg(test)]

@@ -188,6 +188,7 @@ impl McuHalf {
         }
         self.points = wiring::circuits::Points::of(&self.chip, &self.pinout.circuits);
         self.chip.boot(flash, opts.ram_kib);
+        self.set_imu_clock();
         self.drive_board();
         Ok(())
     }
