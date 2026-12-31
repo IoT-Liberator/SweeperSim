@@ -11,13 +11,18 @@
 //! returns carries its own tick inside that span; the queue applies it exactly
 //! at that tick, the owner of the world making that tick a deadline.
 
-use super::{sample_motors, Change, Outputs, Readings, World};
+use super::{sample_motors, stepped::Timed, Change, Outputs, Readings, World};
 use crate::{
     observe::latest_io,
     physics::{self, Reply, Request, Signal},
     sensors::motors,
 };
 use std::collections::VecDeque;
+
+/// Whether a signal of the physics does nothing but put a level on a pin.
+fn is_pin(signal: &Signal) -> bool {
+    matches!(signal, Signal::Encoder { .. } | Signal::Bumper { .. })
+}
 
 /// How long before a boundary the physics is given the duty and supply of the
 /// span that starts there. The body is integrated in that time while the
@@ -228,6 +233,51 @@ impl World {
             supply_v: drive.supply_v,
         });
         self.body.as_mut().expect("a moving body").given = Some(drive);
+    }
+
+    /// Take the pin changes before `end` that nothing can alter any more, each
+    /// with its moment: the encoders' and bumpers' edges of the span under
+    /// way, the fan's tachometer and the station's infrared. Returns the tick
+    /// the owner stops at to step the world: `end`, or the first thing before
+    /// it that is not such a change.
+    pub(crate) fn take_settled(&mut self, end: u64, changes: &mut Timed) -> u64 {
+        let Some(body) = &self.body else {
+            return end.min(self.next_event());
+        };
+        let due = self.due();
+        // The span's end, or the moment before it for the physics, and the
+        // first of the queued changes that is more than a level.
+        let other = body.pending.iter().find(|e| !is_pin(&e.signal));
+        let end = [body.physics_due(), other.map(|e| e.tick)]
+            .into_iter()
+            .flatten()
+            .fold(end.min(due.cap).min(due.keys), u64::min);
+        while let Some(body) = &mut self.body {
+            let edge = body.pending.front().map(|e| e.tick);
+            let pulse = self.charging.as_ref().and_then(|c| c.ir.next);
+            let next = [edge, pulse, self.motors.tach_due()];
+            let Some(at) = next.into_iter().flatten().min().filter(|&at| at < end) else {
+                break;
+            };
+            // In the order a step at `at` makes them.
+            let mut at_once = Readings::new();
+            while let Some(event) = body.pending.front().copied().filter(|e| e.tick == at) {
+                body.pending.pop_front();
+                match event.signal {
+                    Signal::Encoder { wheel, high } => {
+                        at_once.push(Change::Encoder { wheel, high })
+                    }
+                    Signal::Bumper { side, closed } => {
+                        at_once.push(Change::Bumper { side, closed })
+                    }
+                    _ => unreachable!("the changes end at any other"),
+                }
+            }
+            self.drive_receivers(at, &mut at_once);
+            at_once.extend(self.motors.tach(at).map(Change::Tach));
+            changes.extend(at_once.into_iter().map(|change| (at, change)));
+        }
+        end
     }
 
     pub(super) fn advance(&mut self, now: u64, out: &dyn Outputs, changes: &mut Readings) {

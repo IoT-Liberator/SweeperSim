@@ -263,6 +263,23 @@ impl Processor for Rk3308 {
         Ok(())
     }
 
+    fn sets_ahead(&self) -> bool {
+        true
+    }
+
+    /// Sent with the next slice, for the worker to make at its moment: the
+    /// guest's first counter tick at or after `at`, as a slice that ended at
+    /// `at` would have reached.
+    fn set_at(&mut self, at: u64, point: Point, high: bool) {
+        if point.0 >= PWM_POINTS {
+            return;
+        }
+        let since = at.saturating_sub(self.base);
+        let cycles = CLOCK.cycles(since);
+        let tick = cycles + u64::from(CLOCK.tick(cycles) < since);
+        self.client.queue_pin(tick, point.0, high);
+    }
+
     /// Short values go with the next slice; longer ones, such as a whole scan,
     /// at once. A value a point does not take is ignored.
     fn set(&mut self, point: Point, value: Value) {

@@ -50,8 +50,9 @@ middle of the span it drives, the delay is 2.75 ms. Without the lead it was
 robot has to count it.
 
 The duty is looked at where the processor stops, not when it is written: at
-most 128 of the engine's ticks later on an S50 (under 2 µs), and on a K10+,
-whose processor stops at each change of a pin, at most 1 ms later.
+most 128 of the engine's ticks later on an S50 (under 2 µs), and at most 1 ms
+later on a K10+, whose processor stops for each millisecond, each span, the
+lead and each scan.
 
 ## Floor, walls and relief
 

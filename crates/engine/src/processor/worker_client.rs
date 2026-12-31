@@ -17,6 +17,7 @@ use sweepersim_worker_link::proto::{
     caps, op, status, BoardStatus, BoardText, Envelope, PointValue, QuantumReply, QuantumRequest,
     Value, WATCHED_POINTS,
 };
+use sweepersim_worker_link::ring::UART_RX;
 use sweepersim_worker_link::{Event, Host, Profile, PushError, RamWords};
 
 /// Where a worker's program `name` is: `explicit`, then the environment
@@ -250,11 +251,18 @@ impl Client {
         self.pending.push(Event::uart_rx(port, byte));
     }
 
+    /// Put a level on a pin at the worker's tick `tick`, in the next quantum.
+    /// Only a worker that takes `PIN` events is given any.
+    pub fn queue_pin(&mut self, tick: u64, point: u32, high: bool) {
+        self.pending
+            .push(Event::pin(tick, point, &Value::Level(high)));
+    }
+
     /// Bytes chosen for `port` that the next quantum will deliver.
     pub fn pending(&self, port: u8) -> usize {
         self.pending
             .iter()
-            .filter(|event| event.port == port)
+            .filter(|event| event.kind == UART_RX && event.port == port)
             .count()
     }
 
