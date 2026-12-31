@@ -36,6 +36,10 @@ use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{OpenedFile, Settings};
 
+/// How often the window looks for what is new while nothing moves. A moving run
+/// is followed frame by frame.
+const IDLE_POLL: Duration = Duration::from_millis(32);
+
 /// The monitors' sizes, in the units of a window's.
 fn screens() -> Vec<(f64, f64)> {
     let Some(display) = gtk::gdk::Display::default() else {
@@ -324,7 +328,7 @@ impl Ui {
         }));
         let window = win.downgrade();
         let ticking = Rc::new(Cell::new(false));
-        glib::timeout_add_local(Duration::from_millis(32), move || {
+        glib::timeout_add_local(IDLE_POLL, move || {
             let Some(moving) = (turn.borrow_mut())() else {
                 return glib::ControlFlow::Break;
             };

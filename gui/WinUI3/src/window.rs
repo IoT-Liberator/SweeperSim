@@ -16,7 +16,10 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
-use std::{cell::RefCell, time::Instant};
+use std::{
+    cell::RefCell,
+    time::{Duration, Instant},
+};
 use sweepersim_gui_shared::background::Pending;
 use sweepersim_gui_shared::channels::{data, default_row, Row};
 use sweepersim_gui_shared::layers::Layer;
@@ -36,6 +39,10 @@ use windows_core::IInspectable;
 use windows_core::Interface;
 use windows_core::Result;
 use windows_core::HSTRING;
+/// The period of the window's one timer. A run's scene is drawn when it ticks,
+/// so at most this often.
+const TICK: Duration = Duration::from_millis(50);
+
 /// The window's markup with the robots of the registry in the preview's list
 /// and the packaged scenes in the session's.
 fn shell_markup() -> String {
@@ -368,7 +375,10 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     win.native_window().SetContent(&root)?;
     set_icon(&win)?;
     let timer = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
-    timer.SetInterval(TimeSpan { Duration: 500000 })?;
+    // A TimeSpan counts 100 ns.
+    timer.SetInterval(TimeSpan {
+        Duration: (TICK.as_nanos() / 100) as i64,
+    })?;
     timer.SetIsRepeating(true)?;
     timer.Tick(&TypedEventHandler::<DispatcherQueueTimer, IInspectable>::new(|_, _| tick()))?;
     connect_buttons(&root)?;
