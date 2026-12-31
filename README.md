@@ -20,12 +20,12 @@ A K10+ drives over the sill of the shower, at about a third of real speed, steer
 
 | | |
 | --- | --- |
-| ![A bathroom with its lidar points, some of them in magenta](docs/images/lidar-mirrors.webp) | ![The same bathroom with the floor covered by brush marks](docs/images/brushes.webp) |
-| Points in magenta came back by way of the shower's glass. | The main brush's band and one arc for each blade of the side brush. |
+| ![A bathroom with its lidar's rays and points, some of them in magenta](docs/images/lidar-mirrors.webp) | ![The same bathroom with the floor covered by brush marks](docs/images/brushes.webp) |
+| Rays and points in magenta came back by way of the shower's glass. | The main brush's band and one arc for each blade of the side brush. |
 
 ![Three maps side by side: the house with the true path, the robot's map with the path it believes, and both together](docs/images/robot-map.webp)
 
-The robot's own map beside the truth: after 33 minutes in the house the K10+ believes itself 3.3 cm from where it is (RMS), 8.2 cm at the worst. In all pictures but the first, the robot runs its original programs from the owner's flash image.
+The robot's own map beside the truth: after 33 minutes in the house the K10+ believes itself 3.3 cm from where it is (RMS), 8.2 cm at the worst. In the living room and the maps, the robot runs its original programs from the owner's flash image; in the sill and bathroom pictures, a test library or the demo firmware.
 
 ## What it does
 
