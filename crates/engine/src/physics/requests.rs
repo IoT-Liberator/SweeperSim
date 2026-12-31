@@ -9,8 +9,12 @@ impl Worker {
     /// sensors read at the end of the integrated time: after the scene
     /// changed or the board restarted.
     pub(super) fn contact_update(&mut self, now: u64) -> Vec<Event> {
-        self.reading = self.read();
-        self.touch = self.touch();
+        // With the next span integrated, the dynamics is past what `reading`
+        // and `touch` hold, which are of the span under way.
+        if self.moved.is_none() {
+            self.reading = self.read();
+            self.touch = self.touch();
+        }
         let (want_switches, want_missing) = levels(&self.fit, &self.reading);
         let (_, switches, missing, _) = self.inputs_at(now + 1);
         let later = |matches: &dyn Fn(&Signal) -> bool| {
@@ -112,19 +116,12 @@ impl Worker {
             .span
             .as_ref()
             .map_or(true, |s| now >= s.path.start + SPAN);
-        let mut brush_contact = [0.; 2];
         let supply_v = self.supply_v;
-        let (events, winding_a) = if boundary {
+        let (events, winding_a, brush_contact) = if boundary {
             self.brushes = brushes;
-            if supply_v.is_some() {
-                brush_contact = self
-                    .cleaning
-                    .as_ref()
-                    .map_or([0.; 2], |c| self.brush_contact(c));
-            }
             self.integrate(now, duty, supply_v)
         } else {
-            (Vec::new(), None)
+            (Vec::new(), None, [0.; 2])
         };
         self.flush(now);
         let (scene_pose, rays) = match &mut self.lidar {
@@ -235,7 +232,11 @@ impl Worker {
                 Reply::Ok
             }
             Request::Disturb(d) => {
-                self.disturb(d);
+                if self.moved.is_some() {
+                    self.held_back.push(d);
+                } else {
+                    self.disturb(d);
+                }
                 Reply::Ok
             }
             Request::Record => {
@@ -259,6 +260,10 @@ impl Worker {
                 self.dynamics.block_wheel(side, blocked);
                 Reply::Ok
             }
+            Request::Ahead { duty, supply_v } => {
+                self.moved = Some(self.move_body(duty, supply_v));
+                Reply::Ok
+            }
             Request::Step {
                 now,
                 duty,
@@ -268,11 +273,7 @@ impl Worker {
             } => {
                 self.brushes = brushes;
                 self.fan = fan;
-                let brush_contact = self
-                    .cleaning
-                    .as_ref()
-                    .map_or([0.; 2], |c| self.brush_contact(c));
-                let (events, winding_a) = self.integrate(now, duty, supply_v);
+                let (events, winding_a, brush_contact) = self.integrate(now, duty, supply_v);
                 Reply::Step(StepReply {
                     brush_contact,
                     captured: self.viewer.as_mut().and_then(|v| v.captured.take()),

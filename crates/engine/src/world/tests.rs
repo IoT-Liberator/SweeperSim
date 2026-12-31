@@ -503,3 +503,122 @@ fn a_row_shows_the_command_at_its_tick_not_the_span_s_mean() {
     let (reply, _) = world.tick(crate::physics::SPAN, &Duty(0.8), true);
     assert_eq!(reply.live.expect("a row at the boundary").duty, [0.8; 2]);
 }
+
+/// Both wheels at what the test last said.
+struct Told(std::cell::Cell<f64>);
+
+impl Outputs for Told {
+    fn wheels(&self) -> [f64; 2] {
+        [self.0.get(); 2]
+    }
+    fn wheels_powered(&self) -> bool {
+        true
+    }
+    fn cleaning(&self) -> [f64; 3] {
+        [0.; 3]
+    }
+    fn fan_powered(&self) -> bool {
+        false
+    }
+    fn charger(&self) -> (ChargeLimits, bool) {
+        Default::default()
+    }
+}
+
+/// The duty of each span, by its start.
+#[derive(Clone, Default)]
+struct Spans(Arc<std::sync::Mutex<Vec<(u64, f64)>>>);
+
+impl SpanWatch for Spans {
+    fn boundary(&mut self, _: u64, _: u32, _: [f64; 2]) {}
+    fn span(&mut self, now: u64, duty: [f64; 2], _: [f64; 3], _: Option<f64>) {
+        self.0.lock().unwrap().push((now, duty[0]));
+    }
+}
+
+/// The physics is given a span's duty before the span begins, so that it
+/// computes while the processor runs: what is written after that is the next
+/// span's.
+#[test]
+fn a_duty_written_in_the_last_eighth_millisecond_is_the_next_span_s() {
+    let out = Told(0.5.into());
+    let spans = Spans::default();
+    let mut world = World::new(crate::description::s50().clone());
+    world.start(0, &out);
+    world.body.as_mut().unwrap().watch = Some(Box::new(spans.clone()));
+    let boundary = 4 * crate::physics::SPAN;
+    let written = boundary - crate::tick::PER_MS / 8;
+    let mut now = 0;
+    while now <= boundary + crate::physics::SPAN {
+        if now == written {
+            out.0.set(-0.5);
+        }
+        world.step(now, &out);
+        let next = world.next_event();
+        now = if now < written {
+            next.min(written)
+        } else {
+            next
+        };
+    }
+    let spans = spans.0.lock().unwrap();
+    let duty = |at| spans.iter().find(|s| s.0 == at).unwrap().1;
+    assert_eq!(duty(boundary), 0.5);
+    assert!(duty(boundary + crate::physics::SPAN) < 0.0, "{spans:?}");
+}
+
+/// Backing and driving against a station, the fan on: encoder, bumper,
+/// tachometer and infrared changes, each with its tick, as far as `end`;
+/// `ahead`: the owner takes the pin changes before their time and stops only
+/// where it is told.
+fn against_a_station(ahead: bool, end: u64) -> Vec<(u64, Change)> {
+    let out = Duty(0.5);
+    let mut world = World::new(crate::description::s50().clone());
+    world.power_on(0, &out);
+    world.start(0, &out);
+    let ground = crate::dock::fixture([1., 1.5, 0.]);
+    let grid = ".".repeat(3600);
+    let room = Room {
+        width: 60,
+        height: 60,
+        cell: 0.05,
+        at: [1.6, 1.5, std::f64::consts::PI],
+        grid: &grid,
+        edge: None,
+        ground: &ground,
+    };
+    let room = world.survey(0, &room).unwrap();
+    world.enter(0, room, &out);
+    let (mut now, mut all) = (0, Vec::new());
+    while now < end {
+        all.extend(world.step(now, &out).into_iter().map(|c| (now, c)));
+        let next = if ahead {
+            let scan = (now / (10 * crate::tick::PER_MS) + 1) * 10 * crate::tick::PER_MS;
+            world.take_settled(scan.min(end), &mut all)
+        } else {
+            world.next_event().min(end)
+        };
+        now = next.max(now + 1);
+    }
+    all
+}
+
+/// What is taken ahead is what a stepped world would have said, at the same
+/// ticks and in the same order.
+#[test]
+fn changes_taken_ahead_are_those_of_a_world_stepped_at_each() {
+    let end = 3 * crate::tick::PER_SECOND;
+    let stepped = against_a_station(false, end);
+    for kind in [
+        |c: &Change| matches!(c, Change::Encoder { .. }),
+        |c: &Change| matches!(c, Change::Bumper { closed: true, .. }),
+        |c: &Change| matches!(c, Change::Tach(_)),
+        |c: &Change| matches!(c, Change::Receiver { high: false, .. }),
+    ] {
+        assert!(stepped.iter().any(|(_, c)| kind(c)), "not all kinds");
+    }
+    let ahead = against_a_station(true, end);
+    let first = stepped.iter().zip(&ahead).position(|(a, b)| a != b);
+    assert_eq!(first.map(|n| (&stepped[n], &ahead[n])), None);
+    assert_eq!(stepped.len(), ahead.len());
+}

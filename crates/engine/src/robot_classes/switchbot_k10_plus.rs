@@ -25,7 +25,7 @@ use crate::{
     description::Robot,
     observe::{latest_io, readouts::Readouts},
     physics::{disturbances::Disturbance, ImuSample},
-    processor::{Happened, Level, Processor, Value},
+    processor::{Happened, Level, Point, Processor, Value},
     sensors::{
         battery::ChargeLimits,
         imu, lidar,
@@ -33,7 +33,7 @@ use crate::{
     },
     session::{SlotId, SlotImage},
     tick,
-    world::{Change, Outputs, Room, World},
+    world::{Change, Outputs, Room, Timed, World},
 };
 use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_chip_rockchip_rk3308 as chip;
@@ -178,14 +178,14 @@ impl Driven<'_> {
         self.chip.get(level.point) == Value::Level(level.active_high)
     }
 
-    fn share(&self, point: crate::processor::Point) -> f64 {
+    fn share(&self, point: Point) -> f64 {
         match self.chip.get(point) {
             Value::Share(share) => share,
             _ => 0.0,
         }
     }
 
-    fn signed(&self, pwm: crate::processor::Point, forward: Level) -> f64 {
+    fn signed(&self, pwm: Point, forward: Level) -> f64 {
         let duty = self.share(pwm);
         if self.asserted(forward) {
             duty
@@ -392,7 +392,12 @@ impl SwitchbotK10Plus {
     /// when the slice failed. Where it stopped.
     pub(crate) fn run(&mut self, until: u64, out: &mut Vec<Told>) -> Result<u64, Error> {
         self.body_to(self.chip.now());
-        let mark = until.min(self.world.next_event()).min(self.next_scan);
+        let end = until.min(self.next_scan);
+        let mark = if self.chip.sets_ahead() {
+            self.hand_ahead(end)
+        } else {
+            end.min(self.world.next_event())
+        };
         let mark = mark.max(self.chip.now() + 1).min(until);
         self.slices += 1;
         let ran = self
@@ -581,20 +586,53 @@ impl SwitchbotK10Plus {
         self.world.publish_live(row);
     }
 
+    /// Hand the chip the pin changes before `end` that are settled, each with
+    /// its moment, so that no slice has to end at them. The tick the next
+    /// slice ends at, `end` at most.
+    fn hand_ahead(&mut self, end: u64) -> u64 {
+        let mut changes = Timed::new();
+        let stop = self.world.take_settled(end, &mut changes);
+        for (at, change) in changes {
+            let (point, high) = self.pin_change(&change).expect("a level on a pin");
+            self.chip.set_at(at, point, high);
+        }
+        stop
+    }
+
+    /// The level a change of the body puts on a pin, where that is all it
+    /// does, and what of it the sensors show.
+    fn pin_change(&mut self, change: &Change) -> Option<(Point, bool)> {
+        let w = &self.wiring;
+        Some(match *change {
+            Change::Encoder { wheel, high } => {
+                self.sensed.pulses[wheel] += u64::from(high);
+                (w.encoders[wheel], high)
+            }
+            Change::Bumper { side, closed } => {
+                self.sensed.bumpers[side] = closed;
+                let at = w.bumpers[side];
+                (at.point, closed == at.active_high)
+            }
+            Change::Receiver { side, high } => (w.dock_receivers[side].point, high),
+            Change::Tach(high) => (w.fan_tach, high),
+            _ => return None,
+        })
+    }
+
     /// Put each change of the body at the chip's pins and parts.
     fn show(&mut self, changes: Vec<Change>) {
         for change in changes {
+            if let Some((point, high)) = self.pin_change(&change) {
+                self.chip.set(point, Value::Level(high));
+                continue;
+            }
             let w = &self.wiring;
             let chip = self.chip.as_mut();
             match change {
-                Change::Encoder { wheel, high } => {
-                    self.sensed.pulses[wheel] += u64::from(high);
-                    chip.set(w.encoders[wheel], Value::Level(high));
-                }
-                Change::Bumper { side, closed } => {
-                    self.sensed.bumpers[side] = closed;
-                    level(chip, w.bumpers[side], closed);
-                }
+                Change::Encoder { .. }
+                | Change::Bumper { .. }
+                | Change::Receiver { .. }
+                | Change::Tach(_) => unreachable!("put on their pins above"),
                 Change::Floor { sensor, missing } => {
                     self.sensed.cliff =
                         self.sensed.cliff & !(1 << sensor) | u32::from(missing) << sensor;
@@ -618,15 +656,11 @@ impl SwitchbotK10Plus {
                     }
                     Contact::Cap => {}
                 },
-                Change::Receiver { side, high } => {
-                    chip.set(w.dock_receivers[side].point, Value::Level(high))
-                }
                 Change::MotorSense(sense) => {
                     for (point, share) in w.currents.into_iter().zip(sense) {
                         chip.set(point, Value::Numbers(vec![share * REFERENCE_V]));
                     }
                 }
-                Change::Tach(high) => chip.set(w.fan_tach, Value::Level(high)),
                 Change::Supply { contact } => {
                     self.contact = contact;
                     level(chip, w.dock_supply, contact);

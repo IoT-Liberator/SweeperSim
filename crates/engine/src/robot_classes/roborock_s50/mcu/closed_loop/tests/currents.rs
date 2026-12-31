@@ -24,6 +24,9 @@ fn adc3_motor_currents_follow_the_powered_bridges() {
         // ADC3 regular ranks 1..5, left, right, fan, main, side.
         [(2, 1), (2, 2), (2, 0), (2, 3), (0, 3)].map(|(p, n)| gpio.analog_pin_value(p, n))
     };
+    // What is written between two samples then falls where the time that a
+    // span's duty is the mean over begins.
+    run(&mut b, physics::SPAN - crate::world::ACTUATION_LEAD);
     assert_eq!(sample(&mut b), [Some(0); 5]);
     power(&b.chip.mcu, 0.5);
     let m = &b.chip.mcu;

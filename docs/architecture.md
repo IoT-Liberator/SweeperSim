@@ -105,7 +105,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 Each robot class coordinates firmware and the shared world on the session timeline.
 
 1. The processor runs to the next scheduling point. The S50 class coordinates the MCU and the Linux processor. The K10+ class runs its RK3308 guest in the hypervisor worker. The library runner calls each firmware library every 1 ms.
-2. The world advances with the actuator settings. At each 2.5 ms boundary, the physics worker steps rigid and soft bodies against the scene and dock. It timestamps sensor changes within that span.
-3. The world returns measurements and changes, including encoder edges, LiDAR rays, IMU samples and the bumper, cliff and dock states. The robot class applies pin changes at their ticks or supplies measurements at the library's next call. The `observe` modules publish state for viewers and telemetry.
+2. The world advances with the actuator settings. For each 2.5 ms span the physics worker steps rigid and soft bodies against the scene and dock. It is given a span's duty a little before the span begins ([the delay](physics-models.md#from-a-duty-written-to-a-wheels-torque)), so that it computes while the processor runs, and at the boundary it timestamps the sensor changes within the span.
+3. The world returns measurements and changes, including encoder edges, LiDAR rays, IMU samples and the bumper, cliff and dock states. The robot class applies pin changes at their ticks (the K10+ class hands those that are settled to the worker ahead, each with its moment) or supplies measurements at the library's next call. The `observe` modules publish state for viewers and telemetry.
 
 Wall time can delay a virtual step. A virtualised RK3308 guest follows the host clock, so its steps can vary between runs.

@@ -1,22 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The body in motion.
 //!
-//! At each 2.5 ms boundary the physics worker integrates the span that starts
-//! there with the duties held, which are the time-weighted means of the drive
-//! outputs over the span that ended at that boundary (see
+//! [`ACTUATION_LEAD`] before each 2.5 ms boundary the physics worker is given
+//! the span that starts there: its duties are the time-weighted means of the
+//! drive outputs since it was last given one, a span's length (see
 //! [`super::duty_mean::DutyMean`]): a pulse shorter than a span acts through its
-//! length, wherever it falls, and the actuation stays one span behind the
-//! electronics. Every input change it returns carries its own tick
-//! inside that span; the queue applies it exactly at that tick, the owner of
-//! the world making that tick a deadline.
+//! length, wherever it falls, and the actuation stays a span and the lead
+//! behind the electronics. The worker integrates while the processor goes on,
+//! and at the boundary tells what changes in the span. Every input change it
+//! returns carries its own tick inside that span; the queue applies it exactly
+//! at that tick, the owner of the world making that tick a deadline.
 
-use super::{sample_motors, Change, Outputs, Readings, World};
+use super::{sample_motors, stepped::Timed, Change, Outputs, Readings, World};
 use crate::{
     observe::latest_io,
     physics::{self, Reply, Request, Signal},
     sensors::motors,
 };
 use std::collections::VecDeque;
+
+/// Whether a signal of the physics does nothing but put a level on a pin.
+fn is_pin(signal: &Signal) -> bool {
+    matches!(signal, Signal::Encoder { .. } | Signal::Bumper { .. })
+}
+
+/// How long before a boundary the physics is given the duty and supply of the
+/// span that starts there. The body is integrated in that time while the
+/// processor runs, instead of the processor waiting for it at the boundary. A
+/// K10+ runs as fast with 0.25 ms as with 0.5, and slower with 0.125.
+///
+/// It is a delay of the actuators and adds to any that is calibrated:
+/// docs/physics-models.md says the whole delay from a duty written to the
+/// torque at a wheel.
+pub(crate) const ACTUATION_LEAD: u64 = crate::tick::PER_MS / 4;
+
+/// What a span is driven with.
+pub(super) struct SpanDrive {
+    duty: [f64; 2],
+    /// The motor rail, V; none without a model of the motors.
+    supply_v: Option<f64>,
+    /// How often the duty changed over the time it is the mean of.
+    #[cfg(test)]
+    changes: u32,
+}
 
 /// What a test records of each span of a body in motion.
 #[cfg(test)]
@@ -36,8 +62,10 @@ pub(crate) struct Motion {
     /// Input changes computed ahead, in tick order, not yet applied. This
     /// is state: it outlives the end of any interval.
     pub(crate) pending: VecDeque<physics::Event>,
-    /// Duties applied over the current span: the means of the previous one.
+    /// Duties applied over the current span.
     pub(crate) duty: [f64; 2],
+    /// What the span at `next` is driven with, once the physics has it.
+    given: Option<SpanDrive>,
 
     #[cfg(test)]
     pub(crate) watch: Option<Box<dyn SpanWatch>>,
@@ -59,6 +87,7 @@ impl Motion {
             started: None,
             pending: Default::default(),
             duty: Default::default(),
+            given: None,
 
             #[cfg(test)]
             watch: None,
@@ -75,10 +104,28 @@ impl Motion {
         self.next = old.next;
         self.started = old.started;
         self.edge = old.edge;
+        self.given = old.given;
         #[cfg(test)]
         {
             self.watch = old.watch;
         }
+    }
+
+    /// Where the owner of the world stops for the physics next: to give it the
+    /// next span, or at that span's start. The first span starts where the
+    /// body does and is not given ahead.
+    pub(super) fn physics_due(&self) -> Option<u64> {
+        let next = self.next?;
+        let lead = if self.gives_ahead(next) {
+            ACTUATION_LEAD
+        } else {
+            0
+        };
+        Some(next - lead)
+    }
+
+    fn gives_ahead(&self, next: u64) -> bool {
+        self.given.is_none() && self.started.is_some_and(|start| next > start)
     }
 
     /// Queue input changes, keeping tick order; changes at the same tick
@@ -163,6 +210,76 @@ impl World {
         }
     }
 
+    /// What a span that starts after `now` is driven with, `sampled` being the
+    /// drive outputs now: the mean since the last span's was taken.
+    fn take_drive(&mut self, now: u64, sampled: [f64; 2], out: &dyn Outputs) -> SpanDrive {
+        // The first span has none before it and takes the duty it finds.
+        let window = self.mean.boundary(now, sampled);
+        let duty = window.mean.unwrap_or(sampled);
+        SpanDrive {
+            duty,
+            supply_v: self.span_supply(duty, out),
+            #[cfg(test)]
+            changes: window.changes,
+        }
+    }
+
+    /// Give the physics the span that starts at the next boundary.
+    fn give_ahead(&mut self, now: u64, sampled: [f64; 2], out: &dyn Outputs) {
+        let drive = self.take_drive(now, sampled, out);
+        let physics = self.physics.as_ref().expect("a moving body");
+        physics.post(Request::Ahead {
+            duty: drive.duty,
+            supply_v: drive.supply_v,
+        });
+        self.body.as_mut().expect("a moving body").given = Some(drive);
+    }
+
+    /// Take the pin changes before `end` that nothing can alter any more, each
+    /// with its moment: the encoders' and bumpers' edges of the span under
+    /// way, the fan's tachometer and the station's infrared. Returns the tick
+    /// the owner stops at to step the world: `end`, or the first thing before
+    /// it that is not such a change.
+    pub(crate) fn take_settled(&mut self, end: u64, changes: &mut Timed) -> u64 {
+        let Some(body) = &self.body else {
+            return end.min(self.next_event());
+        };
+        let due = self.due();
+        // The span's end, or the moment before it for the physics, and the
+        // first of the queued changes that is more than a level.
+        let other = body.pending.iter().find(|e| !is_pin(&e.signal));
+        let end = [body.physics_due(), other.map(|e| e.tick)]
+            .into_iter()
+            .flatten()
+            .fold(end.min(due.cap).min(due.keys), u64::min);
+        while let Some(body) = &mut self.body {
+            let edge = body.pending.front().map(|e| e.tick);
+            let pulse = self.charging.as_ref().and_then(|c| c.ir.next);
+            let next = [edge, pulse, self.motors.tach_due()];
+            let Some(at) = next.into_iter().flatten().min().filter(|&at| at < end) else {
+                break;
+            };
+            // In the order a step at `at` makes them.
+            let mut at_once = Readings::new();
+            while let Some(event) = body.pending.front().copied().filter(|e| e.tick == at) {
+                body.pending.pop_front();
+                match event.signal {
+                    Signal::Encoder { wheel, high } => {
+                        at_once.push(Change::Encoder { wheel, high })
+                    }
+                    Signal::Bumper { side, closed } => {
+                        at_once.push(Change::Bumper { side, closed })
+                    }
+                    _ => unreachable!("the changes end at any other"),
+                }
+            }
+            self.drive_receivers(at, &mut at_once);
+            at_once.extend(self.motors.tach(at).map(Change::Tach));
+            changes.extend(at_once.into_iter().map(|change| (at, change)));
+        }
+        end
+    }
+
     pub(super) fn advance(&mut self, now: u64, out: &dyn Outputs, changes: &mut Readings) {
         self.deliver(now, out, changes);
         let Some(body) = &mut self.body else { return };
@@ -172,7 +289,10 @@ impl World {
         self.mean.sample(now, sampled);
         changes.extend(self.motors.tach(now).map(Change::Tach));
         let start = *body.started.get_or_insert(now);
-        if body.next.is_some_and(|t| t > now) {
+        if let Some(next) = body.next.filter(|&t| t > now) {
+            if body.gives_ahead(next) && now >= next - ACTUATION_LEAD {
+                self.give_ahead(now, sampled, out);
+            }
             return;
         }
         // The deadlines keep every boundary on the grid of the first one.
@@ -182,23 +302,21 @@ impl World {
             "physics boundary off its grid"
         );
         body.next = Some(now + physics::SPAN);
+        let given = body.given.take();
         let load = self.motors.load_ma;
         // Integrate the elapsed load first. The next span consumes this
         // terminal voltage, never an observer's last velocity snapshot.
         self.integrate_charging(now, load, out, changes);
         changes.push(Change::Span);
-        // The span that starts here is driven with the mean duty over the
-        // span that ends here, which is the one known: the physics runs a
-        // span ahead. The first boundary has no span before it and takes the
-        // duty it finds.
-        let window = self.mean.boundary(now, sampled);
-        let duty = window.mean.unwrap_or(sampled);
+        // The span was given ahead with its duty, unless it is the first, or the
+        // owner came past the moment for it: then the mean is taken here.
+        let drive = given.unwrap_or_else(|| self.take_drive(now, sampled, out));
+        let (duty, supply_v) = (drive.duty, drive.supply_v);
         #[cfg(test)]
         if let Some(watch) = self.body.as_mut().and_then(|body| body.watch.as_mut()) {
-            watch.boundary(now, window.changes, duty);
+            watch.boundary(now, drive.changes, duty);
         }
         let (brushes, fan) = (out.brushes_driven(), out.fan_driven());
-        let supply_v = self.span_supply(duty, out);
         let Some(body) = &mut self.body else { return };
         let physics = self.physics.as_ref().expect("a moving body");
         let Reply::Step(step) = physics.send(Request::Step {

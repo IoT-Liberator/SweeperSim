@@ -21,6 +21,20 @@ struct Points {
     given: Vec<(Point, u8)>,
     /// Bytes its radio port sends in the next slice.
     on_the_air: Vec<u8>,
+    /// It takes levels ahead of their moments.
+    sets_ahead: bool,
+    /// Every change of a level: when, which point, and to what.
+    levels: Vec<(u64, usize, bool)>,
+}
+
+impl Points {
+    fn level(&mut self, at: u64, point: usize, high: bool) {
+        if self.values[point] != Value::Level(high) {
+            self.values[point] = Value::Level(high);
+            self.changes[point] += 1;
+            self.levels.push((at, point, high));
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -66,6 +80,8 @@ struct StandIn {
     sends: Vec<(u64, u8)>,
     now: u64,
     until: u64,
+    /// Levels for moments to come.
+    later: Vec<(u64, usize, bool)>,
 }
 
 impl Processor for StandIn {
@@ -81,6 +97,11 @@ impl Processor for StandIn {
     }
     fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, Error> {
         self.now = self.now.max(self.until);
+        self.later.sort_by_key(|&(at, ..)| at);
+        let due = self.later.partition_point(|&(at, ..)| at <= self.now);
+        for (at, point, high) in self.later.drain(..due) {
+            self.script.0.borrow_mut().level(at, point, high);
+        }
         let port = Point(self.script.at("UART2") as u32);
         while self.sends.first().is_some_and(|&(at, _)| at <= self.now) {
             let (at, byte) = self.sends.remove(0);
@@ -102,10 +123,17 @@ impl Processor for StandIn {
     fn set(&mut self, point: Point, value: Value) {
         let mut points = self.script.0.borrow_mut();
         let at = point.0 as usize;
-        if matches!(value, Value::Level(_)) && points.values[at] != value {
-            points.changes[at] += 1;
+        match value {
+            Value::Level(high) => points.level(self.now, at, high),
+            value => points.values[at] = value,
         }
-        points.values[at] = value;
+    }
+    fn sets_ahead(&self) -> bool {
+        self.script.0.borrow().sets_ahead
+    }
+    fn set_at(&mut self, at: u64, point: Point, high: bool) {
+        assert!(at > self.now && self.sets_ahead());
+        self.later.push((at, point.0 as usize, high));
     }
     fn get(&self, point: Point) -> Value {
         self.script.0.borrow().values[point.0 as usize].clone()
@@ -195,6 +223,7 @@ fn open_robot(
         sends,
         now: 0,
         until: 0,
+        later: Vec::new(),
     };
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
@@ -873,6 +902,44 @@ fn the_receiver_left_of_forward_is_the_one_on_gpio1_c2() {
     let [left, right] = ["GPIO1_C2", "GPIO1_C1"].map(|pin| script.changes(pin));
     assert!(left >= 60, "{left}");
     assert!(right <= 1, "{right}");
+}
+
+/// A processor that takes levels ahead is given the same ones, at the same
+/// moments, as one whose slices end at each.
+#[test]
+fn levels_handed_ahead_are_those_of_slices_that_end_at_each() {
+    let levels = |sets_ahead: bool| {
+        let dock = crate::dock::fixture([0.1, 1.5, 0.]).dock;
+        let ground = crate::scene::geometry_files::GroundSpec {
+            dock,
+            ..Default::default()
+        };
+        let (mut class, script) = open_at(
+            [0.6, 1.5, std::f64::consts::PI],
+            Vec::new(),
+            Default::default(),
+            ground,
+        );
+        script.0.borrow_mut().sets_ahead = sets_ahead;
+        drive(&script, 0.6, 0.6);
+        script.put("GPIO1_C3", Value::Level(true));
+        script.put("PWM1", Value::Share(0.6));
+        // Ended each millisecond, as a session ends them.
+        for ms in 1..=3000 {
+            while class.now() < ms * tick::PER_MS {
+                class.run(ms * tick::PER_MS, &mut Vec::new()).unwrap();
+            }
+        }
+        let levels = script.0.borrow().levels.clone();
+        (levels, class.slices(), class.sensed().pulses)
+    };
+    let (stepped, slices, pulses) = levels(false);
+    let (ahead, fewer, counted) = levels(true);
+    assert!(stepped.len() > 1000, "{}", stepped.len());
+    let first = stepped.iter().zip(&ahead).position(|(a, b)| a != b);
+    assert_eq!(first.map(|n| (stepped[n], ahead[n])), None);
+    assert_eq!((stepped.len(), pulses), (ahead.len(), counted));
+    assert!(fewer < slices * 3 / 4, "{fewer} slices, {slices} without");
 }
 
 #[test]

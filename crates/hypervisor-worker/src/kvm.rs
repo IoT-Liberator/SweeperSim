@@ -443,7 +443,6 @@ impl Vcpu for Kvm {
         // SAFETY: `KVM_RUN` takes no argument; the guest reaches only what `map` was given.
         let ran = unsafe { ioctl(self.vcpu.as_raw_fd(), RUN, 0u64) };
         let error = (ran < 0).then(std::io::Error::last_os_error);
-        watchdog.disarm();
         // SAFETY: inside the mapping.
         unsafe { (*self.run.add(RUN_IMMEDIATE_EXIT).cast::<AtomicU8>()).store(0, SeqCst) };
         self.counter = self.get(TIMER_CNT)?;

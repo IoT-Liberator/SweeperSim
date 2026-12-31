@@ -4,9 +4,10 @@
 //! the optional LiDAR model ([`lidar::Lidar`]). It returns measurements and
 //! timestamped changes as data. The world and processor code apply them.
 //!
-//! Communication is a bounded (capacity-0) synchronous `mpsc` channel pair,
-//! so every request blocks until the worker replies: no free-running clock,
-//! no copies of the full map, deterministic ordering.
+//! Communication is a pair of bounded `mpsc` channels, and every request but
+//! one blocks until the worker replies: no free-running clock, no copies of
+//! the full map, deterministic ordering. [`Request::Ahead`] is not answered,
+//! so that the body is integrated while the owner goes on.
 //!
 //! # Time and causality
 //!
@@ -16,8 +17,9 @@
 //! interpolation of the underlying quantities, such as wheel angle, bumper
 //! displacement and floor range.
 //!
-//! For a board driven through pins, the world sends [`Request::Step`] at each
-//! boundary and applies the returned changes at their ticks. For a firmware
+//! For a board driven through pins, the world sends [`Request::Ahead`] shortly
+//! before each boundary and [`Request::Step`] at it, and applies the returned
+//! changes at their ticks. For a firmware
 //! library, the world sends [`Request::Tick`] to sample the robot at a control
 //! tick and to start a new span at a boundary. Measurements within a span,
 //! including observations from [`Request::Observe`], are interpolated to the
@@ -100,7 +102,8 @@ impl PhysicsHandle {
         readouts: std::sync::Arc<Readouts>,
         bench: bool,
     ) -> Self {
-        let (req_tx, req_rx) = mpsc::sync_channel::<Request>(0);
+        // Room for the one request that is not answered: its sender goes on.
+        let (req_tx, req_rx) = mpsc::sync_channel::<Request>(1);
         let (rep_tx, rep_rx) = mpsc::sync_channel::<Reply>(0);
         let waiting = spare::SPARE.take_or_spawn(&robot.model);
         let model = robot.model.clone();
@@ -120,6 +123,13 @@ impl PhysicsHandle {
             rx: rep_rx,
             join: Some(join),
         }
+    }
+
+    /// Send the one request that is not answered, [`Request::Ahead`], and go
+    /// on without waiting.
+    pub(crate) fn post(&self, req: Request) {
+        debug_assert!(matches!(req, Request::Ahead { .. }));
+        self.tx.send(req).expect("sweepersim-physics worker gone");
     }
 
     /// Send a request and block until the worker replies.

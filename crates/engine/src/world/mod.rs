@@ -29,7 +29,7 @@ use crate::{
 };
 use body::Motion;
 #[cfg(test)]
-pub(crate) use body::SpanWatch;
+pub(crate) use body::{SpanWatch, ACTUATION_LEAD};
 use std::{collections::VecDeque, sync::Arc};
 
 /// What the robot's electronics drive. The world asks only when it needs a
@@ -220,7 +220,7 @@ impl World {
         let charging = self.charging.as_ref();
         let body = self.body.as_ref();
         let physics = body
-            .and_then(|b| b.next)
+            .and_then(Motion::physics_due)
             .into_iter()
             .chain(body.and_then(|b| b.pending.front()).map(|e| e.tick))
             .chain(self.ahead.front().map(|e| e.tick))

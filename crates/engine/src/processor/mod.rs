@@ -176,6 +176,17 @@ pub(crate) trait Processor {
     /// What the board puts at a point from now on; [`Value::Open`] takes it
     /// away. A point that takes no value ignores it.
     fn set(&mut self, point: Point, value: Value);
+    /// Whether [`Processor::set_at`] can be used.
+    fn sets_ahead(&self) -> bool {
+        false
+    }
+    /// Put a level on a pin from tick `at` on, which is after [`now`], and no
+    /// later than the end of the next slice: the program sees it at that
+    /// moment without a slice ending there. Not called unless
+    /// [`Processor::sets_ahead`].
+    ///
+    /// [`now`]: Processor::now
+    fn set_at(&mut self, _at: u64, _point: Point, _high: bool) {}
     /// What stands at a point now. Changes nothing.
     fn get(&self, point: Point) -> Value;
     /// Give a byte to a serial port now. `false`: the port was not receiving
