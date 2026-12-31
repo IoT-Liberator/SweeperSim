@@ -94,6 +94,33 @@ fn changed_robot_descriptions() {
 }
 
 #[test]
+fn changed_descriptions_that_include_a_model() {
+    let unit = std::fs::read(tree().join("robots/k10-plus/units/first.sdf")).unwrap();
+    let beside = tree().join("robots/k10-plus/units/first.sdf");
+    let by_name = String::from_utf8(unit.clone())
+        .unwrap()
+        .replace("../robot.sdf", "model://switchbot_k10_plus");
+    let added = by_name.replace(
+        "</experimental:params>",
+        r#"<sensor element_id="chassis::lds" action="modify"><sim:sector_time action="add">0.001</sim:sector_time></sensor>
+           <sensor element_id="chassis" name="extra" type="imu" action="add"/></experimental:params>"#,
+    );
+    for seed in [&unit, by_name.as_bytes(), added.as_bytes()] {
+        let read = crate::description::include::resolve(&text(seed), Some(&beside)).unwrap();
+        assert!(read.base.is_some());
+        Robot::parse(&read.text).unwrap();
+    }
+    Fuzz::new("unit SDF").inputs(1500).run(
+        &[&unit, by_name.as_bytes(), added.as_bytes()],
+        |input| {
+            if let Ok(read) = crate::description::include::resolve(&text(input), Some(&beside)) {
+                let _ = Robot::parse(&read.text);
+            }
+        },
+    );
+}
+
+#[test]
 fn changed_station_descriptions() {
     let stations = ["robots/s50/dock.sdf", "robots/k10-plus/dock.sdf"];
     let stations = stations.map(|path| std::fs::read(tree().join(path)).unwrap());

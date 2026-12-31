@@ -125,7 +125,15 @@ pub fn firmware_names(value: Option<&str>) -> Result<String, Error> {
     use crate::library_runner::names;
     let selected = chosen(value)?;
     let robot = &selected.robot;
-    let mut text = format!("robot {}\nfigures\n", selected.id());
+    let mut text = format!("robot {}\n", selected.id());
+    if !selected.changes.is_empty() {
+        text += "changed by the description file\n";
+        for change in &selected.changes {
+            let from = change.from.as_deref().unwrap_or("not given");
+            text += &format!("  {}: {from} -> {}\n", change.path, change.to);
+        }
+    }
+    text += "figures\n";
     for (name, unit, value) in names::figures(robot, &[]) {
         text += &format!("  {name} {value} {unit}\n");
     }

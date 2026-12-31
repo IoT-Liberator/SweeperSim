@@ -102,12 +102,14 @@ impl Noise {
             bias: [[0.0; 3]; 2],
             seed,
         };
-        let bias = |sigma: [f64; 3], group: u64| -> [f64; 3] {
-            std::array::from_fn(|i| sigma[i] * gaussian(seed, BIAS, 0, group * 3 + i as u64))
+        let bias = |mean: [f64; 3], sigma: [f64; 3], group: u64| -> [f64; 3] {
+            std::array::from_fn(|i| {
+                mean[i] + sigma[i] * gaussian(seed, BIAS, 0, group * 3 + i as u64)
+            })
         };
         noise.bias = [
-            bias(figures.accel_bias_stddev, 0),
-            bias(figures.gyro_bias_stddev, 1),
+            bias(figures.accel_bias_mean, figures.accel_bias_stddev, 0),
+            bias(figures.gyro_bias_mean, figures.gyro_bias_stddev, 1),
         ];
         noise
     }
@@ -153,6 +155,7 @@ impl Noise {
                 accel[i] += self.bias[0][i]
                     + f.accel_stddev[i] * gaussian(self.seed, NOISE, tick, i as u64)
                     + self.drift(tick, i as u64, f.accel_drift[i], f.accel_drift_time[i]);
+                gyro[i] *= 1.0 + f.gyro_scale_error[i];
                 gyro[i] += self.bias[1][i]
                     + f.gyro_stddev[i] * gaussian(self.seed, NOISE, tick, 3 + i as u64)
                     + self.drift(tick, 3 + i as u64, f.gyro_drift[i], f.gyro_drift_time[i]);

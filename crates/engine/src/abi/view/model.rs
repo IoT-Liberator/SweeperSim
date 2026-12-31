@@ -4,14 +4,14 @@
 //! mesh files themselves.
 use crate::abi::WriteFn;
 pub use crate::description::mesh_file::{Image, Manifest, Material, Mesh, Part, Plate, BONES};
-use crate::description::{self, mesh_from_shapes};
+use crate::description::{self, include::Base, mesh_from_shapes};
 use crate::messages::Message;
 use crate::session::Removable;
 use serde_json::{json, Value};
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use sweepersim_error::Error;
 
 pub struct RobotModel {
@@ -40,10 +40,16 @@ pub fn robot_model(description: &Path, station: Option<&Path>) -> Result<RobotMo
     let value = description
         .to_str()
         .ok_or_else(|| Error::damaged("the path of the description is not text"))?;
-    let robot = description::resolve_value(value)?.robot;
+    let selected = description::resolve_value(value)?;
+    // The meshes of a file that includes a model lie with that model.
+    let folder = match &selected.base {
+        Some(Base::Folder(folder)) => folder.clone(),
+        Some(Base::BuiltIn(dir)) => shipped(dir).unwrap_or_default(),
+        None => description.parent().unwrap_or(Path::new("")).to_path_buf(),
+    };
+    let robot = selected.robot;
     let profile = robot.model.profile;
     let removable: Vec<Removable> = robot.removable_parts().collect();
-    let folder = description.parent().unwrap_or(Path::new(""));
     let described = |name: &str| {
         let mesh = folder.join(name);
         mesh.join("scene.json")
@@ -105,6 +111,16 @@ pub fn robot_model(description: &Path, station: Option<&Path>) -> Result<RobotMo
             .map(|part| robot.has_removable(part) && robot.fitted_at_start(part)),
         fault,
     })
+}
+
+/// The folder of a built-in robot among the files that come with the program:
+/// beside it, in the bundle's resources, or at the root of a build tree.
+fn shipped(dir: &str) -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let mut places = program.ancestors().skip(1).take(4).flat_map(|above| {
+        ["robots", "Resources/robots"].map(|robots| above.join(robots).join(dir))
+    });
+    places.find(|folder| folder.join("robot").is_dir())
 }
 
 /// A station made from its collision shapes: the robot's own, else the one the

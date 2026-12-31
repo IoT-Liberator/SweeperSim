@@ -237,6 +237,7 @@
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
+                <bias_mean>0</bias_mean>
                 <stddev>0.001202</stddev>
                 <bias_stddev>0.0087</bias_stddev>
                 <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
@@ -257,6 +258,7 @@
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
+                <bias_mean>0</bias_mean>
                 <stddev>0.012728</stddev>
                 <bias_stddev>0.1</bias_stddev>
                 <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
@@ -294,8 +296,10 @@
              lower edge of a toilet's body, 100 mm up, is passed under from near
              and met from 0.9 m on (44 266 rays of three cleanings of a real
              K10+; the robot's own lean would differ by direction). The figure
-             rests on the pose's 83 mm. -->
-        <sim:beam_elevation_deg>0.96</sim:beam_elevation_deg>
+             rests on the pose's 83 mm. Nominal here, the middle of what a like
+             scanner allows (YDLIDAR X4, 0.25 to 1.75); one robot's is in
+             units/. -->
+        <sim:beam_elevation_deg>1.0</sim:beam_elevation_deg>
         <sim:cap_radius>0.0327</sim:cap_radius>
         <!-- The cap's posts. Each hides its width twice, from the laser and
              from the receiver beside it: six sectors, as three cleanings of a

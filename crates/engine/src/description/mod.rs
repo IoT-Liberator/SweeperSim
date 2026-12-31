@@ -22,6 +22,7 @@ mod board_names;
 mod choices;
 pub(crate) mod format;
 mod geometry;
+pub(crate) mod include;
 pub(crate) mod mesh_file;
 pub(crate) mod mesh_from_shapes;
 mod sdf;
@@ -560,6 +561,12 @@ pub struct ImuNoise {
     pub gyro_bias_stddev: [f64; 3],
     pub accel_stddev: [f64; 3],
     pub accel_bias_stddev: [f64; 3],
+    /// `bias_mean`: the bias this very robot has, beside the drawn part.
+    pub gyro_bias_mean: [f64; 3],
+    pub accel_bias_mean: [f64; 3],
+    /// `sim:scale_error` of a gyro axis: how much too much it reads, as a
+    /// share of the true rate.
+    pub gyro_scale_error: [f64; 3],
     /// `dynamic_bias_stddev` and `dynamic_bias_correlation_time`: the spread
     /// of the drifting part of the bias, and the seconds it takes to change.
     pub gyro_drift: [f64; 3],

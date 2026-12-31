@@ -66,6 +66,9 @@ pub struct Selected {
     /// `builtin:<id>` for an embedded model, else the file as it was named.
     pub source: String,
     pub(super) text: String,
+    /// Where the model is that the file includes, and what it changes.
+    pub(crate) base: Option<include::Base>,
+    pub(crate) changes: Vec<include::Change>,
 }
 
 impl Selected {
@@ -90,6 +93,8 @@ pub(super) fn built_in(value: &str) -> Option<Result<Selected, Error>> {
         robot,
         source: format!("builtin:{id}"),
         text: (*text).into(),
+        base: None,
+        changes: Vec::new(),
     }))
 }
 
@@ -102,10 +107,13 @@ pub(super) fn from_file(value: &str) -> Option<Result<Selected, Error>> {
         std::fs::read_to_string(path)
             .map_err(|e| Error::io(e.to_string(), e))
             .and_then(|text| {
-                Robot::parse(&text).map(|robot| Selected {
+                let read = include::resolve(&text, Some(path))?;
+                Robot::parse(&read.text).map(|robot| Selected {
                     robot,
                     source: value.into(),
-                    text,
+                    text: read.text,
+                    base: read.base,
+                    changes: read.changes,
                 })
             })
             .context(format!("robot model {value}")),

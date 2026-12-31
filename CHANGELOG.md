@@ -5,6 +5,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 ## Unreleased
 
 - **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.
+- **One robot of a model.** A description can include a model and change some of its values, so that your own robot's calibration is a small file of yours, kept anywhere ([robots](robots/README.md#one-robot-of-a-model)). A real K10+ is `robots/k10-plus/units/first.sdf`; the built-in K10+ is now the nominal one, its scanner's beam rising 1.0 degrees. Descriptions have room for a gyro's and an accelerometer's bias, a gyro's scale error and a scanner's angle zero error.
 - **SwitchBot K10+:** each wheel is on an arm that swings about a pin ahead of it, as on the robot, instead of sliding straight up. Pushing hard against something that does not give can now swing a wheel down and lift that side.
 - **A simulation that cannot start** is handled alike on the three systems: at the first start the built-in scene opens and the app says why; later the run before stays.
 - **Files have a version.** Scene files carry `"version": 1`, robot and station descriptions `<sim:version>1</sim:version>`. A file without one is version 1; a newer one is refused. A member nothing reads is named once, so a misspelt one is seen.

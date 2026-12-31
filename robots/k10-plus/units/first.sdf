@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- One real K10+, measured in 2026: what manufacture left open on that one
+     robot. Everything else is the model's, ../robot.sdf. Give this file where
+     a robot is chosen: to sweepersim's robot option, or open it in an app.
+
+     Each value has sim:source (how it was measured) and, where known,
+     sim:uncertainty (one standard deviation, in the value's unit) and
+     sim:tolerance (what a maker allows: lowest and highest). Without
+     sim:tolerance no range is known.
+
+     Measured and found at the model's figure, so not changed here: the gyro's
+     scale (1.00, to 0.003, against walls), the way per pulse of the two wheels
+     (the right one against the left by -0.17 to +0.01 %), and the scanner's
+     angle zero, whose model figure, zero= on its circuit, was measured on this
+     same robot (to about half a degree). The gyro's x and y bias were not
+     measured: a run draws them. -->
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim" xmlns:experimental="http://sdformat.org/schemas/experimental">
+  <model name="switchbot_k10_plus">
+    <include>
+      <uri>../robot.sdf</uri>
+      <experimental:params>
+        <sensor element_id="chassis::imu" action="modify">
+          <imu>
+            <angular_velocity>
+              <z>
+                <noise>
+                  <!-- rad/s, body axes (x ahead, y left, z up). The bias
+                       went from 0.9 to 1.26 deg/s within a cleaning. -->
+                  <bias_mean sim:uncertainty="0.0035" sim:source="robot's own gyro while standing, four cleanings">0.0192</bias_mean>
+                  <!-- The measured bias takes the place of the drawn one. -->
+                  <bias_stddev>0</bias_stddev>
+                </noise>
+              </z>
+            </angular_velocity>
+            <linear_acceleration>
+              <y>
+                <noise>
+                  <!-- m/s^2. A mounting tilt cannot be told from a bias: this
+                       is both. -->
+                  <bias_mean sim:uncertainty="0.006" sim:source="7.5 mg to the right, accelerometer against the floor's slope, four cleanings">-0.0735</bias_mean>
+                  <bias_stddev>0</bias_stddev>
+                </noise>
+              </y>
+            </linear_acceleration>
+          </imu>
+        </sensor>
+        <sensor element_id="chassis::lds" action="modify">
+          <sim:beam_elevation_deg sim:tolerance="0.25 1.75" sim:source="44266 rays of three cleanings at a known edge; range of a like scanner, YDLIDAR X4">0.96</sim:beam_elevation_deg>
+        </sensor>
+      </experimental:params>
+    </include>
+  </model>
+</sdf>

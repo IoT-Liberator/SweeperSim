@@ -1260,3 +1260,14 @@ fn a_k10_plus_meets_a_water_station_up_close_and_looks_over_it_from_afar() {
         );
     }
 }
+
+#[test]
+fn an_angle_zero_error_turns_every_beam_clockwise() {
+    let sensor = Sensor::REFERENCE;
+    let off = Sensor {
+        zero_error: 0.02,
+        ..sensor
+    };
+    let turned = off.beam_angle(17, 30.0) - sensor.beam_angle(17, 30.0);
+    assert!((turned + 0.02).abs() < 1e-12, "{turned}");
+}
