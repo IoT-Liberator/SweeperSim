@@ -2,39 +2,29 @@
 //! The laser scanner as the R16 sees it: turntable and packet encoding.
 
 use super::*;
+use crate::slam::{record::PACKET, Packet, Sample};
 
 /// One LDS frame: four bearings of the slot the first ray falls in, stamped
 /// with the turntable speed in 1/64 rpm.
-pub(super) fn encode_lds(four: &[RaySample], rpm: f64) -> [u8; 22] {
-    let slot = (four[0].bin / 4 % 90) as usize;
-    let mut frame = [0u8; 22];
-    frame[0] = 250;
-    frame[1] = 160 + slot as u8;
-    let speed = (rpm * 64.0).round().clamp(0.0, 65535.0) as u16;
-    frame[2..4].copy_from_slice(&speed.to_le_bytes());
-    for i in 0..4 {
-        let bearing = (slot * 4 + i) as u64;
+pub(super) fn encode_lds(four: &[RaySample], rpm: f64) -> [u8; PACKET] {
+    let slot = (four[0].bin / 4 % 90) as u8;
+    let samples = std::array::from_fn(|i| {
+        let bearing = u64::from(slot) * 4 + i as u64;
         let sample = four.iter().rev().find(|ray| ray.bin == bearing);
         let mm = sample.map_or(0.0, |ray| (ray.distance * 1000.0).round_ties_even());
-        let (distance, strength) = if sample.is_some_and(|ray| ray.blocked) {
+        let (distance_mm, strength, flags) = if sample.is_some_and(|ray| ray.blocked) {
             // S50 cover: nominal invalid code 32, no warning and no strength.
             // The low bits never enter the world or SIL as a 32 mm target.
-            (0x8000 | 32, 0)
+            (32, 0, 2)
         } else if mm > 0.0 && mm < 16384.0 {
-            (mm as u16, 120u16)
+            (mm as u16, 120, 0)
         } else {
-            (0x8000, 0)
+            (0, 0, 2)
         };
-        let at = 4 + i * 4;
-        frame[at..at + 2].copy_from_slice(&distance.to_le_bytes());
-        frame[at + 2..at + 4].copy_from_slice(&strength.to_le_bytes());
-    }
-    let sum = frame[..20].chunks_exact(2).fold(0u32, |sum, word| {
-        2 * sum + u32::from(u16::from_le_bytes([word[0], word[1]]))
+        Sample { distance_mm, strength, flags }
     });
-    let check = (((sum & 32767) + (sum >> 15)) & 32767) as u16;
-    frame[20..].copy_from_slice(&check.to_le_bytes());
-    frame
+    let speed_q6 = (rpm * 64.0).round().clamp(0.0, 65535.0) as u16;
+    Packet { slot, speed_q6, samples }.encode()
 }
 
 /// The scanner as the AP and the observer see it.

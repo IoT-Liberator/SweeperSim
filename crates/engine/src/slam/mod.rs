@@ -9,6 +9,7 @@ pub mod record;
 mod grid;
 mod inputs;
 mod matcher;
+mod packet;
 mod motion;
 mod search;
 
@@ -16,7 +17,8 @@ use grid::{Field, Grid};
 use inputs::{Assembler, TimedPacket};
 #[cfg(test)]
 use matcher::Tracking;
-pub use inputs::{Input, Motion, Packet, Sample};
+pub use inputs::{Input, Motion};
+pub use packet::{Packet, Sample};
 pub use matcher::{Config, DroppedInputs, Estimate, Matcher, PathPoint, Ray, State, Turn, TurnReport};
 pub use grid::{GridView, CELL, SIZE};
 pub use search::Quality;

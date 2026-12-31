@@ -10,26 +10,12 @@
 use std::collections::BTreeMap;
 
 pub const MAGIC: &str = "# slam-record v1";
-/// An LDS packet on the wire.
-pub const PACKET: usize = 22;
+pub use super::packet::PACKET;
 
 // ── Data ────────────────────────────────────────────────────────────
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct LdsSample {
-    /// Low 14 bits of the distance word, mm from the lens.
-    pub distance_mm: u16,
-    pub strength: u16,
-    /// The two top bits of the distance word: bit 1 = invalid (bit 15),
-    /// bit 0 = strength warning (bit 14).
-    pub flags: u8,
-}
-
-impl LdsSample {
-    pub fn valid(&self) -> bool {
-        self.flags & 2 == 0 && self.distance_mm > 0
-    }
-}
+/// A sample as the packet carries it.
+pub type LdsSample = super::Sample;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LdsPacket {

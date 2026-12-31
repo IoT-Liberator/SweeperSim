@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Writes a recording while the run goes.
 
-use super::{text::SYNC, *};
+use super::*;
+use crate::slam::packet::SYNC;
 use crate::processor::allwinner_r16::AP_CLOCK;
 use sweepersim_error::{Context, Error};
 use sweepersim_s50_serial_link::{Decoder, Tlv7};

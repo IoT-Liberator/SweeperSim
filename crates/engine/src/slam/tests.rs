@@ -78,25 +78,6 @@ fn placement(p: Pose, g: Geometry) -> Placement {
     }
 }
 
-fn wire(packet: Packet) -> [u8; 22] {
-    let mut raw = [0; 22];
-    raw[0] = 0xfa;
-    raw[1] = 0xa0 + packet.slot;
-    raw[2..4].copy_from_slice(&packet.speed_q6.to_le_bytes());
-    for (i, s) in packet.samples.iter().enumerate() {
-        let at = 4 + 4 * i;
-        let distance = s.distance_mm | (u16::from(s.flags) << 14);
-        raw[at..at + 2].copy_from_slice(&distance.to_le_bytes());
-        raw[at + 2..at + 4].copy_from_slice(&s.strength.to_le_bytes());
-    }
-    let sum = raw[..20].chunks_exact(2).fold(0_u32, |s, v| {
-        2 * s + u32::from(u16::from_le_bytes([v[0], v[1]]))
-    });
-    let check = (((sum & 32767) + (sum >> 15)) & 32767) as u16;
-    raw[20..22].copy_from_slice(&check.to_le_bytes());
-    raw
-}
-
 fn packet_events(
     floor: &Floor,
     g: Geometry,
@@ -136,7 +117,7 @@ fn packet_events(
                 let jitter = u64::from(slot % 3) * 2400;
                 events.push((
                     tick + jitter,
-                    Input::Lds(Packet::decode(&wire(packet)).unwrap()),
+                    Input::Lds(Packet::decode(&packet.encode()).unwrap()),
                 ));
             }
         }
