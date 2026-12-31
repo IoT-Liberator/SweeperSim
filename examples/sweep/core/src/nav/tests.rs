@@ -178,6 +178,20 @@ fn wall_across(ap: &mut Ap, x: f32, door: f32) {
 }
 
 #[test]
+fn nothing_beyond_the_edge_of_the_map_is_a_frontier() {
+    let mut ap = robot(0.17, 0.0);
+    ap.map.lo.fill(-20);
+    ap.map.clr.fill(u8::MAX);
+    // unknown at the left edge: from the right edge it is one row further on
+    let last = N as i32 - 2;
+    ap.map.lo[idx(0, 101)] = 0;
+    assert!(!Ap::frontier(&ap.map, idx(last, 100)));
+    assert!(!Ap::frontier(&ap.map, idx(100, last)));
+    ap.map.lo[idx(last, 102)] = 0;
+    assert!(Ap::frontier(&ap.map, idx(last, 100)));
+}
+
+#[test]
 fn the_clearance_is_never_less_than_the_body() {
     for radius in every_radius() {
         let mut ap = robot(radius, 0.0);

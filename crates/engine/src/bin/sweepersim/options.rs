@@ -13,6 +13,10 @@
 //! library = "libminimal_universal.dylib"
 //! # or one table for each processor, [processors.ap] and [processors.mcu]:
 //! # library = FILE, registers = FILE, vendor = / custom = IMAGE or ROOT, kernel = IMAGE
+//! # [processors.ap]
+//! # speed = 1                        # emulated only: guest code per AP slice, x
+//! #                                  # the original model's; default 4
+//! # map_saving = true                # emulated only: the phone app's "Map saving"; default off
 //! [run]
 //! for = "600s"
 //! pace = "max"                     # realtime, max or a factor such as 2
@@ -25,9 +29,6 @@
 //! unicorn_library = "..."
 //! shim_dir = "..."
 //! unicorn_worker = "..."           # optional; default: beside sweepersim
-//! # emulated only: guest code per AP slice, x the original model's; default 4
-//! # ap_speed = 1                   # or [processors.ap] speed = 1 (original timebase)
-//! # map_saving = true              # emulated only: the phone app's "Map saving"; default off
 //! [output]
 //! events = "run.ndjson"            # "-" for stdout
 //! ```
@@ -275,7 +276,7 @@ pub fn pace(text: &str) -> Result<Pace, Error> {
         "realtime" | "1x" => Ok(Pace::RealTime),
         "max" | "maximum" => Ok(Pace::Maximum),
         _ => {
-            let factor: f64 = text.trim_end_matches('x').parse().map_err(|_| Error::refused(format!("--pace realtime|max|FACTOR, not {text}")))?;
+            let factor: f64 = text.trim_end_matches('x').parse().map_err(|_| Error::refused(format!("expected realtime, max or a factor, not {text}")))?;
             let thousandths = (factor * 1000.0).round();
             if !(factor.is_finite() && thousandths >= 1.0 && thousandths < 1e15) {
                 return Err(Error::refused(format!("pace factor {text} out of range")));
@@ -300,7 +301,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         Value::Text(text) => Ok(text.clone()),
         Value::Number(n) => Ok(n.to_string()),
         Value::Bool(b) => Ok(b.to_string()),
-        Value::List(_) => Err(Error::refused(format!("{name}: expected a single value"))),
+        Value::List(_) => Err(Error::refused("expected a single value")),
     };
     let path = |value: &Value| -> Result<PathBuf, Error> {
         let path = PathBuf::from(text(value)?);
@@ -310,7 +311,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         Value::Bool(b) => Ok(*b),
         Value::Text(t) if t == "true" => Ok(true),
         Value::Text(t) if t == "false" => Ok(false),
-        _ => Err(Error::refused(format!("{name}: expected true or false"))),
+        _ => Err(Error::refused("expected true or false")),
     };
     let time = |value: &Value| -> Result<u64, Error> { duration_ns(&text(value)?) };
     let name = name.replace('-', "_");
@@ -323,15 +324,15 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         "record_from" => spec.record_from_ms = time(&value)? / 1_000_000,
         "record_to" => spec.record_to_ms = Some(time(&value)? / 1_000_000),
         "record_max_mb" => {
-            spec.record_max_mb = Some(text(&value)?.parse().map_err(|_| Error::refused("record_max_mb: expected megabytes"))?)
+            spec.record_max_mb = Some(text(&value)?.parse().map_err(|_| Error::refused("expected megabytes"))?)
         }
-        "seed" => spec.seed = text(&value)?.parse().map_err(|_| Error::refused("seed: expected an unsigned integer"))?,
+        "seed" => spec.seed = text(&value)?.parse().map_err(|_| Error::refused("expected an unsigned integer"))?,
         "scene" | "scene.file" => spec.scene = Some(path(&value)?),
         "magnetic_field_ut" | "scene.magnetic_field_ut" => {
             let xyz = match value {
                 Value::List(items) => match items[..] {
                     [Value::Number(x), Value::Number(y), Value::Number(z)] => format!("{x},{y},{z}"),
-                    _ => return Err(Error::refused("magnetic_field_ut expects [x, y, z]")),
+                    _ => return Err(Error::refused("expected [x, y, z]")),
                 },
                 other => text(&other)?,
             };
@@ -341,7 +342,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
             spec.start = Some(match value {
                 Value::List(items) => match items[..] {
                     [Value::Number(x), Value::Number(y), Value::Number(yaw)] => [x, y, yaw],
-                    _ => return Err(Error::refused("start: expected [x, y, yaw]")),
+                    _ => return Err(Error::refused("expected [x, y, yaw]")),
                 },
                 other => triple(&text(&other)?)?,
             })
@@ -350,7 +351,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
             let given = text(&value)?;
             let parts = given.split_once('=').and_then(|(slot, what)| Some((slot, what.split_once(':')?)));
             let Some((slot, (kind @ ("library" | "registers"), file))) = parts else {
-                return Err(Error::refused(format!("processor SLOT=library:FILE or SLOT=registers:FILE, not {given}")));
+                return Err(Error::refused(format!("expected SLOT=library:FILE or SLOT=registers:FILE, not {given}")));
             };
             let filled = Filled { registers: kind == "registers", file: path(&Value::Text(file.into()))? };
             fill(spec, slot, filled)?;
@@ -374,7 +375,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
             spec.serial = match text(&value)?.as_str() {
                 "serial" => true,
                 "parallel" => false,
-                other => return Err(Error::refused(format!("sync serial|parallel, not {other}"))),
+                other => return Err(Error::refused(format!("expected serial or parallel, not {other}"))),
             }
         }
         "pace" | "run.pace" => spec.pace = Some(pace(&text(&value)?)?),
@@ -383,7 +384,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         "press_hold" | "run.press_hold" => spec.press_hold = Some(VirtualDuration(time(&value)?)),
         "command_at" => spec.commands.push(command(&text(&value)?)?),
         "commands" | "run.commands" => {
-            let Value::List(items) = value else { return Err(Error::refused(format!("{name}: expected a list"))) };
+            let Value::List(items) = value else { return Err(Error::refused("expected a list")) };
             for item in items {
                 spec.commands.push(command(&text(&item)?)?);
             }
@@ -401,7 +402,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         "pause_hold" | "run.pause_hold" => spec.pause_hold = Some(Duration::from_nanos(time(&value)?)),
         "sample_interval" | "run.sample_interval" => spec.sample_interval = Some(VirtualDuration(time(&value)?)),
         "max_trace_bytes" | "run.max_trace_bytes" => {
-            spec.max_trace_bytes = Some(text(&value)?.parse().map_err(|_| Error::refused("max_trace_bytes: expected bytes"))?)
+            spec.max_trace_bytes = Some(text(&value)?.parse().map_err(|_| Error::refused("expected bytes"))?)
         }
         _ => {
             // [processors.SLOT] library = FILE, or registers = FILE
@@ -465,7 +466,7 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
             }
             for (key, value) in read_file(Path::new(&file))? {
                 let base = Path::new(&file).parent().map(Path::to_path_buf).unwrap_or_default();
-                if !set(&mut spec, &key, value, &base).context(&file)? {
+                if !set(&mut spec, &key, value, &base).context(format!("{file}: {key}"))? {
                     let key = key.replace('-', "_");
                     return Err(Error::refused(format!("{file}: unknown setting {key}")));
                 }
@@ -497,7 +498,7 @@ pub fn parse(args: &[String]) -> Result<RunSpec, Error> {
     }
     // Flags win over the file wherever they appear.
     for (name, value) in flags {
-        if !set(&mut spec, &name, value, Path::new("")).map_err(|e| Error::refused(format!("--{e}")))? {
+        if !set(&mut spec, &name, value, Path::new("")).map_err(|e| Error::refused(format!("--{name}: {e}")))? {
             return Err(Error::refused(unknown(&name)));
         }
     }

@@ -43,6 +43,17 @@ macro_rules! kinds {
     )*};
 }
 
+impl Kind {
+    /// The kind of a failure the system reported.
+    fn of(system: &io::Error) -> Self {
+        if system.kind() == io::ErrorKind::NotFound {
+            Self::Missing
+        } else {
+            Self::Fault
+        }
+    }
+}
+
 impl Error {
     pub fn new(kind: Kind, sentence: impl Into<String>) -> Self {
         Self {
@@ -56,12 +67,7 @@ impl Error {
 
     /// What the system said when a file was asked for.
     pub fn io(sentence: impl Into<String>, source: io::Error) -> Self {
-        let kind = if source.kind() == io::ErrorKind::NotFound {
-            Kind::Missing
-        } else {
-            Kind::Fault
-        };
-        Self::new(kind, sentence).caused_by(source)
+        Self::new(Kind::of(&source), sentence).caused_by(source)
     }
 
     pub fn kind(&self) -> Kind {
@@ -110,11 +116,7 @@ impl<T, E: Cause + Send + Sync + 'static> Context<T> for std::result::Result<T, 
             let kind = if let Some(ours) = any.downcast_ref::<Error>() {
                 ours.kind
             } else if let Some(system) = any.downcast_ref::<io::Error>() {
-                if system.kind() == io::ErrorKind::NotFound {
-                    Kind::Missing
-                } else {
-                    Kind::Fault
-                }
+                Kind::of(system)
             } else {
                 Kind::Damaged
             };

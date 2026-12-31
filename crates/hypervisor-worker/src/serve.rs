@@ -10,10 +10,12 @@
 //! Profile `a64-virt`: the host has loaded RAM; `INIT`'s one line is
 //! `entry PC TREE`, both addresses in hex or decimal. UART 0 is the PL011.
 //!
-//! Profile `rk3308`: the worker loads the guest itself. The lines of `INIT` are `kernel`, `tree` and, if the board has one,
-//! `initrd` and `flash`, each with a file; `bootargs`, added to the tree's own; `cpus`, 4 if
-//! unsaid; and the parts, as `wiring` reads them. Ports 0 to 4 are the chip's
-//! UARTs, and the points are the chip's pins and the parts'.
+//! Profile `rk3308`: the worker loads the guest itself. The lines of `INIT` are
+//! `kernel`, `tree` and, if the board has one, `initrd` and `flash`, each with a
+//! file; `bootargs`, added to the tree's own; `cpus`, 4 if unsaid; and the
+//! parts, as `wiring` reads them. With a `flash`, `kernel` and `tree` may both
+//! be left out: the guest then boots from the chip's boot partition. Ports 0 to
+//! 4 are the chip's UARTs, and the points are the chip's pins and the parts'.
 
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -238,7 +240,6 @@ mod worker {
                 match self.run(deadline) {
                     Ok(Stop::Deadline) => reply.stop = stop::BUDGET,
                     Ok(Stop::Idle) => reply.stop = stop::WFI,
-                    Ok(Stop::Stopped) => reply.stop = stop::REQUESTED,
                     Ok(end @ (Stop::PowerOff | Stop::Reset)) => {
                         reply.stop = stop::REQUESTED;
                         self.ended = Some(end);

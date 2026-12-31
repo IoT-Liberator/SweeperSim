@@ -85,10 +85,10 @@ impl PeripheralBus for Port {
         Self::address(addr, width)?;
         let value = self.io.read(addr);
         if self.trace_reads {
-            if let Some((point, meta, xyz)) = self.io.completed_read(addr, value) {
-                let mut bytes = [meta; 7];
-                bytes[1..].copy_from_slice(&xyz);
-                self.sent.push(Event::bus_read(self.tick, point, &bytes));
+            if let Some(read) = self.io.completed_read(addr, value) {
+                let mut bytes = [read.meta; 7];
+                bytes[1..].copy_from_slice(&read.data);
+                self.sent.push(Event::bus_read(self.tick, read.circuit, &bytes));
             }
         }
         Ok(value & Self::mask(width))

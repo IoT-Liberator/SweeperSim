@@ -75,13 +75,8 @@ impl Event {
 
     /// A [`PIN`] event. A value of several numbers carries its first.
     pub fn pin(tick: u64, point: u32, value: &Value) -> Self {
-        let (kind, number) = match value {
-            Value::Open => (0, 0.0),
-            Value::Level(high) => (1, f64::from(u8::from(*high))),
-            Value::Share(share) => (2, *share),
-            Value::Numbers(numbers) => (3, numbers.first().copied().unwrap_or(0.0)),
-        };
-        let mut event = Self::new(tick, PIN, kind, point);
+        let (kind, number) = value.encode(|kind, numbers| (kind, numbers.first().copied().unwrap_or(0.0)));
+        let mut event = Self::new(tick, PIN, kind as u8, point);
         event.len = 8;
         event.data = number.to_bits().to_le_bytes();
         event
@@ -90,13 +85,7 @@ impl Event {
     /// What a [`PIN`] event says stands at its point.
     pub fn pin_value(&self) -> Option<Value> {
         let number = f64::from_bits(u64::from_le_bytes(self.data));
-        match self.port {
-            0 => Some(Value::Open),
-            1 => Some(Value::Level(number != 0.0)),
-            2 => Some(Value::Share(number)),
-            3 => Some(Value::Numbers(vec![number])),
-            _ => None,
-        }
+        Value::decode(self.port.into(), std::iter::once(number))
     }
 
     pub fn uart_tx(tick: u64, port: u8, byte: u8) -> Self {

@@ -98,17 +98,6 @@ fn trn(one: &CStr, other: &CStr, english: [&str; 2], n: u64) -> String {
 }
 "#;
 
-/// Which form of `LANGUAGES` a number takes: the rule for code and for gettext.
-fn rule(language: &str) -> (&'static str, &'static str) {
-    match language {
-        "ro" => (
-            "if n == 1 { 0 } else if n == 0 || (1..20).contains(&(n % 100)) { 1 } else { 2 }",
-            "(n==1 ? 0 : (n==0 || (n%100>0 && n%100<20)) ? 1 : 2)",
-        ),
-        _ => ("usize::from(n != 1)", "(n != 1)"),
-    }
-}
-
 impl Table {
     /// The head of a lookup by engine code, shared by both apps.
     fn engine_lookup(&self) -> String {
@@ -150,14 +139,14 @@ impl Table {
 
     /// The translation file of one language, for `msgfmt`.
     pub fn po(&self, language: &str) -> String {
-        let Some(index) = self.languages.iter().position(|l| l.0 == language) else {
+        let Some(index) = self.languages.iter().position(|l| l.name == language) else {
             return String::new();
         };
         let mut out = format!(
             "# Generated from gui/strings. Do not edit.\nmsgid \"\"\nmsgstr \"\"\n\"Language: {language}\\n\"\n\
              \"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Plural-Forms: nplurals={}; plural={};\\n\"\n",
-            self.languages[index].1.len(),
-            rule(language).1
+            self.languages[index].forms.len(),
+            self.languages[index].gettext_rule
         );
         // A PO string takes the same escapes as a Rust one for what the table holds.
         for (key, entry) in &self.entries {
@@ -194,18 +183,18 @@ impl Table {
              /// Takes a locale name such as `ro-RO`; an unknown one keeps English.\n\
              pub fn set_language(locale: &str) {\n    let code = locale.split(['-', '_']).next().unwrap_or_default();\n    let index = match code {\n",
         );
-        for (index, (language, _)) in self.languages.iter().enumerate() {
-            out += &format!("        {language:?} => {index},\n");
+        for (index, language) in self.languages.iter().enumerate() {
+            out += &format!("        {:?} => {index},\n", language.name);
         }
         out += "        _ => 0,\n    };\n    LANGUAGE.store(index, Relaxed);\n}\n";
         out += FILL;
         for (key, entry) in &self.entries {
             let mut arms = String::new();
-            for (index, (language, _)) in self.languages.iter().enumerate() {
+            for (index, language) in self.languages.iter().enumerate() {
                 let texts = entry.on(index, platform);
                 let text = match &entry.plural {
                     None => format!("{:?}", texts[0]),
-                    Some(n) => format!("{{ let n = {n}; [{}][{}] }}", texts.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join(", "), rule(language).0),
+                    Some(n) => format!("{{ let n = {n}; [{}][{}] }}", texts.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join(", "), language.rust_rule),
                 };
                 let arm = if index + 1 == self.languages.len() { "_".into() } else { index.to_string() };
                 arms += &format!("        {arm} => {text},\n");
@@ -218,11 +207,33 @@ impl Table {
             out += &format!("pub fn {}({}) -> String {{\n    {}\n}}\n", name(key), parameters(entry), filled(entry, &text));
         }
         if platform == Platform::Windows {
-            out += "\n/// Fills every `$(key)` of XAML markup.\npub fn xaml(markup: &str) -> String {\n    let mut parts = markup.split(\"$(\");\n    let mut out = parts.next().unwrap_or_default().to_string();\n    for part in parts {\n        let (key, rest) = part.split_once(')').unwrap_or((part, \"\"));\n        let text = match key {\n";
+            out += r##"
+/// Fills every `$(key)` of XAML markup.
+pub fn xaml(markup: &str) -> String {
+    let mut parts = markup.split("$(");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let (key, rest) = part.split_once(')').unwrap_or((part, ""));
+        let text = match key {
+"##;
             for (key, _) in self.entries.iter().filter(|(_, e)| e.args.is_empty()) {
                 out += &format!("            {key:?} => {}(),\n", name(key));
             }
-            out += "            _ => format!(\"$({key})\"),\n        };\n        for c in text.chars() {\n            match c {\n                '&' => out += \"&amp;\",\n                '<' => out += \"&lt;\",\n                '\"' => out += \"&quot;\",\n                _ => out.push(c),\n            }\n        }\n        out += rest;\n    }\n    out\n}\n";
+            out += r##"            _ => format!("$({key})"),
+        };
+        for c in text.chars() {
+            match c {
+                '&' => out += "&amp;",
+                '<' => out += "&lt;",
+                '"' => out += "&quot;",
+                _ => out.push(c),
+            }
+        }
+        out += rest;
+    }
+    out
+}
+"##;
         }
         out + &self.engine_lookup()
     }

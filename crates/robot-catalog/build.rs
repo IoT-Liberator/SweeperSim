@@ -12,7 +12,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/facts.rs");
     println!("cargo:rerun-if-changed={}", list.display());
     let text = fs::read_to_string(&list).expect("robots/registry.tsv");
-    let (mut entries, mut names, mut max_id) = (String::new(), Vec::new(), 0);
+    let (mut entries, mut names) = (String::new(), Vec::new());
     for line in text
         .lines()
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -27,7 +27,6 @@ fn main() {
         let file = robots.join(dir).join("robot.sdf");
         let sdf = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         let (name, side_brushes, turret) = facts::read(&sdf);
-        max_id = max_id.max(id);
         let dock = robots.join(dir).join("dock.sdf");
         let station = match fs::read_to_string(&dock) {
             Ok(sdf) => format!(
@@ -63,8 +62,6 @@ fn main() {
     let out = format!(
         "/// Every built-in robot, the default first.\n\
          pub const ROBOTS: [Entry; {count}] = [\n{entries}];\n\
-         /// The highest id in [`ROBOTS`].\n\
-         pub const MAX_ID: u32 = {max_id};\n\
          /// The built-in model names as a phrase, for help texts.\n\
          #[macro_export]\n\
          macro_rules! id_list {{\n    () => {{\n        {id_list:?}\n    }};\n}}\n",

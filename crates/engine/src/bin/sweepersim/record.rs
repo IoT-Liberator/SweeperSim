@@ -46,6 +46,44 @@ const MAX_EVENTS: usize = 100_000;
 const MAX_LINES: usize = 20_000;
 const MAX_LINE_BYTES: usize = 1 << 20;
 const MAX_REPORTS: usize = 20_000;
+/// What the figures of a run count of its events. It is counted as they come
+/// in, so that it holds also for the events that are no longer kept.
+#[derive(Clone, Copy, Default)]
+pub struct Tally {
+    pub bumps: usize,
+    bumps_left: usize,
+    bumps_right: usize,
+    pub cliffs: usize,
+    charging_s: f64,
+    charging_since: Option<f64>,
+}
+
+impl Tally {
+    fn count(&mut self, event: &Value) {
+        let closed = event["active"] == true;
+        match event["kind"].as_str() {
+            Some("bumper") if closed => {
+                self.bumps += 1;
+                self.bumps_left += usize::from(event["which"] == "left");
+                self.bumps_right += usize::from(event["which"] == "right");
+            }
+            Some("cliff") if closed => self.cliffs += 1,
+            Some("board") if event["which"] == "charger.charging" => {
+                let t = event["t_ns"].as_f64().unwrap_or(0.0) / 1e9;
+                match (closed, self.charging_since) {
+                    (true, None) => self.charging_since = Some(t),
+                    (false, Some(from)) => {
+                        self.charging_s += t - from;
+                        self.charging_since = None;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Record {
     pub scene: Arc<Scene>,
@@ -53,6 +91,7 @@ pub struct Record {
     pub samples: Vec<Sample>,
     pub events: Vec<Value>,
     pub events_dropped: u64,
+    pub tally: Tally,
     /// (virtual ms at the end of the chunk that printed it, line).
     pub lines: Vec<(f64, String)>,
     pub lines_dropped: u64,
@@ -85,6 +124,7 @@ impl Record {
             samples: Vec::new(),
             events: Vec::new(),
             events_dropped: 0,
+            tally: Tally::default(),
             lines: Vec::new(),
             lines_dropped: 0,
             partial: String::new(),
@@ -153,6 +193,7 @@ impl Record {
     }
 
     fn event(&mut self, mut event: Value, scrub: &dyn Fn(&str) -> String) {
+        self.tally.count(&event);
         if self.events.len() >= MAX_EVENTS {
             self.events_dropped += 1;
             return;
@@ -291,9 +332,7 @@ impl Record {
             let [x, y, _] = s.pose();
             travel.to(s.t_ms(), x, y, s.duty());
         }
-        let rising = |kind: &str, which: &str| {
-            self.events.iter().filter(|e| e["kind"] == kind && e["active"] == true && (which.is_empty() || e["which"] == which)).count()
-        };
+        let tally = self.tally;
         let pose = self.truth_at(f64::MAX);
         let dock = self.dock_error(pose);
         let mut phases = Vec::new();
@@ -319,19 +358,7 @@ impl Record {
         // Only a session with a board model has a pack to speak of.
         let board = &self.observation["board"];
         let battery = board["battery.soc"].as_f64().map(|soc| {
-            let (mut charging, mut since) = (0.0, None);
-            for e in self.events.iter().filter(|e| e["kind"] == "board" && e["which"] == "charger.charging") {
-                let t = e["t_ns"].as_f64().unwrap_or(0.0) / 1e9;
-                match (e["active"] == true, since) {
-                    (true, None) => since = Some(t),
-                    (false, Some(from)) => {
-                        charging += t - from;
-                        since = None;
-                    }
-                    _ => {}
-                }
-            }
-            charging += since.map_or(0.0, |from| duration - from);
+            let charging = tally.charging_s + tally.charging_since.map_or(0.0, |from| duration - from);
             json!({"soc":round(soc),"voltage_v":board["battery.voltage"],"charging_s":round(charging),
                 "charging":board["charger.charging"] == 1.0,"docked":board["dock.present"] == 1.0})
         });
@@ -346,8 +373,8 @@ impl Record {
             "max_speed_m_s": round(travel.top_speed_m_s),
             "stationary_s": round(travel.stationary_s),
             "wheel_slip_s": round(self.slip_s),
-            "collisions": {"count": rising("bumper", ""), "left": rising("bumper", "left"), "right": rising("bumper", "right")},
-            "cliff_events": rising("cliff", ""),
+            "collisions": {"count": tally.bumps, "left": tally.bumps_left, "right": tally.bumps_right},
+            "cliff_events": tally.cliffs,
             "coverage": {"fraction": if total > 0 { round(covered as f64 / total as f64) } else { 0.0 },
                 "covered_m2": round(covered as f64 * area), "reachable_m2": round(total as f64 * area), "radius_m": radius,
                 "note": "floor under a disc of radius_m, over the floor plan; an estimate of cleaned area"},
@@ -396,4 +423,22 @@ fn without_thread_id(line: String) -> String {
 /// Four decimals: enough for metres and radians, and short on the wire.
 pub fn round(v: f64) -> f64 {
     (v * 1e4).round() / 1e4
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_figures_count_events_that_are_no_longer_kept() {
+        let scene = Scene::from_file(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes/bathroom/bathroom.json"))).unwrap();
+        let robot = sweepersim_engine::host::robot_facts("switchbot_k10_plus").unwrap();
+        let mut record = Record::new(Arc::new(scene), &robot, [1.0, 1.0, 0.0], Value::Null);
+        for _ in 0..MAX_EVENTS {
+            record.console_line(0, "");
+        }
+        record.bumper(1_000_000, true);
+        assert_eq!(record.events_dropped, 1);
+        assert_eq!(record.evaluate(record.radius)["collisions"]["count"], 1);
+    }
 }

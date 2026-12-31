@@ -9,6 +9,7 @@ use std::{
 type Write = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 extern "C" {
+    #[allow(dead_code)]
     fn sweepersim_catalog_v1(extra: *const c_char, examples: *const c_char, out: Option<Write>, user: *mut c_void) -> c_int;
     fn sweepersim_open_v1(config: *const c_char, session: *mut *mut c_void, refusal: Option<Write>, user: *mut c_void) -> c_int;
     fn sweepersim_command_v1(session: *mut c_void, command: *const c_char, reply: Option<Write>, user: *mut c_void) -> c_int;
@@ -23,6 +24,7 @@ unsafe extern "C" fn collect(user: *mut c_void, bytes: *const u8, len: usize) {
     (*user.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(bytes, len));
 }
 
+#[allow(dead_code)] // Only one of the programs lists the robots.
 pub fn catalog() -> Vec<Value> {
     let mut reply = Vec::<u8>::new();
     let user = ptr::addr_of_mut!(reply).cast();

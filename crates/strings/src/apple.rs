@@ -44,14 +44,15 @@ impl Table {
         let mut strings = Map::new();
         for (key, entry) in &self.entries {
             let mut localizations = Map::new();
-            for (index, (language, forms)) in self.languages.iter().enumerate() {
+            for (index, language) in self.languages.iter().enumerate() {
                 let texts = entry.on(index, Platform::Mac);
                 let localization = match &entry.plural {
                     None => unit(format(entry, texts[0], None)),
                     // A substitution names the argument that picks the form, wherever
                     // it stands among the others.
                     Some(counted) => {
-                        let variations: Map<String, Value> = forms
+                        let variations: Map<String, Value> = language
+                            .forms
                             .iter()
                             .zip(texts)
                             .map(|(form, text)| (form.to_string(), unit(format(entry, text, Some(counted)))))
@@ -63,7 +64,7 @@ impl Table {
                         value
                     }
                 };
-                localizations.insert(language.clone(), localization);
+                localizations.insert(language.name.into(), localization);
             }
             let mut string = json!({"extractionState": "manual", "localizations": localizations});
             if !entry.comment.is_empty() {

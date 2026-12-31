@@ -1,6 +1,6 @@
 # Getting started
 
-From the download to a robot that cleans and goes home, in about ten minutes. You need no robot and no firmware: the app brings a house, two robots and a demo firmware for each. The pictures are of the Linux app; the macOS and Windows apps have the same parts in the same places. The [user guide](user-guide.md) has every detail.
+From the download to a robot that cleans and goes home, in about ten minutes. You need no robot and no firmware: the app brings a house, four robots and demo firmware. The pictures are of the Linux app; the macOS and Windows apps have the same parts in the same places. The [user guide](user-guide.md) has every detail.
 
 ## 1. Install
 

@@ -16,9 +16,9 @@ mod shared;
 use crate::pl011::Pl011;
 use run::{drive, Thread};
 use shared::{CpuState, Devices, Shared};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Condvar, Mutex};
-use sweepersim_cpu::vcpu::{Kick, Reg, Vcpu};
+use sweepersim_cpu::vcpu::{Reg, Vcpu};
 use sweepersim_cpu::{Bus, CpuBackend, Limit};
 use sweepersim_gic::Gic;
 use sweepersim_worker_link::shm::Mapping;
@@ -56,8 +56,6 @@ pub enum Stop {
     Deadline,
     /// The deadline was reached with the guest waiting for an interrupt.
     Idle,
-    /// Another thread asked for the CPU back.
-    Stopped,
     PowerOff,
     Reset,
 }
@@ -73,22 +71,6 @@ pub struct Stats {
     pub locks: u64,
     /// Counter ticks skipped while the guest waited.
     pub idle_ticks: u64,
-}
-
-/// Asks a running [`Machine`] to return, from any thread: a pause.
-#[derive(Clone)]
-pub struct Stopper {
-    shared: Arc<Shared>,
-    kick: Arc<dyn Kick>,
-}
-
-impl Stopper {
-    pub fn stop(&self) {
-        self.shared.stop.store(true, SeqCst);
-        self.kick.kick();
-        let _held = self.shared.lock();
-        self.shared.wake.notify_all();
-    }
 }
 
 enum Ram {
@@ -181,7 +163,6 @@ impl<V: Vcpu> Machine<V> {
             shared: Arc::new(Shared {
                 devices: Mutex::new(devices),
                 wake: Condvar::new(),
-                stop: AtomicBool::new(false),
             }),
             paused: None,
             stats: Stats::default(),
@@ -255,13 +236,6 @@ impl<V: Vcpu> Machine<V> {
         }
     }
 
-    pub fn stopper(&self) -> Stopper {
-        Stopper {
-            shared: self.shared.clone(),
-            kick: self.cpu.kicker(),
-        }
-    }
-
     pub fn now(&self) -> u64 {
         self.paused.unwrap_or_else(|| self.cpu.counter())
     }
@@ -270,8 +244,8 @@ impl<V: Vcpu> Machine<V> {
         self.cpu.counter_hz()
     }
 
-    /// Run until the guest counter reaches `deadline`, the guest ends, or a
-    /// [`Stopper`] is used. `Err` is a guest the machine cannot carry on.
+    /// Run until the guest counter reaches `deadline` or the guest ends. `Err`
+    /// is a guest the machine cannot carry on.
     pub fn run_until(&mut self, deadline: u64) -> Result<Stop, Error> {
         if let Some(at) = self.paused {
             self.cpu.set_counter(at);

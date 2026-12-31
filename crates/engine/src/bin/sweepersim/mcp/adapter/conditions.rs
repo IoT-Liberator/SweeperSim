@@ -82,7 +82,7 @@ pub(super) fn build_input(
     } else {
         let button = args["button"].as_str().ok_or_else(|| invalid("A button input needs button."))?;
         let hold = args["hold"].as_str().ok_or_else(|| invalid("A button input needs hold, such as \"200ms\"."))?;
-        let ns = hold.parse::<u64>().or_else(|_| duration_ns(hold)).ok().filter(|n| (1..=3_600_000_000_000).contains(n));
+        let ns = duration_ns(hold).ok().filter(|n| (1..=3_600_000_000_000).contains(n));
         let ns = ns.ok_or_else(|| invalid("hold must be a positive duration with a unit, such as 200ms, at most 1h."))?;
         if board && button == "cap" {
             // The cap switch of a board is a contact held for a time.

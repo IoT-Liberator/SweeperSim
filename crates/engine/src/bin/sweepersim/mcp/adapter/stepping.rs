@@ -18,7 +18,7 @@ impl Adapter {
         let done = self.exchange(json!({"op":"run","ms":ms,"until":until}), tick);
         let live = self.current.as_mut().expect("still open");
         let advanced = (live.record.t_ns - from) / 1_000_000;
-        live.journal.push(json!({"op":"run","ms":advanced}));
+        Self::journal_run(live, advanced);
         let done = done?;
         live.last_stop = stop_of(&done, &until);
         Ok(done)
@@ -28,11 +28,15 @@ impl Adapter {
         self.idle(args)?;
         let count = args["count"].as_u64().unwrap_or(1);
         let began = std::time::Instant::now();
+        let from = self.current.as_ref().expect("open").record.t_ns;
         self.advance(Some(count), Vec::new(), tick)?;
         let spent = wall_ms(began);
-        let mut reply = envelope(self.current.as_ref().expect("open"));
-        reply["completed_steps"] = json!(count);
-        stamp(&mut reply, spent, count);
+        let live = self.current.as_ref().expect("open");
+        // A pause or the session's end stops it early.
+        let steps = (live.record.t_ns - from) / 1_000_000;
+        let mut reply = envelope(live);
+        reply["completed_steps"] = json!(steps);
+        stamp(&mut reply, spent, steps);
         Ok(reply)
     }
 
@@ -92,7 +96,15 @@ impl Adapter {
         run.recipe.record = None;
         let upto = args["upto_ms"].as_u64();
         let began = std::time::Instant::now();
-        self.rerun(&run, upto, tick)?;
+        let token = format!("s{}", self.sessions_made + 1);
+        if let Err(fail) = self.rerun(&run, upto, tick) {
+            // The session the replay opened stays, for its records to be read.
+            if self.current.as_ref().is_some_and(|live| live.token == token) {
+                let hint = fail.hint.clone().unwrap_or_default();
+                return Err(fail.hint(format!("The replay is open as session {token}. {hint}").trim_end()));
+            }
+            return Err(fail);
+        }
         let spent = wall_ms(began);
         let live = self.current.as_ref().expect("open");
         let mut reply = envelope(live);
@@ -137,6 +149,7 @@ impl Adapter {
         }
         let source = args["run"].as_str().ok_or_else(|| invalid("Steps are exported from a kept run; give run."))?;
         let mut run = self.run(source)?.clone();
+        self.check_recorded_slot(&run.recipe.model, args)?;
         let name = args["path"].as_str().unwrap_or("");
         let target = self.workspace.target(name)?;
         let mut record = json!({"path":target});
@@ -147,14 +160,20 @@ impl Adapter {
         }
         run.recipe.record = Some(record);
         let began = std::time::Instant::now();
-        self.rerun(&run, None, tick)?;
-        let same = digest_of(&self.current.as_ref().expect("open").record) == digest_of(&run.record);
+        let outcome = self.rerun(&run, None, tick);
+        // A run that crashed reproduces when it crashes the same way.
+        let opened = self.current.is_some();
+        let same = self.current.as_ref().is_some_and(|live| digest_of(&live.record) == digest_of(&run.record));
         // The session made for the export is not a run of the client's.
         if let Some((_, id)) = self.retire() {
             self.runs.retain(|(name, _)| *name != id);
         }
         if !same {
-            let _ = std::fs::remove_file(&target);
+            // Without a session nothing was written: what is there is not ours.
+            if opened {
+                let _ = std::fs::remove_file(&target);
+            }
+            outcome?;
             return Err(Fail::new("invalid_state", "The run no longer reproduces: a library or scene changed since.")
                 .hint("Record while the run is made: session_create record_inputs."));
         }
@@ -187,14 +206,12 @@ impl Adapter {
             live.last_stop = Value::Null;
             return Ok(envelope(live));
         }
-        let before = (live.record.events.len(), live.record.lines.len() + live.record.lines_dropped as usize);
+        let before = (live.record.tally, live.record.lines.len() + live.record.lines_dropped as usize);
         let began = std::time::Instant::now();
         self.advance(ms, until, tick)?;
         let spent = wall_ms(began);
         let live = self.current.as_ref().expect("open");
         let record = &live.record;
-        let new = &record.events[before.0.min(record.events.len())..];
-        let count = |kind: &str| new.iter().filter(|e| e["kind"] == kind && e["active"] == true).count();
         let mut reply = envelope(live);
         reply["stop"] = live.last_stop.clone();
         reply["advanced_ms"] = json!((record.t_ns - from) / 1_000_000);
@@ -204,7 +221,8 @@ impl Adapter {
         let printed = (record.lines.len() + record.lines_dropped as usize).saturating_sub(before.1);
         let tail: Vec<String> = record.lines.iter().rev().take(printed.min(5)).rev().map(|(_, l)| l.chars().take(200).collect()).collect();
         reply["summary"] = json!({"position_m":pose,"yaw_rad":record.observation["truth"]["rpy_rad"][2],
-            "bumps":count("bumper"),"cliffs":count("cliff"),"console_lines":printed,"console_tail":tail});
+            "bumps":record.tally.bumps - before.0.bumps,"cliffs":record.tally.cliffs - before.0.cliffs,
+            "console_lines":printed,"console_tail":tail});
         Ok(reply)
     }
 }

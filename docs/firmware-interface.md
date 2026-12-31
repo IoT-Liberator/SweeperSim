@@ -230,7 +230,7 @@ The first answer that differs is reported with step, processor and output; exit
 codes 0 same, 1 differs, 3 not replayable. It is open loop: the world does not
 react, so only the first difference means something. A recording that starts
 mid-run only fits firmware without memory of earlier steps. The format is at the
-top of [`recording.rs`](../crates/firmware/src/recording.rs).
+top of [`recording/mod.rs`](../crates/firmware/src/recording/mod.rs).
 
 ## Register libraries
 

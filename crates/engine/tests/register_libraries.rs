@@ -212,17 +212,15 @@ fn order_survives_a_slow_thread() {
 
 #[test]
 fn cli_rejects_conflicting_slot_owners_before_loading_any_artifact() {
-    for extra in [
-        ["--root", "dir"],
-        ["--firmware", "a"],
-        ["--navigation-library", "b"],
-    ] {
+    for (extra, twice) in [(["--root", "dir"], "ap"), (["--firmware", "a"], "mcu")] {
         let rejected = command()
             .args(["--processor", "ap=registers:a", "--processor", "mcu=registers:b"])
             .args(extra)
             .output()
             .unwrap();
         assert_eq!(rejected.status.code(), Some(2));
+        let said = String::from_utf8_lossy(&rejected.stderr);
+        assert!(said.contains(&format!("processor {twice} is given twice")), "{said}");
     }
 }
 

@@ -29,7 +29,11 @@ impl Ap {
         m.clr[c] >= m.clr_body
             && m.free(c)
             && m.flags[c] & (SKIP | COVERED) == 0
-            && [c + 2, c - 2, c + 2 * N, c - 2 * N].iter().any(|&n| m.unknown(n) && m.flags[n] & SKIP == 0)
+            && [(2, 0), (-2, 0), (0, 2), (0, -2)].iter().any(|&(di, dj)| {
+                // Two cells on may be past the edge of the map.
+                let (i, j) = ((c % N) as i32 + di, (c / N) as i32 + dj);
+                inside(i, j) && m.unknown(idx(i, j)) && m.flags[idx(i, j)] & SKIP == 0
+            })
     }
 
     pub(super) fn count(&self, pred: impl Fn(&Map, usize) -> bool) -> u32 {

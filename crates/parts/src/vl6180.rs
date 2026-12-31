@@ -18,7 +18,7 @@ const NO_TARGET: u8 = 11 << 4;
 const DEVICE_READY: u8 = 0x01;
 const REGISTERS: usize = 0x200;
 
-/// One sensor, as a bus sees it: `start`, bytes written or read, `stop`.
+/// One sensor, as a bus sees it: `start`, then bytes written or read.
 #[derive(Clone, Debug)]
 pub struct Vl6180 {
     registers: [u8; REGISTERS],

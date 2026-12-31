@@ -18,11 +18,12 @@ const LOGS: [&str; 11] = [
 /// Files without UI text: bone names and shader source of the 3D models, and
 /// the programs that check scene files from a terminal.
 const NOT_UI: [&str; 4] = ["MechanicsRig.swift", "RobotNodes.swift", "StudioFinish.swift", "scene_check.rs"];
+/// The markup files of the Windows app.
+const XAML: [&str; 4] = ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"];
 /// The names XAML gives its elements, which the code finds them by.
 fn element_names() -> BTreeSet<String> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui/WinUI3/src");
-    ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"]
-        .iter()
+    XAML.iter()
         .flat_map(|file| {
             let markup = std::fs::read_to_string(source.join(file)).unwrap();
             markup.split("x:Name=\"").skip(1).map(|name| name.split('"').next().unwrap().to_string()).collect::<Vec<_>>()
@@ -66,10 +67,24 @@ fn files(path: &Path, extensions: &[&str], out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-fn check(paths: &[&str], extensions: &[&str]) {
+/// Where UI text could be written, with the extensions of the code there.
+type Scope = (&'static [&'static str], &'static [&'static str]);
+const ENGINE: Scope = (&["crates/engine/src/description/choices.rs"], &[".rs"]);
+const MACOS: Scope = (&["gui/SwiftUI"], &[".swift"]);
+const SHARED: Scope = (&["gui/shared/src"], &[".rs"]);
+const LINUX: Scope = (&["gui/GTK4/src"], &[".rs"]);
+const WINDOWS: Scope = (&["gui/WinUI3/src"], &[".rs", ".xaml"]);
+
+fn allowed() -> BTreeSet<&'static str> {
+    include_str!("allowed.txt").lines().filter(|l| !l.starts_with('#')).collect()
+}
+
+/// The texts of a scope that may not stay in code, and the lines of
+/// `allowed.txt` its literals match.
+fn scan((paths, extensions): Scope) -> (Vec<String>, BTreeSet<&'static str>) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let allowed: BTreeSet<&str> = include_str!("allowed.txt").lines().filter(|l| !l.starts_with('#')).collect();
-    let mut found = Vec::new();
+    let allowed = allowed();
+    let (mut found, mut matched) = (Vec::new(), BTreeSet::new());
     let ids = element_names();
     let mut sources = Vec::new();
     for path in paths {
@@ -90,7 +105,9 @@ fn check(paths: &[&str], extensions: &[&str]) {
             let id = name.starts_with("gui/WinUI3") && !literal.markup && !part.contains(' ')
                 && ids.iter().any(|id| id.starts_with(part) || id.ends_with(part));
             let scoped = format!("{file_name}|{}", literal.text);
-            if id || allowed.contains(literal.text.as_str()) || allowed.contains(scoped.as_str()) || LOGS.iter().any(|l| line.contains(l)) {
+            let entries = [literal.text.as_str(), scoped.as_str()].map(|entry| allowed.get(entry).copied());
+            matched.extend(entries.iter().flatten());
+            if id || entries.iter().any(Option::is_some) || LOGS.iter().any(|l| line.contains(l)) {
                 continue;
             }
             let shown = SHOWN.iter().any(|call| literal.before.trim_end().ends_with(call))
@@ -100,32 +117,50 @@ fn check(paths: &[&str], extensions: &[&str]) {
             }
         }
     }
+    (found, matched)
+}
+
+fn check(scope: Scope) {
+    let found = scan(scope).0;
     assert!(found.is_empty(), "{} texts outside gui/strings:\n{}", found.len(), found.join("\n"));
 }
 
 #[test]
 fn engine_messages() {
-    check(&["crates/engine/src/description/choices.rs"], &[".rs"]);
+    check(ENGINE);
 }
 
 #[test]
 fn macos_app() {
-    check(&["gui/SwiftUI"], &[".swift"]);
+    check(MACOS);
 }
 
 #[test]
 fn shared_views() {
-    check(&["gui/shared/src"], &[".rs"]);
+    check(SHARED);
 }
 
 #[test]
 fn linux_app() {
-    check(&["gui/GTK4/src"], &[".rs"]);
+    check(LINUX);
 }
 
 #[test]
 fn windows_app() {
-    check(&["gui/WinUI3/src"], &[".rs", ".xaml"]);
+    check(WINDOWS);
+}
+
+/// A line that matches nothing would later let a text through.
+#[test]
+fn every_allowed_line_is_in_the_code() {
+    let mut dead = allowed();
+    dead.remove("");
+    for scope in [ENGINE, MACOS, SHARED, LINUX, WINDOWS] {
+        for line in scan(scope).1 {
+            dead.remove(line);
+        }
+    }
+    assert!(dead.is_empty(), "{} lines of allowed.txt match nothing:\n{}", dead.len(), dead.into_iter().collect::<Vec<_>>().join("\n"));
 }
 
 /// `menu.open_scene` as the accessors of Swift, Rust and the engine name it.
@@ -183,7 +218,7 @@ fn every_key_is_used() {
 fn markup_names_keys_of_the_table() {
     let gui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui");
     let table = sweepersim_strings::Table::load(&gui.join("strings")).unwrap();
-    for file in ["shell.xaml", "inspector.xaml", "analyzer.xaml", "map_window.xaml"] {
+    for file in XAML {
         let markup = std::fs::read_to_string(gui.join("WinUI3/src").join(file)).unwrap();
         table.check_references(file, &markup).unwrap();
     }

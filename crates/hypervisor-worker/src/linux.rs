@@ -126,16 +126,6 @@ pub fn start<V: Vcpu>(cpu: &mut V, entry: u64, x0: u64) -> Result<(), Error> {
     cpu.set_reg(Reg::Pc, entry)
 }
 
-/// The same for a 32-bit ARM kernel on an AArch32 vCPU (KVM only): R0 = 0,
-/// R1 = no machine number, R2 = the device tree, SVC mode, interrupts masked.
-pub fn start_aarch32<V: Vcpu>(machine: &mut Machine<V>, entry: u64, dtb: u64) -> Result<(), Error> {
-    machine.cpu.set_reg(Reg::X(0), 0)?;
-    machine.cpu.set_reg(Reg::X(1), 0xffff_ffff)?;
-    machine.cpu.set_reg(Reg::X(2), dtb)?;
-    machine.cpu.set_reg(Reg::Pstate, 0x1d3)?;
-    machine.cpu.set_reg(Reg::Pc, entry)
-}
-
 /// A `newc` cpio archive with `/dev/console`, `init` as `/init` and `files` in
 /// the root.
 pub fn initramfs(init: &[u8], files: &[(&str, &[u8])]) -> Vec<u8> {

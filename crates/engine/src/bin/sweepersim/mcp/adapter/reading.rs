@@ -87,6 +87,8 @@ impl Adapter {
             reply["slot_roles"] = roles(&model.facts.slots, ["the one processor: everything is wired to it", ""]);
             reply["not_modelled"] = json!(not_modelled(&model.facts));
             reply["link"] = json!({"modes":[]});
+            // Its Linux is virtualised and needs neither of the owner's options.
+            reply["permissions"]["emulated_linux"] = json!(true);
             let own = sweepersim_robot_catalog::ROBOTS.iter().filter_map(|r| r.station).find(|s| Some(s.sdf) == model.facts.station);
             reply["docks"] = json!(own.map(|s| s.resource_uri).into_iter().collect::<Vec<_>>());
         }
@@ -233,7 +235,7 @@ impl Adapter {
         let mut header = vec!["t_ms"];
         header.extend(names.iter().filter(|n| **n != "t_ms"));
         Ok(json!({"columns":header,"rows":rows,"samples":selected.len(),"stride":stride,
-            "layers":"x, y, yaw are ground truth; wheel_*, pulses_*, gyro_z, accel_*, bumper, cliff are what the firmware was given; duty_* is what it commanded"}))
+            "layers":"x, y, yaw are ground truth; wheel.*.speed, wheel.*.pulses, imu.*, bumper, cliff are what the firmware was given; wheel.*.duty is what it commanded"}))
     }
 
     pub(super) fn render(&self, args: &Value) -> Answer<Value> {

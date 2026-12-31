@@ -138,7 +138,8 @@ fn until(host: &mut Host, out: &mut Vec<u8>, bytes: usize) -> u32 {
 #[ignore = "creates a VM"]
 fn a_host_boots_the_board_and_reaches_its_pins_serial_ports_and_parts() {
     let files = Files::new();
-    let mut options = SpawnOptions::new(spawn::worker(), Profile::rk3308(RAM));
+    let program = spawn::worker();
+    let mut options = SpawnOptions::new(program.path.clone(), Profile::rk3308(RAM));
     options.ready_timeout = Duration::from_secs(60);
     let mut host = Host::spawn(&options).unwrap();
 

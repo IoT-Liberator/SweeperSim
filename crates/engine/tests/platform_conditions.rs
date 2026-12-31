@@ -29,6 +29,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/src/bin/sweepersim/mcp/workspace.rs", "I/O"),
     ("crates/engine/src/physics/soft/tests.rs", "I/O"),
     ("crates/engine/tests/app_rows.rs", "I/O"),
+    ("crates/engine/tests/app_choices.rs", "I/O"),
     ("crates/engine/tests/app_runs.rs", "I/O"),
     ("crates/engine/tests/library_hang.rs", "I/O"),
     ("crates/engine/tests/app_sessions.rs", "I/O"),

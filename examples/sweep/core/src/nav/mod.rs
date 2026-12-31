@@ -57,6 +57,9 @@ pub struct Event {
     pub phase: bool,
 }
 
+/// What an empty place of the event ring holds.
+const NO_EVENT: Event = Event { what: "", value: 0.0, phase: false };
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(u8)]
 pub enum State {
@@ -246,11 +249,15 @@ impl Ap {
     #[cfg(any(test, feature = "alloc"))]
     pub fn boxed(body: Body, pack: Pack) -> alloc::boxed::Box<Self> {
         let layout = core::alloc::Layout::new::<Self>();
-        // SAFETY: Ap consists of plain values and enums whose first variant is
-        // zero, so zeroed memory is one; init() then sets it up.
+        // SAFETY: the memory has Ap's layout. Zero is a valid value of every
+        // field but `events`, whose names are references, and
+        // `leaves_forward`, whose None need not be zero: both are written
+        // before the box takes the memory as an Ap.
         let mut ap = unsafe {
             let memory = alloc::alloc::alloc_zeroed(layout).cast::<Self>();
             assert!(!memory.is_null());
+            core::ptr::addr_of_mut!((*memory).events).write([NO_EVENT; EVENTS]);
+            core::ptr::addr_of_mut!((*memory).leaves_forward).write(None);
             alloc::boxed::Box::from_raw(memory)
         };
         ap.init(body, pack);
@@ -273,7 +280,7 @@ impl Ap {
         self.plan.init();
         self.queue = [Manoeuvre { step: Step::None, amount: 0.0 }; 4];
         self.queue_len = 0;
-        self.events = [Event { what: "", value: 0.0, phase: false }; EVENTS];
+        self.events = [NO_EVENT; EVENTS];
         self.goal = usize::MAX;
         self.failed = [0; 8];
     }

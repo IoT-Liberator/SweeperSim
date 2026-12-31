@@ -244,7 +244,13 @@ impl Card {
     fn read(&mut self, data: &Data, into: &mut [u8]) -> bool {
         into.fill(0);
         match data {
-            Data::Sectors(sector) => self.disk.read(*sector, into).is_ok(),
+            Data::Sectors(sector) => match self.disk.read(*sector, into) {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("eMMC: read failed: {error}");
+                    false
+                }
+            },
             Data::Zeros => true,
             Data::Register(bytes) => {
                 let n = bytes.len().min(into.len());

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The worker's half of one board-loop iteration: receive FIFOs, interrupt
-//! lines, IRQ entry, the WFI idle jump and the execution of a slice. The
-//! steps and their order are those of the in-process loop the OEM image was
-//! validated against.
+//! lines, IRQ entry, the WFI idle jump and the execution of a slice. The order
+//! of these steps is what the vendor's system was seen to run with.
 
 use sweepersim_error::Error;
 use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
@@ -155,22 +154,22 @@ unsafe extern "C" fn read_io(_uc: Uc, offset: u64, _size: u32, context: *mut c_v
     let address = (hooks.mmio_base + offset) as u32;
     let result = hooks.io.read(address);
     if hooks.trace_reads {
-        if let Some((point, meta, xyz)) = hooks.io.completed_read(address, result) {
+        if let Some(read) = hooks.io.completed_read(address, result) {
             // SAFETY: `timer` is the engine's `TimerState`, alive with it; read without making a
             // reference.
             let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
-            let mut bytes = [meta; 7];
-            bytes[1..].copy_from_slice(&xyz);
-            hooks.sent.push(Event::bus_read(tick, point, &bytes));
+            let mut bytes = [read.meta; 7];
+            bytes[1..].copy_from_slice(&read.data);
+            hooks.sent.push(Event::bus_read(tick, read.circuit, &bytes));
         }
     }
     if hooks.trace_bus {
-        if let Some((bus, status, byte)) = hooks.io.twi_ack(address, result) {
+        if let Some(ack) = hooks.io.twi_ack(address, result) {
             // SAFETY: `timer` is the engine's `TimerState`, alive with it; read without making a
             // reference.
             let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
-            let mut event = Event::new(tick, TWI_ACK, status, byte.into());
-            event.data[0] = bus;
+            let mut event = Event::new(tick, TWI_ACK, ack.status, ack.byte.into());
+            event.data[0] = ack.bus;
             hooks.sent.push(event);
         }
     }
@@ -395,7 +394,7 @@ impl Board {
         let invalidate = match flash {
             Some(disk) => {
                 io.attach_emmc(disk);
-                Some(engine.invalidator()?)
+                Some(engine.invalidator())
             }
             None => None,
         };
@@ -613,22 +612,21 @@ impl Board {
     /// that closes again within one, and a guest whose idle loop disables IRQs
     /// before WFI would never be interrupted. Returns what is left of the slice.
     fn run_to_unmask(&mut self, budget: i64, reply: &mut QuantumReply) -> Result<i64, Error> {
+        let before = reply.consumed;
         let mut used = 0i64;
         for _ in 0..MASKED_STEPS {
             if used >= budget {
                 break;
             }
             self.execute(MASKED_BYTES, reply);
-            used += reply.consumed as i64;
+            used = (reply.consumed - before) as i64;
             if matches!(reply.stop, stop::ENGINE_ERROR | stop::FAULT) {
-                reply.consumed = used as u64;
                 return Ok(0);
             }
             if self.enter_irq()? {
                 break;
             }
         }
-        reply.consumed = used as u64;
         Ok((budget - used).max(0))
     }
 
@@ -651,8 +649,7 @@ impl Board {
             }
         }
         let consumed = (budget - left).max(0) as u64;
-        // Steps before this one in the same quantum are already counted.
-        reply.consumed = consumed;
+        reply.consumed += consumed;
         self.executed += consumed;
         let fault = self.hooks.get_mut().fault.take();
         if let Err(error) = &run {

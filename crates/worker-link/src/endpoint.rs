@@ -169,15 +169,6 @@ fn require_capabilities(available: u64, required: u64) -> Result<(), IpcError> {
         (caps::RX_DELIVER_TX_DRAIN, "RX_DELIVER_TX_DRAIN"),
         (caps::POWER_EVENTS, "POWER_EVENTS"),
         (caps::POINTS, "POINTS"),
-        (caps::DEBUG_REGS_ALL, "DEBUG_REGS_ALL"),
-        (caps::DEBUG_REGS_WRITE, "DEBUG_REGS_WRITE"),
-        (caps::DEBUG_CP15, "DEBUG_CP15"),
-        (caps::DEBUG_STEP, "DEBUG_STEP"),
-        (caps::DEBUG_CODE_HOOKS, "DEBUG_CODE_HOOKS"),
-        (caps::DEBUG_MEM_HOOKS, "DEBUG_MEM_HOOKS"),
-        (caps::DEBUG_TRANSLATE, "DEBUG_TRANSLATE"),
-        (caps::DEBUG_CONTEXT, "DEBUG_CONTEXT"),
-        (caps::DEBUG_INSN_COUNT, "DEBUG_INSN_COUNT"),
     ]
     .into_iter()
     .filter_map(|(bit, name)| (missing & bit != 0).then_some(name))
@@ -448,7 +439,7 @@ impl Host {
                 _ => {
                     let _ = self.child.kill();
                     return match self.child.wait() {
-                        Ok(status) => format!("its pipes closed; killed: {status}"),
+                        Ok(status) => format!("killed: {status}"),
                         Err(e) => e.to_string(),
                     };
                 }
@@ -494,8 +485,8 @@ impl Host {
 
     /// Guest RAM for a reader that does not wait for the guest to stand still:
     /// it may be written while read, and what is read need not agree with
-    /// itself. No restart happens while it is held: the K10+'s host, which
-    /// takes it, ends its run at a guest's reset.
+    /// itself. No restart happens while it is held: a host that takes it must
+    /// end its run at a guest's reset.
     pub fn ram_words(&self) -> RamWords {
         // The RAM is page aligned and whole pages long.
         RamWords { _map: self.map.clone(), first: self.region.ram().cast(), words: self.region.ram_len() / 8 }

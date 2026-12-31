@@ -101,7 +101,10 @@ file like those in [`robots/`](../../robots/README.md)):
 3. If there is a `tests/replay.rs`, write `sweep_myrobot` where it says
    `sweep_s50`.
 4. In `targets/myrobot/src/lib.rs` set `boards` to the `sim:board` of your
-   description, and `WHEEL` and `PACK` to your motors and battery.
+   description, and `WHEEL` and `PACK` to your motors and battery. A copy of
+   `targets/k10-plus` also holds the K10+'s station: `leave_forward`, for a
+   robot that stands on its station with its rear to it, and `station_codes`,
+   the codes its beams send. Give your station's values or remove the calls.
 5. Build, and run it with Start pressed (`.so` on Linux, `sweep_myrobot.dll` on
    Windows):
 

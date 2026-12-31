@@ -32,7 +32,8 @@ structs! {
     }
 }
 
-/// The bus of one step, borrowed for that step: nothing can keep it.
+/// The bus of one step, borrowed for that step: the caller of [`Bus::of`]
+/// promises not to keep it.
 pub struct Bus<'a>(&'a RegisterBus);
 
 impl<'a> Bus<'a> {

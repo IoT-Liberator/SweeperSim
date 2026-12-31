@@ -2,33 +2,12 @@
 //! Host and worker in two real processes: the worker is `ipc-test-worker`.
 
 use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind};
-use sweepersim_worker_link::proto::{op, path, status, DrainReply, Payload};
+use sweepersim_worker_link::proto::{op, path, status, DrainReply};
 use sweepersim_worker_link::{Event, Host, IpcError, Profile};
 use std::time::{Duration, Instant};
 
-const ECHO: u32 = 0x7001;
-const PRODUCE: u32 = 0x7002;
-const CONSUME: u32 = 0x7003;
-const DECIDE: u32 = 0x7004;
-const RAM_PATTERN: u32 = 0x7005;
-const HANG: u32 = 0x7006;
-const DOUBLE_REPLY: u32 = 0x7007;
-const BOGUS_REPLY: u32 = 0x7008;
-const CORRUPT_TAIL: u32 = 0x7009;
-const LIE_ABOUT_BACKLOG: u32 = 0x700a;
-const TEST_PROFILE: u32 = 0x7e57;
-
-#[repr(C)]
-#[derive(Clone, Copy, Default, Debug)]
-struct Words {
-    a: u64,
-    b: u64,
-}
-
-// SAFETY: `repr(C)`, two `u64`: no padding, any bits are valid.
-unsafe impl Payload for Words {
-    const VERSION: u16 = 1;
-}
+mod test_protocol;
+use test_protocol::*;
 
 fn profile() -> Profile {
     let mut name = [0u8; 32];
@@ -507,25 +486,14 @@ fn without_its_watcher_a_busy_worker_would_outlive_its_host() {
 
 #[test]
 fn a_killed_host_leaves_no_worker_behind() {
-    let program = env!("CARGO_BIN_EXE_ipc-test-worker");
-    let mut host = std::process::Command::new(program)
-        .args(["--as-host", program])
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(host.stdout.take().unwrap()), &mut line).unwrap();
-    let worker: u32 = line.trim().parse().unwrap();
+    let (mut host, worker) = host_process(&[]);
     assert!(alive(worker));
     host.kill().unwrap();
     host.wait().unwrap();
-    let began = Instant::now();
-    // The worker is not our child: it is reparented and reaped by launchd.
-    while alive(worker) && began.elapsed() < Duration::from_secs(2) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    eprintln!("HOST_KILLED worker_gone_after={:?}", began.elapsed());
-    assert!(!alive(worker), "worker {worker} outlived its host");
+    // The worker is not our child: it is reparented and reaped by the system.
+    let gone = gone_within(worker, Duration::from_secs(2));
+    eprintln!("HOST_KILLED worker_gone_after={gone:?}");
+    assert!(gone.is_some(), "worker {worker} outlived its host");
 }
 
 #[test]

@@ -57,11 +57,11 @@ fn interrupt(io: &mut DeviceIo, status: u8) -> u8 {
     let id = io.read(IAR);
     assert_eq!(id, 39);
     let sample = io.twi_ack(IAR, id).unwrap();
-    assert_eq!((sample.0, sample.1), (1, status));
+    assert_eq!((sample.bus, sample.status), (1, status));
     assert_eq!(io.read(TWI1 + 16), u32::from(status));
     assert_ne!(io.read(CTL) & 8, 0);
     io.write(CTL, 0x40);
-    sample.2
+    sample.byte
 }
 
 fn next(io: &mut DeviceIo, command: u32) {
@@ -213,7 +213,7 @@ fn a_part_answers_on_the_bus_it_is_wired_to() {
     const TWI0: u32 = TWI_BASE;
     io.write(TWI0 + 12, 0xe0);
     assert_eq!(io.read(IAR), 38);
-    assert_eq!(io.twi_ack(IAR, 38).map(|ack| (ack.0, ack.1)), Some((0, 8)));
+    assert_eq!(io.twi_ack(IAR, 38).map(|ack| (ack.bus, ack.status)), Some((0, 8)));
     io.write(TWI0 + 8, 0x2c << 1);
     io.write(TWI0 + 12, 0x40);
     io.write(TWI0 + 12, 0x48);

@@ -169,6 +169,6 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
                      "scanner_packets=", "init: wheels and turntable stopped", "System halted"] {
         assert!(text.contains(expected), "no {expected:?} on the console");
     }
-    assert!(!text.contains("scanner_packets=0 ") || text.matches("scanner_packets=").count() > 1,
-            "the scanner was never read");
+    let read = text.split("scanner_packets=").skip(1).any(|rest| !rest.starts_with("0 "));
+    assert!(read, "the scanner was never read");
 }

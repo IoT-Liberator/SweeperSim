@@ -23,9 +23,11 @@ pub mod compass;
 pub mod disk;
 pub mod image;
 pub mod mmc;
+mod pio;
 #[cfg(test)]
 mod testing;
 pub mod timer;
+mod uart;
 pub mod twi;
 
 use sweepersim_gic::Gic;
@@ -57,7 +59,7 @@ pub const SERIAL_PORTS: u32 = 3;
 /// PH0, where PWM0 comes out.
 const PH0: u32 = 7 * 32;
 /// The chip's counter, which its parts are timed by.
-const TICKS_PER_SECOND: u64 = 24_000_000;
+pub const TICKS_PER_SECOND: u64 = 24_000_000;
 /// The chip's two-wire buses, `TWI0` to `TWI2`.
 pub const BUSES: u8 = 3;
 const CCU_BASE: u32 = 0x01c2_0000;
@@ -92,6 +94,24 @@ pub fn point(name: &str) -> Option<u32> {
     let bank = u32::from(pin.next()?).checked_sub(u32::from('A')).filter(|bank| BANKS.contains(bank))?;
     let number: u32 = pin.as_str().parse().ok().filter(|&n| n < 32)?;
     Some(bank * 32 + number)
+}
+
+/// What the guest has just read the last byte of from a wired part.
+#[derive(Debug, PartialEq)]
+pub struct Measured {
+    /// The part's number in the wiring.
+    pub circuit: u8,
+    /// How it measured.
+    pub meta: u8,
+    pub data: [u8; 6],
+}
+
+/// A TWI interrupt the guest has acknowledged.
+pub struct TwiAck {
+    pub bus: u8,
+    pub status: u8,
+    /// The byte in the data register.
+    pub byte: u8,
 }
 
 /// AP MMIO at absolute physical addresses. The board owns both ends of the
@@ -215,13 +235,12 @@ impl DeviceIo {
 
     /// Called only after the guest fetched a DATA byte. No extra reads,
     /// latching, conversions, acknowledgements or clock advancement.
-    /// The wiring number of the part, how it measured and what was read.
-    pub fn completed_read(&mut self, addr: u32, result: u32) -> Option<(u8, u8, [u8; 6])> {
+    pub fn completed_read(&mut self, addr: u32, result: u32) -> Option<Measured> {
         let (bus, 8) = Self::twi_register(addr)? else { return None };
         let (address, chip) = self.twi[usize::from(bus)].receiver()?;
-        let (meta, xyz) = chip.observed_byte(result as u8)?;
+        let (meta, data) = chip.observed_byte(result as u8)?;
         let circuit = self.circuits.iter().position(|(_, c)| (c.bus, c.address) == (bus, address))?;
-        Some((circuit as u8, meta, xyz))
+        Some(Measured { circuit: circuit as u8, meta, data })
     }
 
     /// The bus and register offset of an address in a TWI window.
@@ -293,10 +312,10 @@ impl DeviceIo {
 
     /// If this read acknowledged a TWI interrupt, expose the bus and its
     /// state for tracing without reading a second byte from any FIFO.
-    pub fn twi_ack(&self, addr: u32, result: u32) -> Option<(u8, u8, u8)> {
+    pub fn twi_ack(&self, addr: u32, result: u32) -> Option<TwiAck> {
         let bus = (result as usize).checked_sub(TWI_IRQ)?;
         let twi = self.twi.get(bus).filter(|_| addr == GIC_BASE + 0x100c)?;
-        Some((bus as u8, twi.read(16) as u8, twi.read(8) as u8))
+        Some(TwiAck { bus: bus as u8, status: twi.read(16) as u8, byte: twi.read(8) as u8 })
     }
 
     pub fn with_sid_file(path: &std::path::Path) -> Result<Self, Error> {
@@ -339,38 +358,6 @@ impl DeviceIo {
         })
     }
 
-    /// Interrupt-enable register as last written by the guest.
-    pub fn ier(&self, port: usize) -> u32 {
-        self.stored(UART_BASE + port as u32 * UART_STRIDE + 4)
-    }
-
-    fn update_uart_irq(&mut self, port: usize, ier: u32) {
-        let rx = ier & 1 != 0 && self.queues.get(port).is_some_and(|q| !q.is_empty());
-        self.gic.line(UART_IRQ + port, rx || self.thre[port]);
-    }
-
-    /// Share of each PWM0 period that PH0 spends high, as the guest last
-    /// programmed the channel. `None` while the channel is gated or disabled,
-    /// or while PH0 is not routed to it: the pin floats then.
-    pub fn pwm0_high(&self) -> Option<f64> {
-        let control = self.stored(PWM_BASE);
-        let routed = self.stored(PH_CFG0) & 7 == 2;
-        if control & 0x50 != 0x50 || !routed {
-            return None;
-        }
-        let period = self.stored(PWM_BASE + 4);
-        let whole = f64::from((period >> 16) + 1);
-        let active = (f64::from(period & 0xffff) / whole).min(1.0);
-        // Bit 5 picks the level of the active part of the period.
-        Some(if control & 0x20 != 0 { active } else { 1.0 - active })
-    }
-
-    fn uart(addr: u32) -> Option<(usize, u32, u32)> {
-        let off = addr.checked_sub(UART_BASE)?;
-        let port = (off / UART_STRIDE) as usize;
-        (port < UART_PORTS).then_some((port, addr & !(UART_STRIDE - 1), off % UART_STRIDE))
-    }
-
     pub fn read(&mut self, addr: u32) -> u32 {
         if let Some(sid) = self.sid {
             if (SID_BASE..SID_BASE + 16).contains(&addr) && addr % 4 == 0 {
@@ -403,85 +390,9 @@ impl DeviceIo {
         if (GIC_BASE..GIC_BASE + 0x2000).contains(&addr) {
             return self.gic.read(addr - GIC_BASE);
         }
-        let Some((port, base, off)) = Self::uart(addr) else {
-            return self.stored(addr);
-        };
-        if matches!(off, 0 | 4) && self.stored(base + 12) & 0x80 != 0 {
-            // Divisor latch, kept apart from the data and enable registers.
-            return self.stored(addr + 0x200);
-        }
-        if self.queues.get(port).is_some_and(|queue| !queue.is_empty()) {
-            match off {
-                0 => {
-                    let byte = self.queues[port].pop_front().unwrap_or(0);
-                    if self.queues[port].is_empty() {
-                        self.gic.line(UART_IRQ + port, self.thre[port]);
-                    }
-                    return byte.into();
-                }
-                0x14 => return 0x61,
-                0x7c => return 14,
-                0x84 => return self.queues[port].len().min(32) as u32,
-                8 if self.stored(base + 4) & 1 != 0 => return 0xc4,
-                _ => {}
-            }
-        }
-        match off {
-            8 => {
-                // RX is higher priority. Only a read identifying THRE
-                // acknowledges the transmit interrupt.
-                self.gic.line(UART_IRQ + port, false);
-                if std::mem::take(&mut self.thre[port]) {
-                    0xc2
-                } else {
-                    0xc1
-                }
-            }
-            0x14 => 0x60,
-            0x7c => 6,
-            _ => self.stored(addr),
-        }
-    }
-
-    /// What the pins of `bank` are driven to.
-    fn pins(&self, bank: u32) -> (u32, u32) {
-        let at = PIO_BASE + bank * PIO_STRIDE;
-        let mut outputs = 0;
-        for word in 0..4 {
-            let config = self.stored(at + word * 4);
-            for n in 0..8 {
-                outputs |= u32::from((config >> (n * 4)) & 7 == 1) << (word * 8 + n);
-            }
-        }
-        (outputs, self.stored(at + PIO_DATA) & outputs)
-    }
-
-    /// The bank whose configuration or data a store to `addr` changes.
-    fn bank(addr: u32) -> Option<u32> {
-        let off = addr.checked_sub(PIO_BASE)?;
-        let (bank, register) = (off / PIO_STRIDE, off % PIO_STRIDE);
-        (BANKS.contains(&bank) && register <= PIO_DATA && register % 4 == 0).then_some(bank)
-    }
-
-    /// Store a guest write of `width` bytes and tell `out` what left the chip
-    /// by it: a byte on a transmit line, or each pin it changed, observed at
-    /// the store.
-    pub fn write_output_at(&mut self, addr: u32, width: u8, value: u32, tick: u64, out: &mut dyn FnMut(BoardOutput)) {
-        let Some(bank) = Self::bank(addr) else {
-            if let Some(port) = self.store(addr, width, value, tick) {
-                out(BoardOutput::Uart(port as u8));
-            }
-            return;
-        };
-        let (driven, high) = self.pins(bank);
-        self.store(addr, width, value, tick);
-        let (now_driven, now_high) = self.pins(bank);
-        let mut changed = (driven ^ now_driven) | (high ^ now_high);
-        while changed != 0 {
-            let pin = changed.trailing_zeros();
-            changed &= changed - 1;
-            let level = (now_driven >> pin & 1 != 0).then_some(now_high >> pin & 1 != 0);
-            out(BoardOutput::Pin { point: bank * 32 + pin, level });
+        match Self::uart(addr) {
+            Some((port, base, off)) => self.uart_read(addr, port, base, off),
+            None => self.stored(addr),
         }
     }
 
@@ -532,24 +443,11 @@ impl DeviceIo {
         }
         let mut sent = None;
         if let Some((port, base, off)) = Self::uart(addr) {
-            if matches!(off, 0 | 4) {
-                if self.stored(base + 12) & 0x80 != 0 {
-                    self.reg.insert(addr + 0x200, value);
-                    return None;
-                }
-                if off == 0 {
-                    self.uart_tx[port] += 1;
-                    sent = Some(port);
-                }
-                let prev = self.stored(base + 4);
-                let ier = if off == 4 { value } else { prev };
-                if ier & 2 == 0 {
-                    self.thre[port] = false;
-                } else if off == 0 || prev & 2 == 0 {
-                    self.thre[port] = true;
-                }
-                self.update_uart_irq(port, ier);
+            if matches!(off, 0 | 4) && self.stored(base + 12) & 0x80 != 0 {
+                self.reg.insert(addr + 0x200, value);
+                return None;
             }
+            sent = self.uart_store(port, base, off, value);
         }
         self.reg.insert(addr, value);
         sent
@@ -625,16 +523,16 @@ mod tests {
                 actual.push(result as u8);
                 if let Some(record) = io.completed_read(DATA, result) {
                     assert_eq!(i, 5);
-                    assert_eq!(record.2.as_slice(), actual);
+                    assert_eq!(record.data.as_slice(), actual);
                     assert_eq!(observed.replace(record), None);
                 }
                 assert_eq!(io.read(DATA), result);
                 assert_eq!(io.completed_read(DATA, result), None);
             }
             io.write_at(CTL, 0x58, tick);
-            observed.map(|(slot, meta, bytes)| {
+            observed.map(|Measured { circuit, meta, data: bytes }| {
                 let xyz: [i16; 3] = std::array::from_fn(|i| i16::from_le_bytes([bytes[2*i], bytes[2*i+1]]));
-                (slot, meta, xyz)
+                (circuit, meta, xyz)
             })
         };
         assert_eq!(burst(120000, 44, 7, -1), Some((0, 0x29, [250,-125,25])));

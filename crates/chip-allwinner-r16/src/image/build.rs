@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Writing a small eMMC image: two partitions, a U-Boot environment and an
-//! ext4 file system. For the stock kernel example and for tests; no vendor
-//! layout is reproduced.
+//! ext4 file system, for tests; no vendor layout is reproduced.
 
 use sweepersim_error::Error;
 use super::crc32;

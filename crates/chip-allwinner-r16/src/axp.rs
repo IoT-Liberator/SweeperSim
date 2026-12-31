@@ -85,10 +85,6 @@ impl Axp22x {
         (0..5).any(|i| self.reg[0x40 + i] & self.reg[0x48 + i] != 0)
     }
 
-    pub fn dldo3_powered(&self) -> bool {
-        self.dldo3_mv() != 0
-    }
-
     /// Physical output in mV. A disabled selector is still visible over RSB.
     pub fn dldo3_mv(&self) -> u32 {
         self.dldo_mv(2)
@@ -166,7 +162,7 @@ mod tests {
         assert_eq!(p.read(0x17), 11);
         assert_eq!(p.dldo3_mv(), 1800);
         p.write(0x12, p.read(0x12) & !0x20);
-        assert!(!p.dldo3_powered());
+        assert_eq!(p.dldo3_mv(), 0);
         assert_eq!(p.read(0x12), 0x18);
         assert_eq!(p.read(0x17), 11);
     }

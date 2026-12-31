@@ -37,7 +37,7 @@ fn quantum(host: &mut Host, step: u64, events: &mut Vec<Event>) -> QuantumReply 
 #[ignore = "creates a VM"]
 fn quanta_uart_pause_and_power_off() {
     let program = spawn::worker();
-    let mut options = SpawnOptions::new(program.clone(), Profile::a64_virt(4 << 20));
+    let mut options = SpawnOptions::new(program.path.clone(), Profile::a64_virt(4 << 20));
     options.ready_timeout = Duration::from_secs(60);
     let mut host = Host::spawn(&options).unwrap();
     let image = common::image();
@@ -87,10 +87,4 @@ fn quanta_uart_pause_and_power_off() {
     host.send_empty(op::SHUTDOWN).unwrap();
     host.wait_reply().unwrap();
     drop(host);
-    if program
-        .file_name()
-        .is_some_and(|n| n.to_string_lossy().contains("signed"))
-    {
-        let _ = std::fs::remove_file(program);
-    }
 }

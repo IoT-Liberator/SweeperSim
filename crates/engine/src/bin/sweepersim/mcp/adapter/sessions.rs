@@ -147,14 +147,9 @@ impl Adapter {
         match outcome {
             Ok(None) => {}
             Ok(Some(done)) => {
-                live.running_from = None;
-                match Self::landed(live, done.clone()) {
-                    Ok(_) => live.last_stop = stop_of(&done, &[]),
-                    Err(fail) => live.last_error = Some(fail.json()),
+                if let Err(fail) = Self::land_run(live, from, done) {
+                    live.last_error = Some(fail.json());
                 }
-                let advanced = (live.record.t_ns - from) / 1_000_000;
-                live.journal.push(json!({"op":"run","ms":advanced}));
-                live.last_wall = live.started.take().map(|began| (wall_ms(began), advanced));
             }
             Err(fail) => {
                 live.running_from = None;
@@ -163,6 +158,28 @@ impl Adapter {
                 live.last_error = Some(fail.json());
             }
         }
+    }
+
+    /// The end of a run that was not waited for: it goes into the journal, so
+    /// that a replay makes it again.
+    pub(super) fn land_run(live: &mut Live, from: u64, done: Value) -> Answer<()> {
+        live.running_from = None;
+        let stop = stop_of(&done, &[]);
+        let outcome = Self::landed(live, done);
+        if outcome.is_ok() {
+            live.last_stop = stop;
+        }
+        let advanced = (live.record.t_ns - from) / 1_000_000;
+        Self::journal_run(live, advanced);
+        live.last_wall = live.started.take().map(|began| (wall_ms(began), advanced));
+        outcome.map(drop)
+    }
+
+    /// Note a run of `ms` that ran. A replay of one that crashed runs one more:
+    /// the step that failed, which moved no time on.
+    pub(super) fn journal_run(live: &mut Live, ms: u64) {
+        let ms = ms + u64::from(live.record.crash.is_some());
+        live.journal.push(json!({"op":"run","ms":ms}));
     }
 
     pub(super) fn live(&mut self, args: &Value) -> Answer<&mut Live> {
@@ -226,12 +243,11 @@ impl Adapter {
         self.pump();
         let mut live = self.current.take()?;
         if let Some(mut process) = live.process.take() {
-            if live.running_from.take().is_some() {
+            if let Some(from) = live.running_from {
                 process.send(&json!({"op":"pause"}));
                 match process.wait(&mut live.record, &mut |_| false) {
-                    Ok(done) => {
-                        let _ = Self::landed(&mut live, done);
-                    }
+                    // What the run did wrong is in the record.
+                    Ok(done) => drop(Self::land_run(&mut live, from, done)),
                     Err(_) => live.state = "failed",
                 }
             }
@@ -259,6 +275,15 @@ impl Adapter {
         Some((live, id))
     }
 
+    /// A recording narrowed to one slot names one the robot has.
+    pub(super) fn check_recorded_slot(&self, model: &str, spec: &Value) -> Answer<()> {
+        let names = &self.model(&json!(model))?.facts.slots;
+        if spec["slot"].as_str().is_some_and(|slot| !names.iter().any(|name| name == slot)) {
+            return Err(invalid(format!("slot is one of {}.", names.join(", "))));
+        }
+        Ok(())
+    }
+
     pub(super) fn recipe(&self, args: &Value) -> Answer<Recipe> {
         let model = self.model(&args["model"])?.facts.id.clone();
         let record = match args.get("record_inputs") {
@@ -268,10 +293,7 @@ impl Adapter {
                 if to.is_some_and(|to| to <= from) {
                     return Err(invalid("record_inputs: to_ms must be after from_ms."));
                 }
-                let names = &self.model(&args["model"])?.facts.slots;
-                if spec["slot"].as_str().is_some_and(|slot| !names.iter().any(|name| name == slot)) {
-                    return Err(invalid(format!("record_inputs: slot is one of {}.", names.join(", "))));
-                }
+                self.check_recorded_slot(&model, spec)?;
                 let mut record = spec.clone();
                 record["path"] = json!(path);
                 Some(record)

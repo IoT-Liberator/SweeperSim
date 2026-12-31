@@ -158,8 +158,8 @@ impl Adapter {
         let limit = Duration::from_secs(self.options.hang * 30);
         let began = std::time::Instant::now();
         let mut report = replay_child(command, &dir.0, limit, &scrub)?;
-        // Steps are 1 ms each.
-        let steps = report["compared"].as_u64().unwrap_or(0);
+        // Steps are 1 ms each; `compared` counts the outputs of every processor.
+        let steps = report["steps"].as_u64().unwrap_or(0);
         stamp(&mut report, wall_ms(began), steps);
         Ok(report)
     }

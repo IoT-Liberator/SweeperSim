@@ -383,6 +383,9 @@ fn workspace_limits_and_scenes() {
     c.register_libraries(&ws);
     let refused = c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"linux","mcu":"mcu_registers"}}), "unsupported");
     assert!(refused["hint"].as_str().unwrap().contains("--unicorn-library"));
+    std::fs::write(ws.0.join("boot/sid16.bin"), b"").unwrap();
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"linux","mcu":"mcu_registers"}}), "permission_denied");
+    std::fs::remove_file(ws.0.join("boot/sid16.bin")).unwrap();
     // A linux_boot artifact that is a file is a flash image.
     std::fs::create_dir_all(ws.0.join("disk")).unwrap();
     std::fs::write(ws.0.join("disk/emmc.img"), [0; 4096]).unwrap();
@@ -529,4 +532,42 @@ fn board_slots_accept_a_register_library_or_an_mcu_image() {
         assert!(!events.to_string().contains("SCAN_RAYS"));
         c.ok("session_close", json!({"session":key["session"]}));
     }
+}
+
+/// What a run did when it was not waited for is in its journal, whoever
+/// stopped it.
+#[test]
+fn a_run_closed_while_running_replays_and_exports_whole() {
+    let ws = Scratch::new("closed_running");
+    let mut c = open_server(&ws);
+    let file = compile(&ws.0, "good");
+    register(&mut c, "good", "firmware_library", &file);
+    let key = c.session("bathroom", "good", "good");
+    c.ok("sim_run", with(&key, json!({"for_ms":600000,"wait":false})));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let run = c.ok("session_close", json!({"session":key["session"]}))["run"].clone();
+    c.fails("run_export", json!({"run":run,"what":"steps","path":"a.rec","slot":"nobody"}), "invalid_argument");
+    c.ok("run_export", json!({"run":run,"what":"steps","path":"a.rec"}));
+    let report = c.ok("firmware_replay", json!({"recording":"a.rec","slots":{"ap":"good","mcu":"good"}}));
+    let virtual_s = report["steps"].as_f64().unwrap() / 1000.0;
+    let expected = virtual_s / (report["wall_ms"].as_f64().unwrap().max(1.0) / 1000.0);
+    assert!((report["wall_rate"].as_f64().unwrap() / expected - 1.0).abs() < 0.1, "{report}");
+}
+
+/// A crash is part of a run: it is made again for the export, and neither the
+/// export nor a failed replay leaves a session nobody knows of.
+#[test]
+fn a_crashed_run_exports_its_steps_and_a_replay_names_its_session() {
+    let ws = Scratch::new("crashed_export");
+    let mut c = open_server(&ws);
+    let file = compile(&ws.0, "panic");
+    register(&mut c, "panic", "firmware_library", &file);
+    let key = c.session("bathroom", "panic", "panic");
+    c.fails("sim_run", with(&key, json!({"for_ms":2000})), "firmware_error");
+    let run = c.ok("session_close", json!({"session":key["session"]}))["run"].clone();
+    c.ok("run_export", json!({"run":run,"what":"steps","path":"a.rec"}));
+    let failed = c.fails("session_replay", json!({"run":run}), "firmware_error");
+    let open = c.ok("session_status", json!({}))["sessions"][0].clone();
+    assert!(failed["hint"].as_str().unwrap().contains(open["session"].as_str().unwrap()), "{failed} {open}");
+    c.ok("session_close", json!({"session":open["session"]}));
 }
