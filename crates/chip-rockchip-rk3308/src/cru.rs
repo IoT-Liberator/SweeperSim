@@ -7,6 +7,8 @@
 use std::collections::BTreeMap;
 
 const CRYSTAL: u64 = 24_000_000;
+/// CLKGATE_CON: stored, and nothing here looks at them.
+pub const GATES: std::ops::Range<u32> = 0x300..0x340;
 const MODE: u32 = 0xa0;
 const DPLL: u32 = 0x20;
 const VPLL0: u32 = 0x40;

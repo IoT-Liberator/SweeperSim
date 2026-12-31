@@ -29,7 +29,7 @@ pub type Chip = Arc<Mutex<Rk3308>>;
 struct ChipBus {
     chip: Chip,
     hz: u64,
-    /// The last access was to a pad and changed nothing else.
+    /// The last access changed nothing the CPU has to be shown.
     quiet: bool,
 }
 
@@ -49,14 +49,20 @@ impl ChipBus {
     }
 
     /// Make one access to the chip as of `now` ticks.
-    fn access<T>(&mut self, address: u64, now: u64, make: impl FnOnce(&mut Rk3308) -> T) -> T {
+    fn access<T>(
+        &mut self,
+        address: u64,
+        write: bool,
+        now: u64,
+        make: impl FnOnce(&mut Rk3308) -> T,
+    ) -> T {
         let ns = self.ns(now);
         let mut chip = self.chip.lock().unwrap_or_else(|e| e.into_inner());
         let nothing_due = chip.next_event().is_none_or(|at| at > ns);
-        let before = chip.pad_interrupt(address);
+        let before = chip.one_line(address, write);
         chip.advance(ns);
         let value = make(&mut chip);
-        self.quiet = nothing_due && before.is_some() && chip.pad_interrupt(address) == before;
+        self.quiet = nothing_due && before.is_some() && chip.one_line(address, write) == before;
         Self::report(&mut chip);
         value
     }
@@ -64,11 +70,15 @@ impl ChipBus {
 
 impl Bus for ChipBus {
     fn read(&mut self, address: u64, size: u8, now: u64) -> Option<u64> {
-        self.access(address, now, |chip| chip.read(address, size).map(u64::from))
+        self.access(address, false, now, |chip| {
+            chip.read(address, size).map(u64::from)
+        })
     }
 
     fn write(&mut self, address: u64, size: u8, value: u64, now: u64) -> bool {
-        self.access(address, now, |chip| chip.write(address, size, value as u32))
+        self.access(address, true, now, |chip| {
+            chip.write(address, size, value as u32)
+        })
     }
 
     fn quiet(&self) -> bool {
@@ -122,4 +132,38 @@ pub fn attach<V: Vcpu>(machine: &mut Machine<V>) -> Chip {
         quiet: false,
     }));
     chip
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_access_that_changes_nothing_else_is_quiet() {
+        const CRU: u64 = 0xff50_0000;
+        const SARADC: u64 = 0xff1e_0000;
+        const UART0: u64 = 0xff0a_0000;
+        let mut bus = ChipBus {
+            chip: Chip::default(),
+            hz: 1_000_000_000,
+            quiet: false,
+        };
+        // A clock gate, but no divider.
+        assert!(bus.write(CRU + 0x318, 4, 0x0001_0001, 0));
+        assert!(bus.quiet());
+        assert!(bus.write(CRU + 0x188, 4, 0, 0));
+        assert!(!bus.quiet());
+        // A read that takes nothing, and one that takes a byte.
+        assert_eq!(bus.read(SARADC + 8, 4, 0), Some(0));
+        assert!(bus.quiet());
+        assert!(bus.read(UART0, 4, 0).is_some());
+        assert!(!bus.quiet());
+        // A conversion falls due: the read that completes it is not quiet.
+        assert!(bus.write(SARADC + 8, 4, 1 << 3, 0));
+        assert!(!bus.quiet());
+        assert!(bus.read(SARADC + 8, 4, 1).is_some());
+        assert!(bus.quiet());
+        assert!(bus.read(SARADC + 8, 4, 1_000_000_000).is_some());
+        assert!(!bus.quiet());
+    }
 }

@@ -541,13 +541,17 @@ impl Rk3308 {
             .min()
     }
 
-    /// The interrupt line of the GPIO bank whose data or pad register is at
-    /// `address`; `None` for any other register. An access to one of these two
-    /// changes no other line, schedules nothing and gives no bus master work.
-    pub fn pad_interrupt(&self, address: u64) -> Option<bool> {
-        match decode(address)? {
+    /// For a read or write at `address` that can move one interrupt line at
+    /// most, schedules nothing and gives no bus master work: the level of that
+    /// line now, `false` if it can move none. `None` for any other access.
+    pub fn one_line(&self, address: u64, write: bool) -> Option<bool> {
+        let (block, offset) = decode(address)?;
+        match (block, offset) {
             (Block::Gpio(n), gpio::DATA | gpio::PADS) => Some(self.gpio[n].irq()),
-            _ => None,
+            (Block::Cru, offset) if write => cru::GATES.contains(&offset).then_some(false),
+            // A read of these may take from a FIFO or acknowledge.
+            (Block::Uart(_) | Block::Spi(_) | Block::Nandc, _) => None,
+            _ => (!write).then_some(false),
         }
     }
 
