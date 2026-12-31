@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- One real S50, measured in 2026: what manufacture left open on that one
+     robot. Everything else is the model's, ../robot.sdf. Give this file where
+     a robot is chosen: to sweepersim's robot option, or open it in an app.
+
+     Each value has sim:source (how it was measured) and, where known,
+     sim:uncertainty (one standard deviation, in the value's unit) and
+     sim:tolerance (what a maker allows: lowest and highest; the chip's from
+     Bosch's data sheet BST-BMI160-DS000-09). Without sim:tolerance no range is
+     known.
+
+     The gyro reads low and its chip samples fast: the robot's programs add a
+     fixed 10 ms for each sample, so the two nearly cancel in its heading. Keep
+     both or neither.
+
+     Measured and not changed here: the way per pulse of the right wheel against
+     the left (-0.2 and -0.5 % on two cleanings, both within their own spread of
+     none). The gyro's bias was not measured: a run draws it. -->
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim" xmlns:experimental="http://sdformat.org/schemas/experimental">
+  <model name="roborock_s50">
+    <include>
+      <uri>../robot.sdf</uri>
+      <experimental:params>
+        <sensor element_id="chassis::imu" action="modify">
+          <imu>
+            <angular_velocity>
+              <z>
+                <!-- Only the z axis was measured. -->
+                <sim:scale_error sim:uncertainty="0.002" sim:tolerance="-0.03 0.03" sim:source="gyro against the walls its scanner saw, two cleanings">-0.013</sim:scale_error>
+              </z>
+            </angular_velocity>
+            <!-- m/s^2. A mounting tilt cannot be told from a bias: these are
+                 both. The range is the chip's offset soldered on a board, 40 mg. -->
+            <linear_acceleration>
+              <x>
+                <noise>
+                  <bias_mean sim:uncertainty="0.011" sim:tolerance="-0.392 0.392" sim:source="13 mg back, accelerometer against the floor's slope, two cleanings">-0.1275</bias_mean>
+                  <!-- The measured bias takes the place of the drawn one. -->
+                  <bias_stddev>0</bias_stddev>
+                </noise>
+              </x>
+              <y>
+                <noise>
+                  <bias_mean sim:uncertainty="0.006" sim:tolerance="-0.392 0.392" sim:source="25 mg to the right, accelerometer against the floor's slope, two cleanings">-0.2452</bias_mean>
+                  <bias_stddev>0</bias_stddev>
+                </noise>
+              </y>
+              <z>
+                <noise>
+                  <bias_mean sim:uncertainty="0.006" sim:tolerance="-0.392 0.392" sim:source="15 mg more than gravity, standing on the station">0.1471</bias_mean>
+                  <bias_stddev>0</bias_stddev>
+                </noise>
+              </z>
+            </linear_acceleration>
+          </imu>
+          <!-- The data sheet allows 0.01: this chip was measured outside it. -->
+          <sim:clock_error sim:uncertainty="0.001" sim:tolerance="-0.01 0.01" sim:source="turn of the robot's own orientation against the sum of its gyro reports, two cleanings">0.015</sim:clock_error>
+        </sensor>
+        <sensor element_id="chassis::lds" action="modify">
+          <sim:zero_error_deg sim:uncertainty="0.25" sim:source="direction of straight driving in the scans, two cleanings: 99.1 degrees">0.7</sim:zero_error_deg>
+        </sensor>
+      </experimental:params>
+    </include>
+  </model>
+</sdf>

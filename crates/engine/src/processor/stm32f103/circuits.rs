@@ -35,6 +35,7 @@ const IMU: &[&str] = &[
     "samples",
     "edges",
     "data_bytes",
+    "clock_error",
 ];
 const CHARGER: &[&str] = &["charge_current", "charge_voltage", "input_current"];
 const SWITCH: &[&str] = &[
@@ -435,6 +436,7 @@ impl F103 {
                 match (IMU[usize::from(quantity)], numbers) {
                     ("accel", &[x, y, z]) => part.set_accel([x, y, z]),
                     ("gyro", &[x, y, z]) => part.set_gyro([x, y, z]),
+                    ("clock_error", &[share]) => part.set_clock_error(share),
                     // The rest is read only.
                     _ => {}
                 }

@@ -221,3 +221,31 @@ fn the_measured_k10_plus_is_the_model_with_its_own_figures() {
     );
     assert!(crate::host::unread_members(None, Some(file)).is_empty());
 }
+
+/// The measured S50: what it changes, and that the two figures that belong
+/// together are both there.
+#[test]
+fn the_measured_s50_is_the_model_with_its_own_figures() {
+    let robots = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50");
+    let file = robots.join("units/first.sdf");
+    let own = resolve_value(file.to_str().unwrap()).unwrap();
+    let nominal = resolve_value("roborock_s50").unwrap();
+    assert_eq!(own.changes.len(), 9);
+    assert_eq!(own.robot.scanner().zero_error, 0.7_f64.to_radians());
+    assert_eq!(nominal.robot.scanner().zero_error, 0.0);
+    let imu = |robot: &crate::description::Robot| {
+        let found = robot
+            .model
+            .sensors
+            .iter()
+            .find(|s| s.imu.is_some())
+            .unwrap();
+        (found.imu.unwrap(), found.clock_error)
+    };
+    let (mine, clock) = imu(&own.robot);
+    assert_eq!((mine.gyro_scale_error, clock), ([0.0, 0.0, -0.013], 0.015));
+    assert_eq!(mine.accel_bias_mean, [-0.1275, -0.2452, 0.1471]);
+    assert_eq!(mine.accel_bias_stddev, [0.0; 3]);
+    let (model, clock) = imu(&nominal.robot);
+    assert_eq!((model.gyro_scale_error, clock), ([0.0; 3], 0.0));
+}

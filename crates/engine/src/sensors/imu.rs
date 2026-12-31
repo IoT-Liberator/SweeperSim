@@ -16,11 +16,17 @@ pub(crate) use sweepersim_parts::bmi160::{ACCEL_PER_COUNT, GYRO_PER_COUNT};
 /// so it is not running in any sense the firmware can see.
 pub const DRIVE_TURNING: f64 = 0.001;
 
+/// Yaw rate, rad/s, above which a driving robot counts as turning: 30
+/// degrees a second, as the vibration was told apart in measurements.
+pub const BODY_TURNING: f64 = std::f64::consts::PI / 6.0;
+
 /// Actuator activity that shakes the chassis: the drive wheels, the brushes
-/// and the fan. [`Activity::any`] combines them.
+/// and the fan.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Activity {
     pub drive: bool,
+    /// The body turns fast while the wheels drive.
+    pub turning: bool,
     pub brush: bool,
     pub fan: bool,
 }
@@ -37,6 +43,7 @@ impl Activity {
         }
     }
 
+    #[cfg(test)]
     pub fn any(self) -> bool {
         self.drive || self.brush || self.fan
     }
@@ -135,9 +142,8 @@ impl Noise {
     }
 
     /// The sample taken at `tick` as the sensor reports it: unchanged while
-    /// both noise and vibration are off. Vibration is accelerometer only,
-    /// white and independent per axis, with the RMS of the moment's
-    /// activity.
+    /// both noise and vibration are off. Vibration is white and independent
+    /// per axis, with the RMS of what the robot is doing.
     pub fn apply(
         &self,
         tick: u64,
@@ -162,13 +168,24 @@ impl Noise {
             }
         }
         if self.vibration {
-            let rms = if activity.any() {
-                f.vibration.active_rms
-            } else {
-                f.vibration.rest_rms
+            let v = &f.vibration;
+            let none = [0.0; 3];
+            let (accel_rms, gyro_rms) = match activity {
+                Activity {
+                    drive: true,
+                    turning: true,
+                    ..
+                } => (v.turning_rms, v.gyro_turning_rms),
+                Activity { drive: true, .. } => (v.active_rms, v.gyro_rms),
+                Activity { brush: true, .. } => (v.active_rms, none),
+                Activity { fan: true, .. } => (v.fan_rms, none),
+                _ => (v.rest_rms, none),
             };
-            for (i, a) in accel.iter_mut().enumerate() {
-                *a += rms * gaussian(self.seed, VIBRATION, tick, i as u64);
+            for i in 0..3 {
+                accel[i] += accel_rms[i] * gaussian(self.seed, VIBRATION, tick, i as u64);
+                if gyro_rms[i] != 0.0 {
+                    gyro[i] += gyro_rms[i] * gaussian(self.seed, VIBRATION, tick, 3 + i as u64);
+                }
             }
         }
         (accel, gyro)

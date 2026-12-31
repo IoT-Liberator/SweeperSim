@@ -55,10 +55,10 @@ fn imu_in_a_pivot_sees_the_centripetal_acceleration() {
     let up = unapply(&body.rotation(), [0.0, 0.0, imu::GRAVITY]);
     let ImuSample { accel, gyro, .. } = *samples.last().unwrap();
     let rate = gyro[2];
-    let expected = -rate * rate * 0.11;
+    let expected = -rate * rate * 0.103;
     let kinematic = [accel[0] - up[0], accel[1] - up[1]];
     println!(
-        "pivot at {rate:.4} rad/s: x {:.4} m/s² (−w²·0.11 = {expected:.4}), y {:.4} m/s², gyro {gyro:?}",
+        "pivot at {rate:.4} rad/s: x {:.4} m/s² (−w²·0.103 = {expected:.4}), y {:.4} m/s², gyro {gyro:?}",
         kinematic[0], kinematic[1]
     );
     assert!(rate > 0.9);
@@ -151,7 +151,14 @@ fn share_within_25_mg(samples: &[ImuSample]) -> f64 {
     ignore = "fixture recorded with the release profile: unoptimised builds differ in the last printed digit (sin_cos is lowered differently); run with --release"
 )]
 fn an_ideal_imu_gives_the_recorded_sequence() {
-    let mut rig = Rig::new();
+    // The fixtures were recorded with the sensor this far ahead of the axle.
+    // The S50's has moved since; fingerprints of three platforms hold.
+    let recorded = || {
+        let mut rig = Rig::new();
+        rig.w.fit.imu[0] = 0.11 - rig.w.fit.axle[0];
+        rig
+    };
+    let mut rig = recorded();
     drive(&mut rig);
     assert_eq!(rig.samples.len(), 650);
     let raw: Vec<_> = rig
@@ -193,7 +200,7 @@ fn an_ideal_imu_gives_the_recorded_sequence() {
     };
     assert_eq!(fingerprint(&rig.samples), expected);
     // Switching the parts on and off again does not leave a trace.
-    let mut rig = Rig::new();
+    let mut rig = recorded();
     rig.w.noise = imu_noise(false, false);
     drive(&mut rig);
     assert_eq!(fingerprint(&rig.samples), expected);
@@ -235,7 +242,8 @@ fn imu_vibration_breaks_the_firmwares_rest_test_only_while_the_drive_runs() {
         active * 100.0,
         rest * 100.0
     );
-    assert!(active < 0.01, "{active}");
+    // The firmware wants fifty such comparisons in a row.
+    assert!(active < 0.02, "{active}");
     assert!(rest > 0.95, "{rest}");
     // Without the vibration the same drive passes the test every time.
     let mut rig = Rig::new();
@@ -257,11 +265,12 @@ fn the_brushes_and_the_fan_shake_a_standing_robot() {
             rig.w.brushes = [false, true];
         }
         // The brushes are told with each step; set them on the sample only.
-        let shaking = (0..100).filter(|_| {
-            let (a, _) = rig.w.imu();
-            (a[2] - imu::GRAVITY).abs() > 0.3
-        });
-        assert!(shaking.count() > 0, "fan {fan}");
+        // The fan alone shakes about a twentieth as much as a brush.
+        let size = if fan { 0.03 } else { 0.3 };
+        // One span, so one draw for every axis.
+        let (a, _) = rig.w.imu();
+        let off = (a[0].powi(2) + a[1].powi(2) + (a[2] - imu::GRAVITY).powi(2)).sqrt();
+        assert!(off > size, "fan {fan}: {off}");
     }
 }
 

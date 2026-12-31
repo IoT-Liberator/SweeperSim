@@ -741,7 +741,7 @@ fn the_s50_full_model_reads_every_value() {
     let imu = &model.sensors[0];
     assert_eq!(
         (imu.pose, imu.update_rate),
-        ([0.11, 0.0, 0.077, 0.0, 0.0, 0.0], Some(100.0))
+        ([0.103, 0.0, 0.077, 0.0, 0.0, 0.0], Some(100.0))
     );
     let noise = imu.imu.unwrap();
     assert_eq!(
@@ -750,12 +750,12 @@ fn the_s50_full_model_reads_every_value() {
     );
     assert_eq!(
         (noise.accel_stddev, noise.accel_bias_stddev),
-        ([0.012728; 3], [0.1; 3])
+        ([0.009552, 0.010613, 0.012736], [0.1; 3])
     );
     let scanner = crate::description::s50().scanner();
     assert_eq!(
         (scanner.noise.ray, scanner.noise.turn),
-        ([0.0, 0.0012], [0.0023, 0.0018])
+        ([0.0, 0.0027], [0.0005, 0.0])
     );
     let lds = &model.sensors[1];
     assert_eq!(
@@ -1243,18 +1243,14 @@ fn a_description_has_room_for_the_errors_of_one_robot() {
             "<bias_mean>0.02</bias_mean><bias_stddev>",
             1,
         )
-        .replacen(
-            "</noise>",
-            "</noise><sim:scale_error>-0.01</sim:scale_error>",
-            1,
-        )
         .replace(
-            "<sim:phase_deg>",
-            "<sim:zero_error_deg>0.5</sim:zero_error_deg><sim:phase_deg>",
-        );
+            "<sim:scale_error>0</sim:scale_error>",
+            "<sim:scale_error>-0.01</sim:scale_error>",
+        )
+        .replace("<sim:zero_error_deg>0<", "<sim:zero_error_deg>0.5<");
     let own = Robot::parse(&own).unwrap();
     assert_eq!(imu(&own).gyro_bias_mean, [0.02, 0.0, 0.0]);
-    assert_eq!(imu(&own).gyro_scale_error, [-0.01, 0.0, 0.0]);
+    assert_eq!(imu(&own).gyro_scale_error, [0.0, 0.0, -0.01]);
     assert_eq!(own.scanner().zero_error, 0.5_f64.to_radians());
     // The design's bearing of bin 0 stays what the software knows.
     assert_eq!(own.scanner().phase, plain.scanner().phase);

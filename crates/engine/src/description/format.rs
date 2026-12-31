@@ -59,7 +59,7 @@ const ELEMENTS: &[(&str, &str)] = &[
     ("z", "scale_error"),
     ("joint", "angular_coverage_rad encoder left_switch_angle_range release_displacement right_switch_angle_range rotor_inertia \
                trigger_directions trigger_displacement wheel_drop_switch_trigger"),
-    ("sensor", "adc_response beam beam_elevation_deg blind_bins blind_sector_deg cap_radius finish fov_rad lens_offset noise_seed phase_deg \
+    ("sensor", "adc_response beam beam_elevation_deg blind_bins blind_sector_deg cap_radius clock_error finish fov_rad lens_offset noise_seed phase_deg \
                 qmc range_noise receiver_xy sector_time threshold_trigger vibration zero_error_deg"),
     ("sim:actuators_and_dynamics", "max_angular_velocity max_climbable_step max_linear_velocity_firmware \
                                     nominal_voltage"),
@@ -107,7 +107,7 @@ const ELEMENTS: &[(&str, &str)] = &[
     ("sim:side_brushes", "blade_yaw blades left_position right_position rpm_normal rpm_wall_follow sweep_radius"),
     ("sim:switches", "revision"),
     ("sim:top_omnidirectional_beacon", "fov_rad position"),
-    ("sim:vibration", "active_rms enabled rest_rms"),
+    ("sim:vibration", "active_rms enabled fan_rms gyro_rms gyro_turning_rms rest_rms turning_rms"),
     ("sim:wheel_motor", "back_emf_v_per_rad_s reference_v resistance_ohm torque_nm_per_a"),
     ("sim:wires", "wire"),
 ];

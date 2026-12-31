@@ -26,6 +26,7 @@ fn switched(noise: bool, vibration: bool) -> Option<crate::description::ImuNoise
 
 const ACTIVE: Activity = Activity {
     drive: true,
+    turning: false,
     brush: false,
     fan: false,
 };
@@ -46,8 +47,8 @@ fn the_chip_reads_the_body_as_it_is_turned() {
     assert_eq!(read(MODELS[0]), [1.0, 0.25, GRAVITY]);
     // A quarter turn to the left: what is ahead of the body is on the chip's -y.
     let turned = MODELS[0].replace(
-        "<pose>0.11 0 0.077 0 0 0</pose>",
-        "<pose>0.11 0 0.077 0 0 1.5707963267948966</pose>",
+        "<pose>0.103 0 0.077 0 0 0</pose>",
+        "<pose>0.103 0 0.077 0 0 1.5707963267948966</pose>",
     );
     let [x, y, z] = read(&turned);
     assert!(
@@ -67,7 +68,6 @@ fn every_model_ships_with_noise_bias_drift_and_vibration() {
         );
         assert_eq!((f.gyro_drift, f.gyro_drift_time), ([0.001; 3], [300.0; 3]));
         assert_eq!((f.accel_drift, f.accel_drift_time), ([0.01; 3], [300.0; 3]));
-        assert_eq!(f.vibration.rest_rms, 0.0196133);
         // Switched off, the sensor is ideal.
         let mut off = f;
         (off.noise_enabled, off.vibration.enabled) = (false, false);
@@ -167,7 +167,7 @@ fn the_flags_come_from_the_model_file() {
     assert!(on.enabled && on.vibration);
     let bad = MODELS[0].replace("<sim:enabled>true", "<sim:enabled>maybe");
     assert!(crate::description::Model::parse(&bad).is_err());
-    let negative = MODELS[0].replace("<sim:rest_rms>0.0196133", "<sim:rest_rms>-1");
+    let negative = MODELS[0].replace("<sim:rest_rms>", "<sim:rest_rms>-");
     assert!(crate::description::Model::parse(&negative).is_err());
 }
 
@@ -195,45 +195,107 @@ fn noise_is_a_function_of_seed_tick_and_axis_only() {
     }
 }
 
-/// Per-axis deviations of `count` samples from the input, at rest or
-/// active, for vibration alone.
-fn vibration_draws(activity: Activity, count: u64) -> [Vec<f64>; 3] {
-    let noise = Noise::new(switched(false, true), 0x5EED);
-    let mut axes: [Vec<f64>; 3] = Default::default();
+/// Per-axis deviations of `count` samples from the input, for vibration
+/// alone: the accelerometer's three, then the gyroscope's.
+fn vibration_draws(figures: &str, activity: Activity, count: u64) -> [Vec<f64>; 6] {
+    let mut f = figures_of(figures);
+    f.noise_enabled = false;
+    let noise = Noise::new(Some(f), 0x5EED);
+    let mut axes: [Vec<f64>; 6] = Default::default();
     for n in 0..count {
         let (a, g) = noise.apply(tick(n), activity, [0.0, 0.0, GRAVITY], [0.0; 3]);
-        assert_eq!(g, [0.0; 3], "vibration is on the accelerometer only");
         for i in 0..3 {
             axes[i].push(a[i] - if i == 2 { GRAVITY } else { 0.0 });
+            axes[3 + i].push(g[i]);
         }
     }
     axes
 }
 
+fn rms_of(axis: &[f64]) -> f64 {
+    (axis.iter().map(|v| v * v).sum::<f64>() / axis.len() as f64).sqrt()
+}
+
+/// The S50's description with its vibration block's figures replaced.
+fn shaking(block: &str) -> String {
+    let from = MODELS[0].find("<sim:vibration>").unwrap();
+    let to = MODELS[0].find("</sim:vibration>").unwrap();
+    format!(
+        "{}<sim:vibration><sim:enabled>true</sim:enabled>{block}{}",
+        &MODELS[0][..from],
+        &MODELS[0][to..]
+    )
+}
+
+const FAN: Activity = Activity {
+    drive: false,
+    turning: false,
+    brush: false,
+    fan: true,
+};
+const TURNING: Activity = Activity {
+    turning: true,
+    ..ACTIVE
+};
+
+/// One figure for an axis each, and a set for each thing the robot does. Zero
+/// mean, and no axis follows another.
 #[test]
-fn vibration_has_the_configured_rms_zero_mean_and_independent_axes() {
-    let f = figures_of(MODELS[0]);
-    for (activity, rms) in [
-        (ACTIVE, f.vibration.active_rms),
-        (Activity::default(), f.vibration.rest_rms),
+fn vibration_has_the_figures_of_each_axis_and_state() {
+    let text = shaking(
+        "<sim:active_rms>0.5 0.3 1.1</sim:active_rms><sim:rest_rms>0.02 0.01 0.03</sim:rest_rms>\
+         <sim:turning_rms>0.4 0.45 0.6</sim:turning_rms><sim:fan_rms>0.05</sim:fan_rms>\
+         <sim:gyro_rms>0.05 0.12 0.04</sim:gyro_rms><sim:gyro_turning_rms>0.03 0.06 0.02</sim:gyro_turning_rms>",
+    );
+    let brush = Activity { brush: true, ..FAN };
+    let none = [0.0; 3];
+    for (activity, accel, gyro) in [
+        (ACTIVE, [0.5, 0.3, 1.1], [0.05, 0.12, 0.04]),
+        (TURNING, [0.4, 0.45, 0.6], [0.03, 0.06, 0.02]),
+        (brush, [0.5, 0.3, 1.1], none),
+        (FAN, [0.05; 3], none),
+        (Activity::default(), [0.02, 0.01, 0.03], none),
     ] {
-        let axes = vibration_draws(activity, 10_000);
-        let n = axes[0].len() as f64;
-        for (i, axis) in axes.iter().enumerate() {
-            let mean = axis.iter().sum::<f64>() / n;
-            let measured = (axis.iter().map(|v| v * v).sum::<f64>() / n).sqrt();
-            println!("axis {i}, configured {rms:.6}: rms {measured:.6}, mean {mean:.2e}");
+        let axes = vibration_draws(&text, activity, 10_000);
+        let want: Vec<f64> = accel.into_iter().chain(gyro).collect();
+        for (i, (axis, &want)) in axes.iter().zip(&want).enumerate() {
+            let got = rms_of(axis);
             assert!(
-                (measured / rms - 1.0).abs() < 0.05,
-                "rms {measured} vs {rms}"
+                (got - want).abs() <= 0.05 * want,
+                "{activity:?} axis {i}: {got}"
             );
-            assert!(mean.abs() < 3.0 * rms / n.sqrt(), "mean {mean}");
+            let mean = axis.iter().sum::<f64>() / axis.len() as f64;
+            assert!(
+                mean.abs() <= 0.03 * want,
+                "{activity:?} axis {i}: mean {mean}"
+            );
         }
-        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+        for (i, j) in [(0, 1), (0, 2), (1, 2), (0, 3), (2, 5)] {
             let dot: f64 = axes[i].iter().zip(&axes[j]).map(|(a, b)| a * b).sum();
-            let ci = dot / (n * rms * rms);
+            let ci = dot / (axes[i].len() as f64 * (want[i] * want[j]).max(1e-12));
             assert!(ci.abs() < 0.05, "axes {i} and {j} correlate by {ci}");
         }
+    }
+}
+
+/// A description with one figure for all axes and none for the states reads
+/// as it did: the K10+'s.
+#[test]
+fn one_vibration_figure_counts_for_every_axis_and_state_of_running() {
+    let v = figures_of(&shaking(
+        "<sim:active_rms>0.5</sim:active_rms><sim:rest_rms>0.02</sim:rest_rms>",
+    ))
+    .vibration;
+    assert_eq!(
+        (v.active_rms, v.turning_rms, v.fan_rms, v.rest_rms),
+        ([0.5; 3], [0.5; 3], [0.5; 3], [0.02; 3])
+    );
+    assert_eq!((v.gyro_rms, v.gyro_turning_rms), ([0.0; 3], [0.0; 3]));
+    for bad in ["0.5 0.5", "1 2 3 4", "0.1 -1 0.1", ""] {
+        let text = shaking(&format!(
+            "<sim:active_rms>{bad}</sim:active_rms><sim:rest_rms>0</sim:rest_rms>"
+        ));
+        assert!(crate::description::Model::parse(&text).is_err(), "{bad:?}");
     }
 }
 

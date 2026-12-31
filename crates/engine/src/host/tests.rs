@@ -877,7 +877,7 @@ fn the_catalog_lists_every_robot_with_its_geometry() {
     assert_eq!(ids[built_in.len()..], ["roborock_s50"]);
     assert_eq!(listed[built_in.len()].model.sdf, file);
     let s50 = &listed[0].geometry;
-    assert_eq!(s50.imu, Some([0.11, 0.0, 0.077]));
+    assert_eq!(s50.imu, Some([0.103, 0.0, 0.077]));
     assert_eq!(
         (
             s50.radius,
