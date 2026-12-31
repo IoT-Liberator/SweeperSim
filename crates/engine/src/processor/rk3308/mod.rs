@@ -85,6 +85,8 @@ pub(crate) struct Rk3308 {
     asked: RefCell<Vec<u32>>,
     /// Values for the next slice to put on their points.
     sets: Vec<ShortValue>,
+    /// Why a value put at once was not taken: the next slice fails with it.
+    refused: Option<Error>,
     end: u64,
     /// The tick of the chip's last reset: its counter restarts there.
     base: u64,
@@ -108,6 +110,7 @@ impl Rk3308 {
             circuits: config.circuits,
             asked: RefCell::default(),
             sets: Vec::new(),
+            refused: None,
             end: config.end.map_or(0, |end| CLOCK.cycles(end)),
             base: 0,
             idle: false,
@@ -171,6 +174,9 @@ impl Processor for Rk3308 {
 
     /// The guest's cores run on their own: nothing is promised beyond now.
     fn begin(&mut self, until: u64) -> Result<u64, Error> {
+        if let Some(refused) = self.refused.take() {
+            return Err(refused);
+        }
         let now = self.now();
         self.idle = until <= now;
         if self.idle {
@@ -224,6 +230,7 @@ impl Processor for Rk3308 {
     fn reset(&mut self, _cause: ResetCause) -> Result<(), Error> {
         let now = self.now();
         self.sets.clear();
+        self.refused = None;
         self.client.restart()?;
         self.base = now;
         Ok(())
@@ -242,9 +249,8 @@ impl Processor for Rk3308 {
         self.sets.retain(|set| set.point != point.0);
         if short && self.sets.len() < QUANTUM_SETS {
             self.sets.push(ShortValue::new(point.0, &value));
-        } else {
-            // Refused: the value is not one for that point.
-            let _ = self.client.set_point(point.0, &value);
+        } else if let Err(e) = self.client.set_point(point.0, &value) {
+            self.refused.get_or_insert(e);
         }
     }
 

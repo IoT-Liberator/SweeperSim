@@ -165,6 +165,29 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
     }
 }
 
+#[test]
+#[ignore = "creates a VM and needs the built worker"]
+fn a_value_the_worker_refuses_at_once_fails_the_next_slice() {
+    let files = Files::new("refused");
+    let mut chip = Rk3308::open(Config {
+        program: worker(),
+        ram_bytes: RAM,
+        kernel: Some((files.file("Image", guest()), files.file("tree.dtb", &fdt::build(RAM, 1, "", None)))),
+        initrd: None,
+        flash: None,
+        bootargs: String::new(),
+        cpus: 1,
+        circuits: Vec::new(),
+        end: None,
+    })
+    .unwrap();
+    let pad = chip.point("GPIO0_A2", PointKind::Pin).unwrap();
+    // Too long to go with a slice, and no value for a pad.
+    chip.set(pad, Value::Numbers(vec![0.0; 4]));
+    let why = chip.begin(chip.now() + PER_MS).unwrap_err().to_string();
+    assert!(why.contains("does not take"), "{why}");
+}
+
 /// The part of `rk3308.dtsi` a stock kernel needs to talk on UART2.
 fn console_tree() -> Vec<u8> {
     const GIC: u32 = 1;
