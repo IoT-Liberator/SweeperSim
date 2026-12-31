@@ -8,7 +8,8 @@
 //! The fixed anti-alias filter in front of it has no published figures and is
 //! left out. So is the accelerometer's low power mode, which averages instead,
 //! over times the sheet does not give: it passes unfiltered. The part adds no
-//! noise and reads 25 degrees.
+//! noise and reads 25 degrees. [`Icm43600::latency`] tells how late the
+//! filters make it.
 //!
 //! Unconfirmed: the identity byte (the driver takes any) and the unit of the
 //! packets' timestamps. Axes are the part's own.
@@ -140,21 +141,34 @@ impl Icm43600 {
         }
     }
 
+    /// The -3 dB point of a sensor's filter in Hz, 0 where it filters nothing:
+    /// 0 the accelerometer, 1 the gyroscope.
+    fn cutoff(&self, sensor: usize) -> f64 {
+        // The accelerometer goes through its filter in low noise mode only.
+        if sensor == 0 && self.register(POWER) & 0x03 != 0x03 {
+            return 0.0;
+        }
+        let config = [ACCEL_FILTER, GYRO_FILTER][sensor];
+        BANDWIDTHS[usize::from(self.register(config) & 7)]
+    }
+
+    /// How late the filters make the samples at the present setting: their
+    /// group delay in seconds, gyroscope then accelerometer.
+    pub fn latency(&self) -> [f64; 2] {
+        [1, 0].map(|sensor| match self.cutoff(sensor) {
+            hz if hz > 0.0 => 1.0 / (TAU * hz),
+            _ => 0.0,
+        })
+    }
+
     /// What the filters give at `at`, accelerometer then gyroscope. The input
     /// has stood since `since`, so this is the filter's exact answer however
     /// often the part was advanced in between.
     fn filtered(&self, at: u64) -> [[f64; 3]; 2] {
         let seconds = at.saturating_sub(self.since) as f64 * 1e-9;
-        let sensors = [(ACCEL_FILTER, self.accel), (GYRO_FILTER, self.gyro)];
+        let inputs = [self.accel, self.gyro];
         std::array::from_fn(|sensor| {
-            let (config, input) = sensors[sensor];
-            // The accelerometer goes through its filter in low noise mode only.
-            let averaging = sensor == 0 && self.register(POWER) & 0x03 != 0x03;
-            let hz = if averaging {
-                0.0
-            } else {
-                BANDWIDTHS[usize::from(self.register(config) & 7)]
-            };
+            let (input, hz) = (inputs[sensor], self.cutoff(sensor));
             let left = if hz > 0.0 {
                 (-seconds * TAU * hz).exp()
             } else {

@@ -7,6 +7,7 @@ use super::*;
 fn imu_run(duty: [f64; 2], spans: u64) -> (Worker, Vec<ImuSample>) {
     let mut w = Worker::new();
     w.noise = imu_noise(false, false);
+    w.late = None;
     let mut samples = Vec::new();
     for k in 0..spans {
         w.step(k * SPAN, duty);
@@ -297,4 +298,47 @@ fn a_wheel_still_turning_after_the_duty_is_cut_counts_as_active() {
         "{:?}",
         span.wheels
     );
+}
+
+/// The S50 with an IMU that is `total` seconds late, driven and turned, its
+/// chip saying `own` from the start.
+fn late_run(total: [f64; 2], own: [f64; 2]) -> Vec<ImuSample> {
+    let mut model = description::s50().model.clone();
+    for sensor in &mut model.sensors {
+        sensor.latency = total;
+    }
+    let mut w = Worker::with_model(&model);
+    w.noise = imu_noise(false, false);
+    w.handle(Request::ImuLatency(own));
+    let mut samples = Vec::new();
+    for k in 0..800 {
+        let duty = match k {
+            0..=99 => [0.0; 2],
+            100..=499 => [0.7, 0.7],
+            _ => [0.6, -0.3],
+        };
+        w.step(k * SPAN, duty);
+        if k % 4 == 1 {
+            let Reply::Imu(sample) = w.handle(Request::Imu) else {
+                panic!()
+            };
+            samples.push(sample);
+        }
+    }
+    samples
+}
+
+#[test]
+fn a_late_imu_reads_the_same_motion_later() {
+    let now = late_run([0.0; 2], [0.0; 2]);
+    // Five samples of 10 ms, and two.
+    let late = late_run([0.05, 0.02], [0.0; 2]);
+    for k in 6..now.len() {
+        assert_eq!(late[k].gyro, now[k - 5].gyro, "gyro {k}");
+        assert_eq!(late[k].accel, now[k - 2].accel, "accel {k}");
+    }
+    assert_ne!(late, now);
+    // What the chip makes late itself comes off; all of it leaves none.
+    assert_eq!(late_run([0.05, 0.02], [0.03, 0.02])[20].gyro, now[18].gyro);
+    assert_eq!(late_run([0.05, 0.02], [0.06, 0.03]), now);
 }

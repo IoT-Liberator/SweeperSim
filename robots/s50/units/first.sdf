@@ -16,7 +16,10 @@
 
      Measured and not changed here: the way per pulse of the right wheel against
      the left (-0.2 and -0.5 % on two cleanings, both within their own spread of
-     none). The gyro's bias was not measured: a run draws it. -->
+     none). The gyro's bias was not measured: a run draws it.
+
+     The gyro's latency (sim:latency in ../robot.sdf) was measured on this same
+     robot and is the model's figure: nothing of its own to give here. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim" xmlns:experimental="http://sdformat.org/schemas/experimental">
   <model name="roborock_s50">
     <include>

@@ -4,6 +4,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ## Unreleased
 
+- **S50 and SwitchBot K10+: the gyro is as late as on the real robots** (25 and 40 ms from the turn to the chip). A description gives it as `sim:latency` ([physics](docs/physics-models.md#inertial-sensor)).
 - **The S50's original programs run faster**, about a third faster while cleaning on an Apple M2 Max: the patched processor emulator no longer checks after every memory access whether to stop. The runs record what they did before.
 - **Chip ID:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Linux Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
 - **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.

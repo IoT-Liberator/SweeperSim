@@ -121,3 +121,26 @@ fn a_fast_clock_gives_more_samples() {
     let share = fast as f64 / nominal as f64;
     assert!((share - 1.015).abs() < 0.0005, "{share}");
 }
+
+/// The latency is how far behind its input a steadily rising value comes out.
+#[test]
+fn the_latency_is_the_delay_of_a_ramp() {
+    for conf in [0x28, 0x18, 0x08] {
+        let mut part = Bmi160::new(HZ);
+        running(&mut part, conf);
+        // 100 counts a sample: 10 000 counts a second.
+        let got: Vec<i16> = (1..=100)
+            .map(|k| {
+                part.set_gyro([0.0, 0.0, f64::from(k * 100) * GYRO_PER_COUNT]);
+                sample(&mut part)
+            })
+            .collect();
+        let behind = (10_000.0 - f64::from(got[99])) / 10_000.0;
+        let told = part.latency()[0];
+        assert!(
+            (behind - told).abs() <= 0.0001,
+            "{conf:#x}: {behind} {told}"
+        );
+    }
+    assert!(Bmi160::new(HZ).latency()[0] > 0.0);
+}

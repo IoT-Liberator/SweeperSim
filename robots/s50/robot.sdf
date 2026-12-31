@@ -145,6 +145,10 @@
                datasheet's limits: each run draws one per axis (0.0087 rad/s = 0.5 deg/s,
                0.1 m/s^2 = 10 mg) and a part that wanders with temperature over 300 s. -->
           <angular_velocity>
+            <!-- Seconds from the body's turning to the value in the chip's data
+                 registers, its own filter included [measured]. The turning rate
+                 comes this late on the real robot; the cause is not known. -->
+            <sim:latency sim:uncertainty="0.01" sim:source="gyro behind the wheel counts on two cleanings of one S50, less what its programs, link and chip filter account for; one robot, cause unknown; assumed to be the model's">0.025</sim:latency>
             <x>
               <noise type="gaussian">
                 <mean>0</mean>

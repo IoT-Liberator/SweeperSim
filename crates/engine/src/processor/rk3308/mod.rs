@@ -176,7 +176,9 @@ impl Processor for Rk3308 {
         }
         .ok_or_else(|| Error::fault(format!("{name:?} is not a place for it on the RK3308")))?;
         match kind {
-            // A part's own points are inputs, and so is a converter's.
+            // What a part says of how late it is, is read.
+            PointKind::Circuit if name.ends_with(".latency") => self.watch(&[point])?,
+            // A part's other points are inputs, and so is a converter's.
             PointKind::Circuit | PointKind::Analog => {}
             PointKind::Serial => self.watch(&[point, point - SERIAL_POINTS + WAITING_POINTS])?,
             _ => self.watch(&[point])?,

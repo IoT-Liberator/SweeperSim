@@ -187,6 +187,10 @@ pub enum Request {
     NoTraction,
     /// One IMU sample of the current span.
     Imu,
+    /// What the IMU's chip makes its samples late by itself, seconds,
+    /// gyroscope then accelerometer: the samples take that much off the
+    /// latency the description declares.
+    ImuLatency([f64; 2]),
     /// The axle pose (x, y, yaw, robot frame) at the end of the integrated
     /// time, with no other effect. Sent only by the duty trace.
     Pose,

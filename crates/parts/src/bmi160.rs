@@ -5,10 +5,11 @@
 //!
 //! Each sample goes through the low-pass filter that ACC_CONF and GYR_CONF
 //! set, with the -3 dB points of BST-BMI160-DS000-09 (§2.4). The sheet does
-//! not give the filter's order: it is taken to be the first, so it is late by
-//! about 4 ms at the S50's setting. The motion counts as standing from one
-//! sample to the next. The accelerometer's low power mode averages instead
-//! and passes unfiltered.
+//! not give the filter's order: it is taken to be the first. The motion
+//! counts as standing from one sample to the next, so at the S50's setting a
+//! sample is late by about 1 ms ([`Bmi160::latency`]), less than the 4 ms of
+//! an analog filter with the same -3 dB point. The accelerometer's low power
+//! mode averages instead and passes unfiltered.
 //!
 //! Times are in ticks of the clock named to [`Bmi160::new`]. Two count: the
 //! board's, which paces the samples, and the one since the part was powered,
@@ -202,6 +203,17 @@ impl Bmi160 {
         };
         let hz = table.get(code.checked_sub(first)?)?;
         Some((hz * share, 100.0 * 2_f64.powi(code as i32 - 8)))
+    }
+
+    /// How late the filters make the samples at the present setting: their
+    /// group delay in seconds, gyroscope then accelerometer.
+    pub fn latency(&self) -> [f64; 2] {
+        [0, 1].map(|i| {
+            self.filter(i).map_or(0.0, |(hz, rate)| {
+                let left = (-TAU * hz / rate).exp();
+                left / (1.0 - left) / rate
+            })
+        })
     }
 
     /// The motion as the filters give it to the sample whose channels are

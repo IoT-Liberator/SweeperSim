@@ -28,7 +28,7 @@ pub use vl6180::Vl6180;
 /// their point numbers follow.
 pub fn quantities(part: &str) -> &'static [&'static str] {
     match part {
-        "icm43600" => &["accel", "gyro"],
+        "icm43600" => &["accel", "gyro", "latency"],
         "vl6180" => &["range"],
         "sgm48752" => &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7"],
         "reflective" => &["reflection"],

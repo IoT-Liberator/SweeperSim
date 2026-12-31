@@ -14,7 +14,10 @@
      (the right one against the left by -0.17 to +0.01 %), and the scanner's
      angle zero, whose model figure, zero= on its circuit, was measured on this
      same robot (to about half a degree). The gyro's x and y bias were not
-     measured: a run draws them. -->
+     measured: a run draws them.
+
+     The gyro's latency (sim:latency in ../robot.sdf) was measured on this same
+     robot and is the model's figure: nothing of its own to give here. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim" xmlns:experimental="http://sdformat.org/schemas/experimental">
   <model name="switchbot_k10_plus">
     <include>

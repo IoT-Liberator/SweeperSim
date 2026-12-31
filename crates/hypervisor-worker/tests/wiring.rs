@@ -161,3 +161,19 @@ fn a_floor_sensor_is_lit_at_the_pad_level_its_line_says() {
         assert_ne!(read[0], read[1], "{active}");
     }
 }
+
+#[test]
+fn the_inertial_chips_latency_is_read_and_not_set() {
+    let (mut chip, mut wiring) = (Rk3308::new(), Wiring::default());
+    wiring
+        .add(&mut chip, "imu icm43600 I2C2 0x69 int=GPIO4_D0")
+        .unwrap();
+    let latency = wiring.point("imu.latency").unwrap();
+    let filter = 1.0 / (std::f64::consts::TAU * 180.0);
+    assert_eq!(
+        wiring.get(&chip, latency).unwrap(),
+        Value::Numbers(vec![filter, 0.0])
+    );
+    let none = Value::Numbers(vec![0.0, 0.0]);
+    assert!(wiring.set(&mut chip, latency, &none).is_err());
+}

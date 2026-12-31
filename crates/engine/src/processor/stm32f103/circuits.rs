@@ -36,6 +36,7 @@ const IMU: &[&str] = &[
     "edges",
     "data_bytes",
     "clock_error",
+    "latency",
 ];
 const CHARGER: &[&str] = &["charge_current", "charge_voltage", "input_current"];
 const SWITCH: &[&str] = &[
@@ -471,6 +472,7 @@ impl F103 {
                     "samples" => one(Some(part.samples() as f64)),
                     "edges" => one(Some(*edges as f64)),
                     "data_bytes" => one(Some(part.data_bytes() as f64)),
+                    "latency" => Value::Numbers(part.latency().to_vec()),
                     _ => Value::Open,
                 }
             }

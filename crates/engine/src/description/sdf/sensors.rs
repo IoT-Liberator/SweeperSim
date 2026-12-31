@@ -416,6 +416,22 @@ impl Sensor {
             }
             Err(_) => 0.0,
         };
+        let mut latency = [0.0; 2];
+        for (value, group) in latency
+            .iter_mut()
+            .zip(["imu/angular_velocity", "imu/linear_acceleration"])
+        {
+            let Ok(e) = sensor.child(group).and_then(|g| g.sim("latency")) else {
+                continue;
+            };
+            *value = e.number()?;
+            if !(0.0..=1.0).contains(value) {
+                return Err(Error::damaged(format!(
+                    "{}: expected seconds from 0 to 1",
+                    e.path
+                )));
+            }
+        }
         Ok(Self {
             name: sensor.name().to_string(),
             kind: sensor
@@ -429,6 +445,7 @@ impl Sensor {
             lidar,
             imu,
             clock_error,
+            latency,
             qmc: sensor
                 .sim("qmc")
                 .ok()

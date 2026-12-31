@@ -108,6 +108,14 @@ takes a new value every `dynamic_bias_correlation_time` seconds. With
 wheel, a brush or the fan runs, and of `rest_rms` otherwise. The gyro has no
 vibration, and nothing filters either sensor as the chip's low-pass does.
 
+`sim:latency`, in `angular_velocity` or `linear_acceleration`, is the time in
+seconds from the body's motion to the value in the chip's data registers. The
+chip's model tells how late its own filter makes a sample at the setting the
+firmware chose (the filter's group delay); the rest is a pure delay, in virtual
+time, of the motion the chip is given. Where the filter alone is later than the
+declared time, nothing is added and a line says so, once. Noise, bias and
+vibration are not delayed. Without the element nothing changes.
+
 One robot's own errors come on top: `noise/bias_mean` is added to the drawn
 bias, and `sim:scale_error` in a gyro axis makes it read that share too much
 ([one robot of a model](../robots/README.md#one-robot-of-a-model)).

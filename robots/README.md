@@ -86,6 +86,7 @@ What a robot's own error can be given in:
 | Error | Element | Without it |
 | --- | --- | --- |
 | Gyro and accelerometer bias, rad/s and m/s², in the robot's axes | `imu/…/noise/bias_mean`, added to the draw of `bias_stddev` | 0 |
+| Inertial sensor's delay from the body's motion to the chip's registers, s | `sim:latency` in `angular_velocity` or `linear_acceleration` | as the model says |
 | Gyro scale: how much too much it reads, as a share | `sim:scale_error` in an axis of `angular_velocity` | 0 |
 | The inertial chip's clock: how much too fast it runs, as a share (the S50's BMI160) | `sim:clock_error` in the `imu` sensor | 0 |
 | Scanner angle zero, degrees clockwise; what the robot's software counts with stays | `sim:zero_error_deg` in the `lds` sensor | 0 |

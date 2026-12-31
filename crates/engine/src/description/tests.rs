@@ -1255,3 +1255,25 @@ fn a_description_has_room_for_the_errors_of_one_robot() {
     // The design's bearing of bin 0 stays what the software knows.
     assert_eq!(own.scanner().phase, plain.scanner().phase);
 }
+
+#[test]
+fn the_latency_of_an_imu_is_seconds_from_none_to_one() {
+    let latency = |text: &str| -> Result<[f64; 2], sweepersim_error::Error> {
+        let model = Model::parse(text)?;
+        let imu = model.sensors.iter().find(|s| s.imu.is_some()).unwrap();
+        Ok(imu.latency)
+    };
+    let with = |value: &str| {
+        BUILT_IN.replacen(
+            "<linear_acceleration>",
+            &format!("<linear_acceleration><sim:latency>{value}</sim:latency>"),
+            1,
+        )
+    };
+    assert_eq!(latency(&with("0.012")).unwrap(), [0.025, 0.012]);
+    assert_eq!(latency(&with("0")).unwrap(), [0.025, 0.0]);
+    for value in ["-0.001", "1.5", "NaN", "inf", "soon"] {
+        let why = latency(&with(value)).unwrap_err().to_string();
+        assert!(why.contains("latency"), "{value}: {why}");
+    }
+}
