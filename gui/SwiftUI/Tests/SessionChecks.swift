@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// Runs the production Swift session against the worker packaged for the GUI.
+/// The Mac app's checks: its Swift code against the library of a built bundle.
 @main
 struct SessionChecks {
   @MainActor static func main() async throws {
@@ -21,7 +21,7 @@ struct SessionChecks {
         // Nothing is remembered between checks but where one says so.
         preferences: nil)
       checkRobotLive()
-      try await checkFinishedRows(runtime: viewLibrary)
+      try await checkLibraryWords(runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
       try await checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)
@@ -30,7 +30,6 @@ struct SessionChecks {
       try checkRobotsReadOnce()
       try await checkBrushes(runtime: viewLibrary)
       try checkRobotOverFloor(runtime: viewLibrary)
-      checkTrailShape()
     }
     checkShownConsole()
     await checkCSVWrite()

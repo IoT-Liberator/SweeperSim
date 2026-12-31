@@ -160,3 +160,24 @@ fn board_paths_are_saved_loaded_and_removed_as_jobs() {
     app.close();
     std::fs::remove_dir_all(kept).unwrap();
 }
+
+#[test]
+fn a_choice_that_cannot_be_kept_is_told() {
+    let flash = sweepersim_gui_shared::self_test::fixture("echo")
+        .unwrap()
+        .flash;
+    // A file where the folder of what is kept should be.
+    let folder = recordings().join("not a folder");
+    std::fs::create_dir_all(recordings()).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    let mut app = Handle::open_keeping(Some(&folder), "");
+    app.act(json!({"form": "open"}));
+    let form = app.read(json!("form"));
+    let bench = form["rows"][1]["options"].as_array().unwrap().len() - 1;
+    app.act(json!({"form": {"processor": [1, bench]}}));
+    app.act(json!({"form": {"file": ["mcu_image", flash]}}));
+    app.act(json!({"form": "apply"}));
+    app.act(json!({"run": repository().join("crates/engine/tests/fixtures/room.json")}));
+    app.until("the failed write", |app, _| app.said()["fault"] != "");
+    app.close();
+}

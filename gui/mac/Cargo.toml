@@ -4,7 +4,7 @@ version = "0.1.0"
 license = "Apache-2.0"
 edition = "2021"
 publish = false
-description = "The one library of the macOS app: the engine's C interface and the finished rows of gui/shared"
+description = "The one library of the macOS app: the engine's C interface and the session of gui/shared"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

@@ -125,7 +125,7 @@ fn line(at: SyncState) -> String {
 pub fn counted(core: &mut BTreeMap<String, String>, gap: Option<(f64, bool)>, led: Option<f64>) {
     if let Some((ms, lagging)) = gap {
         let state = if lagging {
-            s::status_sync_lagging()
+            s::status_sync_out_of_sync()
         } else {
             s::status_sync_in_sync()
         };

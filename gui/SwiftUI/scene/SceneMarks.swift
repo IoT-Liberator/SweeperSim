@@ -3,11 +3,11 @@ import CoreGraphics
 
 /// The scale bar's length for a view.
 enum ScaleBar {
-  private static let steps: [Double] = [2, 1, 0.5, 0.25, 0.1, 0.05]
-
-  /// The longest step that takes less than 0.18 of the width, as on the other apps.
+  /// The longest step that takes less than its share of the width, the steps
+  /// and the share being every app's (data/controls.json).
   static func metres(pointsPerMetre: Double, width: Double) -> Double {
-    steps.first { $0 * pointsPerMetre < width * 0.18 } ?? steps.last!
+    let fits = width * SharedData.scaleBarShare
+    return SharedData.scaleBarMetres.first { $0 * pointsPerMetre < fits } ?? SharedData.scaleBarMetres.last!
   }
 
   static func title(_ metres: Double) -> String { String(format: "%g m", metres) }

@@ -6,14 +6,13 @@ Allwinner R16
 LED ·  
 Rust · Thumb-2
 # Commands and log lines of the firmware and the engine.
-RoboController started
 # SF Symbols.
 rotate.left
 rotate.right
 minus
 plus
 # Link names of the robot meshes, and a line of the vendor log the probe replays.
-settings.rs|The test firmware has started 
+self_test.rs|The test firmware has started 
 # The kernel file of a boot directory.
 launch.rs|Image
 # A font name of the toolkit.

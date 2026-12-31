@@ -4,10 +4,9 @@ import SceneKit
 
 extension SessionChecks {
   /// Scene files as the app reads them: optional members, a mesh named
-  /// relative to the scene, its display file, the engine's command through the
-  /// runtime library, a start pose of the app's own, the scene list with
-  /// Open Scene… remembered, and the engine's refusal shown. Needs the runtime
-  /// library, no firmware image.
+  /// relative to the scene, its display file and a drawing of it, and the
+  /// scene list with Open Scene… remembered. Needs the runtime library, no
+  /// firmware image.
   @MainActor static func checkScenes(runtime: URL) async throws {
     let fm = FileManager.default
     let directory = fm.temporaryDirectory.appendingPathComponent("scene checks \(UUID().uuidString)")
@@ -16,13 +15,7 @@ extension SessionChecks {
     let grid = "######..##..######"
     func write(_ name: String, _ text: String) throws -> URL {
       let url = directory.appendingPathComponent(name)
-      #if LOCAL_SCENE_FIXTURES
-      // The test owns a fresh directory. On a restricted external volume,
-      // Foundation cannot use its volume-wide item replacement directory.
-      try Data(text.utf8).write(to: url)
-      #else
       try text.write(to: url, atomically: true, encoding: .utf8)
-      #endif
       return url
     }
     let members = #""width":6,"height":3,"cell":0.5,"grid":"\#(grid)""#
@@ -123,7 +116,7 @@ extension SessionChecks {
       environment: ["SWEEPERSIM_SCENE": meshScene.path])
     defer { UserDefaults.standard.removePersistentDomain(forName: suite + ".empty") }
     precondition(paths(fallback) == [meshScene.path] && fallback.current?.path == meshScene.path)
-    print("SCENES_OK optional members, relative mesh, its view or a named one, engine command, placed start, list with names remembered")
+    print("SCENES_OK optional members, relative mesh, its view or a named one, list with names remembered")
   }
 
   /// A `view` that names a drawing in the robots' mesh format, here a made-up

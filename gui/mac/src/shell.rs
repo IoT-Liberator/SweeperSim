@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the menus and file panels share with the other apps: the guide's
-//! address and what a file panel that saves asks for.
+//! address, what a file panel that saves asks for and the bench's step sizes.
 use crate::abi::{answer, Write};
 use serde_json::{json, Value};
 use std::ffi::c_void;
-use sweepersim_gui_shared::{file_dialog::FileDialog, guide_url};
+use sweepersim_gui_shared::{choices, file_dialog::FileDialog, guide_url};
 
 fn saved(dialog: FileDialog) -> Value {
     let pattern = dialog.filter().map(|(_, pattern)| pattern);
@@ -13,7 +13,10 @@ fn saved(dialog: FileDialog) -> Value {
 }
 
 fn shell() -> Value {
+    let steps = choices::STEPS.iter().zip(choices::step_labels());
+    let steps = steps.map(|(ticks, title)| json!({"ticks": ticks, "title": title}));
     json!({
+        "bench_steps": steps.collect::<Vec<_>>(),
         "guide": guide_url(),
         "recording": saved(FileDialog::Recording),
         "scan": saved(FileDialog::ScanCsv),

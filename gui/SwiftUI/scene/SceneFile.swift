@@ -10,10 +10,9 @@ struct MeshView: Decodable, Sendable {
   let groups: [String: [Float]]
 }
 
-/// A scene file on the data volume, outside the application bundle: the
-/// occupancy grid, its poses, and the mesh it may name (docs/scene-format.md).
-/// The grid defines the scene frame. A mesh supplies the simulated surfaces,
-/// the display geometry and the comparison's ideal scan.
+/// A scene file: the occupancy grid, its poses, and the mesh it may name
+/// (docs/scene-format.md). The grid defines the scene frame. A mesh supplies
+/// the simulated surfaces, the display geometry and the comparison's ideal scan.
 struct SceneFile: Sendable {
   struct Room: Decodable, Identifiable, Sendable {
     let id: Int
@@ -69,7 +68,7 @@ struct SceneFile: Sendable {
   /// marker.
   var stationFile: URL? = nil
   /// Rest geometry for the scene view, read by the engine from this file.
-  var softPreview: NativeRuntime.SoftPreview? = nil
+  var softPreview: SoftPreview? = nil
   /// The mesh's drawing, where `viewFile` names one instead of a display file.
   var drawing: RobotMesh.Half? = nil
   let comparison = ReferenceScanCache()
@@ -131,7 +130,7 @@ struct SceneFile: Sendable {
       dock: pose(file.dock), dockApproach: pose(file.dockApproach),
       mesh: mesh, viewFile: viewFile, meshView: view, meshViewProblem: problem,
       stationFile: pose(file.dock).flatMap { _ in file.dockFile.map(named) },
-      softPreview: try file.soft.map { try NativeRuntime.SoftPreview(library: runtime, file: named($0)) },
+      softPreview: try file.soft.map { try SoftPreview(library: runtime, file: named($0)) },
       drawing: drawing)
   }
 }

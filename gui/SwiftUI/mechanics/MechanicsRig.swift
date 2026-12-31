@@ -47,7 +47,7 @@ import simd
     for node in body.bones.values { root.addChildNode(node) }
     guard let presentation = RigPresentation(library: library, profile: mesh.profile,
       rpm: (mesh.rpm[0], mesh.rpm[1]), body: body, pivots: manifest.pivots)
-    else { throw RobotMesh.Failure(errorDescription: L.errorModel) }
+    else { throw AppRefusal(L.errorModel) }
     self.presentation = presentation
   }
 
@@ -70,10 +70,9 @@ private final class RigFunction {
   let call: Call
 
   init?(_ url: URL) {
-    guard let handle = AppLibrary.handle(url),
-      let address = dlsym(handle, "sweepersim_native_view_rig_v1")
+    guard let call = EngineLibrary.symbol("sweepersim_native_view_rig_v1", in: url, as: Call.self)
     else { return nil }
-    call = unsafeBitCast(address, to: Call.self)
+    self.call = call
   }
 }
 

@@ -2,7 +2,7 @@
 //! The MCU Focus page and the bench's controls.
 
 use crate::draw;
-use crate::inspector::inspector_tab;
+use crate::inspector::inspector_button;
 use crate::widgets::{action, area, button, bx, combo, flex, label, pad, scroll, strs};
 use crate::window::page;
 use crate::{Shared, State};
@@ -134,7 +134,7 @@ pub(crate) fn focus_page(
         .iter()
         .map(|_| Line::new(&processor))
         .collect();
-    let more = inspector_tab(state, win, choices::inspector_page("processors"));
+    let more = inspector_button(state, win, "processors");
     more.set_label(&format!("{}  ›", s::mcu_all_registers()));
     more.add_css_class("accent");
     more.add_css_class("caption-heading");
@@ -273,9 +273,12 @@ fn bench(state: &Shared, win: &adw::ApplicationWindow) -> (gtk::Box, [gtk::Scale
     let b = bx(V, 6);
     b.append(&label(&s::bench_title(), "heading"));
     let r = bx(H, 6);
-    r.append(&combo(state, &strs(&choices::step_labels()), 3, |s, i| {
-        s.step = choices::STEPS[i as usize]
-    }));
+    r.append(&combo(
+        state,
+        &strs(&choices::step_labels()),
+        choices::STEP_AT_START as u32,
+        |s, i| s.step = choices::STEPS[i as usize],
+    ));
     r.append(&action(state, &s::cmd_step(), State::advance));
     b.append(&r);
     for (txt, key) in [

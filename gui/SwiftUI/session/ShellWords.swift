@@ -15,6 +15,12 @@ struct ShellWords: Decodable {
       if let type = UTType(filenameExtension: `extension`) { panel.allowedContentTypes = [type] }
     }
   }
+  /// A step size of the MCU bench, in 72 MHz ticks.
+  struct Step: Decodable {
+    let ticks: UInt64
+    let title: String
+  }
+  let bench_steps: [Step]
   /// The getting-started guide of this version.
   let guide: String
   let recording, scan, transfers: NewFile

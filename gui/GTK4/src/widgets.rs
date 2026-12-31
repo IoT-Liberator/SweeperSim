@@ -3,13 +3,16 @@
 
 use crate::{Shared, State};
 use gtk::gdk;
+use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use sweepersim_gui_shared::robot_model::Preset;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{consoles, Session};
 
@@ -233,7 +236,7 @@ pub(crate) fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
                 gdk::Key::Down => cam.orbit(0., -12.),
                 gdk::Key::plus | gdk::Key::equal => cam.scale(1.25),
                 gdk::Key::minus => cam.scale(0.8),
-                gdk::Key::Home => cam.preset(0),
+                gdk::Key::Home => cam.preset(Preset::Fit),
                 _ => return glib::Propagation::Proceed,
             }
             glib::Propagation::Stop
@@ -464,4 +467,33 @@ pub(crate) fn horizontal(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
         .vscrollbar_policy(gtk::PolicyType::Never)
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .build()
+}
+
+/// Takes what a launcher of the desktop answers: a failure is said in the
+/// window, the reader's own dismissal is not one.
+pub(crate) fn told(state: &Shared) -> impl FnOnce(Result<(), glib::Error>) + 'static {
+    let state = state.clone();
+    move |launched| {
+        if let Err(why) = launched {
+            if !why.matches(gtk::DialogError::Dismissed) {
+                state.borrow_mut().host.problem = why.message().to_string();
+            }
+        }
+    }
+}
+
+/// Open the file `file` finds with the program the desktop has for it.
+pub(crate) fn open_file(state: &Shared, window: Option<gtk::Window>, file: fn() -> PathBuf) {
+    let state = state.clone();
+    off_thread(
+        move || sweepersim_gui_shared::present(file()),
+        move |found| match found {
+            Ok(file) => gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(
+                window.as_ref(),
+                gio::Cancellable::NONE,
+                told(&state),
+            ),
+            Err(why) => state.borrow_mut().host.problem = why,
+        },
+    );
 }

@@ -12,13 +12,13 @@ serde_json = "1"
 serde = {version = "1", features = ["derive"]}
 glam = "0.30"
 roxmltree = "0.14"
-png = "0.17"
 crc32fast = "1"
 sweepersim-engine = { path = "../../crates/engine" }
 sweepersim-robot-catalog = { path = "../../crates/robot-catalog" }
 
 # Built beside the tests, which run them.
 [dev-dependencies]
+png = "0.17"
 minimal-universal = { path = "../../examples/minimal-universal" }
 s50-ap-registers = { path = "../../crates/engine/tests/registers/ap" }
 s50-mcu-registers = { path = "../../crates/engine/tests/registers/mcu" }

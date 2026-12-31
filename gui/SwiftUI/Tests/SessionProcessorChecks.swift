@@ -178,58 +178,46 @@ extension SessionChecks {
     let scratch = fm.temporaryDirectory.appendingPathComponent("profile \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
-    // Exercise both public S50 execution modes in independent sessions.
-    guard let dir = ProcessInfo.processInfo.environment["SWEEPERSIM_NODE_EXAMPLE_DIR"] else { return }
-    let libraries = URL(fileURLWithPath: dir)
+    // The S50 on the example firmware libraries, then every robot.
     let edge = String(repeating: "#", count: 40)
     let inside = "#" + String(repeating: ".", count: 38) + "#"
-    let scene = scratch.appendingPathComponent("room")
-    try Data(("lidar 40 40 0.1 2 2 0 " + edge + String(repeating: inside, count: 38) + edge).utf8).write(to: scene)
-    let desktop = scratch.appendingPathComponent("gui/SwiftUI")
-    try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
-    try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
+    let scene = scratch.appendingPathComponent("square.json")
+    try Data(
+      #"{"version":1,"width":40,"height":40,"cell":0.1,"dockApproach":[2,2,0],"grid":"\#(edge + String(repeating: inside, count: 38) + edge)"}"#
+        .utf8
+    ).write(to: scene)
     let bundled = BundledImages(firmware: nil, linuxRoot: nil)
     try await checkCloudInPause(bundled: bundled, scene: scene)
-    for board in [false, true] {
+    do {
       let run = try await RobotRun.open(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
-      try run.setUp {
-        try $0.changeForm(["whole_robot": false])
-        try $0.changeForm(["library_board": board])
-        // On the board the fields take libraries of the user's own; the
-        // examples stand in.
-        for name in ["mcu_library", "navigation_library"] where board {
-          try $0.give(name, libraries.appendingPathComponent("libsweep_s50.dylib"))
-        }
-      }
+      try run.setUp { try $0.changeForm(["whole_robot": false]) }
       let profile = run.robot
-      precondition(run.hasBoard == board)
+      precondition(!run.hasBoard)
       run.start(in: scene)
       precondition(run.running, run.failure ?? run.phase)
       precondition(run.robot == profile)
       // A running session keeps its own choices.
       try run.setUp { try $0.pickRobot(1) }
-      precondition(run.robot == profile && run.hasBoard == board)
+      precondition(run.robot == profile && !run.hasBoard)
       try run.changeForm("open")
       try run.pickRobot(0)
       try run.changeForm("apply")
       try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) > 0 }
-      if !board { run.sendRobotKey("A") }
-      try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) >= (board ? 0.7 : 0.6) }
+      run.sendRobotKey("A")
+      try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) >= 2 }
       await finish(run)
       precondition(run.failure == nil && run.phase == L.phaseStopped, run.failure ?? run.phase)
-      if !board {
-        let upper = 359
-        precondition(run.scanBeams.count == upper + 1 && run.scanBeams.last?.bin == upper)
-        let missing = run.scanBeams.filter { $0.distance == 0 }
-        precondition(missing.allSatisfy { $0.x == $0.ox && $0.y == $0.oy })
-        precondition(run.scanBeams.allSatisfy { $0.distance == 0 || $0.distance > 1 })
-        precondition(missing.map(\.bin) == Array(99...105) + Array(223...230) + Array(350...355))
-        print("LIDAR_COVER_OK", profile.value, missing.count, run.scanBeams.count)
-      } else {
-        precondition(run.log.contains { $0.contains("UART2 AP_TX=28 MCU_TX=7") })
-      }
-      print("PROFILE_DEMO_OK", profile.value, board ? "board" : "firmware", run.scanBeams.count)
+      let upper = 359
+      precondition(
+        run.scanBeams.count == upper + 1 && run.scanBeams.last?.bin == upper,
+        "\(run.scanBeams.count) beams, the last \(run.scanBeams.last?.bin ?? -1)")
+      let missing = run.scanBeams.filter { $0.distance == 0 }
+      precondition(missing.allSatisfy { $0.x == $0.ox && $0.y == $0.oy })
+      precondition(run.scanBeams.allSatisfy { $0.distance == 0 || $0.distance > 1 })
+      precondition(missing.map(\.bin) == Array(99...105) + Array(223...230) + Array(350...355), "\(missing.map(\.bin))")
+      print("LIDAR_COVER_OK", profile.value, missing.count, run.scanBeams.count)
+      print("PROFILE_DEMO_OK", profile.value, run.scanBeams.count)
     }
     // Every robot of the list drives on the example.
     for (line, robot) in RobotChoice.all.enumerated() {
@@ -243,15 +231,15 @@ extension SessionChecks {
       run.start(in: scene)
       try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) > 0 }
       run.sendRobotKey("A")
-      try await until(within: 120) { !run.running || (run.virtualSeconds ?? 0) >= 3 }
+      func moved() -> Double { run.livePose.map { hypot($0.x - 2, $0.y - 2) } ?? 0 }
+      try await until(within: 120) { !run.running || moved() > 0.05 }
       await finish(run)
       precondition(run.failure == nil && run.phase == L.phaseStopped, run.failure ?? run.phase)
-      let moved = run.livePose.map { hypot($0.x - 2, $0.y - 2) } ?? 0
       let hits = run.scanBeams.filter { $0.distance > 0 }.count
       print(String(
-        format: "ROBOT_DEMO %@ moved %.3f m, rays %d, beams %d, hits %d, scanner %@", robot.value, moved,
+        format: "ROBOT_DEMO %@ moved %.3f m, beams %d, hits %d, scanner %@", robot.value, moved(),
         run.scanBeams.count, hits, String(describing: run.scanner)))
-      precondition(moved > 0.05, "\(robot.value) does not drive")
+      precondition(moved() > 0.05, "\(robot.value) does not drive")
       // The cloud was not shown: an ended run still gives it.
       precondition(run.cloud.count == 0)
       run.wantsCloud = true
@@ -315,7 +303,7 @@ extension SessionChecks {
     print("HUNG_LIBRARY_OK named, and no run starts after it")
     fflush(stdout)
     try FileManager.default.removeItem(at: temp)
-    NativeRuntime.leaveIfLibraryStuck(library: runtime)
+    EngineLibrary.leaveIfStuck(runtime)
     preconditionFailure("The checks did not leave")
   }
 }

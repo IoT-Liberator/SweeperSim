@@ -8,6 +8,7 @@ use naui_winui3::Microsoft::UI::Xaml::UIElement;
 use naui_winui3::Microsoft::UI::Xaml::Visibility;
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::drawing;
+use sweepersim_gui_shared::scene_view::MAP_BESIDE_SCENE;
 use sweepersim_gui_shared::strings as s;
 use windows_core::Result;
 use windows_core::HSTRING;
@@ -22,7 +23,7 @@ impl Screen {
         let view = self.scene_view;
         let size = (surface.ActualWidth()?, surface.ActualHeight()?);
         let card = drawing::inset(&self.sim, view, size.0, size.1)
-            .filter(|_| sim && self.sim.parts.map_mode(view.map) == 0 && !open);
+            .filter(|_| sim && self.sim.parts.map_mode(view.map) == MAP_BESIDE_SCENE && !open);
         if let Some((left, top, width, _)) = card {
             for (name, from_end) in [("CompareOpen", 60.), ("CollapseMap", 32.)] {
                 get::<FrameworkElement>(&self.root, name)?.SetMargin(Thickness {

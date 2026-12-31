@@ -100,7 +100,7 @@ impl Session {
         if linux {
             &self.consoles.linux
         } else {
-            &self.consoles.stm
+            &self.consoles.mcu
         }
     }
 }

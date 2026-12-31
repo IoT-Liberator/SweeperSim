@@ -15,7 +15,7 @@ struct McuAsk: Encodable {
   var running = false
   var lidar = false, bench = false, emulated = false, motor = false, has_board = false
   var board = [String: String]()
-  var core, chip, linux_chip, file, line: String?
+  var core, chip, linux_chip, file: String?
   var ticks_per_turn, sample_hz, bumper_trigger: Double?
   /// The diagram's size, for its texts to be fitted to.
   var width = 0.0, height = 0.0
@@ -112,7 +112,8 @@ extension RobotRun {
     (ask.motor, ask.has_board, ask.board) = (motorController, hasBoard, board)
     (ask.core, ask.chip, ask.linux_chip) = (robot.motion?.core, robot.motion?.chip, robot.linux?.chip)
     if part == .card { ask.file = mcuFile }
-    if part == .detail { ask.line = mcuLog.last }
+    // The detail shows the console's last line.
+    if part == .detail { _ = mcuLogRevision }
     if part == .diagram, let robot = try? geometry.get() {
       ask.ticks_per_turn = robot.wheels[0].ticksPerRev
       ask.sample_hz = robot.wheels[0].sampleHz

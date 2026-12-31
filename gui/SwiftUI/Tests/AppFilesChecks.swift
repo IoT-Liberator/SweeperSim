@@ -53,7 +53,7 @@ extension SessionChecks {
     try await checkGoneScenes(in: folder)
     if let runtime {
       try await checkLastSession(in: folder)
-      let words = FinishedRows(runtime)!.shell()!
+      let words = LibraryWords(runtime)!.shell()!
       let version = try String(contentsOfFile: "VERSION", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
       precondition(words.guide.hasSuffix("/blob/v\(version)/docs/getting-started.md"), words.guide)
       precondition(words.recording.extension == "tlm" && words.recording.name.hasPrefix("recording-"))

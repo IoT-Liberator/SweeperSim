@@ -10,5 +10,7 @@
   "model_zoom_max": 10,
   "map_modes": ["scene_and_slam", "title", "registered", "reference_slam"],
   "scope_ranges_m": [1, 2, 4, 8],
-  "scope_range_m": 4
+  "scope_range_m": 4,
+  "scale_bar_m": [2, 1, 0.5, 0.25, 0.1, 0.05],
+  "scale_bar_share": 0.18
 }

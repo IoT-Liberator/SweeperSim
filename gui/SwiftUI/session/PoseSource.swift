@@ -88,7 +88,7 @@ final class PoseSource: @unchecked Sendable {
     var x, y, yaw, z, roll, pitch: Double
     /// Where the scanner's beams are cast, from the snapshot.
     var lensZ: Double?
-    /// From the engine's snapshot, not from POSE samples.
+    /// From the engine's snapshot, not from the poses polled.
     var live: Bool
     var head: Head?
     var truth: BrushTruth?
@@ -150,7 +150,7 @@ final class PoseSource: @unchecked Sendable {
     lock.unlock()
   }
 
-  /// The latest POSE sample, or nil with no run. A new scene starts afresh.
+  /// The last pose polled, or nil with no run. A new scene starts afresh.
   func push(_ pose: [Double]?, scene name: String, at now: Double = CACurrentMediaTime()) {
     lock.lock()
     defer { lock.unlock() }

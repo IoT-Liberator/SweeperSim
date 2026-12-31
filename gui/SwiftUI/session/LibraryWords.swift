@@ -4,7 +4,7 @@ import Foundation
 /// The two answers of the app's library that need no run (gui/mac/words.h): the
 /// labels of every robot's sensor drawing, and what the menus and file panels
 /// share with the other apps.
-struct FinishedRows: @unchecked Sendable {
+struct LibraryWords: @unchecked Sendable {
   typealias Output = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
   private typealias Robots = @convention(c) (
     UnsafePointer<CChar>, UnsafePointer<CChar>, Output, UnsafeMutableRawPointer
@@ -15,12 +15,11 @@ struct FinishedRows: @unchecked Sendable {
   private let shellCall: Shell
 
   /// The app's own; nil for checks, which name theirs.
-  static let bundled = RobotCatalog.library.flatMap(FinishedRows.init)
+  static let bundled = RobotCatalog.library.flatMap(LibraryWords.init)
 
   init?(_ library: URL) {
-    guard let handle = AppLibrary.handle(library) else { return nil }
     func symbol<T>(_ name: String, as: T.Type) -> T? {
-      dlsym(handle, "sweepersim_words_\(name)_v1").map { unsafeBitCast($0, to: T.self) }
+      EngineLibrary.symbol("sweepersim_words_\(name)_v1", in: library)
     }
     guard let robots = symbol("robots", as: Robots.self), let shell = symbol("shell", as: Shell.self)
     else { return nil }

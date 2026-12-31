@@ -41,14 +41,14 @@ struct PhysicsV1: Sendable, Equatable {
   private var missed: UInt64 = 0
   /// Rows of the run other than samples that were lost, told beside them.
   private(set) var eventsLost: UInt64 = 0
-  private(set) var shared: NativeView?
+  private(set) var shared: PhysicsView?
   var count: Int { Int(shared?.summary.count ?? 0) }
   var dropped: UInt64 { (shared?.summary.dropped ?? 0) + missed }
   var oldest: PhysicsV1? { shared?.oldest }
   var latest: PhysicsV1? { shared?.latest }
 
   /// The view of the run that is now shown.
-  func show(_ view: NativeView?) {
+  func show(_ view: PhysicsView?) {
     clear()
     shared = view
   }

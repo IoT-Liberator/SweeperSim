@@ -60,13 +60,14 @@ private struct AppCalls: Sendable {
   let view: Pointer, watch: Pointer, truth: Truth, watchFree: Free, job: Job, finish: Finish, free: Free
 
   init(library: URL) throws {
-    guard let handle = AppLibrary.handle(library) else {
+    guard EngineLibrary.handle(library) != nil else {
       let detail = dlerror().map { String(cString: $0) } ?? library.path
       throw AppRefusal(L.errorLibrary(detail: detail))
     }
     func symbol<T>(_ name: String, _: T.Type) throws -> T {
-      guard let address = dlsym(handle, name) else { throw AppRefusal(L.errorLibrary(detail: name)) }
-      return unsafeBitCast(address, to: T.self)
+      guard let function = EngineLibrary.symbol(name, in: library, as: T.self)
+      else { throw AppRefusal(L.errorLibrary(detail: name)) }
+      return function
     }
     open = try symbol("sweepersim_app_open_v1", Open.self)
     poll = try symbol("sweepersim_app_poll_v1", Poll.self)

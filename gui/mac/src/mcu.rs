@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The MCU's screens: the card, the chosen peripheral, the newest transfers,
 //! the wiring diagram and the two lists of registers.
-use crate::{column::live_row, taken::Taken};
+use crate::taken::Taken;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
     collections::BTreeMap,
     ffi::{c_char, c_void, CString},
 };
+use sweepersim_engine::host::LiveRow;
 use sweepersim_gui_shared::{
     board::Board,
     channels::{data, Row},
@@ -20,7 +21,8 @@ use sweepersim_gui_shared::{
 /// The app's measure of a text.
 pub type Width = unsafe extern "C" fn(*mut c_void, *const c_char, f64, u32) -> f64;
 
-/// What the window knows of the run and the robot beside what the run told.
+/// What the window asks, and what it knows of the robot before there is a run
+/// to word it from.
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Ask {
@@ -46,8 +48,6 @@ pub struct Ask {
     pub linux_chip: Option<String>,
     /// The name of the MCU firmware's file.
     pub file: Option<String>,
-    /// The last line of the MCU's console.
-    pub line: Option<String>,
     pub ticks_per_turn: Option<f64>,
     pub sample_hz: Option<f64>,
     pub bumper_trigger: Option<f64>,
@@ -161,18 +161,10 @@ fn laid_out(
     (chip, each)
 }
 
-pub fn worded(part: Part, ask: &Ask, taken: &Taken, frame: Option<Frame>) -> Result<Value, String> {
-    let board: Board = ask.board.clone().into_iter().collect();
-    // The parts that show the run's values as it goes: not the transfers or the
-    // registers, and the MCU alone has its own row.
-    let sensed = matches!(part, Part::Card | Part::Detail | Part::Diagram);
-    let live = taken.live.as_ref();
-    let live = live.filter(|_| sensed && taken.running && !taken.bench);
-    let mcu = taken.mcu.as_ref().filter(|_| ask.bench);
-    let counted = matches!(part, Part::Card | Part::Detail | Part::Diagram);
-    let registers = taken.registers.iter().filter(|_| ask.bench);
-    let view = Mcu {
-        board: &board,
+/// The MCU of the chosen robot while there is no run: nothing is told yet.
+fn before_a_run<'a>(ask: &'a Ask, board: &'a Board) -> Mcu<'a> {
+    Mcu {
+        board,
         core: ask.core.as_deref(),
         lidar: ask.lidar,
         bench: ask.bench,
@@ -180,20 +172,33 @@ pub fn worded(part: Part, ask: &Ask, taken: &Taken, frame: Option<Frame>) -> Res
         motor: ask.motor,
         mcu_run: ask.has_board,
         linux_run: ask.has_board && !ask.bench,
-        file: ask.file.clone().filter(|_| part == Part::Card),
-        live: live_row(live, mcu),
-        row: mcu.copied(),
-        registers: registers.map(|(name, &x)| (name.as_str(), x)).collect(),
-        counts: if counted {
-            taken.counts
-        } else {
-            Default::default()
-        },
-        traced: part != Part::Latest && (ask.running || taken.counts.iter().any(|&n| n > 0)),
-        gaps: taken.gaps,
-        key_event: taken.key_event.filter(|_| counted),
-        lamp: taken.lamp.filter(|_| counted),
-        line: ask.line.clone().filter(|_| part == Part::Detail),
+        file: ask.file.clone(),
+        live: LiveRow::default(),
+        row: None,
+        registers: Vec::new(),
+        counts: Default::default(),
+        // A run that is starting counts from nothing.
+        traced: ask.running,
+        gaps: false,
+        key_event: None,
+        lamp: None,
+        line: None,
+    }
+}
+
+pub fn worded(part: Part, ask: &Ask, taken: &Taken, frame: Option<Frame>) -> Result<Value, String> {
+    let board: Board = ask.board.clone().into_iter().collect();
+    let view = match taken.session {
+        Some(run) => {
+            let mut view = run.mcu_view();
+            // A whole robot's figures go when its run ends; the MCU alone
+            // keeps its last.
+            if !taken.running && !taken.bench {
+                view.live = LiveRow::default();
+            }
+            view
+        }
+        None => before_a_run(ask, &board),
     };
     let chosen = || ask.row().ok_or_else(|| format!("no row {}", ask.selection));
     Ok(match part {

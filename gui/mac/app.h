@@ -35,7 +35,8 @@ typedef struct sweepersim_job sweepersim_job;
    without it; "robot": what --robot named; "flash" and "boot": the images a
    build of one's own brings. The folders of the first successful call hold for
    the process. On success *app is the handle
-   and `refusal` gets no bytes; else *app is NULL. */
+   and `refusal` gets no bytes; else *app is NULL.
+   It reads the robots and what was remembered: call it off the main thread. */
 int32_t sweepersim_app_open_v1(const char *config_json, sweepersim_app **app,
     sweepersim_write refusal, void *user);
 
@@ -108,9 +109,11 @@ void sweepersim_app_poll_v1(sweepersim_app *, sweepersim_app_state *state);
                 "linux_library", "map_saving", "whole", "mcu", "nav",
                 "record", "power"}}   each may be left out; ends what goes on
                                       first. Why a session cannot start comes
-                                      later, in "said"
-     "play"     run or pause; "stop"; "again" start over; "close" end all, and
-                poll until SWEEPERSIM_APP_CLOSED before the handle is freed
+                                      later, in "said". For checks, which name
+                                      their own files; the app sends "run"
+     "play"     run or pause; "stop"; "again" start over; "close" end all and
+                write what is remembered; poll until SWEEPERSIM_APP_CLOSED
+                before the handle is freed
      {"step": ticks}
      {"speed": place in the speed list of data/controls.json, from 0}
      {"key": "start"|"dock"|"spot"}

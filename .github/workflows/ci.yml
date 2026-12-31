@@ -84,7 +84,9 @@ jobs:
           cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
           cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
       - name: Portable desktop checks
-        run: cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
+        run: |
+          cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
+          cargo test --release --locked --manifest-path gui/shared/Cargo.toml
       - name: Telemetry and scene tools
         if: runner.os != 'Windows'
         run: |

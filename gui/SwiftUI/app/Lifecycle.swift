@@ -25,6 +25,8 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let run, run.running else {
+      // What is remembered is written before the process ends.
+      run?.tell("close")
       Self.leaveIfLibraryStuck()
       return .terminateNow
     }
@@ -38,6 +40,6 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 
   private static func leaveIfLibraryStuck() {
     guard let library = RobotCatalog.library else { return }
-    NativeRuntime.leaveIfLibraryStuck(library: library)
+    EngineLibrary.leaveIfStuck(library)
   }
 }

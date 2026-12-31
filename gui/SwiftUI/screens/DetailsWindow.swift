@@ -8,6 +8,8 @@ struct DetailsWindow: View {
   @ObservedObject var ui: RobotUI
   /// Where the joints' history stands; the end follows the run.
   @State private var position = 1.0
+  /// The tick the slider was put on, which stays while the history grows.
+  @State private var tick = UInt64.max
   @State private var text = ""
 
   static func title(_ page: String) -> String {
@@ -38,7 +40,15 @@ struct DetailsWindow: View {
     }
     .padding(16)
     .frame(minWidth: 440, minHeight: 420)
-    .task(id: "\(ui.detailsPage) \(position)") {
+    .onChange(of: position) {
+      let history = ui.run.physics
+      tick = .max
+      if position < 1, let first = history.oldest?.ticks, let last = history.latest?.ticks {
+        tick = first + UInt64(Double(last - min(first, last)) * position)
+      }
+    }
+    .onChange(of: ui.run.robotReadings) { position = 1 }
+    .task(id: "\(ui.detailsPage) \(tick)") {
       while !Task.isCancelled {
         let next = report()
         if next != text { text = next }
@@ -51,14 +61,9 @@ struct DetailsWindow: View {
 
   private func report() -> String {
     let run = ui.run
-    let history = run.physics
     var ask = PageAsk(name: ui.detailsPage, run: run.shownRun, lidar: run.hasLidar)
     switch ui.detailsPage {
     case "chassis":
-      var tick = UInt64.max
-      if position < 1, let first = history.oldest?.ticks, let last = history.latest?.ticks {
-        tick = first + UInt64(Double(last - min(first, last)) * position)
-      }
       ask.tick = tick
     case "motors", "imu": break
     case "sensors":

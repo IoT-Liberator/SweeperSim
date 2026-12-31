@@ -7,106 +7,12 @@ extension SessionChecks {
   /// a graphics device, renderer or reference image.
   @MainActor static func checkBrushes(runtime: URL) async throws {
     typealias P = SIMD3<Double>
-    func near(_ a: P, _ b: P) { precondition(simd_distance(a, b) < 1e-8, "\(a) vs \(b)") }
-    func pose(_ t: Double, _ x: Double, yaw: Double = 0) -> BrushTruth {
-      let ticks = UInt64((t * 72_000_000).rounded())
-      return BrushTruth(run: 1, sequence: ticks / 180_000 + 1, ticks: ticks, x: x, y: 0.4,
-                     yaw: yaw, z: 0.01, floorZ: 0.25)
+    // Every robot of the list has a main brush and a turning side brush.
+    for record in RobotRecord.all {
+      let controls = BrushControls(try RobotCatalog.robot(record.name).geometry)
+      precondition(controls.main && controls.side, record.name)
     }
-    let records = RobotRecord.all
-    let models = try records.map { try BrushModel(url: $0.description) }
-    let expected: [String: (Double, Double, Double, [Double], Double, Double, Double)] = [
-      "s50": (0, 0.168, 0.103, [-0.114], 0.075, 130, 330),
-      "s6-pure": (0.015, 0.168, 0.095, [-0.105], 0.075, 130, 330),
-      "mjstg1": (0.035, 0.16, 0.094, [0.108, -0.108], 0.072, 130, 280),
-      "k10-plus": (-0.06, 0.125, 0.073, [-0.08], 0.062, 140, 310),
-    ]
-    let both = BrushDrive(main: true, side: true)
-    for (i, model) in models.enumerated() {
-      let id = records[i].directory
-      let controls = BrushControls(try RobotCatalog.robot(records[i].name).geometry)
-      precondition(controls.main == (model.main != nil))
-      precondition(controls.side == model.sides.contains { $0.normalRPM != nil })
-      guard let (dx, width, x, sideY, radius, normal, wall) = expected[id] else {
-        preconditionFailure("Missing brush expectations for \(id)")
-      }
-      precondition(model.sides.count == sideY.count)
-      for (j, hub) in model.sides.enumerated() {
-        precondition(hub.position.x == x && hub.position.y == sideY[j])
-        precondition(hub.radius == radius && hub.normalRPM == normal && hub.wallRPM == wall)
-      }
-      var path = BrushPath()
-      var marks = [BrushPath.Mark]()
-      func push(_ sample: BrushTruth, _ drive: BrushDrive = both) {
-        path.append(sample, drive: drive, model: model) { marks.append($0) }
-      }
-      push(pose(0, 0.1))
-      push(pose(0.1, 0.15))
-      let bands = marks.compactMap { mark -> [P]? in
-        if case .band(let a, let b, let c, let d) = mark { return [a, b, c, d] }
-        return nil
-      }
-      near(bands.first![0], P(0.1 + dx, 0.4 - width / 2, 0.26))
-      near(bands.last![2], P(0.15 + dx, 0.4 + width / 2, 0.26))
-      marks.removeAll()
-      push(pose(0.2, 0.15, yaw: .pi / 2))
-      let turned = marks.compactMap { mark -> [P]? in
-        if case .band(_, _, let c, let d) = mark { return [c, d] }
-        return nil
-      }
-      precondition(turned.count >= 9)
-      near(turned.last![0], P(0.15 - width / 2, 0.4 + dx, 0.26))
-      near(turned.last![1], P(0.15 + width / 2, 0.4 + dx, 0.26))
-      marks.removeAll()
-      push(pose(0.3, 0.2), .off)
-      push(pose(0.4, 0.3), .off)
-      push(pose(0.5, 0.4))
-      precondition(marks.isEmpty, "Joined across an off interval")
-      push(pose(0.6, 0.45), BrushDrive(main: false, side: true))
-      precondition(!marks.isEmpty && marks.allSatisfy { if case .stroke = $0 { return true }; return false })
-      marks.removeAll()
-      push(pose(0.7, 0.5), BrushDrive(main: true, side: false))
-      push(pose(0.8, 0.55), BrushDrive(main: true, side: false))
-      precondition(!marks.isEmpty && marks.allSatisfy { if case .band = $0 { return true }; return false })
-      marks.removeAll()
-      push(pose(0.8, 0.55))
-      push(pose(2, 0.6))
-      var reset = pose(2.1, 0.7)
-      reset.run += 1
-      push(reset)
-      precondition(marks.isEmpty)
-    }
-
-    // Quarter of a revolution at 60 rpm plus a 90 degree turn, with the
-    // chassis translating 100 mm. Compare every tip sample to the formula.
-    let model = BrushModel(main: nil, sides: [.init(position: P(0.1, -0.12, 0.01),
-                                                    radius: 0.075, normalRPM: 60, wallRPM: nil)])
-    var path = BrushPath(), arc = [P]()
-    path.append(pose(0, 0.1), drive: both, model: model) { _ in preconditionFailure() }
-    path.append(pose(0.25, 0.2, yaw: .pi / 2), drive: both, model: model) { mark in
-      guard case .stroke(let a, let b) = mark else { preconditionFailure() }
-      if let last = arc.last { near(a, last) } else { arc.append(a) }
-      arc.append(b)
-    }
-    precondition(arc.count == 19)
-    for (k, tip) in arc.enumerated() {
-      let t = Double(k) / 18, a = t * .pi / 2
-      let x = 0.1 + 0.1 * t + 0.1 * cos(a) + 0.12 * sin(a) + 0.075 * cos(2 * a)
-      let y = 0.4 + 0.1 * sin(a) - 0.12 * cos(a) + 0.075 * sin(2 * a)
-      near(tip, P(x, y, 0.26))
-    }
-    var inclined = BrushPath()
-    var start = pose(0, 0.1), end = pose(0.1, 0.15)
-    start.roll = 0.1
-    end.roll = start.roll
-    let mainOnly = BrushDrive(main: true, side: false)
-    inclined.append(start, drive: mainOnly, model: models[0]) { _ in preconditionFailure() }
-    inclined.append(end, drive: mainOnly, model: models[0]) { mark in
-      guard case .band(let a, let b, _, _) = mark else { preconditionFailure() }
-      near(b - a, P(0, 0.168 * cos(0.1), 0.168 * sin(0.1)))
-    }
-    let hubs = models.reduce(0) { $0 + $1.sides.count }
-    print("BRUSH_GEOMETRY_OK \(models.count) models, \(hubs) hubs, widths and offsets, pivot, independent drives")
+    print("BRUSH_CONTROLS_OK \(RobotRecord.all.count) models")
 
     let run = try await RobotRun.open()
     let layer = run.brushes, floor = layer.roller

@@ -56,6 +56,17 @@ final class RobotRun {
     guard let file = robot.file else { return }
     await Task.detached { _ = try? RobotCatalog.reread(file) }.value
   }
+  /// Read the description of the user's own at `path`, off the thread that
+  /// draws: for the window's figures and for the library's form, which would
+  /// otherwise read it when it is chosen. Why it cannot be read, else nil.
+  func readDescription(_ path: String) async -> String? {
+    let job = handle.job(["read_robot": path])
+    return await Task.detached { () -> String? in
+      _ = try? RobotCatalog.reread(path)
+      if case .failure(let why) = job?.result() { return why.localizedDescription }
+      return nil
+    }.value
+  }
   /// Take the choices the session screen has applied. A running session keeps
   /// its own.
   func takeChoice() {

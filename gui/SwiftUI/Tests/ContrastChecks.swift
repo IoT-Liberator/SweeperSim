@@ -2,6 +2,22 @@
 import SwiftUI
 import simd
 
+extension SceneBackdrop {
+  /// The light surfaces of the default scene mesh that the layers lie on, from its
+  /// display file (floors, tiles, pale planks, wall faces), 0x9a9181 darkest.
+  /// The dark planks (0x92683f to 0xa27c57) are not among them: no single
+  /// amber is 3:1 to a brown of its own hue and to cream.
+  static let meshSurfaces = [
+    0x9a9181, 0xd1c4af, 0xacaaa1, 0xe8e5da, 0xb9b6b0, 0xa4a29b, 0xcac7bd, 0xaba197, 0xe7dacc,
+    0xa79b90, 0xe1d2c3, 0xaa9e90, 0xe5d6c3, 0xc1beb6, 0xdedbd2, 0xfaf6ee, 0xd19c68, 0xdba978,
+    0xc68e58, 0xd2a173, 0xcd9562, 0xb69b7e,
+  ]
+  /// What the layers lie on in this backdrop.
+  var surfaces: [Int] {
+    mesh ? Self.meshSurfaces : theme.rooms + [theme.defaultRoom, theme.background, theme.void]
+  }
+}
+
 extension SessionChecks {
   private static func luminance(_ rgb: Int) -> Double {
     func linear(_ v: Int) -> Double {
@@ -91,7 +107,7 @@ extension SessionChecks {
       let kind = scheme == .dark ? "dark" : "light"
       require("panes \(kind) map", palette.believed, panes)
       if scheme == .light { require("panes light trail", t.trail, panes) }
-      else { report.append(String(format: "panes dark trail (as it was) %.2f", lowest(t.trail, over: panes))) }
+      else { report.append(String(format: "panes dark trail (not required) %.2f", lowest(t.trail, over: panes))) }
     }
     // The robot's rooms: the walls, the path and the trail on every tint, the
     // numbers on their plates, and the tints over a house and in the scene.

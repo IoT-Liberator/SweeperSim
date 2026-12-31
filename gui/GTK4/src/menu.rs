@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main menu, the window's actions and their shortcuts.
 
-use crate::controls::{choose, settings};
 use crate::dock::Analyzer;
-use crate::inspector::inspector_action;
+use crate::inspector::show_inspector;
 use crate::scenes::Scenes;
-use crate::widgets::off_thread;
+use crate::setup::{choose, settings};
+use crate::widgets::{off_thread, open_file, told};
 use crate::{Shared, State};
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -15,6 +15,7 @@ use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::parts::PanelKey;
 use sweepersim_gui_shared::parts::{self, Item, Removable};
 use sweepersim_gui_shared::robot_model;
+use sweepersim_gui_shared::robot_model::Preset;
 use sweepersim_gui_shared::shortcuts::{self, Command};
 use sweepersim_gui_shared::strings as s;
 
@@ -38,7 +39,7 @@ pub fn menu(
     zoom_actions(&actions, st, pages);
     analyzer_action(&actions, analyzer);
     export_actions(&actions, st);
-    app_actions(&actions, &main);
+    app_actions(&actions, st, &main);
     (main, parts)
 }
 
@@ -199,7 +200,7 @@ fn zoom_actions(actions: &Actions, st: &Shared, pages: &adw::ViewStack) {
             "zoom-fit",
             Command::ZoomFit,
             |s| s.view.reset(),
-            |s| s.camera.preset(0),
+            |s| s.camera.preset(Preset::Fit),
         ),
     ];
     for (name, command, scene, model) in zooms {
@@ -265,10 +266,7 @@ fn session_actions(
             if let Some(w) = w.upgrade() {
                 let state = s.clone();
                 choose(&w, &s::open_panel_title(), FileDialog::Scene, move |path| {
-                    let mut s = state.borrow_mut();
-                    let mut cfg = s.host.settings.clone();
-                    cfg.scene = path;
-                    s.restart(cfg);
+                    state.borrow_mut().open_scene(path);
                 });
             }
         }),
@@ -287,11 +285,15 @@ fn session_actions(
     // Checked while the column is there.
     win.add_action(&gio::PropertyAction::new("sidebar", side, "show-sidebar"));
     set_keys(actions.app, "win.sidebar", Command::RobotColumn);
-    let inspector = inspector_action(st, win);
+    let (s, w) = (st.clone(), win.downgrade());
     actions.add(
         "inspect",
         Some(Command::Inspector),
-        Box::new(move || inspector.emit_clicked()),
+        Box::new(move || {
+            if let Some(w) = w.upgrade() {
+                show_inspector(&s, &w, "motors");
+            }
+        }),
     );
     let s = st.clone();
     let w = win.downgrade();
@@ -321,11 +323,7 @@ fn session_actions(
     actions.add(
         "restart",
         Some(Command::Reset),
-        Box::new(move || {
-            let mut s = s.borrow_mut();
-            let opt = s.host.settings.clone();
-            s.restart(opt)
-        }),
+        Box::new(move || s.borrow_mut().again()),
     );
     let s = st.clone();
     actions.add(
@@ -434,31 +432,30 @@ fn export_actions(actions: &Actions, st: &Shared) {
 }
 
 /// The recording viewer, appearance, about, quit, the menu and its shortcuts.
-fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
+fn app_actions(actions: &Actions, st: &Shared, main: &gtk::MenuButton) {
     let win = actions.win;
-    let w = win.downgrade();
+    let (w, state) = (win.downgrade(), st.clone());
     actions.add(
         "viewer",
         None,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
-                let uri = gio::File::for_path(sweepersim_gui_shared::viewer()).uri();
-                gtk::UriLauncher::new(&uri).launch(Some(&w), gio::Cancellable::NONE, |_| {});
+                open_file(&state, Some(w.upcast()), sweepersim_gui_shared::viewer);
             }
         }),
     );
-    let w = win.downgrade();
+    let (w, state) = (win.downgrade(), st.clone());
     actions.add(
         "guide",
         None,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 let uri = sweepersim_gui_shared::guide_url();
-                gtk::UriLauncher::new(&uri).launch(Some(&w), gio::Cancellable::NONE, |_| {});
+                gtk::UriLauncher::new(&uri).launch(Some(&w), gio::Cancellable::NONE, told(&state));
             }
         }),
     );
-    let w = win.downgrade();
+    let (w, state) = (win.downgrade(), st.clone());
     actions.add(
         "about",
         None,
@@ -483,18 +480,13 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
                 // A file of the package, which the portal opens from a Flatpak.
                 const NOTICES: &str = "sweepersim:notices";
                 about.add_link(&s::about_notices(), NOTICES);
-                let parent = w.downgrade();
+                let (parent, state) = (w.downgrade(), state.clone());
                 about.connect_activate_link(move |_, uri| {
                     if uri != NOTICES {
                         return false;
                     }
-                    let file = gio::File::for_path(sweepersim_gui_shared::notices());
-                    let window = parent.upgrade();
-                    gtk::FileLauncher::new(Some(&file)).launch(
-                        window.as_ref(),
-                        gio::Cancellable::NONE,
-                        |_| {},
-                    );
+                    let window = parent.upgrade().map(|w| w.upcast());
+                    open_file(&state, window, sweepersim_gui_shared::notices);
                     true
                 });
                 about.present(Some(&w))

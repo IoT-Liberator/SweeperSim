@@ -3,7 +3,6 @@ import Foundation
 
 /// One line of `robots/registry.tsv`, completed from the engine's catalog.
 struct RobotRecord {
-  let id: UInt32
   /// The directory under `robots/`.
   let directory: String
   let title: String
@@ -23,6 +22,11 @@ struct RobotRecord {
   /// The description, beside which the robot's mesh files lie.
   var description: URL { Self.folder.appendingPathComponent(directory + "/robot.sdf") }
 
+  /// The line `--robot value` names, in any spelling; nil for a file.
+  static func named(_ value: String) -> RobotRecord? {
+    all.first { RobotCatalog.key($0.name) == RobotCatalog.key(value) }
+  }
+
   /// What a caller that names no robot gets.
   static var first: RobotRecord { all[0] }
 
@@ -38,15 +42,15 @@ struct RobotRecord {
   /// in the registry's order. A package without it, or with one that does not
   /// match, is incomplete.
   static func load(folder: URL, robots: [String]) throws -> [RobotRecord] {
-    let broken = RobotCatalog.Failure(errorDescription: L.errorIncompleteApp)
+    let broken = AppRefusal(L.errorIncompleteApp)
     guard let list = try? String(contentsOf: folder.appendingPathComponent("registry.tsv"), encoding: .utf8)
     else { throw broken }
     let lines = list.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
     guard !lines.isEmpty, lines.count == robots.count else { throw broken }
     return try zip(lines, robots).map { line, name in
       let fields = line.split(separator: "\t").map(String.init)
-      guard fields.count == 5, let id = UInt32(fields[0]) else { throw broken }
-      return RobotRecord(id: id, directory: fields[1], title: fields[4], name: name)
+      guard fields.count == 5, UInt32(fields[0]) != nil else { throw broken }
+      return RobotRecord(directory: fields[1], title: fields[4], name: name)
     }
   }
 }

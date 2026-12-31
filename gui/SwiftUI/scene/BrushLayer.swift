@@ -13,7 +13,7 @@ import SceneKit
   private var world: (UInt32, UInt32)?
   private var shared: SharedSweeps?
 
-  func attach(_ view: NativeView?) {
+  func attach(_ view: PhysicsView?) {
     shared = view.map(SharedSweeps.init)
   }
   private var look: BrushFloor.Look?
@@ -98,13 +98,13 @@ import SceneKit
 /// Retain the floor's marks when the native ring evicts older geometry.
 /// A reset starts a new revision. A missing interval only breaks the join.
 @MainActor private final class SharedSweeps {
-  private var previous = [NativeView.Sweep?](repeating: nil, count: 2)
+  private var previous = [PhysicsView.Sweep?](repeating: nil, count: 2)
   private var offset = [UInt64](repeating: 0, count: 2)
   private var revision: UInt64?
-  private var buffer = [NativeView.Sweep](repeating: .init(), count: 256)
-  let view: NativeView
+  private var buffer = [PhysicsView.Sweep](repeating: .empty, count: 256)
+  let view: PhysicsView
 
-  init(_ view: NativeView) { self.view = view }
+  init(_ view: PhysicsView) { self.view = view }
 
   func clear() {
     previous = [nil, nil]
@@ -114,7 +114,7 @@ import SceneKit
 
   func collect(_ layer: BrushLayer, through frame: PhysicsV1) {
     for side in 0..<2 {
-      var range = NativeView.SweepRange()
+      var range = PhysicsView.SweepRange.empty
       while true {
         let n = view.readSweeps(through: frame.ticks, side: side, after: offset[side],
                                 into: &buffer, range: &range)

@@ -69,10 +69,7 @@ impl Scenes {
             let Some(path) = chosen.and_then(|v| v.str()) else {
                 return;
             };
-            let mut s = st.borrow_mut();
-            let mut cfg = s.host.settings.clone();
-            cfg.scene = path.into();
-            s.restart(cfg);
+            st.borrow_mut().open_scene(path.into());
         });
         let scenes = this.clone();
         this.appearance.connect_activate(move |action, chosen| {

@@ -135,7 +135,13 @@ impl App {
             Action::Play => self.host.play(run),
             Action::Stop => self.host.stop(run),
             Action::Again => self.host.again(run),
-            Action::Close => self.host.close(run),
+            Action::Close => {
+                self.host.close(run);
+                // The quit that follows would cut the writing off.
+                if let Some((_, saver)) = &self.kept {
+                    saver.finish();
+                }
+            }
             Action::Speed(index) => {
                 if index >= choices::speeds().len() {
                     return Err(format!("there is no speed {index}"));

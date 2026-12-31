@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The 3D Model page: a robot's model, its camera and its brushes.
 
-use crate::inspector::inspector_action;
+use crate::inspector::inspector_button;
 use crate::renderer::gl_area;
 use crate::simulation_page::beside;
 use crate::widgets::{action, button, bx, check_button, flex, gestures, icon_action, label};
@@ -12,6 +12,7 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
+use sweepersim_gui_shared::robot_model::Preset;
 use sweepersim_gui_shared::robot_model::{self, ROBOTS};
 use sweepersim_gui_shared::shortcuts::Command;
 use sweepersim_gui_shared::strings as s;
@@ -73,13 +74,15 @@ pub(crate) fn model_page(
     under.add_overlay(&models.panel);
     content.append(&under);
     let bar = bx(H, 4);
-    bar.append(&action(state, &s::view_top(), |s| s.camera.preset(1)));
-    bar.append(&action(state, &s::model_underside(), |s| {
-        s.camera.preset(2)
+    bar.append(&action(state, &s::view_top(), |s| {
+        s.camera.preset(Preset::Top)
     }));
-    let plate = action(state, &s::model_label(), |s| s.camera.preset(3));
+    bar.append(&action(state, &s::model_underside(), |s| {
+        s.camera.preset(Preset::Under)
+    }));
+    let plate = action(state, &s::model_label(), |s| s.camera.preset(Preset::Label));
     bar.append(&plate);
-    bar.append(&inspector_action(state, win));
+    bar.append(&inspector_button(state, win, "chassis"));
     bar.append(&flex());
     let rollers = bx(H, 2);
     let main = check_button(state, &s::layer_main_brush(), true, |s, b| {
@@ -142,7 +145,7 @@ pub(crate) fn model_page(
         "zoom-fit-best-symbolic",
         s::view_reset_camera(),
         Command::ZoomFit,
-        |s| s.camera.preset(0),
+        |s| s.camera.preset(Preset::Fit),
     ));
     tools.append(&flex());
     tools.append(&camera);

@@ -23,6 +23,8 @@ enum SharedData {
   static let mapModes: [String] = $(array controls map_modes)
   static let scopeRanges: [Double] = $(array controls scope_ranges_m)
   static let scopeRange: Double = $(number controls scope_range_m)
+  static let scaleBarMetres: [Double] = $(array controls scale_bar_m)
+  static let scaleBarShare: Double = $(number controls scale_bar_share)
   static let roomTintsLight: [[Int]] = $(array palette room_tints_light)
   static let roomTintsDark: [[Int]] = $(array palette room_tints_dark)
   static let physics = #"""

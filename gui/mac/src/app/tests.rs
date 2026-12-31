@@ -336,7 +336,7 @@ fn closing_during_a_run_leaves_whole_files() {
 
 #[test]
 fn the_mcu_alone_tells_its_console_transfers_and_registers() {
-    let firmware = sweepersim_gui_shared::settings::fixture("echo")
+    let firmware = sweepersim_gui_shared::self_test::fixture("echo")
         .unwrap()
         .flash;
     let mut app = Handle::open();
@@ -374,6 +374,10 @@ fn the_mcu_alone_tells_its_console_transfers_and_registers() {
     assert_eq!(card["counts"]["usart1_tx"], format!("{sent} B"));
     let latest = app.read(json!({"latest": asked(state.run)}));
     assert_eq!(latest.as_array().unwrap().len(), 8);
+    let dump = app.read(json!({"dump": asked(state.run)}));
+    assert!(dump.as_str().unwrap().contains("PC "), "{dump}");
+    let detail = app.read(json!({"detail": asked(state.run)}));
+    assert!(!detail.as_array().unwrap().is_empty(), "{detail}");
     assert!(app.read(json!({"card": asked(0)}))["registers"].is_null());
     let mut out = [Transfer::default(); 4];
     let mut upto = 0;
@@ -542,7 +546,7 @@ fn the_header_declares_the_layouts_of_the_app() {
 #[test]
 #[ignore = "a measurement"]
 fn measure_poll() {
-    let firmware = sweepersim_gui_shared::settings::fixture("echo")
+    let firmware = sweepersim_gui_shared::self_test::fixture("echo")
         .unwrap()
         .flash;
     let room = repository().join("crates/engine/tests/fixtures/room.json");

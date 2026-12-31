@@ -110,8 +110,3 @@ struct KeyValueRow: View {
     .accessibilityElement(children: .combine)
   }
 }
-
-func formatClock(_ seconds: Double) -> String {
-  let ms = Int((seconds * 1000).rounded())
-  return String(format: "%02d:%02d.%03d", ms / 60_000, ms / 1000 % 60, ms % 1000)
-}

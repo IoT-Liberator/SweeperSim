@@ -18,7 +18,7 @@ impl Screen {
         let columns = drawing::physics_columns(w);
         let plot = self
             .sim
-            .physics(self.physics_tick, physics::span_ticks(span), columns);
+            .physics(self.physics_cursor.tick, physics::span_ticks(span), columns);
         drawing::physics(
             &mut scene_canvas::Fluent(p, self.dark(), self.contrast()),
             &plot,

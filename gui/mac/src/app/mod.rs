@@ -149,8 +149,7 @@ impl App {
             run.show_cloud(self.wants.cloud);
             run.poll();
             if self.wants.power {
-                // A recording that cannot be followed shows no power page.
-                let _ = run.electrical();
+                run.electrical();
             }
         }
         match self.host.take_opened() {
@@ -164,6 +163,10 @@ impl App {
             None => {}
         }
         self.host.start_pending(self.run.as_ref());
+        // A start clears what was said before: the writer's word comes after.
+        if let Some(why) = self.kept.as_ref().and_then(|(_, saver)| saver.failure()) {
+            self.host.problem = why;
+        }
     }
 
     fn drop_run(&mut self) {
@@ -183,7 +186,7 @@ impl App {
         if catch_unwind(AssertUnwindSafe(|| take(self))).is_err() {
             // Nothing of a run that was half taken can be trusted.
             let _ = catch_unwind(AssertUnwindSafe(|| self.drop_run()));
-            self.host.problem = "The app could not follow the run.".into();
+            self.host.problem = strings::error_run_not_followed();
         }
         let _ = catch_unwind(AssertUnwindSafe(|| {
             self.note();

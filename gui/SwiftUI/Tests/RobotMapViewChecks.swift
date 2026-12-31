@@ -114,10 +114,10 @@ extension SessionChecks {
     var head = sweepersim_map_v1()
     head.status = SWEEPERSIM_MAP_NONE
     var map = RobotMapModel()
-    map.take(block: mapBlock(head, cells: []))
+    map.take(head)
     precondition(!map.unplaced && map.words(running: true).alignment != L.mapUnplaced)
     withUnsafeMutableBytes(of: &head.why) { $0.copyBytes(from: "unplaced".utf8) }
-    map.take(block: mapBlock(head, cells: []))
+    map.take(head)
     precondition(map.unplaced && map.words(running: true).alignment == L.mapUnplaced)
     print("UNPLACED_MAP_OK says that it has no pose")
   }
@@ -136,18 +136,18 @@ extension SessionChecks {
       sweepersim_room_v1(id: 1, column: 1, row: 0, cells: 6), sweepersim_room_v1(id: 2, column: 4, row: 0, cells: 6),
     ]
     var map = RobotMapModel()
-    map.take(block: mapBlock(head, cells: whole))
+    map.take(head, cells: whole)
     precondition(map.grid != nil && map.rooms == nil)
-    map.take(block: mapBlock(head, cells: divided, rooms: labels))
+    map.take(head, cells: divided, rooms: labels)
     precondition(map.rooms?.labels.map(\.id) == [1, 2] && map.roomsRevision == 1, "\(String(describing: map.rooms))")
     precondition(map.rooms?.room(column: 0, row: 0) == 1 && map.rooms?.room(column: 5, row: 1) == 2)
     precondition(map.rooms?.room(column: -1, row: 0) == 0)
     for label in map.rooms!.labels {
       precondition(map.rooms!.room(column: label.column, row: label.row) == label.id)
     }
-    map.take(block: mapBlock(head, cells: whole))
+    map.take(head, cells: whole)
     precondition(map.rooms == nil && map.roomsRevision == 2 && map.grid != nil && map.gridRevision == 1)
-    map.take(block: mapBlock(head, cells: divided, rooms: labels))
+    map.take(head, cells: divided, rooms: labels)
     precondition(map.rooms?.labels.count == 2)
     map.status = .ok
     precondition(map.words(running: true).line.contains("2 rooms"), map.words(running: true).line)

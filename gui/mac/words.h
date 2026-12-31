@@ -11,8 +11,8 @@
 
 /* What the app's menus and file panels share with the other apps: {"guide":
    the getting-started guide's address, "recording", "scan", "transfers":
-   {"extension", "name": what a new file is offered under}}. A recording's name
-   holds the time of the call. */
+   {"extension", "name": what a new file is offered under}, "bench_steps":
+   [{"ticks", "title"}]}. A recording's name holds the time of the call. */
 int32_t sweepersim_words_shell_v1(sweepersim_write out, void *user);
 
 /* The labels of each robot's sensor drawing, left column then right, each from

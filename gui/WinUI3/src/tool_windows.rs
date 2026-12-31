@@ -52,7 +52,7 @@ impl ToolWindow {
                 let _ = access(|s| {
                     if let Some(window) = s.analyzer.as_ref() {
                         let (mcu, linux) = window.domains()?;
-                        let tick = window.analyzer_cursor.tick;
+                        let tick = window.analyzer_cursor.tick();
                         let span =
                             sweepersim_gui_shared::choices::span(selected(&window.root, "Span")?);
                         let lanes = s.sim.lanes(tick, span, mcu, linux);
@@ -102,6 +102,14 @@ impl ToolWindow {
     pub fn choose_inspector(&self, page: usize) -> Result<()> {
         get::<ComboBox>(&self.root, "Inspector")?.SetSelectedIndex(page as i32)
     }
+    /// The analyzer's window back at the newest.
+    pub(crate) fn live(&mut self) -> Result<()> {
+        self.analyzer_cursor.live(&self.root)
+    }
+    /// The inspector's window back at the newest.
+    pub(crate) fn seek_newest(&self) -> Result<()> {
+        get::<Slider>(&self.root, "Seek")?.SetValue2(1000.)
+    }
     pub fn close(self) {
         if self.win.is_visible() {
             self.win.close();
@@ -134,9 +142,7 @@ impl Screen {
         if let Some(panel) = &self.inspector {
             let mode = selected(&panel.root, "Inspector")? as u32;
             if mode == sweepersim_gui_shared::choices::inspector_page("power") {
-                if let Err(e) = self.sim.electrical() {
-                    self.host.problem = e;
-                }
+                self.sim.electrical();
             }
             let slider = get::<Slider>(&panel.root, "Seek")?;
             let chassis = sweepersim_gui_shared::choices::inspector_page("chassis");

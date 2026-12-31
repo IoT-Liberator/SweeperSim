@@ -54,7 +54,7 @@ struct RobotChoice: Hashable {
   /// The robot that `--robot value` selects: a registry name in any spelling,
   /// else a description's file, which is read unless it was.
   static func resolve(_ value: String) -> RobotChoice {
-    if let record = RobotRecord.all.first(where: { RobotCatalog.key($0.name) == RobotCatalog.key(value) }) {
+    if let record = RobotRecord.named(value) {
       return RobotChoice(record, value: value, listed: listed())
     }
     return RobotChoice(file: value)

@@ -100,8 +100,8 @@ struct ScenePane: View {
   }
 }
 
-/// Freeze the view where the render loop last put it. The POSE sample alone can
-/// be several frames behind the robot on screen.
+/// Freeze the view where the render loop last put it. The last pose polled
+/// alone can be several frames behind the robot on screen.
 @MainActor private func displayedCentre(_ run: RobotRun, _ source: PoseSource) -> SIMD2<Double>? {
   guard let p = run.livePose else { return nil }
   return source.presented.map { SIMD2($0.x, $0.y) } ?? SIMD2(p.x, p.y)

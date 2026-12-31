@@ -3,6 +3,13 @@
 use crate::Session;
 use glam::{Mat4, Vec3};
 
+// The map modes, in the order of `map_modes` in data/controls.json.
+/// The scene, with the robot's map in a card beside it.
+pub const MAP_BESIDE_SCENE: u32 = 0;
+/// The robot's map by itself.
+pub const MAP_ALONE: u32 = 1;
+/// The robot's map laid over the scene.
+pub const MAP_REGISTERED: u32 = 2;
 /// The map mode that lies over the ideal scan of the scene, which has to be
 /// asked for.
 pub const MAP_OVER_REFERENCE: u32 = 3;
@@ -74,7 +81,7 @@ impl Projection {
         let (sn, cs) = angle.sin_cos();
         let tilt = if f.iso { 0.64 } else { 1. };
         // Reserve the floating layer controls on large scene views only.
-        let inset = if w > 535. && h > 175. && f.map != 1 {
+        let inset = if w > 535. && h > 175. && f.map != MAP_ALONE {
             56.
         } else {
             0.
@@ -131,6 +138,10 @@ impl Projection {
 }
 
 impl SceneView {
+    /// The scene's mesh is drawn under this map mode.
+    pub fn takes_mesh(&self) -> bool {
+        matches!(self.map, MAP_BESIDE_SCENE | MAP_REGISTERED)
+    }
     /// As the apps' windows open.
     pub fn opening() -> Self {
         Self {

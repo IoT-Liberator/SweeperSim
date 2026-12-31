@@ -126,12 +126,12 @@ impl Console {
 #[derive(Default)]
 pub(crate) struct Consoles {
     pub linux: Console,
-    pub stm: Console,
+    pub mcu: Console,
     /// The engine's line that has not ended: it goes in whole, so that no
     /// line of Linux is broken by it.
     pub said: Vec<u8>,
-    /// The channel that feeds `stm`, as the run names it.
-    pub mcu: Option<String>,
+    /// The channel that feeds `mcu`, as the run names it.
+    pub mcu_channel: Option<String>,
     /// The processors of the run's robot, as the catalog lists them.
     pub processors: Vec<String>,
     /// Grows whenever a console's text does.
@@ -143,8 +143,8 @@ impl Consoles {
     /// it, the Linux one by every other line of a processor of the robot,
     /// `slot.what`, or of one library that is the whole robot.
     fn of(&mut self, name: &str) -> Option<&mut Console> {
-        if self.mcu.as_deref() == Some(name) {
-            return Some(&mut self.stm);
+        if self.mcu_channel.as_deref() == Some(name) {
+            return Some(&mut self.mcu);
         }
         let slot = name.split_once('.')?.0;
         let ours = slot == "all" || self.processors.iter().any(|p| p == slot);
@@ -189,8 +189,8 @@ impl Consoles {
     pub(crate) fn take_bytes(&mut self, rows: &[PinRow], channels: &[String]) {
         for row in rows {
             let name = channels.get(row.channel as usize);
-            if name.is_some() && name == self.mcu.as_ref() {
-                self.stm.type_byte(row.value as u8);
+            if name.is_some() && name == self.mcu_channel.as_ref() {
+                self.mcu.type_byte(row.value as u8);
                 self.revision += 1;
             }
         }
@@ -230,7 +230,7 @@ mod tests {
         };
         let channels = ["engine", "ap.uart0.tx", "mcu.usart1.tx", "ap.console"].map(String::from);
         let mut consoles = Consoles {
-            mcu: Some("mcu.usart1.tx".into()),
+            mcu_channel: Some("mcu.usart1.tx".into()),
             processors: ["ap", "mcu"].map(String::from).to_vec(),
             ..Consoles::default()
         };
@@ -248,7 +248,7 @@ mod tests {
             console.lines().collect()
         }
         assert_eq!(
-            (shown(&consoles.linux), shown(&consoles.stm)),
+            (shown(&consoles.linux), shown(&consoles.mcu)),
             (
                 vec!["x".into(), "abcd".into(), "k".into()],
                 vec!["m".into()]
@@ -273,12 +273,12 @@ mod tests {
         .map(String::from);
         let lengths = |mcu: Option<&str>| {
             let mut consoles = Consoles {
-                mcu: mcu.map(String::from),
+                mcu_channel: mcu.map(String::from),
                 processors: vec!["linux".into()],
                 ..Consoles::default()
             };
             consoles.take(&[row(0), row(1), row(2), row(3)], &channels);
-            (consoles.linux.received(), consoles.stm.received())
+            (consoles.linux.received(), consoles.mcu.received())
         };
         assert_eq!(lengths(Some("linux.radio_link")), (2, 1));
         assert_eq!(lengths(None), (3, 0));
@@ -328,11 +328,11 @@ mod tests {
                 })
                 .collect();
             let mut consoles = Consoles {
-                mcu: Some("mcu.usart1.tx".into()),
+                mcu_channel: Some("mcu.usart1.tx".into()),
                 ..Consoles::default()
             };
             consoles.take_bytes(&rows, &["mcu.usart1.tx".into()]);
-            let lines = consoles.stm.lines().map(Cow::into_owned);
+            let lines = consoles.mcu.lines().map(Cow::into_owned);
             lines.collect::<Vec<_>>()
         };
         let full = ".".repeat(LINE_CHARS);

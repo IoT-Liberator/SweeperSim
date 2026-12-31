@@ -119,7 +119,7 @@ extension RobotRun {
     controls = RunControls(
       pace: state.flags & SWEEPERSIM_APP_TAKES_SPEED != 0, step: state.flags & SWEEPERSIM_APP_TAKES_STEP != 0)
     if let library = RobotCatalog.library {
-      physics.show(NativeView(library: library) { [weak self] in self?.handle.view })
+      physics.show(PhysicsView(library: library) { [weak self] in self?.handle.view })
     }
     truePlace = watch
     softReader = softSkin

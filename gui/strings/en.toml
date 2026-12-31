@@ -152,9 +152,8 @@ window = { args = { window = "str" }, text = "{window} · SweeperSim" }
 [status.sync]
 in_sync = "in sync"
 out_of_sync = "out of sync"
-lagging = "out of sync"
 simulation_out_of_sync = "Simulation out of sync"
-help = "Whether the simulated parts keep in step. The MCU and the Linux CPU are compared with each other; the physics engine is not compared yet."
+help = "Whether the simulated parts keep in step. The MCU and the Linux CPU are compared with each other; the physics engine is not compared."
 summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux CPU {state}" }
 not_running = "not running"
 
@@ -392,7 +391,7 @@ firmware = "Firmware"
 registers = "Registers"
 all_registers = "All CPU registers"
 core_registers = "Every core and serial peripheral register"
-no_registers = "The engine does not expose the CPU registers of a robot run yet."
+no_registers = "A run of the whole robot shows no CPU registers."
 peripherals = "Peripherals"
 physical_context = "Physical context"
 open_scene = "Open scene"
@@ -674,6 +673,7 @@ recording_not_made = { args = { file = "str", why = "str" }, text = "{file} cann
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
 run_failed = "The simulation stopped"
+run_not_followed = "The app could not follow the run."
 library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
 soft_bodies = { args = { detail = "str" }, text = "The soft bodies cannot be shown ({detail})." }
 csv = { args = { detail = "str" }, text = "The CSV export failed: {detail}" }
@@ -686,7 +686,6 @@ view_triangle = { args = { file = "str" }, text = "{file} has an incomplete tria
 view_unreadable = { args = { file = "str", detail = "str" }, text = "{file} cannot be read ({detail}); the grid is drawn instead." }
 catalog_format = "The engine lists its robots in another format."
 no_linux_image = "Choose a Linux flash image."
-library_path = "The library path is invalid."
 model = "The robot model cannot be read."
 no_libraries = "Choose the firmware libraries."
 missing_file = { args = { file = "str" }, text = "{file} does not exist." }

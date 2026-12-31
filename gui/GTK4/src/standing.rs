@@ -63,8 +63,7 @@ impl Standing {
 
     pub(crate) fn show(&self, state: &State) {
         let host = &state.host;
-        let failed = state.run.is_none() && !host.problem.is_empty();
-        let failure = failed.then_some((host.lacks_scene(), host.problem.as_str()));
+        let failure = host.failure().map(|why| (host.lacks_scene(), why));
         let words = standing(host.starting(), failure);
         self.card.set_visible(words.is_some());
         let Some(words) = words else { return };

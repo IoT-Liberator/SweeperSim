@@ -6,6 +6,7 @@ use super::{
     Ink::*,
     Surface, P,
 };
+use crate::scene_view::{MAP_ALONE, MAP_BESIDE_SCENE, MAP_OVER_REFERENCE, MAP_REGISTERED};
 use crate::{
     geometry::Drawn,
     readouts::mirrored,
@@ -26,7 +27,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         ..f
     };
     let pr = Projection::new(s, f, w, h);
-    if f.map == 1 {
+    if f.map == MAP_ALONE {
         p.rect((0., 0.), w, h, Tile);
         map(p, s, None, (0., 0.), w, h, Style::Own, None);
         if f.map_summary {
@@ -34,7 +35,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         }
         return;
     }
-    if !mesh || f.map == 3 {
+    if !mesh || f.map == MAP_OVER_REFERENCE {
         floor(p, s, f.map, &pr, w, h);
     }
     // Over a picture drawn with depth, the map leaves the robot in it bare.
@@ -43,7 +44,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         (s.geometry.shell_centre(x, y, yaw), s.geometry.radius)
     });
     let walls = f.robot && !(f.solid && f.iso);
-    if f.map >= 2 {
+    if f.map >= MAP_REGISTERED {
         if s.map.fitted() {
             map(p, s, Some(&pr), (0., 0.), w, h, Style::Own, under)
         } else {
@@ -64,11 +65,11 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     }
     robot(p, s, f, &pr, w, h);
     let scale_left = scale_bar(p, &pr, w, h);
-    if f.map == 0 {
+    if f.map == MAP_BESIDE_SCENE {
         map_inset(p, s, f, w, h);
     }
-    if f.map_summary && s.map.fitted() && (f.map >= 2 || walls) {
-        let beside_inset = inset(s, f, w, h).filter(|_| f.map == 0);
+    if f.map_summary && s.map.fitted() && (f.map >= MAP_REGISTERED || walls) {
+        let beside_inset = inset(s, f, w, h).filter(|_| f.map == MAP_BESIDE_SCENE);
         let left = beside_inset.map_or(16., |(left, _, width, _)| left + width + 12.);
         summary(p, s, left, scale_left, w, h);
     }
@@ -270,7 +271,7 @@ fn robot(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection, w: f6
 /// picture: beside the robot's map, above the scale bar, in as many lines as
 /// it takes.
 pub fn scene_notice(p: &mut impl Surface, s: &Session, f: SceneView, text: &str, w: f64, h: f64) {
-    let beside = inset(s, f, w, h).filter(|_| s.parts.map_mode(f.map) == 0);
+    let beside = inset(s, f, w, h).filter(|_| s.parts.map_mode(f.map) == MAP_BESIDE_SCENE);
     let left = beside.map_or(14., |(left, _, width, _)| left + width + 12.);
     let lines = wrapped(p, text, (w - left - 34.).max(60.));
     let width = lines
@@ -315,10 +316,7 @@ fn wrapped(p: &mut impl Surface, text: &str, room: f64) -> Vec<String> {
 
 /// Returns where its plate begins.
 fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) -> f64 {
-    let scale = [2., 1., 0.5, 0.25, 0.1, 0.05]
-        .into_iter()
-        .find(|q| q * pr.z < w * 0.18)
-        .unwrap_or(0.05);
+    let scale = crate::choices::scale_bar(pr.z, w);
     let origin = w - 57. - scale * pr.z;
     p.plate((origin - 7., h - 32.), w - origin - 1., 25., Overlay);
     p.line((origin, h - 19.), (w - 57., h - 19.), Text, 1.5);
