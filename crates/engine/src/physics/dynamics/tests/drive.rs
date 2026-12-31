@@ -74,7 +74,7 @@ fn pivot() {
         wander = wander.max((s.axle[0] - start.axle[0]).hypot(s.axle[1] - start.axle[1]));
     }
     let s = *d.state();
-    let expected = (rim_speed(0.4) - rim_speed(-0.4)) / TRACK;
+    let expected = (rim_speed(0.4) - rim_speed(-0.4)) / BEARING;
     println!(
         "yaw rate {:.4} rad/s (planar {expected:.4}), axle wandered {:.2} mm, swivel {:.1}°",
         s.angular_velocity[2],
@@ -87,13 +87,13 @@ fn pivot() {
         s.angular_velocity[2]
     );
     assert!(wander < 0.005, "{wander}");
-    // Each wheel rolled half the track round the turn, in opposite
-    // directions.
+    // Each wheel rolled round a circle through where its tyre bears, in
+    // opposite directions.
     let turn = s.attitude[2] - start.attitude[2];
     for (i, sign) in [(0, -1.0), (1, 1.0)] {
         let rolled = (s.wheels[i].angle - start.wheels[i].angle) * WHEEL;
         assert!(
-            (rolled / (sign * turn * TRACK / 2.0) - 1.0).abs() < 0.02,
+            (rolled / (sign * turn * BEARING / 2.0) - 1.0).abs() < 0.02,
             "wheel {i}: {rolled} m for {turn} rad"
         );
     }
