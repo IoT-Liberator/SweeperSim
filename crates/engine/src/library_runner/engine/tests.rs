@@ -9,7 +9,7 @@ fn room() -> String {
 
 #[test]
 fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
-    for (id, count, missing) in [("roborock_s50", 360, 21)] {
+    for (id, count, missing) in [("roborock_s50", 360, 25)] {
         let robot = crate::description::resolve_value(id).unwrap().robot;
         let scanner = robot.scanner();
         let mut scan = lidar::Lidar::new(

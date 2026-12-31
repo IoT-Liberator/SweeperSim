@@ -59,7 +59,7 @@ Sensors are optional: a robot lists only what it has ([names](../docs/firmware-n
 
 ## One robot of a model
 
-A description in `robots/NAME/robot.sdf` is the model: what is the same in every robot of it. What manufacture leaves open on one robot, such as how far the scanner's beam rises or a gyro's bias, goes into a file of that robot: `robots/NAME/units/*.sdf`, or any file of yours, wherever you keep it. It includes the model and changes some values ([SDFormat's parameters](http://sdformat.org/tutorials/pose_semantics_docs/param_passing_proposal/1.7)), and it is opened like any description: `--robot FILE`, or in an app. `sweepersim names --robot FILE` shows what it changes, from what to what. An example to copy, [one K10+](k10-plus/units/first.sdf) in short:
+A description in `robots/NAME/robot.sdf` is the model: what is the same in every robot of it. What manufacture leaves open on one robot, such as how far the scanner's beam rises or a gyro's bias, goes into a file of that robot: `robots/NAME/units/*.sdf`, or any file of yours, wherever you keep it. It includes the model and changes some values ([SDFormat's parameters](http://sdformat.org/tutorials/pose_semantics_docs/param_passing_proposal/1.7)), and it is opened like any description: `--robot FILE`, or in an app. `sweepersim names --robot FILE` shows what it changes, from what to what. Examples to copy: [one S50](s50/units/first.sdf) and [one K10+](k10-plus/units/first.sdf), the latter in short:
 
 ```xml
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim" xmlns:experimental="http://sdformat.org/schemas/experimental">
@@ -87,11 +87,16 @@ What a robot's own error can be given in:
 | --- | --- | --- |
 | Gyro and accelerometer bias, rad/s and m/s², in the robot's axes | `imu/…/noise/bias_mean`, added to the draw of `bias_stddev` | 0 |
 | Gyro scale: how much too much it reads, as a share | `sim:scale_error` in an axis of `angular_velocity` | 0 |
+| The inertial chip's clock: how much too fast it runs, as a share (the S50's BMI160) | `sim:clock_error` in the `imu` sensor | 0 |
 | Scanner angle zero, degrees clockwise; what the robot's software counts with stays | `sim:zero_error_deg` in the `lds` sensor | 0 |
 | Scanner beam rise, degrees | `sim:beam_elevation_deg` | 0 |
 | Left and right way per pulse | `sim:ticks_per_wheel_revolution` of each drive joint | as the model says |
 
 A drawn bias is replaced, not added to, when the unit also sets `bias_stddev` to 0. The model has to state a figure, at its nominal value, for a unit to change it.
+
+## Vibration of an inertial sensor
+
+`sim:vibration` in an `imu` sensor holds `sim:enabled` and RMS figures, in the robot's axes, given once for all three or one for each of x, y and z. The accelerometer's, m/s²: `sim:active_rms` while a wheel or a brush runs, `sim:rest_rms` at rest, and, where told apart, `sim:turning_rms` (driving, turning faster than 30 degrees a second) and `sim:fan_rms` (only the fan runs); without them `active_rms` counts. The gyroscope's, rad/s: `sim:gyro_rms` while the wheels run and `sim:gyro_turning_rms` while turning; without them it does not shake. The terms are white. A chip's model may filter them: the S50's BMI160 does.
 
 ## Side brushes
 

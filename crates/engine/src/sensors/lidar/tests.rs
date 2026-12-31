@@ -35,7 +35,7 @@ fn enclosed(robot: &crate::description::Robot, yaw: f64) -> Lidar {
 
 #[test]
 fn cap_shadows_keep_every_sample_in_body_coordinates() {
-    for (name, expected) in [("roborock_s50", [99..=105, 223..=230, 350..=355])] {
+    for (name, expected) in [("roborock_s50", [98..=105, 222..=230, 349..=356])] {
         let robot = crate::description::resolve_value(name).unwrap().robot;
         let sensor = robot.scanner();
         let blocked: Vec<_> = expected.into_iter().flatten().collect();
@@ -60,7 +60,7 @@ fn cap_shadows_keep_every_sample_in_body_coordinates() {
                     .collect();
                 assert_eq!(tx, blocked, "{name} yaw={yaw}");
                 let misses = turn.iter().filter(|row| row.distance == 0.).count();
-                assert_eq!(misses, 21);
+                assert_eq!(misses, 25);
                 assert!(turn.iter().all(|row| row.blocked == (row.distance == 0.)));
                 for row in turn.iter().filter(|row| row.distance == 0.) {
                     assert_eq!(row.origin, row.end);

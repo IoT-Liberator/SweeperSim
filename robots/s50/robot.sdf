@@ -130,7 +130,12 @@
         </geometry>
       </collision>
       <sensor name="imu" type="imu">
-        <pose>0.11 0 0.077 0 0 0</pose> <!-- [x, y, z] mounting pose from the public teardown (dontvacuum.me, Ruby-S MAIN-B V3 board): the IMU is UC4, on the front axis 0.10-0.12 m from the centre, at about 80% of the total height [photo, estimate]; chip orientation unverified (Bosch BMI160 type) -->
+        <!-- [x, y, z]. x: 0.102 to 0.104 m ahead of the axle and on its middle, from
+             what the accelerometer of one S50 felt in turns [measured]. z: about 80 % of
+             the total height, from the public teardown (dontvacuum.me, Ruby-S MAIN-B V3
+             board, part UC4) [photo, estimate]. The chip's axes are the body's (Bosch
+             BMI160 type). -->
+        <pose>0.103 0 0.077 0 0 0</pose>
         <always_on>true</always_on>
         <update_rate>100</update_rate>
         <imu>
@@ -166,14 +171,18 @@
                 <dynamic_bias_stddev>0.001</dynamic_bias_stddev>
                 <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
               </noise>
+              <sim:scale_error>0</sim:scale_error>
             </z>
           </angular_velocity>
-          <!-- stddev = density x sqrt(rate/2). Density: 0.0018 m/s^2/sqrt(Hz) (about 180 ug). Bias instability: 0.0005 m/s^2. -->
+          <!-- stddev: 0.9, 1.0 and 1.2 mg in x, y and z as one S50 read on its station
+               [measured], raised by the 8 % that the chip's low-pass takes away.
+               Bias instability: 0.0005 m/s^2. -->
           <linear_acceleration>
             <x>
               <noise type="gaussian">
                 <mean>0</mean>
-                <stddev>0.012728</stddev>
+                <stddev>0.009552</stddev>
+                <bias_mean>0</bias_mean>
                 <bias_stddev>0.1</bias_stddev>
                 <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
                 <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
@@ -182,7 +191,8 @@
             <y>
               <noise type="gaussian">
                 <mean>0</mean>
-                <stddev>0.012728</stddev>
+                <stddev>0.010613</stddev>
+                <bias_mean>0</bias_mean>
                 <bias_stddev>0.1</bias_stddev>
                 <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
                 <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
@@ -191,7 +201,8 @@
             <z>
               <noise type="gaussian">
                 <mean>0</mean>
-                <stddev>0.012728</stddev>
+                <stddev>0.012736</stddev>
+                <bias_mean>0</bias_mean>
                 <bias_stddev>0.1</bias_stddev>
                 <dynamic_bias_stddev>0.01</dynamic_bias_stddev>
                 <dynamic_bias_correlation_time>300</dynamic_bias_correlation_time>
@@ -199,16 +210,33 @@
             </z>
           </linear_acceleration>
         </imu>
-        <!-- Vibration of the accelerometer. ESTIMATE, not measured: 100 mg. In the simulator, the gyro calibration
-             of this robot's original programs took slow turns for rest with 40 mg and
-             not with 100 mg (one run each).
-             RMS per axis in m/s^2, white, while a wheel, a brush or the fan runs
-             (active_rms) and otherwise (rest_rms, 2 mg). -->
+        <!-- Vibration, RMS in x, y and z above about 2 Hz, on two cleanings of one
+             S50 in one room [measured]. Its programs set the chip's low-pass to about
+             40 Hz and the figures were read behind it, so they are given here as
+             measured / 0.92, the share of white noise that the filter passes at
+             100 samples a second. Accelerometer in m/s^2, gyroscope in rad/s:
+               active_rms        driving straight, 49 27 108 mg (also brushes alone)
+               turning_rms       turning faster than 30 deg/s, 46 45 62 mg
+               rest_rms          standing: 2.0 1.4 1.7 mg with the noise above
+               fan_rms           standing with the fan starting, 4 to 6 mg
+               gyro_rms          driving, 3.0 6.8 2.5 deg/s
+               gyro_turning_rms  turning, 1.7 3.3 in x and y; in z the measurement
+                                 holds the turn's own swings, so driving's is kept
+             The terms are white. What was measured is not: of its power while
+             driving straight, half of y's and z's was above 18 Hz (and the report
+             at 50 Hz folds what lies above 25 Hz back), and the gyro's z had a third
+             below 3 Hz, the robot's own rocking. -->
         <sim:vibration>
           <sim:enabled>true</sim:enabled>
-          <sim:active_rms>0.980665</sim:active_rms>
-          <sim:rest_rms>0.0196133</sim:rest_rms>
+          <sim:active_rms>0.52 0.2865 1.146</sim:active_rms>
+          <sim:turning_rms>0.488 0.478 0.658</sim:turning_rms>
+          <sim:rest_rms>0.0191 0.0106 0.0127</sim:rest_rms>
+          <sim:fan_rms>0.053</sim:fan_rms>
+          <sim:gyro_rms>0.0568 0.1289 0.0474</sim:gyro_rms>
+          <sim:gyro_turning_rms>0.0322 0.0625 0.0474</sim:gyro_turning_rms>
         </sim:vibration>
+        <!-- How much too fast the chip's own clock runs, as a share. -->
+        <sim:clock_error>0</sim:clock_error>
         <!-- Seed of the IMU noise (noise, biases, vibration): a parameter of the simulation, not a property of the robot. 24301 is 0x5EED. To vary it between runs, change it in a copy of this file given with the robot FILE option. Decimal, or 0x followed by hex digits. -->
         <sim:noise_seed>24301</sim:noise_seed>
       </sensor>
@@ -217,15 +245,15 @@
         <pose>0.031 0 0.088 0 0 0</pose>
         <!-- Where bin 0 points, degrees clockwise from forward. The S50's laser convention as assumed from interoperability analysis, not measured. -->
         <sim:phase_deg>98.4</sim:phase_deg>
+        <!-- How much farther clockwise one robot's beams leave than that. -->
+        <sim:zero_error_deg>0</sim:zero_error_deg>
         <!-- Range error, two gaussian parts, each in mm at no distance and mm for each
-             metre: one drawn for every ray, one once a turn. Fitted on what one K10+
-             read at rest on a wall: within a turn about 1 mm at 1 m and 3 mm at 2.5 m;
-             from turn to turn 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m. Not measured on this
-             scanner: the figures of the only one of its class that was.
-             Zero is exact ranges. -->
+             metre: one drawn for every ray, one once a turn. From one S50 standing
+             [measured]: the same ray varied by 3 to 4, 6 and 9 to 11 mm at 1.7, 2.4
+             and 3.7 m, and a turn's rays shared 0.4 to 1.7 mm. Zero is exact ranges. -->
         <sim:range_noise>
-          <sim:ray_mm>0 1.2</sim:ray_mm>
-          <sim:turn_mm>2.3 1.8</sim:turn_mm>
+          <sim:ray_mm>0 2.7</sim:ray_mm>
+          <sim:turn_mm>0.5 0</sim:turn_mm>
         </sim:range_noise>
         <always_on>true</always_on>
         <update_rate>5</update_rate>
@@ -247,15 +275,16 @@
         <sim:lens_offset>0.020 7.0</sim:lens_offset>
         <!-- Per-sector angle correction applied by the robot software [analysis, not measured on a sensor]: the time step is fixed, 512 us per step for this turret profile (550 us for the other type); the speed is the speed field of each packet divided by 64, in rpm; the position in the sector is k(n) = (n - 6) mod 12 for 30 <= n < 354 and ((n + 6) mod 360) mod 18 otherwise (sectors of 12 samples between 30 and 353, of 18 across the wrap through zero). The angle covered in one step is proportional to the speed, so the correction k(n) * (1 degree - step) shrinks as the speed rises: at 300 RPM the step is 0.9216 degrees and the correction reaches 1.33 degrees, at 60 RPM it would be 13.9 degrees. The model uses the true turntable speed instead of the packet field (the same up to the rounding to 1/64 rpm). -->
         <sim:sector_time>0.000512</sim:sector_time>
-        <!-- [measured] In 6570 rotations from three sessions, all 137970
-             samples in these windows were invalid, with no warning and
-             zero intensity. Nominal raw value 32 (only four cases of 17).
-             Inclusive raw indices, 4 x (index - 160) + position. The
-             origin on the wire differs from the forward direction. The mask
-             covers both optical paths. The variable neighbours stay free. -->
-        <sim:blind_bins>99 105</sim:blind_bins>
-        <sim:blind_bins>223 230</sim:blind_bins>
-        <sim:blind_bins>350 355</sim:blind_bins>
+        <!-- The shadows of the three posts [measured]. Inclusive raw indices,
+             4 x (index - 160) + position; the origin on the wire differs from the
+             forward direction. In 6570 rotations of one S50 the samples 99-105,
+             223-230 and 350-355 were never valid (no warning, zero intensity). The
+             ones beside them were often lost too: the shadows are 7.9, 8.8 and 8.1
+             samples wide, about corrected bearings 101.3, 226.0 and 352.1 degrees.
+             The windows are those widths in whole samples. -->
+        <sim:blind_bins>98 105</sim:blind_bins>
+        <sim:blind_bins>222 230</sim:blind_bins>
+        <sim:blind_bins>349 356</sim:blind_bins>
       </sensor>
       <!-- Cliff sensors: rays pointing down (sensor X axis towards -Z). They trigger beyond 0.035 m from the floor. -->
       <!-- Channel order: LF, RF, LB, RB [analysis]. Positions from the chassis configuration [analysis]; all four are ahead of the axle, on a 0.162 m circle, at +/-10 and +/-80 degrees. [x, y, z] -->

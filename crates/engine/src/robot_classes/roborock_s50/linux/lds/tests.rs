@@ -74,7 +74,7 @@ fn cap_holes_keep_lds_slots_checksums_and_observer_ticks() {
                 scene.sent_ticks[frame][i] as u64,
                 40_000 * (ordinal as u64 + 1)
             );
-            if matches!(bin, 99..=105 | 223..=230 | 350..=355) {
+            if matches!(bin, 98..=105 | 222..=230 | 349..=356) {
                 blocked += 1;
                 assert_eq!(
                     (sample.flags, sample.distance_mm, sample.strength),
@@ -87,12 +87,12 @@ fn cap_holes_keep_lds_slots_checksums_and_observer_ticks() {
             }
         }
     }
-    assert_eq!(blocked, 42);
+    assert_eq!(blocked, 50);
     assert_eq!(scene.scan.len(), 360);
-    assert_eq!(scene.scan.values().filter(|r| r.distance == 0.).count(), 21);
+    assert_eq!(scene.scan.values().filter(|r| r.distance == 0.).count(), 25);
     assert_eq!(scene.scan[&355].tick, rays[715].tick);
     let observer = report_lines::line(&Report::Scan(scene.take_scan()));
-    assert_eq!(observer.matches(",0]").count(), 21);
+    assert_eq!(observer.matches(",0]").count(), 25);
 }
 
 #[test]
