@@ -28,6 +28,8 @@ pub struct SessionHost {
     failure: Option<String>,
     /// What the first start opens where it fails, until it was asked for.
     built_in: Option<Settings>,
+    /// Where chip IDs are kept; every start is told.
+    chip_id_folder: Option<PathBuf>,
 }
 
 impl SessionHost {
@@ -44,6 +46,7 @@ impl SessionHost {
             lacks_scene: false,
             failure: None,
             built_in: None,
+            chip_id_folder: None,
         }
     }
 
@@ -52,6 +55,16 @@ impl SessionHost {
     pub fn with_built_in(mut self, built_in: Settings) -> Self {
         self.built_in = Some(built_in);
         self
+    }
+
+    /// Keep the chip IDs of the settings in `folder`, and run with them.
+    pub fn keep_chip_ids_in(&mut self, folder: PathBuf) {
+        self.chip_id_folder = Some(folder);
+    }
+
+    /// Where the chip IDs are kept.
+    pub fn chip_id_folder(&self) -> Option<&std::path::Path> {
+        self.chip_id_folder.as_deref()
     }
 
     /// For an app that draws the scene its own way.
@@ -168,9 +181,10 @@ impl SessionHost {
         if self.busy(run) {
             return false;
         }
-        let Some(settings) = self.pending.take() else {
+        let Some(mut settings) = self.pending.take() else {
             return false;
         };
+        settings.chip_id_folder.clone_from(&self.chip_id_folder);
         self.problem.clear();
         self.lacks_scene = false;
         self.failure = None;

@@ -2,6 +2,7 @@
 //! The robot and processors of the session screen: the robot list, one row for
 //! each slot as the engine's catalog lists them, and what follows from the
 //! choices. It holds no rule of its own about any robot.
+use crate::chip_id;
 use crate::chosen::Files;
 use crate::parts::Parts;
 use crate::strings as s;
@@ -14,7 +15,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
-use sweepersim_engine::host::ImageKind;
+use sweepersim_engine::{host::ImageKind, session::ImageArtifacts};
 
 /// A file a row asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -155,6 +156,8 @@ pub struct Setup {
     pub map_saving: bool,
     /// Where the example libraries are.
     examples: PathBuf,
+    /// The chip ID field.
+    chip_id: chip_id::Field,
 }
 
 impl Setup {
@@ -181,6 +184,7 @@ impl Setup {
             gone: cfg.gone.clone(),
             gone_robot: cfg.gone_robot.clone(),
             examples: crate::libraries(),
+            chip_id: Default::default(),
         };
         if !cfg.flash.as_os_str().is_empty() {
             setup.fills[MOTION] = Fill::Image(0);
@@ -642,8 +646,72 @@ impl Setup {
         self.slots().map(|slot| self.files(slot)).collect()
     }
 
+    /// The robot's emulated Linux chip takes an ID here.
+    fn offers_chip_id(&self) -> bool {
+        self.robot.chip_id && self.emulates_linux()
+    }
+
+    /// Where the ID file beside the chosen image would be.
+    fn chip_id_beside(&self, path: impl Fn(File) -> PathBuf) -> Option<PathBuf> {
+        let file = *self.files(LINUX).first()?;
+        let image = Some(path(file)).filter(|path| !path.as_os_str().is_empty())?;
+        match file {
+            File::LinuxImage => ImageArtifacts::FlashImage(image),
+            _ => ImageArtifacts::BootDirectory {
+                root: image,
+                kernel: None,
+            },
+        }
+        .chip_id_beside()
+    }
+
+    /// What is to be read from the disk for the chip ID field, where the field
+    /// is shown: off the window's thread, then back to [`Self::chip_id_looked`].
+    pub fn chip_id_ask(
+        &self,
+        folder: &Path,
+        path: impl Fn(File) -> PathBuf,
+    ) -> Option<chip_id::Ask> {
+        self.offers_chip_id().then(|| chip_id::Ask {
+            folder: folder.to_owned(),
+            robot: self.robot.name.clone(),
+            beside: self.chip_id_beside(path),
+        })
+    }
+
+    pub fn chip_id_looked(&mut self, looked: chip_id::Looked) {
+        self.chip_id.looked(looked);
+    }
+
+    /// What was typed or pasted into the chip ID field.
+    pub fn set_chip_id(&mut self, text: &str) {
+        self.chip_id.set(&self.robot.name, text);
+    }
+
+    /// The chip ID field and what is said beside it, where the robot's chip
+    /// takes an ID.
+    pub fn chip_id(&self, path: impl Fn(File) -> PathBuf) -> Option<chip_id::Row> {
+        self.offers_chip_id().then(|| {
+            self.chip_id
+                .row(&self.robot.name, self.chip_id_beside(path).as_deref())
+        })
+    }
+
+    /// A run has taken the form's choices: what was typed is kept by now.
+    pub fn chip_id_used(&mut self) {
+        self.chip_id.used();
+    }
+
+    /// The change to the kept ID that the field asks for, or why it is wrong.
+    fn chip_id_edit(&self) -> Result<Option<chip_id::Edit>> {
+        if !self.offers_chip_id() {
+            return Ok(None);
+        }
+        self.chip_id.edit(&self.robot.name)
+    }
+
     /// Put the robot, the choices and their files into `cfg`; the sentence for
-    /// the first needed file that is empty.
+    /// the first needed file that is empty, or for a wrong chip ID.
     pub fn apply(&self, cfg: &mut Settings, path: impl Fn(File) -> PathBuf) -> Result<()> {
         [
             cfg.whole,
@@ -657,6 +725,8 @@ impl Setup {
             let shown = self.shows(file);
             shown.then(|| path(file)).unwrap_or_default()
         });
+        let chip_id = self.chip_id_edit();
+        cfg.chip_id = chip_id.clone().unwrap_or_default();
         cfg.others = self.others.clone();
         cfg.robot = self.value.clone();
         cfg.linux_library = self.effective()[LINUX] == Fill::Library && self.is_board();
@@ -671,7 +741,8 @@ impl Setup {
             .filter(|&slot| self.processor(slot).is_some())
             .filter_map(|slot| self.files(slot).first().copied())
             .find(|&file| path(file).as_os_str().is_empty());
-        empty.map_or(Ok(()), |file| Err(file.missing()))
+        empty.map_or(Ok(()), |file| Err(file.missing()))?;
+        chip_id.map(drop)
     }
 }
 

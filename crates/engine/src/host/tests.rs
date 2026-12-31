@@ -106,6 +106,7 @@ const fn class(open: fn(Setup) -> Result<Box<dyn RunningRobot>, Error>) -> Class
         board: "",
         emulated: false,
         register_libraries: false,
+        chip_id: false,
         takes: |_, _| &[],
         open,
         link: |_| None,
@@ -569,6 +570,14 @@ fn expect_refusal(host: &EngineHost, config: SessionConfig, expected: &str) {
         Err(SessionError::Refused { code, .. }) => assert_eq!(code, expected),
         other => panic!("{:?}", other.map(|_| ())),
     }
+}
+
+#[test]
+fn a_session_without_an_emulated_linux_takes_no_chip_id_file() {
+    let scene = scene_file("chip-id");
+    let mut config = native_config(&scene, &scene);
+    config.board.chip_id_file = Some(scene.clone());
+    expect_error(&EngineHost::new(HostSettings::default()), config, true);
 }
 
 #[test]
@@ -1336,6 +1345,7 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
             (&["flash_image"][..], true, false)
         );
         assert_eq!(k10.libraries_only, None);
+        assert!(!k10.chip_id, "its Linux chip takes no ID file");
     } else {
         assert!(forms.is_empty());
         let why = k10

@@ -73,6 +73,16 @@ struct SetupForm: Decodable, Equatable {
     var id: String { file }
   }
 
+  /// The Linux chip's ID, shown hidden.
+  struct ChipId: Decodable, Equatable {
+    let text, note: String
+    let wrong: Bool
+    /// Set while the disk has not been read for the chosen image.
+    let unread: String?
+  }
+
+  /// Nil where the robot's chip takes no ID.
+  let chipId: ChipId?
   let robots: [String]
   let robot: Int
   let goneRobot, librariesOnly: String?
@@ -89,6 +99,7 @@ struct SetupForm: Decodable, Equatable {
 
   private enum CodingKeys: String, CodingKey {
     case robots, robot, rows, files, board, bench, record, power, refusal
+    case chipId = "chip_id"
     case goneRobot = "gone_robot"
     case librariesOnly = "libraries_only"
     case wholeRobot = "whole_robot"

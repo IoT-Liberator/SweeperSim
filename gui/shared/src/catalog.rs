@@ -56,6 +56,8 @@ pub struct Robot {
     pub libraries_only: Option<String>,
     /// A run of firmware libraries tells the robot's own map and path.
     pub library_robot_map: bool,
+    /// The emulated Linux chip has an ID, which a run can be given.
+    pub chip_id: bool,
     /// The panel keys, of `start`, `dock` and `spot`.
     pub buttons: Vec<String>,
     /// The description wires them.
@@ -97,6 +99,7 @@ impl Robot {
                 .collect(),
             libraries_only: r.libraries_only,
             library_robot_map: r.library_robot_map,
+            chip_id: r.chip_id,
             buttons: r.buttons.iter().map(|&key| key.into()).collect(),
             keys_on_robot: r.keys_on_robot,
             removable: r.removable,

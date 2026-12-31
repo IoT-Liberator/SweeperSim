@@ -61,6 +61,8 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     --unicorn-library FILE --shim-dir DIR          this host's ARM emulator
     --unicorn-worker FILE    the process that runs it (default: beside sweepersim)
     --magnetic-field-ut X,Y,Z  override the scene field in microtesla (+Z up)
+    --chip-id-file FILE      emulated S50: the 16 bytes of your own chip's ID, in place
+                             of sid16.bin beside the image. Do not share the file.
     --map-saving             emulated: turn the robot's \"Map saving\" setting on
     --ap-speed N             N x the original model's guest code per 0.5 ms AP slice
                              (N > 0, at most three decimals, at most 64; default 4;

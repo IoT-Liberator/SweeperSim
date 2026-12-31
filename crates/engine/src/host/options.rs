@@ -30,6 +30,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         start_press_at,
         ref record_slam,
         without_stand_in,
+        ref chip_id_file,
     } = config.board;
     let asked = [
         (MagneticField, magnetic_field_ut.is_some()),
@@ -42,6 +43,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         (BoardAccess, board_access),
         (TimedPress, start_press_at.is_some()),
         (StandIn, without_stand_in),
+        (ChipId, chip_id_file.is_some()),
     ];
     let takes = taken(robot, config);
     let Some((unused, _)) = asked
@@ -95,6 +97,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
             "create",
             "board access belongs to an emulated board; this session has none",
         ),
+        ChipId => unsupported("create", "a chip ID file belongs to an emulated Linux"),
         StandIn => unsupported("create", "only the MCU alone has a stand-in on its link"),
         TimedPress => unsupported(
             "create",

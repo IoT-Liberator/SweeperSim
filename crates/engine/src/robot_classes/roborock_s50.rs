@@ -42,6 +42,7 @@ fn takes(robot: &Robot, images: &BTreeMap<SlotId, SlotImage>) -> &'static [Sessi
             MagneticField,
             TimedPress,
             SlamRecording,
+            ChipId,
         ],
     }
 }
@@ -72,6 +73,7 @@ pub(crate) const CLASS: Class = Class {
     board: "s50_mainboard",
     emulated: true,
     register_libraries: true,
+    chip_id: true,
     takes,
     open,
     link: no_link,

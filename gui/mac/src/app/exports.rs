@@ -29,6 +29,9 @@ enum Asked {
     /// Read a description of the person's own, for the session screen.
     ReadRobot(String),
     Board(Board),
+    /// Read the disk for the chip ID field of the screen's draft; the form's
+    /// "chip_id_looked" takes what was read.
+    ChipId,
 }
 
 /// What is done with the saved paths of the emulated board.
@@ -62,6 +65,15 @@ fn job(app: &App, asked: &str) -> Option<Job> {
             catalog::read(&file).map(|()| String::new())
         })),
         Asked::Board(asked) => board(app, asked)?,
+        Asked::ChipId => {
+            let ask = app.draft.chip_id_ask(app.folder.as_deref()?)?;
+            let into = app.looked.clone();
+            Job(Box::new(move || {
+                let looked = ask.look();
+                *into.lock().unwrap_or_else(|e| e.into_inner()) = Some(looked);
+                Ok(String::new())
+            }))
+        }
     })
 }
 

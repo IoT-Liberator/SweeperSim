@@ -545,6 +545,7 @@ fn show_screen(
         setup: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
+        chip_id_asked: None,
         physics_cursor: Default::default(),
         scene_view: SceneView::opening(),
         map_windows: Default::default(),
@@ -573,6 +574,9 @@ fn show_screen(
         followed: [crate::dock::Followed::START; 2],
         compare,
     };
+    if test.is_none() {
+        screen.host.keep_chip_ids_in(config_folder());
+    }
     screen.stage.counting = test.is_some();
     screen.scene_canvas.load(opened.mesh);
     screen.show_preferences()?;
@@ -750,6 +754,10 @@ fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settin
     };
     if let (None, Some(OpenedFile::Scene(scene))) = (test, named_file()) {
         cfg.scene = scene;
+    }
+    // A self-test reads and keeps nothing of the person's.
+    if test.is_none() {
+        cfg.chip_id_folder = Some(config_folder());
     }
     Ok((cfg, kept))
 }

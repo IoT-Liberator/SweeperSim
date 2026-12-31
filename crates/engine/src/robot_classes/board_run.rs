@@ -28,4 +28,6 @@ pub(crate) struct BoardRun {
     pub record_slam: Option<(PathBuf, String)>,
     /// The MCU alone: nothing stands in for the Linux processor on its link.
     pub without_stand_in: bool,
+    /// The Linux chip's ID file, in place of the one beside its image.
+    pub chip_id_file: Option<PathBuf>,
 }

@@ -53,6 +53,7 @@ pub(super) const fn class(board: &'static str) -> Class {
         board,
         emulated: false,
         register_libraries: false,
+        chip_id: false,
         takes: |_, _| &[],
         open,
         link: no_link,

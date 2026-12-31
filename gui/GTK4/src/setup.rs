@@ -10,6 +10,7 @@ use gtk::Orientation::Vertical as V;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use sweepersim_gui_shared::chip_id;
 use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::next_session::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Setup};
@@ -110,6 +111,62 @@ struct FileRow {
     back: gtk::Button,
 }
 
+/// The chip ID's field, hidden as a password, and what is said of it.
+#[derive(Clone)]
+struct ChipId {
+    list: gtk::ListBox,
+    entry: adw::PasswordEntryRow,
+    note: gtk::Label,
+    /// Where the app keeps the IDs; none reads none.
+    folder: Option<PathBuf>,
+    /// What the disk was last asked.
+    asked: Rc<RefCell<Option<chip_id::Ask>>>,
+}
+
+impl ChipId {
+    fn new(form: &gtk::Box, folder: Option<PathBuf>) -> Self {
+        let entry = adw::PasswordEntryRow::builder()
+            .title(&s::settings_chip_id())
+            .build();
+        let list = gtk::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.set_selection_mode(gtk::SelectionMode::None);
+        list.append(&entry);
+        form.append(&list);
+        let note = label("", "caption");
+        note.set_wrap(true);
+        form.append(&note);
+        Self {
+            list,
+            entry,
+            note,
+            folder,
+            asked: Default::default(),
+        }
+    }
+
+    fn show(&self, row: Option<chip_id::Row>) {
+        self.list.set_visible(row.is_some());
+        self.note
+            .set_visible(row.as_ref().is_some_and(|row| !row.note.is_empty()));
+        let Some(row) = row else { return };
+        if self.entry.text() != row.text {
+            self.entry.set_text(&row.text);
+        }
+        self.note.set_label(&row.note);
+        for widget in [
+            self.entry.upcast_ref::<gtk::Widget>(),
+            self.note.upcast_ref(),
+        ] {
+            if row.wrong {
+                widget.add_css_class("error");
+            } else {
+                widget.remove_css_class("error");
+            }
+        }
+    }
+}
+
 /// The robot and processors of the session form: the robot list, one picker for
 /// each slot and the files its choice takes, as `setup` says.
 #[derive(Clone)]
@@ -127,6 +184,7 @@ struct Processors {
     /// Where the engine's refusal of a robot goes.
     error: gtk::Label,
     files: Rc<Vec<FileRow>>,
+    chip_id: ChipId,
     warning: gtk::Label,
     map_saving: gtk::CheckButton,
     whole_robot: gtk::CheckButton,
@@ -143,6 +201,7 @@ impl Processors {
         form: &gtk::Box,
         error: gtk::Label,
         board_only: Vec<gtk::Widget>,
+        chip_ids: Option<PathBuf>,
     ) -> Self {
         form.append(&label(&s::settings_robot_heading(), "heading"));
         let robot_row = bx(H, 8);
@@ -192,6 +251,8 @@ impl Processors {
                 });
             }
         }
+        // Under the Linux processor's files.
+        let chip_id = ChipId::new(form, chip_ids);
         let warning = label("", "warning");
         warning.set_wrap(true);
         form.append(&warning);
@@ -214,6 +275,7 @@ impl Processors {
             drawn: Default::default(),
             error,
             files: Rc::new(files),
+            chip_id,
             warning,
             map_saving,
             whole_robot,
@@ -271,6 +333,16 @@ impl Processors {
         this.library_board.connect_toggled(move |check| {
             p.change(Change::LibraryBoard(check.is_active()));
         });
+        let p = this.clone();
+        this.chip_id.entry.connect_changed(move |entry| {
+            if p.updating.get() {
+                return;
+            }
+            if let Some(setup) = p.setup.borrow_mut().as_mut() {
+                setup.set_chip_id(&entry.text());
+            }
+            p.show();
+        });
         for row in this.files.iter() {
             let p = this.clone();
             row.entry.connect_changed(move |_| {
@@ -327,6 +399,7 @@ impl Processors {
     /// Show the robot and processors as `cfg` asks for them.
     fn load(&self, cfg: &Settings) -> Result<(), String> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg)?);
+        *self.chip_id.asked.borrow_mut() = None;
         self.updating.set(true);
         for row in self.files.iter() {
             row.entry
@@ -349,6 +422,26 @@ impl Processors {
             return Ok(());
         };
         setup.apply(cfg, |file| self.path(file))
+    }
+
+    /// Read the disk for the chip ID field, off the window's thread, where
+    /// the question is a new one.
+    fn look(&self, ask: Option<chip_id::Ask>) {
+        let Some(ask) = ask else { return };
+        if self.chip_id.asked.borrow().as_ref() == Some(&ask) {
+            return;
+        }
+        *self.chip_id.asked.borrow_mut() = Some(ask.clone());
+        let p = self.clone();
+        off_thread(
+            move || ask.look(),
+            move |looked| {
+                if let Some(setup) = p.setup.borrow_mut().as_mut() {
+                    setup.chip_id_looked(looked);
+                }
+                p.show();
+            },
+        );
     }
 
     fn show(&self) {
@@ -384,6 +477,10 @@ impl Processors {
                 row.back.set_label(title);
             }
         }
+        let kept = self.chip_id.folder.as_ref();
+        self.chip_id
+            .show(kept.and_then(|_| setup.chip_id(|file| self.path(file))));
+        self.look(kept.and_then(|folder| setup.chip_id_ask(folder, |file| self.path(file))));
         let warning = setup.warning(|file| self.path(file));
         self.warning.set_label(warning.unwrap_or(""));
         self.warning.set_visible(warning.is_some());
@@ -557,6 +654,7 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow, robot: Option<
         &form,
         error.clone(),
         vec![power.clone().upcast(), save_group.clone().upcast()],
+        st.borrow().host.chip_id_folder().map(PathBuf::from),
     );
     let (_, record) = path_row(
         win,

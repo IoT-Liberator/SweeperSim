@@ -1,6 +1,7 @@
 //! The session screen through the functions of `app.h`: the form, what is
 //! remembered and the saved board paths.
 use super::*;
+use sweepersim_gui_shared::strings as s;
 
 /// A job of the board paths or of a description, finished off the main thread.
 fn work(app: &Handle, job: Value) -> (i32, String) {
@@ -180,4 +181,60 @@ fn a_choice_that_cannot_be_kept_is_told() {
     app.act(json!({"run": repository().join("crates/engine/tests/fixtures/room.json")}));
     app.until("the failed write", |app, _| app.said()["fault"] != "");
     app.close();
+}
+
+#[test]
+fn a_chip_id_pasted_into_the_form_is_kept_for_the_run_and_nowhere_else() {
+    let kept = recordings().join("chip-id");
+    let _ = std::fs::remove_dir_all(&kept);
+    std::fs::create_dir_all(&kept).unwrap();
+    let scene = repository().join("crates/engine/tests/fixtures/room.json");
+    // An image alone in its folder; made up, so the run does not start.
+    let image = kept.join("linux.img");
+    std::fs::write(&image, b"x").unwrap();
+    const ID: &str = "000102030405060708090a0b0c0d0e0f";
+    let look = |app: &mut Handle| {
+        assert_eq!(work(app, json!("chip_id")), (0, String::new()));
+        app.act(json!({"form": "chip_id_looked"}));
+        app.read(json!("form"))["chip_id"].clone()
+    };
+
+    let mut app = Handle::open_keeping(Some(&kept), "roborock_s50");
+    app.act(json!({"form": "open"}));
+    assert!(app.read(json!("form"))["chip_id"].is_null(), "libraries");
+    let lines = app.read(json!("form"))["rows"][1]["options"]
+        .as_array()
+        .unwrap()
+        .len();
+    app.act(json!({"form": {"processor": [1, lines - 2]}}));
+    app.act(json!({"form": {"processor": [0, 1]}}));
+    app.act(json!({"form": {"file": ["linux_image", image]}}));
+    app.act(json!({"form": {"file": ["mcu_image", image]}}));
+    assert!(app.read(json!("form"))["chip_id"]["unread"].is_string());
+    let field = look(&mut app);
+    assert_eq!(field["note"], json!(s::settings_chip_id_missing()));
+    assert!(field["unread"].is_null(), "{field}");
+    app.act(json!({"form": {"chip_id": "01"}}));
+    assert!(app.read(json!("form"))["refusal"].is_string());
+    app.act(json!({"form": {"chip_id": format!("{ID}\n")}}));
+    assert!(app.read(json!("form"))["refusal"].is_null());
+    app.act(json!({"form": "apply"}));
+    assert!(!app.read(json!("chosen")).to_string().contains("0102"));
+    app.act(json!({"run": scene}));
+    app.until("the start's end", |_, s| s.flags & STARTING == 0);
+    assert!(!app.said().to_string().contains("0102"), "{}", app.said());
+
+    // The next form reads it from its file.
+    app.act(json!({"form": "open"}));
+    assert_eq!(look(&mut app)["text"], json!(ID));
+    app.close();
+    let preferences = std::fs::read_to_string(kept.join("preferences.json")).unwrap();
+    assert!(!preferences.contains("0102"), "{preferences}");
+    assert_eq!(
+        std::fs::read(kept.join("chip_id_roborock_s50.bin"))
+            .unwrap()
+            .len(),
+        16
+    );
+    std::fs::remove_dir_all(kept).unwrap();
 }

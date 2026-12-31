@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::processor::PointKind::{self, Circuit, Serial};
-use crate::session::Removable;
+use crate::session::{ImageArtifacts, Removable};
 use sweepersim_error::Error;
 
 /// The S50's LDS wire format addresses 360 samples per turn (90
@@ -174,6 +174,13 @@ pub(crate) struct LinuxHalf {
     pub(super) sleep_gap_peak_us: f64,
 }
 
+/// The file of the chip's ID: the one given for the run wins over the one
+/// beside the image.
+fn chip_id_file(given: Option<&Path>, image: &ImageArtifacts) -> Option<PathBuf> {
+    let beside = || image.chip_id_beside().filter(|file| file.is_file());
+    given.map(Path::to_owned).or_else(beside)
+}
+
 impl LinuxHalf {
     /// The half switched on at time zero, and the telemetry back for whoever
     /// records the body.
@@ -216,9 +223,14 @@ impl LinuxHalf {
         world: compass::WorldField,
         options: ChipOptions,
     ) -> Result<(R16, compass::Compass, String), Error> {
-        // Identity stays beside what boots, as the worker reads it.
         let (boot, beside, flash) = match &config.boot {
-            BootSource::Directory(root) => (prepare_directory(config, root)?, root.clone(), None),
+            BootSource::Directory(root) => {
+                let beside = ImageArtifacts::BootDirectory {
+                    root: root.clone(),
+                    kernel: None,
+                };
+                (prepare_directory(config, root)?, beside, None)
+            }
             BootSource::Flash(image) => {
                 if config.kernel.is_some() {
                     return Err(Error::fault(
@@ -230,7 +242,7 @@ impl LinuxHalf {
                         "Map saving goes with a boot directory, not with a flash image",
                     ));
                 }
-                let beside = image.parent().map(Path::to_path_buf).unwrap_or_default();
+                let beside = ImageArtifacts::FlashImage(image.clone());
                 (boot_flash::prepare(image)?, beside, Some(image.clone()))
             }
         };
@@ -241,10 +253,7 @@ impl LinuxHalf {
             program,
             unicorn_lib: config.unicorn_lib.clone(),
             shim_dir: config.shim_dir.clone(),
-            sid_file: beside
-                .join("sid16.bin")
-                .is_file()
-                .then(|| beside.join("sid16.bin")),
+            sid_file: chip_id_file(config.chip_id_file.as_deref(), &beside),
             flash,
         };
         let compass = compass::Compass::new(&config.robot, world)?;
@@ -370,5 +379,23 @@ impl LinuxHalf {
 
     pub(crate) fn seconds_now(&self) -> f64 {
         self.ticks() as f64 / HZ as f64
+    }
+}
+
+#[cfg(test)]
+mod chip_id_tests {
+    use super::*;
+
+    #[test]
+    fn a_chip_id_file_given_for_the_run_wins_over_the_one_beside_the_image() {
+        let folder = std::env::temp_dir().join(format!("given-chip-id-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let image = ImageArtifacts::FlashImage(folder.join("emmc.img"));
+        let given = folder.join("given.bin");
+        assert_eq!(chip_id_file(None, &image), None);
+        std::fs::write(folder.join("sid16.bin"), [0; 16]).unwrap();
+        assert_eq!(chip_id_file(None, &image), Some(folder.join("sid16.bin")));
+        assert_eq!(chip_id_file(Some(&given), &image), Some(given.clone()));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

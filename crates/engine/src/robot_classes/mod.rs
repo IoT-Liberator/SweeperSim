@@ -286,6 +286,8 @@ pub(crate) enum SessionOption {
     BoardAccess,
     /// The one press an emulated Linux is given before its start.
     TimedPress,
+    /// The file of an emulated Linux chip's ID.
+    ChipId,
 }
 
 /// The serial link to a processor that the class stands in for, over which a
@@ -318,6 +320,8 @@ pub(crate) struct Class {
     pub emulated: bool,
     /// A register library can take an emulated processor's place.
     pub register_libraries: bool,
+    /// Its emulated Linux chip has an ID of its own.
+    pub chip_id: bool,
     /// What a session of the board's own processors takes, given the robot
     /// and what fills its slots. Sessions of firmware libraries are alike
     /// on every board ([`library::TAKES`]).

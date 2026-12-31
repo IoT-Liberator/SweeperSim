@@ -105,6 +105,13 @@ impl App {
                 self.applied = self.draft.clone();
                 Ok(())
             }
+            FormChange::ChipIdLooked => {
+                let looked = self.looked.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(looked) = looked.clone() {
+                    self.draft.chip_id_looked(looked);
+                }
+                Ok(())
+            }
             change => self.draft.change(change),
         }
     }

@@ -134,6 +134,7 @@ fn the_halves_run_without_a_motion_chip() {
             trace: false,
             ap_speed: ApSpeed::default(),
             map_saving: false,
+            chip_id_file: None,
         };
         let asked = Arc::new(Mutex::new(Asked::default()));
         let mcu = Scripted {

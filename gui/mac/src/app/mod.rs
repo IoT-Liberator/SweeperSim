@@ -23,8 +23,10 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
     ptr,
+    sync::{Arc, Mutex},
 };
 use sweepersim_gui_shared::{
+    chip_id,
     preferences::{Preferences, Saver},
     set_places, strings, Places, Recordings, Session, SessionHost, Settings,
 };
@@ -54,6 +56,8 @@ pub struct App {
     kept: Option<(Preferences, Saver)>,
     /// The app's folder for what it keeps.
     folder: Option<PathBuf>,
+    /// What the newest job for the chip ID field has read.
+    looked: Arc<Mutex<Option<chip_id::Looked>>>,
 }
 
 #[derive(Deserialize)]
@@ -124,6 +128,9 @@ impl App {
         if let Some((kept, _)) = &kept {
             host.chosen = kept.chosen.clone();
         }
+        if let Some(folder) = &config.preferences {
+            host.keep_chip_ids_in(folder.clone());
+        }
         let mut app = Self {
             host,
             draft: applied.clone(),
@@ -132,6 +139,7 @@ impl App {
             gone_robot: true,
             kept,
             folder: config.preferences,
+            looked: Default::default(),
             run: None,
             runs: 0,
             wants: Default::default(),

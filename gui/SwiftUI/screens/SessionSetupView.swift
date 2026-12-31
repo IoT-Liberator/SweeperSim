@@ -23,6 +23,7 @@ struct SessionSetupSheet: View {
   @State private var hasSaved = false
   @State private var pathsNote = ""
   @State private var confirmingRemoval = false
+  @State private var showsChipId = false
   /// The chosen files that are gone.
   @State private var gone = Set<String>()
 
@@ -117,6 +118,10 @@ struct SessionSetupSheet: View {
       .task(id: chosenPaths) {
         let paths = chosenPaths
         gone = await Task.detached { Set(paths.filter { !FileManager.default.fileExists(atPath: $0) }) }.value
+      }
+      .task(id: form?.chipId?.unread) {
+        guard form?.chipId?.unread != nil, await job("chip_id") != nil else { return }
+        change("chip_id_looked")
       }
       .task { hasSaved = await job(["board": "present"]).map { $0 == "true" } ?? false }
       .confirmationDialog(L.settingsPathsConfirm, isPresented: $confirmingRemoval) {
@@ -254,6 +259,8 @@ struct SessionSetupSheet: View {
       }
       .disabled(processor.options.count < 2)
       ForEach(form.files.filter { $0.row == index }) { fileRow($0) }
+      // The ID is the Linux chip's: under its image or directory.
+      if let chip = form.chipId, !processor.motion { chipIdRow(chip) }
     }
     if let saving = form.mapSaving {
       Toggle(isOn: binding(saving) { ["map_saving": $0] }) {
@@ -265,6 +272,39 @@ struct SessionSetupSheet: View {
       Toggle(isOn: binding(onBoard) { ["library_board": $0] }) {
         Text(L.settingsLibraryBoard)
         Text(L.settingsLibraryBoardNote)
+      }
+    }
+  }
+
+  private func chipIdRow(_ chip: SetupForm.ChipId) -> some View {
+    let text = binding(chip.text) { ["chip_id": $0] }
+    return LabeledContent {
+      HStack(spacing: 8) {
+        Group {
+          if showsChipId {
+            TextField(L.settingsChipId, text: text)
+          } else {
+            SecureField(L.settingsChipId, text: text)
+          }
+        }
+        .labelsHidden()
+        .font(.body.monospaced())
+        .textFieldStyle(.roundedBorder)
+        .frame(width: 280)
+        Toggle(isOn: $showsChipId) {
+          Image(systemName: showsChipId ? "eye.slash" : "eye")
+        }
+        .toggleStyle(.button)
+        .help(L.settingsChipIdShow)
+        .accessibilityLabel(Text(L.settingsChipIdShow))
+      }
+    } label: {
+      Text(L.settingsChipId)
+      if chip.wrong {
+        Label(chip.note, systemImage: "exclamationmark.triangle")
+          .fixedSize(horizontal: false, vertical: true)
+      } else if !chip.note.isEmpty {
+        Text(chip.note).fixedSize(horizontal: false, vertical: true)
       }
     }
   }
