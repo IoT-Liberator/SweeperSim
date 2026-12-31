@@ -20,7 +20,10 @@ impl McuHalf {
     /// Give the chip the clock of this robot's part.
     pub(crate) fn set_imu_clock(&mut self) {
         let sensors = &self.robot.model.sensors;
-        let error = sensors.iter().find(|s| s.imu.is_some()).map(|s| s.clock_error);
+        let error = sensors
+            .iter()
+            .find(|s| s.imu.is_some())
+            .map(|s| s.clock_error);
         if let (Some(imu), Some(error)) = (self.points.imu, error) {
             self.chip.set(imu.clock_error, Value::Numbers(vec![error]));
         }
