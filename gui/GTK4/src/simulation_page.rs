@@ -111,9 +111,9 @@ impl Legend {
             format!("<span foreground=\"#{r:02x}{g:02x}{b:02x}\">{mark}</span>  {words}")
         };
         self.main
-            .set_markup(&entry("■", Ink::Sea, s::layer_main_brush()));
+            .set_markup(&entry("■", Ink::BrushBand, s::layer_main_brush()));
         self.side
-            .set_markup(&entry("∿", Ink::Gold, s::brush_arcs()));
+            .set_markup(&entry("∿", Ink::BrushArc, s::brush_arcs()));
         self.main.set_visible(view.main_brush);
         self.side.set_visible(view.side_brush);
     }

@@ -6,28 +6,23 @@
 //! view: the renderer's shader moves a corner by `out` times the layer's
 //! `grow`, which gives an arc its width and the band its soft edges, and takes
 //! `fade` times the square of `out` from the opacity.
-use crate::{chunks::Chunks, drawing::Ink, HZ};
+use crate::{choices::brushes, chunks::Chunks, drawing::Ink, HZ};
 use std::collections::{HashMap, HashSet};
 use sweepersim_engine::view::{Sweep, View, BLADES, JOIN_MAIN, JOIN_SIDE};
 
 /// The corners of a chunk: whole quads, so that no triangle lies across two.
 pub const CHUNK: usize = 6 * 1024;
-/// How much of the floor the main brush's band hides.
-const BAND: f32 = 0.4;
 /// An end of the main brush or a blade's tip moves this far, m, before it gets
 /// its next quad: marks follow each other much closer.
 const BAND_STEP: f64 = 0.01;
 const ARC_STEP: f64 = 0.01;
-/// The width of an arc on the floor, m, as in the macOS app: a weight of ink.
-const ARC_WIDTH: f64 = 0.003;
 /// Over the height of passage, so that the relief of a rug does not break
 /// through; as in the macOS app.
 const BAND_LIFT: f32 = 0.005;
 const ARC_LIFT: f32 = 0.006;
 /// A quad of the band is left out where its every cell of this size is
-/// painted, an arc where an older one already has the cell it would be in.
+/// painted.
 const BAND_CELL: f64 = 0.005;
-const ARC_CELL: f64 = 0.0025;
 /// Ink this much older than an arc, in MCU ticks, is another arc's.
 const OLDER: u64 = HZ as u64 / 10;
 
@@ -208,7 +203,7 @@ impl BrushFloor {
         if self.inked_before(middle, tick) && self.inked_before(to, tick) {
             return;
         }
-        let pieces = (length / ARC_CELL as f32).ceil();
+        let pieces = (length / brushes().arc_spacing as f32).ceil();
         for i in 0..=pieces as u32 {
             let part = i as f32 / pieces;
             let p = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * part);
@@ -242,18 +237,26 @@ impl BrushFloor {
     }
 
     /// The three layers, `px` metres being one pixel: the main brush's two and
-    /// the side brushes', each empty while its brush is not shown.
-    pub fn layers(&self, px: f64, dark: bool, [main, side]: [bool; 2]) -> [Layer<'_>; 3] {
+    /// the side brushes', each empty while its brush is not shown. They lie on
+    /// a scene's mesh, which is light in both appearances: so are the colours
+    /// those for a light floor.
+    pub fn layers(&self, px: f64, [main, side]: [bool; 2]) -> [Layer<'_>; 3] {
         let ink = |ink: Ink, opacity| {
-            let [r, g, b] = ink.rgb(dark).map(|v| f32::from(v) / 255.);
+            let [r, g, b] = ink.rgb(false).map(|v| f32::from(v) / 255.);
             [r, g, b, opacity]
         };
         let px = px as f32;
-        let band = ink(Ink::Sea, BAND);
+        let style = brushes();
+        let band = ink(Ink::BrushBand, style.band_opacity);
         let styles = [
             (band, 0., 0., true),
             (band, px, 1., true),
-            (ink(Ink::Gold, 1.), px.max(ARC_WIDTH as f32) / 2., 0., false),
+            (
+                ink(Ink::BrushArc, style.arc_opacity),
+                px.max(style.arc_width as f32) / 2.,
+                0.,
+                false,
+            ),
         ];
         std::array::from_fn(|i| {
             let (colour, grow, fade, once) = styles[i];
@@ -273,7 +276,8 @@ impl BrushFloor {
 }
 
 fn ink_cell(p: [f32; 3]) -> [i32; 2] {
-    [p[0], p[1]].map(|v| (f64::from(v) / ARC_CELL).floor() as i32)
+    let spacing = brushes().arc_spacing;
+    [p[0], p[1]].map(|v| (f64::from(v) / spacing).floor() as i32)
 }
 
 /// How far apart two places are on the floor.
@@ -312,7 +316,7 @@ mod tests {
         for (i, join) in [0, BOTH, BOTH].into_iter().enumerate() {
             floor.add(0, mark(0.1 * i as f32, i as u64, join));
         }
-        let shown = |main, side| floor.layers(0.01, false, [main, side]).map(|l| l.shown > 0);
+        let shown = |main, side| floor.layers(0.01, [main, side]).map(|l| l.shown > 0);
         assert_eq!(shown(true, false), [true, true, false]);
         assert_eq!(shown(false, true), [false, false, true]);
     }
@@ -340,12 +344,16 @@ mod tests {
         assert!(arcs.iter().all(|c| c.out[0] == 0. && c.out[1].abs() == 1.));
         assert!(body.iter().all(|c| c.at[2] == BAND_LIFT));
         assert!(arcs.iter().all(|c| c.at[2] == ARC_LIFT));
-        let [band, edge, arc] = floor.layers(0.01, false, [true; 2]);
-        assert_eq!((band.colour[3], band.once, edge.fade), (BAND, true, 1.));
+        let [band, edge, arc] = floor.layers(0.01, [true; 2]);
+        let style = brushes();
+        assert_eq!(
+            (band.colour[3], band.once, edge.fade),
+            (style.band_opacity, true, 1.)
+        );
         assert_eq!((edge.grow, arc.grow, arc.once), (0.01, 0.005, false));
         assert_eq!(
-            floor.layers(0.001, false, [true; 2])[2].grow,
-            ARC_WIDTH as f32 / 2.
+            floor.layers(0.001, [true; 2])[2].grow,
+            style.arc_width as f32 / 2.
         );
         assert_eq!(arc.shown, 36);
     }
@@ -387,9 +395,7 @@ mod tests {
             floor.add(0, mark(0.1 * i as f32, 10 * i, BOTH));
         }
         floor.upto = 10;
-        let shown = floor
-            .layers(0.001, false, [true; 2])
-            .map(|layer| layer.shown);
+        let shown = floor.layers(0.001, [true; 2]).map(|layer| layer.shown);
         assert_eq!(shown, [6, 12, 18]);
     }
 

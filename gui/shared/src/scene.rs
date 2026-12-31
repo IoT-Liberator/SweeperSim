@@ -54,6 +54,23 @@ impl Scene {
         let folder = file.parent().unwrap_or(Path::new("."));
         Some((folder.join(self.dock_file.as_ref()?), at))
     }
+    /// Whether no brush marks the floor at `(x, y)`: in a scene drawn from its
+    /// grid, on a wall, on unknown ground and outside it.
+    pub fn floorless(&self, x: f64, y: f64) -> bool {
+        if self.mesh.is_some() {
+            return false;
+        }
+        let (i, j) = ((x / self.cell).floor(), (y / self.cell).floor());
+        if i < 0. || j < 0. || i >= self.width as f64 || j >= self.height as f64 {
+            return true;
+        }
+        let cell = self
+            .grid
+            .as_bytes()
+            .get(j as usize * self.width + i as usize);
+        let floorless = crate::choices::brushes().floorless.as_bytes();
+        cell.is_none_or(|c| floorless.contains(c))
+    }
     pub fn extent(&self) -> (f64, f64) {
         (
             self.width as f64 * self.cell,
@@ -122,6 +139,30 @@ pub fn mesh(file: &Path, scene: &Scene) -> Result<Display> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_brush_marks_walls_or_unknown_ground_of_a_grid_scene() {
+        let read = |more: &str| -> Scene {
+            let text = format!(r##"{{"width":2,"height":2,"cell":0.5,"grid":".#?A"{more}}}"##);
+            serde_json::from_str(&text).expect("a scene")
+        };
+        let at = [
+            (0.2, 0.2),
+            (0.7, 0.2),
+            (0.2, 0.7),
+            (0.7, 0.7),
+            (-0.1, 0.2),
+            (0.2, 1.1),
+        ];
+        let plain = read("");
+        assert_eq!(
+            at.map(|(x, y)| plain.floorless(x, y)),
+            [false, true, true, false, true, true]
+        );
+        // A mesh is drawn with depth: its walls hide what lies in them.
+        let meshed = read(r#","mesh":"room.mesh""#);
+        assert!(at.iter().all(|&(x, y)| !meshed.floorless(x, y)));
+    }
 
     /// A made-up 2 x 1 m room in the robots' mesh format, metres: a textured
     /// floor and a glass pane, in that order of materials and the other in the

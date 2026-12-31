@@ -122,7 +122,7 @@ impl SceneCanvas {
             key.extend(s.fitted().map(u8::from));
             key.extend(brushes.map(u8::from));
             if floor.is_some() {
-                for layer in s.motion.floor.layers(1. / projection.z, dark, brushes) {
+                for layer in s.motion.floor.layers(1. / projection.z, brushes) {
                     key.extend_from_slice(&layer.corners.began.to_le_bytes());
                     key.extend_from_slice(&layer.shown.to_le_bytes());
                 }

@@ -145,18 +145,24 @@ fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
     let flat = |x, y| pr.at(x, y, 0.);
     if f.main_brush || f.side_brush {
         let at = |q: [f32; 3]| pr.at(q[0] as f64, q[1] as f64, q[2] as f64);
+        // No mark whose middle, or for an arc whose end, is on no floor.
+        let floorless = |q: [f32; 3]| s.scene.floorless(q[0].into(), q[1].into());
+        let middle = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|k| (a[k] + b[k]) / 2.);
         for (i, marks) in s.motion.marks.iter().enumerate() {
             for (a, b) in marks
                 .iter()
                 .zip(marks.iter().skip(1))
                 .filter(|(_, b)| b.join != 0)
             {
-                if f.main_brush && i == 0 && b.join & JOIN_MAIN != 0 {
-                    p.polygon(&[at(a.a), at(a.b), at(b.b), at(b.a)], Sea)
+                let band = f.main_brush && i == 0 && b.join & JOIN_MAIN != 0;
+                if band && !floorless(middle(middle(a.a, a.b), middle(b.a, b.b))) {
+                    p.polygon(&[at(a.a), at(a.b), at(b.b), at(b.a)], BrushBand)
                 }
                 if f.side_brush && b.join & JOIN_SIDE != 0 {
                     for (&from, &to) in a.tips[..b.blades as usize].iter().zip(&b.tips) {
-                        p.line(at(from), at(to), Gold, 1.);
+                        if !floorless(middle(from, to)) && !floorless(to) {
+                            p.line(at(from), at(to), BrushArc, 1.);
+                        }
                     }
                 }
             }

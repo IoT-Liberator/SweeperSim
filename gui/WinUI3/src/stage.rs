@@ -333,7 +333,7 @@ impl Stage {
         let gpu = self.gpu.as_mut().unwrap();
         gpu.show_cloud(run.map(|run| &run.cloud).zip(dots))
             .map_err(dx)?;
-        gpu.show_floor(run.map(|run| &run.motion.floor).zip(floor), dark, brushes)
+        gpu.show_floor(run.map(|run| &run.motion.floor).zip(floor), brushes)
             .map_err(dx)?;
         let (solid, glass) = match &self.drawing {
             Some([solid, glass]) => (solid.as_slice(), Some(glass.as_slice())),

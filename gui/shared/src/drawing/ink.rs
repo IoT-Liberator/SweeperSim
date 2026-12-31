@@ -25,6 +25,9 @@ pub enum Ink {
     Dark,
     White,
     Sea,
+    /// The floor the main brush has covered, and the side brush's arcs.
+    BrushBand,
+    BrushArc,
     Ray,
     /// The part of a ray that a pane of glass turned: magenta and lemon, apart
     /// from the ray, the trail and the robot's map also without red and green.
@@ -64,7 +67,18 @@ impl Ink {
     fn drawn_on_a_ground(self) -> bool {
         matches!(
             self,
-            Text | Muted | Edge | Blue | Green | Gold | Red | Wall | Ray | Mirror | Cloud
+            Text | Muted
+                | Edge
+                | Blue
+                | Green
+                | Gold
+                | Red
+                | Wall
+                | Ray
+                | Mirror
+                | Cloud
+                | BrushBand
+                | BrushArc
         )
     }
     pub fn rgb(self, dark: bool) -> Rgb {
@@ -87,6 +101,14 @@ impl Ink {
             Dark => ([34, 47, 63], [22, 27, 35]),
             White => ([253, 254, 255], [235, 240, 246]),
             Sea => ([157, 225, 209], [39, 109, 106]),
+            BrushBand => {
+                let tints = choices::palette();
+                (tints.brush_band_light, tints.brush_band_dark)
+            }
+            BrushArc => {
+                let tints = choices::palette();
+                (tints.brush_arc_light, tints.brush_arc_dark)
+            }
             Ray => ([10, 122, 112], [68, 196, 182]),
             Mirror => ([128, 0, 112], [255, 240, 0]),
             Cloud => ([0, 66, 61], [143, 245, 228]),
