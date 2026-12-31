@@ -4,6 +4,11 @@
 # plural (the counted argument, with one/other), title (title case for macOS and
 # GNOME) and macos, windows or linux where a platform needs its own words.
 # Every other language file translates every key.
+#
+# To add a sentence, add `key = "..."` under a [section] here and use it as
+# `L.sectionKey` in Swift, `s::section_key()` in Rust and `$(section.key)` in
+# the WinUI markup. The builds generate these; a test refuses text written in
+# code.
 
 [term]
 linux_cpu = { text = "Linux CPU", comment = "The processor that runs Linux, in a sentence or a narrow label" }
@@ -15,9 +20,8 @@ name = { text = "SweeperSim", comment = "Never translated" }
 [about]
 item = { args = { app = "str" }, text = "About {app}" }
 family = { args = { app = "str" }, text = "{app} is part of the IoT-Liberator family." }
-copyright = { args = { year = "str" }, text = "Copyright © {year} Răzvan-Corneliu VILT", comment = "The name is not translated" }
+copyright = { text = "Copyright © 2026 Răzvan-Corneliu VILT", comment = "The name is not translated" }
 title = "About SweeperSim"
-copyright_line = "Copyright © 2026 Răzvan-Corneliu VILT"
 license = "Licensed under the Apache License 2.0. The separate sweepersim-unicorn-worker process and its shims are GPL-2.0-only."
 family_short = "Part of the IoT-Liberator family"
 robots = "Robots"
