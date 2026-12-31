@@ -50,7 +50,7 @@ A `sim:` element that the format does not have is not an error, since a file of 
 7. In every link an `inertial` with `mass` and `inertia` (`ixx`, `iyy`, `izz`; no products), all positive. A collision is a cylinder, a box or a sphere. Every joint has a `type`, `parent`, `child` and, unless fixed, `axis/xyz`; limits include 0, and a drive has none. The joints join all links into one tree.
 8. A revolute joint `caster_swivel`. Its child is a castor's fork, or for a skid a link with a sphere of low friction.
 9. In `front_bumper_slide` (prismatic): `sim:angular_coverage_rad`, the width of the front arc that moves, and `sim:left_switch_angle_range` and `sim:right_switch_angle_range`.
-10. Prismatic joints `suspension_left` and `suspension_right` from the chassis to the hubs that carry the wheels, each with `sim:wheel_drop_switch_trigger`.
+10. Joints `suspension_left` and `suspension_right` from the chassis to the hubs that carry the wheels, each with `sim:wheel_drop_switch_trigger`, a height in metres (negative: below the model pose). A joint is prismatic (a slide, up) or revolute (an arm: about a sideways axis through the pivot the joint's `pose` gives, ahead of the axle or behind it, positive lifting the wheel; its limits and spring are then angles and torques).
 11. Revolute joints `drive_left` and `drive_right` from hub to wheel, each with `sim:encoder`, `sim:rotor_inertia`, a positive `axis/limit/effort` and a positive `axis/dynamics/damping`.
 12. `sim:floor_friction`, one element for each floor with `sim:mu_static` and `sim:mu_kinetic`. The first is used where a scene names no floor; a scene that names one the table lacks is refused.
 
@@ -278,7 +278,7 @@ A part moves with its bone, one of these names, as the engine poses the joints f
 | --- | --- |
 | Case | No additional transform |
 | Bumper, Cap | Translate along +X and +Z respectively by signed travel in mm |
-| ArmL, ArmR | Translate along +Z by the respective suspension travel |
+| ArmL, ArmR | Translate along +Z by the respective suspension height. A bone whose pivot is not on the wheel's axle, fore and aft, turns about that pivot instead, as far as puts the axle at that height |
 | Left, Right | Spin around +Y at the matching wheel pivot, then apply its arm travel |
 | Fork | Swivel around +Z at Fork |
 | Roller | Spin around +Y at Roller, then apply the Fork swivel |

@@ -114,7 +114,7 @@ pub(super) struct FloorRay {
 /// Where the robot's sensors sit, from its model. Positions are relative
 /// to the axle midpoint on the floor, in the body frame.
 pub(super) struct Fit {
-    /// Model and unloaded spring positions for the physics viewer.
+    /// Model and unloaded spring heights for the physics viewer.
     pub(super) model: u32,
     pub(super) spring_reference: [f64; 2],
     /// The axle midpoint on the floor in the model frame.
@@ -221,10 +221,10 @@ impl Fit {
             .collect();
         Self {
             model: model.profile,
-            spring_reference: ["suspension_left", "suspension_right"].map(|name| {
-                joint(name)
-                    .expect("checked by Model::parse")
-                    .spring_reference
+            spring_reference: std::array::from_fn(|i| {
+                let name = ["suspension_left", "suspension_right"][i];
+                let joint = joint(name).expect("checked by Model::parse");
+                model.travel()[i].height(joint.spring_reference)
             }),
             axle,
             wheel,
@@ -290,7 +290,8 @@ pub(super) const FLOOR_MAX: usize = crate::pins::CLIFF_MAX;
 pub(super) struct Reading {
     /// Wheel angles relative to their hubs, rad.
     pub(super) angle: [f64; 2],
-    /// Suspension and scanner cap joint coordinates in metres (down negative).
+    /// Suspension heights and scanner cap joint coordinate in metres (down
+    /// negative).
     pub(super) suspension: [f64; 2],
     pub(super) cap: Option<f64>,
     /// Bumper shell displacement, m, positive pushed in, and the lateral
@@ -378,7 +379,7 @@ pub(super) fn crossing(start: u64, a: f64, b: f64, level: f64) -> u64 {
     start + ((f * SPAN as f64) as u64).min(SPAN - 1)
 }
 
-/// The prismatic coordinates decrease on extension or compression. Compare
+/// A wheel's height and a cap's coordinate decrease on extension or compression. Compare
 /// positive travel to each trigger so equality has the same meaning as in
 /// `crossing`. On reset re-assert held switches and recover any later edge
 /// from the retained physical span, without looking ahead on the new board.

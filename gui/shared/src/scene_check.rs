@@ -41,6 +41,16 @@ fn pivots(file: &Path) -> BTreeMap<&'static str, DVec3> {
             out.insert(bone, pose(link, "pose"));
         }
     }
+    // A wheel on a swinging arm: the arm's bone turns about its joint.
+    for (side, bone) in [("left", "ArmL"), ("right", "ArmR")] {
+        let name = format!("suspension_{side}");
+        let arm = m.children().find(|n| {
+            n.attribute("name") == Some(name.as_str()) && n.attribute("type") == Some("revolute")
+        });
+        if let Some(arm) = arm {
+            *out.get_mut(bone).unwrap() += pose(arm, "pose");
+        }
+    }
     if let Some(scanner) = m
         .descendants()
         .find(|n| n.has_tag_name("collision") && n.attribute("name") == Some("turret"))

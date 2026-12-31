@@ -188,6 +188,22 @@ fn wheel_castor_scanner_and_local_mm_translations() {
     assert_eq!(blank[7], blank[8]);
 }
 
+/// A wheel whose arm's pivot is ahead of it swings about the pivot.
+#[test]
+fn a_wheel_on_an_arm_swings_about_its_pivot() {
+    let f = PhysicsV1 {
+        suspension: [-0.02, 0.],
+        ..row(1)
+    };
+    let mut p = [[0.; 3]; 18];
+    p[5] = [0., 68.75, 30.];
+    p[16] = [41., 68.75, 22.];
+    let (_, m) = apply(1, &f, &p, false);
+    // 20 mm down, and ahead by what the arm's reach shortens in plan.
+    point(&m[5], p[5], [0.987_502, 68.75, 10.]);
+    point(&m[16], p[16], p[16]);
+}
+
 #[test]
 fn neutral_preview_brush_direction_then_body_rotation_and_static_dock() {
     let mut p = [[0.; 3]; 18];

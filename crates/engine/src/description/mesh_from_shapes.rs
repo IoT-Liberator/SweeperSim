@@ -4,7 +4,7 @@
 //! that has none.
 //! Parts are told apart by the names descriptions give their links and shapes.
 
-use super::{rotate, rotation, Collision, Link, Model, Shape};
+use super::{rotate, rotation, Collision, JointKind, Link, Model, Shape};
 use serde_json::{json, Value};
 use std::f64::consts::{PI, TAU};
 use sweepersim_error::{Context, Error};
@@ -341,8 +341,14 @@ impl Model {
         for link in &self.links {
             let at = [link.pose[0], link.pose[1], link.pose[2]];
             let of_link = bone(&link.name);
+            // A swinging arm is drawn about its joint, not about its hub.
+            let turns = self
+                .joints
+                .iter()
+                .find(|j| j.kind == JointKind::Revolute && self.links[j.child].name == link.name);
             match of_link {
                 "Bumper" | "Cap" => pivot(of_link, [0.0; 3]),
+                "ArmL" | "ArmR" => pivot(of_link, turns.map_or(at, |j| j.origin)),
                 _ => pivot(of_link, at),
             }
             for shape in &link.collisions {

@@ -221,7 +221,8 @@ fn physics_history_follows_the_actual_joints_and_springs_of_each_model() {
                 assert_eq!(t.suspension, s.suspension);
                 for (i, name) in ["suspension_left", "suspension_right"].iter().enumerate() {
                     let j = model.joints.iter().find(|j| j.name == *name).unwrap();
-                    assert_eq!(t.compression[i], s.suspension[i] - j.spring_reference);
+                    let free = model.travel()[i].height(j.spring_reference);
+                    assert_eq!(t.compression[i], s.suspension[i] - free);
                     assert_eq!(t.angle[i], s.wheels[i].angle);
                     assert_eq!(t.speed[i], s.wheels[i].speed);
                     assert_eq!(t.rim[i], s.wheels[i].speed * w.fit.wheel[i]);

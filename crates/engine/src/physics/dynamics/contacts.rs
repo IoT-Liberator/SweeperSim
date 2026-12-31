@@ -197,7 +197,9 @@ impl Dynamics {
             velocity: array(self.velocity_at(0, axle)),
             angular_velocity: array(self.velocities[0].1),
             wheels,
-            suspension: self.suspension.map(|h| self.joint(h).0),
+            suspension: std::array::from_fn(|i| {
+                self.travel[i].height(self.joint(self.suspension[i]).0)
+            }),
             bumper: self.joint(self.bumper).0,
             bumper_contact,
             touching,

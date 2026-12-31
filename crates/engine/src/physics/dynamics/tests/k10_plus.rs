@@ -64,6 +64,32 @@ fn a_wheel_is_fully_in_from_610_g_on_it() {
     }
 }
 
+/// Each wheel is on an arm that swings about a pivot ahead of it, so the
+/// floor's push on a tyre turns the arm: forwards it takes the wheel down off
+/// its stop, backwards it presses it on. Each wheel here carries 0.3 N more
+/// than pushes it in, and pushes a low block that lifts the nose little.
+#[test]
+fn a_lightly_loaded_wheel_leaves_its_stop_pushing_forwards_and_not_backwards() {
+    let mut model = k10_plus();
+    model.links[0].mass = 1.39;
+    model.links[0].inertial[1] = 0.0;
+    for way in [1.0, -1.0] {
+        let mut d = Dynamics::new(&model, 0.68);
+        run(&mut d, 1.0, [0.0; 2]);
+        d.add_box(block([0.2 * way, 0.0, 0.0115], [0.05, 0.5, 0.0115], 0.5));
+        run(&mut d, 3.0, [way; 2]);
+        let s = *d.state();
+        assert!(s.touching);
+        for travel in s.suspension {
+            if way > 0.0 {
+                assert!(travel < -5e-3, "still in: {travel} m");
+            } else {
+                assert!(travel.abs() < 5e-4, "off its stop: {travel} m");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_bumper_switch_clicks_at_3_mm_under_its_measured_force() {
     let model = k10_plus();
