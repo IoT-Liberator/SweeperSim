@@ -1223,3 +1223,39 @@ fn an_incomplete_brush_is_refused() {
         }
     }
 }
+
+/// What one robot of a model may differ in has its place in any description,
+/// and one that says nothing of it reads as before.
+#[test]
+fn a_description_has_room_for_the_errors_of_one_robot() {
+    let s50 = BUILT_IN;
+    let plain = Robot::parse(s50).unwrap();
+    let imu = |robot: &Robot| robot.model.sensors.iter().find_map(|s| s.imu).unwrap();
+    assert_eq!(
+        (imu(&plain).gyro_bias_mean, imu(&plain).accel_bias_mean),
+        ([0.0; 3], [0.0; 3])
+    );
+    assert_eq!(imu(&plain).gyro_scale_error, [0.0; 3]);
+    assert_eq!(plain.scanner().zero_error, 0.0);
+    let own = s50
+        .replacen(
+            "<bias_stddev>",
+            "<bias_mean>0.02</bias_mean><bias_stddev>",
+            1,
+        )
+        .replacen(
+            "</noise>",
+            "</noise><sim:scale_error>-0.01</sim:scale_error>",
+            1,
+        )
+        .replace(
+            "<sim:phase_deg>",
+            "<sim:zero_error_deg>0.5</sim:zero_error_deg><sim:phase_deg>",
+        );
+    let own = Robot::parse(&own).unwrap();
+    assert_eq!(imu(&own).gyro_bias_mean, [0.02, 0.0, 0.0]);
+    assert_eq!(imu(&own).gyro_scale_error, [-0.01, 0.0, 0.0]);
+    assert_eq!(own.scanner().zero_error, 0.5_f64.to_radians());
+    // The design's bearing of bin 0 stays what the software knows.
+    assert_eq!(own.scanner().phase, plain.scanner().phase);
+}

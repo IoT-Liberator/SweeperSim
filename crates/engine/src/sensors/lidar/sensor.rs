@@ -19,6 +19,9 @@ pub struct Sensor {
     /// The angle, clockwise, from the scanner's zero direction (the robot's
     /// heading) to bin 0, in radians.
     pub phase: f64,
+    /// How much farther clockwise this robot's beams leave than `phase`, which
+    /// stays what its software counts with, radians.
+    pub zero_error: f64,
     /// Farthest and nearest distance that yields an echo, m.
     pub range: f64,
     pub range_min: f64,
@@ -59,6 +62,7 @@ impl Sensor {
         enabled: true,
         forward: 0.031,
         phase: DEFAULT_PHASE,
+        zero_error: 0.0,
         range: 6.0,
         range_min: 0.0,
         hz: 5.0,
@@ -113,9 +117,10 @@ impl Sensor {
     /// [`Sensor::beam_angle`] for a scanner whose zero direction points
     /// along `yaw` (counterclockwise from +X, radians): the beam's world
     /// direction, bit-identical to the one `Lidar` casts. The operations run
-    /// in the order `((yaw - phase) - TAU * bin / bins) + sector_term`.
+    /// in the order `((yaw - (phase + zero_error)) - TAU * bin / bins) +
+    /// sector_term`.
     pub fn beam_angle_at(&self, yaw: f64, bin: u64, spin: f64) -> f64 {
-        let mut angle = yaw - self.phase - TAU * bin as f64 / self.bins as f64;
+        let mut angle = yaw - (self.phase + self.zero_error) - TAU * bin as f64 / self.bins as f64;
         if self.sector_time != 0.0 {
             // The robot software's per-sector correction: each step into the
             // sector turns the head by the nominal bin angle less what it

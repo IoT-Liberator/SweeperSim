@@ -101,6 +101,10 @@ takes a new value every `dynamic_bias_correlation_time` seconds. With
 wheel, a brush or the fan runs, and of `rest_rms` otherwise. The gyro has no
 vibration, and nothing filters either sensor as the chip's low-pass does.
 
+One robot's own errors come on top: `noise/bias_mean` is added to the drawn
+bias, and `sim:scale_error` in a gyro axis makes it read that share too much
+([one robot of a model](../robots/README.md#one-robot-of-a-model)).
+
 The white noise is the data sheet's density of the chip. The bias, its drift and
 the vibration are estimates, except the K10+'s vibration; the robot's SDF says
 which.

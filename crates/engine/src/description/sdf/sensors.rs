@@ -86,6 +86,19 @@ pub(super) fn scanner(
         }
         Err(_) => 0.0,
     };
+    let zero_error = match sensor.sim("zero_error_deg") {
+        Ok(e) => {
+            let degrees = e.number()?;
+            if !(-10.0..=10.0).contains(&degrees) {
+                return Err(Error::damaged(format!(
+                    "{}: expected an angle from -10 to 10 degrees",
+                    e.path
+                )));
+            }
+            degrees.to_radians()
+        }
+        Err(_) => 0.0,
+    };
     let phase = match sensor.sim("phase_deg") {
         Ok(e) => {
             let degrees = e.number()?;
@@ -150,6 +163,7 @@ pub(super) fn scanner(
         enabled: true,
         forward,
         phase,
+        zero_error,
         range: sensor.num("lidar/range/max")?,
         range_min: sensor.num("lidar/range/min")?,
         hz,
@@ -313,6 +327,14 @@ impl Sensor {
                     }
                     Ok(values)
                 };
+                let bias_mean = |group: &str| axes(group, "bias_mean");
+                let mut scale_error = [0.0; 3];
+                for (value, axis) in scale_error.iter_mut().zip(["x", "y", "z"]) {
+                    let axis = imu.child(&format!("angular_velocity/{axis}"));
+                    if let Ok(e) = axis.and_then(|a| a.sim("scale_error")) {
+                        *value = e.number()?;
+                    }
+                }
                 let noise_enabled = match imu.sim("noise_enabled") {
                     Ok(flag) => flag.boolean()?,
                     Err(_) => false,
@@ -346,6 +368,9 @@ impl Sensor {
                     gyro_bias_stddev: axes("angular_velocity", "bias_stddev")?,
                     accel_stddev: axes("linear_acceleration", "stddev")?,
                     accel_bias_stddev: axes("linear_acceleration", "bias_stddev")?,
+                    gyro_bias_mean: bias_mean("angular_velocity")?,
+                    accel_bias_mean: bias_mean("linear_acceleration")?,
+                    gyro_scale_error: scale_error,
                     gyro_drift: axes("angular_velocity", "dynamic_bias_stddev")?,
                     gyro_drift_time: axes("angular_velocity", "dynamic_bias_correlation_time")?,
                     accel_drift: axes("linear_acceleration", "dynamic_bias_stddev")?,

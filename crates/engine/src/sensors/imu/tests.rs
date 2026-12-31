@@ -287,3 +287,21 @@ fn rounds_to_nearest_and_clips_both_register_ranges() {
         ([i16::MIN, i16::MAX, -1], [i16::MAX, i16::MIN, 1])
     );
 }
+
+#[test]
+fn a_robot_s_own_bias_and_scale_are_added_to_what_is_drawn() {
+    let mut own = figures_of(MODELS[0]);
+    own.gyro_bias_stddev = [0.0; 3];
+    own.accel_bias_stddev = [0.0; 3];
+    let mut plain = own;
+    (plain.gyro_bias_mean, plain.gyro_scale_error) = ([0.0; 3], [0.0; 3]);
+    own.gyro_bias_mean = [0.0, 0.0, 0.02];
+    own.gyro_scale_error = [0.0, 0.0, 0.01];
+    own.accel_bias_mean = [0.0, -0.07, 0.0];
+    let sample =
+        |f| Noise::new(Some(f), 7).apply(tick(1), ACTIVE, [0.0, 0.0, GRAVITY], [0.0, 0.0, 1.0]);
+    let ((a, g), (a0, g0)) = (sample(own), sample(plain));
+    assert!((g[2] - g0[2] - 0.03).abs() < 1e-12, "{}", g[2] - g0[2]);
+    assert!((a[1] - a0[1] + 0.07).abs() < 1e-12);
+    assert_eq!([g[0], g[1], a[0], a[2]], [g0[0], g0[1], a0[0], a0[2]]);
+}
