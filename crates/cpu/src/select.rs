@@ -171,7 +171,10 @@ mod tests {
             .contains("built for arm only"));
         // The KVM worker makes 64-bit vCPUs only, whatever the cores can do.
         assert_eq!(select(Auto, Aarch32, linux).unwrap(), Selected::Emulation);
-        assert_eq!(select(Emulate, Aarch32, linux).unwrap(), Selected::Emulation);
+        assert_eq!(
+            select(Emulate, Aarch32, linux).unwrap(),
+            Selected::Emulation
+        );
         assert!(select(Virtualize, Aarch32, linux)
             .unwrap_err()
             .to_string()

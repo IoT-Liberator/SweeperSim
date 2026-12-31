@@ -45,7 +45,10 @@ impl Nand {
     pub fn new(file: File) -> io::Result<Self> {
         let size = file.metadata()?.len();
         if size != CHIP.raw_bytes() {
-            let why = format!("a NAND image of this chip is {} bytes, not {size}", CHIP.raw_bytes());
+            let why = format!(
+                "a NAND image of this chip is {} bytes, not {size}",
+                CHIP.raw_bytes()
+            );
             return Err(io::Error::new(io::ErrorKind::InvalidData, why));
         }
         Ok(Self {
@@ -180,7 +183,10 @@ mod tests {
     #[test]
     fn a_failed_read_does_not_hand_on_the_page_before() {
         let path = std::env::temp_dir().join(format!("sweepersim-nand-{}", std::process::id()));
-        File::create(&path).unwrap().set_len(CHIP.raw_bytes()).unwrap();
+        File::create(&path)
+            .unwrap()
+            .set_len(CHIP.raw_bytes())
+            .unwrap();
         // Open for writing alone, so that every read fails.
         let mut nand = Nand::new(File::options().write(true).open(&path).unwrap()).unwrap();
         nand.register().fill(0x12);
