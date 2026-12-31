@@ -2,8 +2,6 @@
 // The mechanical engine alone in a scene (`Run`, also driven by the default
 // scene's tests), and what a bath mat does to it: a child module `mats` of
 // `physics::tests`.
-// Some of these tests run on macOS only; what they use is unused elsewhere.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 use super::*;
 
 /// The mechanical engine alone in a scene, without the sensors: the same
@@ -125,7 +123,6 @@ fn a_mat_floating_over_the_floor_holds_the_castor_unseen() {
 /// Across the bath mat of the default scene: west along its near edge, a
 /// quarter turn right onto it, forward. A scene whose mat stands proud of
 /// the floor holds the robot here.
-#[cfg(target_os = "macos")]
 #[test]
 fn the_default_scene_bath_mat_is_crossed() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
