@@ -159,6 +159,8 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
         let header = guest()[0x38..0x3c].to_vec();
         assert_eq!(&*chip.read(0x20_0038, 4).unwrap(), header);
         assert_eq!(chip.registers().len(), 2);
+        let cost = chip.report();
+        assert!(cost.quanta > 0 && cost.describe.contains("pid="), "{}", cost.line());
         let now = chip.now();
         chip.reset(ResetCause::Software).unwrap();
         assert_eq!(chip.now(), now);

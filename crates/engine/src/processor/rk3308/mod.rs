@@ -10,7 +10,7 @@
 
 use sweepersim_error::Error;
 use super::worker_client::{Client, Start};
-use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
+use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -294,6 +294,10 @@ impl Processor for Rk3308 {
             .and_then(|at| ram.get(at..at.checked_add(bytes)?))
             .map(Cow::Borrowed)
             .ok_or_else(|| Error::fault(format!("no memory at {from:#x}+{bytes}")))
+    }
+
+    fn report(&self) -> HostCost {
+        HostCost { describe: self.client.describe(), ..self.client.stats.clone() }
     }
 }
 

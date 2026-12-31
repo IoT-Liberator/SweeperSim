@@ -316,6 +316,11 @@ impl SwitchbotK10Plus {
         (!self.console.is_empty()).then(|| std::mem::take(&mut self.console))
     }
 
+    /// What running the chip has cost the host, for the run's closing account.
+    pub(crate) fn account(&self) -> String {
+        self.chip.report().line()
+    }
+
     pub(crate) fn chip(&self) -> &dyn Processor {
         self.chip.as_ref()
     }
