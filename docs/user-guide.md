@@ -164,7 +164,7 @@ macOS also has **File > Open Scene…** and a list of the packaged and opened sc
 
 ### Chip ID
 
-The S50's Linux processor, like the real chip, has a 16-byte unique ID. Without it the robot's original navigation may not run. On Fedora, where the Linux processor is emulated, the settings have a **Chip ID** field for it: paste the 32 hexadecimal digits (spaces, line breaks, colons, dashes and `0x` are dropped). They are read in the order of the bytes of the chip's ID area from its lowest address; a tool that prints four 32-bit words shows the bytes of each word reversed. The field is hidden like a password.
+The S50's Linux processor, like the real chip, has a 16-byte unique ID. Without it the robot's original navigation may not run. On Fedora, where the Linux processor is emulated, the settings have a **Chip ID** field for it: paste the 32 hexadecimal digits (spaces, line breaks, colons, dashes and `0x` are dropped). They are the file's bytes in order, as `xxd -p sid16.bin` prints them; some tools print four 32-bit words instead, with each word's bytes reversed. The field is hidden like a password.
 
 | The field says | Meaning |
 | --- | --- |

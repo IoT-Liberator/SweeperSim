@@ -49,6 +49,7 @@ pub(crate) fn check_version(model: Node<'_, '_>, kind: Described) -> Result<(), 
 /// The `sim:` elements under each parent, the parent named as in the file.
 /// Those no code reads are figures a description records for its readers.
 const ELEMENTS: &[(&str, &str)] = &[
+    ("collision", "bearing_offset"),
     ("model", "version actuators_and_dynamics beacon board circuits cleaning_mechanisms contacts floor_friction \
                motor_feedback pilot power_and_battery processors profile sensors station supply track_width \
                wheel_motor wires"),

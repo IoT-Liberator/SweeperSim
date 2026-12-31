@@ -364,6 +364,10 @@ pub struct Collision {
     pub shape: Shape,
     /// Coulomb friction coefficient, 1 when the file gives none.
     pub mu: f64,
+    /// `sim:bearing_offset`: how far from the middle of its width a rolling
+    /// cylinder bears on the floor, m, away from the robot's middle; 0 when
+    /// the file gives none.
+    pub bearing_offset: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

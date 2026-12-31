@@ -144,3 +144,16 @@ pub(crate) fn s50() -> &'static std::sync::Arc<Robot> {
         std::sync::Arc::new(resolve_value(default_id()).expect("the built-in S50").robot)
     })
 }
+
+/// The S50 as the committed duty trace and IMU sequence were recorded, on
+/// three systems: its tyres bearing at their middles.
+#[cfg(test)]
+pub(crate) fn s50_tyres_centred() -> std::sync::Arc<Robot> {
+    let mut robot = s50().clone();
+    for link in &mut std::sync::Arc::make_mut(&mut robot).model.links {
+        for collision in &mut link.collisions {
+            collision.bearing_offset = 0.0;
+        }
+    }
+    robot
+}

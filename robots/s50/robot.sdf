@@ -455,6 +455,10 @@
             </ode>
           </friction>
         </surface>
+        <!-- Where the tyre bears, from the middle of its width outwards: in
+             turns a real S50 acts as if its wheels were 243 mm apart, not
+             239 (gyro against wheel pulses, two cleanings). -->
+        <sim:bearing_offset>0.002</sim:bearing_offset>
       </collision>
     </link>
     <!-- Vertical suspension. Position 0 is the ride height; positive means the wheel has moved into the shell. Real type: pivoting swingarm, pivot at 0.055 0 0.01 from the wheel axle. Total travel 0.026 m. -->
@@ -550,6 +554,7 @@
             </ode>
           </friction>
         </surface>
+        <sim:bearing_offset>0.002</sim:bearing_offset>
       </collision>
     </link>
     <!-- Vertical suspension. Position 0 is the ride height; positive means the wheel has moved into the shell. Real type: pivoting swingarm, pivot at 0.055 0 0.01 from the wheel axle. Total travel 0.026 m. -->

@@ -309,6 +309,24 @@ impl Link {
                     geometry.path
                 )));
             }
+            let bearing_offset = match collision.sim("bearing_offset") {
+                Ok(element) => {
+                    let value = element.number()?;
+                    // Only a cylinder has a width to bear on.
+                    let half = match shape {
+                        Shape::Cylinder { length, .. } => length / 2.0,
+                        _ => 0.0,
+                    };
+                    if !(value.abs() <= half) {
+                        return Err(Error::damaged(format!(
+                            "{}: must lie within the width of a cylinder",
+                            element.path
+                        )));
+                    }
+                    value
+                }
+                Err(_) => 0.0,
+            };
             collisions.push(Collision {
                 name: collision.name().to_string(),
                 pose: collision.pose()?,
@@ -316,6 +334,7 @@ impl Link {
                 mu: collision
                     .optional("surface/friction/ode/mu")?
                     .unwrap_or(1.0),
+                bearing_offset,
             });
         }
         Ok(Self {

@@ -5,6 +5,8 @@ use super::*;
 mod box_edges;
 #[path = "tests/k10_plus.rs"]
 mod k10_plus;
+#[path = "tests/turns.rs"]
+mod turns;
 
 const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
 
@@ -21,6 +23,9 @@ fn run(d: &mut Dynamics, seconds: f64, duty: [f64; 2]) {
 const DEG: f64 = std::f64::consts::PI / 180.0;
 const WHEEL: f64 = 0.035;
 const TRACK: f64 = 0.239;
+/// Between the places the tyres bear on (`sim:bearing_offset`): what the
+/// robot turns about.
+const BEARING: f64 = TRACK + 2.0 * 0.002;
 /// Planar prediction of a wheel's rim speed at a duty: the motor's
 /// torque line less the gear friction, 0.5 m/s free speed, 0.65 N·m
 /// stall and 0.10 N·m friction.

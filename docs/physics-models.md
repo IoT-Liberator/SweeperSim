@@ -19,6 +19,13 @@ coordinates of tens of metres, and the floor's boxes are longer than that.
   keeps only rim contacts, plus a shoulder cylinder of the full width, 0.5 mm
   smaller in radius. The narrow tread avoids scrub in a turn on the spot. The
   shoulder catches ledges and narrow grooves.
+- **Where a tyre bears.** `sim:bearing_offset` in a tyre's collision moves its
+  tread from the middle of its width outwards, m. The robot turns about the
+  places its tyres bear on, so it turns less than the distance between their
+  middles says. The K10+ (4 mm) and the S50 (2 mm) have figures, fitted on the
+  gyro against the wheel pulses of their cleanings: the ratio was the same on
+  the spot and on arcs, so it is taken for geometry, not creep. Why the real
+  tyres bear there is not measured.
 - **Bumper.** Only the front arc (`sim:angular_coverage_rad`) moves with the
   bumper. The rest of the circle is fixed to the chassis. Its switches close at
   `sim:trigger_displacement` and open below `sim:release_displacement`.

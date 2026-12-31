@@ -496,6 +496,10 @@
             </ode>
           </friction>
         </surface>
+        <!-- Where the tyre bears, from the middle of its width outwards: in
+             turns a real K10+ goes 0.944 of what 137.5 mm between the tyres'
+             middles gives (gyro against wheel pulses, three cleanings). -->
+        <sim:bearing_offset>0.004</sim:bearing_offset>
       </collision>
     </link>
     <!-- Each wheel is on an arm that swings about a pin ahead of its axle and
@@ -594,6 +598,7 @@
             </ode>
           </friction>
         </surface>
+        <sim:bearing_offset>0.004</sim:bearing_offset>
       </collision>
     </link>
     <joint name="suspension_right" type="revolute">

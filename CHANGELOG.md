@@ -5,6 +5,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 ## Unreleased
 
 - **Chip ID, on Fedora:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
+- **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.
 - **SwitchBot K10+:** each wheel is on an arm that swings about a pin ahead of it, as on the robot, instead of sliding straight up. Pushing hard against something that does not give can now swing a wheel down and lift that side.
 - **A simulation that cannot start** is handled alike on the three systems: at the first start the built-in scene opens and the app says why; later the run before stays.
 - **Files have a version.** Scene files carry `"version": 1`, robot and station descriptions `<sim:version>1</sim:version>`. A file without one is version 1; a newer one is refused. A member nothing reads is named once, so a misspelt one is seen.
@@ -12,6 +13,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **macOS session settings** work as on Windows and Linux: an emulated image that is not there is shown in the settings, and images built into the app are shown as paths. **Save paths** keeps map saving too and checks that the files are there.
 - **SwitchBot K10+:** its inertial sensor is turned as on the robot, so its programs feel speeding up along the way it drives, not across it. Its scanner follows measurements on a real one: range noise, angle zero, the angles its cap hides, and a beam that rises by one degree.
 - **SwitchBot K10+:** its bumper switches stay closed longer while it backs off, as on a real one: they open nearer to the bumper's rest than they close.
+- **SwitchBot K10+:** its inertial sensor's low-pass filter is modelled from the data sheet, at the bandwidth its programs set. The turning rate comes about a millisecond later and with less noise.
 - **The Bathroom** is corrected with scans of the real room: walls, the water station, the shower's glass, sill and slope. It has no rug any more.
 - **The Bathroom's toilet** is drawn and built anew: 360 × 530 mm with its rim at 400 mm, its lower edge at 100 mm and the bulge under it in the middle, down to 63 mm.
 - **Glass** lets more of the lidar's beam through, a scene can say how clear a pane is (`extinction`), and the SwitchBot K10+'s scanner loses some of what comes back through it, as a real one does.

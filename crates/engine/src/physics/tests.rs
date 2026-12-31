@@ -78,7 +78,7 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        let mut w = Worker::new();
+        let mut w = Worker::with_model(&description::s50_tyres_centred().model);
         // An ideal sensor, which shows the motion itself; the noise's own
         // tests switch it on.
         w.noise = imu_noise(false, false);

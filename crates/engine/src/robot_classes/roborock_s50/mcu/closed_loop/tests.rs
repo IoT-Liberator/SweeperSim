@@ -508,7 +508,7 @@ fn a_recorded_trace_replays_to_the_printed_pose() {
     let other = trace.replacen(line, &line.replacen(" 0.7 0.4 ", " 0.7 0.41 ", 1), 1);
     assert_ne!(other, trace);
     assert!(
-        crate::physics::duty_replay::replay(&other, None, crate::description::s50().clone())
+        crate::physics::duty_replay::replay(&other, None, crate::description::s50_tyres_centred())
             .unwrap()
             .mismatches
             > 0
@@ -523,7 +523,7 @@ fn a_recorded_trace_replays_to_the_printed_pose() {
 fn the_committed_trace_replays_to_the_printed_pose() {
     let trace = include_str!("../../../../../testdata/duty-trace-bench.txt");
     let report =
-        crate::physics::duty_replay::replay(trace, None, crate::description::s50().clone())
+        crate::physics::duty_replay::replay(trace, None, crate::description::s50_tyres_centred())
             .unwrap();
     #[cfg(not(any(
         all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),

@@ -266,8 +266,19 @@ fn add_links(model: &Model, bodies: &mut RigidBodySet, colliders: &mut ColliderS
                         shoulders.push((place, radius, length, collision.mu));
                     }
                     let width = if rolls { length.min(TREAD) } else { length };
+                    // The tread lies where the tyre bears, which need not be
+                    // the middle of its width: the robot turns about the
+                    // places its tyres bear on, not their middles. Outward is
+                    // the side of the robot the link is on.
+                    let tread = if rolls && collision.bearing_offset != 0.0 {
+                        let out = axis.y.signum() * link.pose[1].signum();
+                        let offset = out * collision.bearing_offset;
+                        place * Pose::from_translation(Vector::new(0.0, offset, 0.0))
+                    } else {
+                        place
+                    };
                     (
-                        ColliderBuilder::cylinder(width / 2.0, radius).position(place),
+                        ColliderBuilder::cylinder(width / 2.0, radius).position(tread),
                         rolls,
                     )
                 }
