@@ -167,7 +167,28 @@ fn open_at(
     readouts: Arc<Readouts>,
     ground: crate::scene::geometry_files::GroundSpec,
 ) -> (SwitchbotK10Plus, Script) {
-    let robot = Arc::new(Robot::parse(DESCRIPTION).unwrap());
+    let robot = Robot::parse(DESCRIPTION).unwrap();
+    open_robot(robot, at, sends, readouts, ground)
+}
+
+/// The one measured robot, `units/first.sdf`.
+fn measured_robot() -> Robot {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../robots/k10-plus/units/first.sdf"
+    );
+    crate::description::resolve_value(file).unwrap().robot
+}
+
+/// The same room, the robot as `robot` describes it.
+fn open_robot(
+    robot: Robot,
+    at: [f64; 3],
+    sends: Vec<(u64, u8)>,
+    readouts: Arc<Readouts>,
+    ground: crate::scene::geometry_files::GroundSpec,
+) -> (SwitchbotK10Plus, Script) {
+    let robot = Arc::new(robot);
     let script = Script::default();
     let chip = StandIn {
         script: script.clone(),
@@ -348,9 +369,55 @@ fn a_supplied_scanner_is_given_the_room() {
     }
 }
 
+/// The module's angle `0.9 * i` is the sample cast at that angle from the
+/// scanner's zero, which the measured robot has 123.7 degrees clockwise from
+/// forward.
+#[test]
+fn the_module_s_angles_are_the_bearings_cast() {
+    let readouts: Arc<Readouts> = Default::default();
+    readouts.posted.keep();
+    let (mut class, script) = open_robot(
+        measured_robot(),
+        [2., 1.5, 0.],
+        Vec::new(),
+        readouts.clone(),
+        Default::default(),
+    );
+    script.put("GPIO1_A2", Value::Level(true));
+    run(&mut class, 0.5);
+    let ranges = script.numbers("scanner.ranges");
+    let mut rows = vec![crate::host::RayRow::default(); 400];
+    let taken = readouts.posted.read_scan(0, &mut rows).expect("a scan");
+    let mut echoes = 0;
+    for row in &rows[..taken.count] {
+        let mm = ranges[row.bin as usize];
+        if mm == 0.0 {
+            continue;
+        }
+        echoes += 1;
+        assert!(
+            (mm - row.metres * 1000.0).abs() < 100.0,
+            "angle {}",
+            row.bin
+        );
+        let clockwise = (-(row.to[1] - row.from[1]).atan2(row.to[0] - row.from[0])).to_degrees();
+        let off = (clockwise - 123.7 - 0.9 * f64::from(row.bin) + 180.0).rem_euclid(360.0) - 180.0;
+        // The body's small settling tilts the drawn ray.
+        assert!(off.abs() < 0.01, "angle {}: {off} degrees off", row.bin);
+    }
+    assert!(echoes > 300, "{echoes}");
+}
+
 #[test]
 fn the_cap_s_posts_hide_the_scan_angles_they_hide_on_the_real_robot() {
-    let (mut class, script) = open();
+    // Their angles were measured on this robot, so it is asked for them.
+    let (mut class, script) = open_robot(
+        measured_robot(),
+        [2., 1.5, 0.],
+        Vec::new(),
+        Default::default(),
+        Default::default(),
+    );
     script.put("GPIO1_A2", Value::Level(true));
     run(&mut class, 0.5);
     let ranges = script.numbers("scanner.ranges");
@@ -444,7 +511,7 @@ fn a_turning_robot_s_scan_is_as_fresh_as_its_packets() {
     // The distance from the scanner to the room's walls along a bearing
     // clockwise from its zero, the robot heading `yaw`.
     let wall = |yaw: f64, angle: f64| {
-        let (sin, cos) = (yaw - (angle + 123.7).to_radians()).sin_cos();
+        let (sin, cos) = (yaw - (angle + 124.0).to_radians()).sin_cos();
         let (x, y) = (2.0 + 0.01 * yaw.cos(), 1.5 + 0.01 * yaw.sin());
         let along = |from: f64, to: f64, step: f64| {
             if step > 0.0 {

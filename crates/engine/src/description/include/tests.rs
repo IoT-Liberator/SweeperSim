@@ -207,7 +207,16 @@ fn the_measured_k10_plus_is_the_model_with_its_own_figures() {
     let file = file.to_str().unwrap();
     let own = resolve_value(file).unwrap();
     let nominal = resolve_value("switchbot_k10_plus").unwrap();
-    assert_eq!(own.changes.len(), 5);
+    assert_eq!(own.changes.len(), 6);
+    assert_eq!(own.robot.scanner().zero_error, (-0.3_f64).to_radians());
+    assert_eq!(nominal.robot.scanner().zero_error, 0.0);
+    // The bearings of the old description, `zero=123.7` on the scanner: the
+    // module's angle 0.9 * bin, clockwise from that zero.
+    for bin in 0..400 {
+        let old = -(123.7 + 0.9 * bin as f64).to_radians();
+        let new = own.robot.scanner().beam_angle(bin, 0.0);
+        assert!((new - old).abs() < 1e-12, "bin {bin}: {new} {old}");
+    }
     assert_eq!(own.robot.scanner().elevation, 0.96_f64.to_radians());
     assert_eq!(nominal.robot.scanner().elevation, 1.0_f64.to_radians());
     let imu = own.robot.model.sensors.iter().find_map(|s| s.imu).unwrap();
@@ -230,7 +239,16 @@ fn the_measured_s50_is_the_model_with_its_own_figures() {
     let file = robots.join("units/first.sdf");
     let own = resolve_value(file.to_str().unwrap()).unwrap();
     let nominal = resolve_value("roborock_s50").unwrap();
-    assert_eq!(own.changes.len(), 9);
+    assert_eq!(own.changes.len(), 11);
+    // The factory trims of one pair of compass chips; the model has none.
+    let trims = |robot: &crate::description::Robot| {
+        let sensors = robot.model.sensors.iter();
+        sensors
+            .filter_map(|s| s.qmc.as_ref().map(|q| q.trim))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(trims(&own.robot), [[0, 1, 0], [0, -3, 15]]);
+    assert_eq!(trims(&nominal.robot), [[0; 3]; 2]);
     assert_eq!(own.robot.scanner().zero_error, 0.7_f64.to_radians());
     assert_eq!(nominal.robot.scanner().zero_error, 0.0);
     let imu = |robot: &crate::description::Robot| {

@@ -106,7 +106,7 @@
       <sim:circuit processor="linux">cliff_right reflective SARADC_IN0 emitter=GPIO0_B7 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_front reflective SARADC_IN1 emitter=GPIO2_B4 active=low dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_left reflective SARADC_IN3 emitter=GPIO2_C0 active=low dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=123.7</sim:circuit>
+      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2</sim:circuit>
     </sim:circuits>
     <self_collide>false</self_collide>
     <link name="chassis">
@@ -292,8 +292,12 @@
       </sensor>
       <sensor name="lds" type="lidar">
         <pose>0.01 0 0.083 0 0 0</pose>
-        <!-- Where bin 0 points, degrees clockwise from forward. Not measured on this scanner: the S50's value, taken over. The module's own angle zero is zero= on its circuit. -->
-        <sim:phase_deg>98.4</sim:phase_deg>
+        <!-- Where the module's angle zero points, degrees clockwise from
+             forward: its samples are its own angles, 0.9 degrees apart. No
+             design figure is known, so this is a rounded figure from one
+             robot; that robot's own is in units/. -->
+        <sim:phase_deg>124</sim:phase_deg>
+        <sim:zero_error_deg>0</sim:zero_error_deg>
         <sim:lens_offset>0.01792 90</sim:lens_offset>
         <sim:receiver_xy>0.012 0.014</sim:receiver_xy>
         <!-- The beam leaves the turning head upwards, the same all round: the

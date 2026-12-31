@@ -10,11 +10,9 @@
      sim:tolerance no range is known.
 
      Measured and found at the model's figure, so not changed here: the gyro's
-     scale (1.00, to 0.003, against walls), the way per pulse of the two wheels
-     (the right one against the left by -0.17 to +0.01 %), and the scanner's
-     angle zero, whose model figure, zero= on its circuit, was measured on this
-     same robot (to about half a degree). The gyro's x and y bias were not
-     measured: a run draws them.
+     scale (1.00, to 0.003, against walls) and the way per pulse of the two
+     wheels (the right one against the left by -0.17 to +0.01 %). The gyro's x
+     and y bias were not measured: a run draws them.
 
      The gyro's latency (sim:latency in ../robot.sdf) was measured on this same
      robot and is the model's figure: nothing of its own to give here. -->
@@ -50,6 +48,8 @@
         </sensor>
         <sensor element_id="chassis::lds" action="modify">
           <sim:beam_elevation_deg sim:tolerance="0.25 1.75" sim:source="44266 rays of three cleanings at a known edge; range of a like scanner, YDLIDAR X4">0.96</sim:beam_elevation_deg>
+          <!-- Its angle zero is at 123.7 degrees; the model says 124. -->
+          <sim:zero_error_deg sim:uncertainty="0.5" sim:source="walls of a measured room in its programs' scans, and the angles the cap's posts hide">-0.3</sim:zero_error_deg>
         </sensor>
       </experimental:params>
     </include>

@@ -18,6 +18,9 @@
      the left (-0.2 and -0.5 % on two cleanings, both within their own spread of
      none). The gyro's bias was not measured: a run draws it.
 
+     The two compass chips' factory trims are theirs alone: the model has
+     none.
+
      The gyro's latency (sim:latency in ../robot.sdf) was measured on this same
      robot and is the model's figure: nothing of its own to give here. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim" xmlns:experimental="http://sdformat.org/schemas/experimental">
@@ -62,6 +65,17 @@
         </sensor>
         <sensor element_id="chassis::lds" action="modify">
           <sim:zero_error_deg sim:uncertainty="0.25" sim:source="direction of straight driving in the scans, two cleanings: 99.1 degrees">0.7</sim:zero_error_deg>
+        </sensor>
+        <!-- Signed coefficients held in each chip: a leak of X and Y into Z. -->
+        <sensor element_id="chassis::compass_right" action="modify">
+          <sim:qmc>
+            <sim:trim sim:source="read from the chip on this robot">0 1 0</sim:trim>
+          </sim:qmc>
+        </sensor>
+        <sensor element_id="chassis::compass_left" action="modify">
+          <sim:qmc>
+            <sim:trim sim:source="read from the chip on this robot">0 -3 15</sim:trim>
+          </sim:qmc>
         </sensor>
       </experimental:params>
     </include>
