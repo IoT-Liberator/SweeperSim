@@ -42,10 +42,10 @@ pub(crate) fn restore(
     robot: &Robot,
     keys: &SwitchesAndKeys,
 ) {
-    // An input that nothing drives reads low, which is closed to a switch
-    // that closes low.
-    for at in pinout.bumpers.into_iter().filter(|at| !at.active_high) {
-        set(chip, at.point, true);
+    // An open switch is a level too: an input that nothing drives reads as the
+    // firmware pulls it, which can be the level of a pressed bumper.
+    for at in pinout.bumpers {
+        set(chip, at.point, !at.active_high);
     }
     let mut all = keys.switches().into_iter();
     apply(chip, pinout, all.next()); // the cap

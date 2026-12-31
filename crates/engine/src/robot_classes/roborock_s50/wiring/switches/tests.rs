@@ -92,3 +92,17 @@ fn bumper_and_key_levels_are_the_wires_own() {
     assert_eq!(bumpers(&chip, &pinout), 1);
     assert!(!chip.get(pinout.bumpers[0].point).high());
 }
+
+#[test]
+fn a_bumper_the_firmware_pulls_up_reads_open_from_power_up() {
+    let robot = crate::description::s50();
+    let pinout = Pinout::resolve(robot).unwrap();
+    let mut chip = F103::default();
+    chip.mcu.init();
+    // PD8 and PD10 as inputs pulled up.
+    chip.mcu.periph_write(0x4001_1404, 4, 0x4444_4848);
+    chip.mcu.periph_write(0x4001_1410, 4, (1 << 8) | (1 << 10));
+    assert_eq!(bumpers(&chip, &pinout), 3, "nothing drives them yet");
+    restore(&mut chip, &pinout, robot, &SwitchesAndKeys::default());
+    assert_eq!(bumpers(&chip, &pinout), 0);
+}
