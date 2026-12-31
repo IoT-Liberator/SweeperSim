@@ -81,11 +81,11 @@ fn discovered_firmware_template_builds_runs_and_evaluates_over_mcp() {
     let lib = fw.join("src/lib.rs");
     let source = std::fs::read_to_string(&lib).unwrap();
     // Dead reckoning from the encoders (for the distance) and the gyro (for
-    // the turn), printed on the console.
+    // the turn, once its zero is known from standing still), printed on the console.
     let added = [
         ("use sweepersim_firmware::{firmware, Firmware, Input, Output,", "use sweepersim_firmware::{firmware, Firmware, Input, Output, Port,"),
-        ("struct Minimal {\n", "struct Minimal {\n    pulses: [Input; 2],\n    gyro: Input,\n    console: Port,\n    pulse_m: f64,\n    last: [f64; 2],\n    pose: [f64; 3],\n"),
-        ("        Ok(Self {\n", "        Ok(Self {\n            pulses: [robot.input(\"wheel.left.pulses\")?, robot.input(\"wheel.right.pulses\")?],\n            gyro: robot.input(\"imu.gyro.z\")?,\n            console: robot.port(\"console\")?,\n            pulse_m: std::f64::consts::TAU * robot.figure(\"wheel.radius\")? / robot.figure(\"wheel.pulses_per_turn\")?,\n            last: [0.0; 2],\n            pose: [0.0; 3],\n"),
+        ("struct Minimal {\n", "struct Minimal {\n    pulses: [Input; 2],\n    gyro: Input,\n    console: Port,\n    pulse_m: f64,\n    last: [f64; 2],\n    pose: [f64; 3],\n    still: [f64; 2],\n"),
+        ("        Ok(Self {\n", "        Ok(Self {\n            pulses: [robot.input(\"wheel.left.pulses\")?, robot.input(\"wheel.right.pulses\")?],\n            gyro: robot.input(\"imu.gyro.z\")?,\n            console: robot.port(\"console\")?,\n            pulse_m: std::f64::consts::TAU * robot.figure(\"wheel.radius\")? / robot.figure(\"wheel.pulses_per_turn\")?,\n            last: [0.0; 2],\n            pose: [0.0; 3],\n            still: [0.0; 2],\n"),
         ("        self.going |= step.is_on(self.start);\n", "        self.report(step);\n        self.going |= step.is_on(self.start);\n"),
         ("            [0.3, 0.3]\n", "            [0.5, 0.5]\n"),
     ];
@@ -103,7 +103,12 @@ impl Minimal {
         self.last = pulses;
         let [x, y, yaw] = &mut self.pose;
         let ms = step.time_ns() / 1_000_000;
-        *yaw += step.read(self.gyro) * 0.001;
+        // The gyro's zero is what it read on average while the robot waited.
+        let rate = step.read(self.gyro);
+        if !self.going {
+            self.still = [self.still[0] + rate, self.still[1] + 1.0];
+        }
+        *yaw += (rate - self.still[0] / self.still[1].max(1.0)) * 0.001;
         let sign = if step.time_ns() < self.back_until_ns { -1.0 } else { 1.0 };
         *x += sign * forward * yaw.cos();
         *y += sign * forward * yaw.sin();
@@ -128,6 +133,7 @@ impl Minimal {
     };
     let key = whole(&mut c);
     let s = key["session"].clone();
+    c.ok("sim_run", with(&key, json!({"for_ms":1000})));
     press(&mut c, &key);
     c.ok("sim_run", with(&key, json!({"for_ms":2000})));
     let wheels = c.ok("telemetry_query", json!({"session":s,"fields":["wheel.left.duty","wheel.left.speed","x"],"max_points":6}));
@@ -152,6 +158,7 @@ impl Minimal {
     build(&fw);
     let reset = c.ok("session_reset", with(&key, json!({})));
     let key = json!({"session":s,"generation":reset["generation"]});
+    c.ok("sim_run", with(&key, json!({"for_ms":1000})));
     press(&mut c, &key);
     c.ok("sim_run", with(&key, json!({"for_ms":30000})));
     let compare = c.ok("run_compare", json!({"a":reset["previous_run"],"b":s}));
@@ -159,7 +166,7 @@ impl Minimal {
     c.ok("session_close", with(&key, json!({})));
 
     // Pressing Start moves the robot in both scenes. Without Start it waits.
-    let press_start = json!([{"at_ms":0,"button":"start","hold_ms":200}]);
+    let press_start = json!([{"at_ms":1000,"button":"start","hold_ms":200}]);
     let suite = c.ok("batch_run", json!({"slots":{"all":"mine"},"scenarios":[
         {"name":"room moves","scene":"bathroom","duration_ms":30000,"inputs":press_start,
          "assert":[{"metric":"distance_m","op":">","value":2},{"metric":"odometry.max_m","op":"<","value":1}]},
