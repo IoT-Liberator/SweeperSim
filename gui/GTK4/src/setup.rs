@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use sweepersim_gui_shared::file_dialog::FileDialog;
-use sweepersim_gui_shared::settings::{house_of, house_path};
+use sweepersim_gui_shared::next_session::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Setup};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{catalog, Settings};

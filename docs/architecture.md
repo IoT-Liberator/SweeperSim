@@ -35,6 +35,7 @@ The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h)
 | `sweepersim-robot` | Owns a session's robot and drives it; on an emulated S50 it runs the Linux half |
 | `sweepersim-stm32` | Beside an emulated Linux: the S50's microcontroller and the body |
 | `sweepersim-physics` | Rigid and soft bodies, scanner rays |
+| `k10-map` | Beside an emulated K10+: reads the robot's map and pose out of the guest's memory |
 | `sweepersim-loader`, `sweepersim-library` | Load a firmware library under a time limit; make its next copies ready |
 | `sweepersim-events`, `sweepersim-telemetry` | Write a run's log of events and its telemetry |
 
@@ -78,7 +79,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 
 | Folder | Contents |
 | --- | --- |
-| `abi/` | The C interface: the robots, the sessions of `session.h` for other programs, `soft_preview.rs`, a scene's soft bodies before a run, `view/` presentation state. |
+| `abi/` | The C interface: the robots, the sessions of `session.h` for other programs, `soft_preview.rs`, a scene's soft bodies before a run, `view/` presentation state, where the marks of the brushes are worked out among it. |
 | `bin/` | The command line in `sweepersim/`, the MCP server in `sweepersim/mcp/`, `run_evaluation.rs` and `scene.rs`, with which `repeat` and the server score a run alike, and the `sweepersim-slam-replay.rs` entry point to `slam_replay/`. |
 | `processor/` | The `Processor` interface covers time, named points, serial ports, registers and memory. `stm32f103/` and `allwinner_r16/` serve the S50's MCU and Linux processor. `rk3308/` serves the K10+'s virtualised processor. `worker_client.rs` talks to a chip running in a separate process. |
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |

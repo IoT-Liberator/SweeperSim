@@ -184,7 +184,8 @@ impl World {
         self.readouts = Some(readouts);
     }
 
-    /// The row of the instant [`Self::take_live`] gave, completed by its MCU.
+    /// The row of the instant [`Self::take_live`] gave, completed by the
+    /// electronics that drive the body.
     pub(crate) fn publish_live(&self, row: latest_io::RobotLiveV1) {
         if let Some(readouts) = &self.readouts {
             readouts.live.publish(row);

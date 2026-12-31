@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What of the window a run has. A view of something that the robot or the
 //! chosen forms of its processors do not have is not shown.
-use crate::{catalog::Robot, settings::Settings, shortcuts::Command, strings as s};
+use crate::{catalog::Robot, next_session::Settings, shortcuts::Command, strings as s};
 pub use sweepersim_engine::session::{Removable, RobotCommand};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

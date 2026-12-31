@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the apps remember for the person: the appearance,
-//! the window's size, the last scene, the scenes opened from files, and the robot and
-//! files last chosen. Reading
-//! and writing the file is not for the window's thread.
-use crate::{chosen::Chosen, err, root, settings::scenes, Result};
+//! What the apps remember for the person: the appearance, the window's size,
+//! the last scene, the scenes opened from files, and the robot and files last
+//! chosen. Reading and writing the file is not for the window's thread.
+//!
+//! The Linux and Windows apps keep all of it here. The Mac app keeps only
+//! `chosen` here, through `gui/mac`. The rest it keeps in its user defaults,
+//! which SwiftUI reads as it draws, without a session: the appearance
+//! (`app/AppSettings.swift`), the scene list and the scene in use
+//! (`scene/SceneLibrary.swift`) and the first run and the dock's height
+//! (`app/WindowState.swift`); its windows' sizes macOS keeps.
+use crate::{chosen::Chosen, err, next_session::scenes, root, Result};
 use std::{
     fs,
     path::{Path, PathBuf},

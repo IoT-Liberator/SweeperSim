@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A session starting off the thread that draws.
 use crate::{
-    background::Pending, catalog, choices, scene, session::Session, settings::Settings,
+    background::Pending, catalog, choices, next_session::Settings, scene, session::Session,
     strings as s, Result,
 };
 use std::{

@@ -31,7 +31,7 @@ typedef struct {
 /* One handle per session on its own UI thread. All inputs are borrowed.
  * Write sizeof(element) to the first output element's size before each call.
  * Return -1 on invalid input, -2 on internal failure, 0 on success except
- * for queries documented as returning counts. Times are 72 MHz MCU ticks. */
+ * for queries documented as returning counts. Times are the engine's 72 MHz ticks. */
 void *sweepersim_native_view_create_v1(void);
 void sweepersim_native_view_free_v1(void *);
 int32_t sweepersim_native_view_reset_v1(void *);
@@ -62,7 +62,7 @@ typedef struct {
 int32_t sweepersim_native_view_telemetry_v1(void *, const uint8_t *bytes, uint32_t len);
 int32_t sweepersim_native_view_electrical_v1(void *, SweeperSimViewElectricalV1 *);
 
-/* The robot was at this pose at `seconds` of MCU time: the brushes whose
+/* The robot was at this pose at `seconds` of engine time: the brushes whose
  * motors are driven then mark the floor. A view made here paints the brushes of
  * the built-in robot that the steps' `model` names, and none for 0. */
 int32_t sweepersim_native_view_observe_3d_v1(void *, double seconds, double x_m, double y_m, double yaw,
@@ -71,14 +71,17 @@ typedef struct {
     uint32_t abi,size;
     uint64_t revision,first,end;
 } SweeperSimViewRangeV1;
+/* Bits of a mark's join, and the most blades it holds the tips of. */
+#define SWEEPERSIM_SWEEP_MAIN 1u /* the main brush's band a-b */
+#define SWEEPERSIM_SWEEP_SIDE 2u /* the side brush's arcs to the tips */
+#define SWEEPERSIM_BLADES 6u
 typedef struct {
     uint32_t abi,size;
     uint64_t tick;
     float ax,ay,az,bx,by,bz;
-    float tips[6][3]; /* where each blade of the side brush ends */
+    float tips[SWEEPERSIM_BLADES][3]; /* where each blade of the side brush ends */
     uint32_t blades;  /* how many of them are set */
-    uint32_t join; /* from the mark before: 1 the main brush's band a-b,
-                      2 the side brush's arcs to the tips */
+    uint32_t join;    /* what reaches from the mark before: SWEEPERSIM_SWEEP_* */
 } SweeperSimViewSweep3V1;
 /* Absolute offsets in [first,end). A changed revision invalidates cached offsets.
  * Pass NULL, 0 to query the range. Copy begins at max(first, offset). */

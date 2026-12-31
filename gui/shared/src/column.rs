@@ -506,7 +506,7 @@ pub(crate) mod tests {
     #[test]
     fn the_sample_heads_the_keys() {
         for (robot, want) in sample()["keys_titles"].as_object().unwrap() {
-            let config = crate::settings::Settings {
+            let config = crate::next_session::Settings {
                 robot: robot.into(),
                 ..Default::default()
             };

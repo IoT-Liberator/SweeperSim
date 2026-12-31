@@ -132,9 +132,9 @@ import SceneKit
         }
         for mark in buffer.prefix(n) {
           if let last = previous[side] {
-            if side == 0, mark.join & 1 != 0 { layer.roller.band(last.a, last.b, mark.b, mark.a) }
-            if mark.join & 2 != 0 {
-              for blade in 0..<min(6, Int(mark.blades)) {
+            if side == 0, mark.join & SWEEPERSIM_SWEEP_MAIN != 0 { layer.roller.band(last.a, last.b, mark.b, mark.a) }
+            if mark.join & SWEEPERSIM_SWEEP_SIDE != 0 {
+              for blade in 0..<Int(min(SWEEPERSIM_BLADES, mark.blades)) {
                 layer.tips.stroke(last.tip(blade), mark.tip(blade), tick: mark.tick)
               }
             }

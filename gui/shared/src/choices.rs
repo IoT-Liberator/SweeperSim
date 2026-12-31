@@ -20,6 +20,34 @@ struct Controls {
     scope_range_m: f64,
     scale_bar_m: Vec<f64>,
     scale_bar_share: f64,
+    brush_band_opacity: f32,
+    brush_arc_opacity_light: f32,
+    brush_arc_width_m: f64,
+    brush_arc_spacing_m: f64,
+    brush_floorless_cells: String,
+}
+/// How all three apps mark the floor under the brushes.
+pub(crate) struct Brushes {
+    /// How much of the floor the main brush's band hides.
+    pub band_opacity: f32,
+    /// That of the side brush's arcs, over a light floor.
+    pub arc_opacity: f32,
+    /// The width of a side brush's arc on the floor, m: a weight of ink.
+    pub arc_width: f64,
+    /// An arc is left out where an older one already is, to this many metres.
+    pub arc_spacing: f64,
+    /// The cells of a scene's grid that no brush marks: wall and unknown.
+    pub floorless: &'static str,
+}
+pub(crate) fn brushes() -> Brushes {
+    let c = controls();
+    Brushes {
+        band_opacity: c.brush_band_opacity,
+        arc_opacity: c.brush_arc_opacity_light,
+        arc_width: c.brush_arc_width_m,
+        arc_spacing: c.brush_arc_spacing_m,
+        floorless: &c.brush_floorless_cells,
+    }
 }
 #[derive(Deserialize)]
 struct Layers {
@@ -36,6 +64,12 @@ pub(crate) fn layer_groups() -> &'static [Vec<Layer>] {
 pub(crate) struct Palette {
     pub room_tints_light: Vec<Rgb>,
     pub room_tints_dark: Vec<Rgb>,
+    /// The main brush's band and the side brush's arcs: deep over a light
+    /// floor, light over a dark one, and apart from every floor by 3:1.
+    pub brush_band_light: Rgb,
+    pub brush_band_dark: Rgb,
+    pub brush_arc_light: Rgb,
+    pub brush_arc_dark: Rgb,
     scene_backdrop_light: Rgb,
     scene_backdrop_dark: Rgb,
 }

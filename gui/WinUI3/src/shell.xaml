@@ -4,8 +4,8 @@
   <ResourceDictionary>
    <ResourceDictionary.ThemeDictionaries>
     <!-- Panels over the scene: opaque enough to read on any floor, in both themes. -->
-    <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="OverlayBrush" Color="#E6FFFFFF"/><SolidColorBrush x:Key="OverlayEdge" Color="#40000000"/><SolidColorBrush x:Key="MainBrushBrush" Color="#9DE1D1"/><SolidColorBrush x:Key="SideBrushBrush" Color="#924E09"/></ResourceDictionary>
-    <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="OverlayBrush" Color="#E62B2B2D"/><SolidColorBrush x:Key="OverlayEdge" Color="#40FFFFFF"/><SolidColorBrush x:Key="MainBrushBrush" Color="#276D6A"/><SolidColorBrush x:Key="SideBrushBrush" Color="#FFC56E"/></ResourceDictionary>
+    <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="OverlayBrush" Color="#E6FFFFFF"/><SolidColorBrush x:Key="OverlayEdge" Color="#40000000"/><SolidColorBrush x:Key="MainBrushBrush" Color="#0E7A35"/><SolidColorBrush x:Key="SideBrushBrush" Color="#000000"/></ResourceDictionary>
+    <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="OverlayBrush" Color="#E62B2B2D"/><SolidColorBrush x:Key="OverlayEdge" Color="#40FFFFFF"/><SolidColorBrush x:Key="MainBrushBrush" Color="#32D74B"/><SolidColorBrush x:Key="SideBrushBrush" Color="#FFFFFF"/></ResourceDictionary>
     <!-- A contrast theme: its own colours; the legend's two are seen on black and on white. -->
     <ResourceDictionary x:Key="HighContrast"><SolidColorBrush x:Key="OverlayBrush" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="OverlayEdge" Color="{ThemeResource SystemColorWindowTextColor}"/><SolidColorBrush x:Key="MainBrushBrush" Color="#2E8B85"/><SolidColorBrush x:Key="SideBrushBrush" Color="#C07A30"/></ResourceDictionary>
    </ResourceDictionary.ThemeDictionaries>

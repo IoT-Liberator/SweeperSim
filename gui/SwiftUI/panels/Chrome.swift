@@ -13,6 +13,14 @@ enum Theme {
   /// The MCU domain follows the user's accent colour.
   static var mcuDomain: Color { .accentColor }
 
+  /// The brushes' marks in the legend, as on the floor.
+  static let brushBand = shared(SharedData.brushBandLight, SharedData.brushBandDark)
+  static let brushArc = shared(SharedData.brushArcLight, SharedData.brushArcDark)
+  private static func shared(_ light: [Int], _ dark: [Int]) -> Color {
+    func hex(_ rgb: [Int]) -> Int { rgb[0] << 16 | rgb[1] << 8 | rgb[2] }
+    return adaptive(hex(light), hex(dark))
+  }
+
   static let panel = Color(nsColor: .controlBackgroundColor)
   static let window = Color(nsColor: .windowBackgroundColor)
   static let wellBackground = Color(nsColor: .textBackgroundColor)

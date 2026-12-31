@@ -25,6 +25,16 @@ enum SharedData {
   static let scopeRange: Double = $(number controls scope_range_m)
   static let scaleBarMetres: [Double] = $(array controls scale_bar_m)
   static let scaleBarShare: Double = $(number controls scale_bar_share)
+  static let brushArcOpacityLight: Double = $(number controls brush_arc_opacity_light)
+  static let brushArcOpacityDark: Double = $(number controls brush_arc_opacity_dark)
+  static let brushBandOpacity: Double = $(number controls brush_band_opacity)
+  static let brushArcWidth: Double = $(number controls brush_arc_width_m)
+  static let brushArcSpacing: Double = $(number controls brush_arc_spacing_m)
+  static let brushFloorlessCells = "$(number controls brush_floorless_cells)"
+  static let brushBandLight: [Int] = $(array palette brush_band_light)
+  static let brushBandDark: [Int] = $(array palette brush_band_dark)
+  static let brushArcLight: [Int] = $(array palette brush_arc_light)
+  static let brushArcDark: [Int] = $(array palette brush_arc_dark)
   static let roomTintsLight: [[Int]] = $(array palette room_tints_light)
   static let roomTintsDark: [[Int]] = $(array palette room_tints_dark)
   static let physics = #"""

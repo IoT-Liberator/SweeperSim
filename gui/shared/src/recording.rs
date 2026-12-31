@@ -2,7 +2,7 @@
 //! The files a run is recorded into: the engine's telemetry where the settings
 //! ask for it, and beside it the run's events, as the command line writes them.
 //! Only the owner of the computer reads what is made here.
-use crate::{err, own_recordings, settings::Settings, strings as s, Result};
+use crate::{err, next_session::Settings, own_recordings, strings as s, Result};
 use std::{
     fs,
     io::{self, BufWriter, Read, Seek, SeekFrom},

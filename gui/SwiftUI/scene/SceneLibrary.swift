@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 /// The scenes the app offers and the one in use. Configured into the bundle
 /// at build time: `DefaultScene` (the default), the packaged scenes of
 /// `scenes/packaged.txt` and the optional `SceneReferences` list. Added at run time with Open Scene…, remembered
-/// between launches in the app's defaults, as is the choice. A copy of the
+/// between launches in the app's defaults, as is the choice (the Linux and Windows
+/// apps keep theirs in gui/shared/src/preferences.rs). A copy of the
 /// app run outside a bundle (the command-line checks) takes `SWEEPERSIM_SCENE`
 /// as its default scene.
 @MainActor final class SceneLibrary: ObservableObject {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robot last chosen in the settings and the files given to each robot's
 //! processors. The settings form starts from them; no run does.
-use crate::settings::Settings;
+use crate::next_session::Settings;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},

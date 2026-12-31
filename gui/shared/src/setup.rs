@@ -582,7 +582,9 @@ impl Setup {
         self.form(LINUX).is_some_and(|f| f.map_saving)
     }
 
-    /// What to show once the Linux processor's needed file is chosen.
+    /// What to show once the Linux processor's needed file is chosen: that of
+    /// the engine's form for the image, such as that a run changes a flash
+    /// image (`description/choices.rs` in the engine).
     pub fn warning(&self, path: impl Fn(File) -> PathBuf) -> Option<&str> {
         let chosen = !path(*self.files(LINUX).first()?).as_os_str().is_empty();
         self.form(LINUX)?.warning.as_deref().filter(|_| chosen)

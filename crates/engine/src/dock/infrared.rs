@@ -5,7 +5,7 @@ use super::*;
 
 /// Demodulated envelopes. The emitters send frames of eight cells, in turn or
 /// all at once, and a receiver puts out low what any emitter it sees sends.
-/// Keep the oscillator in absolute MCU time, even while occluded.
+/// Keep the oscillator in absolute engine time, even while occluded.
 pub(crate) struct Infrared {
     pub(super) codes: [u8; 4],
     pub(super) timing: Option<[u64; 4]>,

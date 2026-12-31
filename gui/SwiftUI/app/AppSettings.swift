@@ -2,7 +2,8 @@
 import AppKit
 import SwiftUI
 
-/// The look of the app's windows.
+/// The look of the app's windows, kept in the app's defaults (the Linux and
+/// Windows apps keep theirs in gui/shared/src/preferences.rs).
 enum Appearance: String, CaseIterable, Identifiable {
   case system, light, dark
   var id: String { rawValue }

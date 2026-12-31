@@ -314,10 +314,14 @@ private struct SceneOverlays: View {
       Text(L.brushEstimates).fontWeight(.semibold)
       if ui.showMainBrush {
         Label { Text(L.layerMainBrush) } icon: {
-          Image(systemName: "rectangle.fill").foregroundStyle(Theme.ok)
+          Image(systemName: "rectangle.fill").foregroundStyle(Theme.brushBand)
         }
       }
-      if ui.showSideBrush { Label(L.brushArcs, systemImage: "scribble") }
+      if ui.showSideBrush {
+        Label { Text(L.brushArcs) } icon: {
+          Image(systemName: "scribble").foregroundStyle(Theme.brushArc)
+        }
+      }
     }
     .font(.caption).fixedSize(horizontal: false, vertical: true)
     .padding(.horizontal, 8).padding(.vertical, 5)

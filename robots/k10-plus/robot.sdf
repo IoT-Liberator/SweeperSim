@@ -880,6 +880,9 @@
            placed by a phone scan; the receivers' places behind them, their
            directions, apertures and ranges are estimates. -->
       <sim:docking_ir_system>
+        <!-- The positions stand twice, and are to be changed together: the
+             drawings take them from receivers, the station's light from
+             electrical_channels. -->
         <sim:receivers>
           <sim:front_left>
             <sim:position>0.121 0.015 0.05</sim:position>

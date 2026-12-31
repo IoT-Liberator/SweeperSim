@@ -289,7 +289,7 @@ impl Renderer {
             scene_overlay::triangles(run, view, &projection, dark, &mut self.loose);
             let brushes = [view.main_brush, view.side_brush];
             if let Some(floor) = self.floor.as_mut().filter(|_| brushes.contains(&true)) {
-                floor.draw(&run.motion.floor, camera, 1. / projection.z, dark, brushes);
+                floor.draw(&run.motion.floor, camera, 1. / projection.z, brushes);
             }
             self.bind();
             // The robot's rooms are tints; all else here is opaque.

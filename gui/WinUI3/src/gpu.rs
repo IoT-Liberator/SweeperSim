@@ -555,14 +555,13 @@ impl Renderer {
     pub fn show_floor(
         &mut self,
         floor: Option<(&BrushFloor, f64)>,
-        dark: bool,
         brushes: [bool; 2],
     ) -> Result<()> {
         self.floor.looks = None;
         let Some((floor, px)) = floor else {
             return Ok(());
         };
-        let layers = floor.layers(px, dark, brushes);
+        let layers = floor.layers(px, brushes);
         for (layer, buffers) in layers.iter().zip(&mut self.floor.layers) {
             buffers.take(&self.device, &self.context, layer.corners)?;
         }

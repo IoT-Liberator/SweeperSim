@@ -136,12 +136,13 @@ final class BrushTile {
 final class BrushFloor {
   typealias Key = FloorTiles.Key
   typealias Point = SIMD3<Double>
-  /// The width of an arc on the floor, metres: an ink weight, not the model's.
-  static let lineWidth = 0.003
+  /// How the marks look and where none are made is what gui/shared/data has
+  /// for all three apps.
+  static let lineWidth = SharedData.brushArcWidth
   static let lineBias = 0.006
   /// An arc is left out where an earlier one already is, to this many metres;
   /// so what is drawn is bounded by the floor, not by the length of the run.
-  static let lineSpacing = 0.0025
+  static let lineSpacing = SharedData.brushArcSpacing
   /// Arcs drawn from one mesh.
   static let chunk = 2048
   let root = SCNNode()
@@ -190,7 +191,7 @@ final class BrushFloor {
     guard !grid.isEmpty else { return false }
     let i = Int(floor(x / cell)), j = Int(floor(y / cell))
     let k = j * columns + i
-    return i < 0 || j < 0 || i >= columns || k >= grid.count || grid[k] == 35 || grid[k] == 63
+    return i < 0 || j < 0 || i >= columns || k >= grid.count || SharedData.brushFloorlessCells.utf8.contains(grid[k])
   }
 
   /// The section swept between two places of the roller, its ends `a`, `b`
@@ -281,16 +282,16 @@ final class BrushFloor {
   struct Look: Equatable {
     let dark, overhead: Bool
 
-    /// The main brush's band lets the floor show through, as in the other
-    /// apps; the fine arcs stand out from it.
-    func opacity(side: Bool) -> Double { side ? (dark ? 0.82 : 0.88) : 0.4 }
+    /// The main brush's band lets the floor show through.
+    func opacity(side: Bool) -> Double {
+      side ? (dark ? SharedData.brushArcOpacityDark : SharedData.brushArcOpacityLight) : SharedData.brushBandOpacity
+    }
 
     /// Red, green and blue in sRGB.
     func colour(side: Bool) -> SIMD3<Float> {
-      var environment = EnvironmentValues()
-      environment.colorScheme = dark ? .dark : .light
-      let colour = (side ? Color.primary : Theme.ok).resolve(in: environment)
-      return SIMD3(colour.red, colour.green, colour.blue)
+      let colour = side ? (dark ? SharedData.brushArcDark : SharedData.brushArcLight)
+        : (dark ? SharedData.brushBandDark : SharedData.brushBandLight)
+      return SIMD3(Float(colour[0]), Float(colour[1]), Float(colour[2])) / 255
     }
   }
 

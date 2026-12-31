@@ -293,12 +293,13 @@ run seated on it unless the run says where it starts.
 | Element | Content |
 |---|---|
 | `collision name="upright"`, `collision name="plate"`, any further `collision` | a `pose` and a `box` `size` each: the low base plate is `plate`; `upright` and every other one are the body |
-| `sim:contacts` | `left`, `right`: spring contact positions at free height; `size`: face, m; `travel`: stroke, m; `min_compression`, m; `min_overlap_m2` |
+| `sim:contacts` | `left`, `right`: spring contact positions at free height, `x y z` for a flat one (up) or `x y z yaw` for an upright one that faces that way; `size`: face, m; `travel`: stroke, m; `min_compression`, m; `min_overlap_m2` |
 | `sim:supply` | volts and amperes |
 | `sim:pilot` (optional) | pilot voltage, below the supply voltage, and start time in whole ms |
-| `sim:beacon` | `timing_us`: bit cell, zero pulse, one pulse, emitter slot; `centre_overlap`, m; emitters `inner_left`, `inner_right`, `outer_left`, `outer_right`, each with `code` (0–255), `position`, `yaw_rad`, `fov_rad`, `vertical_fov_rad`, `range` |
+| `sim:beacon` | `timing_us`: bit cell, zero pulse, one pulse, and from one frame's start to the next; attribute `sends`, `in_turn` (the default) or `together`; `centre_overlap`, m (optional); emitters `inner_left`, `inner_right`, `outer_left`, `outer_right`, each with `code` (0–255), `position`, `yaw_rad`, `fov_rad`, `vertical_fov_rad`, `range` |
 
-`timing_us` must satisfy zero < one < cell ≤ slot / 8.
+`timing_us` must satisfy zero < one < cell ≤ frame / 8, the frame being its
+fourth figure.
 
 ## The default scene
 
