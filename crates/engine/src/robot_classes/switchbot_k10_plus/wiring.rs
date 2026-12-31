@@ -58,6 +58,7 @@ pub(crate) struct Wiring {
     pub resting: Vec<Level>,
     pub imu_accel: Point,
     pub imu_gyro: Point,
+    pub imu_latency: Point,
     pub scanner_power: Level,
     pub scanner_ranges: Point,
     /// The bearing of the scanner's angle zero, degrees clockwise from
@@ -184,6 +185,7 @@ impl Wiring {
                 .collect::<Result<_, _>>()?,
             imu_accel: point_of("imu.accel")?,
             imu_gyro: point_of("imu.gyro")?,
+            imu_latency: point_of("imu.latency")?,
             scanner_power: level(&mut wires, "scanner_power")?,
             scanner_ranges: point_of("scanner.ranges")?,
             scanner_zero: number("scanner", "zero")?,

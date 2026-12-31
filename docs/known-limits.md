@@ -15,6 +15,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 ## Scanner
 
 - Range noise is two gaussian parts fitted on one K10+: on a wall its readings spread within a turn by about 1 mm at 1 m and 3 mm at 2.5 m, and at rest, from turn to turn, by 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m. The other scanners were not measured and use the same figures. It does not depend on the surface, the incidence or the light, and whether all bearings of a turn share their error was not measured.
+- Both real robots' gyros lag their wheels by more than their chips and programs explain, on the one robot of each that was measured. The descriptions give that lag (`sim:latency`); its cause is not known, and the accelerometer is not delayed: the S50's shows no such lag, and the K10+'s could not be told.
 - The inertial sensors' bias, drift and vibration are estimates, but for the size of the K10+'s vibration. Vibration is white, on the accelerometer only, the same whichever motor runs, and no sensor filters it. The S50's is 100 mg, which its original programs' gyro calibration needed in the simulator: some three times what a K10+ logged.
 - Only the K10+'s beam has a width, and only in the scan plane: how tall it is was not measured. The other scanners' beams are lines.
 - The receiver is not shadowed: a real triangulating scanner gets no echo beside a near thing whose far side its receiver cannot see.

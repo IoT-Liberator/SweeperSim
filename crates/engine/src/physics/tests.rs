@@ -82,6 +82,7 @@ impl Rig {
         // An ideal sensor, which shows the motion itself; the noise's own
         // tests switch it on.
         w.noise = imu_noise(false, false);
+        w.late = None;
         let m = &description::s50().model;
         let y = |n: &str| m.joints.iter().find(|j| j.name == n).unwrap().origin[1];
         let half_track = (y("drive_left") - y("drive_right")).abs() / 2.0;

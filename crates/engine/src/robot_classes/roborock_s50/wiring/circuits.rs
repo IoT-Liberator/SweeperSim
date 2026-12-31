@@ -18,6 +18,7 @@ pub(crate) struct ImuPoints {
     pub data_bytes: Point,
     /// Set once: how this robot\'s chip was made.
     pub clock_error: Point,
+    pub latency: Point,
 }
 
 #[derive(Clone, Copy)]
@@ -64,6 +65,7 @@ impl Points {
                     edges: at("edges")?,
                     data_bytes: at("data_bytes")?,
                     clock_error: at("clock_error")?,
+                    latency: at("latency")?,
                 })
             }),
             charger: of(&["bq24773"]).and_then(|c| {

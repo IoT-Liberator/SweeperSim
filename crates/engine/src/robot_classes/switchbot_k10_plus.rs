@@ -649,6 +649,10 @@ impl SwitchbotK10Plus {
                     self.show_pack_voltage();
                 }
                 Change::Span => {
+                    let own = self.chip.get(self.wiring.imu_latency);
+                    if let Some(line) = self.world.imu_latency(&own) {
+                        self.happened.push(Happened::Notice { line, ends: None });
+                    }
                     if let Some(ImuSample { accel, gyro, .. }) = self.world.imu() {
                         self.motion(accel, gyro);
                     }

@@ -144,6 +144,7 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
         circuits: [
             "floor reflective SARADC_IN3 emitter=GPIO2_B4 dark=0.2",
             "scanner camsense_x2 UART1 supply=GPIO1_A2",
+            "imu icm43600 I2C2 0x69 int=GPIO4_D0",
         ]
         .map(|line| line.parse().unwrap())
         .into(),
@@ -165,6 +166,7 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
     let driven = point(&chip, "GPIO0_A5", PointKind::Pin);
     let sensed = point(&chip, "GPIO0_A2", PointKind::Pin);
     let pwm = point(&chip, "PWM5", PointKind::PwmPin);
+    let latency = point(&chip, "imu.latency", PointKind::Circuit);
     for round in 0..2 {
         assert_eq!(chip.get(uart), Value::Level(false));
         assert_eq!(chip.get(driven), Value::Open);
@@ -184,6 +186,9 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
         assert_eq!(chip.waiting(uart), 0);
         assert_eq!(chip.get(driven), Value::Level(true));
         assert_eq!(chip.get(pwm), Value::Share(0.25));
+        // The inertial chip as reset: its gyroscope's filter at 180 Hz.
+        let filter = 1.0 / (std::f64::consts::TAU * 180.0);
+        assert_eq!(chip.get(latency), Value::Numbers(vec![filter, 0.0]));
         assert!(chip.send(uart, b'k').unwrap());
         let (sent, ends) = run(&mut chip, uart, 2000, |_| false);
         assert_eq!(

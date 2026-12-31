@@ -26,6 +26,8 @@
 pub(crate) mod disturbances;
 pub(crate) mod duty_replay;
 pub(crate) mod dynamics;
+mod late;
+use late::{Late, Moment};
 pub(crate) mod soft;
 use crate::{
     description,

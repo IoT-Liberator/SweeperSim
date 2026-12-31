@@ -23,6 +23,7 @@ use crate::{
     dock::Charging,
     observe::{latest_io, readouts::Readouts},
     physics::{self, ImuSample, PhysicsHandle, Reply, Request},
+    processor::Value,
     scene::geometry_files::GroundSpec,
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
 };
@@ -152,6 +153,10 @@ pub(crate) struct World {
     /// The turntable as the electronics last drove it.
     table: Option<lidar::Table>,
     room: bool,
+    /// What the IMU's chip last said it makes late itself, once the physics
+    /// thread has it, and whether it has been warned about.
+    chip_latency: [f64; 2],
+    latency_warned: bool,
 }
 
 impl World {
@@ -176,6 +181,8 @@ impl World {
             charging: None,
             table: None,
             room: false,
+            chip_latency: [0.0; 2],
+            latency_warned: false,
         }
     }
 
@@ -612,6 +619,35 @@ impl World {
             Reply::Imu(sample) => Some(sample),
             _ => unreachable!(),
         }
+    }
+
+    /// Note what the IMU's chip says it makes late itself (`own`, seconds,
+    /// gyroscope then accelerometer), before the samples it is given. A line to
+    /// tell, once, when that is already more than the description's latency.
+    pub(crate) fn imu_latency(&mut self, own: &Value) -> Option<String> {
+        let sensors = &self.robot.model.sensors;
+        let total = sensors.iter().find(|s| s.imu.is_some())?.latency;
+        let Value::Numbers(own) = own else {
+            return None;
+        };
+        let own: [f64; 2] = own.as_slice().try_into().ok()?;
+        if total == [0.0; 2] {
+            return None;
+        }
+        if let Some(physics) = self.physics.as_ref().filter(|_| own != self.chip_latency) {
+            physics.send(Request::ImuLatency(own));
+            self.chip_latency = own;
+        }
+        let over = (0..2).find(|&i| total[i] > 0.0 && own[i] > total[i])?;
+        if std::mem::replace(&mut self.latency_warned, true) {
+            return None;
+        }
+        Some(format!(
+            "The inertial chip's own filter makes the {} late by {:.1} ms, more than the {:.1} ms the robot's description declares. No delay is added.",
+            ["turning rate", "acceleration"][over],
+            own[over] * 1e3,
+            total[over] * 1e3
+        ))
     }
 
     /// The finished half of the row that observers read, once a span.

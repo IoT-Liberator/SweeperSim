@@ -216,6 +216,10 @@
                0.1 m/s^2 = 10 mg) and a part that wanders with temperature over 300 s. -->
           <sim:noise_enabled>true</sim:noise_enabled>
           <angular_velocity>
+            <!-- Seconds from the body's turning to the value in the chip's data
+                 registers, its own filter included [measured]. The turning rate
+                 comes this late on the real robot; the cause is not known. -->
+            <sim:latency sim:uncertainty="0.01" sim:source="gyro behind the wheel counts on four cleanings of one K10+, against the same measure in the simulation; one robot, cause unknown; assumed to be the model's">0.04</sim:latency>
             <x>
               <noise type="gaussian">
                 <mean>0</mean>

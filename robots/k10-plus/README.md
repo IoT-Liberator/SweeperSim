@@ -119,6 +119,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Places of the parts | 8 mm either way | photograph | poses |
 | Inertial sensor (ICM-42607-P, under the main board) | 49 mm ahead of the axle and 7 mm to the left (about 5 mm either way), 45 mm up (about 15 mm) | photos of both sides of the board, the buttons on the cover as the reference along the body; checked in x and y against the robot's accelerometer and gyro while it cleaned a room (47 to 53 mm, 5 to 9 mm) | the pose of `imu` |
 | Inertial sensor's axes | face down and turned a quarter: the chip's +y points ahead | the robot's own messages while it cleaned (step 6): speeding up forward shows on their -y, the pull of a turn on x, a turn to the left as positive z; with the chip's +x ahead the simulated robot showed forward on +x | the pose of `imu` |
+| Inertial sensor's delay | the gyro's rate reaches the chip 40 ms (about 10 either way) after the turn; the cause is not known | the gyro behind the wheel counts in four cleanings (step 6), against the same measure in the simulator | `latency` of `angular_velocity` |
 | Diameter, height, battery, 30 W, 2500 Pa, one side brush | | maker's specification | |
 
 ## Keep private

@@ -185,3 +185,18 @@ fn the_filters_read_their_reset_values() {
     let mut part = Icm43600::new();
     assert_eq!(read(&mut part, 0x23, 2, 0), [0x31, 0x41]);
 }
+
+#[test]
+fn the_latency_is_that_of_the_filters_set_and_is_the_reset_one_after_a_reset() {
+    let of = |hz: f64| 1.0 / (std::f64::consts::TAU * hz);
+    let mut part = configured(0);
+    assert_eq!(part.latency(), [of(180.0), of(180.0)]);
+    write(&mut part, 0x23, 0x37, 0);
+    write(&mut part, 0x24, 0x44, 0);
+    assert_eq!(part.latency(), [of(16.0), of(53.0)]);
+    // In low power mode the accelerometer is not filtered.
+    write(&mut part, 0x1f, 0x0e, 0);
+    assert_eq!(part.latency(), [of(16.0), 0.0]);
+    write(&mut part, 0x02, 0x10, MS);
+    assert_eq!(part.latency()[0], of(180.0));
+}

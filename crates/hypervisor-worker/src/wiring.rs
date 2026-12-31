@@ -58,6 +58,8 @@ enum Target {
     Waiting(usize),
     Accel(usize),
     Gyro(usize),
+    /// How late the part's own filters are, to be read.
+    Latency(usize),
     Range(usize),
     SwitchInput(usize, usize),
     Reflection(usize),
@@ -104,7 +106,7 @@ impl Wiring {
                     accel: [0.0, 0.0, 9.806_65],
                     gyro: [0.0; 3],
                 });
-                targets.extend([Target::Accel(n), Target::Gyro(n)]);
+                targets.extend([Target::Accel(n), Target::Gyro(n), Target::Latency(n)]);
             }
             "vl6180" => {
                 let (bus, address) = self.i2c(place(0)?, place(1)?)?;
@@ -277,7 +279,9 @@ impl Wiring {
                 }
                 _ => return Err(refused()),
             },
-            Target::Pwm(_) | Target::Serial(_) | Target::Waiting(_) => return Err(refused()),
+            Target::Pwm(_) | Target::Serial(_) | Target::Waiting(_) | Target::Latency(_) => {
+                return Err(refused())
+            }
             Target::Accel(n) | Target::Gyro(n) => {
                 let values = three()?;
                 let motion = &mut self.motions[n];
@@ -327,6 +331,9 @@ impl Wiring {
             }
             Target::Serial(port) => Value::Level(chip.uart_listening(port)),
             Target::Waiting(port) => Value::Numbers(vec![chip.uart_waiting(port) as f64]),
+            Target::Latency(n) => {
+                Value::Numbers(self.motions[n].part.clone().part().latency().to_vec())
+            }
             _ => Value::Open,
         })
     }

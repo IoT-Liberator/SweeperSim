@@ -51,6 +51,11 @@ impl McuHalf {
         let Some(imu) = self.points.imu else { return };
         let before = self.imu_samples();
         let latches = self.chip.get(imu.latches).high();
+        if latches {
+            let own = self.points.imu.map(|imu| self.chip.get(imu.latency));
+            self.notices
+                .extend(own.and_then(|own| self.world.imu_latency(&own)));
+        }
         let motion = match &mut self.motion {
             Some(m) if latches => self.world.imu().map(|ImuSample { accel, gyro, .. }| {
                 (m.accel, m.gyro) = (accel, gyro);

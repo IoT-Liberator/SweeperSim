@@ -505,6 +505,11 @@ pub struct Sensor {
     /// `sim:clock_error` of an inertial sensor: the share by which its chip's
     /// own clock runs fast, so that it samples that much faster.
     pub clock_error: f64,
+    /// `sim:latency` of an inertial sensor's `angular_velocity` and
+    /// `linear_acceleration`, in this order: seconds from the body's motion to
+    /// the value in the chip's data registers, its own filters included. 0:
+    /// no more than the chip's own.
+    pub latency: [f64; 2],
     /// QMC electronics. The sensor pose describes the mounting.
     pub qmc: Option<Qmc>,
     /// `sim:threshold_trigger`: range below which a floor sensor sees floor, m.

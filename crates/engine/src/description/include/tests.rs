@@ -249,3 +249,37 @@ fn the_measured_s50_is_the_model_with_its_own_figures() {
     let (model, clock) = imu(&nominal.robot);
     assert_eq!((model.gyro_scale_error, clock), ([0.0; 3], 0.0));
 }
+
+/// A unit's own latency takes the model's place, one it does not give stays,
+/// and a model without any has none.
+#[test]
+fn a_unit_may_give_its_own_latency() {
+    let robots = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots");
+    let latency = |model: &Model| {
+        let sensors = &model.sensors;
+        sensors.iter().find(|s| s.imu.is_some()).unwrap().latency
+    };
+    let folder = std::env::temp_dir().join(format!("sweepersim-late-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("mine.sdf");
+    let text = unit(
+        "model://roborock-s50",
+        r#"<sensor element_id="chassis::imu" action="modify"><imu><angular_velocity>
+           <sim:latency sim:uncertainty="0.004" sim:source="a measurement">0.031</sim:latency>
+           </angular_velocity></imu></sensor>"#,
+    )
+    .replace("name=\"box\"", "name=\"roborock_s50\"");
+    std::fs::write(&file, text).unwrap();
+    let own = resolve_value(file.to_str().unwrap()).unwrap();
+    assert_eq!(latency(&own.robot.model), [0.031, 0.0]);
+    for (name, total) in [("s50", 0.025), ("k10-plus", 0.04)] {
+        for path in ["robot.sdf", "units/first.sdf"] {
+            let file = robots.join(name).join(path);
+            let found = resolve_value(file.to_str().unwrap()).unwrap();
+            assert_eq!(latency(&found.robot.model), [total, 0.0], "{name}/{path}");
+        }
+    }
+    let (folder, _) = tree("late");
+    let without = read(&folder, "").unwrap();
+    assert_eq!(latency(&Model::parse(&without.text).unwrap()), [0.0; 2]);
+}

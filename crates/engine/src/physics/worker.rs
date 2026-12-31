@@ -127,6 +127,8 @@ pub(super) struct Worker {
     pub(super) fan: bool,
     /// The previous IMU sample.
     pub(super) imu: Option<Sampled>,
+    /// The body's past motion, where the description has the IMU late.
+    pub(super) late: Option<Late>,
     pub(super) noise: imu::Noise,
     /// Zero without a session seed: the model's own noise sequence.
     pub(super) seed_mix: u64,
@@ -176,6 +178,7 @@ impl Worker {
             brushes: [false; 2],
             fan: false,
             imu: None,
+            late: Late::new(model),
             noise: imu::Noise::new(
                 model.sensors.iter().find_map(|s| s.imu),
                 model
@@ -471,6 +474,7 @@ impl Worker {
             inputs,
             wall,
         });
+        self.remember(now);
         self.reading = after;
         self.touch = self.touch();
         self.clock = now;
@@ -480,6 +484,19 @@ impl Worker {
     /// The IMU position in the model frame.
     pub(super) fn imu_point(&self) -> [f64; 3] {
         std::array::from_fn(|i| self.fit.imu[i] + self.fit.axle[i])
+    }
+
+    /// Keep the motion of the span that starts at `now`, for a late IMU.
+    fn remember(&mut self, now: u64) {
+        if let (Some(late), Some(s)) = (&mut self.late, &self.span) {
+            let mid = s.path.at(now + SPAN / 2);
+            late.push(Moment {
+                tick: now,
+                velocity: s.velocity,
+                attitude: [mid.roll, mid.pitch, mid.pose[2]],
+                spin: s.spin,
+            });
+        }
     }
 
     /// Advance the scanner through `now` along the current span.
@@ -533,8 +550,21 @@ impl Worker {
                 )
             }
         };
-        let attitude = [mid.roll, mid.pitch, mid.pose[2]];
-        let now = mid.rotation();
+        // What the chip is given: the body's motion now, or as it was, for
+        // the gyroscope and the accelerometer apart. Noise, vibration, bias
+        // and faults are those of this sample's own moment.
+        let live = Moment {
+            tick: start,
+            velocity,
+            attitude: [mid.roll, mid.pitch, mid.pose[2]],
+            spin,
+        };
+        let [turned, pushed] = match &self.late {
+            Some(late) => late.at(live),
+            None => [live; 2],
+        };
+        let (velocity, attitude) = (pushed.velocity, pushed.attitude);
+        let now = rotation(attitude[0], attitude[1], attitude[2]);
         let kinematic = match self.imu {
             // Two samples in the same span see the same motion.
             Some(Sampled { span, force, .. }) if span == start => force,
@@ -560,7 +590,8 @@ impl Worker {
         });
         let up = unapply(&now, [0.0, 0.0, imu::GRAVITY]);
         let accel = std::array::from_fn(|i| kinematic[i] + up[i]);
-        let gyro = unapply(&now, spin);
+        let [roll, pitch, yaw] = turned.attitude;
+        let gyro = unapply(&rotation(roll, pitch, yaw), turned.spin);
         // Noise and vibration are a function of the sample's tick.
         let (mut accel, mut gyro) = self.noise.apply(start, activity, accel, gyro);
         if let Some((gyro_rms, accel_rms, seed)) = self.faults.imu_noise {

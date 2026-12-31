@@ -283,6 +283,12 @@ impl Worker {
             }
             Request::Pose => Reply::Pose(self.body().pose),
             Request::Imu => Reply::Imu(self.sample()),
+            Request::ImuLatency(own) => {
+                if let Some(late) = &mut self.late {
+                    late.chip(own);
+                }
+                Reply::Ok
+            }
             Request::Tick {
                 now,
                 duty,

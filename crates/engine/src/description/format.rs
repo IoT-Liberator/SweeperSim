@@ -54,6 +54,8 @@ const ELEMENTS: &[(&str, &str)] = &[
                motor_feedback pilot power_and_battery processors profile sensors station supply track_width \
                wheel_motor wires"),
     ("imu", "noise_enabled"),
+    ("angular_velocity", "latency"),
+    ("linear_acceleration", "latency"),
     ("x", "scale_error"),
     ("y", "scale_error"),
     ("z", "scale_error"),
