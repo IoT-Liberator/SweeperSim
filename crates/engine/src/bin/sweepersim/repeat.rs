@@ -110,10 +110,7 @@ fn row(name: &str, values: [Option<f64>; 6], end: &str) -> String {
         } else {
             *decimals
         };
-        let text = value.map_or_else(
-            || Error::refused("-"),
-            |v| Error::refused(format!("{v:.decimals$}")),
-        );
+        let text = value.map_or_else(|| "-".into(), |v| format!("{v:.decimals$}"));
         line += &format!(" {text:>width$}", width = head.len().max(8));
     }
     format!("{line}  {end}\n")
@@ -495,6 +492,10 @@ mod tests {
         );
         assert_eq!(row("smallest")[1..5], ["600", "10", "1.00", "3.00"]);
         assert_eq!(row("largest")[1..4], ["600", "50", "5.00"]);
+        // Each figure ends where its column's heading does.
+        let head = text.lines().next().unwrap();
+        let first = text.lines().nth(1).unwrap();
+        assert_eq!(head.find("  end"), first.find("  docked"), "{text}");
         // The recording is not one of the runs.
         assert_eq!(row("real")[1..4], ["600", "90", "9.00"]);
     }
