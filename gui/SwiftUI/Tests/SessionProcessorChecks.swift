@@ -185,7 +185,7 @@ extension SessionChecks {
     let inside = "#" + String(repeating: ".", count: 38) + "#"
     let scene = scratch.appendingPathComponent("square.json")
     try Data(
-      #"{"version":1,"width":40,"height":40,"cell":0.1,"start":[2,2,0],"grid":"\#(edge + String(repeating: inside, count: 38) + edge)"}"#
+      #"{"version":1,"width":40,"height":40,"cell":0.1,"dockApproach":[2,2,0],"grid":"\#(edge + String(repeating: inside, count: 38) + edge)"}"#
         .utf8
     ).write(to: scene)
     let bundled = BundledImages(firmware: nil, linuxRoot: nil)
