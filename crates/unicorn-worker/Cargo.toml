@@ -20,5 +20,9 @@ sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
 libloading = "0.8"
 
+[dev-dependencies]
+# tests/stops.rs stops the library from a second thread, which the worker never does.
+libloading = "0.8"
+
 [lints]
 workspace = true

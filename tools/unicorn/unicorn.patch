@@ -14,8 +14,13 @@ inside the sdist's src/ directory; tools/unicorn/build.sh does it).
    the buffer's end and not beyond it, which failed and ended the process once
    1 GiB of code had been translated.
 
-The first two are for speed. None changes what the guest computes: the serial run still reproduces the
-reference log line for line.
+4. No look for an exit request after every guest memory access, only after
+   one that takes the slow path, which alone can have asked for it. A stop
+   asked from outside the running code is seen at the next block, or the next
+   slow access, instead of the next access.
+
+1, 2 and 4 are for speed. None changes what the guest computes: the serial run
+still reproduces the reference log line for line.
 
 diff -ruN a/include/uc_priv.h b/include/uc_priv.h
 --- a/include/uc_priv.h
@@ -67,6 +72,186 @@ diff -ruN a/qemu/accel/tcg/cputlb.c b/qemu/accel/tcg/cputlb.c
              !uc_mem_hook_installed(cpu->uc, tlbe->paddr | (mem_vaddr & ~TARGET_PAGE_MASK))) {
          tlb_set_dirty(cpu, mem_vaddr);
      }
+@@ -1878,6 +1890,61 @@
+  * We don't bother with this widened value for SOFTMMU_CODE_ACCESS.
+  */
+ 
++/*
++ * Patched: generated code no longer looks for an exit request after every
++ * guest access. Only an access that takes the slow path can make one, through
++ * a device or an invalid address, so the slow-path helpers look instead, and
++ * leave as check_exit_request did, at the same instruction.
++ */
++#ifdef TARGET_ARM
++/* The IT state of the instruction at retaddr, leaving env as it was. */
++static uint32_t it_state_at(CPUArchState *env, uintptr_t retaddr)
++{
++    uint32_t pc = env->regs[15], condexec = env->condexec_bits, found;
++
++    cpu_restore_state(env->uc->cpu, retaddr, false);
++    found = env->condexec_bits;
++    env->regs[15] = pc;
++    env->condexec_bits = condexec;
++    return found;
++}
++#endif
++
++static inline void exit_after_access(CPUArchState *env, uintptr_t retaddr)
++{
++    struct uc_struct *uc = env->uc;
++
++    /* retaddr is 0 from C code; size_recur_mem is set inside a split access. */
++    if (likely(!cpu_loop_exit_requested(uc->cpu)) || !retaddr ||
++        uc->size_recur_mem) {
++        return;
++    }
++#ifdef TARGET_ARM
++    /* Stock never stops inside a Thumb IT block, but after the first access
++       that follows it: empty the TLB, so that that access comes here too. */
++    if (it_state_at(env, retaddr)) {
++        tlb_flush(uc->cpu);
++        return;
++    }
++#endif
++    if (uc->nested_level == 1) {
++        tb_exec_unlock(uc);
++    }
++    uc->cpu->tcg_exit_req = 0;
++    if (uc->skip_sync_pc_on_exit) {
++        uc->skip_sync_pc_on_exit = false;
++        cpu_loop_exit(uc->cpu);
++    }
++    cpu_loop_exit_restore(uc->cpu, retaddr);
++}
++
++static inline uint64_t exit_after_load(CPUArchState *env, uint64_t value,
++                                       uintptr_t retaddr)
++{
++    exit_after_access(env, retaddr);
++    return value;
++}
++
+ static uint64_t full_ldub_mmu(CPUArchState *env, target_ulong addr,
+                               TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+@@ -1887,7 +1954,8 @@
+ tcg_target_ulong helper_ret_ldub_mmu(CPUArchState *env, target_ulong addr,
+                                      TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+-    return full_ldub_mmu(env, addr, oi, retaddr);
++    return exit_after_load(env, full_ldub_mmu(env, addr, oi, retaddr),
++                           retaddr);
+ }
+ 
+ static uint64_t full_le_lduw_mmu(CPUArchState *env, target_ulong addr,
+@@ -1900,7 +1968,8 @@
+ tcg_target_ulong helper_le_lduw_mmu(CPUArchState *env, target_ulong addr,
+                                     TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+-    return full_le_lduw_mmu(env, addr, oi, retaddr);
++    return exit_after_load(env, full_le_lduw_mmu(env, addr, oi, retaddr),
++                           retaddr);
+ }
+ 
+ static uint64_t full_be_lduw_mmu(CPUArchState *env, target_ulong addr,
+@@ -1913,7 +1982,8 @@
+ tcg_target_ulong helper_be_lduw_mmu(CPUArchState *env, target_ulong addr,
+                                     TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+-    return full_be_lduw_mmu(env, addr, oi, retaddr);
++    return exit_after_load(env, full_be_lduw_mmu(env, addr, oi, retaddr),
++                           retaddr);
+ }
+ 
+ static uint64_t full_le_ldul_mmu(CPUArchState *env, target_ulong addr,
+@@ -1926,7 +1996,8 @@
+ tcg_target_ulong helper_le_ldul_mmu(CPUArchState *env, target_ulong addr,
+                                     TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+-    return full_le_ldul_mmu(env, addr, oi, retaddr);
++    return exit_after_load(env, full_le_ldul_mmu(env, addr, oi, retaddr),
++                           retaddr);
+ }
+ 
+ static uint64_t full_be_ldul_mmu(CPUArchState *env, target_ulong addr,
+@@ -1939,21 +2010,22 @@
+ tcg_target_ulong helper_be_ldul_mmu(CPUArchState *env, target_ulong addr,
+                                     TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+-    return full_be_ldul_mmu(env, addr, oi, retaddr);
++    return exit_after_load(env, full_be_ldul_mmu(env, addr, oi, retaddr),
++                           retaddr);
+ }
+ 
+ uint64_t helper_le_ldq_mmu(CPUArchState *env, target_ulong addr,
+                            TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+-    return load_helper(env, addr, oi, retaddr, MO_LEQ, false,
+-                       helper_le_ldq_mmu);
++    return exit_after_load(env, load_helper(env, addr, oi, retaddr, MO_LEQ, false,
++                                            helper_le_ldq_mmu), retaddr);
+ }
+ 
+ uint64_t helper_be_ldq_mmu(CPUArchState *env, target_ulong addr,
+                            TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+-    return load_helper(env, addr, oi, retaddr, MO_BEQ, false,
+-                       helper_be_ldq_mmu);
++    return exit_after_load(env, load_helper(env, addr, oi, retaddr, MO_BEQ, false,
++                                            helper_be_ldq_mmu), retaddr);
+ }
+ 
+ /*
+@@ -2455,42 +2527,49 @@
+                         TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+     store_helper(env, addr, val, oi, retaddr, MO_UB);
++    exit_after_access(env, retaddr);
+ }
+ 
+ void helper_le_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
+                        TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+     store_helper(env, addr, val, oi, retaddr, MO_LEUW);
++    exit_after_access(env, retaddr);
+ }
+ 
+ void helper_be_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
+                        TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+     store_helper(env, addr, val, oi, retaddr, MO_BEUW);
++    exit_after_access(env, retaddr);
+ }
+ 
+ void helper_le_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
+                        TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+     store_helper(env, addr, val, oi, retaddr, MO_LEUL);
++    exit_after_access(env, retaddr);
+ }
+ 
+ void helper_be_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
+                        TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+     store_helper(env, addr, val, oi, retaddr, MO_BEUL);
++    exit_after_access(env, retaddr);
+ }
+ 
+ void helper_le_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
+                        TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+     store_helper(env, addr, val, oi, retaddr, MO_LEQ);
++    exit_after_access(env, retaddr);
+ }
+ 
+ void helper_be_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
+                        TCGMemOpIdx oi, uintptr_t retaddr)
+ {
+     store_helper(env, addr, val, oi, retaddr, MO_BEQ);
++    exit_after_access(env, retaddr);
+ }
+ 
+ /*
 diff -ruN a/qemu/accel/tcg/tcg-runtime.c b/qemu/accel/tcg/tcg-runtime.c
 --- a/qemu/accel/tcg/tcg-runtime.c
 +++ b/qemu/accel/tcg/tcg-runtime.c
@@ -286,3 +471,40 @@ diff -ruN a/uc.c b/uc.c
  UNICORN_EXPORT
  uc_err uc_emu_stop(uc_engine *uc)
  {
+diff -ruN a/qemu/tcg/tcg-op.c b/qemu/tcg/tcg-op.c
+--- a/qemu/tcg/tcg-op.c
++++ b/qemu/tcg/tcg-op.c
+@@ -2916,8 +2916,6 @@
+             g_assert_not_reached();
+         }
+     }
+-
+-    check_exit_request(tcg_ctx);
+ }
+ 
+ void tcg_gen_qemu_st_i32(TCGContext *tcg_ctx, TCGv_i32 val, TCGv addr, TCGArg idx, MemOp memop)
+@@ -2951,8 +2949,6 @@
+     if (swap) {
+         tcg_temp_free_i32(tcg_ctx, swap);
+     }
+-
+-    check_exit_request(tcg_ctx);
+ }
+ 
+ void tcg_gen_qemu_ld_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg idx, MemOp memop)
+@@ -3009,7 +3005,6 @@
+             g_assert_not_reached();
+         }
+     }
+-    check_exit_request(tcg_ctx);
+ }
+ 
+ void tcg_gen_qemu_st_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg idx, MemOp memop)
+@@ -3055,7 +3050,6 @@
+     if (swap) {
+         tcg_temp_free_i64(tcg_ctx, swap);
+     }
+-    check_exit_request(tcg_ctx);
+ }
+ 
+ static void tcg_gen_ext_i32(TCGContext *tcg_ctx, TCGv_i32 ret, TCGv_i32 val, MemOp opc)
