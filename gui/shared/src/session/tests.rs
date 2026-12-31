@@ -21,7 +21,9 @@ use std::{
     time::{Duration, Instant},
 };
 use sweepersim_engine::{
-    host::{AppSession, LiveRow, MarkRow, NameRow, PinRow, MARK_PAUSED, MCU_MOVES},
+    host::{
+        AppSession, LiveRow, MarkRow, NameRow, PhysicsRow, PinRow, TruthRow, MARK_PAUSED, MCU_MOVES,
+    },
     robot_live,
     session::{Pace, SlotId, SlotImage, VirtualDuration, VirtualTime},
 };
@@ -333,6 +335,48 @@ fn a_run_of_one_processor_says_nothing_of_a_motor_controller() {
     assert!(s.lanes(u64::MAX, 0.02, true, true).iter().all(|l| l.linux));
     end(&mut s);
     assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+}
+
+/// The floor marks are of the brushes of the run's own description, which may
+/// name no profile or be an edited copy of a built-in one.
+#[test]
+fn the_floor_marks_are_of_the_run_s_own_brushes() {
+    let s50 = crate::robot_model::ROBOTS[0].sdf;
+    let edited = s50.replace("<sim:profile>1</sim:profile>", "").replace(
+        "<sim:width>0.168</sim:width>",
+        "<sim:width>0.100</sim:width>",
+    );
+    let scratch = Scratch::new();
+    let file = scratch.file("robot.sdf");
+    fs::write(&file, edited).unwrap();
+    let mut s = Session::start(Settings {
+        robot: file.to_str().unwrap().into(),
+        ..libraries()
+    })
+    .unwrap();
+    // Nothing is polled, so only these steps and places are taken: both brush
+    // motors driven while the robot goes 5 cm ahead.
+    for n in 0..2u32 {
+        let ns = u64::from(n + 1) * 100_000_000;
+        s.take(News {
+            physics: vec![PhysicsRow {
+                ns,
+                sequence: u64::from(n + 1),
+                flags: 1 << 7 | 1 << 8,
+                ..Default::default()
+            }],
+            truth: vec![TruthRow {
+                ns,
+                pose: [0.05 * f64::from(n), 0., 0.],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+    }
+    s.motion.coverage(u64::MAX);
+    let mark = s.motion.marks[0].back().expect("a mark on the floor");
+    assert!((mark.a[1] - mark.b[1] - 0.100).abs() < 1e-6, "{:?}", mark.a);
+    end(&mut s);
 }
 
 #[test]

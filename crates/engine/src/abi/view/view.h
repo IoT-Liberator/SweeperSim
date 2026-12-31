@@ -63,7 +63,8 @@ int32_t sweepersim_native_view_telemetry_v1(void *, const uint8_t *bytes, uint32
 int32_t sweepersim_native_view_electrical_v1(void *, SweeperSimViewElectricalV1 *);
 
 /* The robot was at this pose at `seconds` of MCU time: the brushes whose
- * motors are driven then mark the floor. */
+ * motors are driven then mark the floor. A view made here paints the brushes of
+ * the built-in robot that the steps' `model` names, and none for 0. */
 int32_t sweepersim_native_view_observe_3d_v1(void *, double seconds, double x_m, double y_m, double yaw,
     double floor_plus_z, double roll, double pitch);
 typedef struct {

@@ -229,6 +229,7 @@ impl Session {
             let mut all = robot.processors.iter();
             all.find(|p| (p.role == "motion") == motion)
         };
+        let motion = Motion::of(&geometry);
         let mcu_chip = processor(true).cloned().unwrap_or_default();
         let linux_chip = processor(false).and_then(|p| p.chip.clone());
         Ok(Self {
@@ -249,7 +250,7 @@ impl Session {
             live: LiveRow::default(),
             sensed: None,
             truth: TruthRow::default(),
-            motion: Motion::default(),
+            motion,
             soft: Vec::new(),
             map: RobotMap::default(),
             power: Power::default(),
