@@ -13,3 +13,5 @@ The app's window around the simulation engine, in SwiftUI. `tools/build-macos.sh
 | `drawing/` | small drawing calls and colours for canvases |
 | `session/` | the run and its data, without views: the handle on the session of `gui/shared`, what the window shows of a run, readings, recordings, descriptions |
 | `Tests/` | the checks |
+
+The app starts no run by itself. What the first run starts, and what happens where that fails, is decided in Rust: `App::new` in [`gui/mac`](../mac/src/app/mod.rs) and [`opening.rs`](../shared/src/opening.rs) of `gui/shared`.
