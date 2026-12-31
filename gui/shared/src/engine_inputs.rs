@@ -3,8 +3,8 @@
 //! processor slot, and where an emulated Linux finds its ARM emulator.
 use crate::{
     catalog::Robot,
+    next_session::Settings,
     paths::{output, root},
-    settings::Settings,
     Places, Result,
 };
 use std::{collections::BTreeMap, path::PathBuf};

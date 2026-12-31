@@ -69,7 +69,9 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// A robot's description dropped on the window, which the session screen
   /// then offers, or why it cannot be read.
   @Published var pickedRobot: (path: String, problem: String?)?
-  /// The app has run a simulation, ever.
+  /// The app has run a simulation, ever. Kept in the app's defaults, as the
+  /// dock's height is; the other apps keep theirs in
+  /// gui/shared/src/preferences.rs.
   @Published private(set) var used = UserDefaults.standard.bool(forKey: FirstRun.key)
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
   @Published var benchStepTicks: UInt64 = 1

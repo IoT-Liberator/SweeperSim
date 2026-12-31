@@ -9,10 +9,10 @@ use crate::test_libraries::built;
 use crate::{
     choices,
     engine_run::{Command, Update},
+    next_session::Settings,
     opening::{play, Opening, Play},
     recording::Capture,
     refresh::{Shown, Stands},
-    settings::Settings,
 };
 use std::{fs, path::PathBuf};
 use std::{

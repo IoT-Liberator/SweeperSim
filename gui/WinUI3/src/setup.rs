@@ -9,7 +9,7 @@ use naui_winui3::Microsoft::UI::Xaml::{UIElement, Visibility};
 use std::path::PathBuf;
 use sweepersim_gui_shared::catalog;
 use sweepersim_gui_shared::file_dialog::FileDialog;
-use sweepersim_gui_shared::settings::{house_of, house_path};
+use sweepersim_gui_shared::next_session::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Row as ProcessorRow, Setup};
 use sweepersim_gui_shared::OpenedFile;
 use windows::Foundation::{IReference, PropertyValue};
