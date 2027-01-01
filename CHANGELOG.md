@@ -43,6 +43,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ### Fixed
 
+- **The S50's Linux emulation translates in pages of 4 KiB,** the guest's own size, not 1 KiB: code of a page that was replaced could still have run.
 - A robot's dark parts show in a dark window on Linux as they do on Windows, and both have the same background behind the 3D pictures.
 - Linux: the app could close by itself while the pointer rested on the robot's drawing.
 - Linux: labels under the pointer appeared only while a run was paused; drawings have names for screen readers.
