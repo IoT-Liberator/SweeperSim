@@ -22,13 +22,6 @@ pub struct Settings {
     /// below 600 million they begin to work; at 1200 million the robot's first
     /// 100 s cleaning in a bathroom cover 3.7 m, against 4.75 m virtualised.
     pub rate: u64,
-    /// Ticks the counter moves on each pass of a loop that does nothing but
-    /// read it, 24 to a microsecond; 0: none. A delay loop ends late by this
-    /// at most, never early, and no timer comes late. Off: such loops are 5 %
-    /// of the K10+'s instructions, and with 24 here its first 100 s of
-    /// cleaning covered 1.3 m in place of 2.3 m, a loop that works between two
-    /// reads being taken for one that waits.
-    pub spin_step: u64,
     /// Ticks the counter moves after each round of a thread that polls by
     /// system calls; 0: none. At 2400, 100 us, such threads of the K10+ spare
     /// a third of the instructions of a second spent cleaning.
@@ -39,7 +32,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             rate: 1_200_000_000,
-            spin_step: 0,
             poll_step: 2400,
         }
     }
@@ -61,7 +53,6 @@ struct Clock {
     cval: [u64; 2],
     ctl: [u32; 2],
     masked: u32,
-    spin_step: u64,
     poll_step: u64,
 }
 
@@ -108,7 +99,6 @@ unsafe fn access(uc: Uc, user: *mut c_void, address: u64, size: u32, access: Acc
     // reference into the context is held over that.
     unsafe {
         let unicorn = &(*c).unicorn;
-        (unicorn.a64_accessed)((*c).shim);
         let Some(serve) = (*c).serve else {
             (*c).error = Some(Error::fault(format!("unserved access at {address:#x}")));
             (unicorn.uc_emu_stop)(uc);
@@ -221,7 +211,6 @@ impl Engine {
             clock: Clock {
                 hz: HZ,
                 rate: settings.rate,
-                spin_step: settings.spin_step,
                 poll_step: settings.poll_step,
                 ..Clock::default()
             },

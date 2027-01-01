@@ -70,7 +70,6 @@ functions! {
     shim: a64_close: unsafe extern "C" fn(Shim),
     shim: a64_run: unsafe extern "C" fn(Shim) -> c_int,
     shim: a64_cut: unsafe extern "C" fn(*mut c_void, u64),
-    shim: a64_accessed: unsafe extern "C" fn(Shim),
     shim: a64_reg: unsafe extern "C" fn(Uc, c_int) -> u64,
     shim: a64_set_reg: unsafe extern "C" fn(Uc, c_int, u64),
     shim: a64_irq: unsafe extern "C" fn(Uc, c_int),

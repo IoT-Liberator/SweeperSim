@@ -21,7 +21,6 @@ SOURCES = {
     "rk3308": HYPERVISOR / "rk3308_guest.S",
     "pages": HERE / "pages.S",
     "poll": HERE / "poll.S",
-    "spin": HERE / "spin.S",
 }
 
 

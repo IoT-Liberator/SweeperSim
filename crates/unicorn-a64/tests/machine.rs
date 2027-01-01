@@ -19,7 +19,6 @@ const BARE: &[u8] = include_bytes!("guests/bare.bin");
 const RK3308: &[u8] = include_bytes!("guests/rk3308.bin");
 const PAGES: &[u8] = include_bytes!("guests/pages.bin");
 const POLL: &[u8] = include_bytes!("guests/poll.bin");
-const SPIN: &[u8] = include_bytes!("guests/spin.bin");
 
 const RESULTS: u64 = RAM_BASE + 0x1_0000;
 const TESTDEV: u64 = 0x0a00_0000;
@@ -212,31 +211,6 @@ fn a_polling_thread_is_passed_over_and_nothing_else_moves() {
     assert_eq!(skipped[2], interrupts);
     assert!(skipped[3].abs_diff(shortest) <= 2 && skipped[4].abs_diff(longest) <= 2);
     assert!(skipped[5] * 4 < calls, "{} of {calls} calls", skipped[5]);
-}
-
-#[test]
-#[ignore = "needs the AArch64 Unicorn"]
-fn a_delay_on_the_counter_is_never_short_and_its_timer_never_late() {
-    let run = |spin_step| {
-        let settings = Settings {
-            spin_step,
-            ..Settings::default()
-        };
-        let mut machine = boot(settings, SPIN, 0);
-        let hz = machine.hz();
-        assert_eq!(machine.run_until(hz).unwrap(), Stop::PowerOff);
-        results::<5>(&mut machine)
-    };
-    let plain = run(0)[4];
-    for step in [24, 240] {
-        let [shortest, late, taken, longest, passes] = run(step);
-        assert!(
-            shortest >= 2400 && longest <= 2400 + step + 4,
-            "{shortest} {longest}"
-        );
-        assert!(taken == 100 && late <= 2, "{taken} interrupts, {late} late");
-        assert!(passes * 4 < plain, "{passes} of {plain} passes");
-    }
 }
 
 /// The checked-in guests are what their sources give; asked where the Xcode

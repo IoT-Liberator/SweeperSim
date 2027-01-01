@@ -29,9 +29,9 @@ struct a64_clock {
     uint64_t cval[2];
     uint32_t ctl[2];
     uint32_t masked;
-    /* Ticks the clock moves on each pass of the spin rule and after each
-     * round of the polling rule. 0: the rule is off. */
-    uint64_t spin_step, poll_step;
+    /* Ticks the clock moves on after each round of the polling rule.
+     * 0: the rule is off. */
+    uint64_t poll_step;
 };
 enum { VIRT, PHYS };
 
@@ -54,8 +54,6 @@ struct thread {
 struct a64 {
     uc_engine *uc;
     struct a64_clock *clock;
-    /* The spin rule's last read of the counter. */
-    uint64_t spin_pc, spin_at, spins;
     struct thread threads[THREADS];
 };
 
@@ -176,30 +174,15 @@ static void level(CPUARMState *env, int number) {
     t->returned_at = executed(c);
 }
 
+static struct a64_clock *clock_of(const ARMCPRegInfo *ri) { return ((struct a64 *)ri->opaque)->clock; }
+
 static uint64_t frq_read(CPUARMState *env, const ARMCPRegInfo *ri) {
-    return ((struct a64 *)ri->opaque)->clock->hz;
+    return clock_of(ri)->hz;
 }
 
-/* The spin rule: the same instruction reading the counter again within a few
- * instructions, three times over and with no device access in between, is
- * waiting for the counter. */
 static uint64_t cnt_read(CPUARMState *env, const ARMCPRegInfo *ri) {
-    struct a64 *a = ri->opaque;
-    struct a64_clock *c = a->clock;
-    if (c->spin_step) {
-        if (env->pc == a->spin_pc && executed(c) - a->spin_at <= 4 * 64) {
-            if (++a->spins >= 3) pass(c, c->spin_step);
-        } else {
-            a->spins = 0;
-        }
-        a->spin_pc = env->pc;
-        a->spin_at = executed(c);
-    }
-    return count(c);
+    return count(clock_of(ri));
 }
-
-/* A device access: what the guest reads next may not be the counter's doing. */
-A64_API void a64_accessed(struct a64 *a) { a->spin_pc = 0; }
 
 static void rearm(struct a64_clock *c, int which) {
     if (which == VIRT && !c->masked && (c->ctl[VIRT] & 3) == 1 && c->cval[VIRT] < c->limit) {
@@ -208,8 +191,6 @@ static void rearm(struct a64_clock *c, int which) {
 }
 
 static int which_of(const ARMCPRegInfo *ri) { return ri->crm == 3 ? VIRT : PHYS; }
-
-static struct a64_clock *clock_of(const ARMCPRegInfo *ri) { return ((struct a64 *)ri->opaque)->clock; }
 
 static uint64_t ctl_read(CPUARMState *env, const ARMCPRegInfo *ri) {
     struct a64_clock *c = clock_of(ri);
