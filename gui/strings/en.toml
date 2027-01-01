@@ -139,7 +139,7 @@ empty = "No output yet. Run the simulation."
 starting = "Starting Linux…"
 waiting = "Waiting for MCU output…"
 follow = { text = "Follow output", title = "Follow Output" }
-show_log = "Show the full log in Finder"
+show_log = { text = "Show the full log in Finder", windows = "Show the full log in File Explorer", linux = "Show the full log in the file manager" }
 cannot_send = "Commands work while Linux is running."
 waiting_linux = "Waiting for Linux output…"
 linux_inactive = "Linux is not running."
