@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The RK3308 machine as the simulator drives it: its own process, a kernel, a
 //! device tree and a flash file, pins, serial bytes and the parts' points.
 //! Ignored by default: it creates a VM.

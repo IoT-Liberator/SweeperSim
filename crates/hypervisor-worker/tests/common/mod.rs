@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `crates/hypervisor-worker/tests/guest/bare.S`, assembled into the test binary.
 
 #[cfg(target_vendor = "apple")]

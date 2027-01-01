@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Rockchip RK3308 behind [`Processor`]: virtualised in
-//! `sweepersim-hypervisor-worker`, on the computer's own ARM64 cores, so its
-//! runs are not bit-repeatable.
+//! The Rockchip RK3308 behind [`Processor`], its ARM64 cores run one of two
+//! ways, by programs that speak one protocol:
+//!
+//! - virtualised in `sweepersim-hypervisor-worker`, on the computer's own
+//!   ARM64 cores: fast, and no run repeats another bit for bit;
+//! - emulated in `sweepersim-unicorn-a64-worker`, on any computer: slow, and
+//!   one image and one seed give one run.
 //!
 //! Points: the pads `GPIO0_A0` to `GPIO4_D7`, `PWM0` to `PWM11`, `SARADC_IN0`
 //! to `SARADC_IN7`, `UART0` to `UART4` and `NAME.quantity` of each circuit it
@@ -10,14 +14,16 @@
 
 use super::worker_client::{Client, Start};
 use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
-use crate::tick;
+use crate::{messages::Message, tick};
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use sweepersim_chip_rockchip_rk3308::{
     self as chip, ADC_POINTS, CIRCUIT_POINTS, CIRCUIT_STRIDE, PWM_POINTS, SERIAL_POINTS,
     WAITING_POINTS,
 };
+use sweepersim_cpu::{probe_host, select, Choice, Guest, Selected};
 use sweepersim_error::Error;
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{
@@ -30,18 +36,91 @@ use sweepersim_worker_link::RamWords;
 /// The counter the worker's protocol counts in.
 const CLOCK: tick::Clock = tick::Clock::new(24_000_000);
 
-/// Where the worker is.
-pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, Error> {
-    super::worker_client::locate(
-        "sweepersim-hypervisor-worker",
-        explicit,
-        "SWEEPERSIM_HYPERVISOR_WORKER",
-    )
+/// How this computer runs the chip's cores for `choice`, or why it cannot.
+pub(crate) fn engine(choice: Choice) -> Result<Selected, Error> {
+    select(choice, Guest::Aarch64, probe_host(hypervisor_present()))
+}
+
+/// Whether macOS has a hypervisor here: not in most virtual machines. That it
+/// lets the worker in is found out when the guest starts. The answer holds for
+/// as long as the computer runs and is asked once, of the kernel, at once.
+#[cfg(target_os = "macos")]
+fn hypervisor_present() -> bool {
+    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PRESENT.get_or_init(|| {
+        let mut value: libc::c_int = 0;
+        let mut size = std::mem::size_of_val(&value);
+        // SAFETY: a NUL-terminated name, and room of the size given for the
+        // integer it names.
+        let asked = unsafe {
+            libc::sysctlbyname(
+                c"kern.hv_support".as_ptr(),
+                std::ptr::addr_of_mut!(value).cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        asked == 0 && value != 0
+    })
+}
+
+/// KVM tells at once whether this process may use it.
+#[cfg(target_os = "linux")]
+fn hypervisor_present() -> bool {
+    let mut kvm = std::fs::File::options();
+    kvm.read(true).write(true).open("/dev/kvm").is_ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn hypervisor_present() -> bool {
+    false
+}
+
+/// What a run says of how its chip's cores are run.
+pub(crate) fn notice(engine: Selected) -> String {
+    if engine == Selected::Emulation {
+        Message::CpuEmulated.text()
+    } else {
+        Message::CpuVirtualised.text()
+    }
+}
+
+/// The program that runs the chip, and what it is started with.
+pub(crate) struct Worker {
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+}
+
+impl Worker {
+    /// The worker of `engine`. `shim_dir` is where the session was told the
+    /// emulator is; the AArch64 one lies in its folder `a64`.
+    pub(crate) fn of(engine: Selected, shim_dir: Option<&Path>) -> Result<Self, Error> {
+        let (name, variable) = if engine == Selected::Emulation {
+            (
+                "sweepersim-unicorn-a64-worker",
+                "SWEEPERSIM_UNICORN_A64_WORKER",
+            )
+        } else {
+            (
+                "sweepersim-hypervisor-worker",
+                "SWEEPERSIM_HYPERVISOR_WORKER",
+            )
+        };
+        let program = super::worker_client::locate(name, None, variable)?;
+        let args = match shim_dir {
+            Some(directory) if engine == Selected::Emulation => {
+                vec!["--unicorn-dir".into(), directory.join("a64").into()]
+            }
+            _ => Vec::new(),
+        };
+        Ok(Self { program, args })
+    }
 }
 
 /// The board and what it boots.
 pub(crate) struct Config {
-    pub program: PathBuf,
+    pub worker: Worker,
     pub ram_bytes: u64,
     /// An arm64 `Image` and its device tree; without them, the ones in the
     /// flash chip's boot partition.
@@ -106,9 +185,9 @@ impl Rk3308 {
     pub(crate) fn open(config: Config) -> Result<Self, Error> {
         let board = config.board()?;
         let start = Start {
-            program: config.program,
+            program: config.worker.program,
             profile: Profile::rk3308(config.ram_bytes),
-            args: Vec::new(),
+            args: config.worker.args,
             // The worker loads the kernel itself before it answers.
             ready_timeout: std::time::Duration::from_secs(60),
         };

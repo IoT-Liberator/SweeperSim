@@ -85,6 +85,10 @@ pub(crate) struct Setup {
     pub end: Option<u64>,
     /// Ground-truth and actuator samples are published at this interval.
     pub sample_ms: u64,
+    /// How an ARM64 processor is to be run.
+    pub cpu: sweepersim_cpu::Choice,
+    /// Where the session was told the processor emulator is.
+    pub shim_dir: Option<std::path::PathBuf>,
     pub scene_state: Arc<SceneState>,
     /// Where the robot's physics publishes what a viewer reads.
     pub readouts: Arc<Readouts>,
@@ -125,6 +129,8 @@ impl Setup {
             scene,
             end: None,
             sample_ms,
+            cpu: Default::default(),
+            shim_dir: None,
             scene_state,
             readouts,
             battery_soc: None,
@@ -288,6 +294,8 @@ pub(crate) enum SessionOption {
     TimedPress,
     /// The file of an emulated Linux chip's ID.
     ChipId,
+    /// Emulating or virtualising a processor that can be run either way.
+    Cpu,
 }
 
 /// The serial link to a processor that the class stands in for, over which a

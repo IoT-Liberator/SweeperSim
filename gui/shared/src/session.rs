@@ -106,6 +106,9 @@ pub struct Session {
     /// The MCU's chip and core and the Linux chip, as the description names them.
     pub(crate) mcu_chip: catalog::Processor,
     pub(crate) linux_chip: Option<String>,
+    /// Whether the processor is emulated, in a run that could also have
+    /// virtualised it.
+    pub(crate) emulated: Option<bool>,
     /// The MCU alone and its registers.
     pub(crate) mcu: McuRow,
     pub(crate) registers: Vec<ValueRow>,
@@ -177,6 +180,17 @@ impl Session {
         )
         .map_err(|e| e.to_string())?;
         asked.board.map_saving = board && config.map_saving;
+        // Said only of a processor that runs its own image and can be run
+        // either way: the engine refuses it of any other.
+        let virtualisable = robot
+            .processors
+            .iter()
+            .find_map(|p| p.virtualisable)
+            .filter(|_| board && !config.linux_image.as_os_str().is_empty());
+        if let Some(can) = virtualisable {
+            asked.board.cpu = config.cpu.within(can).choice();
+        }
+        let emulated = virtualisable.map(|can| config.cpu.emulates(can));
         asked.board.chip_id_file = chip_id::for_run(&config, &robot)?;
         if bench {
             asked.recording.signal_interval = Some(BENCH_SAMPLE);
@@ -274,6 +288,7 @@ impl Session {
             led: None,
             mcu_chip,
             linux_chip,
+            emulated,
             mcu: McuRow::default(),
             registers: Vec::new(),
             refused: String::new(),

@@ -153,7 +153,7 @@ fn watch_calls(shared: Arc<Shared>) -> std::io::Result<()> {
         }
         drop(status);
         for sentence in shared.watch.look(Instant::now()) {
-            shared.say(sentence);
+            shared.say_of_host(sentence);
         }
     })
     .map(drop)

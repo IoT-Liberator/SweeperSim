@@ -9,6 +9,8 @@ use sweepersim_gui_shared::{
 #[derive(Default, PartialEq, Serialize)]
 pub(super) struct Said {
     phase: String,
+    /// Which engine runs a processor that could be run either way.
+    engine: Option<String>,
     fault: String,
     log_file: Option<String>,
     recording: Option<String>,
@@ -89,6 +91,7 @@ impl Said {
         let commands = run.map_or(&[][..], |run| run.parts.commands);
         Self {
             phase,
+            engine: run.and_then(Session::engine_name),
             fault: fault.clone(),
             log_file: run.and_then(Session::log_file).map(shown),
             recording: run

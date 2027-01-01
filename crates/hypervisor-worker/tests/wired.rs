@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Parts on an RK3308's pads and converter inputs: what is the adapters' own.
 
 use sweepersim_chip_rockchip_rk3308::{Pin, Rk3308, Signal};

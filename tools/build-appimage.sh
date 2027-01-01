@@ -28,7 +28,9 @@ mkdir -p "$usr/lib/pixbuf-loaders"
 bundle_libraries() {
   ldd "$@" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | sort -u | while read -r library; do
     name=${library##*/}
-    [[ $name =~ $host || -e $usr/lib/$name ]] && continue
+    # The emulators' libraries stay where they are, found beside what loads them:
+    # both architectures' Unicorn has one name.
+    [[ $name =~ $host || $library = "$bin"/worker/* || -e $usr/lib/$name ]] && continue
     # A library of the image's own programs is copied, and has its licence here.
     if [[ $library = "$usr"/* ]]; then
       install -m 755 "$library" "$usr/lib/$name"
@@ -46,7 +48,8 @@ bundle_libraries() {
   done
 }
 bin=$usr/lib/sweepersim
-bundle_libraries "$bin/sweepersim-gtk" "$bin/sweepersim" "$bin/sweepersim-unicorn-worker" "$bin"/*.so "$bin"/worker/*.so "$usr"/lib/pixbuf-loaders/*.so
+bundle_libraries "$bin/sweepersim-gtk" "$bin/sweepersim" "$bin/sweepersim-unicorn-worker" \
+  "$bin/sweepersim-unicorn-a64-worker" "$bin"/*.so "$bin"/worker/*.so "$bin"/worker/a64/*.so "$usr"/lib/pixbuf-loaders/*.so
 
 mkdir -p "$usr/share/glib-2.0/schemas" "$usr/share/icons"
 cp -a /usr/share/glib-2.0/schemas/org.gtk.gtk4.*.xml /usr/share/glib-2.0/schemas/org.gnome.desktop.*.xml \

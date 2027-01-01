@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: Apache-2.0
-//! Virtualised ARM guests with the simulator's own devices and clock. No
-//! Unicorn and no GPL code; see this crate's README.md.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! ARM guests with the simulator's own devices and clock, on the host's
+//! hypervisor or on a CPU of the caller's. No Unicorn and no GPL code; see
+//! this crate's README.md.
 
 pub mod fdt;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

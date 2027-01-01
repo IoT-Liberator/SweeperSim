@@ -23,7 +23,7 @@ while (($#)); do
     shift
 done
 pkgs=(-p sweepersim-engine -p minimal-universal)
-if ((build_board)); then pkgs+=(-p sweepersim-unicorn-worker); fi
+if ((build_board)); then pkgs+=(-p sweepersim-unicorn-worker -p sweepersim-unicorn-a64); fi
 cargo build "${cargo_args[@]}" "${pkgs[@]}"
 cargo build "${cargo_args[@]}" --manifest-path examples/sweep/Cargo.toml -p sweep-s50 -p sweep-k10plus --target-dir target
 if ((build_board)); then

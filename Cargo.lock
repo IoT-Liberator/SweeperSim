@@ -901,6 +901,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweepersim-unicorn-a64"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "sweepersim-chip-rockchip-rk3308",
+ "sweepersim-cpu",
+ "sweepersim-error",
+ "sweepersim-hypervisor-worker",
+ "sweepersim-worker-link",
+]
+
+[[package]]
 name = "sweepersim-unicorn-worker"
 version = "0.1.0"
 dependencies = [

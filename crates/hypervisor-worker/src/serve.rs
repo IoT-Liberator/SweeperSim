@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
-//! The simulator's worker protocol over a virtualised machine. A quantum is a
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The simulator's worker protocol over a [`crate::machine::Machine`], on the
+//! host's hypervisor or on a CPU the caller makes. A quantum is a
 //! stretch of guest counter time, not a code budget: the guest runs only while
 //! a `RUN_QUANTUM` is outstanding, so a host that stops asking has paused it.
 //!
@@ -21,20 +22,28 @@
 //! be left out: the guest then boots from the chip's boot partition. Ports 0 to
 //! 4 are the chip's UARTs, and the points are the chip's pins and the parts'.
 
-#[cfg(any(
-    all(target_os = "macos", target_arch = "aarch64"),
-    all(target_os = "linux", target_arch = "aarch64")
-))]
-pub use worker::serve;
+pub use worker::{serve_over, Cpu};
 
+/// Serve the host on this computer's hypervisor.
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", target_arch = "aarch64")
 ))]
+pub fn serve(
+    args: &sweepersim_worker_link::endpoint::WorkerArgs,
+) -> Result<(), sweepersim_worker_link::IpcError> {
+    let cpu = Cpu {
+        make: crate::Native::new,
+        kernel_arguments: "",
+        awaited: false,
+    };
+    serve_over(args, cpu)
+}
+
 mod worker {
     use crate::machine::{Machine, Stop, RAM_BASE};
     use crate::wiring::Wiring;
-    use crate::{fdt, linux, rk3308, Native};
+    use crate::{fdt, linux, rk3308};
     use std::collections::VecDeque;
     use sweepersim_chip_rockchip_rk3308::{boot, Nand, Pin};
     use sweepersim_cpu::vcpu::{Reg, Vcpu};
@@ -84,15 +93,15 @@ mod worker {
         }
     }
 
-    struct Guest {
-        machine: Machine<Native>,
+    struct Guest<V: Vcpu> {
+        machine: Machine<V>,
         board: Option<Rk3308Board>,
         /// Events the ring had no room for.
         waiting: VecDeque<Event>,
         ended: Option<Stop>,
     }
 
-    impl Guest {
+    impl<V: Vcpu + 'static> Guest<V> {
         fn ticks(&self, value: u64) -> u64 {
             scale(value, self.machine.hz(), TICK_HZ)
         }
@@ -310,7 +319,7 @@ mod worker {
             PROFILE_A64_VIRT if profile.ram_base == RAM_BASE => Ok(()),
             PROFILE_RK3308 if profile.ram_base == rk3308::RAM_BASE => Ok(()),
             _ => Err(Error::fault(
-                "this worker runs the virtualised ARM64 and RK3308 profiles",
+                "this worker runs the ARM64 and RK3308 profiles",
             )),
         }
     }
@@ -323,7 +332,7 @@ mod worker {
         )
     }
 
-    fn open(worker: &Worker, text: &str) -> Result<Guest, Error> {
+    fn open<V: Vcpu + 'static>(cpu: V, worker: &Worker, text: &str) -> Result<Guest<V>, Error> {
         let words: Vec<&str> = text.split_whitespace().collect();
         let ["entry", pc, tree] = words[..] else {
             return Err(Error::fault("expected the line entry PC TREE"));
@@ -334,7 +343,7 @@ mod worker {
         let (host, len) = worker.ram();
         // SAFETY: the shared region outlives the machine, which is dropped
         // before the worker; the host writes RAM only between commands.
-        let mut machine = unsafe { Machine::over(Native::new()?, host, len)? };
+        let mut machine = unsafe { Machine::over(cpu, host, len)? };
         linux::start(&mut machine.cpu, pc, tree)?;
         Ok(Guest {
             machine,
@@ -344,10 +353,15 @@ mod worker {
         })
     }
 
-    fn open_rk3308(worker: &Worker, text: &str) -> Result<Guest, Error> {
+    fn open_rk3308<V: Vcpu + 'static>(
+        cpu: V,
+        worker: &Worker,
+        text: &str,
+        kernel_arguments: &str,
+    ) -> Result<Guest<V>, Error> {
         let (host, len) = worker.ram();
         // SAFETY: as in `open`.
-        let mut machine = unsafe { Machine::over_map(Native::new()?, host, len, rk3308::MAP)? };
+        let mut machine = unsafe { Machine::over_map(cpu, host, len, rk3308::MAP)? };
         let (mut kernel, mut tree, mut flash, mut bootargs) = (None, None, None, "");
         let mut initrd = None;
         let mut cpus = 4;
@@ -401,7 +415,7 @@ mod worker {
             .get("bootargs")
             .map(|v| String::from_utf8_lossy(v).trim_end_matches('\0').to_owned())
             .unwrap_or_default();
-        let bootargs = format!("{own} {bootargs}");
+        let bootargs = format!("{own} {bootargs} {kernel_arguments}");
         let memory = rk3308::LINUX_BASE..rk3308::RAM_BASE + len as u64;
         let initrd = initrd.map(|path| read("initrd", Some(path))).transpose()?;
         linux::load_with_tree(
@@ -432,21 +446,44 @@ mod worker {
         Ok((boot.kernel.into_owned(), boot.tree.to_vec()))
     }
 
-    /// Serve the host until it sends `SHUTDOWN` or goes away.
-    pub fn serve(args: &WorkerArgs) -> Result<(), IpcError> {
+    /// What the guests of a worker run on.
+    pub struct Cpu<F> {
+        /// Makes the CPU of a guest.
+        pub make: F,
+        /// Added to the command line of a kernel the worker loads.
+        pub kernel_arguments: &'static str,
+        /// The CPU is what a run waits for, as an emulated one is: the worker
+        /// does not sleep between the slices of one.
+        pub awaited: bool,
+    }
+
+    /// Serve the host until it sends `SHUTDOWN` or goes away, with each guest
+    /// on a CPU of `cpu`'s.
+    pub fn serve_over<V: Vcpu + 'static>(
+        args: &WorkerArgs,
+        cpu: Cpu<impl Fn() -> Result<V, Error>>,
+    ) -> Result<(), IpcError> {
+        let Cpu {
+            make,
+            kernel_arguments,
+            awaited,
+        } = cpu;
         let mut worker = Worker::attach(args, caps::BOARD, accept)?;
+        if awaited {
+            worker.stay_awake();
+        }
         sweepersim_worker_link::serve::serve(&mut worker, |worker, text| {
             let mut guest = if worker.profile().id == PROFILE_RK3308 {
-                open_rk3308(worker, text)?
+                open_rk3308(make()?, worker, text, kernel_arguments)?
             } else {
-                open(worker, text)?
+                open(make()?, worker, text)?
             };
             let status = guest.status()?;
             Ok((guest, status))
         })
     }
 
-    impl Served for Guest {
+    impl<V: Vcpu + 'static> Served for Guest<V> {
         fn quantum(
             &mut self,
             request: &QuantumRequest,

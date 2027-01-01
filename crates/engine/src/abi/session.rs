@@ -103,6 +103,7 @@ fn open(config: &Value) -> Result<AppSession, Error> {
         session.pace = pace;
     }
     session.board.map_saving = asked.map_saving;
+    session.board.cpu = asked.cpu;
     session.end = asked.end;
     let host = HostSettings {
         unicorn_library: asked.unicorn_library,

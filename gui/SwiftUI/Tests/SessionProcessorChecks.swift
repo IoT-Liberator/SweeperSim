@@ -215,7 +215,7 @@ extension SessionChecks {
       let missing = run.scanBeams.filter { $0.distance == 0 }
       precondition(missing.allSatisfy { $0.x == $0.ox && $0.y == $0.oy })
       precondition(run.scanBeams.allSatisfy { $0.distance == 0 || $0.distance > 1 })
-      precondition(missing.map(\.bin) == Array(99...105) + Array(223...230) + Array(350...355), "\(missing.map(\.bin))")
+      precondition(missing.map(\.bin) == Array(98...105) + Array(222...230) + Array(349...356), "\(missing.map(\.bin))")
       print("LIDAR_COVER_OK", profile.value, missing.count, run.scanBeams.count)
       print("PROFILE_DEMO_OK", profile.value, run.scanBeams.count)
     }

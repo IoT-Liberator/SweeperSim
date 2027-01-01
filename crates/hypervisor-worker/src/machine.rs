@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The virtualised board over any [`Vcpu`]: RAM, a GICv2, the guest's virtual
 //! timer, the PSCI calls that end a run, further devices on a [`Bus`], and the
 //! run loop that keeps the guest's counter as the only clock. The [`Map`] says
@@ -146,6 +146,8 @@ impl<V: Vcpu> Machine<V> {
         let devices = Devices {
             map,
             ram: (host, len),
+            written: cpu.written(),
+            ranges: Vec::new(),
             uart: Pl011::default(),
             gic: Gic::default(),
             extra: None,

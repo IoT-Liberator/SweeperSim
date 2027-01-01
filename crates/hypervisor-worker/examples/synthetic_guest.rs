@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `synthetic_guest DIR` writes `Image` and `tree.dtb` into DIR: the smallest
 //! guest an RK3308 starts, for a check that the worker runs one, without any
 //! kernel. It says `ready` on the service console, UART2, and then waits for

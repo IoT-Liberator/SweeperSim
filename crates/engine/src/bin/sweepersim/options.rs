@@ -17,6 +17,7 @@
 //! # speed = 1                        # emulated only: guest code per AP slice, x
 //! #                                  # the original model's; default 4
 //! # map_saving = true                # emulated only: the phone app's "Map saving"; default off
+//! # cpu = "emulate"                  # a 64-bit ARM processor: auto, emulate or virtualize
 //! [run]
 //! for = "600s"
 //! pace = "max"                     # realtime, max or a factor such as 2
@@ -107,6 +108,8 @@ pub struct RunSpec {
     pub unicorn_library: Option<PathBuf>,
     pub shim_dir: Option<PathBuf>,
     pub unicorn_worker: Option<PathBuf>,
+    /// `--cpu`.
+    pub cpu: sweepersim_engine::host::CpuChoice,
     pub ap_speed: sweepersim_engine::host::ApSpeed,
     pub map_saving: bool,
     /// The file of the Linux chip's ID; the ID itself is never an argument.
@@ -480,6 +483,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<bool
         "unicorn_library" | "host.unicorn_library" => spec.unicorn_library = Some(path(&value)?),
         "shim_dir" | "host.shim_dir" => spec.shim_dir = Some(path(&value)?),
         "unicorn_worker" | "host.unicorn_worker" => spec.unicorn_worker = Some(path(&value)?),
+        "cpu" | "processors.ap.cpu" => spec.cpu = text(&value)?.parse()?,
         "ap_speed" | "processors.ap.speed" => {
             spec.ap_speed = sweepersim_engine::host::ApSpeed::parse(&text(&value)?)?
         }

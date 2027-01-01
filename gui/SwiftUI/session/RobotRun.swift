@@ -112,6 +112,8 @@ final class RobotRun {
   /// Simulated seconds the run has reached.
   var virtualSeconds: Double?
   var phase = L.phaseReady
+  /// Which engine runs, in a run whose processor could be run either way.
+  var engine: String?
   var running = false
   var paused = false
   var effectiveSpeed: Double?
@@ -320,6 +322,7 @@ final class RobotRun {
     lastStart = nil
     stepping = false
     phase = L.phaseReady
+    engine = nil
     failure = nil
     livePose = nil
     poseTrail = []

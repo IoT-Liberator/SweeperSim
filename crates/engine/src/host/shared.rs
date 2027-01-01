@@ -175,8 +175,17 @@ impl Shared {
 
     /// A sentence of the engine's own, at where the run stands.
     pub(crate) fn say(&self, sentence: String) {
+        self.say_as(Event::Log(sentence));
+    }
+
+    /// The same of what this computer does to the run: it is no part of it.
+    pub(crate) fn say_of_host(&self, sentence: String) {
+        self.say_as(Event::Host(sentence));
+    }
+
+    fn say_as(&self, event: Event) {
         let at = self.status().clock.committed;
-        self.emit(at, StampTiming::Exact, None, Event::Log(sentence));
+        self.emit(at, StampTiming::Exact, None, event);
         // Whoever waits for the run looks at the watch again.
         self.changed.notify_all();
         self.pulse.beat();

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Parts of `sweepersim-parts` as an RK3308 takes them: on a bus, on a pad or
 //! on a converter input. The board names the pads.
 

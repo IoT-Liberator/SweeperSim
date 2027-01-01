@@ -65,7 +65,8 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
         .map(|p| json!({"slot": p.slot.0, "role": p.role, "chip": p.chip, "core": p.core, "linux": p.linux,
             "images": p.images.iter().map(|i| json!({"files": i.files, "warning": i.warning.as_ref().map(|w| w.text()),
                 "map_saving": i.map_saving, "robot_map": i.robot_map, "console_input": i.console_input}))
-                .collect::<Vec<_>>()}))
+                .collect::<Vec<_>>(),
+            "cpu": p.cpu.as_ref().map(|c| json!({"virtualize_refused": c.virtualize_refused}))}))
         .collect();
     let choices: Vec<serde_json::Map<String, Value>> = r
         .choices

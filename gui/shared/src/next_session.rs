@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the next session takes, and the saved paths of an emulated board.
 use crate::chosen::Files;
+use crate::cpu_engine::CpuEngine;
 use crate::setup::File;
 use crate::strings as s;
 use crate::{err, example, library, recording, root, Result};
@@ -36,6 +37,8 @@ pub struct Settings {
     /// The robot's "Map saving" setting on its fresh data partition; off
     /// unless asked for.
     pub map_saving: bool,
+    /// How a processor that can be emulated or virtualised is run.
+    pub cpu: CpuEngine,
     /// One firmware library that is the whole robot, in place of `mcu` and
     /// `nav`.
     pub whole: PathBuf,

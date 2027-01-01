@@ -30,6 +30,13 @@ Test-EmptyProfile
 function Test-CommandLine {
     $command = "$appDir\cli\sweepersim.cmd"
     $version = (Get-Content -LiteralPath "$PSScriptRoot\..\..\..\VERSION" -Raw).Trim()
+    # The guest of the ARM64 run below, written while cargo finds the sources.
+    $guest = "$logs\guest"
+    Push-Location "$PSScriptRoot\..\..\.."
+    try {
+        & cargo.exe run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- $guest
+        if ($LASTEXITCODE) { throw 'Unable to write the guest' }
+    } finally { Pop-Location }
     Push-Location $logs
     try {
         $said = & $command --version
@@ -39,6 +46,12 @@ function Test-CommandLine {
         $summary = Get-Content "$logs\run.ndjson" -Tail 1 | ConvertFrom-Json
         if ($LASTEXITCODE -or $summary.record -ne 'summary' -or $summary.virtual_s -ne 20 -or $summary.exit_code -ne 0) {
             throw 'Incomplete run of the installed command line'
+        }
+        # The emulated ARM64 processor, from the installed files alone.
+        & $command run --robot switchbot_k10_plus --cpu emulate --linux-image "$guest\Image" --device-tree "$guest\tree.dtb" `
+            --scene "$appDir\scenes\default\house.json" --for 1s --output "$guest\events"
+        if ($LASTEXITCODE -or !(Select-String -LiteralPath "$guest\events" -SimpleMatch '"text":"ready"' -Quiet)) {
+            throw 'The installed ARM64 worker did not run the guest'
         }
         $replies = @(
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test-msi","version":"1"}}}'
@@ -57,7 +70,7 @@ function Test-OnPath {
     $path = [Environment]::GetEnvironmentVariable('Path', 'User')
     [bool](($path -split ';') -contains "$appDir\cli")
 }
-if (Get-Process -Name SweeperSim,sweepersim-unicorn-worker -ErrorAction SilentlyContinue) { throw 'Close SweeperSim and the worker before testing.' }
+if (Get-Process -Name SweeperSim,sweepersim-unicorn-worker,sweepersim-unicorn-a64-worker -ErrorAction SilentlyContinue) { throw 'Close SweeperSim and the worker before testing.' }
 $Msi = Get-TestPackage $Msi
 if ($PreviousMsi) { $PreviousMsi = Get-TestPackage $PreviousMsi }
 $null = [IO.Directory]::CreateDirectory($logs)
@@ -80,7 +93,7 @@ try {
     $libraries = Get-Content -LiteralPath "$checkout\examples\packaged-libraries.txt" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { "$_.dll" }
     $sceneFiles = & "$PSScriptRoot\scene-files.ps1"
     foreach ($file in @('SweeperSim.exe','sweepersim-unicorn-worker.exe','worker\unicorn.dll',
-        'worker\timer.dll','naui-winappsdk.manifest','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Viewer\telemetry-view.js') + @($libraries) + @($sceneFiles)) {
+        'worker\timer.dll','sweepersim-unicorn-a64-worker.exe','worker\a64\unicorn.dll','naui-winappsdk.manifest','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Viewer\telemetry-view.js') + @($libraries) + @($sceneFiles)) {
         if (!(Test-Path -LiteralPath "$appDir\$file")) { throw "Missing $file" }
     }
     if (!(Test-OnPath)) { throw 'The command line is not on the PATH of the user.' }

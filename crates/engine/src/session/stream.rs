@@ -163,6 +163,10 @@ pub enum Event {
         detail: String,
     },
     Log(String),
+    /// A sentence about how this computer keeps up with the run, such as a
+    /// wait for a slow worker. It depends on the host, so it is shown to the
+    /// user and left out of the run's recording, numbers and all.
+    Host(String),
     InjectionApplied(super::InjectionId),
     State(SessionState),
     /// Tracing was turned on or off during the run.

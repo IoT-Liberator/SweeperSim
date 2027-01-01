@@ -4,6 +4,7 @@
 //! choices. It holds no rule of its own about any robot.
 use crate::chip_id;
 use crate::chosen::Files;
+use crate::cpu_engine::{self, CpuEngine};
 use crate::parts::Parts;
 use crate::strings as s;
 use crate::{
@@ -154,6 +155,8 @@ pub struct Setup {
     whole: Option<bool>,
     library_board: bool,
     pub map_saving: bool,
+    /// How the processor is to be run, also while the robot does not offer it.
+    cpu: CpuEngine,
     /// Where the example libraries are.
     examples: PathBuf,
     /// The chip ID field.
@@ -180,6 +183,7 @@ impl Setup {
             },
             library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
             map_saving: cfg.map_saving,
+            cpu: cfg.cpu,
             others: cfg.others.clone(),
             gone: cfg.gone.clone(),
             gone_robot: cfg.gone_robot.clone(),
@@ -316,10 +320,12 @@ impl Setup {
             mcu: mine(File::McuLibrary),
             nav: mine(File::NavigationLibrary),
             one_library: self.whole,
+            cpu: self.cpu,
             ..Files::default()
         };
         let chosen = self.others.remove(next).unwrap_or_default();
         self.others.insert(self.value.clone(), left);
+        self.cpu = chosen.cpu;
         let one_library = chosen.takes_one_library();
         let fields = [
             (File::LinuxImage, chosen.linux_image),
@@ -400,8 +406,14 @@ impl Setup {
                 .filter(|(_, f)| known(f))
             {
                 let linux = form.files.iter().any(|f| f == "boot_directory");
+                // Where the engine is chosen below, the line says nothing of it.
+                let either_way = self
+                    .processor(slot)
+                    .is_some_and(|p| p.virtualisable.is_some());
                 let title = if linux {
                     s::settings_emulated_cpu()
+                } else if either_way {
+                    s::settings_flash_image()
                 } else {
                     s::settings_emulated_mcu()
                 };
@@ -586,6 +598,27 @@ impl Setup {
         self.form(LINUX).is_some_and(|f| f.map_saving)
     }
 
+    /// Whether this computer can virtualise the emulated Linux processor, for
+    /// one that can be run either way.
+    fn virtualisable(&self) -> Option<bool> {
+        let processor = self.processor(LINUX)?;
+        processor.virtualisable.filter(|_| self.emulates_linux())
+    }
+
+    /// The choice of how the processor is run, where there is one.
+    pub fn cpu(&self) -> Option<cpu_engine::Row> {
+        self.virtualisable()
+            .map(|can| cpu_engine::Row::of(self.cpu, can))
+    }
+
+    /// Choose line `line` of [`cpu`](Self::cpu)'s list.
+    pub fn set_cpu(&mut self, line: usize) {
+        let chosen = self
+            .virtualisable()
+            .and_then(|can| cpu_engine::Row::at(line, can));
+        self.cpu = chosen.unwrap_or(self.cpu);
+    }
+
     /// What to show once the Linux processor's needed file is chosen: that of
     /// the engine's form for the image, such as that a run changes a flash
     /// image (`description/choices.rs` in the engine).
@@ -731,6 +764,9 @@ impl Setup {
         cfg.robot = self.value.clone();
         cfg.linux_library = self.effective()[LINUX] == Fill::Library && self.is_board();
         cfg.map_saving = self.map_saving && self.offers_map_saving();
+        // The robot's own choice, kept while its processor takes another form.
+        let can = self.processor(LINUX).and_then(|p| p.virtualisable);
+        cfg.cpu = can.map(|can| self.cpu.within(can)).unwrap_or_default();
         // The Linux processor of a board is asked for first.
         let mut order = [MOTION, LINUX];
         if self.is_board() {

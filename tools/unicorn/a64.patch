@@ -1,0 +1,73 @@
+SPDX-License-Identifier: GPL-2.0-only
+Changes to Unicorn 2.1.4 for SweeperSim's AArch64 library alone, on top of
+unicorn.patch (apply with -p1 inside the sdist's src/ directory). The ARM
+library is built from a tree without them.
+
+1. A hook on exception entry and on return to EL0, for the rule about polling
+   threads (shims/a64.c).
+2. YIELD and WFE do nothing: the machine has one CPU.
+
+--- a/qemu/target/arm/helper.c
++++ b/qemu/target/arm/helper.c
+@@ -8725,9 +8725,16 @@
+     take_aarch32_exception(env, new_mode, mask, offset, addr);
+ }
+ 
++/* Patched: told of every exception the guest enters, with its number, and of
++ * every return to EL0, with -1 (helper-a64.c). */
++extern void (*uc_a64_level_hook)(CPUARMState *env, int number);
++
+ /* Handle exception entry to a target EL which is using AArch64 */
+ static void arm_cpu_do_interrupt_aarch64_qemu(CPUState *cs)
+ {
++    if (uc_a64_level_hook) {
++        uc_a64_level_hook(&ARM_CPU(cs)->env, cs->exception_index);
++    }
+     ARMCPU *cpu = ARM_CPU(cs);
+     CPUARMState *env = &cpu->env;
+     unsigned int new_el = env->exception.target_el;
+--- a/qemu/target/arm/helper-a64.c
++++ b/qemu/target/arm/helper-a64.c
+@@ -936,6 +936,8 @@
+     }
+ }
+ 
++void (*uc_a64_level_hook)(CPUARMState *env, int number);
++
+ void HELPER(exception_return)(CPUARMState *env, uint64_t new_pc)
+ {
+     int cur_el = arm_current_el(env);
+@@ -1053,6 +1055,9 @@
+ 
+     arm_call_el_change_hook(env_archcpu(env));
+ 
++    if (new_el == 0 && uc_a64_level_hook) {
++        uc_a64_level_hook(env, -1);
++    }
+     return;
+ 
+ illegal_return:
+--- a/qemu/target/arm/translate-a64.c
++++ b/qemu/target/arm/translate-a64.c
+@@ -1411,19 +1411,9 @@
+         s->base.is_jmp = DISAS_WFI;
+         break;
+     case 1: // 0b00001: /* YIELD */
+-        /* When running in MTTCG we don't generate jumps to the yield and
+-         * WFE helpers as it won't affect the scheduling of other vCPUs.
+-         * If we wanted to more completely model WFE/SEV so we don't busy
+-         * spin unnecessarily we would need to do something more involved.
+-         */
+-        if (!(tb_cflags(s->base.tb) & CF_PARALLEL)) {
+-            s->base.is_jmp = DISAS_YIELD;
+-        }
+-        break;
+     case 2: // 0b00010: /* WFE */
+-        if (!(tb_cflags(s->base.tb) & CF_PARALLEL)) {
+-            s->base.is_jmp = DISAS_WFE;
+-        }
++        /* Patched: one CPU has nothing to yield to, and leaving the run loop
++         * for it costs microseconds. Both do nothing. */
+         break;
+     case 4: // 0b00100: /* SEV */
+     case 5: // 0b00101: /* SEVL */

@@ -54,7 +54,8 @@ pub struct Host {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selected {
-    /// CortexSim for Cortex-M, Unicorn for the application cores.
+    /// CortexSim for Cortex-M, Unicorn for the application cores (AArch64 in
+    /// `sweepersim-unicorn-a64-worker`).
     Emulation,
     Hvf,
     Kvm,
@@ -103,24 +104,13 @@ fn virtualised(guest: Guest, host: Host) -> Result<Selected, Error> {
     Ok(kind)
 }
 
-fn emulated(guest: Guest) -> Result<Selected, Error> {
-    match guest {
-        Guest::CortexM | Guest::Aarch32 => Ok(Selected::Emulation),
-        Guest::Aarch64 => Err(Error::unsupported(
-            "no AArch64 emulator is built: the Unicorn shipped here is built for arm only",
-        )),
-    }
-}
-
 /// The backend for `guest` on `host`, or why the request is impossible.
 pub fn select(choice: Choice, guest: Guest, host: Host) -> Result<Selected, Error> {
     match choice {
-        Choice::Emulate => emulated(guest),
+        // Every guest here has an emulator.
+        Choice::Emulate => Ok(Selected::Emulation),
         Choice::Virtualize => virtualised(guest, host),
-        Choice::Auto => virtualised(guest, host).or_else(|why| {
-            emulated(guest)
-                .map_err(|other| Error::unsupported(format!("{why}; {other}")).caused_by(other))
-        }),
+        Choice::Auto => Ok(virtualised(guest, host).unwrap_or(Selected::Emulation)),
     }
 }
 
@@ -165,10 +155,18 @@ mod tests {
             .to_string()
             .contains("no AArch32"));
         assert_eq!(select(Auto, Aarch64, mac).unwrap(), Selected::Hvf);
-        assert!(select(Emulate, Aarch64, mac)
-            .unwrap_err()
-            .to_string()
-            .contains("built for arm only"));
+        assert_eq!(select(Auto, Aarch64, linux).unwrap(), Selected::Kvm);
+        // Emulation is had for the asking, and where nothing else is.
+        for h in [mac, linux, x86] {
+            assert_eq!(select(Emulate, Aarch64, h).unwrap(), Selected::Emulation);
+        }
+        for h in [x86, host(MacAarch64, false), host(LinuxAarch64, false)] {
+            assert_eq!(select(Auto, Aarch64, h).unwrap(), Selected::Emulation);
+        }
+        assert_eq!(
+            select(Auto, Aarch64, host(WindowsAarch64, false)).unwrap(),
+            Selected::Emulation
+        );
         // The KVM worker makes 64-bit vCPUs only, whatever the cores can do.
         assert_eq!(select(Auto, Aarch32, linux).unwrap(), Selected::Emulation);
         assert_eq!(
@@ -180,7 +178,7 @@ mod tests {
             .to_string()
             .contains("no 32-bit vCPU"));
         assert_eq!(select(Auto, Aarch32, x86).unwrap(), Selected::Emulation);
-        assert!(select(Auto, Aarch64, x86)
+        assert!(select(Virtualize, Aarch64, x86)
             .unwrap_err()
             .to_string()
             .contains("not ARM64"));

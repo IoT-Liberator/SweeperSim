@@ -66,7 +66,7 @@ examples=()
 for library in $(grep -v '^#' examples/packaged-libraries.txt); do examples+=("lib$library"); done
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
-cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker -p sweepersim-hypervisor-worker
+cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker -p sweepersim-hypervisor-worker -p sweepersim-unicorn-a64
 # The command line and MCP server.
 cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim
 # The app's texts: its accessors, compiled with it, and the catalog of the bundle.
@@ -128,10 +128,22 @@ for shim in quantum dispatch timer; do
   install_name_tool -change @rpath/libunicorn.2.dylib @loader_path/libunicorn.2.dylib \
     "$frameworks/$shim.dylib"
 done
+# The ARM64 emulator and its shim, in a folder of their own: their names are
+# the 32-bit ones'. Only the worker below loads them.
+rm -rf "$frameworks/a64"
+mkdir -p "$frameworks/a64"
+install -m 755 "$unicorn/a64/libunicorn.2.dylib" "$unicorn/a64/a64.dylib" "$frameworks/a64/"
+install_name_tool -change @rpath/libunicorn.2.dylib @loader_path/libunicorn.2.dylib "$frameworks/a64/a64.dylib"
+for library in libunicorn.2 a64; do
+  install_name_tool -id "@rpath/a64/$library.dylib" "$frameworks/a64/$library.dylib" 2>/dev/null
+  codesign --force --sign - "$frameworks/a64/$library.dylib"
+done
 # Unicorn runs in this GPL-2.0-only helper process,
 # never in the app. The runtime looks for it beside the app's executable.
 install -m 755 "${CARGO_TARGET_DIR:-target}/release/sweepersim-unicorn-worker" "$app/Contents/MacOS/sweepersim-unicorn-worker"
 codesign --force --sign - "$app/Contents/MacOS/sweepersim-unicorn-worker"
+install -m 755 "$CARGO_TARGET_DIR/release/sweepersim-unicorn-a64-worker" "$app/Contents/MacOS/sweepersim-unicorn-a64-worker"
+codesign --force --sign - "$app/Contents/MacOS/sweepersim-unicorn-a64-worker"
 # A processor that this computer's cores can run is run by this helper, which
 # macOS lets create a virtual machine only with its entitlement.
 install -m 755 "$CARGO_TARGET_DIR/release/sweepersim-hypervisor-worker" "$app/Contents/MacOS/sweepersim-hypervisor-worker"

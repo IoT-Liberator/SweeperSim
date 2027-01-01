@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a pin write of the guest costs the machine, counted: exits, locks of
 //! the devices, calls of the chip and looks at everything else. A scripted CPU
 //! stands for the guest, so no VM is needed.

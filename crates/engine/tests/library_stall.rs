@@ -6,7 +6,9 @@ mod files;
 
 use files::{compile_c_library, Scratch};
 use std::{
+    io::Write,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -31,7 +33,26 @@ fn stalls(temp: &Scratch, once: bool) -> PathBuf {
     out
 }
 
+/// A recording of a run, kept in memory.
+#[derive(Clone, Default)]
+struct Kept(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Kept {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn run(library: PathBuf) -> AppSession {
+    recorded(library, Kept::default())
+}
+
+fn recorded(library: PathBuf, into: Kept) -> AppSession {
     sweepersim_engine::set_wait_limit(Duration::from_millis(500));
     let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/room.json");
     let slots = [(
@@ -42,6 +63,7 @@ fn run(library: PathBuf) -> AppSession {
     let mut config = AppSession::config("roborock_s50", scene, slots).unwrap();
     config.pace = Pace::Maximum;
     let session = AppSession::open(config, HostSettings::default(), None).unwrap();
+    session.record_events(Box::new(into)).unwrap();
     session.start().unwrap();
     session.resume().unwrap();
     session
@@ -102,9 +124,24 @@ fn a_library_that_stops_answering_is_named_once_and_stop_ends_the_run_without_it
 #[test]
 fn a_slow_library_is_waited_for_and_told_when_it_goes_on() {
     let temp = Scratch::new();
-    let session = run(stalls(&temp, true));
+    let recording = Kept::default();
+    let session = recorded(stalls(&temp, true), recording.clone());
     until_said(&session, "has not answered");
     until_said(&session, "has answered again");
     session.pause().unwrap();
     assert_eq!(session.stop().unwrap().state, SessionState::Stopped);
+    // The user was told; the recording, which two equal runs must write alike,
+    // holds nothing of it, not even a number.
+    let recording = String::from_utf8(recording.0.lock().unwrap().clone()).unwrap();
+    assert!(!recording.contains("answered"), "{recording}");
+    let numbers: Vec<u64> = recording
+        .lines()
+        .filter(|line| line.starts_with(r#"{"record":"event""#))
+        .map(|line| {
+            let after = line.split_once(r#""seq":"#).unwrap().1;
+            after.split_once(',').unwrap().0.parse().unwrap()
+        })
+        .collect();
+    assert!(!numbers.is_empty());
+    assert!(numbers.iter().enumerate().all(|(n, &seq)| seq == n as u64));
 }

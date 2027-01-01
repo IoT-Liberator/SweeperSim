@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Bare-metal AArch64 test guest for the virtualised machine (sweepersim-hypervisor-worker).
 // Position independent; loaded at the start of RAM and entered at its first
 // byte, at EL1 with the MMU off. It must start on a 2 KiB boundary.

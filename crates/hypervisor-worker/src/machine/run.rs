@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The run loop of one CPU, and the threads of the CPUs beyond the first.
 
 use super::shared::{Devices, Shared};
@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Sibling, Vcpu};
+use sweepersim_cpu::vcpu::{Exit, Kick, Sibling, Vcpu};
 use sweepersim_error::{Context, Error};
 
 /// Run CPU `index` until the counter reaches `deadline` or the run ends. A
@@ -99,40 +99,39 @@ fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> 
         drop(devices);
         cpu.mask_timer(due);
         cpu.set_irq(pending)?;
-        let exit = loop {
-            let exit = cpu.run(until);
-            devices = shared.lock();
+        // Held from the access that asks for the CPU back until its exit has
+        // been looked at.
+        let mut held = None;
+        let exit = cpu.run_serving(until, &mut |mmio| {
+            // An emulator gives the CPU back only at the end of the block of
+            // code it is in: what that block still accesses is served under
+            // the lock already held.
+            let asked_back = held.is_some();
+            let mut devices = held.take().unwrap_or_else(|| shared.lock());
             devices.cpus[index].in_guest = false;
-            devices.seen(cpu.counter());
-            let exit = exit?;
-            let Exit::Mmio {
-                address,
-                size,
-                access,
-            } = exit
-            else {
-                break exit;
-            };
+            devices.seen(mmio.counter);
             devices.stats.mmio += 1;
-            let pc = cpu.reg(Reg::Pc)?;
-            let (value, quiet) = devices.access(index, address, size, access, pc)?;
-            if access == Access::Read {
-                cpu.complete_read(value)?;
-            }
+            let served = devices.access(index, mmio.address, mmio.size, mmio.access, mmio.pc);
             // After a quiet access everything is as it was when the guest
             // was entered, unless another CPU or the host has said otherwise
             // or a time has come: it goes on without another look.
-            let as_before = quiet
+            let as_before = !asked_back
+                && matches!(served, Ok((_, true)))
                 && !due
                 && devices.end.is_none()
-                && cpu.counter() < until
+                && mmio.counter < until
                 && devices.pending(index) == pending;
-            if !as_before {
-                break exit;
+            if as_before {
+                devices.cpus[index].in_guest = true;
+            } else {
+                held = Some(devices);
             }
-            devices.cpus[index].in_guest = true;
-            drop(devices);
-        };
+            served.map(|(value, _)| (value, as_before))
+        });
+        devices = held.take().unwrap_or_else(|| shared.lock());
+        devices.cpus[index].in_guest = false;
+        devices.seen(cpu.counter());
+        let exit = exit?;
         match exit {
             Exit::Mmio { .. } => {}
             Exit::Wfi => {

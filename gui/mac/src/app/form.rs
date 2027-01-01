@@ -47,6 +47,8 @@ pub(super) enum FormChange {
     WholeRobot(bool),
     LibraryBoard(bool),
     MapSaving(bool),
+    /// A line of the CPU engine's list.
+    Cpu(usize),
     /// What the chip ID field holds.
     ChipId(String),
     /// The job that reads the disk for the chip ID field has finished.
@@ -135,6 +137,7 @@ impl Form {
             FormChange::WholeRobot(on) => self.set(Change::WholeRobot(on))?,
             FormChange::LibraryBoard(on) => self.set(Change::LibraryBoard(on))?,
             FormChange::MapSaving(on) => self.setup.map_saving = on,
+            FormChange::Cpu(line) => self.setup.set_cpu(line),
             FormChange::ChipId(text) => self.setup.set_chip_id(&text),
             FormChange::Power(on) => self.power = on,
             FormChange::Record(file) => self.record = file,
@@ -235,7 +238,12 @@ impl Form {
             json!({"text": row.text, "note": row.note, "wrong": row.wrong,
                 "unread": row.unread})
         });
+        let cpu = setup.cpu().map(|row| {
+            json!({"title": row.title, "options": row.options, "selected": row.selected,
+                "help": row.help, "refused": row.refused})
+        });
         json!({
+            "cpu": cpu,
             "chip_id": chip_id,
             "robots": robots,
             "robot": robot,

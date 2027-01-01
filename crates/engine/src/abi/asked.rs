@@ -107,6 +107,7 @@ pub(super) struct Asked {
     pub unicorn_worker: Option<PathBuf>,
     pub pace: Option<Pace>,
     pub map_saving: bool,
+    pub cpu: sweepersim_cpu::Choice,
     pub end: Option<VirtualTime>,
     pub signal_interval: Option<VirtualDuration>,
     pub record_power: bool,
@@ -115,13 +116,14 @@ pub(super) struct Asked {
 }
 
 pub(super) fn session(config: &Value) -> Result<Asked, Error> {
-    const KEYS: [&str; 11] = [
+    const KEYS: [&str; 12] = [
         "robot",
         "scene",
         "slots",
         "host",
         "pace",
         "map_saving",
+        "cpu",
         "end_ns",
         "signal_interval_ms",
         "record_power",
@@ -158,6 +160,10 @@ pub(super) fn session(config: &Value) -> Result<Asked, Error> {
         unicorn_worker: host.path("unicorn_worker")?,
         pace: config.get("pace").map(pace).transpose()?,
         map_saving: config.flag("map_saving")?.unwrap_or(false),
+        cpu: match config.text("cpu")? {
+            Some(text) => text.parse()?,
+            None => Default::default(),
+        },
         end: config.whole("end_ns", 1, u64::MAX)?.map(VirtualTime),
         signal_interval: config.milliseconds("signal_interval_ms", u64::MAX / 1_000_000)?,
         record_power: config.flag("record_power")?.unwrap_or(false),

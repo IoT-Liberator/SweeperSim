@@ -61,10 +61,14 @@ fn link(robot: &Robot) -> Option<CommandLink> {
     })
 }
 
-/// The one processor is virtualised: its body draws seeded noise and its
-/// samples come at the interval asked for.
+/// The one processor is emulated or virtualised as asked, the body draws
+/// seeded noise and its samples come at the interval asked for.
 fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption] {
-    &[SessionOption::Seed, SessionOption::SampleInterval]
+    &[
+        SessionOption::Cpu,
+        SessionOption::Seed,
+        SessionOption::SampleInterval,
+    ]
 }
 
 fn open(setup: Setup) -> Result<Box<dyn RunningRobot>, Error> {

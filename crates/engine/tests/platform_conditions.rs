@@ -39,6 +39,8 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/tests/linux_boot.rs", "I/O"),
     ("crates/engine/tests/mcp_bench.rs", "I/O"),
     ("crates/engine/examples/same-call.rs", "I/O"),
+    ("crates/unicorn-a64/src/library.rs", "I/O"),
+    ("crates/unicorn-a64/tests/machine.rs", "I/O"),
     ("crates/unicorn-worker/Cargo.toml", "I/O"),
     ("crates/unicorn-worker/src/engine.rs", "I/O"),
     ("crates/unicorn-worker/tests/common/mod.rs", "I/O"),
@@ -50,12 +52,14 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/hypervisor-worker/src/serve.rs", "virtualisation"),
     ("crates/hypervisor-worker/tests/", "virtualisation"),
     (
+        "crates/engine/src/processor/rk3308/mod.rs",
+        "virtualisation",
+    ),
+    (
         "crates/engine/src/processor/rk3308/tests.rs",
         "virtualisation",
     ),
     ("crates/engine/src/processor/tests.rs", "I/O"),
-    // Threads.
-    ("crates/unicorn-worker/src/main.rs", "threads"),
     // IPC: worker processes, shared memory and pipes.
     ("crates/worker-link/Cargo.toml", "IPC"),
     ("crates/worker-link/src/", "IPC"),

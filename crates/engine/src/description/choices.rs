@@ -32,20 +32,9 @@ pub(crate) fn board_refusal() -> String {
     Message::ProcessorBoardNotEmulated.text()
 }
 
-/// Why `robot`'s sets hold firmware libraries only, where they do: a wired
-/// board whose processor this computer cannot virtualise says that, any other
-/// that its board is not emulated.
+/// Why `robot`'s sets hold firmware libraries only, where they do.
 pub(crate) fn libraries_only(robot: &Robot) -> Option<String> {
-    let virtualised = |p: &&ProcessorSpec| known(&p.chip).is_some_and(|c| c.virtualised);
-    (!emulated(robot)).then(|| {
-        let refused = slots(&robot.processors)
-            .into_iter()
-            .filter(virtualised)
-            .find_map(|p| can_emulate(p).err());
-        refused
-            .filter(|_| board_wired(robot))
-            .map_or_else(board_refusal, |refusal| refusal.detail)
-    })
+    (!emulated(robot)).then(board_refusal)
 }
 
 /// What is known of a chip: the one table that names chips.
@@ -54,8 +43,8 @@ struct Chip {
     linux: bool,
     /// The forms of its image; none where it cannot be emulated here.
     images: &'static [ImageForm],
-    /// It runs on the computer's own cores, where they can.
-    virtualised: bool,
+    /// Its cores are ARM64.
+    arm64: bool,
 }
 
 const MCU_IMAGES: &[ImageForm] = &[ImageForm {
@@ -100,27 +89,11 @@ const FORM: ImageForm = ImageForm {
 /// Firmware libraries tell their map and path on their console.
 pub(crate) const LIBRARIES_TELL_THE_MAP: bool = true;
 
-/// Whether this computer's processor can run an ARM64 guest itself. Its
-/// permission to do so is found out when the guest starts.
-pub(crate) fn virtualises_arm64() -> bool {
-    use sweepersim_cpu::{probe_host, select, Choice, Guest};
-    select(Choice::Virtualize, Guest::Aarch64, probe_host(true)).is_ok()
-}
-
 fn known(chip: &str) -> Option<Chip> {
-    let (core, linux, images, virtualised): (_, _, &[ImageForm], _) = match chip {
+    let (core, linux, images, arm64): (_, _, &[ImageForm], _) = match chip {
         "STM32F103" => (Some(stm32f103::CORE), false, MCU_IMAGES, false),
         "Allwinner R16" => (Some("Cortex-A7"), true, R16_IMAGES, false),
-        "RK3308" => (
-            Some("Cortex-A35"),
-            true,
-            if virtualises_arm64() {
-                RK3308_IMAGES
-            } else {
-                &[]
-            },
-            true,
-        ),
+        "RK3308" => (Some("Cortex-A35"), true, RK3308_IMAGES, true),
         other if other.starts_with("STM32") => (None, false, &[], false),
         _ => return None,
     };
@@ -128,8 +101,14 @@ fn known(chip: &str) -> Option<Chip> {
         core,
         linux,
         images,
-        virtualised,
+        arm64,
     })
+}
+
+/// Whether the chip's cores are ARM64, which can be emulated, or virtualised
+/// where the computer's own are.
+pub(crate) fn is_arm64(chip: &str) -> bool {
+    known(chip).is_some_and(|c| c.arm64)
 }
 
 pub(crate) fn core(chip: &str) -> Option<&'static str> {
@@ -167,12 +146,6 @@ fn can_emulate(processor: &ProcessorSpec) -> Result<(), Refusal> {
     }
     let processor_name = sentence(the(processor));
     let (processor, chip) = (&processor_name, &processor.chip);
-    if known(chip).is_some_and(|c| c.virtualised) {
-        return refuse(
-            "no_virtualisation",
-            Message::ProcessorNotVirtualised { processor, chip }.text(),
-        );
-    }
     refuse(
         "chip_not_emulated",
         Message::ProcessorChipNotEmulated { processor, chip }.text(),

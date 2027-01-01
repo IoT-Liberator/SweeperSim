@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The machine's UART, a PL011: its one device besides the interrupt
 //! controller. Bytes move at once: there is no baud rate.
 

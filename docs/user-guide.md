@@ -75,7 +75,7 @@ A first run, with `LIBRARY` and `SCENE` as above (`libminimal_universal` and `de
 sweepersim run --scene SCENE --processor all=library:LIBRARY --for 20s --press-start-at 200ms --pace max > run.ndjson
 ```
 
-Emulated Linux also needs `--unicorn-library` and `--shim-dir`, which a package holds as `libunicorn.2.dylib` in `Contents/Frameworks` (macOS), `worker\unicorn.dll` in `worker` (Windows) and `libunicorn.so.2` in `/app/lib/sweepersim/worker` or `usr/lib/sweepersim/worker` (Linux).
+Emulated Linux also needs `--unicorn-library` and `--shim-dir`, which a package holds as `libunicorn.2.dylib` in `Contents/Frameworks` (macOS), `worker\unicorn.dll` in `worker` (Windows) and `libunicorn.so.2` in `/app/lib/sweepersim/worker` or `usr/lib/sweepersim/worker` (Linux). The K10+'s emulated processor needs neither: its worker finds its libraries in the package.
 
 ## First run
 
@@ -141,7 +141,12 @@ Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS
 1. **Scene:** a scene that comes with the app, such as House or Bathroom, or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
-   - A robot with one processor (the K10+'s RK3308): a firmware library, or **Emulated, from a flash image**, on a Mac with Apple silicon. It has no MCU file.
+   - A robot with one processor (the K10+'s RK3308): a firmware library, or **From a flash image**. It has no MCU file. With the flash image comes **CPU engine**:
+     - **Automatic**, the default: virtualised where the computer can, else emulated.
+     - **Virtualised**: on the computer's own cores, for example on a Mac with Apple silicon. Where the computer cannot, it is not listed, and the screen says why.
+     - **Emulated**: on any computer, several times slower than real time ([how slow](known-limits.md#switchbot-k10)). One image and one seed give one run.
+
+     The choice is kept for each robot and saved with **Save paths**. While the run goes, the status bar says **Linux CPU, emulated** or **Linux CPU, virtualised**.
    - The MCU (STM32F103 on the S50): a firmware library or a register library, or **Emulated, from a flash image**.
    - The Linux processor (Allwinner R16 on the S50): a firmware library or a register library, **Emulated, from a Linux boot directory** or **from a flash image**, or **Not simulated (MCU bench)**.
 
@@ -244,8 +249,9 @@ The headless tools are separate ([how to call them](#the-command-line-in-the-pac
 | --- | --- |
 | `--command-at TIME ID` | Give the command `clean` or `dock` at a virtual time, such as `--command-at 2m clean`; repeatable. A command given before the robot's programs listen is lost |
 | `commands = ["2m clean"]` | The same in a `--config` file, under `[run]` |
+| `--cpu auto\|emulate\|virtualize` | How the K10+'s processor is run: `auto`, the default, virtualises where the computer can and emulates elsewhere; `--config` key `cpu`. The packages carry the emulator; [how it works](../crates/hypervisor-worker/README.md#emulating-instead) |
 
-`SWEEPERSIM_UNICORN_WORKER` and `SWEEPERSIM_HYPERVISOR_WORKER` give the path of an emulator's worker program that is not beside `sweepersim` or in the app. `--unicorn-worker` wins over the variable.
+`SWEEPERSIM_UNICORN_WORKER`, `SWEEPERSIM_UNICORN_A64_WORKER` and `SWEEPERSIM_HYPERVISOR_WORKER` give the path of an emulator's worker program that is not beside `sweepersim` or in the app. `--unicorn-worker` wins over the variable.
 
 ### Repeated runs
 

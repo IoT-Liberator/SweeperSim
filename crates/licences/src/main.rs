@@ -3,7 +3,7 @@
 //! a package into DIR: the project's licences and notices (those of the crates
 //! from crates.io are in THIRD-PARTY-NOTICES.txt), the licence files of this
 //! repository's crates that the package is built from, and worker-source.tar.gz,
-//! the sources of the GPL-2.0-only worker. Which crates these are is asked of
+//! the sources of the GPL-2.0-only workers. Which crates these are is asked of
 //! Cargo, so a new dependency cannot be left out.
 
 use std::error::Error;
@@ -14,9 +14,15 @@ use std::{env, fs};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Whose crates are looked at for licence files, in every system's package: the
-/// engine, the library of the macOS app and the worker.
-const PROGRAMS: [&str; 3] = ["sweepersim-engine", "sweepersim-mac", WORKER];
-const WORKER: &str = "sweepersim-unicorn-worker";
+/// engine, the library of the macOS app and the workers.
+const PROGRAMS: [&str; 4] = [
+    "sweepersim-engine",
+    "sweepersim-mac",
+    WORKERS[0],
+    WORKERS[1],
+];
+/// The GPL-2.0-only programs, whose sources a package carries.
+const WORKERS: [&str; 2] = ["sweepersim-unicorn-worker", "sweepersim-unicorn-a64"];
 
 /// The top of the repository. Not canonicalised: on Windows that gives a "\\?\"
 /// path, in which the "/" of a joined path is not a separator.
@@ -92,12 +98,21 @@ fn licences(root: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// A workspace in `tree` that builds the worker: its crates, the Unicorn build
-/// and the crates.io archives it needs on this platform.
+/// A workspace in `tree` that builds the workers: their crates, the Unicorn
+/// build and the crates.io archives they need on this platform.
 fn worker_sources(root: &Path, tree: &Path) -> Result<()> {
-    let mut found = dependencies(root, WORKER)?;
+    let mut found = dependencies(root, WORKERS[0])?;
+    for worker in &WORKERS[1..] {
+        let more = dependencies(root, worker)?;
+        found.local.extend(more.local);
+        found.registry.extend(more.registry);
+    }
     // What a bundled crate's tests use: cargo reads their manifests too.
     found.local.push(root.join("crates/mutated-input"));
+    found.local.sort_unstable();
+    found.local.dedup();
+    found.registry.sort_unstable();
+    found.registry.dedup();
     let mut members = Vec::new();
     for folder in &found.local {
         let relative = folder.strip_prefix(root)?;
@@ -227,14 +242,18 @@ mod tests {
             "version.env",
             "unicorn.patch",
             "shims/timer.rs",
+            "a64.patch",
+            "shims/a64.c",
         ] {
             assert!(tree.join("tools/unicorn").join(file).is_file(), "{file}");
         }
-        run(Command::new("cargo")
-            .args(["check", "--offline", "-p", WORKER])
-            .env("CARGO_TARGET_DIR", job.join("target"))
-            .current_dir(&tree))
-        .unwrap();
+        for worker in WORKERS {
+            run(Command::new("cargo")
+                .args(["check", "--offline", "-p", worker])
+                .env("CARGO_TARGET_DIR", job.join("target"))
+                .current_dir(&tree))
+            .unwrap();
+        }
         fs::remove_dir_all(&job).unwrap();
     }
 
@@ -248,6 +267,8 @@ mod tests {
             "LICENSE",
             "cortexsim-core-NOTICE.txt",
             "unicorn-worker-LICENSE.txt",
+            "unicorn-a64-LICENSE.txt",
+            "hypervisor-worker-LICENSE-MIT.txt",
             "cpu-LICENSE-MIT.txt",
             "error-LICENSE-MIT.txt",
             "gic-LICENSE-MIT.txt",

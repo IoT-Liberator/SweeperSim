@@ -195,6 +195,13 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
             } else {
                 &[]
             },
+            cpu: crate::description::is_arm64(&p.chip).then(|| CpuChoices {
+                virtualize_refused: crate::processor::rk3308::engine(
+                    sweepersim_cpu::Choice::Virtualize,
+                )
+                .err()
+                .map(|why| why.to_string()),
+            }),
         })
         .collect()
 }

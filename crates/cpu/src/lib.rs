@@ -10,7 +10,7 @@ pub mod ram;
 pub mod select;
 pub mod vcpu;
 
-pub use ram::GuestRam;
+pub use ram::{GuestRam, Written};
 pub use select::{probe_host, select, Choice, Guest, Host, Selected};
 
 /// How far one `run` goes. An emulator counts the code it translates; a

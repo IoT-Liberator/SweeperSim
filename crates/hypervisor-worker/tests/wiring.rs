@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The board text: wiring mistakes are refused, and points reach their parts.
 
 use sweepersim_chip_rockchip_rk3308::Rk3308;

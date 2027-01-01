@@ -5,6 +5,7 @@
 use super::{invalid, unsupported, ApSpeed};
 use crate::{
     description::{Robot, Topology},
+    messages::Message,
     robot_classes::{class_of, library, SessionOption},
     session::*,
 };
@@ -31,6 +32,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         ref record_slam,
         without_stand_in,
         ref chip_id_file,
+        cpu,
     } = config.board;
     let asked = [
         (MagneticField, magnetic_field_ut.is_some()),
@@ -44,6 +46,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         (TimedPress, start_press_at.is_some()),
         (StandIn, without_stand_in),
         (ChipId, chip_id_file.is_some()),
+        (Cpu, cpu != Default::default()),
     ];
     let takes = taken(robot, config);
     let Some((unused, _)) = asked
@@ -99,6 +102,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         ),
         ChipId => unsupported("create", "a chip ID file belongs to an emulated Linux"),
         StandIn => unsupported("create", "only the MCU alone has a stand-in on its link"),
+        Cpu => unsupported("create", Message::CpuNotChosen.text()),
         TimedPress => unsupported(
             "create",
             "a timed press belongs to an emulated Linux; this session takes presses as they come",

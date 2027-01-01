@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Bare AArch64 guest for tests/rk3308.rs: the RK3308's peripherals at their
 // real addresses. EL1, MMU off, interrupts masked throughout: it sleeps in WFI
 // until one is pending and takes it from the GIC itself.

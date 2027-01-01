@@ -18,7 +18,7 @@ Every figure of the station and of the charger is an estimate: the station's sha
 
 ## In an app
 
-Choose **SwitchBot K10+** in the session settings. Its one processor, the RK3308, takes a firmware library, such as the [sweep example](../../examples/sweep/), or your robot's flash image. The desktop app runs the flash image on a Mac with Apple silicon. All three apps run firmware libraries.
+Choose **SwitchBot K10+** in the session settings. Its one processor, the RK3308, takes a firmware library, such as the [sweep example](../../examples/sweep/), or your robot's flash image. The desktop app runs the flash image virtualised on a Mac with Apple silicon and emulated, several times slower, elsewhere (**CPU engine**). All three apps run firmware libraries.
 
 The flash image is a file of 276,824,064 bytes: the pages of the 256 MiB NAND chip in order, each with its spare bytes. A dump from a chip reader is laid out differently. Make the file from a logical image with `nand-image`:
 

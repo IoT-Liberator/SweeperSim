@@ -18,6 +18,7 @@ members = [
     "crates/rockchip-nand",
     "crates/s50-serial-link",
     "crates/strings",
+    "crates/unicorn-a64",
     "crates/unicorn-worker",
     "crates/worker-link",
 

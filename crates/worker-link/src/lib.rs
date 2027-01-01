@@ -13,6 +13,7 @@ pub mod circuit;
 pub mod endpoint;
 pub mod layout;
 pub mod lifetime;
+pub mod priority;
 pub mod proto;
 pub mod ring;
 pub mod serve;

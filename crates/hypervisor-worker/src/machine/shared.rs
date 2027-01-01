@@ -1,12 +1,13 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What the CPUs of a [`super::Machine`] share: its controller and devices,
 //! what it knows of each CPU, and the calls a guest makes to the firmware.
 
 use super::{Map, Stats, Stop, FIRST_SHARED, GIC_SIZE, TIMER_IRQ, UART_IRQ};
 use crate::pl011::Pl011;
+use std::ops::Range;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use sweepersim_cpu::vcpu::{Access, Kick, Reg, Vcpu};
-use sweepersim_cpu::{Bus, GuestRam};
+use sweepersim_cpu::{Bus, GuestRam, Written};
 use sweepersim_error::Error;
 use sweepersim_gic::Gic;
 
@@ -35,6 +36,10 @@ pub(super) struct Devices {
     pub(super) map: Map,
     /// Guest RAM, for the devices that master the bus.
     pub(super) ram: (*mut u8, usize),
+    /// Where the CPU wants to hear what they write there, if it does.
+    pub(super) written: Option<Written>,
+    /// Those of one transfer, on their way there.
+    pub(super) ranges: Vec<Range<u64>>,
     pub(super) uart: Pl011,
     pub(super) gic: Gic,
     pub(super) extra: Option<Box<dyn Bus + Send>>,
@@ -72,7 +77,12 @@ impl Devices {
             // SAFETY: the machine's RAM, which outlives this call; a bus master
             // only copies in and out of it, as the CPUs may write it meanwhile.
             let mut ram = unsafe { GuestRam::from_raw(host, len, self.map.ram) };
-            bus.transfer(&mut ram);
+            if let Some(written) = &self.written {
+                bus.transfer(&mut ram.noting(&mut self.ranges));
+                written.add(&mut self.ranges);
+            } else {
+                bus.transfer(&mut ram);
+            }
         }
     }
 

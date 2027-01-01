@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The device tree of the machine, written as a flattened blob so that no
 //! `dtc` is needed and the tree cannot drift from the address map.
 

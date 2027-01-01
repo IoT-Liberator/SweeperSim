@@ -43,6 +43,8 @@ fn setup(processors: Processors) -> Setup {
         scene,
         end: None,
         sample_ms: 10,
+        cpu: Default::default(),
+        shim_dir: None,
         scene_state,
         readouts: Default::default(),
         battery_soc: None,

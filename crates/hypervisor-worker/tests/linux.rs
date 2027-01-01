@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An AArch64 Linux guest with `examples/linux-k10plus/init` as PID 1. Ignored:
 //! it creates a VM and needs two files of yours.
 //!

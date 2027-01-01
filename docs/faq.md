@@ -16,9 +16,9 @@ Roborock S50 and S6 Pure, Xiaomi Mijia G1 and SwitchBot K10+. They differ in wha
 
 Macs with Apple silicon, x64 Windows and x86_64 Linux. The exact versions and packages are under [install](user-guide.md#install). The packages hold the desktop app, the [command line](user-guide.md#the-command-line-in-the-packages) and the [MCP server](mcp.md).
 
-## Why do the K10+'s original programs need a Mac?
+## Do the K10+'s original programs need a Mac?
 
-Its processor is not emulated: the programs run on the computer's own ARM cores, through the system's hypervisor. Only Apple's hypervisor on Apple silicon is in use; [what works](../crates/hypervisor-worker/README.md#what-works) says where the other systems stand. Firmware libraries for the K10+ run on all three systems.
+No. On a Mac with Apple silicon they run virtualised, on the computer's own ARM cores, which is fast. Everywhere else, and on that Mac if you choose **Emulated** under **CPU engine**, the processor is emulated: several times slower than real time, and alike from one run to the next on one build. Both need a flash image of your own K10+. Firmware libraries for the K10+ run on all three systems.
 
 ## Why is it slow?
 

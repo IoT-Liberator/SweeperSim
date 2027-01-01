@@ -12,6 +12,7 @@ private struct Said: Decodable {
     let removable: [Fitted]
   }
   let phase, fault: String
+  let engine: String?
   let log_file, recording, scene: String?
   let commands: [PhoneCommand]
   let parts: Parts?
@@ -151,6 +152,7 @@ extension RobotRun {
   private func takeSaid() {
     guard let said = handle.read(Said.self, "said") else { return }
     if phase != said.phase { phase = said.phase }
+    if engine != said.engine { engine = said.engine }
     if said.fault != toldFault {
       toldFault = said.fault
       if !said.fault.isEmpty {
