@@ -52,7 +52,7 @@ try {
     if ($LASTEXITCODE) { throw 'Unable to write the licence folder' }
 
     # Use the actual project and worker licences in the standard WiX dialog.
-    $texts = 'NOTICE','LICENSE','cortexsim-core-NOTICE.txt','cortexsim-core-LICENSE.txt','unicorn-worker-LICENSE.txt' | ForEach-Object { "$licenses\$_" }
+    $texts = 'NOTICE','LICENSE','cortexsim-core-NOTICE.txt','cortexsim-core-LICENSE.txt','unicorn-worker-LICENSE.txt','unicorn-a64-LICENSE.txt' | ForEach-Object { "$licenses\$_" }
     & "$PSScriptRoot\write-license-rtf.ps1" -Files $texts -Output "$job\Licenses.rtf"
     & "$PSScriptRoot\draw-dialog-images.ps1" -Icon "$job\SweeperSim.ico" -OutputDirectory $job
 
@@ -60,7 +60,8 @@ try {
     $sceneFiles = & "$PSScriptRoot\scene-files.ps1"
     $required = @('SweeperSim.exe',
             'Microsoft.ui.xaml.dll','resources.pri','naui-winappsdk.manifest',
-            'sweepersim-unicorn-worker.exe','sweepersim-cli.exe','cli\sweepersim.cmd','worker\unicorn.dll','worker\timer.dll','vcruntime140.dll',
+            'sweepersim-unicorn-worker.exe','sweepersim-unicorn-a64-worker.exe','sweepersim-cli.exe','cli\sweepersim.cmd',
+            'worker\unicorn.dll','worker\timer.dll','worker\a64\unicorn.dll','vcruntime140.dll',
             'Viewer\telemetry-view.html','Viewer\telemetry-view.js',
             'robots\s50\robot.sdf','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Licenses\WindowsAppSDK-LICENSE.txt')
     $required += @($libraries | ForEach-Object { "$_.dll" }) + @($sceneFiles)

@@ -29,7 +29,7 @@ Add-Line '<ComponentGroup Id="PayloadFiles">'
 foreach ($file in $files) {
     $name = $file.FullName.Substring($Payload.Length+1)
     $allowed = $name -match '^[^\\]+\.(dll|winmd|pri|xbf)$' -or
-        $name -match '^(SweeperSim|sweepersim-cli|sweepersim-unicorn-worker|RestartAgent|createdump)\.exe$' -or
+        $name -match '^(SweeperSim|sweepersim-cli|sweepersim-unicorn-worker|sweepersim-unicorn-a64-worker|RestartAgent|createdump)\.exe$' -or
         $name -match '^(SweeperSim\.(deps|runtimeconfig)|workloads(\.[\w-]+)?)\.json$' -or
         $name -match '^[\w-]+\\[^\\]+\.mui$' -or
         $name -match '^Microsoft\.UI\.Xaml\\Assets\\(NoiseAsset_256x256_PNG\.png|map\.html)$' -or
@@ -39,6 +39,7 @@ foreach ($file in $files) {
         $name -in $sceneFiles -or
         $name -match '^Viewer\\telemetry-view\.(html|js)$' -or
         $name -match '^worker\\(unicorn|timer)\.dll$' -or
+        $name -match '^worker\\a64\\unicorn\.dll$' -or
         $name -match '^cli\\sweepersim\.cmd$' -or
         $name -match '^Licenses\\(LICENSE|NOTICE|worker-source\.tar\.gz|[\w.-]+\.txt)$'
     if (!$allowed -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

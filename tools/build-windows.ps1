@@ -23,7 +23,7 @@ try {
     $flags=@('--release','--locked','-j','1')
     if($Offline){ $flags+='--offline';$env:CARGO_NET_OFFLINE='true' }
     if(!$UiOnly){
-        Invoke-BuildStep 'cargo.exe' (@('build','-p','sweepersim-engine','-p','minimal-universal','-p','sweepersim-unicorn-worker')+$flags)
+        Invoke-BuildStep 'cargo.exe' (@('build','-p','sweepersim-engine','-p','minimal-universal','-p','sweepersim-unicorn-worker','-p','sweepersim-unicorn-a64')+$flags)
         Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','examples/sweep/Cargo.toml','-p','sweep-s50','-p','sweep-k10plus','--target-dir','target')+$flags)
         & "$PSScriptRoot\unicorn\build.ps1" -Offline:$Offline
     }

@@ -4,9 +4,10 @@
 //!
 //! `sweepersim-unicorn-a64-worker --shm NAME --session HEX [--wake pipe|address]
 //! [--unicorn-dir DIR]` speaks the hypervisor worker's protocol. DIR holds the
-//! ARM64 Unicorn and its shim; without it, `a64` beside this program does.
+//! ARM64 Unicorn and its shim; without it they are looked for where a build
+//! or a package puts them, from this program's folder.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use sweepersim_error::{Context, Error};
 use sweepersim_hypervisor_worker::serve::{serve_over, Cpu};
@@ -20,11 +21,23 @@ fn directory(rest: &[String]) -> Result<PathBuf, Error> {
     match rest {
         [] => {
             let program = std::env::current_exe().context("find this program")?;
-            Ok(program.with_file_name("a64"))
+            Ok(packed(&program))
         }
         [option, directory] if option == "--unicorn-dir" => Ok(directory.into()),
         _ => Err(Error::fault(format!("unknown options {rest:?}"))),
     }
+}
+
+/// The libraries' folder beside `program`: `a64` in a build of the sources,
+/// `worker/a64` in the Linux and Windows packages, `../Frameworks/a64` in the
+/// Mac app.
+fn packed(program: &Path) -> PathBuf {
+    let folder = program.parent().unwrap_or(Path::new("."));
+    ["a64", "worker/a64", "../Frameworks/a64"]
+        .into_iter()
+        .map(|place| folder.join(place))
+        .find(|place| place.is_dir())
+        .unwrap_or_else(|| folder.join("a64"))
 }
 
 fn run() -> Result<(), Error> {
@@ -54,5 +67,26 @@ fn main() -> ExitCode {
             eprintln!("{NAME}: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_libraries_are_found_where_a_package_puts_them() {
+        let root = std::env::temp_dir().join(format!("a64-packed-{}", std::process::id()));
+        for (program, libraries) in [
+            ("linux/lib/worker-program", "linux/lib/worker/a64"),
+            ("App/MacOS/worker-program", "App/MacOS/../Frameworks/a64"),
+            ("build/release/worker-program", "build/release/a64"),
+        ] {
+            let program = root.join(program);
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(root.join(libraries)).unwrap();
+            assert_eq!(packed(&program), root.join(libraries));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

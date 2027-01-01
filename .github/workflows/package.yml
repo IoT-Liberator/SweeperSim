@@ -44,6 +44,12 @@ jobs:
           HOME="$(mktemp -d)" bash "$GITHUB_WORKSPACE/tools/package/cli-check.sh" \
             "$app/Frameworks/libminimal_universal.dylib" "$app/Resources/scenes/default/house.json" \
             "$app/Resources/bin/sweepersim"
+      - name: Emulate a guest with the bundle's ARM64 worker
+        run: |
+          cargo run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- "$RUNNER_TEMP/guest"
+          HOME="$(mktemp -d)" bash tools/package/guest-check.sh "$RUNNER_TEMP/guest" \
+            "$PWD/dist/SweeperSim.app/Contents/Resources/scenes/default/house.json" \
+            "$PWD/dist/SweeperSim.app/Contents/Resources/bin/sweepersim"
       - name: Verify the bundle and make the disk image
         id: dmg
         run: |
@@ -195,6 +201,9 @@ jobs:
           inside="$dir/squashfs-root/usr/lib/sweepersim"
           APPIMAGE_EXTRACT_AND_RUN=1 bash tools/package/cli-check.sh \
             "$inside/libminimal_universal.so" "$inside/scenes/default/house.json" "$dir/sweepersim"
+          cargo run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- "$dir/guest"
+          APPIMAGE_EXTRACT_AND_RUN=1 bash tools/package/guest-check.sh "$dir/guest" \
+            "$inside/scenes/default/house.json" "$dir/sweepersim"
       # Menus, shortcuts and dialogs of the real app, with the pointer moving.
       - name: Use the app
         timeout-minutes: 5
@@ -221,6 +230,10 @@ jobs:
           dbus-run-session -- bash tools/package/cli-check.sh "$inside/libminimal_universal.so" \
             "$inside/scenes/default/house.json" \
             flatpak run --command=sweepersim org.iot_liberator.SweeperSim
+          guest=$(mktemp -d)
+          cargo run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- "$guest"
+          dbus-run-session -- bash tools/package/guest-check.sh "$guest" "$inside/scenes/default/house.json" \
+            flatpak run --filesystem="$guest" --command=sweepersim org.iot_liberator.SweeperSim
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux
