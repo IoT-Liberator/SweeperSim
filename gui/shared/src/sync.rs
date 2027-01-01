@@ -15,6 +15,7 @@ pub struct SyncState {
     pub bench: bool,
     pub motor: bool,
     pub running: bool,
+    pub paused: bool,
     /// The speed reached, known only while the run moves.
     pub reached: Option<f64>,
     /// The offset of the two processors in ms, and whether it is too large.
@@ -78,17 +79,18 @@ impl SyncState {
                     .map(|name| (name, Some(mark)))
                     .into();
             }
+            // A paused run has no speed, so none is missing.
             if self.running {
-                chip.speed = Some(speed.unwrap_or_else(s::sensor_value_no_signal));
+                chip.speed = speed.or_else(|| (!self.paused).then(s::sensor_value_no_signal));
                 chip.offset = self.gap.map(|(ms, _)| format!("Δ {ms:.3} ms"));
             }
             let state = match verdict {
-                _ if !self.running => s::status_sync_not_running(),
-                None => s::sensor_value_no_signal(),
-                Some(false) => s::status_sync_in_sync(),
-                Some(true) => s::status_sync_out_of_sync(),
+                _ if !self.running => Some(s::status_sync_not_running()),
+                None => (!self.paused).then(s::sensor_value_no_signal),
+                Some(false) => Some(s::status_sync_in_sync()),
+                Some(true) => Some(s::status_sync_out_of_sync()),
             };
-            chip.spoken = s::status_sync_summary(&state);
+            chip.spoken = state.map_or_else(String::new, |state| s::status_sync_summary(&state));
         } else {
             // One processor: there is nothing to be in step with.
             chip.speed = speed;
@@ -144,6 +146,7 @@ impl Session {
             bench: self.config.bench(),
             motor: self.parts.motor_controller,
             running: self.running(),
+            paused: self.paused,
             reached: self
                 .reached()
                 .filter(|_| !self.paused)
@@ -194,6 +197,23 @@ mod tests {
             ..running()
         };
         assert_eq!(line(over), "");
+    }
+
+    #[test]
+    fn a_paused_run_has_no_speed_to_miss() {
+        let paused = |gap| SyncState {
+            paused: true,
+            reached: None,
+            gap,
+            ..running()
+        };
+        assert_eq!(
+            line(paused(Some((0.5, false)))),
+            "✓ MCU   ✓ Linux CPU   Δ 0.500 ms"
+        );
+        // Firmware libraries: nothing to compare, and nothing is missing.
+        assert_eq!(line(paused(None)), "");
+        assert_eq!(paused(None).chip().spoken, "");
     }
 
     #[test]

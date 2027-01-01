@@ -223,7 +223,13 @@ extension SessionChecks {
       "renamed", s50.replacingOccurrences(of: "<model name=\"roborock_s50\">", with: "<model name=\"nobody\">"))
     try run.setUp { try $0.pickRobot(file: renamed) }
     precondition(run.robot.value == renamed.path && run.robot.title == "renamed.sdf")
-    precondition(run.hasBoard && run.hasLinux && run.form?.robots.last == "renamed.sdf", "a renamed S50 has every choice")
+    precondition(run.form?.robots.last == "renamed.sdf")
+    // With no choice of its own it starts on libraries, whatever the last robot ran.
+    precondition(!run.hasBoard && run.fields == ["mcu_library", "navigation_library"], "\(run.fields)")
+    precondition(
+      run.form!.rows[1].options == [
+        L.settingsNativeLibrary, L.settingsEmulatedCpu, L.settingsEmulatedMcu, L.settingsNotSimulated,
+      ], "a renamed S50 has every choice")
     // Coupled processors are offered alike only, as the engine lists them.
     let tight = try described(
       "tight", s50.replacingOccurrences(of: "tightly_coupled=\"false\"", with: "tightly_coupled=\"true\""))

@@ -4,7 +4,7 @@ import Foundation
 /// The run as the sync chip, the status bar and the counters are worded from
 /// it, by the app's library.
 struct RunInput: Encodable {
-  var bench = false, board = false, motor = false, running = false, lagging = false
+  var bench = false, board = false, motor = false, running = false, paused = false, lagging = false
   /// The speed asked for, 0 for as fast as it goes, and the one reached.
   var asked = 1.0
   var reached, gap_ms, seconds, led: Double?
@@ -55,7 +55,7 @@ extension RobotRun {
   func words(sample: sweepersim_live_v1? = nil) -> RunRows {
     var input = RunInput()
     (input.bench, input.board, input.motor) = (isBench, hasBoard, motorController)
-    (input.running, input.lagging) = (running, syncLagging == true)
+    (input.running, input.paused, input.lagging) = (running, paused, syncLagging == true)
     (input.asked, input.reached, input.gap_ms) = (askedSpeed, effectiveSpeed, syncGapMs)
     input.seconds = virtualSeconds
     input.tick = isBench ? bench?.ticks : sample.map { mcuTicks(ns: $0.ns) }

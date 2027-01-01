@@ -18,6 +18,8 @@ pub struct SessionHost {
     pending: Option<Settings>,
     opening: Option<Opening>,
     closing: bool,
+    /// A pause asked for while there was no run to take it yet.
+    pause_asked: bool,
     /// The place in the speed list of the speed chosen, for every run.
     speed: usize,
     /// Whether the scene's display mesh is read with each start.
@@ -41,6 +43,7 @@ impl SessionHost {
             pending: None,
             opening: None,
             closing: false,
+            pause_asked: false,
             speed: choices::real_time(),
             mesh: true,
             lacks_scene: false,
@@ -121,6 +124,7 @@ impl SessionHost {
     /// End the run and the session that is starting; nothing waits any more.
     pub fn stop(&mut self, run: Option<&mut Session>) {
         self.pending = None;
+        self.pause_asked = false;
         if let Some(opening) = &mut self.opening {
             opening.stop();
         }
@@ -151,7 +155,8 @@ impl SessionHost {
                 }
             }
             Play::Next => self.again(run),
-            Play::Nothing => {}
+            // The run that is coming is paused, or let go again.
+            Play::Nothing => self.pause_asked ^= !self.closing,
         }
     }
 
@@ -205,6 +210,13 @@ impl SessionHost {
             }
         }
         self.opening = None;
+        // Unless it was asked of a start that still waits behind this one.
+        let pause = self.pending.is_none() && std::mem::take(&mut self.pause_asked);
+        if let (true, Ok(opened)) = (pause, &mut opened) {
+            if !opened.session.paused {
+                opened.session.toggle();
+            }
+        }
         self.settings = settings.repeat();
         if let Err(why) = &opened {
             self.lacks_scene = lacks_scene(why, &self.settings);
@@ -347,6 +359,45 @@ mod tests {
         assert_eq!(host.settings.scene, PathBuf::from("second.json"));
         host.stop(None);
         assert!(opened(&mut host).is_err());
+    }
+
+    #[test]
+    fn a_pause_asked_while_a_run_starts_holds_once_it_has() {
+        // One click, and a second one that takes it back.
+        for clicks in [1, 2] {
+            let mut host = SessionHost::new(Settings::default());
+            host.restart(built_in(), None);
+            // Also while the settings still wait to be started.
+            host.play(None);
+            assert!(host.start_pending(None));
+            for _ in 1..clicks {
+                host.play(None);
+            }
+            let mut run = opened(&mut host).expect("the built-in scene").session;
+            for _ in 0..50 {
+                run.poll();
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(run.paused, clicks == 1, "{clicks}");
+
+            // A later start is not paused by what was asked of this one.
+            host.restart(built_in(), Some(&mut run));
+            while !host.start_pending(Some(&run)) {
+                run.poll();
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert!(!opened(&mut host).expect("again").session.paused);
+        }
+
+        // Asked of a start that waits behind one that is to end.
+        let mut host = SessionHost::new(Settings::default());
+        host.restart(built_in(), None);
+        assert!(host.start_pending(None));
+        host.restart(built_in(), None);
+        host.play(None);
+        let _ = opened(&mut host);
+        assert!(host.start_pending(None));
+        assert!(opened(&mut host).expect("the second").session.paused);
     }
 
     #[test]

@@ -29,7 +29,8 @@ extension RobotRun {
       if paused { runBench() } else { pauseBench() }
       return
     }
-    guard commandable else { return }
+    // Also while the run starts: the app keeps the pause for it.
+    guard running, !stopping else { return }
     tell("play")
   }
 

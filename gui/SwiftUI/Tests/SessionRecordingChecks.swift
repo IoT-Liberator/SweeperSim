@@ -155,6 +155,11 @@ extension SessionChecks {
     precondition(!run.paused && run.failure == nil, run.failure ?? "reset")
     await finish(run)
     precondition(run.canReset)
+    // A pause asked for while the run starts holds once it has.
+    run.launch(libraryRun(runtime))
+    run.togglePause()
+    try await until { !run.launching && run.paused }
+    await finish(run)
     print("RUN_CONTROLS_OK")
   }
 }
