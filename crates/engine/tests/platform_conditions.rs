@@ -39,6 +39,8 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/tests/linux_boot.rs", "I/O"),
     ("crates/engine/tests/mcp_bench.rs", "I/O"),
     ("crates/engine/examples/same-call.rs", "I/O"),
+    ("crates/unicorn-a64/src/library.rs", "I/O"),
+    ("crates/unicorn-a64/tests/machine.rs", "I/O"),
     ("crates/unicorn-worker/Cargo.toml", "I/O"),
     ("crates/unicorn-worker/src/engine.rs", "I/O"),
     ("crates/unicorn-worker/tests/common/mod.rs", "I/O"),
