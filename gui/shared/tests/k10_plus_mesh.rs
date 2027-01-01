@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The K10+ is drawn where its description says it is. The maker's size and the
 //! sizes of the moving parts hold to a millimetre; places taken from
-//! photographs to the 8 mm that `robots/k10-plus/README.md` gives.
+//! photographs to the 8 mm that `robots/k10-plus/physics.md` gives.
 use roxmltree::{Document, Node};
 use std::{fs, path::Path};
 use sweepersim_engine::{session::Removable, view::Mesh};

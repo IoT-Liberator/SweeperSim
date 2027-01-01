@@ -163,6 +163,8 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 | Test with an MCP client | [MCP server](docs/mcp.md) |
 | Boot your own Linux | [Linux boot](docs/linux-boot.md) |
 | Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |
+| Know where a robot's figures come from | [S50 physics](robots/s50/physics.md), [K10+ physics](robots/k10-plus/physics.md) |
+| Calibrate a robot, yours or a new one | [Calibrating a robot](docs/calibration.md) |
 | Read recordings | [Telemetry](docs/telemetry.md) |
 | Drive the engine from your own program | [C interface](docs/c-interface.md) |
 | Add a processor in a process of its own | [Worker protocol](docs/worker-protocol.md) |

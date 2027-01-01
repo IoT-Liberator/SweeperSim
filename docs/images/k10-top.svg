@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="1080" viewBox="0 0 1100 1080" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+<title>SwitchBot K10+, top view as modelled</title>
+<desc>Positions of wheels, castor, scanner, brushes, sensors and the scanner blind sectors, in millimetres.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#0969da"/></marker></defs>
+<rect x="0" y="0" width="1100" height="1080" rx="8" fill="#ffffff"/>
+<text x="20.0" y="30.0" text-anchor="start" fill="#1f2328" font-size="18" >SwitchBot K10+, top view (mm). Forward is up; the robot&#8217;s left is on the left.</text>
+<path d="M515.0 534.0L60.1 523.7L64.1 595.0z" fill="#bf8700" fill-opacity="0.45" stroke="#bf8700"/>
+<text x="21.8" y="566.6" text-anchor="middle" fill="#7d4e00" font-size="13" >L 93&#176;</text>
+<path d="M515.0 534.0L733.5 933.1L793.2 894.0z" fill="#bf8700" fill-opacity="0.45" stroke="#bf8700"/>
+<text x="785.5" y="952.4" text-anchor="middle" fill="#7d4e00" font-size="13" >L 213&#176;</text>
+<path d="M515.0 534.0L751.4 145.2L687.7 113.0z" fill="#bf8700" fill-opacity="0.45" stroke="#bf8700"/>
+<text x="737.7" y="98.1" text-anchor="middle" fill="#7d4e00" font-size="13" >L 333&#176;</text>
+<path d="M515.0 534.0L284.1 142.0L225.6 182.9z" fill="#bf8700" fill-opacity="0.2" stroke="#bf8700"/>
+<text x="231.7" y="134.3" text-anchor="middle" fill="#7d4e00" font-size="13" >R 35&#176;</text>
+<path d="M515.0 534.0L290.9 930.0L355.7 960.2z" fill="#bf8700" fill-opacity="0.2" stroke="#bf8700"/>
+<text x="306.2" y="986.7" text-anchor="middle" fill="#7d4e00" font-size="13" >R 155&#176;</text>
+<path d="M515.0 534.0L970.0 530.0L963.8 458.9z" fill="#bf8700" fill-opacity="0.2" stroke="#bf8700"/>
+<text x="1007.1" y="495.9" text-anchor="middle" fill="#7d4e00" font-size="13" >R 275&#176;</text>
+<circle cx="515.0" cy="569.8" r="312.7" fill="none" stroke="#1f2328" stroke-width="2" />
+<path d="M192.6 560.0A322.40000000000003 322.40000000000003 0 0 1 837.4 560.0" fill="none" stroke="#1f2328" stroke-width="4"/>
+<rect x="318.0" y="482.0" width="36.4" height="156.0" fill="#eaeef2" stroke="#1f2328" stroke-width="1.5" />
+<rect x="675.5" y="482.0" width="36.4" height="156.0" fill="#eaeef2" stroke="#1f2328" stroke-width="1.5" />
+<rect x="352.5" y="669.2" width="325.0" height="93.6" fill="none" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="6 4"/>
+<circle cx="723.0" cy="370.2" r="161.2" fill="none" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="6 4"/>
+<circle cx="723.0" cy="370.2" r="4.0" fill="#6e7781" stroke="#6e7781" stroke-width="1.5" />
+<rect x="494.2" y="349.4" width="41.6" height="46.8" fill="#eaeef2" stroke="#1f2328" stroke-width="1.5" />
+<circle cx="515.0" cy="346.8" r="4.0" fill="#1f2328" stroke="#1f2328" stroke-width="1.5" />
+<circle cx="515.0" cy="534.0" r="89.7" fill="#ffffff" stroke="#1f2328" stroke-width="2" />
+<circle cx="441.4" cy="491.5" r="6.0" fill="#1f2328" stroke="#1f2328" stroke-width="1.5" />
+<circle cx="515.0" cy="619.0" r="6.0" fill="#1f2328" stroke="#1f2328" stroke-width="1.5" />
+<circle cx="588.6" cy="491.5" r="6.0" fill="#1f2328" stroke="#1f2328" stroke-width="1.5" />
+<circle cx="515.0" cy="534.0" r="4.0" fill="#cf222e" stroke="#cf222e" stroke-width="1.5" />
+<line x1="301.8" y1="560.0" x2="728.2" y2="560.0" stroke="#6e7781" stroke-width="1" stroke-dasharray="8 3 2 3"/>
+<circle cx="515.0" cy="560.0" r="3.0" fill="#1f2328" stroke="#1f2328" stroke-width="1.5" />
+<rect x="509.0" y="260.2" width="12.0" height="12.0" fill="#0969da" stroke="#1f2328" stroke-width="1" />
+<rect x="243.8" y="476.0" width="12.0" height="12.0" fill="#0969da" stroke="#1f2328" stroke-width="1" />
+<rect x="774.2" y="476.0" width="12.0" height="12.0" fill="#0969da" stroke="#1f2328" stroke-width="1" />
+<circle cx="476.0" cy="245.4" r="6.0" fill="#cf222e" stroke="#1f2328" stroke-width="1" />
+<circle cx="554.0" cy="245.4" r="6.0" fill="#cf222e" stroke="#1f2328" stroke-width="1" />
+<circle cx="801.0" cy="432.6" r="6.0" fill="#cf222e" stroke="#1f2328" stroke-width="1" />
+<rect x="310.9" y="827.4" width="57.2" height="6" fill="#bc4c00" transform="rotate(-33 339.5 830.4)"/>
+<rect x="661.9" y="827.4" width="57.2" height="6" fill="#bc4c00" transform="rotate(33 690.5 830.4)"/>
+<rect x="491.8" y="427.6" width="10.0" height="10.0" fill="#6e7781" stroke="#1f2328" stroke-width="1" />
+<circle cx="517.6" cy="510.6" r="8.0" fill="#ffffff" stroke="#8250df" stroke-width="2" /><path d="M517.6 510.6V502.6A8 8 0 0 1 525.6 510.6z M517.6 510.6V518.6A8 8 0 0 1 509.6 510.6z" fill="#8250df"/>
+<line x1="515.0" y1="266.2" x2="911.0" y2="145.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="150.0" text-anchor="start" fill="#1f2328" font-size="14" >floor sensor, front</text>
+<text x="915.0" y="167.0" text-anchor="start" fill="#6e7781" font-size="13" >(113, 0)</text>
+<line x1="554.0" y1="245.4" x2="911.0" y2="190.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="195.0" text-anchor="start" fill="#1f2328" font-size="14" >infrared receivers, front</text>
+<text x="915.0" y="212.0" text-anchor="start" fill="#6e7781" font-size="13" >(121, &#177;15)</text>
+<line x1="515.0" y1="346.8" x2="911.0" y2="240.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="245.0" text-anchor="start" fill="#1f2328" font-size="14" >castor pivot and wheel</text>
+<text x="915.0" y="262.0" text-anchor="start" fill="#6e7781" font-size="13" >pivot (82, 0), wheel (72, 0)</text>
+<line x1="723.0" y1="370.2" x2="911.0" y2="295.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="300.0" text-anchor="start" fill="#1f2328" font-size="14" >side brush</text>
+<text x="915.0" y="317.0" text-anchor="start" fill="#6e7781" font-size="13" >axis (73, -80), reach 62</text>
+<line x1="801.0" y1="432.6" x2="911.0" y2="350.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="355.0" text-anchor="start" fill="#1f2328" font-size="14" >infrared receiver, side</text>
+<text x="915.0" y="372.0" text-anchor="start" fill="#6e7781" font-size="13" >(49, -110)</text>
+<line x1="780.2" y1="482.0" x2="911.0" y2="415.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="420.0" text-anchor="start" fill="#1f2328" font-size="14" >floor sensor, right</text>
+<text x="915.0" y="437.0" text-anchor="start" fill="#6e7781" font-size="13" >(30, -102)</text>
+<line x1="693.8" y1="560.0" x2="911.0" y2="555.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="560.0" text-anchor="start" fill="#1f2328" font-size="14" >right wheel</text>
+<text x="915.0" y="577.0" text-anchor="start" fill="#6e7781" font-size="13" >middle of tyre (0, -68.75)</text>
+<line x1="567.0" y1="534.0" x2="911.0" y2="495.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="500.0" text-anchor="start" fill="#1f2328" font-size="14" >scanner</text>
+<text x="915.0" y="517.0" text-anchor="start" fill="#6e7781" font-size="13" >axis (10, 0), cap &#216; 69</text>
+<line x1="677.5" y1="716.0" x2="911.0" y2="715.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="720.0" text-anchor="start" fill="#1f2328" font-size="14" >main brush</text>
+<text x="915.0" y="737.0" text-anchor="start" fill="#6e7781" font-size="13" >axis x = -60, 125 wide</text>
+<line x1="690.5" y1="830.4" x2="911.0" y2="795.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="915.0" y="800.0" text-anchor="start" fill="#1f2328" font-size="14" >charging contacts</text>
+<text x="915.0" y="817.0" text-anchor="start" fill="#6e7781" font-size="13" >(-104, &#177;67.5)</text>
+<line x1="496.8" y1="432.6" x2="154.0" y2="295.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="150.0" y="300.0" text-anchor="end" fill="#1f2328" font-size="14" >inertial sensor</text>
+<text x="150.0" y="317.0" text-anchor="end" fill="#6e7781" font-size="13" >(49, 7)</text>
+<line x1="517.6" y1="510.6" x2="154.0" y2="375.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="150.0" y="380.0" text-anchor="end" fill="#8250df" font-size="14" >centre of mass</text>
+<text x="150.0" y="397.0" text-anchor="end" fill="#6e7781" font-size="13" >(19, -1)</text>
+<line x1="249.8" y1="482.0" x2="154.0" y2="450.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="150.0" y="455.0" text-anchor="end" fill="#1f2328" font-size="14" >floor sensor, left</text>
+<text x="150.0" y="472.0" text-anchor="end" fill="#6e7781" font-size="13" >(30, 102)</text>
+<line x1="336.2" y1="560.0" x2="154.0" y2="595.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="150.0" y="600.0" text-anchor="end" fill="#1f2328" font-size="14" >left wheel</text>
+<text x="150.0" y="617.0" text-anchor="end" fill="#6e7781" font-size="13" >middle of tyre (0, 68.75)</text>
+<line x1="515.0" y1="560.0" x2="154.0" y2="695.0" stroke="#6e7781" stroke-width="0.8" />
+<text x="150.0" y="700.0" text-anchor="end" fill="#1f2328" font-size="14" >axle and origin</text>
+<text x="150.0" y="717.0" text-anchor="end" fill="#6e7781" font-size="13" >(0, 0)</text>
+<line x1="336.2" y1="950.0" x2="693.8" y2="950.0" stroke="#0969da" stroke-width="1" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="336.2" y1="638.0" x2="336.2" y2="965.6" stroke="#0969da" stroke-width="0.6" stroke-dasharray="2 3"/>
+<line x1="693.8" y1="638.0" x2="693.8" y2="965.6" stroke="#0969da" stroke-width="0.6" stroke-dasharray="2 3"/>
+<text x="515.0" y="943.0" text-anchor="middle" fill="#0969da" font-size="14" >137.5 between the tyres&#8217; middles</text>
+<text x="20.0" y="1032.0" text-anchor="start" fill="#1f2328" font-size="14" >Yellow: scan directions the cap&#8217;s posts hide (six, 9&#176; each), from forward, counterclockwise. L: the post is before the laser.</text>
+<text x="20.0" y="1055.0" text-anchor="start" fill="#1f2328" font-size="14" >R: the post is before the receiver; these move with distance (drawn for a far wall). Rays are drawn from the axis.</text>
+</svg>
