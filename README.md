@@ -143,13 +143,13 @@ Firmware written for SweeperSim 0.1: [moving it to 0.2.0](docs/moving-older-firm
 | Roborock S50 | Yes | Yes | Allwinner R16 emulation |
 | Roborock S6 Pure | Yes | No | No processor emulation |
 | Xiaomi Mijia G1 | Yes | No | No processor emulation |
-| SwitchBot K10+ | Yes | No separate motor MCU | RK3308 virtualisation on a Mac with Apple silicon, from your flash image |
+| SwitchBot K10+ | Yes | No separate motor MCU | RK3308 from your flash image: virtualised on a Mac with Apple silicon, or emulated, slowly, from the command line |
 
 Each robot has its own directory in [`robots/`](robots/README.md): description, meshes, processors and how to add one.
 
 ## How it works
 
-The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with libadwaita on Fedora. The engine is written in Rust. [CortexSim](crates/cortexsim-core/UPSTREAM.md) runs the S50's Cortex-M3. The S50's Linux runs in the Unicorn ARM emulator and the K10+'s on the computer's own cores, each in a separate process. Rapier simulates the physics. The emulators and the physics advance on one virtual clock, so the same inputs give the same run on the same build and platform. Floating-point results can differ between platforms, and a virtualised processor follows the real clock: its runs differ from one another.
+The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with libadwaita on Fedora. The engine is written in Rust. [CortexSim](crates/cortexsim-core/UPSTREAM.md) runs the S50's Cortex-M3. The S50's Linux runs in the Unicorn ARM emulator and the K10+'s on the computer's own cores or in Unicorn, each in a separate process. Rapier simulates the physics. The emulators and the physics advance on one virtual clock, so the same inputs give the same run on the same build and platform. Floating-point results can differ between platforms, and a virtualised processor follows the real clock: its runs differ from one another.
 
 ## Documentation
 

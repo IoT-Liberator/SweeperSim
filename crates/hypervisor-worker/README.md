@@ -14,9 +14,10 @@ devices and the clock.
 | ARM64 Windows (WHP) | Not written |
 | Allwinner R16 (32-bit Cortex-A7) on a Mac | Impossible: Apple Silicon has no AArch32. Emulated by `sweepersim-unicorn-worker` |
 | Cortex-M | Cannot be virtualised on any of these hosts |
+| AArch64 guest on any host, Windows and x86-64 Linux among them | Emulated by `sweepersim-unicorn-a64-worker` |
 
 A session of a robot with an RK3308, such as the K10+, runs it in
-`sweepersim-hypervisor-worker`.
+`sweepersim-hypervisor-worker` where it can be virtualised.
 
 ## Parts
 
@@ -63,9 +64,36 @@ host's rate.
 
 ## Choosing
 
-`auto`, `emulate` or `virtualize` (`sweepersim-hypervisor-worker boot --cpu`). An impossible
-request fails with the reason. There is no AArch64 emulator here (Unicorn is
-built for arm only), so an AArch64 guest is virtualised or not run.
+A run takes `auto`, `emulate` or `virtualize` (`sweepersim run --cpu`).
+`auto` virtualises where the computer can and emulates elsewhere; an
+impossible `virtualize` fails with the reason.
+
+## Emulating instead
+
+`sweepersim-unicorn-a64-worker` (`crates/unicorn-a64`, GPL-2.0-only) is this
+worker's protocol and machine on an emulated ARM64 processor: any computer can
+run it, slowly. It wants the AArch64 Unicorn that `tools/unicorn/build.sh`
+(`build.ps1` on Windows) builds into a folder `a64` beside the ARM one.
+
+The guest's counter advances with its instructions, 1200 million a simulated
+second, so one image and one seed give one run, on one build. The worker adds
+`norandmaps` to the kernel's command line, translates in the guest's 4 KiB
+pages, and lets the counter pass threads that only poll; each is explained where
+it is set, in `src/`.
+
+```sh
+tools/unicorn/build.sh
+cargo build --release -p sweepersim-engine -p sweepersim-unicorn-a64
+target/release/sweepersim run --robot switchbot_k10_plus --scene scenes/bathroom/bathroom.json \
+    --flash COPY_OF_YOUR_IMAGE --cpu emulate --shim-dir .work/unicorn/macos --for 100s
+```
+
+(`.work/unicorn/linux` on Linux.) Its tests run bare-metal guests:
+
+```sh
+SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos \
+    cargo test --release -p sweepersim-unicorn-a64 -- --ignored
+```
 
 ## Running it
 

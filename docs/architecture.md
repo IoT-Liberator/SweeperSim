@@ -39,13 +39,13 @@ The C interface of the apps is [`session.h`](../crates/engine/src/abi/session.h)
 | `sweepersim-loader`, `sweepersim-library` | Load a firmware library under a time limit; make its next copies ready |
 | `sweepersim-events`, `sweepersim-telemetry` | Write a run's log of events and its telemetry |
 
-The emulated Allwinner R16 runs in the process `sweepersim-unicorn-worker`, a virtualised processor in `sweepersim-hypervisor-worker`.
+The emulated Allwinner R16 runs in the process `sweepersim-unicorn-worker`. An RK3308 runs in `sweepersim-hypervisor-worker`, virtualised, or in `sweepersim-unicorn-a64-worker`, emulated: one protocol and one machine, so that the engine only picks a program.
 
 The rule for every app: **a window never waits for the engine, a file or a library.** The thread that draws only draws and answers input. Commands, loading a scene, a robot description or meshes, and anything else that can wait run on other threads, and the window takes the finished value. Reading what the engine has already published is allowed. A simulation that cannot keep up slows its own clock, not the window.
 
 The two halves of an emulated S50 exchange one report for each interval, and only the session thread publishes, so the order of events is a matter of virtual time, never of which thread was faster.
 
-The [worker client](../crates/engine/src/processor/worker_client.rs) uses the [IPC endpoint](../crates/worker-link/src/endpoint.rs) to talk to the [Unicorn worker](../crates/unicorn-worker/src/main.rs) or the [hypervisor worker](../crates/hypervisor-worker/src/main.rs).
+The [worker client](../crates/engine/src/processor/worker_client.rs) uses the [IPC endpoint](../crates/worker-link/src/endpoint.rs) to talk to the [Unicorn worker](../crates/unicorn-worker/src/main.rs) the [hypervisor worker](../crates/hypervisor-worker/src/main.rs) or the [AArch64 Unicorn worker](../crates/unicorn-a64/src/main.rs).
 
 The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on macOS and by the [shared renderer](../gui/shared/src/drawing/robot_map.rs) on Windows and Linux.
 
@@ -59,9 +59,10 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapDrawing.swift) on
 | `crates/cortexsim-core` | Vendored Cortex-M interpreter and peripheral models for the STM32F103. See [upstream and local changes](../crates/cortexsim-core/UPSTREAM.md). |
 | `crates/gic` | The GICv2 interrupt controller that both application processors have. |
 | `crates/chip-allwinner-r16` | The application processor's peripherals. |
-| `crates/chip-rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
+| `crates/chip-rockchip-rk3308` | The peripherals of another application processor, the RK3308. |
 | `crates/rockchip-nand` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
+| `crates/unicorn-a64` | The process that emulates an ARM64 processor on Unicorn, around the hypervisor worker's machine. GPL-2.0-only. |
 | `crates/worker-link` | The shared-memory protocol and endpoints between the engine and its worker processes, and the workers' command loop. |
 | `crates/cpu` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
 | `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)): the K10+'s processor in a session. |
@@ -81,7 +82,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | --- | --- |
 | `abi/` | The C interface: the robots, the sessions of `session.h` for other programs, `soft_preview.rs`, a scene's soft bodies before a run, `view/` presentation state, where the marks of the brushes are worked out among it. |
 | `bin/` | The command line in `sweepersim/`, the MCP server in `sweepersim/mcp/`, `run_evaluation.rs` and `scene.rs`, with which `repeat` and the server score a run alike, and the `sweepersim-slam-replay.rs` entry point to `slam_replay/`. |
-| `processor/` | The `Processor` interface covers time, named points, serial ports, registers and memory. `stm32f103/` and `allwinner_r16/` serve the S50's MCU and Linux processor. `rk3308/` serves the K10+'s virtualised processor. `worker_client.rs` talks to a chip running in a separate process. |
+| `processor/` | The `Processor` interface covers time, named points, serial ports, registers and memory. `stm32f103/` and `allwinner_r16/` serve the S50's MCU and Linux processor. `rk3308/` serves the K10+'s processor, emulated or virtualised. `worker_client.rs` talks to a chip running in a separate process. |
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Runs sessions on their own threads, behind the contract of `session/`; `session_loop.rs` drives a robot class. `event_file.rs` writes a run's `.jsonl` log of events, for the apps and the command line; nothing here reads it back. |
@@ -104,8 +105,8 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 
 Each robot class coordinates firmware and the shared world on the session timeline.
 
-1. The processor runs to the next scheduling point. The S50 class coordinates the MCU and the Linux processor. The K10+ class runs its RK3308 guest in the hypervisor worker. The library runner calls each firmware library every 1 ms.
+1. The processor runs to the next scheduling point. The S50 class coordinates the MCU and the Linux processor. The K10+ class runs its RK3308 guest in one of its two workers. The library runner calls each firmware library every 1 ms.
 2. The world advances with the actuator settings. For each 2.5 ms span the physics worker steps rigid and soft bodies against the scene and dock. It is given a span's duty a little before the span begins ([the delay](physics-models.md#from-a-duty-written-to-a-wheels-torque)), so that it computes while the processor runs, and at the boundary it timestamps the sensor changes within the span.
 3. The world returns measurements and changes, including encoder edges, LiDAR rays, IMU samples and the bumper, cliff and dock states. The robot class applies pin changes at their ticks (the K10+ class hands those that are settled to the worker ahead, each with its moment) or supplies measurements at the library's next call. The `observe` modules publish state for viewers and telemetry.
 
-Wall time can delay a virtual step. A virtualised RK3308 guest follows the host clock, so its steps can vary between runs.
+Wall time can delay a virtual step. A virtualised RK3308 guest follows the host clock, so its steps can vary between runs; an emulated one counts the instructions it executes, and they do not.

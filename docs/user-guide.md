@@ -244,6 +244,7 @@ The headless tools are separate ([how to call them](#the-command-line-in-the-pac
 | --- | --- |
 | `--command-at TIME ID` | Give the command `clean` or `dock` at a virtual time, such as `--command-at 2m clean`; repeatable. A command given before the robot's programs listen is lost |
 | `commands = ["2m clean"]` | The same in a `--config` file, under `[run]` |
+| `--cpu auto\|emulate\|virtualize` | How the K10+'s processor is run: `auto`, the default, virtualises where the computer can and emulates elsewhere; `--config` key `cpu`. Emulating needs `--shim-dir`, [built from the sources](../crates/hypervisor-worker/README.md#emulating-instead) |
 
 `SWEEPERSIM_UNICORN_WORKER` and `SWEEPERSIM_HYPERVISOR_WORKER` give the path of an emulator's worker program that is not beside `sweepersim` or in the app. `--unicorn-worker` wins over the variable.
 

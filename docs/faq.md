@@ -18,7 +18,7 @@ Macs with Apple silicon, x64 Windows and x86_64 Linux. The exact versions and pa
 
 ## Why do the K10+'s original programs need a Mac?
 
-Its processor is not emulated: the programs run on the computer's own ARM cores, through the system's hypervisor. Only Apple's hypervisor on Apple silicon is in use; [what works](../crates/hypervisor-worker/README.md#what-works) says where the other systems stand. Firmware libraries for the K10+ run on all three systems.
+The packages run them on the computer's own ARM cores, through the system's hypervisor, and only Apple's on Apple silicon is in use. From the sources the command line can also emulate the processor on Windows and Linux, slowly ([how](../crates/hypervisor-worker/README.md#emulating-instead)). Firmware libraries for the K10+ run on all three systems.
 
 ## Why is it slow?
 

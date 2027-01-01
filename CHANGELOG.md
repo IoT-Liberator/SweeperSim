@@ -6,6 +6,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ### What is new
 
+- **SwitchBot K10+ without virtualisation, from the command line.** `sweepersim run --cpu emulate` runs its programs on an emulated processor, and `auto` does so where the computer cannot virtualise, as on Windows and x86-64 Linux. It is slow, and one image and one seed give one run. The emulator is [built from the sources](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/crates/hypervisor-worker/README.md#emulating-instead); the apps and packages do not carry it yet.
 - **S50 and SwitchBot K10+: the gyro is as late as on the real robots** (25 and 40 ms from the turn to the chip). A description gives it as `sim:latency` ([physics](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/physics-models.md#inertial-sensor)).
 - **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.
 - **S50 as measured.** Its inertial sensor shakes by axis and by what the robot does, and now turns too, and goes through the chip's low-pass filter; its scanner's range noise, post shadows and the sensor's place follow one real S50. That robot is `robots/s50/units/first.sdf`: its scanner's angle zero, its gyro's scale and clock, and its accelerometer's offsets.
