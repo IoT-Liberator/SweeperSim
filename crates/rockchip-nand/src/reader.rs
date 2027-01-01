@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The logical disk of a raw chip, found the way the driver's start-up finds
 //! it: the bad block table from the top, page 0 of every system block, the
 //! newest system info, then the map, then what the open superblocks hold that

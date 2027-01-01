@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Hypervisor.framework on Apple Silicon: one VM, AArch64 guests, one vCPU
 //! or several, each on its own thread.
 //! Declarations follow the SDK's `hv_vm.h`, `hv_vcpu.h` and `hv_vcpu_types.h`.

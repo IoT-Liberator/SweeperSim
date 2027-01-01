@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A bare guest (`smp_guest.S`) on four CPUs: started through PSCI, waking each
 //! other with software interrupts, each with its own timer. Ignored by default
 //! like `bare.rs`: run through `sign-run.sh`.

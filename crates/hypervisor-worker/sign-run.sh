@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Sign a program ad hoc with the hypervisor entitlement, then run it. As a
 # cargo runner, so that the tests that create a VM can:
 #

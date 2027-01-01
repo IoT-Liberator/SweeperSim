@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Images of generated disks, written and read back, and the fields a reader
 //! of its own would not miss if both ends agreed on a wrong one.
 

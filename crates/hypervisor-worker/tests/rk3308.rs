@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A bare guest (`rk3308_guest.S`) that uses the RK3308's peripherals at their
 //! real addresses, on the real hypervisor. Ignored by default like `bare.rs`:
 //! run through `sign-run.sh`.

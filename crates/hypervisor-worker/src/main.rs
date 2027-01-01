@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! sweepersim-hypervisor-worker: an ARM64 guest on the host's hypervisor.
 //!
 //! `sweepersim-hypervisor-worker boot --kernel Image [--init FILE | --initrd FILE] [--ram-mib N]

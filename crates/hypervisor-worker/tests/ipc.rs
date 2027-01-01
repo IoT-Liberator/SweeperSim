@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `sweepersim-hypervisor-worker` as the simulator drives a worker: its own process, RAM in
 //! shared memory, quanta, UART events. Ignored by default: it creates a VM.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A stock AArch64 Linux kernel on the RK3308 machine, its own drivers using
 //! the chip. Ignored: it creates a VM and needs files of yours.
 //!

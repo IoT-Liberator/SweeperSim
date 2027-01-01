@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Bare AArch64 guest for tests/smp.rs: four CPUs on the simulator's own board.
 // EL1, MMU off. Interrupts are masked, so a CPU sleeps in WFI and takes what
 // is pending from the GIC itself; CPU 3 also takes one as an exception while

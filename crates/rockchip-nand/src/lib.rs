@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The flash translation layer Rockchip's RK3308 kernel keeps on parallel
 //! NAND: what a logical disk image looks like on the raw chip.
 //!

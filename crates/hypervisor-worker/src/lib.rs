@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Virtualised ARM guests with the simulator's own devices and clock. No
 //! Unicorn and no GPL code; see this crate's README.md.
 

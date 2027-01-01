@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A freshly written chip with no bad blocks and no history: the logical disk
 //! in order from superblock 6, two open superblocks left erased, and one block
 //! each for the system info, the map, the vendor area and the three tables.

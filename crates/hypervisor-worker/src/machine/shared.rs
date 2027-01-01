@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What the CPUs of a [`super::Machine`] share: its controller and devices,
 //! what it knows of each CPU, and the calls a guest makes to the firmware.
 

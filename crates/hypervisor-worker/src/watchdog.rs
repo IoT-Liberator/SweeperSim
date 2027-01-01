@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Forces a vCPU out at a host time, from a thread of its own, for both
 //! hypervisors. A vCPU arms before every entry and does not disarm after it:
 //! while the arrangement made is no later than the one asked for, arming is a

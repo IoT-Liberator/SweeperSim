@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Pin changes whose moments the host knows, as a program sees them: a bare
 //! guest (`rk3308_edges_guest.S`) stamps each with its own counter.
 //! Ignored by default: it creates a VM.

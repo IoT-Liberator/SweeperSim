@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! KVM on an ARM64 Linux host: one VM, one vCPU, an AArch64 guest.
 //!
 //! **Untested: compiled and linked for aarch64-linux, never run.** Numbers and

@@ -27,8 +27,9 @@ error type of the simulator's crates) are licensed under the MIT License or the
 Apache License 2.0, at your option.
 crates/chip-rockchip-rk3308 (models of the Rockchip RK3308's peripherals) is licensed
 under the MIT License or the Apache License 2.0, at your option.
-crates/hypervisor-worker (virtualised guests, a separate program) is licensed under
-the Apache License 2.0; it contains no Unicorn and no GPL code.
+crates/hypervisor-worker (virtualised guests, a separate program) and
+crates/rockchip-nand (raw NAND images) are licensed under the MIT License or the
+Apache License 2.0, at your option; they contain no Unicorn and no GPL code.
 
 crates/unicorn-worker, the shims it loads (tools/unicorn/shims/), the patch to
 Unicorn (tools/unicorn/unicorn.patch) and the script that builds them on macOS and

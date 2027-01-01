@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Guest for tests/rk3308_serve.rs, as a kernel image a boot loader takes:
 // the arm64 header, then code at EL1 with the MMU off. It drives one pad and a
 // PWM channel, then reports over UART2 what it reads, and echoes one byte.

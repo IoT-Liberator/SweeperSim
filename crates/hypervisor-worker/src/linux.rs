@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Loading an AArch64 Linux `Image` as its boot protocol asks: the device tree
 //! address in X0, MMU off, interrupts masked, EL1.
 

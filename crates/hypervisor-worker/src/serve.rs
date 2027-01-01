@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The simulator's worker protocol over a virtualised machine. A quantum is a
 //! stretch of guest counter time, not a code budget: the guest runs only while
 //! a `RUN_QUANTUM` is outstanding, so a host that stops asking has paused it.

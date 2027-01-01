@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Guest for tests/rk3308_edges.rs, as a kernel image a boot loader takes. It
 // watches GPIO0_A2 and A3 and reports each change of them over UART2: their
 // levels in one byte, then its own counter, low byte first.

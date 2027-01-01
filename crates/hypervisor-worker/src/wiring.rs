@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What is wired to an RK3308's pins and buses, as a host describes it, and the
 //! points it then reaches by name. One part a line, the part's own name first:
 //!
