@@ -1518,24 +1518,19 @@ fn a_fraction_of_a_millisecond_is_refused_not_rounded() {
 #[test]
 fn a_package_s_worker_has_its_emulator_beside_it() {
     let root = std::env::temp_dir().join(format!("sweepersim-package-{}", std::process::id()));
-    for (folder, file) in [
-        ("worker", "unicorn.dll"),
-        ("worker", "libunicorn.so.2"),
-        ("Frameworks", "libunicorn.2.dylib"),
+    for (package, library) in [
+        ("windows", "windows/worker/unicorn.dll"),
+        ("linux", "linux/worker/libunicorn.so.2"),
+        ("Contents/MacOS", "Contents/Frameworks/libunicorn.2.dylib"),
     ] {
-        let folder = root.join(folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(file), "").unwrap();
+        let (package, library) = (root.join(package), root.join(library));
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(&library, "").unwrap();
+        let (found, shims) = build::packed_emulator(&package.join("worker-program")).unwrap();
+        let same = |a: &Path, b: &Path| a.canonicalize().unwrap() == b.canonicalize().unwrap();
+        assert!(same(&found, &library) && same(&shims, library.parent().unwrap()));
     }
-    let bundle = root.join("MacOS");
-    std::fs::create_dir(&bundle).unwrap();
-    let inside = if cfg!(target_os = "macos") {
-        &bundle
-    } else {
-        &root
-    };
-    let (library, shims) = build::packed_emulator(&inside.join("worker-program")).unwrap();
-    assert!(library.is_file() && library.starts_with(&shims));
     std::fs::remove_dir_all(&root).unwrap();
     assert!(build::packed_emulator(Path::new("/nonexistent/worker-program")).is_none());
 }

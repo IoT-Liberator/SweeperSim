@@ -541,16 +541,11 @@ fn images(asked: Asked, robot: Arc<Robot>, settings: &HostSettings) -> SessionRe
 /// The ARM emulator a package holds for the worker at `worker`, and the folder
 /// of its shims: beside it, in `worker` or in the app bundle's `Frameworks`.
 pub(super) fn packed_emulator(worker: &Path) -> Option<(PathBuf, PathBuf)> {
-    let file = if cfg!(windows) {
-        "unicorn.dll"
-    } else if cfg!(target_os = "macos") {
-        "libunicorn.2.dylib"
-    } else {
-        "libunicorn.so.2"
-    };
-    [".", "worker", "../Frameworks"]
-        .map(|folder| worker.with_file_name(folder))
-        .into_iter()
-        .map(|folder| (folder.join(file), folder))
+    let folders = [".", "worker", "../Frameworks"];
+    let files = ["libunicorn.so.2", "libunicorn.2.dylib", "unicorn.dll"];
+    folders
+        .iter()
+        .flat_map(|folder| files.map(|file| (worker.with_file_name(folder), file)))
+        .map(|(folder, file)| (folder.join(file), folder))
         .find(|(library, _)| library.is_file())
 }
