@@ -3,6 +3,7 @@
 //! processors. The settings form starts from them; no run does.
 use crate::cpu_engine::CpuEngine;
 use crate::next_session::Settings;
+use crate::setup::Fill;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,7 +18,6 @@ pub struct Files {
     pub(crate) boot: PathBuf,
     pub(crate) kernel: PathBuf,
     pub(crate) linux_library: bool,
-    /// Those that stay with their robot when the form changes to another.
     pub(crate) linux_image: PathBuf,
     pub(crate) whole: PathBuf,
     pub(crate) mcu: PathBuf,
@@ -25,6 +25,9 @@ pub struct Files {
     /// One library for the whole robot or one for each processor, where the
     /// form was left with that choice made.
     pub(crate) one_library: Option<bool>,
+    /// What filled each processor's slot, where the form was left rather than
+    /// applied: a source may be chosen before its file is.
+    pub(crate) fills: Option<[Fill; 2]>,
     /// How its processor was to be run.
     pub(crate) cpu: CpuEngine,
 }
@@ -45,7 +48,7 @@ fn own(library: &Path) -> PathBuf {
 }
 
 impl Files {
-    fn of(cfg: &Settings) -> Self {
+    pub(crate) fn of(cfg: &Settings) -> Self {
         Self {
             flash: cfg.flash.clone(),
             boot: cfg.boot.clone(),
@@ -56,15 +59,17 @@ impl Files {
             mcu: own(&cfg.mcu),
             nav: own(&cfg.nav),
             one_library: None,
+            fills: None,
             cpu: cfg.cpu,
         }
     }
 
-    /// Which of the two the person's own libraries are for; `None` without any.
+    /// One library for the whole robot or one for each: the choice made, else
+    /// what the person's own libraries are for; `None` without either.
     pub(crate) fn takes_one_library(&self) -> Option<bool> {
         let one = !self.whole.as_os_str().is_empty();
         let each = !self.mcu.as_os_str().is_empty() || !self.nav.as_os_str().is_empty();
-        (one || each).then(|| self.one_library.unwrap_or(one))
+        self.one_library.or((one || each).then_some(one))
     }
 
     fn into_settings(self, cfg: &mut Settings) {
@@ -121,15 +126,7 @@ impl Chosen {
     pub fn remember(&mut self, applied: &Settings) {
         let robot = applied.robot_value().to_owned();
         // What the form holds for the robots it has left.
-        for (other, files) in &applied.others {
-            let kept = self.files.entry(other.clone()).or_default();
-            kept.linux_image.clone_from(&files.linux_image);
-            kept.whole.clone_from(&files.whole);
-            kept.mcu.clone_from(&files.mcu);
-            kept.nav.clone_from(&files.nav);
-            kept.one_library = files.one_library;
-            kept.cpu = files.cpu;
-        }
+        self.files.extend(applied.others.clone());
         let files = Files::of(applied);
         for path in files.paths() {
             self.gone.remove(path);
@@ -218,5 +215,22 @@ mod tests {
             ..started
         };
         assert_eq!(chosen.form(&other).gone_robot, None);
+    }
+
+    #[test]
+    fn all_the_files_of_a_robot_that_was_left_are_kept() {
+        let left = Files {
+            boot: "boot".into(),
+            flash: "flash".into(),
+            ..Files::default()
+        };
+        let mut applied = Settings::default_scene();
+        applied
+            .others
+            .insert("switchbot_k10_plus".into(), left.clone());
+        let mut chosen = Chosen::default();
+        chosen.remember(&applied);
+        let form = chosen.form(&Settings::default_scene());
+        assert_eq!(form.others["switchbot_k10_plus"], left);
     }
 }

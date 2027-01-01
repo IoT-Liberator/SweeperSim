@@ -12,6 +12,7 @@ use crate::{
     robot_model::ROBOTS,
     Result, Settings,
 };
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -88,8 +89,8 @@ impl File {
 
 /// What fills a slot: a library, a form of the chip's image, or nothing while
 /// the motion processor runs alone.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Fill {
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) enum Fill {
     Library,
     Image(usize),
     Bench,
@@ -181,7 +182,7 @@ impl Setup {
             } else {
                 Some(false)
             },
-            library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
+            library_board: false,
             map_saving: cfg.map_saving,
             cpu: cfg.cpu,
             others: cfg.others.clone(),
@@ -190,17 +191,30 @@ impl Setup {
             examples: crate::libraries(),
             chip_id: Default::default(),
         };
-        if !cfg.flash.as_os_str().is_empty() {
-            setup.fills[MOTION] = Fill::Image(0);
-        }
-        if cfg.bench() {
-            setup.fills[LINUX] = Fill::Bench;
-        } else if !cfg.linux_image.as_os_str().is_empty() {
-            setup.fills[LINUX] = setup.form_with(File::LinuxImage);
-        } else if !cfg.boot.as_os_str().is_empty() {
-            setup.fills[LINUX] = setup.form_with(File::BootDirectory);
-        }
+        setup.take_sources(&Files::of(cfg));
         Ok(setup)
+    }
+
+    /// Fill the slots as `files` were left, or as the files themselves say.
+    fn take_sources(&mut self, files: &Files) {
+        let given = |file: &Path| !file.as_os_str().is_empty();
+        if let Some(fills) = files.fills {
+            (self.fills, self.library_board) = (fills, files.linux_library);
+            return;
+        }
+        let board = files.linux_library || given(&files.boot) || given(&files.linux_image);
+        self.library_board = files.linux_library && !given(&files.flash);
+        self.fills = [Fill::Library; 2];
+        if given(&files.flash) {
+            self.fills[MOTION] = Fill::Image(0);
+        }
+        if given(&files.flash) && !board {
+            self.fills[LINUX] = Fill::Bench;
+        } else if given(&files.linux_image) {
+            self.fills[LINUX] = self.form_with(File::LinuxImage);
+        } else if given(&files.boot) {
+            self.fills[LINUX] = self.form_with(File::BootDirectory);
+        }
     }
 
     /// What to say of the remembered robot, if its description is gone.
@@ -251,27 +265,15 @@ impl Setup {
             }
             Change::RobotFile(file) => Some(file.to_owned()),
         };
-        // A refused robot changes nothing; another one keeps the choices.
+        // A refused robot changes nothing; another one brings its own choices.
         let mut restored = Vec::new();
         if let Some(value) = robot {
             self.robot = crate::catalog::robot(&value)?;
-            // With no library of the reader's, one for the whole robot or two
-            // is again as the new robot's examples are.
-            let own = [
-                File::RobotLibrary,
-                File::McuLibrary,
-                File::NavigationLibrary,
-            ]
-            .into_iter()
-            .map(&path)
-            .any(|p| !p.as_os_str().is_empty() && p.parent() != Some(&self.examples));
             if sweepersim_robot_catalog::by_name(&value).is_none() {
                 self.own = Some(value.clone());
             }
             if value != self.value {
-                let (fields, one_library) = self.change_files(&value, &path);
-                restored = fields;
-                self.whole = one_library.or(self.whole.filter(|_| own));
+                restored = self.change_files(&value, &path);
                 self.value = value;
             }
         }
@@ -298,14 +300,10 @@ impl Setup {
         Ok(kept.chain(suggested.iter().cloned()).collect())
     }
 
-    /// Put away the files of the robot that is left and say which fields to
-    /// change for those of `next`: its own, else none. With libraries of its
-    /// own, also whether they are one for the whole robot.
-    fn change_files(
-        &mut self,
-        next: &str,
-        path: impl Fn(File) -> PathBuf,
-    ) -> (Vec<(File, PathBuf)>, Option<bool>) {
+    /// Put away the choices and files of the robot that is left and take those
+    /// of `next`, which is read: its own, else those of a first start. Says
+    /// which fields to change.
+    fn change_files(&mut self, next: &str, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
         let mine = |file| {
             let library = path(file);
             if library.parent() == Some(&self.examples) {
@@ -315,28 +313,39 @@ impl Setup {
             }
         };
         let left = Files {
+            flash: path(File::McuImage),
+            boot: path(File::BootDirectory),
+            kernel: path(File::Kernel),
+            linux_library: self.library_board,
             linux_image: path(File::LinuxImage),
             whole: mine(File::RobotLibrary),
             mcu: mine(File::McuLibrary),
             nav: mine(File::NavigationLibrary),
             one_library: self.whole,
+            fills: Some(self.fills),
             cpu: self.cpu,
-            ..Files::default()
         };
         let chosen = self.others.remove(next).unwrap_or_default();
         self.others.insert(self.value.clone(), left);
         self.cpu = chosen.cpu;
-        let one_library = chosen.takes_one_library();
-        let fields = [
-            (File::LinuxImage, chosen.linux_image),
-            (File::RobotLibrary, chosen.whole),
-            (File::McuLibrary, chosen.mcu),
-            (File::NavigationLibrary, chosen.nav),
-        ]
-        .into_iter()
-        .filter(|(file, new)| *new != path(*file))
-        .collect();
-        (fields, one_library)
+        self.whole = chosen.takes_one_library();
+        self.take_sources(&chosen);
+        File::ALL
+            .into_iter()
+            .map(|file| {
+                let new = match file {
+                    File::RobotLibrary => &chosen.whole,
+                    File::McuLibrary => &chosen.mcu,
+                    File::NavigationLibrary => &chosen.nav,
+                    File::McuImage => &chosen.flash,
+                    File::BootDirectory => &chosen.boot,
+                    File::Kernel => &chosen.kernel,
+                    File::LinuxImage => &chosen.linux_image,
+                };
+                (file, new.clone())
+            })
+            .filter(|(file, new)| *new != path(*file))
+            .collect()
     }
 
     fn processor(&self, slot: usize) -> Option<&Processor> {

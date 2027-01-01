@@ -224,19 +224,49 @@ fn a_saved_preset_loads_as_it_was() {
 }
 
 #[test]
-fn a_change_of_robot_keeps_the_choices() {
+fn each_robot_keeps_its_own_sources_and_files() {
+    // The Linux image's and boot directory's fields, and nothing else.
+    let holds = |image: &'static str, boot: &'static str| {
+        move |file| match file {
+            File::LinuxImage => PathBuf::from(image),
+            File::BootDirectory => PathBuf::from(boot),
+            _ => PathBuf::new(),
+        }
+    };
+    let field = |file, text: &str| (file, PathBuf::from(text));
+    let copy = description("copy", |sdf| sdf);
+    let first_start = shown(&of(&copy));
     let mut setup = built_in();
     choose(&mut setup, 0, 1);
+    choose(&mut setup, 1, 2);
+    let mine = shown(&setup);
+
+    // A robot with no choice of its own is as on a first start.
+    let fields = setup
+        .change(Change::RobotFile(&copy), holds("s50.img", ""))
+        .unwrap();
+    assert!(fields.contains(&field(File::LinuxImage, "")), "{fields:?}");
+    assert_eq!(shown(&setup), first_start);
     choose(&mut setup, 1, 1);
-    let chosen = shown(&setup);
-    let copy = description("copy", |sdf| sdf);
-    setup.change(Change::RobotFile(&copy), none).unwrap();
-    assert_eq!(shown(&setup), chosen);
-    // One that takes libraries only, and back.
-    setup.change(Change::Robot(1), none).unwrap();
-    assert!(!setup.is_board() && setup.libraries_only().is_some());
-    setup.change(Change::Robot(0), none).unwrap();
-    assert_eq!(shown(&setup), chosen);
+    let theirs = shown(&setup);
+
+    let fields = setup.change(Change::Robot(0), holds("", "boot")).unwrap();
+    assert_eq!(shown(&setup), mine);
+    assert!(fields.contains(&field(File::LinuxImage, "s50.img")));
+    assert!(fields.contains(&field(File::BootDirectory, "")));
+
+    // Also once the settings were applied and are opened again.
+    let mut cfg = Settings::default();
+    setup
+        .apply(&mut cfg, |file| match file {
+            File::BootDirectory => PathBuf::new(),
+            _ => full(file),
+        })
+        .unwrap();
+    let mut again = Setup::new(&cfg).unwrap();
+    let fields = again.change(Change::RobotFile(&copy), full).unwrap();
+    assert_eq!(shown(&again), theirs);
+    assert!(fields.contains(&field(File::BootDirectory, "boot")));
 }
 
 #[test]
