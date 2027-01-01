@@ -403,6 +403,7 @@ fn is_cbz_shape(o3: u32) -> bool {
 /// then LR); caller guarantees bulk_ok() (contiguous RAM, MPU off, no
 /// watch). Read-only regs + raw RAM writes, no branches on data.
 fn push_bulk(cpu: &Cpu, mem: &mut FlatMemory, sp: u32, list: u32, lr: bool) {
+    mem.touch();
     let mut wo = (sp - mem.ram_base) as usize;
     for i in 0..8 {
         if (list >> i) & 1 == 1 {
@@ -2039,6 +2040,7 @@ pub fn exec16(
             // Bulk fast path (same gating as ldm_stm_body): raw stores in
             // order; the word-by-word loop handles other addresses.
             if bulk_ok(mem, sp, nl) {
+                mem.touch();
                 let base = (sp - mem.ram_base) as usize;
                 let mut wo = base;
                 for i in 0..8 {
@@ -2298,6 +2300,10 @@ pub fn exec16(
                 adv(cpu, pc, 2);
                 return 1;
             }
+            // A hint, as opposed to an IT, may change the sleep state.
+            if o & 0x0F == 0 {
+                mem.touch();
+            }
             // WFI/WFE: halt until an interrupt is pending (the driver
             // fast-forwards virtual time to the wake tick and dispatches;
             // take_exception clears the sleep on entry). The instruction
@@ -2479,6 +2485,7 @@ pub fn exec16(
         // CPS (primask). SETEND faults (never emitted by firmware).
         ARM_CPS => {
             if o & 0x20 != 0 {
+                mem.touch();
                 cpu.regs.primask = (o >> 4) & 1;
                 adv(cpu, pc, 2);
                 return 1;
@@ -2695,6 +2702,9 @@ fn ldm_stm_body(
         // from the word-by-word loop). Offsets are unchecked: ram_range_ok
         // proves base..base+4n-1 inside the single RAM vec (same
         // containment argument as fetch32_raw/mem read/write paths).
+        if !l {
+            mem.touch();
+        }
         let base = (a - mem.ram_base) as usize;
         let mut o = base;
         for i in 0..16 {
@@ -3028,6 +3038,7 @@ pub fn exec32(
             // LDREX reservation; the barriers are NOPs for the emulator.
             // (0x8F5F is DMB SY: treating it as CLREX made every
             // LDREX; DMB; STREX sequence fail forever.)
+            mem.touch();
             if o2 & 0xFFF0 == 0x8F20 {
                 cpu.exclusive = None;
             }
@@ -3062,6 +3073,7 @@ pub fn exec32(
             // into the branch decoder as wild branches.
             let sysm = (o2 & 0xFF) as u32;
             let v = rr(cpu, (o1 & 0xF) as usize, pc);
+            mem.touch();
             match sysm {
                 0 | 1 | 2 | 3 => {
                     // mask<1> (o2[11]) writes NZCVQ, mask<0> (o2[10]) GE[3:0]
@@ -4167,6 +4179,7 @@ pub fn exec32(
         if (o1 & 0x0FF0) == 0x08D0 && (o2 & 0x0FEF) == 0x0F4F {
             let rt = ((o2 >> 12) & 0xF) as usize;
             let addr = rr(cpu, rn, pc);
+            mem.touch();
             cpu.exclusive = Some(addr);
             cpu.regs.r[rt] = if (o2 >> 4) & 1 == 1 {
                 mem.read16(addr) as u32
@@ -4188,6 +4201,7 @@ pub fn exec32(
             let rt = ((o2 >> 12) & 0xF) as usize;
             let rdv = (o2 & 0xF) as usize;
             let addr = rr(cpu, rn, pc);
+            mem.touch();
             if cpu.exclusive == Some(addr) {
                 if (o2 >> 4) & 1 == 1 {
                     mem.write16(addr, rr(cpu, rt, pc) as u16);
@@ -4209,6 +4223,7 @@ pub fn exec32(
             let rdv = ((o2 >> 8) & 0xF) as usize;
             // imm32 = ZeroExtend(imm8:'00') (ARMv7-M A7.7.167).
             let addr = rr(cpu, rn, pc).wrapping_add((o2 & 0xFF) << 2);
+            mem.touch();
             if cpu.exclusive == Some(addr & !3) {
                 mem.write32(addr, rr(cpu, rt, pc));
                 cpu.regs.r[rdv] = 0;
@@ -4226,6 +4241,7 @@ pub fn exec32(
             let rt = ((o2 >> 12) & 0xF) as usize;
             // imm32 = ZeroExtend(imm8:'00') (ARMv7-M A7.7.52).
             let addr = rr(cpu, rn, pc).wrapping_add((o2 & 0xFF) << 2);
+            mem.touch();
             cpu.exclusive = Some(addr & !3);
             cpu.regs.r[rt] = mem.read32(addr);
             adv(cpu, pc, 4);
@@ -4305,6 +4321,7 @@ pub fn exec32(
         if !cpu.fpu {
             return fault(cpu, pc, op1, op2, 4);
         }
+        mem.touch();
         super::fpu::exec_fp(cpu, sys, mem, op1, op2, pc) as u32
     } else {
         fault(cpu, pc, op1, op2, 4)
