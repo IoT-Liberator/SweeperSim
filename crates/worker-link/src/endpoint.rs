@@ -106,7 +106,8 @@ impl From<LayoutError> for IpcError {
 /// the worker on its command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WakeKind {
-    /// `os_sync_wait_on_address` on the bell words.
+    /// The bell words themselves: `os_sync_wait_on_address`, or a shared
+    /// `futex` on Linux.
     Address,
     /// The worker's stdin (host to worker) and stdout (worker to host).
     Pipe,
@@ -164,7 +165,11 @@ impl SpawnOptions {
             rx_capacity: 1 << 14,
             host_caps: 0,
             required_caps: 0,
-            wake: WakeKind::Pipe,
+            wake: if cfg!(target_os = "linux") {
+                WakeKind::Address
+            } else {
+                WakeKind::Pipe
+            },
             spin: Duration::from_micros(20),
             worker_spin: Duration::from_micros(20),
             ready_timeout: Duration::from_secs(10),
