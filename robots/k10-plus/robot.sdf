@@ -5,7 +5,7 @@
      inside (8 mm either way); those of the floor sensors, brushes, scanner and
      rear lip from a tape measure (2 mm) and a phone scan, which also gives the
      castor's pivot. The radio and Wi-Fi parts are confirmed by a
-     teardown. What else rests on a measurement, and on which, is in README.md
+     teardown. What else rests on a measurement, and on which, is in physics.md
      beside this file; everything else is an estimate that has to be measured on
      a robot. REP-103 frame, SI units; the origin is on the floor under the
      middle of the wheels' axle, on which the shell is taken to be centred. -->
@@ -113,7 +113,7 @@
       <inertial>
         <!-- With the other links, 2.466 kg whose centre is 19 mm ahead of the
              axle and 1 mm to the right: from the loads weighed on the wheels and
-             castor, see README.md. The height of the centre and the inertia are
+             castor, see physics.md. The height of the centre and the inertia are
              estimated. -->
         <pose>0.017346 -0.0012 0.038153 0 0 0</pose>
         <mass>2.096</mass>
@@ -318,7 +318,7 @@
         <!-- The beam in the scan plane: the wavelength is an estimate; the
              angle, the head's turning during a sample included, and the step
              under which two returns make one reading are fitted on scans of
-             a K10+, see README.md. -->
+             a K10+, see physics.md. -->
         <sim:beam>
           <sim:wavelength_nm>793</sim:wavelength_nm>
           <sim:divergence_deg>1.4</sim:divergence_deg>
@@ -337,7 +337,7 @@
              three cleanings of one real K10+ in one bathroom. Each row: distance
              in metres, then the share of rays with no echo, percent, at each
              angle of incidence. A cell the robot saw too seldom repeats its
-             neighbour. See README.md. -->
+             neighbour. See physics.md. -->
         <!-- A glossy black pedal bin: lost near and at a slant. -->
         <sim:finish name="black_gloss">
           <sim:incidence_deg>5 17 32 47 60</sim:incidence_deg>
@@ -522,7 +522,7 @@
          a load of 5.98 N on the tyre pushes it onto the stop, which is the
          spring's 4.9 N there and the weight of hub and wheel. The force hanging,
          and with it the stiffness, is estimated, as is the point where the
-         wheel drop switch operates: see README.md. The joint's figures are
+         wheel drop switch operates: see physics.md. The joint's figures are
          the arm's angle and torques: 0 to -27.7 degrees is the 20 mm of
          travel, -0.7788 rad x 0.258 Nm/rad is 4.9 N at 41 mm. -->
     <joint name="suspension_left" type="revolute">
@@ -562,7 +562,7 @@
       <sim:rotor_inertia>0.00035</sim:rotor_inertia>
       <sim:encoder>
         <sim:type>hall_single_channel</sim:type>
-        <!-- 0.319 mm a pulse, measured: see README.md. -->
+        <!-- 0.319 mm a pulse, measured: see physics.md. -->
         <sim:ticks_per_wheel_revolution>591</sim:ticks_per_wheel_revolution>
         <sim:sample_rate_hz>50</sim:sample_rate_hz>
       </sim:encoder>
@@ -650,7 +650,7 @@
       <sim:rotor_inertia>0.00035</sim:rotor_inertia>
       <sim:encoder>
         <sim:type>hall_single_channel</sim:type>
-        <!-- 0.319 mm a pulse, measured: see README.md. -->
+        <!-- 0.319 mm a pulse, measured: see physics.md. -->
         <sim:ticks_per_wheel_revolution>591</sim:ticks_per_wheel_revolution>
         <sim:sample_rate_hz>50</sim:sample_rate_hz>
       </sim:encoder>
@@ -692,7 +692,7 @@
       <parent>chassis</parent>
       <child>front_bumper</child>
       <!-- Measured: 4 mm of travel, the switches close at 3 mm, where the spring
-           gives 2.94 N (see README.md). The force at rest, 0.35 N, is estimated. -->
+           gives 2.94 N (see physics.md). The force at rest, 0.35 N, is estimated. -->
       <axis>
         <xyz>1 0 0</xyz>
         <limit>
@@ -863,7 +863,7 @@
         <sim:mu_kinetic>0.6</sim:mu_kinetic>
       </sim:concrete>
     </sim:floor_friction>
-    <!-- Between the middles of the tyres, measured: see README.md. -->
+    <!-- Between the middles of the tyres, measured: see physics.md. -->
     <sim:track_width>0.1375</sim:track_width>
     <sim:actuators_and_dynamics>
       <sim:nominal_voltage>14.4</sim:nominal_voltage>
@@ -960,7 +960,7 @@
     </sim:sensors>
     <!-- The wheel motors with their gears, seen from the axle. The back EMF and
          the friction above follow from the duty a K10+ needs at each speed: see
-         README.md. The resistance is the one with which a wheel held against a
+         physics.md. The resistance is the one with which a wheel held against a
          wall draws no more than the robot's logs show. -->
     <sim:wheel_motor>
       <sim:resistance_ohm>14.56</sim:resistance_ohm>
