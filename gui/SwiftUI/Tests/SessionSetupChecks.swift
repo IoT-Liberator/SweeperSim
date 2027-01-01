@@ -298,8 +298,8 @@ extension SessionChecks {
     precondition(!run.hasBoard && !run.motorController && run.tellsMap && !run.consoleTakesInput)
     precondition(run.panelKeys.map(\.id) == ["start", "dock"])
     // Where this computer cannot run the processor, no image is offered.
-    if run.row(motion: false)!.options.contains(L.settingsEmulatedMcu) {
-      try run.setUp { try $0.pick(motion: false, L.settingsEmulatedMcu) }
+    if run.row(motion: false)!.options.contains(L.settingsFlashImage) {
+      try run.setUp { try $0.pick(motion: false, L.settingsFlashImage) }
       precondition(run.fields == ["linux_image"] && run.field("linux_image")!.warning == nil)
       precondition(run.form?.refusal != nil)
       try run.setUp { try $0.give("linux_image", image) }

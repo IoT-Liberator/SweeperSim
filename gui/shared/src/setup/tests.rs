@@ -481,6 +481,9 @@ fn the_cpu_engine_is_chosen_by_what_the_catalog_says_of_the_processor() {
         k10.change(Change::Processor(0, 1), none).unwrap();
     }
     let row = k10.cpu().expect("the K10+ runs its own image either way");
+    // Its processor's line says where it starts from, not how it is run.
+    let line = &k10.rows()[0];
+    assert_eq!(line.options[line.selected], s::settings_flash_image());
     let can = row.refused.is_none();
     let emulated = row.options.len() - 1;
     k10.set_cpu(emulated);

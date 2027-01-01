@@ -406,8 +406,12 @@ impl Setup {
                 .filter(|(_, f)| known(f))
             {
                 let linux = form.files.iter().any(|f| f == "boot_directory");
+                // Where the engine is chosen below, the line says nothing of it.
+                let either_way = self.processor(slot).is_some_and(|p| p.virtualisable.is_some());
                 let title = if linux {
                     s::settings_emulated_cpu()
+                } else if either_way {
+                    s::settings_flash_image()
                 } else {
                     s::settings_emulated_mcu()
                 };
