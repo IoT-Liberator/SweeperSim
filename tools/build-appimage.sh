@@ -28,7 +28,9 @@ mkdir -p "$usr/lib/pixbuf-loaders"
 bundle_libraries() {
   ldd "$@" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | sort -u | while read -r library; do
     name=${library##*/}
-    [[ $name =~ $host || -e $usr/lib/$name ]] && continue
+    # The emulators' libraries stay where they are, found beside what loads them:
+    # both architectures' Unicorn has one name.
+    [[ $name =~ $host || $library = "$bin"/worker/* || -e $usr/lib/$name ]] && continue
     # A library of the image's own programs is copied, and has its licence here.
     if [[ $library = "$usr"/* ]]; then
       install -m 755 "$library" "$usr/lib/$name"
