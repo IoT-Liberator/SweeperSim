@@ -100,7 +100,7 @@
     <Slider Grid.Column="1" x:Name="Seek" AutomationProperties.Name="$(physics.history)" Maximum="1000" Value="1000"/>
     <Button Grid.Column="2" x:Name="PlotLive" Content="$(model.live)"/>
    </Grid>
-   <Border Grid.Row="1" x:Name="FirstRun" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Padding="14,8" CornerRadius="8" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1"><TextBlock x:Name="FirstRunHint" FontSize="16" MaxWidth="220" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Border>
+   <Border Grid.Row="1" x:Name="FirstRun" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12,12,12,44" Padding="14,8" CornerRadius="8" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1"><TextBlock x:Name="FirstRunHint" FontSize="16" MaxWidth="220" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Border>
    <StackPanel Grid.Row="1" x:Name="Standing" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" Spacing="10" Padding="24" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
     <ProgressRing x:Name="Spinner" IsActive="True"/>
     <TextBlock x:Name="StandingTitle" Style="{ThemeResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
@@ -167,11 +167,13 @@
    <StackPanel x:Name="RobotPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Spacing="2">
     <Grid Padding="12,8" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="RobotTitle" Text="$(robot.title)" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Text="$(robot.sensors_from)" FontSize="12"/></Grid>
     <Grid x:Name="Twin" Height="218" AutomationProperties.Name="$(robot.sensors)"/>
-    <StackPanel x:Name="RobotKeys" Orientation="Horizontal" Spacing="6" Padding="10,6">
-     <TextBlock x:Name="KeysTitle" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+    <StackPanel x:Name="RobotKeys" Spacing="4" Padding="10,6">
+     <TextBlock x:Name="KeysTitle" FontSize="12"/>
+     <StackPanel Orientation="Horizontal" Spacing="6">
      <Button x:Name="KeyStart" Content="A   $(keys.start)" ToolTipService.ToolTip="$(keys.start) (%KEY_A%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_A.key%" Modifiers="%KEY_A.modifiers%"/></Button.KeyboardAccelerators></Button>
 <Button x:Name="KeyDock" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
 <Button x:Name="KeySpot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
+     </StackPanel>
     </StackPanel>
     <!-- A drop-down, so that no command is taken for a physical key. -->
     <StackPanel x:Name="PhoneCommandsSection" Padding="12,4,12,8" Spacing="4" Visibility="Collapsed">
@@ -258,7 +260,7 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
     <Grid x:Name="LinuxPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="LinuxTitle" Text="$(panel.linux_console)" Margin="4,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button x:Name="LinuxFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="LinuxCount" VerticalAlignment="Center" FontSize="12" Margin="4"/><Button x:Name="LogFile" Content="&#xE8A5;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(console.show_log)" ToolTipService.ToolTip="$(console.show_log)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/></StackPanel></Grid>
+      <Grid ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="LinuxTitle" Text="$(panel.linux_console)" Margin="4,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button x:Name="LinuxFollow" Content="$(console.follow)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/><TextBlock x:Name="LinuxCount" VerticalAlignment="Center" FontSize="12" Margin="4"/><Button x:Name="LogFile" Content="&#xE8A5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="$(console.show_log)" ToolTipService.ToolTip="$(console.show_log)" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed"/></StackPanel></Grid>
       <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
        <ScrollViewer x:Name="LinuxScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
         <TextBlock x:Name="Linux" AutomationProperties.Name="$(panel.linux_console)" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
@@ -296,7 +298,7 @@
       </Grid>
       <Grid Grid.Row="2">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Grid ColumnSpacing="4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Button x:Name="Previous" Content="&#xE76B;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.previous)" ToolTipService.ToolTip="$(analyzer.previous)"/><Slider x:Name="Review" Grid.Column="1" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000"/><Button x:Name="Next" Grid.Column="2" Content="&#xE76C;" FontFamily="Segoe Fluent Icons" AutomationProperties.Name="$(analyzer.next)" ToolTipService.ToolTip="$(analyzer.next)"/></Grid>
+        <Grid ColumnSpacing="4"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Button x:Name="Previous" Content="&#xE76B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="$(analyzer.previous)" ToolTipService.ToolTip="$(analyzer.previous)"/><Slider x:Name="Review" Grid.Column="1" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000"/><Button x:Name="Next" Grid.Column="2" Content="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" AutomationProperties.Name="$(analyzer.next)" ToolTipService.ToolTip="$(analyzer.next)"/></Grid>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12"/><Button x:Name="Live" Content="$(analyzer.latest)" ToolTipService.ToolTip="$(analyzer.return_latest)"/><Button x:Name="AnalyzerWindow" Content="$(btn.expand)" ToolTipService.ToolTip="$(analyzer.separate) (%ANALYZER%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%ANALYZER.key%" Modifiers="%ANALYZER.modifiers%"/></Button.KeyboardAccelerators></Button><Button x:Name="ExportEvents" Content="CSV" ToolTipService.ToolTip="$(analyzer.export_tip)"/></StackPanel>
       </Grid>
     </Grid>
