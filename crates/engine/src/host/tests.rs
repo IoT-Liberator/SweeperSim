@@ -1514,3 +1514,28 @@ fn a_fraction_of_a_millisecond_is_refused_not_rounded() {
         assert_eq!(super::sample_ms(&asked).ok(), taken, "{ns} ns");
     }
 }
+
+#[test]
+fn a_package_s_worker_has_its_emulator_beside_it() {
+    let root = std::env::temp_dir().join(format!("sweepersim-package-{}", std::process::id()));
+    for (folder, file) in [
+        ("worker", "unicorn.dll"),
+        ("worker", "libunicorn.so.2"),
+        ("Frameworks", "libunicorn.2.dylib"),
+    ] {
+        let folder = root.join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(file), "").unwrap();
+    }
+    let bundle = root.join("MacOS");
+    std::fs::create_dir(&bundle).unwrap();
+    let inside = if cfg!(target_os = "macos") {
+        &bundle
+    } else {
+        &root
+    };
+    let (library, shims) = build::packed_emulator(&inside.join("worker-program")).unwrap();
+    assert!(library.is_file() && library.starts_with(&shims));
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(build::packed_emulator(Path::new("/nonexistent/worker-program")).is_none());
+}

@@ -64,6 +64,7 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     --no-stand-in            the MCU alone: nothing asks it for its version or drives it;
                              its link carries only what --send puts there
     --unicorn-library FILE --shim-dir DIR          this host's ARM emulator
+                             (default: the one of the package)
     --unicorn-worker FILE    the process that runs it (default: beside sweepersim)
     --magnetic-field-ut X,Y,Z  override the scene field in microtesla (+Z up)
     --chip-id-file FILE      emulated S50: the 16 bytes of your own chip's ID, in place

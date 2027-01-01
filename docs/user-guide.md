@@ -75,7 +75,7 @@ A first run, with `LIBRARY` and `SCENE` as above (`libminimal_universal` and `de
 sweepersim run --scene SCENE --processor all=library:LIBRARY --for 20s --press-start-at 200ms --pace max > run.ndjson
 ```
 
-Emulated Linux also needs `--unicorn-library` and `--shim-dir`, which a package holds as `libunicorn.2.dylib` in `Contents/Frameworks` (macOS), `worker\unicorn.dll` in `worker` (Windows) and `libunicorn.so.2` in `/app/lib/sweepersim/worker` or `usr/lib/sweepersim/worker` (Linux). The K10+'s emulated processor needs neither: its worker finds its libraries in the package.
+Emulated Linux needs nothing more from a package, which holds its emulator. A build of your own is told where it is: `--unicorn-library` and `--shim-dir`, for the K10+ `--shim-dir` alone.
 
 ## First run
 

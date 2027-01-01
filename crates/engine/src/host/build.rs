@@ -205,18 +205,21 @@ impl EngineHost {
                     )
                 }
             }
-            let (Some(unicorn), Some(shim)) =
-                (&self.settings.unicorn_library, &self.settings.shim_dir)
-            else {
-                return invalid(Message::WorkerNoEmulator.text());
-            };
             let worker = match crate::processor::allwinner_r16::locate(
                 self.settings.unicorn_worker.as_deref(),
             ) {
                 Ok(worker) => worker,
                 Err(error) => return invalid(error.to_string()),
             };
-            (unicorn.clone(), shim.clone(), Some(worker))
+            let packed = packed_emulator(&worker);
+            let (packed_library, packed_shims) = packed.unzip();
+            let (Some(unicorn), Some(shim)) = (
+                self.settings.unicorn_library.clone().or(packed_library),
+                self.settings.shim_dir.clone().or(packed_shims),
+            ) else {
+                return invalid(Message::WorkerNoEmulator.text());
+            };
+            (unicorn, shim, Some(worker))
         };
         if let Some(file) = &config.board.chip_id_file {
             existing(file, "chip ID file")?;
@@ -533,4 +536,21 @@ fn images(asked: Asked, robot: Arc<Robot>, settings: &HostSettings) -> SessionRe
         capabilities,
         start,
     })
+}
+
+/// The ARM emulator a package holds for the worker at `worker`, and the folder
+/// of its shims: beside it, in `worker` or in the app bundle's `Frameworks`.
+pub(super) fn packed_emulator(worker: &Path) -> Option<(PathBuf, PathBuf)> {
+    let file = if cfg!(windows) {
+        "unicorn.dll"
+    } else if cfg!(target_os = "macos") {
+        "libunicorn.2.dylib"
+    } else {
+        "libunicorn.so.2"
+    };
+    [".", "worker", "../Frameworks"]
+        .map(|folder| worker.with_file_name(folder))
+        .into_iter()
+        .map(|folder| (folder.join(file), folder))
+        .find(|(library, _)| library.is_file())
 }
