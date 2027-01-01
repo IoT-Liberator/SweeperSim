@@ -141,9 +141,9 @@ Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS
 1. **Scene:** a scene that comes with the app, such as House or Bathroom, or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
-   - A robot with one processor (the K10+'s RK3308): a firmware library, or **Emulated, from a flash image**. It has no MCU file. With the flash image comes **CPU engine**:
+   - A robot with one processor (the K10+'s RK3308): a firmware library, or **From a flash image**. It has no MCU file. With the flash image comes **CPU engine**:
      - **Automatic**, the default: virtualised where the computer can, else emulated.
-     - **Virtualised**: on the computer's own cores, on a Mac with Apple silicon. Elsewhere it is not listed, and the screen says why.
+     - **Virtualised**: on the computer's own cores, for example on a Mac with Apple silicon. Where the computer cannot, it is not listed, and the screen says why.
      - **Emulated**: on any computer, several times slower than real time ([how slow](known-limits.md#switchbot-k10)). One image and one seed give one run.
 
      The choice is kept for each robot and saved with **Save paths**. While the run goes, the status bar says **Linux CPU, emulated** or **Linux CPU, virtualised**.
