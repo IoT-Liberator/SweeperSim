@@ -43,8 +43,11 @@ const BUSY_THREADS: usize = 4;
 
 /// What a worker that may stay awake spins on a machine with `cores`: with
 /// fewer than the busy threads, spinning would take a core from one of them.
+/// Nothing on macOS, which wakes a thread within microseconds: staying awake
+/// made an S50's cleaning no faster on an M2 Max and cost 9 % more processor
+/// time. On a Linux laptop of 2014 it was 14 % faster. Windows is not measured.
 fn awake_bound(cores: usize) -> Duration {
-    if cores >= BUSY_THREADS {
+    if cores >= BUSY_THREADS && !cfg!(target_os = "macos") {
         AWAKE
     } else {
         Duration::ZERO
@@ -1251,8 +1254,13 @@ mod tests {
 
     #[test]
     fn only_a_machine_with_a_core_for_each_busy_thread_stays_awake() {
-        assert_eq!(awake_bound(BUSY_THREADS), AWAKE);
-        assert_eq!(awake_bound(64), AWAKE);
+        let bound = if cfg!(target_os = "macos") {
+            Duration::ZERO
+        } else {
+            AWAKE
+        };
+        assert_eq!(awake_bound(BUSY_THREADS), bound);
+        assert_eq!(awake_bound(64), bound);
         assert_eq!(awake_bound(BUSY_THREADS - 1), Duration::ZERO);
     }
 
