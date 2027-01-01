@@ -201,6 +201,14 @@ impl Mcu {
         self.native = Some(NativeEmu { cpu, mem });
     }
 
+    /// What the CPU does with rounds of a loop that change nothing. Call after
+    /// `rustcpu_init`; `CORTEXSIM_STILL`, where it is set, wins.
+    pub fn rustcpu_still(&mut self, rounds: crate::cpu::StillRounds) {
+        if std::env::var_os("CORTEXSIM_STILL").is_none() {
+            self.native.as_mut().expect(NO_BACKEND).cpu.still = rounds;
+        }
+    }
+
     /// Load firmware bytes at a guest physical address (bypasses flash
     /// protection, like a debugger memory write at load time).
     pub fn rustcpu_load(&mut self, data: &[u8], base: u32) {

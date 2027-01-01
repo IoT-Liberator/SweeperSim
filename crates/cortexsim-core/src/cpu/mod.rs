@@ -10,6 +10,7 @@ pub(crate) mod thumb;
 mod v6m;
 pub(crate) mod fpu;
 pub(crate) mod dsp;
+mod still;
 #[cfg(test)]
 mod smoke;
 #[cfg(test)]
@@ -24,9 +25,12 @@ mod optimized_execution_tests;
 mod census;
 #[cfg(test)]
 mod diffuzz;
+#[cfg(test)]
+mod still_tests;
 
 pub use regs::Regs;
 pub use mem::{FlatMemory, Memory};
+pub use still::StillRounds;
 use crate::system::WasmSystem;
 
 /// EXC_RETURN values we support (thread mode). F1 (return to handler) is
@@ -107,6 +111,14 @@ pub struct Cpu {
     /// Debug: when Some, every exception entry (irq, return pc, sp) and
     /// return (-1000 - irq, pc, sp) is appended (bounded by the caller).
     pub exc_log: Option<Vec<(i32, u32, u32)>>,
+    /// Rounds of a loop that change nothing: see [`StillRounds`].
+    pub still: StillRounds,
+    /// Rounds `Skip` left out, or `Check` verified, and their instructions.
+    /// Diagnostic only.
+    pub still_rounds: u64,
+    pub still_instructions: u64,
+    /// Stretches `Check` has verified: it compares RAM for some of them.
+    still_stretches: u64,
 }
 
 /// Effective privilege for MPU checks: handlers always run privileged;
@@ -144,6 +156,10 @@ impl Cpu {
             event: false,
             wfe_sleep: false,
             exc_log: None,
+            still: StillRounds::from_env(),
+            still_rounds: 0,
+            still_instructions: 0,
+            still_stretches: 0,
         }
     }
     pub fn reset(&mut self, sys: &WasmSystem, sp: u32, pc: u32) {
@@ -249,6 +265,7 @@ impl Cpu {
     /// handler from the vector table (VTOR), enters handler mode on MSP and
     /// sets EXC_RETURN in LR. Nesting works the same way from handler mode.
     pub fn take_exception(&mut self, sys: &WasmSystem, mem: &mut FlatMemory, irq: i32) {
+        mem.touch();
         let vector = (16 + irq) as u32;
         if let Some(l) = self.exc_log.as_mut() {
             l.push((irq, self.regs.r[15], self.regs.r[13]));
@@ -372,6 +389,7 @@ impl Cpu {
         exc: u32,
         pc: u32,
     ) -> bool {
+        mem.touch();
         let base = exc | 0x10;
         let extended = exc & 0x10 == 0;
         let ok_base = base == EXC_RETURN_HANDLER || base == EXC_RETURN_MSP || base == EXC_RETURN_PSP;
@@ -526,6 +544,8 @@ impl Cpu {
             return self.run_v6m(sys, mem, budget);
         }
         let mut done = 0;
+        let still = self.still != StillRounds::Off;
+        let mut rounds = still::Rounds::default();
         while done < budget {
             if self.fault.is_some() {
                 break;
@@ -666,7 +686,15 @@ impl Cpu {
                     sys.nvic_drop_hint();
                 }
             }
+            // A jump always ends a dispatch, so a backward one is seen as
+            // a target not above the dispatch's own address. The exception is
+            // a fused `cmp; beq .`, whose target is above the `cmp`: missed on
+            // that dispatch, which costs speed only.
+            if still && ((self.regs.r[15] & !1) <= pc || rounds.verifying()) {
+                rounds.visit(self, sys, mem, &mut done, budget);
+            }
         }
+        rounds.finish(self);
         // Final sub-batch progress for however this slice ended (budget,
         // sleep, fault) — process_batch zeroes it as it folds `done` into
         // the instruction count.

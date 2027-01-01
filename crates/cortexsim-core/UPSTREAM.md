@@ -35,6 +35,12 @@ it. `cpu/fpu.rs` is written so that it compiles without warnings, with the
 same results. `NOTICE` begins with a note of SweeperSim's on the folders it
 names.
 
+`cpu/still.rs`, its tests and its hooks in `cpu/` (rounds of a loop that change
+nothing are skipped) are taken from CortexSim's branch `families-apart`,
+revision 9aaae87, ahead of the copy; `rustcpu_still` in `native.rs` sets them.
+`CORTEXSIM_STILL=off|check|skip` overrides what SweeperSim asks for; `check`
+executes the rounds and stops the program if one was not as proven.
+
 ## CortexSim's environment variables
 
 `S50_IWDG_DIAG`, `S50_STM32_FIXTURES`, `S50_CENSUS_DIR` and `FUZZ_CASES` (with

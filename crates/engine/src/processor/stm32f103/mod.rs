@@ -18,7 +18,7 @@ use crate::{
     library_runner::register_library::{PeripheralBus, RegisterLibrary},
     tick,
 };
-use cortexsim_core::{peripherals::rtc::BackupDomain, system::VmEvent, Mcu};
+use cortexsim_core::{cpu::StillRounds, peripherals::rtc::BackupDomain, system::VmEvent, Mcu};
 use std::borrow::Cow;
 
 pub(crate) const FLASH: u32 = 0x0800_0000;
@@ -103,7 +103,11 @@ impl F103 {
         if !flash.is_empty() {
             let word = |at: usize| u32::from_le_bytes(flash[at..at + 4].try_into().unwrap());
             mcu.rustcpu_init(word(0), word(4), FLASH_SIZE, 1024 * self.ram_kib);
-            mcu.rustcpu_load(flash, FLASH); // boot alias shares the main array
+            // The boot alias shares the main array.
+            mcu.rustcpu_load(flash, FLASH);
+            // Firmware that waits goes round a loop that changes nothing, in an
+            // S50 nine instructions of ten. The run is the same without them.
+            mcu.rustcpu_still(StillRounds::Skip);
         }
         mcu.set_dbg_idcode(0x1001_6414); // synthetic F103 high-density (256 KiB)
         self.power_circuits();
