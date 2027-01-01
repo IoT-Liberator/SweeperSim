@@ -65,10 +65,16 @@ pub struct FlatMemory {
     pub boot_alias: bool,
     /// Base of a second read window onto the flash (RTL8762C).
     pub flash_mirror: Option<u32>,
-    /// Set by everything that keeps a round of a loop from being still:
-    /// any store, a load outside flash and RAM, and any change to CPU state
-    /// beyond r0-r15 and xPSR. A new such path must set it.
+    /// Set by everything that keeps a round of a loop from being still: any
+    /// store, any peripheral access (loads too, the F103 signature and option
+    /// bytes among them), an unmapped access, and any change to CPU state
+    /// beyond r0-r15 and xPSR. A new such path must set it. Loads from flash,
+    /// RAM, extra regions, the boot alias, the flash mirror and the SRAM
+    /// bit-band alias leave it clear: they read memory and do nothing else.
     pub(crate) touched: Cell<bool>,
+    /// A test's wrong proof: the still-round rule reads no mark.
+    #[cfg(test)]
+    pub(super) blind: Cell<bool>,
     /// The system this memory belongs to: peripheral windows, the MPU and
     /// watchpoints are reached through it.
     pub(crate) sys: Rc<WasmSystem>,
@@ -88,6 +94,8 @@ impl FlatMemory {
             boot_alias: false,
             flash_mirror: None,
             touched: Cell::new(false),
+            #[cfg(test)]
+            blind: Cell::new(false),
             sys,
         }
     }
@@ -95,6 +103,16 @@ impl FlatMemory {
     #[inline(always)]
     pub(super) fn touch(&self) {
         self.touched.set(true);
+    }
+
+    /// The mark as the still-round rule reads it.
+    #[inline(always)]
+    pub(super) fn marked(&self) -> bool {
+        #[cfg(test)]
+        if self.blind.get() {
+            return false;
+        }
+        self.touched.get()
     }
 
     pub(super) fn in_flash(&self, addr: u32) -> bool {

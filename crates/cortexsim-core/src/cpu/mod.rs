@@ -117,6 +117,8 @@ pub struct Cpu {
     /// Diagnostic only.
     pub still_rounds: u64,
     pub still_instructions: u64,
+    /// Stretches `Check` has verified: it compares RAM for some of them.
+    still_stretches: u64,
 }
 
 /// Effective privilege for MPU checks: handlers always run privileged;
@@ -157,6 +159,7 @@ impl Cpu {
             still: StillRounds::from_env(),
             still_rounds: 0,
             still_instructions: 0,
+            still_stretches: 0,
         }
     }
     pub fn reset(&mut self, sys: &WasmSystem, sp: u32, pc: u32) {
@@ -683,7 +686,10 @@ impl Cpu {
                     sys.nvic_drop_hint();
                 }
             }
-            // A jump always ends a dispatch, so this sees every backward one.
+            // A jump always ends a dispatch, so a backward one is seen as
+            // a target not above the dispatch's own address. The exception is
+            // a fused `cmp; beq .`, whose target is above the `cmp`: missed on
+            // that dispatch, which costs speed only.
             if still && ((self.regs.r[15] & !1) <= pc || rounds.verifying()) {
                 rounds.visit(self, sys, mem, &mut done, budget);
             }
