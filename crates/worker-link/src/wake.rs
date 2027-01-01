@@ -11,7 +11,8 @@
 //!   `os_sync_wake_by_address_all` with their `SHARED` flags (macOS 14.4+).
 //!   The kernel compares the word itself; there is no object to create or
 //!   clean up and nothing a dead process can leave locked. A dead peer is
-//!   noticed only by the caller's own liveness check between timeouts.
+//!   noticed only by the caller's own liveness check between timeouts. On
+//!   Linux the same with a shared `futex`.
 //! - [`Channel::Pipe`]: one inherited pipe per direction; a wake-up is one
 //!   byte, a parked side sleeps in `poll`. End of file says the peer is gone.
 //!   On Windows the endpoints use paired auto-reset events instead.
@@ -237,7 +238,62 @@ mod address {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod address {
+    //! `futex`, without the private flag, as the word is shared by processes.
+
+    use std::ffi::{c_int, c_long};
+    use std::ptr;
+    use std::sync::atomic::AtomicU32;
+    use std::time::Duration;
+
+    pub const NAME: &str = "futex (shared)";
+    #[cfg(target_arch = "x86_64")]
+    const SYS_FUTEX: c_long = 202;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_FUTEX: c_long = 98;
+    const FUTEX_WAIT: c_int = 0;
+    const FUTEX_WAKE: c_int = 1;
+
+    #[repr(C)]
+    struct Timespec {
+        seconds: i64,
+        nanoseconds: i64,
+    }
+
+    unsafe extern "C" {
+        fn syscall(number: c_long, ...) -> c_long;
+    }
+
+    pub fn park(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
+        let limit = timeout.map(|limit| Timespec {
+            seconds: i64::try_from(limit.as_secs()).unwrap_or(i64::MAX),
+            nanoseconds: i64::from(limit.subsec_nanos()),
+        });
+        let limit = limit.as_ref().map_or(ptr::null(), ptr::from_ref);
+        // EAGAIN, EINTR and ETIMEDOUT all mean "look at the word again"; the
+        // caller does, and keeps its own deadline.
+        // SAFETY: a live, aligned 4-byte word, and a time that is live for
+        // the call, or none.
+        unsafe { syscall(SYS_FUTEX, word.as_ptr(), FUTEX_WAIT, expected, limit) };
+    }
+
+    pub fn wake_all(word: &AtomicU32) {
+        // SAFETY: the address of a live 4-byte word; it is only a key to wake on.
+        unsafe { syscall(SYS_FUTEX, word.as_ptr(), FUTEX_WAKE, c_int::MAX) };
+    }
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+)))]
 mod address {
     use std::sync::atomic::{AtomicU32, Ordering::Acquire};
     use std::time::{Duration, Instant};
