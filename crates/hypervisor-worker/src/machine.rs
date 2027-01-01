@@ -146,6 +146,8 @@ impl<V: Vcpu> Machine<V> {
         let devices = Devices {
             map,
             ram: (host, len),
+            written: cpu.written(),
+            ranges: Vec::new(),
             uart: Pl011::default(),
             gic: Gic::default(),
             extra: None,

@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::Arc;
-use sweepersim_cpu::Bus;
+use sweepersim_cpu::{Bus, GuestRam};
 use sweepersim_hypervisor_worker::linux;
 use sweepersim_hypervisor_worker::machine::{Machine, Stats, Stop, RAM_BASE};
 use sweepersim_unicorn_a64::{Engine, Settings, Unicorn};
@@ -19,6 +19,7 @@ const BARE: &[u8] = include_bytes!("guests/bare.bin");
 const RK3308: &[u8] = include_bytes!("guests/rk3308.bin");
 const PAGES: &[u8] = include_bytes!("guests/pages.bin");
 const POLL: &[u8] = include_bytes!("guests/poll.bin");
+const DMA: &[u8] = include_bytes!("guests/dma.bin");
 
 const RESULTS: u64 = RAM_BASE + 0x1_0000;
 const TESTDEV: u64 = 0x0a00_0000;
@@ -169,6 +170,67 @@ fn an_invalidation_by_address_takes_that_guest_page_alone() {
     assert_eq!(machine.run_until(hz).unwrap(), Stop::PowerOff);
     // Read and call; kept, the next page being another; gone, and the code too.
     assert_eq!(results(&mut machine), [1, 1, 1, 2, 2]);
+}
+
+/// Where the dma guest's function lies.
+const FUNCTION: u64 = RAM_BASE + 0x1000;
+
+/// `movz x0, #value; ret`.
+fn returns(value: u64) -> [u8; 8] {
+    (0xd280_0000 | value << 5 | 0xd65f_03c0 << 32).to_le_bytes()
+}
+
+/// A bus master that, `after` ticks from being asked, copies a function
+/// returning 2 over the one the guest has run.
+struct Copier {
+    after: u64,
+    due: Option<u64>,
+    now: u64,
+}
+
+impl Bus for Copier {
+    fn read(&mut self, _address: u64, _size: u8, _now: u64) -> Option<u64> {
+        None
+    }
+
+    fn write(&mut self, address: u64, _size: u8, _value: u64, now: u64) -> bool {
+        (self.due, self.now) = (Some(now + self.after), now);
+        address == TESTDEV + 4
+    }
+
+    fn advance(&mut self, now: u64) {
+        self.now = now;
+    }
+
+    fn next_event(&self) -> Option<u64> {
+        self.due.filter(|&at| at > self.now)
+    }
+
+    fn transfer(&mut self, ram: &mut GuestRam) {
+        if self.due.is_some_and(|at| at <= self.now) {
+            self.due = None;
+            assert!(ram.write(FUNCTION, &returns(2)));
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs the AArch64 Unicorn"]
+fn code_that_a_bus_master_overwrites_is_not_run_again() {
+    // At once, while the guest's store is served; and later, between two looks.
+    for after in [0, 24_000] {
+        let mut machine = boot(Settings::default(), DMA, 0);
+        machine.load(FUNCTION, &returns(1)).unwrap();
+        machine.attach(Box::new(Copier {
+            after,
+            due: None,
+            now: 0,
+        }));
+        let hz = machine.hz();
+        let stop = machine.run_until(hz / 100).unwrap();
+        assert_eq!(stop, Stop::PowerOff, "copied after {after} ticks");
+        assert_eq!(results(&mut machine), [1, 2]);
+    }
 }
 
 /// The pin of the poll guest rises between two turns of its second thread.

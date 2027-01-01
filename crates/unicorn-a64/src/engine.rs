@@ -7,6 +7,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use sweepersim_cpu::vcpu::{Access, Exit, Kick, Mmio, Reg, Serve, Vcpu};
+use sweepersim_cpu::Written;
 use sweepersim_error::Error;
 
 /// The RK3308's counter.
@@ -79,6 +80,9 @@ struct Context {
     serve: Option<*mut Serve<'static>>,
     error: Option<Error>,
     ram_end: u64,
+    /// What bus masters have written into RAM past the emulator, whose
+    /// translations of it are stale.
+    written: Written,
     /// The guest made an HVC or SMC.
     called: bool,
     /// The access after which `serve` asked for the CPU back.
@@ -90,6 +94,20 @@ const UDEF: u32 = 1;
 const HVC: u32 = 11;
 const SMC: u32 = 13;
 const PC: c_int = 32;
+
+/// Retire the translated code of what bus masters have written. The guest must
+/// not be given another block before this.
+///
+/// # Safety
+/// `c` is the context of the engine whose handle `uc` is.
+unsafe fn retire(uc: Uc, c: *mut Context) {
+    // SAFETY: the caller's promise.
+    unsafe {
+        for range in (*c).written.take() {
+            ((&(*c).unicorn).a64_written)(uc, range.start, range.end - range.start);
+        }
+    }
+}
 
 /// # Safety
 /// `user` is the engine's `Context` and `uc` its handle, inside a run.
@@ -118,6 +136,7 @@ unsafe fn access(uc: Uc, user: *mut c_void, address: u64, size: u32, access: Acc
                 (0, false)
             }
         };
+        retire(uc, c);
         if !go_on {
             // `uc_emu_stop` would leave before this instruction completes, and
             // the access would be made twice: the block's end is where the run
@@ -217,6 +236,7 @@ impl Engine {
             serve: None,
             error: None,
             ram_end: 0,
+            written: Written::default(),
             called: false,
             asked_back: None,
         }));
@@ -335,6 +355,7 @@ impl Engine {
             (*clock).left = i64::MAX;
             (self.unicorn.a64_cut)(clock.cast(), limit);
             (self.unicorn.a64_irq)(self.uc, c_int::from(self.irq));
+            retire(self.uc, c);
             (*c).called = false;
             (*c).asked_back = None;
             let code = (self.unicorn.a64_run)((*c).shim);
@@ -378,6 +399,11 @@ impl Vcpu for Engine {
         let mapped = unsafe { (self.unicorn.uc_mem_map_ptr)(self.uc, guest, len, 7, host.cast()) };
         self.check("RAM", mapped)?;
         self.map_devices(guest, len as u64)
+    }
+
+    fn written(&self) -> Option<Written> {
+        // SAFETY: the engine's context.
+        Some(unsafe { (*self.context).written.clone() })
     }
 
     fn reg(&self, reg: Reg) -> Result<u64, Error> {

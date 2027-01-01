@@ -1,15 +1,19 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 // The AArch64 side of `crates/unicorn-a64`, against the private ABI of the
 // pinned Unicorn 2.1.4: registers, the IRQ input, exception entry, a generic
-// timer whose counter is the number of instructions executed, and the two
-// rules that let that counter pass a guest's waiting.
+// timer whose counter is the number of instructions executed, the rule that
+// lets that counter pass a guest's waiting, and the retiring of code that a
+// device has overwritten.
 #include "qemu/typedefs.h"
 #include "unicorn/unicorn.h"
 #include "sysemu/cpus.h"
+#include "sysemu/tcg.h"
 #include "cpu.h"
 #include "kvm-consts.h"
 #include "internals.h"
 #include "uc_priv.h"
+#include "exec/memory.h"
+#include "exec/ram_addr.h"
 #include <stdlib.h>
 
 #ifdef _MSC_VER
@@ -306,3 +310,16 @@ A64_API void a64_exception(uc_engine *uc, int number) {
 }
 
 A64_API int a64_halted(uc_engine *uc) { return uc->cpu->halted; }
+
+/*
+ * A device that writes guest RAM from the host, as a DMA controller does, goes
+ * past the softmmu that retires translated code. Retire the translations of the
+ * physical range it wrote.
+ */
+A64_API void a64_written(uc_engine *uc, uint64_t address, uint64_t size) {
+    MemoryRegion *mr = uc->memory_mapping(uc, address);
+    if (mr && size) {
+        ram_addr_t start = memory_region_get_ram_addr(mr) + (address - mr->addr);
+        tb_invalidate_phys_range(uc, start, start + size);
+    }
+}

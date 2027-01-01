@@ -75,6 +75,7 @@ functions! {
     shim: a64_irq: unsafe extern "C" fn(Uc, c_int),
     shim: a64_exception: unsafe extern "C" fn(Uc, c_int),
     shim: a64_halted: unsafe extern "C" fn(Uc) -> c_int,
+    shim: a64_written: unsafe extern "C" fn(Uc, u64, u64),
 }
 
 fn missing(directory: &Path, why: libloading::Error) -> Error {

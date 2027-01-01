@@ -20,6 +20,7 @@ SOURCES = {
     "bare": HYPERVISOR / "guest/bare.S",
     "rk3308": HYPERVISOR / "rk3308_guest.S",
     "pages": HERE / "pages.S",
+    "dma": HERE / "dma.S",
     "poll": HERE / "poll.S",
 }
 

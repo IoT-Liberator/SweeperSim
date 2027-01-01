@@ -9,6 +9,8 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use sweepersim_error::Error;
 
+use crate::Written;
+
 /// Registers a loader and a machine need. `X(n)` is Xn on AArch64 and Rn
 /// (of the current mode) on AArch32.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +95,12 @@ pub trait Vcpu {
     /// [`Vcpu::run`] must not report it again. A due timer it does not know
     /// of ends the next `run` at once.
     fn mask_timer(&mut self, _masked: bool) {}
+
+    /// Where to note what bus masters write into the guest's memory, for a CPU
+    /// that keeps translated code of it. `None`: its hardware sees to that.
+    fn written(&self) -> Option<Written> {
+        None
+    }
 
     /// The level of the CPU's IRQ input.
     fn set_irq(&mut self, level: bool) -> Result<(), Error>;
