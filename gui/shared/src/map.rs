@@ -158,7 +158,8 @@ impl Said {
             parts.push(unreadable(&self.why));
         }
         if let Some(time) = self.time {
-            parts.push(format!("T+ {}", units::clock(time)));
+            // One word, which no card breaks.
+            parts.push(format!("T+\u{a0}{}", units::clock(time)));
         }
         parts.join(" · ")
     }
@@ -342,6 +343,19 @@ fn unreadable(why: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_of_the_map_does_not_break_over_two_lines() {
+        let map = Said {
+            told: true,
+            status: Some(0),
+            width: 1,
+            height: 1,
+            time: Some(60.),
+            ..Said::default()
+        };
+        assert!(map.line().ends_with("T+\u{a0}01:00.000"), "{}", map.line());
+    }
 
     #[test]
     fn a_map_without_a_pose_is_not_waited_for() {

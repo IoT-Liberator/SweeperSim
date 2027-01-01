@@ -167,7 +167,10 @@ mod tests {
         });
         assert_eq!(said["alignment"], s::map_poses_wanted(2, 5));
         assert!(
-            said["line"].as_str().unwrap().ends_with("T+ 00:01.000"),
+            said["line"]
+                .as_str()
+                .unwrap()
+                .ends_with("T+\u{a0}00:01.000"),
             "{said}"
         );
         assert!(said["state"].is_null());
