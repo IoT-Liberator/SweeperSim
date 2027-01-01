@@ -661,7 +661,7 @@ title = "CPU engine"
 automatic = "Automatic"
 virtualised = "Virtualised"
 emulated = "Emulated"
-help = "Emulated runs on any computer, is several times slower than real time and repeats exactly. Virtualised is faster and needs a Mac with Apple silicon."
+help = "Emulated runs on any computer, is several times slower than real time and repeats exactly. Virtualised is faster and needs a Mac with Apple silicon or ARM64 Linux with KVM."
 not_virtualised = "Virtualised is not offered: this computer cannot run the processor on its own cores."
 
 [settings.paths]
