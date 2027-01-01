@@ -22,7 +22,7 @@
 //! be left out: the guest then boots from the chip's boot partition. Ports 0 to
 //! 4 are the chip's UARTs, and the points are the chip's pins and the parts'.
 
-pub use worker::serve_over;
+pub use worker::{serve_over, Cpu};
 
 /// Serve the host on this computer's hypervisor.
 #[cfg(any(
@@ -32,7 +32,12 @@ pub use worker::serve_over;
 pub fn serve(
     args: &sweepersim_worker_link::endpoint::WorkerArgs,
 ) -> Result<(), sweepersim_worker_link::IpcError> {
-    serve_over(args, crate::Native::new, "")
+    let cpu = Cpu {
+        make: crate::Native::new,
+        kernel_arguments: "",
+        awaited: false,
+    };
+    serve_over(args, cpu)
 }
 
 mod worker {
@@ -441,20 +446,37 @@ mod worker {
         Ok((boot.kernel.into_owned(), boot.tree.to_vec()))
     }
 
+    /// What the guests of a worker run on.
+    pub struct Cpu<F> {
+        /// Makes the CPU of a guest.
+        pub make: F,
+        /// Added to the command line of a kernel the worker loads.
+        pub kernel_arguments: &'static str,
+        /// The CPU is what a run waits for, as an emulated one is: the worker
+        /// does not sleep between the slices of one.
+        pub awaited: bool,
+    }
+
     /// Serve the host until it sends `SHUTDOWN` or goes away, with each guest
-    /// on a CPU that `cpu` makes. `kernel_arguments` are added to the command
-    /// line of a kernel this worker loads.
+    /// on a CPU of `cpu`'s.
     pub fn serve_over<V: Vcpu + 'static>(
         args: &WorkerArgs,
-        cpu: impl Fn() -> Result<V, Error>,
-        kernel_arguments: &str,
+        cpu: Cpu<impl Fn() -> Result<V, Error>>,
     ) -> Result<(), IpcError> {
+        let Cpu {
+            make,
+            kernel_arguments,
+            awaited,
+        } = cpu;
         let mut worker = Worker::attach(args, caps::BOARD, accept)?;
+        if awaited {
+            worker.stay_awake();
+        }
         sweepersim_worker_link::serve::serve(&mut worker, |worker, text| {
             let mut guest = if worker.profile().id == PROFILE_RK3308 {
-                open_rk3308(cpu()?, worker, text, kernel_arguments)?
+                open_rk3308(make()?, worker, text, kernel_arguments)?
             } else {
-                open(cpu()?, worker, text)?
+                open(make()?, worker, text)?
             };
             let status = guest.status()?;
             Ok((guest, status))
