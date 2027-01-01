@@ -14,9 +14,11 @@ pub fn metres(m: f64) -> String {
 }
 /// An angle, within half a turn either way.
 pub fn degrees(radians: f64) -> String {
-    let turned = radians * 180. / PI;
-    let within = turned - 360. * ((turned - 180.) / 360.).ceil();
-    fixed(within, 1)
+    fixed(half_turn(radians * 180. / PI), 1)
+}
+/// An angle of `turned` degrees, within half a turn either way.
+pub(crate) fn half_turn(turned: f64) -> f64 {
+    turned - 360. * ((turned - 180.) / 360.).ceil()
 }
 /// A run's time as minutes, seconds and milliseconds.
 pub fn clock(seconds: f64) -> String {

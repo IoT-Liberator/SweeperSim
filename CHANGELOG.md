@@ -48,6 +48,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ### Fixed
 
+- **Physics:** the castor's graph shows its direction within ±180°, not every turn it has made.
 - **Windows:** on the MCU Focus screen the sentence under the registers wraps instead of being cut off.
 - **Pause pressed while a run is starting is no longer lost:** the run is paused once it has started, and a second press takes it back.
 - **A paused run no longer says "no signal"** in place of its speed at the top of the window.

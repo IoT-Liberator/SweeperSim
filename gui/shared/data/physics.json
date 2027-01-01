@@ -28,7 +28,7 @@
       {"value": "slip_l", "name": "left"},
       {"value": "slip_r", "name": "right"}]},
     {"title": "castor", "unit": "°", "lines": [
-      {"value": "swivel", "scale": 57.29577951308232, "requires": 32}]},
+      {"value": "swivel", "scale": 57.29577951308232, "direction": true, "requires": 32}]},
     {"title": "bumper", "unit": "mm", "lines": [
       {"value": "bumper", "scale": -1000}]}
   ]
