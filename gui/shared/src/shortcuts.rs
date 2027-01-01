@@ -291,6 +291,27 @@ mod tests {
         }
     }
 
+    /// A mark nobody fills would be read by the user, as in a tooltip.
+    #[test]
+    fn every_mark_of_the_windows_markup_is_filled() {
+        let filled = sources("WinUI3/src", "rs");
+        let markup = sources("WinUI3/src", "xaml");
+        let mark = |text: &&str| {
+            text.starts_with(|c: char| c.is_ascii_uppercase())
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_.".contains(c))
+        };
+        for mark in markup.split('%').filter(mark) {
+            let name = mark.split('.').next().unwrap();
+            assert!(
+                filled.contains(&format!("(\"{name}\", Command::"))
+                    || filled.contains(&format!("%{mark}%")),
+                "WinUI: %{mark}%"
+            );
+        }
+    }
+
     #[test]
     fn labels_and_accelerators_name_the_keys() {
         assert_eq!(Command::Inspector.label(), "Ctrl+Shift+I");

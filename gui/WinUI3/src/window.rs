@@ -128,6 +128,10 @@ pub(crate) fn filled(markup: String) -> String {
         .replace("<!-- STEPS -->", &items(choices::step_labels()))
         .replace("<!-- PLOT_SPANS -->", &items(physics::span_labels()));
     for (name, command) in [
+        ("SIMULATION", Command::Simulation),
+        ("MCU_FOCUS", Command::McuFocus),
+        ("MODEL_3D", Command::Model),
+        ("PHYSICS", Command::Physics),
         ("OPEN", Command::OpenScene),
         ("SETTINGS", Command::SessionSettings),
         ("STOP", Command::Stop),
