@@ -11,6 +11,7 @@ pub mod chosen;
 pub mod chunks;
 pub mod column;
 pub mod consoles;
+pub mod cpu_engine;
 pub mod drawing;
 mod electrical;
 mod engine_inputs;

@@ -40,6 +40,9 @@ pub struct Processor {
     pub core: Option<String>,
     pub linux: Option<bool>,
     pub images: Vec<Form>,
+    /// For a processor that can be emulated or virtualised: whether this
+    /// computer can virtualise it.
+    pub virtualisable: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -89,6 +92,7 @@ impl Robot {
                     console_input: i.console_input,
                 })
                 .collect(),
+            virtualisable: p.cpu.as_ref().map(|c| c.virtualize_refused.is_none()),
         });
         Self {
             processors: processors.collect(),

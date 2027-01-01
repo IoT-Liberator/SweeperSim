@@ -22,7 +22,7 @@ item = { args = { app = "str" }, text = "About {app}" }
 family = { args = { app = "str" }, text = "{app} is part of the IoT-Liberator family." }
 copyright = { text = "Copyright © 2026 Răzvan-Corneliu VILT", comment = "The name is not translated" }
 title = "About SweeperSim"
-license = "Licensed under the Apache License 2.0. The separate sweepersim-unicorn-worker process and its shims are GPL-2.0-only."
+license = "Licensed under the Apache License 2.0. The separate sweepersim-unicorn-worker and sweepersim-unicorn-a64-worker processes and their shims are GPL-2.0-only."
 family_short = "Part of the IoT-Liberator family"
 robots = "Robots"
 repository = "SweeperSim on GitHub"
@@ -152,6 +152,8 @@ scene = { args = { scene = "str", phase = "str" }, text = "{scene} · {phase}" }
 not_simulated = "Not simulated"
 no_scene = "No scene"
 mode_board = "Linux CPU + MCU"
+mode_emulated = "Linux CPU, emulated"
+mode_virtualised = "Linux CPU, virtualised"
 window = { args = { window = "str" }, text = "{window} · SweeperSim" }
 
 [status.sync]
@@ -652,6 +654,14 @@ scene_path = "Scene file"
 recording = "Recording"
 detail = "Telemetry detail"
 detail_standard = "Standard telemetry"
+
+[settings.cpu]
+title = "CPU engine"
+automatic = "Automatic"
+virtualised = "Virtualised"
+emulated = "Emulated"
+help = "Emulated runs on any computer, is several times slower than real time and repeats exactly. Virtualised is faster and needs a Mac with Apple silicon."
+not_virtualised = "Virtualised is not offered: this computer cannot run the processor on its own cores."
 
 [settings.paths]
 title = "Saved board paths"

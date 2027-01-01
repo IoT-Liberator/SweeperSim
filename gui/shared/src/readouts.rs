@@ -48,8 +48,21 @@ impl Session {
             s::phase_running()
         }
     }
+    /// Which engine runs, in a run whose processor could have been run either
+    /// way.
+    pub fn engine_name(&self) -> Option<String> {
+        self.emulated.map(|emulated| {
+            if emulated {
+                s::status_mode_emulated()
+            } else {
+                s::status_mode_virtualised()
+            }
+        })
+    }
     pub fn mode_name(&self) -> String {
-        if self.config.board() {
+        if let Some(engine) = self.engine_name() {
+            engine
+        } else if self.config.board() {
             s::status_mode_board()
         } else if self.config.bench() {
             s::bench_title()

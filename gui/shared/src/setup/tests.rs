@@ -470,3 +470,36 @@ fn the_choices_say_what_a_run_has_before_any_file_is_chosen() {
     assert!(setup.emulates_linux() && setup.parts().console_input);
     assert_eq!(setup.row_files()[1], [File::BootDirectory, File::Kernel]);
 }
+
+#[test]
+fn the_cpu_engine_is_chosen_by_what_the_catalog_says_of_the_processor() {
+    // No choice for a processor that cannot be run either way, nor before an
+    // image is chosen to run on one that can.
+    assert!(built_in().cpu().is_none());
+    let mut k10 = of("switchbot_k10_plus");
+    if k10.cpu().is_none() {
+        k10.change(Change::Processor(0, 1), none).unwrap();
+    }
+    let row = k10.cpu().expect("the K10+ runs its own image either way");
+    let can = row.refused.is_none();
+    let emulated = row.options.len() - 1;
+    k10.set_cpu(emulated);
+    assert_eq!(k10.cpu().unwrap().selected, emulated);
+    assert_eq!(applied(&k10).cpu, CpuEngine::Emulated);
+    // It stays with its robot, and no other robot takes it.
+    let s50 = ROBOTS.iter().position(|r| r.name == "roborock_s50");
+    let k10_line = ROBOTS.iter().position(|r| r.name == "switchbot_k10_plus");
+    k10.change(Change::Robot(s50.unwrap()), none).unwrap();
+    assert_eq!(applied(&k10).cpu, CpuEngine::Automatic);
+    k10.change(Change::Robot(k10_line.unwrap()), none).unwrap();
+    assert_eq!(applied(&k10).cpu, CpuEngine::Emulated);
+    // A saved "Virtualised" is not asked for where nothing virtualises.
+    let saved = Settings {
+        cpu: CpuEngine::Virtualised,
+        linux_image: "image".into(),
+        robot: "switchbot_k10_plus".into(),
+        ..Settings::default()
+    };
+    let wanted = CpuEngine::Virtualised.within(can);
+    assert_eq!(applied(&Setup::new(&saved).unwrap()).cpu, wanted);
+}

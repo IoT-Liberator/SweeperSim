@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robot last chosen in the settings and the files given to each robot's
 //! processors. The settings form starts from them; no run does.
+use crate::cpu_engine::CpuEngine;
 use crate::next_session::Settings;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -24,6 +25,8 @@ pub struct Files {
     /// One library for the whole robot or one for each processor, where the
     /// form was left with that choice made.
     pub(crate) one_library: Option<bool>,
+    /// How its processor was to be run.
+    pub(crate) cpu: CpuEngine,
 }
 
 /// An example that came with the app: the next version may keep it elsewhere,
@@ -53,6 +56,7 @@ impl Files {
             mcu: own(&cfg.mcu),
             nav: own(&cfg.nav),
             one_library: None,
+            cpu: cfg.cpu,
         }
     }
 
@@ -67,6 +71,7 @@ impl Files {
         (cfg.flash, cfg.boot, cfg.kernel) = (self.flash, self.boot, self.kernel);
         (cfg.linux_library, cfg.linux_image) = (self.linux_library, self.linux_image);
         (cfg.whole, cfg.mcu, cfg.nav) = (self.whole, self.mcu, self.nav);
+        cfg.cpu = self.cpu;
     }
 
     fn paths(&self) -> [&PathBuf; 7] {
@@ -99,6 +104,7 @@ fn untouched(cfg: &Settings) -> bool {
     let files = [&cfg.flash, &cfg.boot, &cfg.kernel, &cfg.linux_image];
     cfg.robot.is_empty()
         && !cfg.linux_library
+        && cfg.cpu == CpuEngine::default()
         && files.iter().all(|file| file.as_os_str().is_empty())
         && [&cfg.whole, &cfg.mcu, &cfg.nav]
             .iter()
@@ -122,6 +128,7 @@ impl Chosen {
             kept.mcu.clone_from(&files.mcu);
             kept.nav.clone_from(&files.nav);
             kept.one_library = files.one_library;
+            kept.cpu = files.cpu;
         }
         let files = Files::of(applied);
         for path in files.paths() {
