@@ -9,30 +9,40 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - Rugs are rigid and fixed to the floor: a robot cannot drag, fold or bunch one up, or pull it into its brush or mop roller, as real robots do with a light bath rug. The living room's has a ramp of 14 mm (an estimate) for the edge that yields on a real one; a square edge of its height holds a K10+'s castor.
 - The bathroom's sill is 7 mm high for now; the real one is to be measured again.
 - The drive motors have no driver current limit.
+- Tyres bear a little outward of their middles on the S50 and the K10+, by figures fitted to how far one real robot of each turns. Why they do is not measured.
 - Soft bodies have one contact per collider and load path, and no constant volume, fabric tension or beads. Stiff input or a teleport into a body has no stability guarantee.
 - The fan and brushes have no pressure or filter sensor, debris or tangling.
 
 ## Scanner
 
-- Range noise is two gaussian parts fitted on one K10+: on a wall its readings spread within a turn by about 1 mm at 1 m and 3 mm at 2.5 m, and at rest, from turn to turn, by 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m. The other scanners were not measured and use the same figures. It does not depend on the surface, the incidence or the light, and whether all bearings of a turn share their error was not measured.
-- Both real robots' gyros lag their wheels by more than their chips and programs explain, on the one robot of each that was measured. The descriptions give that lag (`sim:latency`); its cause is not known, and the accelerometer is not delayed: the S50's shows no such lag, and the K10+'s could not be told.
-- The inertial sensors' bias, drift and vibration are estimates, but for the size of the K10+'s vibration. Vibration is white, on the accelerometer only, the same whichever motor runs, and no sensor filters it. The S50's is 100 mg, which its original programs' gyro calibration needed in the simulator: some three times what a K10+ logged.
+- Range noise is two gaussian parts, measured on one K10+ (0.9 mm for each metre from ray to ray, 0.25 mm for each metre from turn to turn) and on one S50 standing (2.7 mm for each metre, and 0.5 mm from turn to turn). The S6 Pure has older figures taken from the K10+ and the Mijia G1 none. It does not depend on the surface, the incidence or the light.
+- Both real robots' gyros lag their wheels by more than their chips and programs explain, on the one robot of each that was measured. The descriptions give that lag (`sim:latency`: 25 ms S50, 40 ms K10+); its cause is not known, and the accelerometer is not delayed: the S50's shows no such lag, and the K10+'s could not be told.
+- The inertial sensors' bias and drift are estimates. So is the K10+'s vibration but for its size; the S50's was measured on one robot in one room.
+- Vibration is white noise. The real S50's is not: much of its power is above 18 Hz, and its gyro's z has a part below 3 Hz from the robot's own rocking.
+- The inertial chips' low-pass filters are taken to be of the first order. The S50's data sheet gives no order.
+- Firmware libraries read the motion without a chip's filter. The declared delay and the noise apply to them.
 - Only the K10+'s beam has a width, and only in the scan plane: how tall it is was not measured. The other scanners' beams are lines.
 - The receiver is not shadowed: a real triangulating scanner gets no echo beside a near thing whose far side its receiver cannot see.
 - Glass in a scene ([`<glass>`](scene-format.md#surface-xml)) is modelled from scans of one K10+ and one shower of two panes; every other scanner gets the same model with its own range. A pane is flat and the same all over: no frame, rail or drops of water of its own. Through it the real scanner reads the wall behind with about two thirds of the rays that meet a pane and gets no echo with a fifth; the simulated K10+, by a table of what it loses there, about 62 and 30 %. Its rays that the real one reads as something else (5 %) are lost instead, and no wall farther than a distance that the glass sets is read at all. Within a few degrees of head on the real scanner reads the wall behind more often than the simulated one: with 14 to 22 % of the rays at 0 to 2 degrees, where the simulated one reads only the pane, and 58 against about 35 % at 4 to 7 degrees. The table comes from one room, so another pane or another distance of the wall may behave otherwise, and it was measured through two panes: a single pane loses as much. No other scanner loses anything more at glass. The real mirror images are patches, the simulated ones thin.
 - Elsewhere in a scene, glass that is part of the walls is a wall to every scanner.
-- Black things lose rays only for the K10+, only where a scene names their [finish](scene-format.md#surface-xml), and by figures from one bin, one station and the legs and posts of one bathroom. The posts use the legs' figures. Each ray is lost by chance on its own, and the scanner's reported strength is not modelled. Only the Bathroom names finishes.
+- Black things lose rays only for the K10+, only where a scene names their [finish](scene-format.md#surface-xml), and by tables from one bin, one station and the legs and posts of one bathroom: the glossy finish is one pedal bin. The posts use the legs' figures. Each ray is lost by chance on its own, and the scanner's reported strength is not modelled. Only the Bathroom names finishes.
 - In a scene that is only a grid of cells, without a mesh, the beam of a tilted robot never meets the floor.
 
 ## Roborock S50
 
+Figures and their sources: [S50 physics](../robots/s50/physics.md).
+
 - The station's pad and spring places, pilot voltage, infrared beam sectors and timing are estimates, and the layout of the receivers is a hypothesis.
 - The station's infrared has no carrier, reflections or gain control.
+- The wall sensor reads nothing beyond 55 mm from the robot's edge: the weak readings a real one gives farther off are left out.
+- The wheels' suspension slides straight up; the real wheel swings on an arm.
 - The emulated Allwinner R16 has one core; the real one has four.
-- Its original programs run slower than the robot: on an Apple M2 Max 0.74 of real time over 4 minutes and 0.56 over 20, on a PC about 0.3 with Windows and 0.2 with Fedora in WSL. The worker that runs them takes about 1.2 GB of memory.
+- Its original programs run slower than the robot: on an Apple M2 Max 0.74 of real time over 4 minutes and 0.56 over 20, on a PC about 0.3 with Windows and 0.2 with Fedora in WSL. These were measured before a change that made cleaning about a third faster on the M2 Max. The worker that runs them takes about 1.2 GB of memory.
 - With the microcontroller alone and the stand-in for Linux, the original firmware may go on pushing after a bump and ignore commands to stop or back off. The cause is not known.
 
 ## SwitchBot K10+
+
+Figures and their sources: [K10+ physics](../robots/k10-plus/physics.md).
 
 - It loiters at walls and corners, and may stop there with a fault. In its one long run in the default house, then of six rooms, its original programs cleaned 36 % of the floor in straight lines, then it wedged itself in the narrow gap between the desk and the wall and they gave up.
 - It drives over an 8 mm rubber sill from about 0.18 m/s (65 % of its motors' duty) head on, but a 9 mm one, which the robot itself crosses, usually stops it: its castor, 18 mm across (measured), meets such a sill level with its axle. With a sill bevelled over 4 mm it stops at every speed; with one bevelled over 10 mm it gets over head on from 70 % duty, not at every angle. It crosses no sill of 13 mm or more; the maker says it climbs 20 mm.

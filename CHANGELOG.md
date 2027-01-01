@@ -2,53 +2,44 @@
 
 What changes from one version to the next, for who uses SweeperSim. A release's notes are made from its entry here.
 
-## Unreleased
-
-- **While a session runs, its busiest threads ask the system for full speed,** without any special right: on Linux a minimum utilisation clamp, so that the processor's clock stays up; on macOS the quality of service that belongs on the performance cores; on Windows no power throttling of the thread. None is ranked above the user interface, each gives it back on pause, stop and exit, and a refusal changes nothing.
-- **Linux and Windows: the S50's emulated application processor no longer sleeps between the slices of a run.** Its worker process keeps one core busy while a session runs; after a wait of 5 ms, as on pause, it sleeps. A cleaning ran 14 % faster on a four-core laptop of 2014 with Linux; Windows is not measured. With fewer than four cores, and on macOS, nothing changes.
-- **S50 and SwitchBot K10+: the gyro is as late as on the real robots** (25 and 40 ms from the turn to the chip). A description gives it as `sim:latency` ([physics](docs/physics-models.md#inertial-sensor)).
-- **The S50's original programs run faster**, about a third faster while cleaning on an Apple M2 Max: the patched processor emulator no longer checks after every memory access whether to stop. The runs record what they did before.
-- **SwitchBot K10+ simulates faster**, by about a tenth on an M2 Max: the physics computes while the processor runs, and pin changes known ahead no longer stop it. On the S50 and the K10+ the wheels answer a duty 0.25 ms later ([the delay](docs/physics-models.md#from-a-duty-written-to-a-wheels-torque)), so runs of the emulated or register-library S50 record differently than before.
-- **Chip ID:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Linux Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
-- **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.
-- **S50 as measured.** Its inertial sensor shakes by axis and by what the robot does, and now turns too, and goes through the chip's low-pass filter; its scanner's range noise, post shadows and the sensor's place follow one real S50. That robot is `robots/s50/units/first.sdf`: its scanner's angle zero, its gyro's scale and clock, and its accelerometer's offsets.
-- **Figures of one robot are in its own file only.** The built-in K10+'s scanner angle zero is a rounded 124 degrees and the built-in S50's compass chips have no factory trim; `units/first.sdf` of each gives its robot's. In your own copy of the K10+ description, `zero=` of the scanner is now `sim:phase_deg`.
-- **One robot of a model.** A description can include a model and change some of its values, so that your own robot's calibration is a small file of yours, kept anywhere ([robots](robots/README.md#one-robot-of-a-model)). A real K10+ is `robots/k10-plus/units/first.sdf`; the built-in K10+ is now the nominal one, its scanner's beam rising 1.0 degrees. Descriptions have room for a gyro's and an accelerometer's bias, a gyro's scale error and a scanner's angle zero error.
-- **SwitchBot K10+:** each wheel is on an arm that swings about a pin ahead of it, as on the robot, instead of sliding straight up. Pushing hard against something that does not give can now swing a wheel down and lift that side.
-- **A simulation that cannot start** is handled alike on the three systems: at the first start the built-in scene opens and the app says why; later the run before stays.
-- **Files have a version.** Scene files carry `"version": 1`, robot and station descriptions `<sim:version>1</sim:version>`. A file without one is version 1; a newer one is refused. A member nothing reads is named once, so a misspelt one is seen.
-- **Stop works while a run is starting.** A firmware library or a processor emulator that never answers no longer keeps Stop out.
-- **macOS session settings** work as on Windows and Linux: an emulated image that is not there is shown in the settings, and images built into the app are shown as paths. **Save paths** keeps map saving too and checks that the files are there.
-- **SwitchBot K10+:** its inertial sensor is turned as on the robot, so its programs feel speeding up along the way it drives, not across it. Its scanner follows measurements on a real one: range noise, angle zero, the angles its cap hides, and a beam that rises by one degree.
-- **SwitchBot K10+:** its bumper switches stay closed longer while it backs off, as on a real one: they open nearer to the bumper's rest than they close.
-- **SwitchBot K10+:** its inertial sensor's low-pass filter is modelled from the data sheet, at the bandwidth its programs set. The turning rate comes about a millisecond later and with less noise.
-- **The Bathroom** is corrected with scans of the real room: walls, the water station, the shower's glass, sill and slope. It has no rug any more.
-- **The Bathroom's toilet** is drawn and built anew: 360 × 530 mm with its rim at 400 mm, its lower edge at 100 mm and the bulge under it in the middle, down to 63 mm.
-- **Glass** lets more of the lidar's beam through, a scene can say how clear a pane is (`extinction`), and the SwitchBot K10+'s scanner loses some of what comes back through it, as a real one does.
-- **Black things** are partly unseen by the SwitchBot K10+'s scanner, as on a real one, most of all close up: a scene says what is black ([`<finish>`](docs/scene-format.md#surface-xml)) and the robot's description what its scanner makes of it. The Bathroom's bin, legs, shower posts and water station have their finishes.
-- **Consoles** show a firmware's `@map` line by its size, without its cells.
-- **Telemetry files** that an app names itself are called `run-NUMBER-NUMBER.tlm`, as its logs are.
-- **Damaged files are refused, not fatal.** A description or a run file that nests without end, or a cut telemetry file, is refused.
-
 ## 0.2.1 — 2026-12-30
 
 ### What is new
 
+- **S50 and SwitchBot K10+: the gyro is as late as on the real robots** (25 and 40 ms from the turn to the chip). A description gives it as `sim:latency` ([physics](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/physics-models.md#inertial-sensor)).
+- **S50 and SwitchBot K10+ turn as far as the real ones.** Their tyres bear a little outward of their middles (`sim:bearing_offset`), so for the same wheel pulses the K10+ now turns about 5.5 % less and the S50 about 1.6 % less.
+- **S50 as measured.** Its inertial sensor shakes by axis and by what the robot does, and now turns too, and goes through the chip's low-pass filter; its scanner's range noise, post shadows and the sensor's place follow one real S50. That robot is `robots/s50/units/first.sdf`: its scanner's angle zero, its gyro's scale and clock, and its accelerometer's offsets.
+- **SwitchBot K10+ as measured.** Each wheel is on an arm that swings about a pin ahead of it, as on the robot, instead of sliding straight up; pushing hard against something that does not give can now swing a wheel down and lift that side. Its inertial sensor is where the board has it and turned as on the robot, so its programs feel speeding up along the way it drives, not across it; its low-pass filter is modelled from the data sheet, at the bandwidth its programs set. Its scanner follows measurements on a real one: range noise, angle zero, the angles its cap hides, and a beam that rises by one degree. Its bumper switches open nearer to the bumper's rest than they close, so they stay closed longer while it backs off.
+- **Sensors that are not perfect.** Lidar ranges vary from ray to ray and from turn to turn, more so farther away. Inertial sensors have noise at rest, a drifting bias, and vibration while motors run. The figures and what they rest on are in each robot's description.
+- **Black things** are partly unseen by the SwitchBot K10+'s scanner, as on a real one, most of all close up: a scene says what is black ([`<finish>`](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/scene-format.md#surface-xml)) and the robot's description what its scanner makes of it. The Bathroom's bin, legs, shower posts and water station have their finishes.
+- **Glass** lets more of the lidar's beam through, a scene can say how clear a pane is (`extinction`), and the SwitchBot K10+'s scanner loses some of what comes back through it, as a real one does.
+- **One robot of a model.** A description can include a model and change some of its values, so that your own robot's calibration is a small file of yours, kept anywhere ([robots](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/robots/README.md#one-robot-of-a-model)). A real K10+ is `robots/k10-plus/units/first.sdf`; the built-in K10+ is now the nominal one, its scanner's beam rising 1.0 degrees. Descriptions have room for a gyro's and an accelerometer's bias, a gyro's scale error and a scanner's angle zero error.
+- **Figures of one robot are in its own file only.** The built-in K10+'s scanner angle zero is a rounded 124 degrees and the built-in S50's compass chips have no factory trim; `units/first.sdf` of each gives its robot's.
+- **Physics pages and a calibration guide:** where the figures of the [S50](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/robots/s50/physics.md) and the [K10+](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/robots/k10-plus/physics.md) come from, and [how to calibrate a robot](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/calibration.md).
+- **The Bathroom** is corrected with scans of the real room: walls, the water station, the shower's glass, sill and slope. It has no rug any more.
+- **The Bathroom's toilet** is drawn and built anew: 360 × 530 mm with its rim at 400 mm, its lower edge at 100 mm and the bulge under it in the middle, down to 63 mm.
+- **The S50's original programs run faster**, about a third faster while cleaning on an Apple M2 Max: the patched processor emulator no longer checks after every memory access whether to stop. The runs record what they did before.
+- **SwitchBot K10+ simulates faster**, by about a tenth on an M2 Max: the physics computes while the processor runs, and pin changes known ahead no longer stop it. On the S50 and the K10+ the wheels answer a duty 0.25 ms later ([the delay](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/physics-models.md#from-a-duty-written-to-a-wheels-torque)), so runs of the emulated or register-library S50 record differently than before.
+- **While a session runs, its busiest threads ask the system for full speed,** without any special right: on Linux a minimum utilisation clamp, so that the processor's clock stays up; on macOS the quality of service that belongs on the performance cores; on Windows no power throttling of the thread. None is ranked above the user interface, each gives it back on pause, stop and exit, and a refusal changes nothing.
+- **Linux and Windows: the S50's emulated application processor no longer sleeps between the slices of a run.** Its worker process keeps one core busy while a session runs; after a wait of 5 ms, as on pause, it sleeps. A cleaning ran 14 % faster on a four-core laptop of 2014 with Linux; Windows is not measured. With fewer than four cores, and on macOS, nothing changes.
 - **The same elements on all three systems.** Sensors, plots, map windows, inspector pages, layers, settings and shortcuts are now the same on macOS, Windows and Linux, each drawn the way its system does it.
 - **Calmer plots.** Physics overlays left and right in one lane, roll with pitch, and forward with sideways acceleration. Scales keep still while the plots move, and a span can be up to 120 s.
 - **The station in 3D.** The isometric view draws the robot's station where the scene puts it, hidden by furniture and walls like everything else.
-- **Sensors that are not perfect.** Lidar ranges vary from ray to ray and from turn to turn, more so farther away. Inertial sensors have noise at rest, a drifting bias, and vibration while motors run. The figures and what they rest on are in each robot's description.
+- **Robot map beside the house.** Linux and Windows compare the robot's map with the scene in three panes and have the map window and the LiDAR scope.
+- **What a robot has, and no more.** A part that a robot does not have is not listed. Wall sensor, floor sensors and station receivers of the S50 show their readings in runs of firmware libraries too.
 - **One set of shortcuts.** The same keys in all three apps, with ⌘ on macOS and Ctrl elsewhere. New: zoom, the analyzer window on macOS and Linux, and on macOS the session settings and the robot's keys. Step is now → with ⌘ or Ctrl (it was F8 on Windows and Linux), and the robot column on macOS is ⌥⌘I.
 - **Getting started.** A [short guide with pictures](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/getting-started.md) from the download to a robot that cleans and goes home.
 - **The command line in the packages.** `sweepersim` and its MCP server come with the app: [how to call them](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/user-guide.md#the-command-line-in-the-packages).
 - **Repeated cleanings.** `sweepersim repeat` runs the same cleaning with several noise seeds and shows the median and range of time, distance, area, position error and bumps. Runs of firmware libraries and of the K10+'s programs take a seed; runs of the S50's images do not.
-- **Robot map beside the house.** Linux and Windows compare the robot's map with the scene in three panes and have the map window and the LiDAR scope.
-- **What a robot has, and no more.** A part that a robot does not have is not listed. Wall sensor, floor sensors and station receivers of the S50 show their readings in runs of firmware libraries too.
-- **SwitchBot K10+:** its inertial sensor is where the board has it.
+- **Chip ID:** the session settings take the S50's 16-byte chip ID, hidden like a password, and say whether there is one; the Linux Flatpak cannot see a `sid16.bin` beside an image. The command line takes `--chip-id-file FILE` on every system.
+- **macOS session settings** work as on Windows and Linux: an emulated image that is not there is shown in the settings, and images built into the app are shown as paths. **Save paths** keeps map saving too and checks that the files are there.
 - **Files, on Windows and Linux.** Drop a scene or a robot description on the window, open a scene with the app from your file manager, and find your scenes among the recent documents. A remembered robot description that is gone is named in the settings.
 - **What to press first.** Until the first run, the Linux and Windows scene says which key starts cleaning.
 - **Accessibility, on Windows and Linux.** Reduced motion, high contrast and large text are followed.
 - **Linux:** `--robot NAME` chooses the robot, and software centres show the pictures, description and licence of the Flatpak.
+- **Consoles** show a firmware's `@map` line by its size, without its cells.
+- **Telemetry files** that an app names itself are called `run-NUMBER-NUMBER.tlm`, as its logs are.
+- **Files have a version.** Scene files carry `"version": 1`, robot and station descriptions `<sim:version>1</sim:version>`. A file without one is version 1; a newer one is refused. A member nothing reads is named once, so a misspelt one is seen.
 
 ### Fixed
 
@@ -61,10 +52,14 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - The point cloud is green in all three apps.
 - A run no longer falls to less than half its speed over a finely cut floor, such as the House's Bedroom.
 - The demo firmware backs the K10+ onto its station; it used to drive at it nose first and give up.
+- **A simulation that cannot start** is handled alike on the three systems: at the first start the built-in scene opens and the app says why; later the run before stays.
+- **Stop works while a run is starting.** A firmware library or a processor emulator that never answers no longer keeps Stop out.
+- **Damaged files are refused, not fatal.** A description or a run file that nests without end, or a cut telemetry file, is refused.
 
 ### Changes to know before you upgrade
 
-- Recordings differ from 0.2.0 because of the sensors' noise. Runs are still repeatable: the same seed gives the same run.
+- Recordings differ from 0.2.0: the sensors have noise, gyros are late, tyres bear outward, wheels answer a duty 0.25 ms later and the S50's scanner, inertial sensor and the K10+'s body follow new measurements. Runs of firmware libraries and of the S50's images are still repeatable: the same seed or input gives the same run.
+- In your own copy of the K10+ description, `zero=` of the scanner is now `sim:phase_deg`.
 - The macOS app now keeps only the newest ten recordings it made by itself, those of 0.2.0 included; older ones are deleted when a run starts. Before upgrading, copy elsewhere or rename what you want to keep.
 - On macOS, a chip that halts on the MCU bench leaves the run open and paused, with its registers; Reset starts it again.
 - The scan's CSV has the same columns on every system, those of the Mac app.

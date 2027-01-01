@@ -1,7 +1,10 @@
 # Physics models
 
 File formats are in [scene-format.md](scene-format.md). Robot values come from
-the robot's SDF file. "Estimate" means nobody has measured it.
+the robot's SDF file; where the [S50's](../robots/s50/physics.md) and the
+[K10+'s](../robots/k10-plus/physics.md) come from, and
+[how to calibrate a robot](calibration.md). "Estimate" means nobody has measured
+it.
 
 ## Rigid bodies and contacts
 
@@ -112,11 +115,11 @@ for every ray, one drawn once a turn and shared by all of its rays. Each is
 what the firmware gets are all this reading; a sample without an echo stays
 without one.
 
-The K10+'s figures come from one robot standing for a few seconds at a time, its
-turns compared at the same angle. Its samples' angles differ by a few tenths of
-a degree from turn to turn, which on a slanting wall looks like noise if samples
-are compared by their number. The S50's figures are older ones taken that way
-from the K10+, not measured on an S50.
+The K10+'s and the S50's figures each come from one robot standing. The K10+'s
+turns were compared at the same angle: its samples' angles differ by a few
+tenths of a degree from turn to turn, which on a slanting wall looks like noise
+if samples are compared by their number. The S6 Pure has older figures, taken by
+number from a K10+.
 
 ## Inertial sensor
 
@@ -125,8 +128,13 @@ elements `noise/stddev` (white), a bias drawn once a run with
 `bias_stddev`, and a second part of the bias with `dynamic_bias_stddev` that
 takes a new value every `dynamic_bias_correlation_time` seconds. With
 `sim:vibration`, the accelerometer also gets white noise of `active_rms` while a
-wheel, a brush or the fan runs, and of `rest_rms` otherwise. The gyro has no
-vibration, and nothing filters either sensor as the chip's low-pass does.
+wheel, a brush or the fan runs, and of `rest_rms` otherwise. A description may
+tell turning and the fan alone apart, and shake the gyro too
+([robots](../robots/README.md#vibration-of-an-inertial-sensor)).
+
+A chip's model filters what it is given, noise and vibration included, with a
+first order low-pass at the setting the firmware chose. A firmware library has
+no chip and reads the motion unfiltered.
 
 `sim:latency`, in `angular_velocity` or `linear_acceleration`, is the time in
 seconds from the body's motion to the value in the chip's data registers. The
@@ -140,9 +148,10 @@ One robot's own errors come on top: `noise/bias_mean` is added to the drawn
 bias, and `sim:scale_error` in a gyro axis makes it read that share too much
 ([one robot of a model](../robots/README.md#one-robot-of-a-model)).
 
-The white noise is the data sheet's density of the chip. The bias, its drift and
-the vibration are estimates, except the K10+'s vibration; the robot's SDF says
-which.
+The gyro's white noise is the data sheet's density of the chip; the S50's
+accelerometer's was measured. Bias and drift are estimates. The S50's vibration
+was measured, and the K10+'s fitted to its size; the robot's SDF says which
+figure is which.
 
 ## Seeds
 
