@@ -4,6 +4,8 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ## Unreleased
 
+- **While a session runs, its busiest threads ask the system for full speed,** without any special right: on Linux a minimum utilisation clamp, so that the processor's clock stays up; on macOS the quality of service that belongs on the performance cores; on Windows no power throttling of the thread. None is ranked above the user interface, each gives it back on pause, stop and exit, and a refusal changes nothing.
+- **Linux and Windows: the S50's emulated application processor no longer sleeps between the slices of a run.** Its worker process keeps one core busy while a session runs; after a wait of 5 ms, as on pause, it sleeps. A cleaning ran 14 % faster on a four-core laptop of 2014 with Linux; Windows is not measured. With fewer than four cores, and on macOS, nothing changes.
 - **S50 and SwitchBot K10+: the gyro is as late as on the real robots** (25 and 40 ms from the turn to the chip). A description gives it as `sim:latency` ([physics](docs/physics-models.md#inertial-sensor)).
 - **The S50's original programs run faster**, about a third faster while cleaning on an Apple M2 Max: the patched processor emulator no longer checks after every memory access whether to stop. The runs record what they did before.
 - **SwitchBot K10+ simulates faster**, by about a tenth on an M2 Max: the physics computes while the processor runs, and pin changes known ahead no longer stop it. On the S50 and the K10+ the wheels answer a duty 0.25 ms later ([the delay](docs/physics-models.md#from-a-duty-written-to-a-wheels-torque)), so runs of the emulated or register-library S50 record differently than before.

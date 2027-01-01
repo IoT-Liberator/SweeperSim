@@ -45,7 +45,9 @@ impl Waiting {
             worker.truth = true_pose::Writer::begin(readouts.truth.clone());
             worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, bench));
             loop {
-                let Ok(req) = requests.recv() else { break };
+                let Ok(req) = crate::waits::next_work(&requests) else {
+                    break;
+                };
                 let shutdown = matches!(req, Request::Shutdown);
                 let posted = matches!(req, Request::Ahead { .. });
                 let reply = worker.handle(req);

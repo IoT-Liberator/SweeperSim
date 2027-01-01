@@ -94,7 +94,7 @@ impl McuThread {
             }
             drop(startup);
             let mut sense_at = None;
-            while let Ok(message) = commands.recv() {
+            while let Ok(message) = crate::waits::next_work(&commands) {
                 let command = match message {
                     Message::Disturb(d) => {
                         bench.disturb(d);

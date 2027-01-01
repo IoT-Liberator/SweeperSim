@@ -97,6 +97,11 @@ impl Bell {
         self.word.load(Acquire)
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_sleeper(&self) -> bool {
+        self.sleepers.load(SeqCst) != 0
+    }
+
     /// Store `value` and wake the side parked on this bell, if any.
     pub fn publish(&self, value: u32, channel: &Channel) {
         self.word.store(value, SeqCst);

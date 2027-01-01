@@ -18,6 +18,7 @@ pub mod ring;
 pub mod serve;
 #[cfg_attr(windows, path = "windows_shm.rs")]
 pub mod shm;
+pub mod speed;
 pub mod wake;
 
 pub use endpoint::{Host, IpcError, RamWords, SpawnOptions, Worker};

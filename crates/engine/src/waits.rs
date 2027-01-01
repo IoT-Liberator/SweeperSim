@@ -5,6 +5,7 @@
 //! gives such a call up.
 
 use crate::messages::Message;
+use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError};
 use std::{
     cell::RefCell,
     sync::{
@@ -13,6 +14,25 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use sweepersim_worker_link::{endpoint::AWAKE, speed::full_speed};
+
+/// The next thing a thread of a run is given to do. The thread asks for
+/// [`full_speed`] while its work keeps coming, and gives it back when none
+/// comes for longer than a run's pauses between two steps.
+pub(crate) fn next_work<T>(from: &Receiver<T>) -> Result<T, RecvError> {
+    let got = match from.recv_timeout(AWAKE) {
+        Ok(work) => Ok(work),
+        Err(RecvTimeoutError::Disconnected) => Err(RecvError),
+        Err(RecvTimeoutError::Timeout) => {
+            full_speed(false);
+            from.recv()
+        }
+    };
+    if got.is_ok() {
+        full_speed(true);
+    }
+    got
+}
 
 static LIMIT_MS: AtomicU64 = AtomicU64::new(10_000);
 
@@ -188,6 +208,23 @@ pub(crate) fn call(what: String) -> Arc<Call> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_comes_late_comes_as_what_comes_at_once() {
+        let (give, take) = std::sync::mpsc::sync_channel(1);
+        let sender = std::thread::spawn(move || {
+            for n in 0..40u32 {
+                // Some gaps outlast the wait at full speed, some none.
+                if n % 8 == 0 {
+                    std::thread::sleep(AWAKE * 2);
+                }
+                give.send(n).unwrap();
+            }
+        });
+        let got: Vec<u32> = std::iter::from_fn(|| next_work(&take).ok()).collect();
+        assert_eq!(got, (0..40).collect::<Vec<_>>());
+        sender.join().unwrap();
+    }
 
     #[test]
     fn a_long_call_is_told_once_and_again_when_it_returns() {

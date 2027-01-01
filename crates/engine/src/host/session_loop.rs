@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sweepersim_error::Error;
+use sweepersim_worker_link::speed::full_speed;
 
 /// Wall interval between clock and metrics publications while running.
 const PUBLISH_EVERY: Duration = Duration::from_millis(50);
@@ -635,6 +636,9 @@ impl<'a> Owner<'a> {
         let clock = self.publish(true);
         self.shared.loaded(clock);
         loop {
+            // The thread that turns a run asks as its other threads do, and a
+            // paused one asks for nothing.
+            full_speed(self.running);
             if !self.running {
                 match self.commands.wait(time_of(self.now)) {
                     Some(command) => {
