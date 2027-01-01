@@ -47,7 +47,7 @@ fn weight(entry: &EventEntry) -> usize {
         }
         Event::Estimate(estimate) => estimate.frame.len() + estimate.raw.len() * 128,
         Event::Fault { detail, .. } => detail.len(),
-        Event::Log(text) => text.len(),
+        Event::Log(text) | Event::Host(text) => text.len(),
         Event::Key { button, .. } => button.len(),
         Event::Contact(_)
         | Event::InjectionApplied(_)
@@ -130,6 +130,7 @@ impl EventStore {
             } => Domain::Slot(slot.clone()),
             Event::Fault { slot: None, .. }
             | Event::Log(_)
+            | Event::Host(_)
             | Event::InjectionApplied(_)
             | Event::State(_)
             | Event::Tracing(_)

@@ -356,6 +356,7 @@ pub fn event(entry: &EventEntry, seq: u64) -> String {
             .str("kind", fault_kind(*kind))
             .str("detail", detail),
         Event::Log(text) => object.str("type", "log").str("text", text),
+        Event::Host(text) => object.str("type", "host").str("text", text),
         Event::Tracing(on) => object.str("type", "tracing").bool("on", *on),
         Event::Key {
             button,

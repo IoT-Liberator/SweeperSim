@@ -271,10 +271,11 @@ impl Output {
     /// Write every event published since the last call.
     fn drain(&mut self, session: &dyn Session, key: SessionKey) -> Result<(), Exit> {
         let moved = &mut self.moved;
-        let seen = |entry: &EventEntry| {
-            if let Event::Truth(truth) = &entry.event {
-                moved.to(entry.stamp.time, truth.pose);
-            }
+        let seen = |entry: &EventEntry| match &entry.event {
+            Event::Truth(truth) => moved.to(entry.stamp.time, truth.pose),
+            // Not in the output, which is compared between runs.
+            Event::Host(text) => eprintln!("sweepersim: {text}"),
+            _ => {}
         };
         self.file.take(session, key, seen).map_err(failure)
     }

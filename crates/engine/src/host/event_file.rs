@@ -23,7 +23,8 @@ pub struct EventFile<W> {
     /// An app's recording, which does not say when its views began to trace
     /// or ceased to.
     untraced: bool,
-    /// Events left out for that: those after them are numbered without them.
+    /// Events left out, those of the host among them: the ones after them are
+    /// numbered without them.
     left_out: u64,
 }
 
@@ -133,7 +134,8 @@ impl<W: Write> EventFile<W> {
             self.skipped += page.skipped;
             for entry in &page.items {
                 seen(entry);
-                if self.untraced && matches!(entry.event, Event::Tracing(_)) {
+                let host = matches!(entry.event, Event::Host(_));
+                if host || self.untraced && matches!(entry.event, Event::Tracing(_)) {
                     self.left_out += 1;
                     continue;
                 }

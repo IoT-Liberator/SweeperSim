@@ -304,6 +304,7 @@ impl Feed {
                 Event::Log(text) if !DATA_LINES.iter().any(|data| text.starts_with(data)) => {
                     (ENGINE, text.as_bytes())
                 }
+                Event::Host(text) => (ENGINE, text.as_bytes()),
                 Event::Fault { detail, .. } => (ENGINE, detail.as_bytes()),
                 _ => return,
             };

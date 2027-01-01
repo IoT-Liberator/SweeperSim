@@ -101,6 +101,7 @@ pub(super) fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) ->
             }
             None => json!({"kind":"log","text":text}),
         },
+        Event::Host(text) => json!({"kind":"log","text":text}),
         Event::Loss { count, .. } => json!({"kind":"loss","count":count}),
         Event::Estimate(e) => {
             let map: Value = serde_json::from_str(&host_json::estimate(e)).ok()?;
