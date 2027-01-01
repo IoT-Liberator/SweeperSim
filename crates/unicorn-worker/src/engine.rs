@@ -27,6 +27,8 @@ pub const PC: c_int = 11;
 pub const SP: c_int = 12;
 pub const SPSR: c_int = 13;
 
+/// `UC_CTL_UC_PAGE_SIZE`, write, one argument; before anything else is set.
+const PAGE_SIZE: u32 = 1 | (1 << 26) | (1 << 30);
 const CPU_MODEL: u32 = 7 | (1 << 26) | (1 << 30);
 const HOOK_INTR: c_int = 1;
 const HOOK_CODE: c_int = 1 << 2;
@@ -375,6 +377,10 @@ impl Engine {
             let mut uc = ptr::null_mut();
             engine.check("uc_open", open(1, 0, &mut uc))?;
             engine.uc = uc;
+            // Translation pages as large as the guest's smallest. Unicorn's
+            // 1 KiB makes each 4 KiB page a large one: invalidating it
+            // empties whole tables, and its last 3 KiB of code can still run.
+            engine.check("page size", ctl(uc, PAGE_SIZE, 4096 as c_int))?;
             engine.check("Cortex-A7", ctl(uc, CPU_MODEL, 14 as c_int))?;
             let err = install_budget(uc, engine.budget.ptr());
             engine.check("install_budget", err)?;
