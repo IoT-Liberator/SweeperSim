@@ -30,6 +30,13 @@ Test-EmptyProfile
 function Test-CommandLine {
     $command = "$appDir\cli\sweepersim.cmd"
     $version = (Get-Content -LiteralPath "$PSScriptRoot\..\..\..\VERSION" -Raw).Trim()
+    # The guest of the ARM64 run below, written while cargo finds the sources.
+    $guest = "$logs\guest"
+    Push-Location "$PSScriptRoot\..\..\.."
+    try {
+        & cargo.exe run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- $guest
+        if ($LASTEXITCODE) { throw 'Unable to write the guest' }
+    } finally { Pop-Location }
     Push-Location $logs
     try {
         $said = & $command --version
@@ -41,9 +48,6 @@ function Test-CommandLine {
             throw 'Incomplete run of the installed command line'
         }
         # The emulated ARM64 processor, from the installed files alone.
-        $guest = "$logs\guest"
-        & cargo.exe run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- $guest
-        if ($LASTEXITCODE) { throw 'Unable to write the guest' }
         & $command run --robot switchbot_k10_plus --cpu emulate --linux-image "$guest\Image" --device-tree "$guest\tree.dtb" `
             --scene "$appDir\scenes\default\house.json" --for 1s --output "$guest\events"
         if ($LASTEXITCODE -or !(Select-String -LiteralPath "$guest\events" -SimpleMatch '"text":"ready"' -Quiet)) {
