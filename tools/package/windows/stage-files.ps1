@@ -24,10 +24,10 @@ Copy-Item -LiteralPath "$root\.work\unicorn\win-x64\unicorn.dll","$root\.work\un
 Copy-Item -LiteralPath "$root\.work\unicorn\win-x64\a64\unicorn.dll" -Destination "$Destination\worker\a64" -Force
 if($IncludeAssets){
     $null=New-Item -ItemType Directory -Force -Path "$Destination\robots","$Destination\scenes","$Destination\Viewer"
-    # Each robot's directory as in the checkout: descriptions and meshes.
+    # Each model's descriptions and meshes, in their places in the checkout.
     foreach($robot in Get-Content -LiteralPath "$root\robots\registry.tsv" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { ($_ -split "`t")[1] }){
         $null=New-Item -ItemType Directory -Force -Path "$Destination\robots\$robot"
-        Get-ChildItem -LiteralPath "$root\robots\$robot" | Where-Object { $_.PSIsContainer -or $_.Extension -eq '.sdf' } |
+        Get-ChildItem -LiteralPath "$root\robots\$robot" | Where-Object { $_.Name -in 'robot','dock' -or $_.Extension -eq '.sdf' } |
             Copy-Item -Destination "$Destination\robots\$robot" -Recurse -Force
     }
     foreach($file in & "$PSScriptRoot\scene-files.ps1"){
