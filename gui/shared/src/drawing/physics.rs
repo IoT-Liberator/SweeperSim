@@ -80,19 +80,20 @@ pub fn physics(p: &mut impl Surface, plot: &Physics, w: f64, h: f64) {
     let row = ((h - HEADER - AXIS) / count).max(LANE);
     let bottom = HEADER + row * count;
 
-    // What the signs mean and what was lost, and which column is the cursor's.
+    // The physics' rate, what was lost and what the signs mean; over the
+    // readings, as one heading for both columns, that they are the cursor's.
     let mut left = 8.;
+    let engine = s::physics_rapier();
+    p.text((left, 2.), &engine, 11., Muted, 0.);
+    left += p.width(&engine, 11.) + 12.;
     for loss in &plot.losses {
         p.text((left, 2.), loss, 11., Red, 0.);
         left += p.width(loss, 11.) + 12.;
     }
     let cursor = s::physics_at_cursor();
-    p.text((w - 8., 2.), &cursor, 11., Muted, 1.);
-    let engine = s::physics_rapier();
-    let right = w - 8. - p.width(&cursor, 11.) - 16.;
-    p.text((right, 2.), &engine, 11., Muted, 1.);
+    p.text((w - READINGS / 2., 2.), &cursor, 11., Muted, 0.5);
     let legend = s::physics_legend();
-    if left + p.width(&legend, 11.) + 12. < right - p.width(&engine, 11.) {
+    if left + p.width(&legend, 11.) + 12. < w - READINGS {
         p.text((left, 2.), &legend, 11., Muted, 0.);
     }
 
