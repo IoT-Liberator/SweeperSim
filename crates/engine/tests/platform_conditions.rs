@@ -54,8 +54,6 @@ const PERMITTED: &[(&str, &str)] = &[
         "virtualisation",
     ),
     ("crates/engine/src/processor/tests.rs", "I/O"),
-    // Threads.
-    ("crates/unicorn-worker/src/main.rs", "threads"),
     // IPC: worker processes, shared memory and pipes.
     ("crates/worker-link/Cargo.toml", "IPC"),
     ("crates/worker-link/src/", "IPC"),
