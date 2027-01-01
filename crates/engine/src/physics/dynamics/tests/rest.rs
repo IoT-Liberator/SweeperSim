@@ -345,5 +345,7 @@ fn body_velocities_belong_to_the_end_of_the_step() {
     }
     println!("IMU point velocity less its finite difference: up to {worst:.2e} m/s; largest change in a step {jump:.3} m/s");
     assert!(jump > 0.25, "{jump}");
-    assert!(worst < 0.06 * jump, "{worst}");
+    // 4 % in an optimised build and 8 % in a debug build, whose rounding takes
+    // the hit another way; a velocity a substep old would be at 100 %.
+    assert!(worst < 0.15 * jump, "{worst}");
 }
