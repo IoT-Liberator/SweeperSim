@@ -60,7 +60,7 @@ set_source_files_properties($Shim PROPERTIES
 function Build-Unicorn([string]$Source, [string]$Architecture) {
     $tree = Join-Path $Source "$release\src"
     $build = Join-Path $Source 'build'
-    cmake.exe -S $tree -B $build -G 'Visual Studio 17 2022' -A x64 -DUNICORN_ARCH=$Architecture -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF -DBUILD_SHARED_LIBS=ON | Out-Host
+    cmake.exe -S $tree -B $build -G 'Visual Studio 17 2022' -A x64 "-DUNICORN_ARCH=$Architecture" -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF -DBUILD_SHARED_LIBS=ON | Out-Host
     if ($LASTEXITCODE) { throw 'CMake configure failed' }
     cmake.exe --build $build --config Release --target unicorn --parallel 4 | Out-Host
     if ($LASTEXITCODE) { throw 'Unicorn build failed' }
