@@ -48,6 +48,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ### Fixed
 
+- **A paused run no longer says "no signal"** in place of its speed at the top of the window.
 - **Session settings: each robot keeps its own processor sources and files.** Choosing another robot no longer carries them over, which could leave it unable to start.
 - **The S50's Linux emulation translates in pages of 4 KiB,** the guest's own size, not 1 KiB: code of a page that was replaced could still have run.
 - A robot's dark parts show in a dark window on Linux as they do on Windows, and both have the same background behind the 3D pictures.

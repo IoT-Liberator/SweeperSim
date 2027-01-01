@@ -18,6 +18,7 @@ pub struct Run {
     board: bool,
     motor: bool,
     running: bool,
+    paused: bool,
     /// The speed asked for, 0 for as fast as it goes, and the one reached.
     asked: f64,
     reached: Option<f64>,
@@ -36,6 +37,7 @@ pub fn run_of(run: Run) -> Value {
         bench: run.bench,
         motor: run.motor,
         running: run.running,
+        paused: run.paused,
         reached: run.reached.map(|reached| speed::shown(run.asked, reached)),
         gap,
     }
