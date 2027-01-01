@@ -120,7 +120,14 @@ fn shipped(dir: &str) -> Option<PathBuf> {
     let mut places = program.ancestors().skip(1).take(4).flat_map(|above| {
         ["robots", "Resources/robots"].map(|robots| above.join(robots).join(dir))
     });
-    places.find(|folder| folder.join("robot").is_dir())
+    let found = places.find(|folder| folder.join("robot").is_dir());
+    // A test's program may lie in a build folder anywhere.
+    #[cfg(test)]
+    let found = found.or_else(|| {
+        let tree = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots");
+        Some(tree.join(dir)).filter(|folder| folder.join("robot").is_dir())
+    });
+    found
 }
 
 /// A station made from its collision shapes: the robot's own, else the one the
