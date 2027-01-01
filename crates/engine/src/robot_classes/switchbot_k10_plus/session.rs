@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The K10+ as a session drives it: its virtualised processor booted from the
-//! flash image, and what the body does told as events. The processor runs on
-//! the host's own cores, so two runs of one input differ.
+//! The K10+ as a session drives it: its processor booted from the flash image,
+//! and what the body does told as events. Virtualised, the processor runs on
+//! the host's own cores and two runs of one input differ; emulated, they are
+//! alike.
 
 use super::{map, Sensed, SwitchbotK10Plus, Told, Truth};
 use crate::{
@@ -100,8 +101,9 @@ impl Running {
             .and_then(|_| (super::CLASS.link)(robot))
             .map(|link| link.console);
         let image = flash.as_deref().map(ImageLock::take).transpose()?;
+        let engine = rk3308::engine(setup.cpu)?;
         let chip = rk3308::Rk3308::open(rk3308::Config {
-            program: rk3308::locate(None)?,
+            worker: rk3308::Worker::of(engine, setup.shim_dir.as_deref())?,
             ram_bytes: RAM_BYTES,
             kernel,
             initrd,
@@ -140,7 +142,11 @@ impl Running {
             sample_step,
             next_sample: sample_step,
             end: setup.end,
-            told: Vec::new(),
+            // Said at the start of the run: which way the processor runs.
+            told: vec![Told::Notice {
+                line: rk3308::notice(engine),
+                ends: None,
+            }],
             _image: image,
         })
     }

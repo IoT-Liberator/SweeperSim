@@ -21,15 +21,11 @@ fn run(images: &[&str]) -> (Option<i32>, String) {
     )
 }
 
-/// These images, none of which exists, are refused. A computer that cannot
-/// virtualise an ARM64 processor says so before it looks at them.
+/// These images, none of which exists, are refused.
 fn refused(images: &[&str], expected: &str) {
     let (code, said) = run(images);
     assert_eq!(code, Some(2), "{said}");
-    assert!(
-        said.contains(expected) || said.contains("[no_virtualisation]"),
-        "{said}"
-    );
+    assert!(said.contains(expected), "{said}");
 }
 
 #[test]
@@ -77,8 +73,35 @@ fn its_images_reach_the_processor() {
     let here = env!("CARGO_BIN_EXE_sweepersim");
     let (code, said) = run(&["--linux-image", here, "--device-tree", here]);
     let reached = code == Some(3) && !said.contains("takes no option");
-    assert!(
-        reached || said.contains("[no_virtualisation]"),
-        "{code:?} {said}"
+    assert!(reached, "{code:?} {said}");
+}
+
+/// Emulation can be asked for everywhere, and the run says that it emulates.
+/// Without the emulator's libraries it ends there, naming what is missing.
+#[test]
+fn emulation_is_had_for_the_asking() {
+    let here = env!("CARGO_BIN_EXE_sweepersim");
+    let (code, said) = run(&[
+        "--linux-image",
+        here,
+        "--device-tree",
+        here,
+        "--cpu",
+        "emulate",
+        "--shim-dir",
+        "no.folder",
+    ]);
+    assert_eq!(code, Some(3), "{said}");
+    assert!(said.contains("The processor is emulated"), "{said}");
+    // The worker's program or, where it is built, the libraries it wants.
+    let missing = ["sweepersim-unicorn-a64-worker", "no.folder"];
+    assert!(missing.iter().any(|name| said.contains(name)), "{said}");
+}
+
+#[test]
+fn the_cpu_is_one_of_three_words() {
+    refused(
+        &["--flash", "no.nand", "--cpu", "fast"],
+        "use auto, emulate or virtualize",
     );
 }

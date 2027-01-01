@@ -86,7 +86,8 @@ impl Adapter {
             ));
         }
         let linux = kinds.iter().any(|(_, k)| *k == "linux_boot");
-        // A processor that does both is virtualised: it needs no emulator.
+        // A processor that does both is virtualised where it can be, and has
+        // its emulator beside the program otherwise.
         if linux && !direct && (self.options.unicorn.is_none() || self.options.shim.is_none()) {
             return Err(Fail::new("unsupported", "Emulated Linux is not available on this server.")
                 .hint("The owner starts it with --unicorn-library FILE --shim-dir DIR (and sweepersim-unicorn-worker beside sweepersim)."));

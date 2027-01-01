@@ -42,11 +42,16 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     --processor SLOT=library:FILE    a firmware library; SLOT all is the whole robot
     --processor SLOT=registers:FILE  a register library instead of that processor's
                                      emulated image (S50)
-  emulated mode, from your own images (S50, and K10+ on a Mac with Apple silicon):
+  emulated mode, from your own images (S50 and K10+):
     --root DIR               Linux boot directory (Image, params, fex.bin, flat.cpio, app/start)
     --linux-image FILE       boot another raw kernel from the same directory (own image)
     --device-tree FILE       with --linux-image and without --root: boot an arm64 kernel and
                              its device tree directly (as the K10+'s chip is booted)
+    --cpu auto|emulate|virtualize
+                             how the K10+'s 64-bit processor is run. auto, the
+                             default: virtualised where this computer can, else
+                             emulated, which is slow and wants --shim-dir or an
+                             installed SweeperSim
                              On a Mac, sign the K10+'s worker after each build:
                              codesign --force --sign - --entitlements
                              crates/hypervisor-worker/entitlements.plist

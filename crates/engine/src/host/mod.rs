@@ -50,6 +50,7 @@ pub(crate) use rows::processor_number;
 pub use rows::*;
 pub use scene_files::{check_scene_geometry, scene_berth, scene_station};
 pub(crate) use session_loop::Manner;
+pub use sweepersim_cpu::Choice as CpuChoice;
 pub use unread::{check_scene_version, unread_members};
 
 use crate::derived::Berth;
@@ -72,6 +73,18 @@ use std::{
 };
 
 const MS: u64 = 1_000_000;
+
+/// What a run of `robot` says of how its processor is run, when asked for
+/// `choice`; none for a robot without one that can be emulated or virtualised,
+/// or where `choice` is impossible here.
+pub fn cpu_notice(robot: &RobotModel, choice: CpuChoice) -> Option<String> {
+    let source = robot.sdf.to_string_lossy();
+    let robot = crate::description::resolve_value(&source).ok()?.robot;
+    let arm64 = |p: &ProcessorSpec| crate::description::is_arm64(&p.chip);
+    let engine = robot.processors.iter().any(arm64).then_some(choice)?;
+    let engine = crate::processor::rk3308::engine(engine).ok()?;
+    Some(crate::processor::rk3308::notice(engine))
+}
 
 /// Resources of this host that sessions do not choose: where the emulated
 /// backend finds its ARM emulator. Absent settings make that backend

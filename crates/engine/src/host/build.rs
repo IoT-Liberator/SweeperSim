@@ -119,7 +119,7 @@ impl EngineHost {
                         crate::description::lanes(&choice.robot.processors)[0].clone(),
                     ))) =>
             {
-                images(asked, Arc::new(choice.robot))
+                images(asked, Arc::new(choice.robot), &self.settings)
             }
             RunMode::VendorImages | RunMode::OwnImages | RunMode::RegisterLibraries => {
                 self.build_emulated(asked, Arc::new(choice.robot))
@@ -406,7 +406,7 @@ fn libraries(asked: Asked, choice: Selected) -> SessionResult<Built> {
 }
 
 /// A run of chips that the session steps and paces.
-fn images(asked: Asked, robot: Arc<Robot>) -> SessionResult<Built> {
+fn images(asked: Asked, robot: Arc<Robot>, settings: &HostSettings) -> SessionResult<Built> {
     let Asked {
         config,
         mode,
@@ -454,6 +454,18 @@ fn images(asked: Asked, robot: Arc<Robot>) -> SessionResult<Built> {
         .map(|(slot, image)| (slot.0.clone(), image.clone()))
         .collect();
     let sample_ms = sample_ms(config)?;
+    let cpu = config.board.cpu;
+    let arm64 = robot
+        .processors
+        .iter()
+        .any(|p| crate::description::is_arm64(&p.chip));
+    if arm64 {
+        crate::processor::rk3308::engine(cpu).map_err(|why| SessionError::Unsupported {
+            operation: "create".into(),
+            detail: why.to_string(),
+        })?;
+    }
+    let shim_dir = settings.shim_dir.clone();
     let (board_view, without_stand_in) = (config.board.board_access, config.board.without_stand_in);
     let (capabilities, backend) = if alone {
         let image = &config.slots[&SlotId(names[1].clone())];
@@ -490,6 +502,8 @@ fn images(asked: Asked, robot: Arc<Robot>) -> SessionResult<Built> {
             battery_soc,
             map_request: robot_map.clone(),
             options,
+            cpu,
+            shim_dir: shim_dir.clone(),
             ..Setup::new(
                 processors,
                 spec.clone(),

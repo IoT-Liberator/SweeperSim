@@ -104,7 +104,7 @@ impl Adapter {
             );
             reply["not_modelled"] = json!(not_modelled(&model.facts));
             reply["link"] = json!({"modes":[]});
-            // Its Linux is virtualised and needs neither of the owner's options.
+            // Its Linux needs neither of the owner's options.
             reply["permissions"]["emulated_linux"] = json!(true);
             let own = sweepersim_robot_catalog::ROBOTS
                 .iter()

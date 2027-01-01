@@ -225,6 +225,16 @@ pub struct ProcessorInfo {
     pub linux: Option<bool>,
     /// The forms its image comes in; none where it cannot be emulated.
     pub images: &'static [ImageForm],
+    /// For a processor that can be emulated or virtualised; none for the rest.
+    pub cpu: Option<CpuChoices>,
+}
+
+/// What this computer offers a processor that can be emulated or virtualised.
+/// Emulating it is always offered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CpuChoices {
+    /// Why it cannot be virtualised here.
+    pub virtualize_refused: Option<String>,
 }
 
 /// One form of an emulated processor's image.
@@ -283,6 +293,8 @@ pub struct BoardOptions {
     /// The file of the Linux chip's 16-byte ID, in place of the one beside its
     /// image. Only its path is ever held here.
     pub chip_id_file: Option<PathBuf>,
+    /// How a processor that can be emulated or virtualised is run.
+    pub cpu: sweepersim_cpu::Choice,
 }
 
 /// The options of a session of firmware libraries.

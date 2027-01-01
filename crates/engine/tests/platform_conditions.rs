@@ -52,6 +52,10 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/hypervisor-worker/src/serve.rs", "virtualisation"),
     ("crates/hypervisor-worker/tests/", "virtualisation"),
     (
+        "crates/engine/src/processor/rk3308/mod.rs",
+        "virtualisation",
+    ),
+    (
         "crates/engine/src/processor/rk3308/tests.rs",
         "virtualisation",
     ),

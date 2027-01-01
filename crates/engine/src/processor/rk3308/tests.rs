@@ -131,7 +131,10 @@ fn run(
 fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
     let files = Files::new("bare");
     let mut chip = Rk3308::open(Config {
-        program: worker(),
+        worker: Worker {
+            program: worker(),
+            args: Vec::new(),
+        },
         ram_bytes: RAM,
         kernel: Some((
             files.file("Image", guest()),
@@ -216,7 +219,10 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
 fn a_value_the_worker_refuses_at_once_fails_the_next_slice() {
     let files = Files::new("refused");
     let mut chip = Rk3308::open(Config {
-        program: worker(),
+        worker: Worker {
+            program: worker(),
+            args: Vec::new(),
+        },
         ram_bytes: RAM,
         kernel: Some((
             files.file("Image", guest()),
@@ -347,7 +353,10 @@ fn a_stock_linux_boots_on_the_rk3308_adapter_and_powers_off() {
     let files = Files::new("linux");
     let init = file_of("VIRT_LINUX_INIT");
     let mut chip = Rk3308::open(Config {
-        program: worker(),
+        worker: Worker {
+            program: worker(),
+            args: Vec::new(),
+        },
         ram_bytes: 256 << 20,
         kernel: Some((
             files.file("Image", &file_of("VIRT_LINUX_IMAGE")),

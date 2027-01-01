@@ -136,6 +136,8 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
             scene: crate::scene::command::SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap(),
             end: None,
             sample_ms: 1,
+            cpu: Default::default(),
+            shim_dir: None,
             scene_state: Arc::new(SceneState {
                 revision: 0,
                 config,
@@ -1302,9 +1304,8 @@ fn an_option_nothing_reads_is_refused_by_name() {
     single.seed = 7;
     request_board_features(&mut single, true, VirtualTime(20 * MS));
     assert_eq!(single.board, BoardOptions::default());
-    // Its processor runs only where the computer can virtualise an ARM64 one.
-    let made = host.create(SessionRole::Independent, single).is_ok();
-    assert_eq!(made, crate::description::virtualises_arm64());
+    // Its processor runs on every computer: emulated where not virtualised.
+    host.create(SessionRole::Independent, single).unwrap();
     let mut board = emulated;
     request_board_features(&mut board, true, VirtualTime(20 * MS));
     assert!(board.board.board_access && board.board.start_press_at.is_some());
@@ -1338,22 +1339,18 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
         .all(|form| form.robot_map && form.console_input));
     assert_eq!(k10.processors.len(), 1, "the radio is no processor to fill");
     let forms = k10.processors[0].images;
-    if crate::description::virtualises_arm64() {
-        assert_eq!(forms.len(), 1);
-        assert_eq!(
-            (forms[0].files, forms[0].robot_map, forms[0].console_input),
-            (&["flash_image"][..], true, false)
-        );
-        assert_eq!(k10.libraries_only, None);
-        assert!(!k10.chip_id, "its Linux chip takes no ID file");
-    } else {
-        assert!(forms.is_empty());
-        let why = k10
-            .libraries_only
-            .as_deref()
-            .expect("why no image is offered");
-        assert!(why.contains("RK3308") && why.contains("ARM64"), "{why}");
-    }
+    let [form] = forms else {
+        panic!("one form of image: {forms:?}");
+    };
+    assert_eq!(
+        (form.files, form.robot_map, form.console_input),
+        (&["flash_image"][..], true, false)
+    );
+    assert_eq!(k10.libraries_only, None);
+    assert!(!k10.chip_id, "its Linux chip takes no ID file");
+    // Its processor can be run either way, the S50's cannot.
+    assert!(k10.processors[0].cpu.is_some());
+    assert_eq!(ap.cpu, None);
 }
 
 /// A robot with receivers of its own is listed with them, and its firmware

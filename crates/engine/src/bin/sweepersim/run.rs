@@ -15,9 +15,9 @@ use std::{
 };
 use sweepersim_engine::derived::{Berth, Travel};
 use sweepersim_engine::host::{
-    json, offered_firmware, read_firmware, request_board_features, robot_facts, robot_model,
-    scene_berth, unread_members, verdict, Closing, EngineHost, EventFile, HostSettings,
-    WRITTEN_EVENT_BYTES,
+    cpu_notice, json, offered_firmware, read_firmware, request_board_features, robot_facts,
+    robot_model, scene_berth, unread_members, verdict, Closing, EngineHost, EventFile,
+    HostSettings, WRITTEN_EVENT_BYTES,
 };
 use sweepersim_engine::session::*;
 
@@ -163,6 +163,7 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
         },
         battery_soc: None,
         board: BoardOptions {
+            cpu: spec.cpu,
             ap_speed: spec.ap_speed,
             map_saving: spec.map_saving,
             chip_id_file: spec.chip_id_file.clone(),
@@ -313,6 +314,11 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         Some(&config.robot.sdf.to_string_lossy()),
     ) {
         eprintln!("sweepersim: {sentence}");
+    }
+    if config.mode() != Some(RunMode::FirmwareLibraries) {
+        if let Some(sentence) = cpu_notice(&config.robot, spec.cpu) {
+            eprintln!("sweepersim: {sentence}");
+        }
     }
     let mut info = session.info().map_err(admission)?;
     let key = info.key;
