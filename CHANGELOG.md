@@ -48,6 +48,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 
 ### Fixed
 
+- **Pause pressed while a run is starting is no longer lost:** the run is paused once it has started, and a second press takes it back.
 - **A paused run no longer says "no signal"** in place of its speed at the top of the window.
 - **Session settings: each robot keeps its own processor sources and files.** Choosing another robot no longer carries them over, which could leave it unable to start.
 - **The S50's Linux emulation translates in pages of 4 KiB,** the guest's own size, not 1 KiB: code of a page that was replaced could still have run.
