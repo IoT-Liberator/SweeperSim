@@ -285,6 +285,7 @@ pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
         "Robot",
         "McuKind",
         "ApKind",
+        "CpuEngine",
         "Power",
         "PlotSpan",
         "Channel",

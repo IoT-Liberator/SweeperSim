@@ -119,7 +119,7 @@ pub(crate) struct Screen {
     pub(crate) lanes: Vec<sweepersim_gui_shared::timeline::Lane>,
     /// The settings page's choices and the picker lines last drawn.
     pub(crate) setup: RefCell<Option<sweepersim_gui_shared::setup::Setup>>,
-    pub(crate) setup_options: RefCell<[(String, Vec<String>); 3]>,
+    pub(crate) setup_options: RefCell<[(String, Vec<String>); 4]>,
     /// The house last seen on the settings page.
     pub(crate) setup_house: std::cell::Cell<usize>,
     /// What the disk was last asked for the chip ID field.

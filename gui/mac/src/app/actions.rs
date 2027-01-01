@@ -7,7 +7,7 @@ use std::{
     ffi::{c_char, c_void},
     path::PathBuf,
 };
-use sweepersim_gui_shared::{choices, parts::PanelKey, Settings};
+use sweepersim_gui_shared::{choices, cpu_engine::CpuEngine, parts::PanelKey, Settings};
 
 /// What is on screen, which the run is asked to give.
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -30,6 +30,7 @@ struct Start {
     linux_image: PathBuf,
     linux_library: bool,
     map_saving: bool,
+    cpu: CpuEngine,
     whole: PathBuf,
     mcu: PathBuf,
     nav: PathBuf,
@@ -48,6 +49,7 @@ impl From<Start> for Settings {
             linux_image: start.linux_image,
             linux_library: start.linux_library,
             map_saving: start.map_saving,
+            cpu: start.cpu,
             whole: start.whole,
             mcu: start.mcu,
             nav: start.nav,

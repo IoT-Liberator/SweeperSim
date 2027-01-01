@@ -106,7 +106,7 @@ void sweepersim_app_poll_v1(sweepersim_app *, sweepersim_app_state *state);
                 remember them; refused where a needed file is empty
      {"form": change}  the session screen; see below
      {"start": {"robot", "scene", "flash", "boot", "kernel", "linux_image",
-                "linux_library", "map_saving", "whole", "mcu", "nav",
+                "linux_library", "map_saving", "cpu", "whole", "mcu", "nav",
                 "record", "power"}}   each may be left out; ends what goes on
                                       first. Why a session cannot start comes
                                       later, in "said". For checks, which name
@@ -131,6 +131,7 @@ void sweepersim_app_poll_v1(sweepersim_app *, sweepersim_app_state *state);
      {"robot": line}, {"robot_file": path}  the latter after its "read_robot" job
      {"processor": [row, option]}, {"whole_robot": bool},
      {"library_board": bool}, {"map_saving": bool}, {"power": bool}
+     {"cpu": line of the CPU engine list}
      {"chip_id": text}  the chip ID field
      "chip_id_looked"  the "chip_id" job has finished
      {"record": path, or empty}
@@ -185,7 +186,8 @@ typedef struct {
 uint32_t sweepersim_app_transfers_v1(sweepersim_app *, uint32_t channel,
     uint64_t tick, sweepersim_transfer *out, uint32_t capacity, uint64_t *upto);
 
-/* "said": {"phase", "fault" (empty for none), "log_file", "recording" (paths
+/* "said": {"phase", "engine" (the status bar's words for a run that says how
+   its processor is run, else null), "fault" (empty for none), "log_file", "recording" (paths
    or null), "commands": [{"id", "title"}], "parts": {"motor_controller",
    "mcu_console", "logic_analyzer", "robot_map", "console_input", "keys": [id],
    "keys_on_robot", "removable": [{"id", "fitted", "enabled"}]} or null without
@@ -195,8 +197,9 @@ uint32_t sweepersim_app_transfers_v1(sweepersim_app *, uint32_t channel,
    "selected"}], "files": [{"file", "title", "row", "path", "value": what the
    field shows, "warning" and "back": text or null, "directory", "library"}],
    "whole_robot", "map_saving", "library_board": bool or null where it is not
-   offered, "board", "bench", "record", "power", "refusal": why a run cannot
-   start, or null}.
+   offered, "cpu": null or {"title", "options", "selected", "help", "refused":
+   why an option is not listed, or null}, "board", "bench", "record", "power",
+   "refusal": why a run cannot start, or null}.
    "chosen": the choices for the next run: {"robot": as --robot takes it,
    "board": on an emulated board or the bench, "linux": its
    Linux side is emulated, "bench", "local_mcu": the motor controller is a

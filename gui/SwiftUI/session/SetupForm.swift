@@ -81,6 +81,16 @@ struct SetupForm: Decodable, Equatable {
     let unread: String?
   }
 
+  /// How the processor is run, where it can be run more than one way.
+  struct Cpu: Decodable, Equatable {
+    let title, help: String
+    let options: [String]
+    let selected: Int
+    /// Why a way is not listed.
+    let refused: String?
+  }
+
+  let cpu: Cpu?
   /// Nil where the robot's chip takes no ID.
   let chipId: ChipId?
   let robots: [String]
@@ -98,7 +108,7 @@ struct SetupForm: Decodable, Equatable {
   let refusal: String?
 
   private enum CodingKeys: String, CodingKey {
-    case robots, robot, rows, files, board, bench, record, power, refusal
+    case robots, robot, rows, files, cpu, board, bench, record, power, refusal
     case chipId = "chip_id"
     case goneRobot = "gone_robot"
     case librariesOnly = "libraries_only"

@@ -10,12 +10,12 @@ use gtk::Orientation::Vertical as V;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use sweepersim_gui_shared::chip_id;
 use sweepersim_gui_shared::file_dialog::FileDialog;
 use sweepersim_gui_shared::next_session::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Setup};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{catalog, Settings};
+use sweepersim_gui_shared::{chip_id, cpu_engine};
 
 /// Ask with the desktop's file dialog for a file of `kind`, or a folder for the
 /// boot files; `f` gets the path chosen.
@@ -167,6 +167,53 @@ impl ChipId {
     }
 }
 
+/// How the processor is run, where it can be run more than one way.
+#[derive(Clone)]
+struct CpuEngine {
+    list: gtk::ListBox,
+    choice: adw::ComboRow,
+    /// Why a way is not listed.
+    refused: gtk::Label,
+    drawn: Rc<RefCell<Vec<String>>>,
+}
+
+impl CpuEngine {
+    fn new(form: &gtk::Box) -> Self {
+        let choice = adw::ComboRow::builder().subtitle_lines(0).build();
+        let list = gtk::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.set_selection_mode(gtk::SelectionMode::None);
+        list.append(&choice);
+        form.append(&list);
+        let refused = label("", "caption");
+        refused.set_wrap(true);
+        form.append(&refused);
+        Self {
+            list,
+            choice,
+            refused,
+            drawn: Default::default(),
+        }
+    }
+
+    fn show(&self, row: Option<cpu_engine::Row>) {
+        self.list.set_visible(row.is_some());
+        let refused = row.as_ref().and_then(|row| row.refused.clone());
+        self.refused.set_visible(refused.is_some());
+        self.refused.set_label(refused.as_deref().unwrap_or(""));
+        let Some(row) = row else { return };
+        self.choice.set_title(&row.title);
+        self.choice.set_subtitle(&row.help);
+        let mut drawn = self.drawn.borrow_mut();
+        if *drawn != row.options {
+            let model: Vec<&str> = row.options.iter().map(String::as_str).collect();
+            self.choice.set_model(Some(&gtk::StringList::new(&model)));
+            *drawn = row.options;
+        }
+        self.choice.set_selected(row.selected as u32);
+    }
+}
+
 /// The robot and processors of the session form: the robot list, one picker for
 /// each slot and the files its choice takes, as `setup` says.
 #[derive(Clone)]
@@ -185,6 +232,7 @@ struct Processors {
     error: gtk::Label,
     files: Rc<Vec<FileRow>>,
     chip_id: ChipId,
+    cpu: CpuEngine,
     warning: gtk::Label,
     map_saving: gtk::CheckButton,
     whole_robot: gtk::CheckButton,
@@ -252,6 +300,7 @@ impl Processors {
             }
         }
         // Under the Linux processor's files.
+        let cpu = CpuEngine::new(form);
         let chip_id = ChipId::new(form, chip_ids);
         let warning = label("", "warning");
         warning.set_wrap(true);
@@ -276,6 +325,7 @@ impl Processors {
             error,
             files: Rc::new(files),
             chip_id,
+            cpu,
             warning,
             map_saving,
             whole_robot,
@@ -332,6 +382,15 @@ impl Processors {
         let p = this.clone();
         this.library_board.connect_toggled(move |check| {
             p.change(Change::LibraryBoard(check.is_active()));
+        });
+        let p = this.clone();
+        this.cpu.choice.connect_selected_notify(move |choice| {
+            if p.updating.get() {
+                return;
+            }
+            if let Some(setup) = p.setup.borrow_mut().as_mut() {
+                setup.set_cpu(choice.selected() as usize);
+            }
         });
         let p = this.clone();
         this.chip_id.entry.connect_changed(move |entry| {
@@ -477,6 +536,7 @@ impl Processors {
                 row.back.set_label(title);
             }
         }
+        self.cpu.show(setup.cpu());
         let kept = self.chip_id.folder.as_ref();
         self.chip_id
             .show(kept.and_then(|_| setup.chip_id(|file| self.path(file))));

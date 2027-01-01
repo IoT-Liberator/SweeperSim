@@ -353,7 +353,7 @@ struct StatusBar: View {
         }
       }
       Divider().frame(height: 12)
-      Text(said.mode)
+      Text(run.engine ?? said.mode)
       Spacer()
       if let modelled = said.modelled {
         Text(modelled)

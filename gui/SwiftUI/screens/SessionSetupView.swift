@@ -259,6 +259,7 @@ struct SessionSetupSheet: View {
       }
       .disabled(processor.options.count < 2)
       ForEach(form.files.filter { $0.row == index }) { fileRow($0) }
+      if let cpu = form.cpu, !processor.motion { cpuRow(cpu) }
       // The ID is the Linux chip's: under its image or directory.
       if let chip = form.chipId, !processor.motion { chipIdRow(chip) }
     }
@@ -272,6 +273,18 @@ struct SessionSetupSheet: View {
       Toggle(isOn: binding(onBoard) { ["library_board": $0] }) {
         Text(L.settingsLibraryBoard)
         Text(L.settingsLibraryBoardNote)
+      }
+    }
+  }
+
+  @ViewBuilder private func cpuRow(_ cpu: SetupForm.Cpu) -> some View {
+    Picker(selection: binding(cpu.selected) { ["cpu": $0] }) {
+      ForEach(cpu.options.indices, id: \.self) { Text(cpu.options[$0]).tag($0) }
+    } label: {
+      Text(cpu.title)
+      Text(cpu.help).fixedSize(horizontal: false, vertical: true)
+      if let refused = cpu.refused {
+        Text(refused).fixedSize(horizontal: false, vertical: true)
       }
     }
   }

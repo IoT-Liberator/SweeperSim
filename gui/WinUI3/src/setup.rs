@@ -189,6 +189,12 @@ impl Screen {
                 return Ok(());
             };
             setup.map_saving = self.checked("MapSaving")?;
+            if let Some(cpu) = setup.cpu() {
+                let line = self.pick("CpuEngine")?;
+                if line != cpu.selected {
+                    setup.set_cpu(line);
+                }
+            }
             let (robot, board) = (self.pick("Robot")?, self.checked("LibraryBoard")?);
             let whole = self.checked("WholeRobot")?;
             let rows = setup.rows();
@@ -282,6 +288,15 @@ impl Screen {
             let note = format!("{name}Note");
             self.show(&note, field.note.is_some())?;
             self.block(&note, field.note.as_deref().unwrap_or(""))?;
+        }
+        let cpu = setup.cpu();
+        self.show("CpuEngineRow", cpu.is_some())?;
+        if let Some(cpu) = cpu {
+            self.set_lines("CpuEngine", 3, &cpu.title, cpu.options, cpu.selected)?;
+            self.block("CpuEngineHelp", &cpu.help)?;
+            let refused = cpu.refused.as_deref();
+            self.block("CpuEngineRefused", refused.unwrap_or(""))?;
+            self.show("CpuEngineRefused", refused.is_some())?;
         }
         let chip_id = setup.chip_id(|file| self.path_text(file));
         let kept = self.host.chip_id_folder().is_some();
