@@ -37,17 +37,44 @@ use sweepersim_worker_link::RamWords;
 const CLOCK: tick::Clock = tick::Clock::new(24_000_000);
 
 /// How this computer runs the chip's cores for `choice`, or why it cannot.
-/// Whether the hypervisor lets the worker in is found out when the guest
-/// starts, but for KVM, which tells at once.
 pub(crate) fn engine(choice: Choice) -> Result<Selected, Error> {
-    let kvm = || {
-        std::fs::File::options()
-            .read(true)
-            .write(true)
-            .open("/dev/kvm")
-    };
-    let refused = cfg!(target_os = "linux") && kvm().is_err();
-    select(choice, Guest::Aarch64, probe_host(!refused))
+    select(choice, Guest::Aarch64, probe_host(hypervisor_present()))
+}
+
+/// Whether macOS has a hypervisor here: not in most virtual machines. That it
+/// lets the worker in is found out when the guest starts. The answer holds for
+/// as long as the computer runs and is asked once, of the kernel, at once.
+#[cfg(target_os = "macos")]
+fn hypervisor_present() -> bool {
+    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PRESENT.get_or_init(|| {
+        let mut value: libc::c_int = 0;
+        let mut size = std::mem::size_of_val(&value);
+        // SAFETY: a NUL-terminated name, and room of the size given for the
+        // integer it names.
+        let asked = unsafe {
+            libc::sysctlbyname(
+                c"kern.hv_support".as_ptr(),
+                std::ptr::addr_of_mut!(value).cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        asked == 0 && value != 0
+    })
+}
+
+/// KVM tells at once whether this process may use it.
+#[cfg(target_os = "linux")]
+fn hypervisor_present() -> bool {
+    let mut kvm = std::fs::File::options();
+    kvm.read(true).write(true).open("/dev/kvm").is_ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn hypervisor_present() -> bool {
+    false
 }
 
 /// What a run says of how its chip's cores are run.

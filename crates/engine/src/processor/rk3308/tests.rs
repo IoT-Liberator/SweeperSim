@@ -430,3 +430,13 @@ fn a_run_an_app_starts_goes_on_until_it_is_stopped() {
     end.recv_timeout(std::time::Duration::from_secs(10))
         .expect("the run ends when it is stopped");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_hypervisor_is_there_when_macos_says_so() {
+    let said = std::process::Command::new("sysctl")
+        .args(["-n", "kern.hv_support"])
+        .output()
+        .unwrap();
+    assert_eq!(super::hypervisor_present(), said.stdout == b"1\n");
+}
