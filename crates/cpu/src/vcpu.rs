@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! One hardware virtual CPU, as Hypervisor.framework and KVM offer it.
+//! One virtual CPU, as Hypervisor.framework and KVM offer it and as the
+//! emulator of `crates/unicorn-a64` does.
 //!
 //! The guest's counter is the only clock. It advances while the guest is
 //! inside [`Vcpu::run`] and stands still otherwise.
@@ -47,6 +48,22 @@ pub enum Exit {
     Fault(String),
 }
 
+/// A device access handed to [`Vcpu::run_serving`].
+#[derive(Clone, Copy, Debug)]
+pub struct Mmio {
+    pub address: u64,
+    pub size: u8,
+    pub access: Access,
+    /// The instruction that makes it.
+    pub pc: u64,
+    /// The guest's counter as it is made.
+    pub counter: u64,
+}
+
+/// Serves a device access: what it reads (0 for a write), and whether the
+/// guest may go on without the caller looking again.
+pub type Serve<'a> = dyn FnMut(Mmio) -> Result<(u64, bool), Error> + 'a;
+
 /// Takes the CPU out of `run`, from any thread.
 pub trait Kick: Send + Sync {
     fn kick(&self);
@@ -88,6 +105,38 @@ pub trait Vcpu {
 
     fn kicker(&self) -> Arc<dyn Kick>;
 
+    /// [`Vcpu::run`] with device accesses served on the way. `Exit::Mmio` is
+    /// returned, already served, when `serve` asked for the CPU back. An
+    /// emulator overrides this: it can call out in the middle of an
+    /// instruction but cannot leave there, so it may call `serve` again
+    /// before it returns.
+    fn run_serving(&mut self, deadline: u64, serve: &mut Serve) -> Result<Exit, Error> {
+        loop {
+            let exit = self.run(deadline)?;
+            let Exit::Mmio {
+                address,
+                size,
+                access,
+            } = exit
+            else {
+                return Ok(exit);
+            };
+            let (value, go_on) = serve(Mmio {
+                address,
+                size,
+                access,
+                pc: self.reg(Reg::Pc)?,
+                counter: self.counter(),
+            })?;
+            if access == Access::Read {
+                self.complete_read(value)?;
+            }
+            if !go_on {
+                return Ok(exit);
+            }
+        }
+    }
+
     /// CPU `index` of this VM, for a thread of its own. From now on both take
     /// their counter from `offset`, the host's counter less the guest's: one
     /// counter, which runs whatever the CPUs do and which [`Vcpu::set_counter`]
@@ -96,6 +145,85 @@ pub trait Vcpu {
     where
         Self: Sized,
     {
-        Err(Error::fault("this hypervisor backend runs one CPU"))
+        Err(Error::fault("this backend runs one CPU"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A CPU that exits as it was told to, last first.
+    struct Scripted {
+        exits: Vec<Exit>,
+        read: Vec<u64>,
+    }
+
+    impl Vcpu for Scripted {
+        unsafe fn map(&mut self, _: u64, _: *mut u8, _: usize) -> Result<(), Error> {
+            Ok(())
+        }
+        fn reg(&self, _: Reg) -> Result<u64, Error> {
+            Ok(0x80)
+        }
+        fn set_reg(&mut self, _: Reg, _: u64) -> Result<(), Error> {
+            Ok(())
+        }
+        fn counter_hz(&self) -> u64 {
+            1
+        }
+        fn counter(&self) -> u64 {
+            7
+        }
+        fn set_counter(&mut self, _: u64) {}
+        fn timer(&self) -> Result<Option<u64>, Error> {
+            Ok(None)
+        }
+        fn set_irq(&mut self, _: bool) -> Result<(), Error> {
+            Ok(())
+        }
+        fn run(&mut self, _: u64) -> Result<Exit, Error> {
+            Ok(self.exits.pop().unwrap_or(Exit::Interrupted))
+        }
+        fn complete_read(&mut self, value: u64) -> Result<(), Error> {
+            self.read.push(value);
+            Ok(())
+        }
+        fn kicker(&self) -> Arc<dyn Kick> {
+            unimplemented!()
+        }
+    }
+
+    fn access(address: u64, access: Access) -> Exit {
+        Exit::Mmio {
+            address,
+            size: 4,
+            access,
+        }
+    }
+
+    #[test]
+    fn accesses_are_served_until_the_caller_wants_the_cpu_back() {
+        let mut cpu = Scripted {
+            exits: vec![
+                Exit::Wfi,
+                access(3, Access::Read),
+                access(2, Access::Write(5)),
+                access(1, Access::Read),
+            ],
+            read: Vec::new(),
+        };
+        let mut seen = Vec::new();
+        let mut serve = |mmio: Mmio| {
+            seen.push((mmio.address, mmio.pc, mmio.counter));
+            Ok((mmio.address * 10, mmio.address != 2))
+        };
+        // The second access asks for the CPU back; it is served already.
+        let exit = cpu.run_serving(u64::MAX, &mut serve).unwrap();
+        assert_eq!(exit, access(2, Access::Write(5)));
+        let exit = cpu.run_serving(u64::MAX, &mut serve).unwrap();
+        assert_eq!(exit, Exit::Wfi);
+        assert_eq!(seen, [(1, 0x80, 7), (2, 0x80, 7), (3, 0x80, 7)]);
+        assert_eq!(cpu.read, [10, 30]);
     }
 }
