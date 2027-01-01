@@ -53,7 +53,7 @@ Pause at any time with **Space** and go on one step at a time with **⌘→** or
 
 ## 5. Change the robot or the house
 
-Open **Session settings** (**⇧⌘,** or **Ctrl+,**), choose another scene or robot, and press **Start session**. Try the **SwitchBot K10+** in the **Bathroom**: a narrow robot, a sill and a glass wall that fools its lidar.
+Open **Session settings** (**⇧⌘,** or **Ctrl+,**), choose another scene or robot, and press **Start session**. Try the **SwitchBot K10+** in the **Bathroom**: a narrow robot, a sill and a glass wall that fools its lidar. Its own programs run from a flash image of your own K10+, which SweeperSim does not contain: on a Mac with Apple silicon at nearly real time, elsewhere several times slower (**CPU engine**, [session settings](user-guide.md#session-settings)).
 
 ![Session settings with the scene, the robot and its processors](images/guide/settings.webp)
 

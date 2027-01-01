@@ -143,7 +143,7 @@ Firmware written for SweeperSim 0.1: [moving it to 0.2.0](docs/moving-older-firm
 | Roborock S50 | Yes | Yes | Allwinner R16 emulation |
 | Roborock S6 Pure | Yes | No | No processor emulation |
 | Xiaomi Mijia G1 | Yes | No | No processor emulation |
-| SwitchBot K10+ | Yes | No separate motor MCU | RK3308 from your flash image: virtualised on a Mac with Apple silicon, or emulated, slowly, from the command line |
+| SwitchBot K10+ | Yes | No separate motor MCU | RK3308 from your flash image: virtualised on a Mac with Apple silicon, or emulated, slowly, on any computer |
 
 Each robot has its own directory in [`robots/`](robots/README.md): description, meshes, processors and how to add one.
 

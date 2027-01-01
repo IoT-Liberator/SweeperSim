@@ -73,7 +73,9 @@ impossible `virtualize` fails with the reason.
 `sweepersim-unicorn-a64-worker` (`crates/unicorn-a64`, GPL-2.0-only) is this
 worker's protocol and machine on an emulated ARM64 processor: any computer can
 run it, slowly. It wants the AArch64 Unicorn that `tools/unicorn/build.sh`
-(`build.ps1` on Windows) builds into a folder `a64` beside the ARM one.
+(`build.ps1` on Windows) builds into a folder `a64` beside the ARM one. The
+packages carry the worker and that folder; the worker finds it by itself, as
+`a64` beside it, `worker/a64` or `../Frameworks/a64`.
 
 The guest's counter advances with its instructions, 1200 million a simulated
 second, so one image and one seed give one run, on one build. The worker adds
