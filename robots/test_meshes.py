@@ -40,6 +40,11 @@ def sdf_pivots(path):
         name = f"link[@name='{link}']"
         if model.find(name) is not None:
             pivots[bone] = point(name + "/pose")
+    # A wheel's arm turns about its joint, which may lie off the link's origin.
+    for link, bone in (("hub_left", "ArmL"), ("hub_right", "ArmR")):
+        joint = point(f"joint[child='{link}']/pose")
+        if bone in pivots:
+            pivots[bone] = [a + b for a, b in zip(pivots[bone], joint)]
     scanner = "link/collision[@name='turret']/pose"
     if model.find(scanner) is not None:
         pivots["Scanner"] = pivots["Beam"] = point(scanner)
