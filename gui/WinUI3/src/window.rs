@@ -759,6 +759,8 @@ fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settin
     if let (None, Some(OpenedFile::Scene(scene))) = (test, named_file()) {
         cfg.scene = scene;
     }
+    // What was last applied runs; a self-test has nothing of it.
+    let mut cfg = kept.chosen.start(cfg);
     // A self-test reads and keeps nothing of the person's.
     if test.is_none() {
         cfg.chip_id_folder = Some(config_folder());

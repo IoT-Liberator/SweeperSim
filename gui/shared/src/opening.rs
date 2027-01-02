@@ -15,7 +15,8 @@ use sweepersim_engine::host::{stuck_library, AppSession};
 pub struct Opened {
     pub session: Session,
     pub mesh: Result<scene::Display>,
-    /// Why the start asked for failed, where the built-in one opened instead.
+    /// What to say of a start that is not the one asked for: why that one
+    /// failed, or which chosen file it does without.
     pub instead_of: Option<String>,
 }
 
@@ -187,7 +188,7 @@ fn open(cfg: &mut Settings, speed: usize, mesh: bool, beside: &Starting) -> Resu
     Ok(Opened {
         session,
         mesh,
-        instead_of: None,
+        instead_of: cfg.instead_of.take(),
     })
 }
 

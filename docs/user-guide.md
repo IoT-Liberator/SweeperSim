@@ -132,7 +132,7 @@ The apps also open the file named on their command line. The packages offer Swee
 
 A scene opened from a file is listed with the other scenes, and among the recent documents of your desktop (Fedora) or of Windows, where the installed app also shows it in its jump list.
 
-The settings start from the robot and files last chosen. One that is gone is named there.
+The settings start from the robot and files last chosen. One that is gone is named there. The first run after opening uses them too, and on Windows and Linux starts by itself. Where they cannot run, as when an image is gone, that robot runs its demo firmware and the app says why.
 
 ## Session settings
 

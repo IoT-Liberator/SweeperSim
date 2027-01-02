@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robot last chosen in the settings and the files given to each robot's
-//! processors. The settings form starts from them; no run does.
+//! processors. The settings form starts from them, and so does the run an app
+//! starts by itself.
 use crate::cpu_engine::CpuEngine;
 use crate::next_session::Settings;
 use crate::setup::Fill;
+use crate::strings as s;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -103,11 +105,11 @@ pub struct Chosen {
     gone: BTreeSet<PathBuf>,
 }
 
-/// The settings name no robot and no file of the person's: they are the ones
-/// an app starts with by itself.
-fn untouched(cfg: &Settings) -> bool {
+/// The settings name no file of the person's and no robot but the `chosen`
+/// one: they are the ones an app starts with by itself.
+fn untouched(cfg: &Settings, chosen: Option<&str>) -> bool {
     let files = [&cfg.flash, &cfg.boot, &cfg.kernel, &cfg.linux_image];
-    cfg.robot.is_empty()
+    (cfg.robot.is_empty() || Some(cfg.robot.as_str()) == chosen)
         && !cfg.linux_library
         && cfg.cpu == CpuEngine::default()
         && files.iter().all(|file| file.as_os_str().is_empty())
@@ -147,7 +149,8 @@ impl Chosen {
         cfg.gone.clone_from(&self.gone);
         // A description of the person's own that is gone cannot be shown: it is
         // named instead.
-        let last = self.robot.as_ref().filter(|_| untouched(running));
+        let chosen = self.robot.as_deref();
+        let last = self.robot.as_ref().filter(|_| untouched(running, chosen));
         cfg.gone_robot = last
             .filter(|robot| self.gone.contains(Path::new(robot.as_str())))
             .cloned();
@@ -167,6 +170,53 @@ impl Chosen {
         let shown = cfg.robot_value().to_owned();
         cfg.others.remove(&shown);
         cfg
+    }
+
+    /// What an app that starts a run by itself starts with, where `cfg` is
+    /// its own: the robot and sources last applied. Where they cannot run,
+    /// the robot stays with its demo firmware and [`Settings::instead_of`]
+    /// says why. It reads the disk: not for the window's thread.
+    pub fn start(&self, cfg: Settings) -> Settings {
+        let chosen = self.robot.as_deref();
+        let Some(robot) = chosen.filter(|_| untouched(&cfg, chosen)) else {
+            return cfg;
+        };
+        let demo = Settings {
+            robot: robot.to_owned(),
+            offer: true,
+            whole: PathBuf::new(),
+            mcu: PathBuf::new(),
+            nav: PathBuf::new(),
+            ..cfg.clone()
+        };
+        // As Start session would take the form.
+        let mut own = demo.clone();
+        let applied = self.form(&cfg);
+        let why = match crate::setup::Setup::new(&applied)
+            .and_then(|setup| setup.apply(&mut own, |file| file.of_settings(&applied).clone()))
+        {
+            Ok(()) => {
+                own.offer = false;
+                own.check().err()
+            }
+            Err(why) => Some(why),
+        };
+        let Some(why) = why else {
+            return own;
+        };
+        // A description that is gone is what is missing, whatever follows.
+        let why = match self.gone.contains(Path::new(robot)) {
+            true => s::error_missing_file(robot),
+            false => why,
+        };
+        let mut demo = demo;
+        demo.fill_offered();
+        let mut other = match demo.check() {
+            Ok(()) => demo,
+            Err(_) => cfg,
+        };
+        other.instead_of = Some(why);
+        other
     }
 
     /// Note which remembered files are gone, and read a remembered description
@@ -215,6 +265,86 @@ mod tests {
             ..started
         };
         assert_eq!(chosen.form(&other).gone_robot, None);
+    }
+
+    fn chose(robot: &str, linux_image: &str) -> Chosen {
+        let mut applied = Settings::default_scene();
+        applied.robot = robot.into();
+        applied.linux_image = linux_image.into();
+        let mut chosen = Chosen::default();
+        chosen.remember(&applied);
+        chosen.look();
+        chosen
+    }
+
+    /// A start an app makes by itself, in a room of the sources.
+    fn by_itself() -> Settings {
+        let room = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/engine/tests/fixtures/room.json");
+        Settings {
+            scene: room,
+            ..Settings::default_scene()
+        }
+    }
+
+    #[test]
+    fn an_app_starts_by_itself_with_the_robot_and_sources_last_applied() {
+        let image = by_itself().scene.to_string_lossy().into_owned();
+        let chosen = chose("switchbot_k10_plus", &image);
+        let start = chosen.start(by_itself());
+        assert_eq!(start.robot, "switchbot_k10_plus");
+        assert_eq!(start.linux_image, PathBuf::from(&image));
+        assert_eq!((start.scene, &start.instead_of), (by_itself().scene, &None));
+
+        // A library of the person's own is one of the sources.
+        let mut applied = Settings::default_scene();
+        applied.whole = image.clone().into();
+        let mut chosen = Chosen::default();
+        chosen.remember(&applied);
+        let start = chosen.start(by_itself());
+        assert_eq!(
+            (start.whole, start.instead_of),
+            (PathBuf::from(image), None)
+        );
+    }
+
+    #[test]
+    fn a_gone_image_leaves_the_robot_with_its_demo_and_is_said() {
+        let gone = "no-such-folder/flash.bin";
+        let chosen = chose("switchbot_k10_plus", gone);
+        let start = chosen.start(by_itself());
+        assert_eq!(start.robot, "switchbot_k10_plus");
+        assert_eq!(start.linux_image, PathBuf::new());
+        assert_eq!(start.instead_of, Some(s::error_missing_file(gone)));
+        start.check().unwrap();
+        // The form still shows what was chosen.
+        let form = chosen.form(&start);
+        assert_eq!(form.linux_image, PathBuf::from(gone));
+        assert_eq!(form.robot, "switchbot_k10_plus");
+    }
+
+    #[test]
+    fn a_start_with_a_robot_of_its_own_is_left_as_it_is() {
+        let chosen = chose("switchbot_k10_plus", "no-such-folder/flash.bin");
+        let named = Settings {
+            robot: "roborock_s50".into(),
+            ..by_itself()
+        };
+        let start = chosen.start(named);
+        assert_eq!(
+            (start.robot.as_str(), &start.instead_of),
+            ("roborock_s50", &None)
+        );
+        // A description that is gone leaves the default robot and is named.
+        let lost = "no-such-folder/robot.sdf";
+        let mut chosen = Chosen {
+            robot: Some(lost.into()),
+            ..Chosen::default()
+        };
+        chosen.look();
+        let start = chosen.start(by_itself());
+        assert_eq!(start.robot, "");
+        assert_eq!(start.instead_of, Some(s::error_missing_file(lost)));
     }
 
     #[test]
