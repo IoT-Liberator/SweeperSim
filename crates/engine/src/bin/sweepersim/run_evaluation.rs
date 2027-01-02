@@ -355,7 +355,7 @@ impl Record {
                 "heading_error_rad":round(e.heading_error_rad),
                 "from_station_origin_m":round(e.from_station_origin_m),
                 "from_station_outward_heading_rad":round(e.from_station_outward_heading_rad),
-                "note":"distance_m and heading_error_rad are against the seated pose of the robot, 0 when perfectly docked; battery.docked says whether the charge contacts close"})
+                "note":"distance_m and heading_error_rad are against the seated pose of the robot, 0 when perfectly docked; whether the charge contacts close is the board's dock.present (battery.docked in run_evaluate)"})
         })
     }
 

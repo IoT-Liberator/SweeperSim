@@ -169,7 +169,7 @@ impl Adapter {
             if live.state == "failed" || matches!(fail.code, "firmware_error" | "limit_exceeded") {
                 let at = live.record.t_ns as f64 / 1e9;
                 let fail = Fail::new(fail.code, format!("{} (at {at:.3} s)", fail.message))
-                    .hint(fail.hint.unwrap_or_default());
+                    .hint(fail.hint.unwrap_or_else(|| ENDED.into()));
                 live.state = "failed";
                 live.record.crash = Some(json!({"code":fail.code,"message":fail.message}));
                 live.last_error = Some(fail.json());

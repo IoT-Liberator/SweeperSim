@@ -29,6 +29,8 @@ mod stepping;
 use conditions::*;
 use replay_child::*;
 
+/// The way on from a session whose firmware is gone or whose run is over.
+const ENDED: &str = "The session has ended; session_reset starts it again.";
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
 /// The example firmware beside the server, which is any robot.
 const DEMO: &str = "minimal_universal";

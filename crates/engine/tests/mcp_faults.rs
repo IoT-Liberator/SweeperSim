@@ -549,3 +549,61 @@ fn the_catalogue_says_where_each_packaged_library_goes() {
         );
     }
 }
+
+/// What the schemas and the dock's note say is what the server does.
+#[test]
+fn the_words_name_what_is_there() {
+    let mut c = Client::new(&[]);
+    let tool = |name: &str| c.tools.iter().find(|t| t["name"] == name).unwrap().clone();
+    for (name, argument, word) in [
+        (
+            "session_create",
+            "duration_ms",
+            "refused for firmware libraries",
+        ),
+        ("input_send", "hold", "Required for kind button"),
+    ] {
+        let said = tool(name)["inputSchema"]["properties"][argument]["description"].to_string();
+        assert!(said.contains(word), "{name} {argument}: {said}");
+    }
+    assert!(tool("sim_catalog")["description"]
+        .as_str()
+        .unwrap()
+        .contains("size_m"));
+    let key = c.demo("dock_room");
+    let state = c.ok("robot_state", json!({"session":key["session"]}));
+    let note = state["dock"]["note"].as_str().unwrap();
+    assert!(
+        note.contains("dock.present") && state["board"]["dock.present"].is_number(),
+        "{state}"
+    );
+}
+
+/// After a start that failed, every call that wants to go on names the way on.
+#[test]
+fn a_failed_start_leaves_the_way_on() {
+    let ws = Scratch::new("refusing");
+    let path = client::compile_firmware(&ws.0, "mcp_faults/probe.rs", "refusing", Some("refuses"));
+    let mut c = Client::new(&["--workspace", ws.0.to_str().unwrap(), "--allow-code"]);
+    c.ok(
+        "firmware_register",
+        json!({"id":"refusing","kind":"firmware_library","path":path}),
+    );
+    let made = c.ok(
+        "session_create",
+        json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"refusing","mcu":"refusing"},"start_now":false}),
+    );
+    let key = json!({"session":made["session"],"generation":made["generation"]});
+    assert!(c.call("session_start", key.clone())["error"].is_object());
+    for (name, more) in [
+        ("sim_run", json!({"for_ms":10})),
+        (
+            "input_send",
+            json!({"kind":"button","button":"start","hold":"20ms"}),
+        ),
+    ] {
+        let error = c.call(name, with(&key, more))["error"].clone();
+        let hint = error["hint"].as_str().unwrap_or("");
+        assert!(hint.contains("session_reset"), "{name}: {error}");
+    }
+}

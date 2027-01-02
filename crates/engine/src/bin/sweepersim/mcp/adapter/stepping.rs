@@ -18,7 +18,7 @@ impl Adapter {
                     if live.state == "created" {
                         "Call session_start first."
                     } else {
-                        "The session has ended; session_reset starts it again."
+                        ENDED
                     },
                 ),
             );
