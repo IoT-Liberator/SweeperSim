@@ -25,7 +25,7 @@
 <AppBarButton x:Name="Stop" Icon="Stop" Label="$(cmd.stop)" AccessKey="X" ToolTipService.ToolTip="$(cmd.stop) (%STOP%)"></AppBarButton>
 <AppBarButton x:Name="Restart" Icon="Refresh" Label="$(cmd.reset)" AccessKey="R" ToolTipService.ToolTip="$(cmd.reset) (%RESTART%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%RESTART.key%" Modifiers="%RESTART.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
 <AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (%STEP%)"></AppBarButton>
-<AppBarToggleButton x:Name="SidebarToggle" Icon="DockRight" Label="$(shortcut.robot_sidebar)" IsChecked="True" AccessKey="B" ToolTipService.ToolTip="$(shortcut.robot_sidebar) (%SIDEBAR%)"><AppBarToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="%SIDEBAR.key%" Modifiers="%SIDEBAR.modifiers%"/></AppBarToggleButton.KeyboardAccelerators></AppBarToggleButton>
+<AppBarToggleButton x:Name="SidebarToggle" Icon="DockRight" Label="$(shortcut.robot_sidebar)" IsChecked="True" AccessKey="I" ToolTipService.ToolTip="$(shortcut.robot_sidebar) (%SIDEBAR%)"><AppBarToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="%SIDEBAR.key%" Modifiers="%SIDEBAR.modifiers%"/></AppBarToggleButton.KeyboardAccelerators></AppBarToggleButton>
    <CommandBar.SecondaryCommands>
     <AppBarButton x:Name="Viewer" Label="$(menu.viewer)"/>
     <AppBarButton x:Name="Guide" Label="$(menu.guide)"/>
