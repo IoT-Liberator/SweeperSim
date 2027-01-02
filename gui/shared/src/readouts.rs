@@ -215,7 +215,9 @@ impl Session {
                 s::inspector_current_rays(self.active_rays().count() as u64)
             );
         }
-        self.map_summary()
+        // Without a map the picture says why, once.
+        self.map_state()
+            .map_or_else(|| self.map_summary(), |_| String::new())
     }
 }
 
