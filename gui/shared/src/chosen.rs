@@ -178,6 +178,10 @@ impl Chosen {
     /// says why. So it is with an image: a run changes it, which takes a
     /// person's click. It reads the disk: not for the window's thread.
     pub fn start(&self, cfg: Settings) -> Settings {
+        self.start_where(cfg, |demo| demo.check().is_ok())
+    }
+
+    fn start_where(&self, cfg: Settings, runs: impl Fn(&Settings) -> bool) -> Settings {
         let chosen = self.robot.as_deref();
         let Some(robot) = chosen.filter(|_| untouched(&cfg, chosen)) else {
             return cfg;
@@ -216,10 +220,7 @@ impl Chosen {
         };
         let mut demo = demo;
         demo.fill_offered();
-        let mut other = match demo.check() {
-            Ok(()) => demo,
-            Err(_) => cfg,
-        };
+        let mut other = if runs(&demo) { demo } else { cfg };
         other.instead_of = Some(why);
         other
     }
@@ -311,7 +312,7 @@ mod tests {
     fn an_image_is_not_run_without_a_click() {
         let image = by_itself().scene.to_string_lossy().into_owned();
         let chosen = chose("switchbot_k10_plus", &image);
-        let start = chosen.start(by_itself());
+        let start = chosen.start_where(by_itself(), |_| true);
         assert_eq!(start.robot, "switchbot_k10_plus");
         assert_eq!(start.linux_image, PathBuf::new());
         assert_eq!(start.instead_of, Some(s::scene_image_waits()));
@@ -322,11 +323,14 @@ mod tests {
     fn a_gone_image_leaves_the_robot_with_its_demo_and_is_said() {
         let gone = "no-such-folder/flash.bin";
         let chosen = chose("switchbot_k10_plus", gone);
-        let start = chosen.start(by_itself());
+        let start = chosen.start_where(by_itself(), |_| true);
         assert_eq!(start.robot, "switchbot_k10_plus");
         assert_eq!(start.linux_image, PathBuf::new());
         assert_eq!(start.instead_of, Some(s::error_missing_file(gone)));
-        start.check().unwrap();
+        // Without its demo firmware the app's own start is left.
+        let bare = chosen.start_where(by_itself(), |_| false);
+        assert_eq!(bare.robot, "");
+        assert_eq!(bare.instead_of, start.instead_of);
         // The form still shows what was chosen.
         let form = chosen.form(&start);
         assert_eq!(form.linux_image, PathBuf::from(gone));

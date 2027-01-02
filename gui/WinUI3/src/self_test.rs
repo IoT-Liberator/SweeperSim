@@ -147,7 +147,10 @@ impl Screen {
                 && self.stage.variation > 500 =>
             {
                 self.click("InspectWindow")?;
-                self.click("AnalyzerWindow")?;
+                // A run without one answers the click with a sentence.
+                if self.sim.parts.logic_analyzer {
+                    self.click("AnalyzerWindow")?;
+                }
                 self.click("Label")?;
                 self.frames_at_last_step = self.stage.frames;
             }
