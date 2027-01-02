@@ -19,7 +19,7 @@
   <Button x:Name="Settings" ToolTipService.ToolTip="$(settings.title) (%SETTINGS%)" AccessKey="O">
    <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock x:Name="RobotName" Text="$(robot.title)"/><FontIcon Glyph="&#xE70D;" FontSize="12"/></StackPanel>
   </Button>
-  <CommandBar x:Name="Commands" Grid.Column="1" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Center">
+  <CommandBar x:Name="Commands" AutomationProperties.Name="$(cmd.toolbar)" Grid.Column="1" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Center">
    <AppBarButton x:Name="Scenes" Label="$(menu.open_scene)" ToolTipService.ToolTip="$(menu.open_scene) (%OPEN%)"><AppBarButton.Icon><FontIcon Glyph="&#xE8E5;"/></AppBarButton.Icon><AppBarButton.Flyout><MenuFlyout/></AppBarButton.Flyout></AppBarButton>
    <AppBarButton x:Name="Play" Label="$(cmd.pause)" AccessKey="P" ToolTipService.ToolTip="$(cmd.run_or_pause) (Space)"><AppBarButton.Icon><FontIcon x:Name="PlayIcon" Glyph="&#xE769;"/></AppBarButton.Icon></AppBarButton>
 <AppBarButton x:Name="Stop" Icon="Stop" Label="$(cmd.stop)" AccessKey="X" ToolTipService.ToolTip="$(cmd.stop) (%STOP%)"></AppBarButton>
@@ -87,7 +87,7 @@
         <Button x:Name="ModelMinus" Content="−" AutomationProperties.Name="$(view.zoom_out)" ToolTipService.ToolTip="$(view.zoom_out) (%ZOOM_OUT%)"/>
         <TextBlock x:Name="ModelPercent" MinWidth="48" TextAlignment="Center" VerticalAlignment="Center"/>
         <Button x:Name="ModelPlus" Content="+" AutomationProperties.Name="$(view.zoom_in)" ToolTipService.ToolTip="$(view.zoom_in) (%ZOOM_IN%)"/>
-        <Button x:Name="Fit" Content="$(view.fit_short)" ToolTipService.ToolTip="$(view.reset_camera) (%ZOOM_FIT%)"/>
+        <Button x:Name="Fit" Content="$(view.reset_camera)" ToolTipService.ToolTip="$(view.reset_camera) (%ZOOM_FIT%)"/>
         <StackPanel x:Name="BrushPreview" Orientation="Horizontal" Spacing="4"><CheckBox MinWidth="0" x:Name="MainRoll" IsChecked="True" Content="$(layer.main_brush)"/><CheckBox MinWidth="0" x:Name="SideRoll" IsChecked="True" Content="$(model.side)"/><CheckBox MinWidth="0" x:Name="SlowRoll" Content="0.1×"/></StackPanel>
       </StackPanel>
    </ScrollViewer>
@@ -135,7 +135,7 @@
       <Border Width="1" Height="16" Background="{ThemeResource OverlayEdge}" Margin="2,0"/>
       <ToggleButton x:Name="Follow" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(view.follow)" AutomationProperties.Name="$(view.follow)"><FontIcon Glyph="&#xE81D;" FontSize="14"/></ToggleButton>
      </StackPanel>
-     <Button x:Name="Options" Content="•••" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" VerticalAlignment="Top" AutomationProperties.Name="$(view.options)" ToolTipService.ToolTip="$(view.more)"/>
+     <Button x:Name="Options" Content="•••" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" VerticalAlignment="Top" AutomationProperties.Name="$(view.options)" ToolTipService.ToolTip="$(view.options)"/>
     </StackPanel>
    </Grid>
    <Button Grid.Row="1" x:Name="CompareOpen" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Padding="6,4" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="$(map.compare)" AutomationProperties.Name="$(map.compare)"><FontIcon Glyph="&#xE8A9;" FontSize="14"/></Button>
