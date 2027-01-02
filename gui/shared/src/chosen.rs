@@ -220,8 +220,9 @@ impl Chosen {
         };
         let mut demo = demo;
         demo.fill_offered();
+        let waits = why == s::scene_image_waits();
         let mut other = if runs(&demo) { demo } else { cfg };
-        other.instead_of = Some(why);
+        other.instead_of = Some(if waits { why } else { s::scene_demo_instead(&why) });
         other
     }
 
@@ -326,7 +327,8 @@ mod tests {
         let start = chosen.start_where(by_itself(), |_| true);
         assert_eq!(start.robot, "switchbot_k10_plus");
         assert_eq!(start.linux_image, PathBuf::new());
-        assert_eq!(start.instead_of, Some(s::error_missing_file(gone)));
+        let why = s::scene_demo_instead(&s::error_missing_file(gone));
+        assert_eq!(start.instead_of, Some(why));
         // Without its demo firmware the app's own start is left.
         let bare = chosen.start_where(by_itself(), |_| false);
         assert_eq!(bare.robot, "");
@@ -358,7 +360,8 @@ mod tests {
         chosen.look();
         let start = chosen.start(by_itself());
         assert_eq!(start.robot, "");
-        assert_eq!(start.instead_of, Some(s::error_missing_file(lost)));
+        let why = s::scene_demo_instead(&s::error_missing_file(lost));
+        assert_eq!(start.instead_of, Some(why));
     }
 
     #[test]

@@ -89,6 +89,7 @@ impl Screen {
             let key = sweepersim_gui_shared::shortcuts::Command::SessionSettings.label();
             let content = PropertyValue::CreateString(&HSTRING::from(&title))?;
             gear.cast::<ContentControl>()?.SetContent(&content)?;
+            AutomationProperties::SetName(&gear.cast::<ContentControl>()?, &HSTRING::from(&title))?;
             tooltip(&gear, Some(&format!("{title} ({key})")))?;
         }
         if let Ok(sel) = nav.SelectedItem() {
