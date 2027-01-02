@@ -85,7 +85,7 @@ clear_recent = { text = "Clear menu", title = "Clear Menu", comment = "Empties t
 [shortcut]
 switch_view = { text = "Switch view", title = "Switch View" }
 robot_sidebar = { text = "Robot sidebar", title = "Robot Sidebar" }
-physical_keys = { text = "Physical keys", title = "Physical Keys" }
+physical_keys = { text = "Physical buttons", title = "Physical Buttons" }
 space = { text = "Space", comment = "The space bar" }
 right = { text = "Right", comment = "The right arrow key" }
 zoom = { text = "Zoom in, out, fit" }
@@ -697,8 +697,8 @@ recording_not_made = { args = { file = "str", why = "str" }, text = "{file} cann
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
 run_failed = "The simulation stopped"
-run_not_followed = "The app could not follow the run."
 not_opened = { args = { file = "str" }, text = "{file} is neither a scene nor a robot description." }
+run_not_followed = "The app could not follow the run."
 library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
 soft_bodies = { args = { detail = "str" }, text = "The soft bodies cannot be shown ({detail})." }
 csv = { args = { detail = "str" }, text = "The CSV export failed: {detail}" }

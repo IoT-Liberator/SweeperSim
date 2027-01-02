@@ -385,7 +385,7 @@
         <ComboBox x:Name="Appearance" AutomationProperties.Name="$(menu.appearance)" SelectedIndex="0"><ComboBoxItem Content="$(menu.system)"/><ComboBoxItem Content="$(menu.light)"/><ComboBoxItem Content="$(menu.dark)"/></ComboBox>
        </StackPanel>
        <Expander Header="$(menu.shortcuts)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-        <TextBlock x:Name="Shortcuts" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+        <Grid ColumnSpacing="24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="ShortcutKeys"/><TextBlock x:Name="Shortcuts" Grid.Column="1" IsTextSelectionEnabled="True"/></Grid>
        </Expander>
        <Expander Header="$(about.title)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel Orientation="Horizontal" Spacing="16">
