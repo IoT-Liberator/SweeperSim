@@ -37,7 +37,7 @@ Figures and their sources: [S50 physics](../robots/s50/physics.md).
 - The wall sensor reads nothing beyond 55 mm from the robot's edge: the weak readings a real one gives farther off are left out.
 - The wheels' suspension slides straight up; the real wheel swings on an arm.
 - The emulated Allwinner R16 has one core; the real one has four.
-- While it cleans, its original programs run slower than the robot: at about 0.74 of real time on an Apple M2 Max and 0.40 on a four-core laptop of 2014 with Linux (0.35 on the same laptop with Windows 10), measured over the first minutes of a cleaning. Starting up, the M2 Max runs them at 1.5 times real time. The worker that runs them takes about 1.2 GB of memory.
+- While it cleans, its original programs run slower than the robot: at about 0.74 of real time on an Apple M2 Max and 0.40 on a four-core laptop of 2014 with Linux (0.35 on the same laptop with Windows 10), measured over the first minutes of a cleaning; over a whole one of 72 minutes the laptop with Windows kept 0.31. Starting up, the M2 Max runs them at 1.5 times real time. The worker that runs them takes about 1.2 GB of memory.
 - With the microcontroller alone and the stand-in for Linux, the original firmware may go on pushing after a bump and ignore commands to stop or back off. The cause is not known.
 
 ## SwitchBot K10+
