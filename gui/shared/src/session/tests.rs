@@ -1883,3 +1883,12 @@ fn a_described_board_is_told_by_its_names() {
     }
     end(&mut s);
 }
+
+#[test]
+fn a_run_that_has_not_begun_has_no_time_to_miss() {
+    let run = Session::start(libraries()).unwrap();
+    let line = run.status_line();
+    let none = crate::strings::sensor_value_no_signal();
+    assert!(!line.contains(&none), "{line}");
+    assert!(!line.contains("T+"), "{line}");
+}

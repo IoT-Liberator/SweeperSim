@@ -81,12 +81,12 @@ impl Session {
     }
     pub fn status_line(&self) -> String {
         let told = self.live.sequence > 0;
-        let none = s::sensor_value_no_signal;
-        let time = told.then(|| units::clock(self.ticks() as f64 / HZ));
-        let mut parts = vec![self.phase(), format!("T+ {}", time.unwrap_or_else(none))];
-        if self.parts.motor_controller {
-            let tick = told.then(|| self.ticks().to_string());
-            parts.push(format!("{} {}", s::mcu_tick(), tick.unwrap_or_else(none)));
+        let mut parts = vec![self.phase()];
+        if told {
+            parts.push(format!("T+ {}", units::clock(self.ticks() as f64 / HZ)));
+            if self.parts.motor_controller {
+                parts.push(format!("{} {}", s::mcu_tick(), self.ticks()));
+            }
         }
         parts.push(self.mode_name());
         parts.join("   ·   ")
