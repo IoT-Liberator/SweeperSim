@@ -52,6 +52,20 @@ fn path(v: &Value) -> Option<PathBuf> {
     v.as_str().map(PathBuf::from)
 }
 
+/// The `slots` argument that puts the library `id` where it fits.
+fn what_to_write(id: &str, fills: &[String]) -> String {
+    if fills.is_empty() {
+        return "It fills no slot of this robot.".into();
+    }
+    let whole = fills.iter().any(|slot| slot == "all");
+    let slots: Vec<String> = fills
+        .iter()
+        .filter(|slot| !whole || *slot == "all")
+        .map(|slot| format!("\"{slot}\":\"{id}\""))
+        .collect();
+    format!("Write it as slots {{{}}}.", slots.join(","))
+}
+
 pub(super) fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worker, ()> {
     let mut report = |error: Value| {
         let _ = writeln!(
@@ -112,6 +126,19 @@ pub(super) fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> R
                 spec.linux_image = path(&item["kernel"]);
             }
             _ => {}
+        }
+    }
+    // A library that cannot be what its slot asks is refused here, not at the
+    // start. What is no firmware library is left to the start to name.
+    let robot = spec.robot.as_deref().unwrap_or_default();
+    for (slot, filled) in spec.processors.iter().filter(|(_, f)| !f.registers) {
+        for library in read_firmware(std::slice::from_ref(&filled.file)) {
+            if let Err(e) = library.fits(robot, slot) {
+                let id = init["slots"][slot]["id"].as_str().unwrap_or_default();
+                report(json!({"code":"invalid_argument","message":e.to_string(),
+                    "hint":what_to_write(id, &library.slots(robot))}));
+                return Err(());
+            }
         }
     }
     // A session with an emulated chip or a register library runs to deadlines.

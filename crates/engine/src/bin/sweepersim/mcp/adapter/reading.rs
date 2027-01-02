@@ -82,7 +82,12 @@ impl Adapter {
             "limits":{"sessions":1,"input_tickets":MAX_INPUTS,"ticks_per_step":10000,"ms_per_run":MAX_CALL_MS,
                 "ms_per_session":MAX_SESSION_MS,"condition_resolution_ms":CHUNK_MS,"runs_kept":MAX_RUNS,
                 "hang_timeout_s":self.options.hang,"batch_scenarios":MAX_SCENARIOS},
-            "robots":self.models.iter().map(describe).collect::<Vec<_>>(),
+            "robots":self.models.iter().map(|model| {
+                let mut entry = describe(model);
+                entry["slots"] = json!(model.facts.slots);
+                entry["libraries"] = self.libraries_of(model);
+                entry
+            }).collect::<Vec<_>>(),
             "slot_roles":roles(&model.facts.slots, ["application processor: navigates, wired to the lidar", "microcontroller: the motors and everything else"]),
             "docks":["sweepersim://dock/roborock_s50.sdf"],
             "names":"sweepersim://firmware-names lists every figure, input and output; a processor is given those of its robot that are wired to it.",

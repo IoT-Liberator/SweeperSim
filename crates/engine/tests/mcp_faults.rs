@@ -500,3 +500,52 @@ fn only_an_image_the_owner_declared_can_be_read_back() {
         c.ok("session_close", json!({"session":key["session"]}));
     }
 }
+
+/// A library in a slot it cannot fill is refused when the session is made,
+/// also without a start, under the name the client gave it and with what to
+/// write instead.
+#[test]
+fn a_misplaced_library_is_refused_when_the_session_is_made() {
+    let ws = Scratch::new("misplaced");
+    let mut c = server(&ws, &[]);
+    for (slots, said, write) in [
+        (
+            json!({"all":"probe"}),
+            "probe can be ap or mcu, not all.",
+            r#"{"ap":"probe","mcu":"probe"}"#,
+        ),
+        (
+            json!({"ap":"probe","mcu":"minimal_universal"}),
+            "minimal_universal can be all, not mcu.",
+            r#"{"all":"minimal_universal"}"#,
+        ),
+    ] {
+        let refused = c.fails(
+            "session_create",
+            json!({"model":"roborock_s50","scene":"bathroom","slots":slots,"start_now":false}),
+            "invalid_argument",
+        );
+        assert_eq!(refused["message"], said);
+        assert!(
+            refused["hint"].as_str().unwrap().contains(write),
+            "{refused}"
+        );
+    }
+    assert_eq!(c.ok("session_status", json!({})), json!({"sessions":[]}));
+}
+
+/// The catalogue shows the slots of every robot and which of them each
+/// packaged library fills.
+#[test]
+fn the_catalogue_says_where_each_packaged_library_goes() {
+    let mut c = Client::new(&[]);
+    let catalog = c.ok("sim_catalog", json!({}));
+    for robot in catalog["robots"].as_array().unwrap() {
+        assert_eq!(robot["slots"], json!(["ap", "mcu"]), "{robot}");
+        assert_eq!(
+            robot["libraries"]["minimal_universal"],
+            json!(["all"]),
+            "{robot}"
+        );
+    }
+}

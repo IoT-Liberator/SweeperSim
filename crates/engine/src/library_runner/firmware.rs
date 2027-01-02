@@ -100,6 +100,46 @@ pub(crate) struct Wire<'a> {
     pub room: usize,
 }
 
+/// Why the library in `file`, which says it is for `boards` (none: any) and can
+/// be `processors`, is not `processor` of `robot`.
+pub(crate) fn fits(
+    file: &str,
+    boards: Option<&str>,
+    processors: &str,
+    robot: &Robot,
+    processor: &str,
+) -> Result<(), Error> {
+    if let Some(boards) = boards {
+        let board = robot.board.as_deref().unwrap_or("");
+        if !boards.split_whitespace().any(|b| b == board) {
+            let has = if board.is_empty() { "none" } else { board };
+            return Err(Error::refused(
+                Message::LibraryBoard { file, boards, has }.text(),
+            ));
+        }
+    }
+    // With one processor, "all" is that one.
+    let alone = crate::description::lanes(&robot.processors).len() == 1;
+    if !processors
+        .split_whitespace()
+        .any(|p| p == processor || (alone && p == crate::description::ALL))
+    {
+        let can = processors
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" or ");
+        return Err(Error::refused(
+            Message::LibraryProcessor {
+                file,
+                can: &can,
+                processor,
+            }
+            .text(),
+        ));
+    }
+    Ok(())
+}
+
 /// One library running as one processor.
 pub(crate) struct Firmware {
     processor: String,
@@ -139,40 +179,13 @@ impl Firmware {
         let (name, boards, processors) =
             unsafe { (read(table.name), read(table.boards), read(table.processors)) };
         let name = name.unwrap_or_else(|| file.to_string());
-        if let Some(boards) = boards {
-            let board = seat.robot.board.as_deref().unwrap_or("");
-            if !boards.split_whitespace().any(|b| b == board) {
-                let has = if board.is_empty() { "none" } else { board };
-                return Err(Error::refused(
-                    Message::LibraryBoard {
-                        file: &file.to_string(),
-                        boards: &boards,
-                        has,
-                    }
-                    .text(),
-                ));
-            }
-        }
-        let processors = processors.unwrap_or_default();
-        // With one processor, "all" is that one.
-        let alone = crate::description::lanes(&seat.robot.processors).len() == 1;
-        if !processors
-            .split_whitespace()
-            .any(|p| p == seat.processor || (alone && p == crate::description::ALL))
-        {
-            let can = processors
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" or ");
-            return Err(Error::refused(
-                Message::LibraryProcessor {
-                    file: &file.to_string(),
-                    can: &can,
-                    processor: seat.processor,
-                }
-                .text(),
-            ));
-        }
+        fits(
+            &file.to_string(),
+            boards.as_deref(),
+            &processors.unwrap_or_default(),
+            seat.robot,
+            seat.processor,
+        )?;
         let (Some(start), Some(_), Some(_)) = (table.start, table.step, table.stop) else {
             return Err(Error::refused(format!(
                 "{name} lacks a function: it needs start, step and stop."

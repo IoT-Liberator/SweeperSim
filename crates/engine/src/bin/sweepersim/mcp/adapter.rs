@@ -174,6 +174,9 @@ fn error_fail(error: &Value, scrub: &Scrub) -> Fail {
         ),
     );
     match code {
+        _ if error["hint"].is_string() => {
+            fail.hint(scrub.error(error["hint"].as_str().unwrap_or_default()))
+        }
         "firmware_error" => fail.hint(
             "The library was rejected or returned an error. A firmware library exports sweepersim_firmware (sweepersim://abi/sweepersim_firmware.h), a register library sweepersim_register_library_v1_* (sweepersim://abi/sweepersim_registers.h). The message says what went wrong.",
         ),

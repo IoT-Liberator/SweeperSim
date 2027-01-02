@@ -31,12 +31,7 @@ impl Adapter {
             );
         }
         // Else what the engine offers of the examples beside the server.
-        let examples: Vec<PathBuf> = SWEEPS
-            .iter()
-            .chain([&DEMO])
-            .filter_map(|id| self.artifacts.get(*id))
-            .map(|a| a.path.clone())
-            .collect();
+        let examples: Vec<PathBuf> = self.examples().map(|(_, path)| path.clone()).collect();
         let offered = offered_firmware(&model.source, &read_firmware(&examples))
             .into_iter()
             .filter_map(|(slot, file)| {
@@ -46,29 +41,47 @@ impl Adapter {
         Value::Object(offered.collect())
     }
 
-    pub(super) fn scrub(&self, dir: &std::path::Path, copies: &[(PathBuf, &'static str)]) -> Scrub {
-        let mut list: Vec<(String, &'static str)> = copies
+    /// The example libraries beside the server.
+    fn examples(&self) -> impl Iterator<Item = (&'static str, &PathBuf)> {
+        SWEEPS
+            .into_iter()
+            .chain([DEMO])
+            .filter_map(|id| Some((id, &self.artifacts.get(id)?.path)))
+    }
+
+    /// The slots of the robot that each example library fills.
+    pub(super) fn libraries_of(&self, model: &Model) -> Value {
+        let fills = self.examples().filter_map(|(id, path)| {
+            let library = read_firmware(std::slice::from_ref(path)).pop()?;
+            let slots = library.slots(&model.source);
+            (!slots.is_empty()).then(|| (id.to_owned(), json!(slots)))
+        });
+        Value::Object(fills.collect())
+    }
+
+    pub(super) fn scrub(&self, dir: &std::path::Path, copies: &[(PathBuf, String)]) -> Scrub {
+        let mut list: Vec<(String, String)> = copies
             .iter()
-            .map(|(p, name)| (path_text(p), *name))
+            .map(|(p, name)| (path_text(p), name.clone()))
             .collect();
-        list.push((path_text(dir), "<session>"));
+        list.push((path_text(dir), "<session>".into()));
         for model in self.models.iter().filter(|m| !m.builtin) {
-            list.push((model.source.clone(), "<robot>"));
+            list.push((model.source.clone(), "<robot>".into()));
         }
         for artifact in self.artifacts.values() {
-            list.push((path_text(&artifact.path), "<artifact>"));
+            list.push((path_text(&artifact.path), "<artifact>".into()));
         }
         if let Ok(root) = self.workspace.root() {
-            list.push((path_text(root), "<workspace>"));
+            list.push((path_text(root), "<workspace>".into()));
         }
         if let Some(exe) = std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(path_text))
         {
-            list.push((exe, "<server>"));
+            list.push((exe, "<server>".into()));
         }
         if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-            list.push((home, "<home>"));
+            list.push((home, "<home>".into()));
         }
         Scrub(list)
     }
@@ -207,7 +220,7 @@ impl Adapter {
                 .map_err(|_| Fail::new("backend_failure", "Cannot find the server's program."))?,
         );
         command.arg("replay").arg(&recording).arg("--json");
-        let mut copies = vec![(recording.clone(), "<recording>")];
+        let mut copies = vec![(recording.clone(), "<recording>".to_owned())];
         // The recording names the slots, the navigating processor first.
         let names =
             recorded_processors(&recording).ok_or_else(|| invalid("This is not a recording."))?;
@@ -238,7 +251,7 @@ impl Adapter {
             command
                 .arg("--processor")
                 .arg(format!("{slot}=library:{}", path.display()));
-            copies.push((path, "<artifact>"));
+            copies.push((path, id.to_owned()));
         }
         let scrub = self.scrub(&dir.0, &copies);
         let limit = Duration::from_secs(self.options.hang * 30);

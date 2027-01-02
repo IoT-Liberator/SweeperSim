@@ -23,6 +23,36 @@ pub fn read_firmware(libraries: &[PathBuf]) -> Vec<ExampleFirmware> {
     libraries.iter().filter_map(read).collect()
 }
 
+impl ExampleFirmware {
+    /// Why this library is not `slot` of the robot `value` names. Nothing is
+    /// said of a robot that does not load.
+    pub fn fits(&self, value: &str, slot: &str) -> Result<(), sweepersim_error::Error> {
+        let Ok(choice) = crate::description::resolve_value(value) else {
+            return Ok(());
+        };
+        crate::library_runner::firmware::fits(
+            &self.file.display().to_string(),
+            self.boards.as_deref(),
+            &self.processors,
+            &choice.robot,
+            slot,
+        )
+    }
+
+    /// The slots of the robot `value` names that this library fills.
+    pub fn slots(&self, value: &str) -> Vec<String> {
+        let Ok(choice) = crate::description::resolve_value(value) else {
+            return Vec::new();
+        };
+        let mut slots = crate::description::lanes(&choice.robot.processors);
+        if slots.len() > 1 {
+            slots.push(crate::description::ALL.to_string());
+        }
+        slots.retain(|slot| self.fits(value, slot).is_ok());
+        slots
+    }
+}
+
 /// Which of `libraries` a robot is offered first, by slot: one made for its
 /// board that is each of its processors, else one for any board that is the
 /// whole robot. Nothing is offered for a robot that does not load.

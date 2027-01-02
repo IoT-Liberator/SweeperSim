@@ -17,7 +17,7 @@ use sweepersim_engine::host::LIBRARY_LOAD_LIMIT;
 
 /// Strings that must not reach a client, with their replacements.
 #[derive(Clone, Default)]
-pub struct Scrub(pub Vec<(String, &'static str)>);
+pub struct Scrub(pub Vec<(String, String)>);
 
 impl Scrub {
     /// Known locations only: for the firmware's own console.
@@ -197,9 +197,10 @@ impl Process {
     pub fn send(&mut self, command: &Value) {
         if command["op"] != "pause" {
             self.progress.0 = Instant::now();
-            // The libraries are loaded at the start, which the engine gives its
-            // own limit and its own sentence.
-            let loading = if command["op"] == "start" {
+            // The libraries are loaded to be asked what they are (the first
+            // request) and at the start; the engine gives a load its own limit
+            // and its own sentence.
+            let loading = if command["op"] == "start" || command["slots"].is_object() {
                 LIBRARY_LOAD_LIMIT
             } else {
                 Duration::ZERO
@@ -443,7 +444,7 @@ mod tests {
             );
         }
         // A known directory, however the firmware or the system spells it.
-        let scrub = Scrub(vec![(r"\\?\C:\work dir".into(), "<workspace>")]);
+        let scrub = Scrub(vec![(r"\\?\C:\work dir".into(), "<workspace>".into())]);
         for said in [r"\\?\C:\work dir", r"C:\work dir", "C:/work dir"] {
             assert_eq!(scrub.known(&format!("{said}: full")), "<workspace>: full");
         }
