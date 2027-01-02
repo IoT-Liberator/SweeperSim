@@ -21,23 +21,17 @@ impl Adapter {
             if artifact.origin == "client" && !self.options.allow_code {
                 return Err(no_code());
             }
-            let (spec, digest) = artifact.snapshot(&dir.0, slot)?;
+            let (mut spec, digest) = artifact.snapshot(&dir.0, slot)?;
             if let Some(path) = spec["path"].as_str() {
-                let motion = self.model(&json!(recipe.model))?.facts.slots.get(1) == Some(slot);
-                copies.push((
-                    PathBuf::from(path),
-                    if motion {
-                        "<mcu artifact>"
-                    } else {
-                        "<ap artifact>"
-                    },
-                ));
+                // The client knows the library by its id.
+                copies.push((PathBuf::from(path), id.clone()));
             }
             kinds.push((slot.as_str(), artifact.kind));
             described.insert(
                 slot.clone(),
                 json!({"id":id,"kind":artifact.kind,"digest":digest}),
             );
+            spec["id"] = json!(id);
             slots.insert(slot.clone(), spec);
         }
         let model = self.model(&json!(recipe.model))?;
@@ -175,7 +169,7 @@ impl Adapter {
             if live.state == "failed" || matches!(fail.code, "firmware_error" | "limit_exceeded") {
                 let at = live.record.t_ns as f64 / 1e9;
                 let fail = Fail::new(fail.code, format!("{} (at {at:.3} s)", fail.message))
-                    .hint(fail.hint.unwrap_or_default());
+                    .hint(fail.hint.unwrap_or_else(|| ENDED.into()));
                 live.state = "failed";
                 live.record.crash = Some(json!({"code":fail.code,"message":fail.message}));
                 live.last_error = Some(fail.json());

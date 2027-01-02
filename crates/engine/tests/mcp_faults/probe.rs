@@ -21,6 +21,9 @@ enum Probe {
 
 impl Firmware for Probe {
     fn start(robot: &Robot) -> Result<Self, Refusal> {
+        if cfg!(refuses) {
+            return Err("planned refusal".into());
+        }
         if let Some(lidar) = robot.find_output("lidar.duty") {
             return Ok(Self::Lidar(lidar));
         }

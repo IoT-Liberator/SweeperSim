@@ -108,7 +108,7 @@ cores (RK3308, under [Firmware](#firmware)) is the exception.
 
 | Tool | Arguments, defaults | Does |
 | --- | --- | --- |
-| `sim_catalog` | `model?` | Robots, sensors, what is not modelled, faults, scenes, artifacts, limits, permissions. |
+| `sim_catalog` | `model?` | Robots with their slots and the slots each packaged library fills, sensors, what is not modelled, faults, scenes, artifacts, limits, permissions. |
 | `resource_read` | `uri`, `offset?`, `limit?` (characters; 24000, at most 32000) | Read a built-in document. |
 | `firmware_template` | `directory` | Write a starter crate into the workspace. |
 | `firmware_register` | `id`, `kind`, `path`, `kernel?` | Register a build. The file is read again at every new session. |
@@ -173,7 +173,8 @@ Prompts: `write_firmware`, `debug_crash`, `bringup_linux`.
 
 Artifact kinds are `firmware_library`, `register_library`, `mcu_image` and
 `linux_boot`. A session takes a `firmware_library` for each processor, or one
-in the slot `all`, or a board.
+in the slot `all`, or a board. A library fills only the slots it says it can
+be: `session_create` refuses another and says what to write.
 
 **Firmware** (`firmware_library`): a dynamic library called once per 1 ms with
 what its processor has on the robot; no processor is emulated. It exports

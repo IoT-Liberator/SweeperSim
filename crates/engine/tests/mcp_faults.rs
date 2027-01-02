@@ -500,3 +500,110 @@ fn only_an_image_the_owner_declared_can_be_read_back() {
         c.ok("session_close", json!({"session":key["session"]}));
     }
 }
+
+/// A library in a slot it cannot fill is refused when the session is made,
+/// also without a start, under the name the client gave it and with what to
+/// write instead.
+#[test]
+fn a_misplaced_library_is_refused_when_the_session_is_made() {
+    let ws = Scratch::new("misplaced");
+    let mut c = server(&ws, &[]);
+    for (slots, said, write) in [
+        (
+            json!({"all":"probe"}),
+            "probe can be ap or mcu, not all.",
+            r#"{"ap":"probe","mcu":"probe"}"#,
+        ),
+        (
+            json!({"ap":"probe","mcu":"minimal_universal"}),
+            "minimal_universal can be all, not mcu.",
+            r#"{"all":"minimal_universal"}"#,
+        ),
+    ] {
+        let refused = c.fails(
+            "session_create",
+            json!({"model":"roborock_s50","scene":"bathroom","slots":slots,"start_now":false}),
+            "invalid_argument",
+        );
+        assert_eq!(refused["message"], said);
+        assert!(
+            refused["hint"].as_str().unwrap().contains(write),
+            "{refused}"
+        );
+    }
+    assert_eq!(c.ok("session_status", json!({})), json!({"sessions":[]}));
+}
+
+/// The catalogue shows the slots of every robot and which of them each
+/// packaged library fills.
+#[test]
+fn the_catalogue_says_where_each_packaged_library_goes() {
+    let mut c = Client::new(&[]);
+    let catalog = c.ok("sim_catalog", json!({}));
+    for robot in catalog["robots"].as_array().unwrap() {
+        assert_eq!(robot["slots"], json!(["ap", "mcu"]), "{robot}");
+        assert_eq!(
+            robot["libraries"]["minimal_universal"],
+            json!(["all"]),
+            "{robot}"
+        );
+    }
+}
+
+/// What the schemas and the dock's note say is what the server does.
+#[test]
+fn the_words_name_what_is_there() {
+    let mut c = Client::new(&[]);
+    let tool = |name: &str| c.tools.iter().find(|t| t["name"] == name).unwrap().clone();
+    for (name, argument, word) in [
+        (
+            "session_create",
+            "duration_ms",
+            "refused for firmware libraries",
+        ),
+        ("input_send", "hold", "Required for kind button"),
+    ] {
+        let said = tool(name)["inputSchema"]["properties"][argument]["description"].to_string();
+        assert!(said.contains(word), "{name} {argument}: {said}");
+    }
+    assert!(tool("sim_catalog")["description"]
+        .as_str()
+        .unwrap()
+        .contains("size_m"));
+    let key = c.demo("dock_room");
+    let state = c.ok("robot_state", json!({"session":key["session"]}));
+    let note = state["dock"]["note"].as_str().unwrap();
+    assert!(
+        note.contains("dock.present") && state["board"]["dock.present"].is_number(),
+        "{state}"
+    );
+}
+
+/// After a start that failed, every call that wants to go on names the way on.
+#[test]
+fn a_failed_start_leaves_the_way_on() {
+    let ws = Scratch::new("refusing");
+    let path = client::compile_firmware(&ws.0, "mcp_faults/probe.rs", "refusing", Some("refuses"));
+    let mut c = Client::new(&["--workspace", ws.0.to_str().unwrap(), "--allow-code"]);
+    c.ok(
+        "firmware_register",
+        json!({"id":"refusing","kind":"firmware_library","path":path}),
+    );
+    let made = c.ok(
+        "session_create",
+        json!({"model":"roborock_s50","scene":"bathroom","slots":{"ap":"refusing","mcu":"refusing"},"start_now":false}),
+    );
+    let key = json!({"session":made["session"],"generation":made["generation"]});
+    assert!(c.call("session_start", key.clone())["error"].is_object());
+    for (name, more) in [
+        ("sim_run", json!({"for_ms":10})),
+        (
+            "input_send",
+            json!({"kind":"button","button":"start","hold":"20ms"}),
+        ),
+    ] {
+        let error = c.call(name, with(&key, more))["error"].clone();
+        let hint = error["hint"].as_str().unwrap_or("");
+        assert!(hint.contains("session_reset"), "{name}: {error}");
+    }
+}

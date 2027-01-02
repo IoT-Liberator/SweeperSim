@@ -27,8 +27,8 @@ use sweepersim_engine::{
     derived::Slip,
     derived::Travel,
     host::{
-        json as host_json, request_board_features, robot_facts, EngineHost, HostSettings,
-        LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs,
+        json as host_json, read_firmware, request_board_features, robot_facts, EngineHost,
+        HostSettings, LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs,
     },
     session::*,
 };
