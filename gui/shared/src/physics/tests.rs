@@ -137,3 +137,33 @@ fn the_scale_is_round_and_calm() {
         assert!((round - scale).abs() < 1e-9, "{peak}: {round}");
     }
 }
+
+#[test]
+fn the_castor_is_a_direction_within_half_a_turn_and_no_line_crosses_the_jump() {
+    let turned = |n: u64, degrees: f64| PhysicsV1 {
+        swivel: degrees.to_radians(),
+        ..step(n)
+    };
+    // Two turns and a little, then over the back of the robot and on.
+    let steps = [
+        turned(1, -720.4),
+        turned(2, 170.),
+        turned(3, 179.),
+        turned(4, 181.),
+        turned(5, 190.),
+    ];
+    for (span, columns) in [(5 * STEP, 900), (5 * STEP, 2)] {
+        let lanes = plot(&steps, 5 * STEP, span, columns);
+        let castor = &lanes[9].traces[0];
+        assert!((castor.reading.unwrap() + 170.).abs() < 1e-9);
+        assert_eq!(lanes[9].scale, 200.);
+        // Only within a run does a line join two points.
+        for run in &castor.segments {
+            let joined = run.windows(2).all(|p| (p[1][1] - p[0][1]).abs() <= 180.);
+            assert!(joined, "{columns} columns: {run:?}");
+        }
+        assert_eq!(castor.segments.len(), 2, "{columns} columns");
+    }
+    let first = plot(&steps[..1], STEP, STEP, 900);
+    assert!((first[9].traces[0].reading.unwrap() + 0.4).abs() < 1e-9);
+}

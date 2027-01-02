@@ -45,6 +45,7 @@ impl Screen {
         get::<FontIcon>(&self.root, "CollapseIcon")?.SetGlyph(&HSTRING::from(glyph))?;
         let collapse = get::<UIElement>(&self.root, "CollapseMap")?;
         AutomationProperties::SetName(&collapse, &HSTRING::from(&words))?;
+        self.tooltip("CollapseMap", &words)?;
         if !sim {
             self.show("Compare", false)?;
         } else if open {

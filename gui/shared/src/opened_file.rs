@@ -30,6 +30,15 @@ impl OpenedFile {
         files.into_iter().find_map(|file| Self::of(&file))
     }
 
+    /// What dropped `files` are opened as, or what to say where none of them
+    /// is anything; none without a file.
+    pub fn dropped(files: impl IntoIterator<Item = PathBuf>) -> Option<Result<Self, String>> {
+        let mut files = files.into_iter().peekable();
+        let named = files.peek()?.file_name().unwrap_or_default();
+        let named = named.to_string_lossy().into_owned();
+        Some(Self::first(files).ok_or_else(|| crate::strings::error_not_opened(&named)))
+    }
+
     /// The file a command line names without an option; `args` are those after
     /// the program's name, `valued` the options whose value is the next one.
     pub fn on_command_line(
@@ -69,6 +78,16 @@ mod tests {
             OpenedFile::first(files),
             Some(OpenedFile::Robot("b.sdf".into()))
         );
+    }
+
+    #[test]
+    fn a_dropped_file_that_is_neither_is_said() {
+        let dropped = |names: &[&str]| OpenedFile::dropped(names.iter().map(PathBuf::from));
+        let why = dropped(&["a/README.md"]).unwrap().unwrap_err();
+        assert!(why.starts_with("README.md "), "{why}");
+        let scene = OpenedFile::Scene("c.json".into());
+        assert_eq!(dropped(&["a.md", "c.json"]), Some(Ok(scene)));
+        assert_eq!(dropped(&[]), None);
     }
 
     #[test]

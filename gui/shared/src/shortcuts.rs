@@ -291,6 +291,20 @@ mod tests {
         }
     }
 
+    /// A letter with Alt is also an access key, which would win over the
+    /// shortcut.
+    #[test]
+    fn no_access_key_of_the_windows_markup_takes_a_shortcut() {
+        let markup = sources("WinUI3/src", "xaml");
+        let taken = data()
+            .iter()
+            .filter(|entry| entry.windows.as_deref() == Some(&[Modifier::Alt]));
+        for entry in taken {
+            let access = format!("AccessKey=\"{}\"", entry.key.to_uppercase());
+            assert!(!markup.contains(&access), "{access}");
+        }
+    }
+
     /// A mark nobody fills would be read by the user, as in a tooltip.
     #[test]
     fn every_mark_of_the_windows_markup_is_filled() {

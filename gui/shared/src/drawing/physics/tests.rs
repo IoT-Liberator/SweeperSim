@@ -74,6 +74,28 @@ fn every_lane_draws_both_lines_their_names_and_readings() {
 }
 
 #[test]
+fn no_heading_stands_over_one_value_column_as_its_name() {
+    let plot = Physics {
+        lanes: vec![lane(false, -123.456)],
+        span: HZ as u64,
+        message: None,
+        losses: vec![],
+    };
+    let mut drawn = Drawn::default();
+    physics(&mut drawn, &plot, 1000., 300.);
+    let at = |word: &str| {
+        let found = drawn.texts.iter().filter(|t| t.1 == word);
+        found.map(|t| t.0 .0).collect::<Vec<_>>()
+    };
+    // "At cursor" heads both columns, and the rate is not above them.
+    let columns = at("-123.456");
+    let middle = 1000. - READINGS / 2.;
+    assert_eq!(at(&s::physics_at_cursor()), [middle]);
+    assert!(columns[0] < middle && middle < columns[1], "{columns:?}");
+    assert!(at(&s::physics_rapier())[0] < NAMES);
+}
+
+#[test]
 fn a_reading_stays_where_it_is() {
     let at = |value| {
         let plot = Physics {

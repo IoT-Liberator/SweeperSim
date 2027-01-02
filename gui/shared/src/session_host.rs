@@ -313,6 +313,23 @@ mod tests {
     }
 
     #[test]
+    fn a_start_says_why_it_is_not_the_one_asked_for() {
+        let mut host = SessionHost::new(Settings::default());
+        host.restart(
+            Settings {
+                instead_of: Some("why".into()),
+                ..built_in()
+            },
+            None,
+        );
+        assert!(host.start_pending(None));
+        opened(&mut host).expect("the run");
+        assert_eq!(host.problem, "why");
+        assert!(host.failure().is_none());
+        assert_eq!(host.settings.instead_of, None);
+    }
+
+    #[test]
     fn where_the_built_in_one_fails_too_the_first_reason_is_said() {
         let mut host =
             SessionHost::new(Settings::default()).with_built_in(without_a_scene("built-in.json"));

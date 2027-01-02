@@ -95,7 +95,9 @@ struct RobotWindow: View {
     }
     .dropDestination(for: URL.self) { urls, _ in
       // The first that the window can take.
-      _ = urls.contains { ui.open($0) }
+      if !urls.contains(where: { ui.open($0) }), let other = urls.first, OpenedFile(other) == nil {
+        run.failure = L.errorNotOpened(file: other.lastPathComponent)
+      }
     }
     .onAppear { ui.loadScene() }
     // A new session, a reset one too, opens live.

@@ -333,7 +333,8 @@ fn main() -> glib::ExitCode {
                 if let Some(scene) = kept.start_scene().filter(|_| !scene_named) {
                     cfg.scene = scene;
                 }
-                (cfg, check, kept)
+                // What was last applied runs; a self-test has nothing of it.
+                (kept.chosen.start(cfg), check, kept)
             },
             move |(cfg, check, kept)| {
                 window::build(&app, cfg, check, kept, saver, robot);

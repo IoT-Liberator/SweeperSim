@@ -46,6 +46,7 @@ speed = "Speed"
 tip = { args = { action = "str", shortcut = "str" }, text = "{action} ({shortcut})" }
 run_pause_tip = { args = { shortcut = "str" }, text = "Run or pause ({shortcut})" }
 run_or_pause = "Run or pause"
+toolbar = { text = "Session controls", comment = "Accessibility name of the bar of run and pause" }
 speed_long = "Simulation speed"
 
 [menu]
@@ -84,7 +85,7 @@ clear_recent = { text = "Clear menu", title = "Clear Menu", comment = "Empties t
 [shortcut]
 switch_view = { text = "Switch view", title = "Switch View" }
 robot_sidebar = { text = "Robot sidebar", title = "Robot Sidebar" }
-physical_keys = { text = "Physical keys", title = "Physical Keys" }
+physical_keys = { text = "Physical buttons", title = "Physical Buttons" }
 space = { text = "Space", comment = "The space bar" }
 right = { text = "Right", comment = "The right arrow key" }
 zoom = { text = "Zoom in, out, fit" }
@@ -213,9 +214,9 @@ reset_camera = "Reset camera"
 fit_short = "Fit"
 hint_fit = "Drag to orbit · scroll to zoom · Home to fit"
 options = "Scene options and scopes"
-more = "More scene controls"
 
 [scene]
+image_waits = { text = "This is the demo firmware. Your image starts from Session settings, because a run changes it.", comment = "When the app opens and the robot last ran from an image" }
 first_run = { args = { key = "str" }, text = "Press Run, then {key}", linux = "Press {key} to start cleaning", windows = "Press {key} to start cleaning", comment = "In the scene before the first run; {key} is the letter of the panel key that starts cleaning. The Linux and Windows apps start a session by themselves" }
 dock = "Dock"
 name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
@@ -464,6 +465,7 @@ buttons = "Buttons"
 
 [analyzer]
 title = "Logic analyzer"
+none = "This run has no logic analyzer."
 latest = "Latest"
 bytes = "Bytes"
 view = { text = "Analyzer view", comment = "Accessibility name" }
@@ -696,6 +698,7 @@ recording_not_made = { args = { file = "str", why = "str" }, text = "{file} cann
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
 run_failed = "The simulation stopped"
+not_opened = { args = { file = "str" }, text = "{file} is neither a scene nor a robot description." }
 run_not_followed = "The app could not follow the run."
 library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
 soft_bodies = { args = { detail = "str" }, text = "The soft bodies cannot be shown ({detail})." }

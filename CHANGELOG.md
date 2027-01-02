@@ -49,6 +49,11 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 ### Fixed
 
 - **The MCP server's answers say what to do next.** `session_create` refuses a library in a slot it cannot fill, naming it and the `slots` to write, and `sim_catalog` shows which slots each packaged library fills. A session that has ended names `session_reset` in every answer, and the dock's note names values that exist.
+- **Windows:** one name for each control in its tooltip and for screen readers, which no longer hear internal names for the rows of the peripherals.
+- **Linux and Windows: the app opens with the robot and sources last used,** not with the built-in S50. An image waits for your click, because a run changes it; until then that robot runs its demo firmware.
+- **Physics:** the screen's headings no longer read as the names of the two columns of values.
+- **Physics:** the castor's graph shows its direction within ±180°, not every turn it has made.
+- **Windows:** on the MCU Focus screen the sentence under the registers wraps instead of being cut off.
 - **Pause pressed while a run is starting is no longer lost:** the run is paused once it has started, and a second press takes it back.
 - **A paused run no longer says "no signal"** in place of its speed at the top of the window.
 - **Session settings: each robot keeps its own processor sources and files.** Choosing another robot no longer carries them over, which could leave it unable to start.

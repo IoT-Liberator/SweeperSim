@@ -31,6 +31,10 @@ struct LineSpec {
     name: Option<String>,
     #[serde(default = "one")]
     scale: f64,
+    /// A direction: the value is the angle within half a turn either way,
+    /// in degrees, and no line joins it across the back.
+    #[serde(default)]
+    direction: bool,
     /// The flag of a part without which there is nothing to read.
     requires: Option<u32>,
 }
@@ -88,7 +92,17 @@ impl LineSpec {
             Value::Swivel => p.swivel,
             Value::Bumper => p.bumper,
         };
-        Some(raw * self.scale)
+        let value = raw * self.scale;
+        Some(if self.direction {
+            crate::units::half_turn(value)
+        } else {
+            value
+        })
+    }
+
+    /// Whether a line goes from `a` to `b`, the values of two steps in turn.
+    fn joins(&self, a: f64, b: f64) -> bool {
+        !self.direction || (b - a).abs() <= 180.
     }
 }
 
@@ -238,7 +252,10 @@ fn lanes(steps: &[&PhysicsV1], end: u64, span: u64, columns: usize) -> Vec<Lane>
                 continue;
             };
             match runs.last_mut() {
-                Some(run) if last.is_some_and(|last| adjacent(last, step)) => {
+                Some(run)
+                    if last.is_some_and(|last| adjacent(last, step))
+                        && run.last().is_some_and(|held| line.joins(held.1, value)) =>
+                {
                     run.push((step.ticks, value))
                 }
                 _ => runs.push(vec![(step.ticks, value)]),

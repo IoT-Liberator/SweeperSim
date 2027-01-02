@@ -759,6 +759,8 @@ fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<(Settin
     if let (None, Some(OpenedFile::Scene(scene))) = (test, named_file()) {
         cfg.scene = scene;
     }
+    // What was last applied runs; a self-test has nothing of it.
+    let mut cfg = kept.chosen.start(cfg);
     // A self-test reads and keeps nothing of the person's.
     if test.is_none() {
         cfg.chip_id_folder = Some(config_folder());
@@ -778,6 +780,7 @@ pub(crate) fn density(root: &Grid) -> f64 {
 /// The icon and the version in Settings → About.
 fn about(root: &Grid) -> Result<()> {
     use naui_winui3::Microsoft::UI::Xaml::{Controls::Image, Media::Imaging::BitmapImage};
+    use sweepersim_gui_shared::shortcuts::Modifier;
     use windows::Storage::Streams::IRandomAccessStream;
     use windows::Win32::System::WinRT::{CreateRandomAccessStreamOverStream, BSOS_DEFAULT};
     use windows::Win32::UI::Shell::SHCreateMemStream;
@@ -792,12 +795,13 @@ fn about(root: &Grid) -> Result<()> {
         s::about_robots(),
         robots.join(", ")
     )))?;
-    let listed = sweepersim_gui_shared::shortcuts::listed();
-    let listed: Vec<String> = listed
-        .into_iter()
-        .map(|(key, what)| format!("{key}    {what}"))
-        .collect();
-    get::<TextBlock>(root, "Shortcuts")?.SetText(&HSTRING::from(listed.join("\n")))?;
+    let mut listed = sweepersim_gui_shared::shortcuts::listed();
+    // The speed box's access key, which is this app's own.
+    let speed = [format!("{:?}", Modifier::Alt), "V".to_owned()].join("+");
+    listed.push((speed, s::cmd_speed_long()));
+    let (keys, what): (Vec<_>, Vec<_>) = listed.into_iter().unzip();
+    get::<TextBlock>(root, "ShortcutKeys")?.SetText(&HSTRING::from(keys.join("\n")))?;
+    get::<TextBlock>(root, "Shortcuts")?.SetText(&HSTRING::from(what.join("\n")))?;
     let icon =
         include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iot_liberator.SweeperSim.png");
     // SAFETY: the PNG bytes are static and the stream lives through decoding.

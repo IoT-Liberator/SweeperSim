@@ -45,8 +45,10 @@ pub(crate) fn connect_drop(root: &Grid) -> Result<()> {
                 let paths = (0..items.Size()?)
                     .filter_map(|i| items.GetAt(i).ok()?.Path().ok())
                     .map(|path| PathBuf::from(path.to_string()));
-                if let Some(file) = OpenedFile::first(paths) {
-                    screen.open_dropped(file)?;
+                match OpenedFile::dropped(paths) {
+                    Some(Ok(file)) => screen.open_dropped(file)?,
+                    Some(Err(why)) => screen.host.problem = why,
+                    None => {}
                 }
                 Ok(true)
             }));

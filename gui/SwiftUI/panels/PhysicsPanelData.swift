@@ -31,6 +31,9 @@ struct PhysicsLine: Decodable {
   let value: PhysicsValue
   let name: String?
   let scale: Double?
+  /// A direction: the value is the angle within half a turn either way, in
+  /// degrees, and no line joins it across the back.
+  let direction: Bool?
   /// The flag of a part without which there is nothing to read.
   let requires: UInt32?
 
@@ -57,7 +60,13 @@ struct PhysicsLine: Decodable {
       case .swivel: sample.swivel
       case .bumper: sample.bumper
       }
-    return raw * (scale ?? 1)
+    let value = raw * (scale ?? 1)
+    return direction == true ? value - 360 * ((value - 180) / 360).rounded(.up) : value
+  }
+
+  /// Whether a line goes from `a` to `b`, the values of two steps in turn.
+  func joins(_ a: Double, _ b: Double) -> Bool {
+    direction != true || abs(b - a) <= 180
   }
 }
 
@@ -178,7 +187,7 @@ struct PhysicsWindow {
           last = nil
           continue
         }
-        if let last, Self.adjacent(last, sample) {
+        if let last, Self.adjacent(last, sample), line.joins(runs[runs.count - 1].last!.1, value) {
           runs[runs.count - 1].append((sample.ticks, value))
         } else {
           runs.append([(sample.ticks, value)])

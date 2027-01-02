@@ -38,7 +38,7 @@ func checkPhysicsPanel() {
     }
   }
   let expected: [[Double]] = [
-    [45, -60], [-1.25, 2], [9.80665], [-.pi / 2], [1, -3], [60, -30], [0.2, -0.1], [9, 17], [1, 0], [540], [4.5],
+    [45, -60], [-1.25, 2], [9.80665], [-.pi / 2], [1, -3], [60, -30], [0.2, -0.1], [9, 17], [1, 0], [180], [4.5],
   ]
   for (lane, values) in zip(layout.lanes, expected) {
     for (line, value) in zip(lane.lines, values) { precondition(abs(line.read(row)! - value) < 1e-10) }
@@ -82,6 +82,18 @@ func checkPhysicsPanel() {
   precondition(held.lines == [[[SIMD2(0.5, 9.80665), SIMD2(1, 9.80665)]]] && held.scale == 10)
   // A pair shares its scale.
   precondition(nine.plot(layout.lanes[7], steps, columns: 900).scale == 20)
+
+  // The castor is a direction: no line crosses the back of the robot.
+  let turning = [170.0, 179, 181, 190].enumerated().map { n, degrees in
+    var step = row
+    step.sequence = UInt64(n + 1)
+    step.ticks = UInt64(n + 1) * PhysicsV1.stepTicks
+    step.swivel = degrees * .pi / 180
+    return step
+  }
+  let over = PhysicsWindow(end: 4 * PhysicsV1.stepTicks, span: 4 * PhysicsV1.stepTicks)
+    .plot(layout.lanes[9], turning, columns: 900)
+  precondition(over.lines[0].count == 2 && over.scale == 200)
 
   // A part the robot lacks reads nothing and draws nothing.
   var bare = row

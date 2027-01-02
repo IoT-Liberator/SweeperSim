@@ -6,10 +6,11 @@ use crate::{get, Screen};
 use naui_core::Painter;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ListView;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{NumberBox, Slider};
+use naui_winui3::Microsoft::UI::Xaml::{Automation::AutomationProperties, UIElement};
 use sweepersim_gui_shared::channels::Row;
 use sweepersim_gui_shared::drawing;
 use sweepersim_gui_shared::strings as s;
-use windows_core::Result;
+use windows_core::{Result, HSTRING};
 
 impl Screen {
     pub(crate) fn wiring(&self, p: &mut Painter) {
@@ -61,6 +62,9 @@ impl Screen {
         // A row the robot has no such thing for takes no room.
         for (i, name) in self.sim.row_names().iter().enumerate() {
             self.show(&format!("Row{i}"), name.is_some())?;
+            let item = get::<UIElement>(&self.root, &format!("Row{i}"))?;
+            let said = name.as_deref().unwrap_or_default();
+            AutomationProperties::SetName(&item, &HSTRING::from(said))?;
             self.block(&format!("Name{i}"), name.as_deref().unwrap_or_default())?;
         }
         self.block("Detail", &lines(self.sim.peripheral_detail(row)))?;

@@ -11,6 +11,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
+use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::timeline::Cursor;
 use sweepersim_gui_shared::{choices, consoles, drawing, Session};
 use windows::Foundation::IReference;
@@ -285,11 +286,11 @@ impl Screen {
             "LinuxFollow" => self.followed[0] = Followed::START,
             "McuFollow" => self.followed[1] = Followed::START,
             "LogFile" => self.show_log_file(),
-            // Its accelerator is there for a robot without an analyzer too.
+            // Its key is there for a robot without an analyzer too.
             "AnalyzerWindow" if self.sim.parts.logic_analyzer => {
                 self.open_tool_window(Tool::Analyzer)?
             }
-            "AnalyzerWindow" => {}
+            "AnalyzerWindow" => self.host.problem = s::analyzer_none(),
             _ => return Ok(false),
         }
         Ok(true)

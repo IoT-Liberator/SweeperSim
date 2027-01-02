@@ -4,6 +4,7 @@
 use super::*;
 use crate::window::refresh_now;
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
+use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ContentControl;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     AppBarButton, Button, ComboBox, CommandBar, Control, ICommandBarElement, MenuFlyout,
@@ -30,7 +31,7 @@ const COMPACT_WIDTH: f64 = 1110.;
 const SHORT_HEIGHT: f64 = 735.;
 /// Space runs and pauses, not the menu item. NavigationView focuses the item
 /// after it has told the choice, so the focus is asked once the click is over.
-fn focus_play_after_the_click() -> Result<()> {
+pub(crate) fn focus_play_after_the_click() -> Result<()> {
     DispatcherQueue::GetForCurrentThread()?.TryEnqueue(&DispatcherQueueHandler::new(|| {
         access(|s| {
             get::<Control>(&s.root, "Play")?.Focus(FocusState::Programmatic)?;
@@ -82,6 +83,14 @@ impl Screen {
     }
     fn navigation(&mut self) -> Result<()> {
         let nav = get::<NavigationView>(&self.root, "Nav")?;
+        // The gear has the name and the key of the button that opens the same.
+        if let Ok(gear) = nav.SettingsItem() {
+            let title = s::settings_title();
+            let key = sweepersim_gui_shared::shortcuts::Command::SessionSettings.label();
+            let content = PropertyValue::CreateString(&HSTRING::from(&title))?;
+            gear.cast::<ContentControl>()?.SetContent(&content)?;
+            tooltip(&gear, Some(&format!("{title} ({key})")))?;
+        }
         if let Ok(sel) = nav.SelectedItem() {
             if nav.SettingsItem().is_ok_and(|settings| settings == sel) {
                 self.select_view()?;
@@ -400,6 +409,9 @@ impl Screen {
         self.show_removable()?;
         self.show_commands(parts.commands)?;
         let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
+        let button = get::<UIElement>(&self.root, "Settings")?;
+        let said = format!("{name}, {}", s::settings_title());
+        AutomationProperties::SetName(&button, &HSTRING::from(said))?;
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
             ("Step", controls.step && running),

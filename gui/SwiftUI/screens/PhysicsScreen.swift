@@ -9,9 +9,9 @@ struct PhysicsScreen: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
+        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
         Spacer(minLength: 4)
         TimeSpanMenu(span: $state.span, spans: PhysicsLayout.shared.spansMS)
-        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
       }
       .padding(.horizontal, 10).frame(height: 34)
       Divider()

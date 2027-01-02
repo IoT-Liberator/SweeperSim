@@ -81,9 +81,11 @@ struct PhysicsPanel: View {
         losses
         Text(L.physicsLegend).foregroundStyle(.secondary).lineLimit(1)
         Spacer(minLength: 8)
+        // One heading over both columns of readings.
         Text(L.physicsAtCursor).foregroundStyle(.secondary).fixedSize()
+          .frame(width: readingsWidth)
       }
-      .font(.caption).padding(.horizontal, 8).padding(.vertical, 3)
+      .font(.caption).padding(.leading, 8).padding(.vertical, 3)
       .help(L.physicsHelp).accessibilityHint(Text(L.physicsHelp))
       GeometryReader { geometry in
         let rowHeight = max(minRowHeight, (geometry.size.height - 18) / Double(lanes.count))

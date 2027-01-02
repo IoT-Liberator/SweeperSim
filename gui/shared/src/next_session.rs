@@ -31,6 +31,10 @@ pub struct Settings {
     /// The remembered robot description that is not there any more.
     #[serde(skip)]
     pub gone_robot: Option<String>,
+    /// Why these are not the settings that were to start, which is said once
+    /// they have.
+    #[serde(skip)]
+    pub instead_of: Option<String>,
     /// The navigation library takes the Linux processor's place on the
     /// emulated board.
     pub linux_library: bool,
@@ -230,6 +234,7 @@ impl Settings {
     pub fn repeat(&self) -> Self {
         Self {
             chip_id: None,
+            instead_of: None,
             record: Default::default(),
             power: self.power && own_telemetry(),
             start_at: None,
