@@ -30,7 +30,7 @@ const COMPACT_WIDTH: f64 = 1110.;
 const SHORT_HEIGHT: f64 = 735.;
 /// Space runs and pauses, not the menu item. NavigationView focuses the item
 /// after it has told the choice, so the focus is asked once the click is over.
-fn focus_play_after_the_click() -> Result<()> {
+pub(crate) fn focus_play_after_the_click() -> Result<()> {
     DispatcherQueue::GetForCurrentThread()?.TryEnqueue(&DispatcherQueueHandler::new(|| {
         access(|s| {
             get::<Control>(&s.root, "Play")?.Focus(FocusState::Programmatic)?;

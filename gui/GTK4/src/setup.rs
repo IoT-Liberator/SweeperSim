@@ -839,5 +839,16 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow, robot: Option<
     bar.pack_end(&apply);
     toolbar.set_content(Some(&scroll(&form)));
     dialog.set_child(Some(&toolbar));
+    // Space runs or pauses again, and does not open the settings: nothing
+    // keeps the focus once GTK has given it back.
+    let window = win.downgrade();
+    dialog.connect_closed(move |_| {
+        let window = window.clone();
+        glib::idle_add_local_once(move || {
+            if let Some(window) = window.upgrade() {
+                gtk::prelude::GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
+            }
+        });
+    });
     dialog.present(Some(win));
 }

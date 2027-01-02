@@ -420,6 +420,9 @@ impl Screen {
         if active {
             use naui_winui3::Microsoft::UI::Xaml::FocusState;
             let _ = get::<Control>(&self.root, "House")?.Focus(FocusState::Programmatic);
+        } else {
+            // Space runs or pauses again, and does not open the settings.
+            crate::panels::focus_play_after_the_click()?;
         }
         Ok(())
     }
