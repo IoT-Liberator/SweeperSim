@@ -137,6 +137,7 @@ fn button_of(command: Command, view: usize) -> Option<&'static str> {
         Command::Physics => panels::VIEWS[panels::PHYSICS],
         Command::OpenScene => "OpenFile",
         Command::SessionSettings => "Settings",
+        Command::AnalyzerWindow => "AnalyzerWindow",
         Command::ZoomIn => return zoom("Plus", "ModelPlus"),
         Command::ZoomOut => return zoom("Minus", "ModelMinus"),
         Command::ZoomFit => return zoom("FitScene", "Fit"),

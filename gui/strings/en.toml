@@ -464,6 +464,7 @@ buttons = "Buttons"
 
 [analyzer]
 title = "Logic analyzer"
+none = "This run has no logic analyzer."
 latest = "Latest"
 bytes = "Bytes"
 view = { text = "Analyzer view", comment = "Accessibility name" }

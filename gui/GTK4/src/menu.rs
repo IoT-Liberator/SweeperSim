@@ -37,7 +37,7 @@ pub fn menu(
     let actions = Actions { app, win };
     session_actions(&actions, st, pages, side);
     zoom_actions(&actions, st, pages);
-    analyzer_action(&actions, analyzer);
+    analyzer_action(&actions, st, analyzer);
     export_actions(&actions, st);
     app_actions(&actions, st, &main);
     (main, parts)
@@ -218,14 +218,17 @@ fn zoom_actions(actions: &Actions, st: &Shared, pages: &adw::ViewStack) {
 }
 
 /// The analyzer's own window, for a robot that has an analyzer.
-fn analyzer_action(actions: &Actions, analyzer: &Analyzer) {
+fn analyzer_action(actions: &Actions, st: &Shared, analyzer: &Analyzer) {
     let (panel, expand) = (analyzer.logic.clone(), analyzer.expand.clone());
+    let st = st.clone();
     actions.add(
         "analyzer",
         Some(Command::AnalyzerWindow),
         Box::new(move || {
             if panel.get_visible() {
                 expand.emit_clicked()
+            } else {
+                st.borrow_mut().host.problem = s::analyzer_none();
             }
         }),
     );
