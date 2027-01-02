@@ -222,7 +222,11 @@ impl Chosen {
         demo.fill_offered();
         let waits = why == s::scene_image_waits();
         let mut other = if runs(&demo) { demo } else { cfg };
-        other.instead_of = Some(if waits { why } else { s::scene_demo_instead(&why) });
+        other.instead_of = Some(if waits {
+            why
+        } else {
+            s::scene_demo_instead(&why)
+        });
         other
     }
 
