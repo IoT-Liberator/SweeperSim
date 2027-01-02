@@ -175,7 +175,8 @@ impl Chosen {
     /// What an app that starts a run by itself starts with, where `cfg` is
     /// its own: the robot and sources last applied. Where they cannot run,
     /// the robot stays with its demo firmware and [`Settings::instead_of`]
-    /// says why. It reads the disk: not for the window's thread.
+    /// says why. So it is with an image: a run changes it, which takes a
+    /// person's click. It reads the disk: not for the window's thread.
     pub fn start(&self, cfg: Settings) -> Settings {
         let chosen = self.robot.as_deref();
         let Some(robot) = chosen.filter(|_| untouched(&cfg, chosen)) else {
@@ -197,7 +198,11 @@ impl Chosen {
         {
             Ok(()) => {
                 own.offer = false;
-                own.check().err()
+                let images = [&own.flash, &own.boot, &own.linux_image];
+                let image = images.iter().any(|file| !file.as_os_str().is_empty());
+                own.check()
+                    .err()
+                    .or_else(|| image.then(s::scene_image_waits))
             }
             Err(why) => Some(why),
         };
@@ -290,12 +295,6 @@ mod tests {
     #[test]
     fn an_app_starts_by_itself_with_the_robot_and_sources_last_applied() {
         let image = by_itself().scene.to_string_lossy().into_owned();
-        let chosen = chose("switchbot_k10_plus", &image);
-        let start = chosen.start(by_itself());
-        assert_eq!(start.robot, "switchbot_k10_plus");
-        assert_eq!(start.linux_image, PathBuf::from(&image));
-        assert_eq!((start.scene, &start.instead_of), (by_itself().scene, &None));
-
         // A library of the person's own is one of the sources.
         let mut applied = Settings::default_scene();
         applied.whole = image.clone().into();
@@ -306,6 +305,17 @@ mod tests {
             (start.whole, start.instead_of),
             (PathBuf::from(image), None)
         );
+    }
+
+    #[test]
+    fn an_image_is_not_run_without_a_click() {
+        let image = by_itself().scene.to_string_lossy().into_owned();
+        let chosen = chose("switchbot_k10_plus", &image);
+        let start = chosen.start(by_itself());
+        assert_eq!(start.robot, "switchbot_k10_plus");
+        assert_eq!(start.linux_image, PathBuf::new());
+        assert_eq!(start.instead_of, Some(s::scene_image_waits()));
+        assert_eq!(chosen.form(&start).linux_image, PathBuf::from(image));
     }
 
     #[test]

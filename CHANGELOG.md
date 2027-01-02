@@ -49,7 +49,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 ### Fixed
 
 - **Windows:** one name for each control in its tooltip and for screen readers, which no longer hear internal names for the rows of the peripherals.
-- **Linux and Windows: the app opens with the robot and sources last used,** not with the built-in S50. Where they cannot run, that robot runs its demo firmware and the app says why.
+- **Linux and Windows: the app opens with the robot and sources last used,** not with the built-in S50. An image waits for your click, because a run changes it; until then that robot runs its demo firmware.
 - **Physics:** the screen's headings no longer read as the names of the two columns of values.
 - **Physics:** the castor's graph shows its direction within ±180°, not every turn it has made.
 - **Windows:** on the MCU Focus screen the sentence under the registers wraps instead of being cut off.
