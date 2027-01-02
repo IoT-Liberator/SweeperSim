@@ -20,7 +20,14 @@ pub(crate) fn drop_target(state: &Shared, win: &adw::ApplicationWindow, pages: &
             return false;
         };
         let paths = files.files().into_iter().filter_map(|file| file.path());
-        OpenedFile::first(paths).is_some_and(|file| open(&state, &win, &pages, file))
+        match OpenedFile::dropped(paths) {
+            Some(Ok(file)) => open(&state, &win, &pages, file),
+            Some(Err(why)) => {
+                state.borrow_mut().host.problem = why;
+                true
+            }
+            None => false,
+        }
     });
     win.add_controller(target);
 }
