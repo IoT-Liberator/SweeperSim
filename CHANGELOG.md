@@ -2,7 +2,7 @@
 
 What changes from one version to the next, for who uses SweeperSim. A release's notes are made from its entry here.
 
-## 0.2.1 — 2026-12-30
+## 0.2.1 — 2027-01-02
 
 ### What is new
 
@@ -14,8 +14,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **Sensors that are not perfect.** Lidar ranges vary from ray to ray and from turn to turn, more so farther away. Inertial sensors have noise at rest, a drifting bias, and vibration while motors run. The figures and what they rest on are in each robot's description.
 - **Black things** are partly unseen by the SwitchBot K10+'s scanner, as on a real one, most of all close up: a scene says what is black ([`<finish>`](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/scene-format.md#surface-xml)) and the robot's description what its scanner makes of it. The Bathroom's bin, legs, shower posts and water station have their finishes.
 - **Glass** lets more of the lidar's beam through, a scene can say how clear a pane is (`extinction`), and the SwitchBot K10+'s scanner loses some of what comes back through it, as a real one does.
-- **One robot of a model.** A description can include a model and change some of its values, so that your own robot's calibration is a small file of yours, kept anywhere ([robots](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/robots/README.md#one-robot-of-a-model)). A real K10+ is `robots/k10-plus/units/first.sdf`; the built-in K10+ is now the nominal one, its scanner's beam rising 1.0 degrees. Descriptions have room for a gyro's and an accelerometer's bias, a gyro's scale error and a scanner's angle zero error.
-- **Figures of one robot are in its own file only.** The built-in K10+'s scanner angle zero is a rounded 124 degrees and the built-in S50's compass chips have no factory trim; `units/first.sdf` of each gives its robot's.
+- **One robot of a model.** A description can include a model and change some of its values, so that your own robot's calibration is a small file of yours, kept anywhere ([robots](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/robots/README.md#one-robot-of-a-model)). A real K10+ is `robots/k10-plus/units/first.sdf`; the built-in K10+ is now the nominal one, its scanner's beam rising 1.0 degrees. Descriptions have room for a gyro's and an accelerometer's bias, a gyro's scale error and a scanner's angle zero error. Figures of one robot are now only in such a file: the built-in K10+'s scanner angle zero is a rounded 124 degrees, and the built-in S50's compass chips have no factory trim.
 - **Physics pages and a calibration guide:** where the figures of the [S50](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/robots/s50/physics.md) and the [K10+](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/robots/k10-plus/physics.md) come from, and [how to calibrate a robot](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/calibration.md).
 - **The Bathroom** is corrected with scans of the real room: walls, the water station, the shower's glass, sill and slope. It has no rug any more.
 - **The Bathroom's toilet** is drawn and built anew: 360 × 530 mm with its rim at 400 mm, its lower edge at 100 mm and the bulge under it in the middle, down to 63 mm.
@@ -23,9 +22,8 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **The S50's microcontroller skips waiting.** Its firmware spends most of its time going round a loop that changes nothing; such rounds are counted and no longer executed. The runs are the same, event for event, and a cleaning ran 9 % faster on a four-core Linux laptop of 2014.
 - **SwitchBot K10+ simulates faster**, by about a tenth on an M2 Max: the physics computes while the processor runs, and pin changes known ahead no longer stop it. On the S50 and the K10+ the wheels answer a duty 0.25 ms later ([the delay](https://github.com/IoT-Liberator/SweeperSim/blob/v0.2.1/docs/physics-models.md#from-a-duty-written-to-a-wheels-torque)), so runs of the emulated or register-library S50 record differently than before.
 - **While a session runs, its busiest threads ask the system for full speed,** without any special right: on Linux a minimum utilisation clamp, so that the processor's clock stays up; on macOS the quality of service that belongs on the performance cores; on Windows no power throttling of the thread. None is ranked above the user interface, each gives it back on pause, stop and exit, and a refusal changes nothing.
-- **Linux and Windows: the S50's emulated application processor no longer sleeps between the slices of a run.** Its worker process keeps one core busy while a session runs; after a wait of 5 ms, as on pause, it sleeps. A cleaning ran 14 % faster on a four-core laptop of 2014 with Linux; Windows is not measured. With fewer than four cores, and on macOS, nothing changes.
-- **Linux: the app and its processor emulator wake each other through a shared futex,** not a pipe; an S50's cleaning ran about 1 % faster.
-- **The installed command line finds the S50's processor emulator by itself;** `--unicorn-library` and `--shim-dir` are for builds of your own.
+- **Linux and Windows: the S50's emulated application processor no longer sleeps between the slices of a run.** Its worker process keeps one core busy while a session runs; after a wait of 5 ms, as on pause, it sleeps. A cleaning ran 14 % faster on a four-core laptop of 2014 with Linux. With fewer than four cores, and on macOS, nothing changes.
+- **`sweepersim run` from a package finds the S50's processor emulator by itself;** `--unicorn-library` and `--shim-dir` are for builds of your own and for `sweepersim mcp`.
 - **Windows:** the icons that were empty boxes on Windows 10 are drawn, the four pages' tooltips name their keys and the C button is no longer cut off.
 - **The same elements on all three systems.** Sensors, plots, map windows, inspector pages, layers, settings and shortcuts are now the same on macOS, Windows and Linux, each drawn the way its system does it.
 - **Calmer plots.** Physics overlays left and right in one lane, roll with pitch, and forward with sideways acceleration. Scales keep still while the plots move, and a span can be up to 120 s.
@@ -57,7 +55,7 @@ What changes from one version to the next, for who uses SweeperSim. A release's 
 - **Pause pressed while a run is starting is no longer lost:** the run is paused once it has started, and a second press takes it back.
 - **A paused run no longer says "no signal"** in place of its speed at the top of the window.
 - **Session settings: each robot keeps its own processor sources and files.** Choosing another robot no longer carries them over, which could leave it unable to start.
-- **The S50's Linux emulation translates in pages of 4 KiB,** the guest's own size, not 1 KiB: code of a page that was replaced could still have run.
+- **The S50's Linux emulation could run old code** after the guest had replaced it in memory.
 - A robot's dark parts show in a dark window on Linux as they do on Windows, and both have the same background behind the 3D pictures.
 - Linux: the app could close by itself while the pointer rested on the robot's drawing.
 - Linux: labels under the pointer appeared only while a run was paused; drawings have names for screen readers.

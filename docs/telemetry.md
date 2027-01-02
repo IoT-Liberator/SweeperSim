@@ -23,7 +23,7 @@ that folder.
 A recording into a file that you name is never deleted by an app. To keep one
 that an app named, copy it elsewhere or rename it. The deleting takes only files
 with the names the app gives, in the folder above: `run-NUMBER-NUMBER` with
-`.tlm` or `.jsonl`, and `linux-UUID`, which releases up to 0.2.1 gave on macOS.
+`.tlm` or `.jsonl`, and `linux-UUID`, which releases up to 0.2.0 gave on macOS.
 Do not give a recording of your own such a name there.
 
 Another folder: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch, on every

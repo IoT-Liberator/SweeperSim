@@ -75,14 +75,14 @@ A first run, with `LIBRARY` and `SCENE` as above (`libminimal_universal` and `de
 sweepersim run --scene SCENE --processor all=library:LIBRARY --for 20s --press-start-at 200ms --pace max > run.ndjson
 ```
 
-Emulated Linux needs nothing more from a package, which holds its emulator. A build of your own is told where it is: `--unicorn-library` and `--shim-dir`, for the K10+ `--shim-dir` alone.
+For emulated Linux, `sweepersim run` finds the emulator in its package by itself. A build of your own is told where it is: `--unicorn-library` and `--shim-dir`, for the K10+ `--shim-dir` alone. `sweepersim mcp` offers the S50's emulated Linux only when both are given; a package holds them as `libunicorn.2.dylib` in `Contents/Frameworks` (macOS), `worker\unicorn.dll` in `worker` (Windows) and `libunicorn.so.2` in `/app/lib/sweepersim/worker` or `usr/lib/sweepersim/worker` (Linux).
 
 ## First run
 
 | | macOS | Windows and Fedora |
 | --- | --- | --- |
 | At launch | Nothing runs. Choose **Run**. | A session is already running. |
-| Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The S50 sweep example library, for both processors |
+| Session the first time | The bundled S50 example libraries, or the emulated board if the app was built with your images | The S50 sweep example library, for both processors |
 | Scene | House | House |
 
 Then press **A · Start / Clean**. The physical keys work only while a session runs. Until the first run ever, the scene says so.
@@ -156,7 +156,7 @@ A session starts once every file its choices need is chosen.
 
 A session that cannot start says why, and the run before it stays. If the first session after the app opens cannot start, the built-in scene opens instead, with the robot's example files; you get an error screen only if that fails too.
 
-The apps remember the robot you last started from this form and each robot's files. In the next launch the form shows them, and says which file is no longer there; nothing of it starts before **Start session**. macOS keeps them in `preferences.json`, beside the saved paths below.
+The apps remember the robot you last started from this form and each robot's files. In the next launch the form shows them, and says which file is no longer there. An image among them starts only with **Start session**. macOS keeps them in `preferences.json`, beside the saved paths below.
 
 | Choice | macOS | Windows and Fedora |
 | --- | --- | --- |
@@ -237,7 +237,7 @@ With `--trace` the recording holds the bytes on the serial ports, the SPI words,
 
 The apps write a log of each run by themselves and, when you choose a new file in session settings, a recording there; the MCU bench cannot record. Existing files are never overwritten. [What each app writes, where and for how long](telemetry.md#what-the-apps-write), the electrical channels, the viewer and the CSV tools are in [telemetry](telemetry.md). Fedora opens the viewer from **Recording viewer…** in the main menu.
 
-`sweepersim run --record-slam FILE` on an emulated Linux also writes what Linux receives from its sensors and the microcontroller, with the true pose. `sweepersim-slam-replay FILE` runs the simulator's own scan matcher over such a file and can write its poses, grids and rays (`sweepersim-slam-replay --help`).
+`sweepersim run --record-slam FILE` on an emulated Linux also writes what Linux receives from its sensors and the microcontroller, with the true pose. `sweepersim-slam-replay FILE`, which the packages do not hold (`cargo build --release -p sweepersim-engine --bin sweepersim-slam-replay`), runs the simulator's own scan matcher over such a file and can write its poses, grids and rays (`sweepersim-slam-replay --help`).
 
 Logs and recordings can contain data from your firmware and your home. Keep them private.
 

@@ -77,7 +77,7 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
-    <release version="0.2.1" date="2026-12-30">
+    <release version="0.2.1" date="2027-01-02">
       <url type="details">https://github.com/IoT-Liberator/SweeperSim/releases/tag/v0.2.1</url>
       <description>
         <p>The same elements on all three systems, and sensors that are not perfect.</p>
